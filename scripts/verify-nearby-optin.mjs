@@ -19,14 +19,13 @@ async function until(check, message, timeout = 10_000) {
 const count = (index, event) => sent[index].filter(e => e === event).length;
 try {
   for (let index = 0; index < 2; index++) {
-    const context = await browser.newContext();
+    const context = await browser.newContext({ serviceWorkers: 'block' });
     contexts.push(context);
     await context.route(/workers\.dev/, route => route.abort());
     await context.routeWebSocket(/workers\.dev/, route => route.close());
-    await context.addInitScript(({ index, deadlineKey }) => {
+    await context.addInitScript(({ index }) => {
       if (location.protocol !== 'http:') return;
       localStorage.setItem('sharetext.deviceName', `Optin ${index === 0 ? 'A' : 'B'}`);
-      if (index === 0 && !sessionStorage.getItem(deadlineKey)) sessionStorage.setItem(deadlineKey, String(Date.now() + 600_000));
     }, { index, deadlineKey });
     const page = await context.newPage();
     pages.push(page);
@@ -53,15 +52,23 @@ try {
     await page.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible' });
   }
   const [a, b] = pages;
-  await until(() => count(0, 'presence_announce') >= 1, 'A must announce its existing deadline');
+  assert.equal(count(0, 'presence_announce'), 0, 'fresh A starts hidden');
   assert.equal(count(1, 'presence_announce'), 0, 'fresh B starts hidden');
+  assert.equal(await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).count(), 0);
   assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
+  await a.getByTestId('nearby-visibility-toggle').click();
   await b.getByTestId('nearby-visibility-toggle').click();
+  await until(() => count(0, 'presence_announce') === 1, 'A opting in must announce');
   const deadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);
   assert(Math.abs(deadline - Date.now() - 600_000) < 5000, 'opt-in keeps the ten-minute absolute deadline');
   await until(() => count(1, 'presence_announce') === 1, 'B opting in must send presence_announce without reload');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
+  await b.getByTestId('nearby-device-row').filter({ hasText: 'Optin A' }).waitFor({ state: 'visible', timeout: 10_000 });
   console.log('PASS Nearby opt-in: B announces immediately and appears on A without reload');
+  console.log('PASS Nearby ordering: both start hidden, A opts in before B, both list each other');
+  await a.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 2000 });
+  await b.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 2000 });
+  console.log('PASS Nearby controls: both visibility switches remain available with a discovered peer');
   await delay(2200);
   assert.equal(count(1, 'presence_announce'), 1, 'countdown re-renders must not announce again');
   await b.reload();
@@ -71,23 +78,78 @@ try {
   assert.equal(count(1, 'presence_announce'), 2, 'reload must not double-announce');
   assert.equal(await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey), deadline, 'reload must not extend the deadline');
   console.log('PASS Nearby reload and re-render: one announce per load, deadline unchanged, no countdown spam');
-  await a.goto('about:blank');
   await b.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 10_000 });
   const withdrawals = count(1, 'presence_withdraw');
   await b.getByTestId('nearby-visibility-toggle').click();
   await until(() => count(1, 'presence_withdraw') > withdrawals, 'opting out must withdraw');
   assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
-  const previousAnnouncements = count(0, 'presence_announce');
-  await a.goto(base);
-  await a.getByTestId('home-nearby').click();
-  await until(() => count(0, 'presence_announce') > previousAnnouncements, 'A must rejoin discovery before checking withdrawal');
-  await delay(1500);
+  await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'hidden', timeout: 10_000 });
   assert.equal(await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).count(), 0);
   console.log('PASS Nearby opt-out: immediate withdrawal and deadline removed');
   await b.getByTestId('nearby-visibility-toggle').click();
   await until(() => count(1, 'presence_announce') === 3, 'opting back in must announce');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   console.log('PASS Nearby re-opt-in: same open socket announces again and B reappears on A');
+  const visibility = b.getByTestId('nearby-visibility-toggle');
+  await b.clock.pauseAt(Date.now() + 100);
+  const tap = () => visibility.click();
+  await b.evaluate(key => {
+    window.__visibilityChanges = [];
+    for (const method of ['setItem', 'removeItem']) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function (...args) {
+        const result = original.apply(this, args);
+        if (this === sessionStorage && args[0] === key) window.__visibilityChanges.push(method === 'setItem');
+        return result;
+      };
+    }
+  }, deadlineKey);
+  const assertVisibleOnce = async (action, label) => {
+    await b.clock.runFor(600);
+    await b.evaluate(() => { window.__visibilityChanges = []; });
+    const start = sent[1].length;
+    await action();
+    await b.clock.runFor(700);
+    await delay(700);
+    assert.deepEqual(await b.evaluate(() => window.__visibilityChanges), [false, true], `${label}: exactly one change per gesture`);
+    assert.equal(await visibility.getAttribute('aria-checked'), 'true', `${label}: ends visible`);
+    const events = sent[1].slice(start);
+    assert.equal(events.filter(event => event === 'presence_announce').length, 1, `${label}: exactly one re-announce`);
+    assert(!events.slice(events.indexOf('presence_announce') + 1).includes('presence_withdraw'), `${label}: no trailing withdrawal`);
+    await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
+    console.log(`PASS Nearby switch: ${label}; one change per gesture, visible and announced, no trailing withdraw`);
+  };
+  await assertVisibleOnce(async () => {
+    await tap();
+    await b.clock.runFor(60);
+    await tap();
+  }, 'rapid off/on clicks');
+  for (const key of ['Space', 'Enter']) {
+    await assertVisibleOnce(async () => {
+      await visibility.focus();
+      await b.keyboard.press(key);
+      await b.clock.runFor(60);
+      await tap();
+    }, `${key} then quick tap during animation`);
+  }
+  for (const dx of [-18, 18]) {
+    await b.clock.runFor(600);
+    await b.evaluate(() => { window.__visibilityChanges = []; });
+    const box = await visibility.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await b.mouse.move(x, y);
+    await b.mouse.down();
+    await b.mouse.move(x + dx, y, { steps: 4 });
+    await b.mouse.up();
+    await b.clock.runFor(600);
+    await delay(600);
+    assert.equal(await visibility.getAttribute('aria-checked'), String(dx > 0), 'drag settles by midpoint');
+    assert.deepEqual(await b.evaluate(() => window.__visibilityChanges), [dx > 0], 'drag changes once; following click is suppressed');
+  }
+  console.log('PASS Nearby switch: drags settle off/on by position without a second click toggle');
+  await b.clock.resume();
+  const announcesBeforeExpiry = count(1, 'presence_announce');
   const beforeExpiry = count(1, 'presence_withdraw');
   const renewedDeadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);
   await b.clock.setFixedTime(renewedDeadline + 1000);
@@ -95,12 +157,13 @@ try {
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'hidden', timeout: 10_000 });
   assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
   await delay(1500);
-  assert.equal(count(1, 'presence_announce'), 3, 'expiry must not announce again');
+  assert.equal(count(1, 'presence_announce'), announcesBeforeExpiry, 'expiry must not announce again');
   assert.deepEqual(errors, []);
   console.log('PASS Nearby expiry: elapsed deadline withdraws and stays hidden; no page errors');
   await b.clock.setFixedTime(Date.now());
   await b.getByTestId('nearby-visibility-toggle').click();
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
+  await b.keyboard.press('Escape');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).click();
   await b.getByTestId('nearby-detect-primary').click();
   for (const page of [a, b]) {

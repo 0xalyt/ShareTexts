@@ -33,13 +33,14 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { SendScreen } from '../components/send/SendScreen';
 import { ReceiveScreen, type ReceiveError } from '../components/receive/ReceiveScreen';
 import { AnimatedIcon } from '../components/AnimatedIcon';
-import { SendCircleIcon, ReceiveCircleIcon, DisconnectGlyph } from '../components/TransferIcons';
+import { DisconnectGlyph } from '../components/TransferIcons';
 import { IntentField } from '../components/IntentField';
 import { UploadFolder } from '../components/ui/Detent';
 import { ShuffleHeading } from '../components/ShuffleHeading';
 import { GlassCapsule } from '../components/ui/GlassCapsule';
 import { GlassCircleButton } from '../components/ui/GlassCircleButton';
 import { ListRow } from '../components/ui/ListRow';
+import { RecentDevicesRow } from '../components/RecentDevicesRow';
 import { ScreenStack } from '../components/ui/ScreenStack';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { TactileButton } from '../components/TactileButton';
@@ -74,7 +75,8 @@ import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/error
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
 import '../components/landing/landing-page.css';
 import { XProfileLink } from '../components/XProfileLink';
-import { ThreeThings, LandingFaq, BrowserCompatibility, WebsiteHandoff } from '../components/marketing/LandingSections';
+import { ThreeThings, LandingFaq, BrowserCompatibility } from '../components/marketing/LandingSections';
+import { LandingActivity } from '../components/landing/LandingActivity';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
 import { ConfirmSheet } from '../components/ConfirmSheet';
@@ -101,7 +103,6 @@ import {
   Compass, ShieldCheck, FileText,
 } from 'lucide-react';
 import { Wifi, WifiOff, ServerOff, Infinity as InfinityIcon, Image as ImageIcon, Languages, MonitorSmartphone } from 'lucide-react';
-import { HOP } from '../lib/brand';
 import { HOP_EVENT, parseHopLink, readHopCache, readSharedText, type HopLink } from '../lib/hop/flag';
 // Hop (linked devices) carries WebCrypto and IndexedDB code: it loads when a
 // person opens it or already has linked devices, never for a first visit.
@@ -117,6 +118,8 @@ import { generateTOTP } from '../lib/totp';
 import { useFocusTrap } from '../lib/useFocusTrap';
 const QRScanner = lazy(() => import('../components/QRScanner').then(m => ({ default: m.QRScanner })));
 const ChatView = lazy(() => import('./ChatView').then(m => ({ default: m.ChatView })));
+
+import { discardComposerIntent } from '../lib/composerIntent';
 type PanelMode = 'idle' | 'sending' | 'receiving' | 'connecting' | 'connected';
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -166,7 +169,7 @@ function useIsDesktopLayout() {
 /* ------------------------------------------------------------------ */
 export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initialSpaceSheet?: 'create' | 'join'; initialSpaceCode?: string } = {}) {
   const { t, lang } = useI18n();
-  const { session, createSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
+  const { session, isRestoringSession, createSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   // "Is the link actually usable right now?" — during a stall the room
@@ -191,6 +194,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return stored.isCreator ? 'sending' : 'connecting';
   });
   const [isCreating, setIsCreating] = useState(false);
+  useEffect(() => {
+    if (panelMode === 'sending' && session.secret) productEvent('product.code_shown');
+  }, [panelMode, session.secret]);
+  const [sharedArrival] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    return { id: q.get('share_id'), error: q.has('share_error') };
+  });
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   // Settings — one overlay for theme / language / stay connected / reconnect.
   const [showSettings, setShowSettings] = useState(false);
@@ -223,6 +233,22 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [hopSheet, setHopSheet] = useState(() => Boolean(hopArrival.link || hopArrival.shared));
   const [hopMounted, setHopMounted] = useState(hopSheet);
   const [hop, setHop] = useState(readHopCache);
+  useEffect(() => {
+    const arrive = () => {
+      const link = parseHopLink(window.location.hash);
+      if (!link) return;
+      // A same-tab invite changes only the fragment, so the initial state
+      // reader does not run again. Consume the secret before opening it.
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      setHopShared(null);
+      setHopLink(link);
+      setHopMounted(true);
+      setHopSheet(true);
+    };
+    arrive();
+    window.addEventListener('hashchange', arrive);
+    return () => window.removeEventListener('hashchange', arrive);
+  }, []);
   useEffect(() => {
     const sync = () => setHop(readHopCache());
     window.addEventListener(HOP_EVENT, sync);
@@ -258,6 +284,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [showQROverlay, setShowQROverlay] = useState(false);
   const reduceMotion = useReducedMotion();
   const [showQRScan, setShowQRScan] = useState(false);
+  const returnToCodeRef = useRef(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [isJoining, setIsJoining] = useState(false);
   // ACCEPTED BEAT: the server said yes — hold the code capsule green for a
@@ -560,8 +587,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }, [session.roomId, session.isCreator, session.partnerConnected, session.partnerConnecting, session.connectionType]);
 
   // Focus traps for QR overlays
-  const qrScanTrapRef = useFocusTrap(showQRScan, () => setShowQRScan(false));
+  const qrScanTrapRef = useFocusTrap(showQRScan, () => setShowQRScan(false), () => {
+    if (!returnToCodeRef.current) return null;
+    returnToCodeRef.current = false;
+    return document.querySelector<HTMLInputElement>('[data-testid="receive-screen"] input');
+  });
   const qrDisplayTrapRef = useFocusTrap(showQROverlay, () => setShowQROverlay(false));
+  const returnToCode = () => {
+    returnToCodeRef.current = true;
+    setShowQRScan(false);
+  };
 
   /* --- handlers --- */
   const [retryCount, setRetryCount] = useState(0);
@@ -629,6 +664,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       }
     } catch (e: unknown) {
       if (thisAttempt !== createAbortRef.current) return;
+      // A failed connection is retryable; only Cancel/Disconnect discards
+      // the phone share or home drop waiting for the composer.
       setCreateError(friendlyConnectError(e));
       setPanelMode('idle');
     } finally {
@@ -853,10 +890,57 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     void handleCodeComplete(code);
   }, [handleReceive, handleCodeComplete]);
 
-  const handleDisconnect = useCallback(() => { createAbortRef.current++; joinAbortRef.current++; setPanelMode('idle'); abandonSession(); setCreateError(null); setIsCreating(false); setJoinError(null); clearAcceptBeat(); setIsJoining(false); }, [abandonSession, clearAcceptBeat]);
+  const sharedArrivalStarted = useRef(false);
+  useEffect(() => {
+    // Resolve the saved room before consuming the cache. Otherwise an
+    // expired pairing can strand the share (or consume it into a dead draft).
+    if (isRestoringSession || sharedArrivalStarted.current || (!sharedArrival.id && !sharedArrival.error)) return;
+    sharedArrivalStarted.current = true;
+    const intakeAttempt = createAbortRef.current;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (sharedArrival.error) { setCreateError({ text: t('shareTarget.failed'), icon: 'info' }); return; }
+    void import('../lib/shareTarget').then(m => m.stageSharedItems(
+      sharedArrival.id!, () => intakeAttempt === createAbortRef.current,
+    )).then(staged => {
+      // Staging, never auto-sending: the user still chooses the recipient
+      // and presses Send, exactly as with a file dropped on the landing.
+      // A restored room owns its history and received files. Reuse it rather
+      // than silently replacing it just because the phone opened a share.
+      if (staged && !session.roomId && !loadStoredSession()?.roomId) void handleSend();
+    }).catch(() => setCreateError({ text: t('shareTarget.failed'), icon: 'info' }));
+  }, [sharedArrival, handleSend, session.roomId, isRestoringSession, t]);
+
+  // Body-level paste is a shortcut, never a clipboard read on page load.
+  // Editors and open sheets keep their normal paste behavior.
+  useEffect(() => {
+    if (panelMode !== 'idle' || showSaved || showSettings || showMore || cmdOpen ||
+        hopSheet || nearbySheet || spaceSheet || showQROverlay || showQRScan) return;
+    const paste = (event: ClipboardEvent) => {
+      // Nested controls (for example the footer language sheet) own their
+      // open state, so also check the active modal boundary at event time.
+      if (event.defaultPrevented || creatingRef.current || document.querySelector('[role="dialog"][aria-modal="true"], dialog[open], [aria-haspopup="listbox"][aria-expanded="true"]') ||
+          (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable], [role="textbox"]'))) return;
+      const files = Array.from(event.clipboardData?.files ?? []);
+      const text = event.clipboardData?.getData('text/plain') ?? '';
+      if (!files.length && !text.trim()) return;
+      event.preventDefault();
+      const pending = window as Window & { __stHomeDropFiles?: File[]; __stPendingIntentText?: string };
+      // A clipboard image can also carry its filename as text: queue the
+      // image once, not an unwanted filename message beside it.
+      if (files.length) { pending.__stHomeDropFiles = files; delete pending.__stPendingIntentText; }
+      else { pending.__stPendingIntentText = text; delete pending.__stHomeDropFiles; }
+      void handleSend();
+    };
+    document.addEventListener('paste', paste);
+    return () => document.removeEventListener('paste', paste);
+  }, [panelMode, showSaved, showSettings, showMore, cmdOpen, hopSheet, nearbySheet, spaceSheet, showQROverlay, showQRScan, handleSend]);
+
+  const handleDisconnect = useCallback(() => { createAbortRef.current++; joinAbortRef.current++; discardComposerIntent(); if (homeDropTimer.current) clearTimeout(homeDropTimer.current); setPanelMode('idle'); abandonSession(); setCreateError(null); setIsCreating(false); setJoinError(null); clearAcceptBeat(); setIsJoining(false); }, [abandonSession, clearAcceptBeat]);
   const handleCancel = useCallback(() => {
     createAbortRef.current++;
     joinAbortRef.current++;
+    discardComposerIntent();
+    if (homeDropTimer.current) clearTimeout(homeDropTimer.current);
     // Release the creation latch with the attempt. createSession() can still
     // be in flight when the user cancels; the attempt's own `finally` only
     // runs when that promise settles, so until then the NEXT Send was
@@ -864,6 +948,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // happened (caught by verify-nav: Send → Back → Send). The abandoned
     // attempt still closes its own room when it resolves (thisAttempt check).
     creatingRef.current = false;
+    const pending = window as Window & { __stHomeDropFiles?: File[]; __stPendingIntentText?: string };
+    delete pending.__stHomeDropFiles;
+    delete pending.__stPendingIntentText;
     clearAcceptBeat();
     setPanelMode('idle'); abandonSession(); setCreateError(null); setIsCreating(false); setJoinError(null); setIsJoining(false);
   }, [abandonSession, clearAcceptBeat]);
@@ -907,9 +994,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const taskChrome = isTaskScreen ? (
     <div className="pointer-events-none absolute inset-x-0 top-0 z-20">
       <div aria-hidden className="h-[52px] w-full bg-gradient-to-b from-apple-canvas via-apple-canvas/80 to-transparent dark:from-night-950 dark:via-night-950/80" />
-      <div className="absolute left-4 top-2 pointer-events-auto sm:left-6 lg:left-8">
+      <div className="absolute start-4 top-2 pointer-events-auto sm:start-6 lg:start-8">
         <GlassCircleButton label={t('cancel')} onClick={cancelTask} testId="task-back">
-          <AlloSymbol name="left" size={20} />
+          <AlloSymbol name="left" size={20} className="rtl:-scale-x-100" />
         </GlassCircleButton>
       </div>
     </div>
@@ -1038,7 +1125,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           reach the page every single time. */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-apple-ink focus:px-4 focus:text-[13px] focus:font-semibold focus:text-white focus:outline-none dark:focus:bg-white dark:focus:text-apple-ink"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-apple-ink focus:px-4 focus:text-[13px] focus:font-medium focus:text-white focus:outline-none dark:focus:bg-white dark:focus:text-apple-ink"
       >
         {t('app.skip')}
       </a>
@@ -1064,6 +1151,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             three controls on the narrowest screen, which is the Hick limit.
             Everything else the capsule used to carry moves into More. */}
         <div className="flex items-center gap-2">
+          {panelMode === 'idle' ? (
+            <nav className="landing-nav hidden items-center sm:flex" aria-label={t('nav.more')}>
+              <a href="/docs" className="landing-nav-link">{t('nav.docs')}</a>
+              <button type="button" className="landing-nav-link" aria-label={savedNavLabel} onClick={() => setShowSaved(true)} data-testid="open-saved">
+                {t('nav.saved')}{savedCount > 0 && <bdi className="tnum">{fmtNumber(lang, savedCount)}</bdi>}
+              </button>
+              <LanguageMenu />
+              <ThemeToggle />
+            </nav>
+          ) : (
           <div className="hidden items-center gap-2.5 sm:flex">
             {/* Docs leaves the glyph capsule and becomes the one NAMED thing
                 in the header. Four unlabeled icons in a row is a guessing
@@ -1072,7 +1169,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 docs. A 13px word is unmistakable and costs no extra tap. */}
             <a
               href="/docs"
-              className="inline-flex min-h-[44px] items-center rounded-full px-2 text-[13px] font-semibold text-apple-ink-muted transition-colors hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-apple-ink/25 dark:text-white/60 dark:hover:text-white dark:focus-visible:ring-white/40"
+              className="inline-flex min-h-[44px] items-center rounded-full px-2 text-[13px] font-medium text-apple-ink-muted transition-colors hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-apple-ink/25 dark:text-white/60 dark:hover:text-white dark:focus-visible:ring-white/40"
             >
               {t('nav.docs')}
             </a>
@@ -1093,7 +1190,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                        ember pill on the rim of the control. */
                     <span
                       aria-hidden
-                      className="absolute -top-1 -right-1 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-ember px-1 text-[10px] font-bold leading-none text-white tnum ring-2 ring-apple-canvas dark:ring-night-900"
+                      className="absolute -top-1 -right-1 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-ember-ink px-1 text-[10px] font-medium leading-none text-white tnum ring-2 ring-apple-canvas dark:ring-night-900"
                     >
                       {savedCount > 99 ? '99+' : savedCount}
                     </span>
@@ -1103,6 +1200,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             </GlassCapsule>
             {panelMode !== 'connected' && <ThemeToggle />}
           </div>
+          )}
           <div className="flex items-center gap-2 sm:hidden">
             {/* ONE instrument cluster on a phone: More and the theme control
                 share a capsule, split by a hairline. Two separate objects
@@ -1144,6 +1242,71 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const inApp = React.useMemo(() => detectInApp(), []);
   const showInAppNotice = inApp.inApp && !inAppDismissed && (inApp.limited || inApp.ios || inApp.android);
 
+  const moreWaysNode = (
+    <section className="landing-more w-full" aria-labelledby="more-ways-title">
+      <h2 id="more-ways-title" className="st-h2">{t('home.moreWays')}</h2>
+      <div>
+              <div className="landing-shortcut w-full">
+                <IntentField
+                  onCreate={handleIntentCreate}
+                  onJoin={handleIntentJoin}
+                  busy={isCreating || isJoining}
+                />
+              </div>
+
+              {/* The two quiet doors (§18): lists, not cards. Nearby says what
+                  it is doing in the subtitle (same words the discovery row
+                  used), Temporary Space opens a chooser instead of putting two
+                  buttons and a recents rail in the hero. */}
+              <div className="landing-utilities flex w-full flex-col" data-testid="home-rows">
+                <RecentDevicesRow onOpen={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }} />
+                {/* My devices comes first: for anyone who has linked a device
+                    it is the shortest path on the page. */}
+                <ListRow
+                  title={t('hop.title')}
+                  subtitle={hop?.devices.length
+                    ? hop.devices.map(d => d.label || t('hop.devices.unnamed')).join(', ')
+                    : t('hop.row.hint')}
+                  trailing={hop?.unread ? (
+                    <span className="rounded-full bg-ember/12 px-2 py-0.5 text-[12px] font-semibold text-ember-ink dark:text-ember" data-testid="home-hop-new">
+                      {t('hop.row.new', { count: hop.unread })}
+                    </span>
+                  ) : undefined}
+                  leading={<MonitorSmartphone className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
+                  onClick={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
+                  testId="home-hop"
+                />
+                <ListRow
+                  title={t('nearby.title')}
+                  subtitle={nearbyStatus || undefined}
+                  leading={(
+                    <span className="relative flex h-3.5 w-3.5 items-center justify-center" aria-hidden>
+                      <span className="st-halo-ring absolute inset-0 rounded-full bg-status-success/35" />
+                      <span className="relative h-1.5 w-1.5 rounded-full bg-status-success" />
+                    </span>
+                  )}
+                  onClick={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+                  testId="home-nearby"
+                />
+                {/* Retention is a fact, not a sentence: it sits in the
+                    trailing slot, so the row reads in one glance. */}
+                <ListRow
+                  title={t('space.entryTitle')}
+                  trailing={(
+                    <span className="text-[13px] font-medium tabular-nums text-apple-ink-muted dark:text-white/45">
+                      {t('space.retention')}
+                    </span>
+                  )}
+                  leading={<Clock3 className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
+                  onClick={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  testId="home-space"
+                />
+              </div>
+
+      </div>
+    </section>
+  );
+
   const idleHeroNode = (
             // Deterministic first paint: the hero renders visible immediately;
             // only the swap-out fades. Never gate first paint on animation.
@@ -1169,7 +1332,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       if (deadLink === 'unreachable' && m) void attemptLinkJoin(m[1].toLowerCase());
                       else handleReceive();
                     }}
-                    className="press ms-auto shrink-0 min-h-[44px] min-w-[44px] text-[13px] font-semibold text-ember-ink dark:text-azure-400 underline decoration-ember-ink/30 dark:decoration-azure-400/30 underline-offset-2 motion-reduce:transition-none"
+                    className="press ms-auto shrink-0 min-h-[44px] min-w-[44px] text-[13px] font-medium text-ember-ink dark:text-azure-400 underline decoration-ember-ink/30 dark:decoration-azure-400/30 underline-offset-2 motion-reduce:transition-none"
                   >
                     {deadLink === 'unreachable' ? t('common.tryAgain') : t('link.tryCode')}
                   </button>
@@ -1186,7 +1349,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   {inApp.ios ? null : (
                     <a
                       href={inApp.intentUrl ?? '#'}
-                      className="ms-auto shrink-0 text-[13px] font-semibold text-[#f06413] underline decoration-[#f06413]/30 underline-offset-2"
+                      className="ms-auto shrink-0 text-[13px] font-medium text-[#f06413] underline decoration-[#f06413]/30 underline-offset-2"
                       data-testid="inapp-open"
                     >
                       {t('inapp.cta')}
@@ -1196,7 +1359,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     type="button"
                     onClick={() => setInAppDismissed(true)}
                     aria-label={t('pair.dismiss')}
-                    className="ms-auto shrink-0 text-[13px] font-medium text-apple-ink-muted dark:text-white/45"
+                    className="ms-auto shrink-0 text-[13px] font-medium text-apple-ink-muted dark:text-white/65"
                   >
                     ×
                   </button>
@@ -1217,12 +1380,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain
                     immediate press feedback and the same target geometry. */}
-                <GlossyButton onClick={handleSend} data-testid="home-send" className="w-full text-[15px] sm:text-[16px] lg:min-h-[56px]" icon={<SendCircleIcon size={18} />} disabled={isCreating}>{t('home.send')}</GlossyButton>
+                <GlossyButton onClick={handleSend} data-testid="home-send" className="w-full" icon={<AlloSymbol name="right" size={20} style={{ transform: 'rotate(-45deg)' }} />} disabled={isCreating}>{t('home.send')}</GlossyButton>
                 <GlossyButton
                   onClick={handleReceive}
                   data-testid="home-receive"
-                  className="w-full text-[15px] sm:text-[16px] lg:min-h-[56px]"
-                  icon={<ReceiveCircleIcon size={18} />}
+                  className="w-full"
+                  icon={<AlloSymbol name="left" size={20} style={{ transform: 'rotate(-45deg)' }} />}
                 >
                   {t('home.receive')}
                 </GlossyButton>
@@ -1231,13 +1394,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   heading → sharing actions → film → secondary tools. */}
               <div className="landing-hero-film st-hide-landscape order-5 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
-              </div>
-              <div className="landing-shortcut order-6 w-full">
-                <IntentField
-                  onCreate={handleIntentCreate}
-                  onJoin={handleIntentJoin}
-                  busy={isCreating || isJoining}
-                />
               </div>
               {/* Stay Connected re-entry: the room this device promised to
                   keep alive is one tap away — history included. Only shown
@@ -1277,7 +1433,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                         data-testid="stay-rejoin"
                         onClick={handleStayRejoin}
                         disabled={isRejoining}
-                        className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card hover:border-ember/45 dark:hover:border-azure-400/50 active:scale-[0.96] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
+                        className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card hover:border-ember/45 dark:hover:border-azure-400/50 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
                       >
                         <span className="relative shrink-0 w-9 h-9 rounded-full bg-ember/10 dark:bg-azure-400/15 flex items-center justify-center text-ember dark:text-azure-400" aria-hidden>
                           {/* Live pulse: this room is still breathing upstream. */}
@@ -1285,11 +1441,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                           <InfinityIcon className="relative w-4 h-4" strokeWidth={2} />
                         </span>
                         <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
-                          <span className="text-[13px] font-semibold text-apple-ink dark:text-white">
+                          <span className="text-[13px] font-medium text-apple-ink dark:text-white">
                             {isRejoining ? t('stay.rejoining') : t('stay.rejoinTitle')}
                           </span>
                           {facts.length > 0 ? (
-                            <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/45 min-w-0">
+                            <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 min-w-0">
                               {facts.map((f, i) => (
                                 <span key={i} className="flex items-center gap-1.5 min-w-0">
                                   {i > 0 && <span className="opacity-50" aria-hidden>·</span>}
@@ -1298,7 +1454,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                               ))}
                             </span>
                           ) : (
-                            <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/45 truncate">
+                            <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 truncate">
                               {t('stay.rejoinHint')}
                             </span>
                           )}
@@ -1308,7 +1464,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             Two circles in one row (ember glyph left, grey
                             button right) made the card read as a pair of
                             buttons rather than one thing you tap. */}
-                        <ArrowRightLeft className="shrink-0 w-4 h-4 text-apple-ink-muted/70 dark:text-white/40 group-hover:text-ember dark:group-hover:text-azure-400 transition-colors duration-200" aria-hidden />
+                        <ArrowRightLeft className="shrink-0 w-4 h-4 text-apple-ink-muted dark:text-white/65 group-hover:text-ember dark:group-hover:text-azure-400 transition-colors duration-200" aria-hidden />
                       </button>
                     </motion.div>
                   );
@@ -1317,55 +1473,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               {/* The rating moved OFF the landing (slop inventory #12):
                   feedback now lives in Settings, reachable but never
                   mid-marketing-page. */}
-              {/* The two quiet doors (§18): lists, not cards. Nearby says what
-                  it is doing in the subtitle (same words the discovery row
-                  used), Temporary Space opens a chooser instead of putting two
-                  buttons and a recents rail in the hero. */}
-              <div className="landing-utilities order-8 flex w-full flex-col" data-testid="home-rows">
-                {/* My devices comes first: for anyone who has linked a device
-                    it is the shortest path on the page. */}
-                <ListRow
-                  title={t('hop.title')}
-                  subtitle={hop?.devices.length
-                    ? hop.devices.map(d => d.label || t('hop.devices.unnamed')).join(', ')
-                    : t('hop.row.hint')}
-                  trailing={hop?.unread ? (
-                    <span className="rounded-full bg-ember/12 px-2 py-0.5 text-[12px] font-semibold text-ember-ink dark:text-ember" data-testid="home-hop-new">
-                      {t('hop.row.new', { count: hop.unread })}
-                    </span>
-                  ) : (
-                    <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/45">{HOP}</span>
-                  )}
-                  leading={<MonitorSmartphone className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
-                  onClick={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
-                  testId="home-hop"
-                />
-                <ListRow
-                  title={t('nearby.title')}
-                  subtitle={nearbyStatus || undefined}
-                  leading={(
-                    <span className="relative flex h-3.5 w-3.5 items-center justify-center" aria-hidden>
-                      <span className="st-halo-ring absolute inset-0 rounded-full bg-status-success/35" />
-                      <span className="relative h-1.5 w-1.5 rounded-full bg-status-success" />
-                    </span>
-                  )}
-                  onClick={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
-                  testId="home-nearby"
-                />
-                {/* Retention is a fact, not a sentence: it sits in the
-                    trailing slot, so the row reads in one glance. */}
-                <ListRow
-                  title={t('space.entryTitle')}
-                  trailing={(
-                    <span className="text-[13px] font-medium tabular-nums text-apple-ink-muted dark:text-white/45">
-                      {t('space.retention')}
-                    </span>
-                  )}
-                  leading={<Clock3 className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
-                  onClick={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
-                  testId="home-space"
-                />
-              </div>
               {createError && (
                 <SystemAlert
                   className="mt-4"
@@ -1462,13 +1569,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     cause with an action beats a spinner that outlives hope. */}
                 {stuckConnecting ? (
                   <div className="mt-5 flex flex-col items-center gap-3">
-                    <p className="text-[13px] font-medium text-apple-ink-muted dark:text-white/55 max-w-[280px] leading-relaxed">
+                    <p className="text-[13px] font-normal text-apple-ink-muted dark:text-white/65 max-w-[280px] leading-relaxed">
                       {longStuckConnecting ? t('connect.stuckLong') : t('connect.stuck')}
                     </p>
                     {!longStuckConnecting && session.isCreator && (
                       <button
                         onClick={handleStuckRetry}
-                        className="flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-4 py-2 bg-white dark:bg-white/[0.06] border border-apple-divider/60 dark:border-white/10 rounded-full text-[13px] font-semibold text-apple-ink dark:text-white active:scale-[0.96] transition-colors"
+                        className="flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-4 py-2 bg-white dark:bg-white/[0.06] border border-apple-divider/60 dark:border-white/10 rounded-full text-[13px] font-medium text-apple-ink dark:text-white active:scale-[0.97] transition-colors"
                       >
                         <RotateCcw className="w-3.5 h-3.5" /> {t('common.tryAgain')}
                       </button>
@@ -1478,7 +1585,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {/* Escape hatch: the creator returns to their pairing screen
                     (the room stays open); the joiner abandons and can enter a
                     fresh code. Never a trap. */}
-                <button onClick={dismissConnecting} className="mt-6 flex items-center gap-1 text-[13px] font-semibold text-status-danger hover:bg-status-danger/10 px-3 py-2 min-h-[44px] min-w-[44px] rounded-full active:scale-[0.96] transition-colors">
+                <button onClick={dismissConnecting} className="mt-6 flex items-center gap-1 text-[13px] font-medium text-status-danger hover:bg-status-danger/10 px-3 py-2 min-h-[44px] min-w-[44px] rounded-full active:scale-[0.97] transition-colors">
                   <AlloSymbol name="close" size={14} /> {t('cancel')}
                 </button>
               </div>
@@ -1522,17 +1629,17 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     }}
                     aria-label={t('pair.renameField')}
                     maxLength={32}
-                    className="min-w-0 flex-1 min-h-[44px] text-[16px] font-semibold text-apple-ink dark:text-white bg-transparent border-b border-ember/50 dark:border-azure-400/50 outline-none px-0.5 py-1"
+                    className="min-w-0 flex-1 min-h-[44px] text-[16px] font-medium text-apple-ink dark:text-white bg-transparent border-b border-ember/50 dark:border-azure-400/50 outline-none px-0.5 py-1"
                   />
                 ) : (
                   <button
                     onClick={startEditName}
                     title={t('pair.renameTitle')}
                     aria-label={t('pair.renameAria', { name: session.deviceName })}
-                    className="group min-w-0 flex-1 min-h-[44px] flex items-center gap-1.5 text-left text-[16px] font-semibold text-apple-ink dark:text-white hover:text-apple-ink dark:hover:text-white transition-colors"
+                    className="group min-w-0 flex-1 min-h-[44px] flex items-center gap-1.5 text-left text-[16px] font-medium text-apple-ink dark:text-white hover:text-apple-ink dark:hover:text-white transition-colors"
                   >
                     <span className="truncate">{session.deviceName}</span>
-                    <Pencil className="w-3 h-3 shrink-0 text-apple-ink-muted/60 dark:text-white/35 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" />
+                    <Pencil className="w-3 h-3 shrink-0 text-apple-ink-muted dark:text-white/65 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" />
                   </button>
                 )}
               </div>
@@ -1542,7 +1649,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <div role="status" className="st-band w-full sm:max-w-[340px] flex items-start gap-2 text-[12px] leading-snug">
                     <Info className="w-3.5 h-3.5 text-ember dark:text-azure-400 shrink-0 mt-px" />
                     <span className="flex-1">
-                      {(() => { const parts = t('pair.autoRename', { name: '\u0000' }).split('\u0000'); return (<>{parts[0]}<span className="font-semibold text-apple-ink dark:text-white">{session.autoAdjustedName}</span>{parts[1]}</>); })()}
+                      {(() => { const parts = t('pair.autoRename', { name: '\u0000' }).split('\u0000'); return (<>{parts[0]}<span className="font-medium text-apple-ink dark:text-white">{session.autoAdjustedName}</span>{parts[1]}</>); })()}
                     </span>
                     <button onClick={() => setDismissedNameNotice(true)} aria-label={t('pair.dismiss')} className="shrink-0 min-w-[44px] min-h-[44px] -m-[12px] flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors">
                       <AlloSymbol name="close" size={12} />
@@ -1560,7 +1667,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 const bytes = msgs.reduce((n, m) => n + (m.attachment?.status === 'complete' ? (m.attachment.size ?? 0) : 0), 0);
                 const stat = (label: string, value: React.ReactNode) => (
                   <div key={label} className="flex-1 flex flex-col items-center gap-1 py-1">
-                    <span className="text-[16px] font-bold text-apple-ink dark:text-white tnum leading-none">{value}</span>
+                    <span className="text-[16px] font-medium text-apple-ink dark:text-white tnum leading-none">{value}</span>
                     <span className="st-eyebrow">{label}</span>
                   </div>
                 );
@@ -1607,11 +1714,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onClick={copyLink}
                   className="w-full flex items-center gap-3 px-1 py-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors text-left"
                 >
-                  <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-black/[0.055] text-apple-ink-muted dark:bg-white/[0.07] dark:text-white/45">
+                  <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-black/[0.055] text-apple-ink-muted dark:bg-white/[0.07] dark:text-white/65">
                     <Link2 className="w-4 h-4" />
                   </span>
                   <span className="flex flex-col min-w-0 flex-1">
-                    <span className="text-[13px] font-semibold text-apple-ink dark:text-white">{copiedLink ? t('conn.inviteCopied') : t('conn.invite')}</span>
+                    <span className="text-[13px] font-medium text-apple-ink dark:text-white">{copiedLink ? t('conn.inviteCopied') : t('conn.invite')}</span>
                     <span className="text-[12px] text-apple-ink-muted dark:text-white/60 truncate">{t('conn.inviteHint')}</span>
                   </span>
                 </button>
@@ -1656,7 +1763,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   initial={{ opacity: 0, y: 4 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.35, duration: 0.3, ease: EASE }}
-                  className="mt-3 text-[13px] font-medium text-apple-ink-muted dark:text-white/50"
+                  className="mt-3 text-[13px] font-medium text-apple-ink-muted dark:text-white/65"
                 >
                   {t('conn.ready')}
                 </motion.p>
@@ -1667,7 +1774,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     </div>
   );
   const footerNode = (
-    <footer className="shrink-0 mt-4 border-t border-black/[0.06] px-5 pt-8 pb-[max(env(safe-area-inset-bottom),24px)] dark:border-white/[0.08] sm:px-6 sm:pt-10 sm:pb-8 lg:px-8 2xl:px-12">
+    <footer data-testid="landing-footer" className="shrink-0 mt-4 border-t border-black/[0.06] px-6 pt-8 pb-[max(env(safe-area-inset-bottom),24px)] dark:border-white/[0.08] sm:pt-10 sm:pb-8 lg:px-8 2xl:px-12">
       {/* The front door's footer (DESIGN.md §20d): text links only. No icon
           row, no social buttons, no marketing band. Every link keeps a 44px
           hit area even though the label is 13px — that is what closes B20.
@@ -1678,26 +1785,24 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           the link row is a real <nav> with a name that describes it — it
           used to be labelled with the footer.language string, which told a
           screen reader the wrong thing about the links inside it. */}
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-7 sm:gap-8">
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-8">
         <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between sm:gap-10">
-          <div className="flex min-w-0 flex-col gap-2.5">
+          <div className="flex min-w-0 flex-col gap-3">
             <BrandLockup className="self-start" />
-            <p className="max-w-[34ch] text-[13px] font-medium leading-relaxed text-apple-ink-muted dark:text-white/55">
+            <p className="max-w-[34ch] text-[13px] font-normal leading-relaxed text-apple-ink-muted dark:text-white/65">
               {t('footer.trust')}
             </p>
             {/* The one line that answers "will this work on MY things?"
                 without a support page. Same dot + wording as the long-form
                 footer, so the two footers describe one product. */}
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-medium text-apple-ink-muted dark:text-white/45">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-normal text-apple-ink-muted dark:text-white/65">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-success" aria-hidden />
               iPhone · Android · Windows · macOS · Linux
             </p>
           </div>
-          {/* On a phone the five links are one even band across the column,
-              not a left-hugging cluster with a ragged tail — the same width
-              the brand block occupies, so the footer reads as one grid. From
-              sm up they go back to a tight right-aligned group. */}
-          <nav aria-label={t('footer.read')} className="flex w-full items-center justify-between gap-x-3 sm:w-auto sm:justify-end sm:gap-x-4">
+          {/* A two-column phone grid gives translated labels room to wrap
+              without squeezing targets. Desktop links form a quiet group. */}
+          <nav aria-label={t('footer.read')} className="grid w-full grid-cols-2 gap-x-6 sm:flex sm:w-auto sm:max-w-[55%] sm:flex-wrap sm:justify-end sm:gap-x-6">
             {[
               { label: t('nav.docs'), href: '/docs' },
               { label: t('nav.guides'), href: '/guides' },
@@ -1708,22 +1813,20 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <a
                 key={item.href}
                 href={item.href}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center text-[13px] font-medium text-apple-ink-muted decoration-[1px] underline-offset-[5px] transition-colors hover:text-apple-ink hover:underline dark:text-white/60 dark:hover:text-white"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-apple-ink-muted decoration-[1px] underline-offset-[5px] transition-colors hover:text-apple-ink hover:underline dark:text-white/60 dark:hover:text-white"
               >
-                {item.label}
+                <span className="min-w-0 break-words [hyphens:auto]">{item.label}</span>
               </a>
             ))}
           </nav>
         </div>
-        {/* Language and copyright share one row at every width. Stacked on a
-            phone the globe sat alone above the ©, which read as a stray icon
-            rather than a footer baseline — and cost 44px of height for it. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-black/[0.05] pt-4 dark:border-white/[0.06]">
+        {/* Let the utility row wrap naturally; never compress its targets. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-black/[0.05] pt-4 dark:border-white/[0.06]">
           <div className="flex flex-wrap items-center gap-x-5">
             {/* The current language, named, opening the same sheet the header
                 uses — so a visitor never has to hunt for the switcher. */}
             <span className="inline-flex min-h-[44px] items-center">
-              <LanguageMenu />
+              <LanguageMenu inline />
             </span>
             {/* The maker sits with the language control, not across the row
                 with the copyright: both are "who and how you read this
@@ -1756,7 +1859,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       <div className="mx-auto flex w-full max-w-[1200px] items-center justify-between gap-x-5 gap-y-0.5 flex-wrap">
         <BrandLockup compact className="select-none order-1" />
         <XProfileLink testId="footer-x-app" className="order-2 sm:order-3" />
-        <nav className="order-3 sm:order-2 w-full sm:w-auto sm:ml-auto flex items-center justify-between sm:justify-start gap-4 sm:gap-7 pt-0.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/55">
+        <nav className="order-3 sm:order-2 w-full sm:w-auto sm:ml-auto flex items-center justify-between sm:justify-start gap-4 sm:gap-7 pt-0.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65">
           <a href="/docs" className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] hover:text-apple-ink dark:hover:text-white transition-colors">{t('nav.docs')}</a>
           <a href="/about" className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] hover:text-apple-ink dark:hover:text-white transition-colors">{t('nav.about')}</a>
           <a href="/privacy" className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] hover:text-apple-ink dark:hover:text-white transition-colors">{t('nav.privacy')}</a>
@@ -1785,8 +1888,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         >
           <div className="flex flex-col items-center gap-3 px-10 py-8 rounded-[24px] border-2 border-dashed border-ember/50 dark:border-azure-400/50">
             <UploadFolder />
-            <p className="text-[17px] font-semibold text-apple-ink dark:text-white">{t('drop.send')}</p>
-            <p className="text-[13px] font-medium text-apple-ink-muted dark:text-white/50">{t('drop.hint')}</p>
+            <p className="text-[17px] font-normal text-apple-ink dark:text-white">{t('drop.send')}</p>
+            <p className="text-[13px] font-normal text-apple-ink-muted dark:text-white/65">{t('drop.hint')}</p>
           </div>
         </motion.div>
       )}
@@ -1854,12 +1957,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <span className="flex items-center justify-center w-7 h-7 rounded-[8px] bg-ember/10 border border-ember/20 text-ember shrink-0" aria-hidden>
                 <ThisDeviceIcon className="w-4 h-4" />
               </span>
-              <span className="text-[13px] font-semibold text-apple-ink dark:text-white truncate max-w-[110px]">{session.deviceName}</span>
-              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-apple-ink-muted/60 dark:text-white/30" />
+              <span className="text-[13px] font-medium text-apple-ink dark:text-white truncate max-w-[110px]">{session.deviceName}</span>
+              <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-apple-ink-muted dark:text-white/65" />
               <span className={cn(
                 "relative flex items-center justify-center w-7 h-7 rounded-[8px] shrink-0 transition-colors",
                 session.connectionType === 'disconnected'
-                  ? "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted/60 dark:text-white/30"
+                  ? "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
                   : session.connectionType === 'connecting'
                     ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
                     : "bg-status-success/10 border border-status-success/20 text-status-success"
@@ -1872,13 +1975,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {/* Room-aware header (F13): a 3+ device room leads with the
                     device COUNT — never "Connected to Windows PC" for a whole
                     room. The two-device room keeps the partner's name. */}
-                <span className="text-[12px] font-semibold text-apple-ink dark:text-white truncate max-w-[130px]">
+                <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[130px]">
                   {(session.peers?.filter(p => !p.isSelf).length ?? 0) > 1
                     ? t('room.deviceCount', { count: String((session.peers?.length ?? 0)) })
                     : (session.partnerName || t('chat.pairedDevice'))}
                 </span>
                 {(session.peers?.filter(p => !p.isSelf).length ?? 0) > 1 ? (
-                  <span data-testid="room-device-count" className="text-[12px] font-medium text-apple-ink-muted dark:text-white/45">
+                  <span data-testid="room-device-count" className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
                     {(() => {
                       const list = session.peers?.filter(p => !p.isSelf) ?? [];
                       const parts: string[] = [];
@@ -1920,7 +2023,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               {/* Label follows the pane's actual job: the three-step guide
                   while idle, "Room" once a session exists (pairing, connect,
                   live). One header, no mixed messages. */}
-              <span className="text-[13px] font-semibold text-apple-ink dark:text-white">{panelMode === 'idle' ? t('room.idleTitle') : t('room.title')}</span>
+              <span className="text-[13px] font-medium text-apple-ink dark:text-white">{panelMode === 'idle' ? t('room.idleTitle') : t('room.title')}</span>
             </>
           )}
         </div>
@@ -1941,7 +2044,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 onClick={() => setShowSettings(true)}
                 aria-label={t('settings.title')}
                 title={t('settings.title')}
-                className="flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 active:scale-[0.96] text-apple-ink-muted/70 dark:text-white/50 hover:text-apple-ink dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
+                className="flex items-center justify-center min-w-[44px] min-h-[44px] rounded-full transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-150 active:scale-[0.97] text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.07]"
               >
                 <SettingsIcon className="w-[18px] h-[18px]" aria-hidden />
               </button>
@@ -1964,7 +2067,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 transition={{ duration: 0.28, ease: EASE }}
                 className="h-full flex flex-col min-h-0"
               >
-                <ChatView panelMode="embedded" />
+                <ChatView panelMode="embedded" intakeError={createError?.text} />
               </motion.div>
             </div>
           </Suspense>
@@ -1995,7 +2098,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <div className="w-full max-w-[420px] space-y-3.5">
                     {[t('room.step.1'), t('room.step.2'), t('room.step.3')].map((step, i) => (
                       <div key={i} className="flex items-center gap-3">
-                        <span className="shrink-0 w-7 h-7 rounded-full bg-ember/[0.1] dark:bg-ember/[0.16] text-ember dark:text-azure-400 text-[13px] font-bold flex items-center justify-center">{i + 1}</span>
+                        <span className="shrink-0 w-7 h-7 rounded-full bg-ember/[0.1] dark:bg-ember/[0.16] text-ember dark:text-azure-400 text-[13px] font-medium flex items-center justify-center">{i + 1}</span>
                         <span className="text-[16px] font-medium text-apple-ink/80 dark:text-white/65 leading-snug">{step}</span>
                       </div>
                     ))}
@@ -2030,11 +2133,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       />
                     </div>
                   )}
-                  <p className="text-[16px] font-semibold text-apple-ink dark:text-white mb-1.5">
+                  <p className="text-[16px] font-normal text-apple-ink dark:text-white mb-1.5">
                     {panelMode === 'sending' && (isCreating && !session.secret ? t('create.creating') : t('room.created'))}
                     {panelMode === 'receiving' && t('room.waiting')}
                   </p>
-                  <p className="text-[13px] text-apple-ink-muted dark:text-white/50 max-w-[300px] leading-relaxed mb-7">
+                  <p className="text-[13px] text-apple-ink-muted dark:text-white/65 max-w-[300px] leading-relaxed mb-7">
                     {panelMode === 'sending' && (isCreating && !session.secret ? t('room.setup') : t('room.sendHint'))}
                     {panelMode === 'receiving' && t('room.receiveHint')}
                   </p>
@@ -2045,7 +2148,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <ol className="w-full max-w-[340px] mb-6 flex flex-col gap-3 text-left">
                     {[t('room.step.1'), t('room.step.2'), t('room.step.3')].map((step, i) => (
                       <li key={i} className="flex items-start gap-3">
-                        <span className="shrink-0 w-6 h-6 rounded-full bg-ember/[0.12] dark:bg-azure-400/[0.16] text-ember dark:text-azure-400 text-[12px] font-bold flex items-center justify-center mt-px">{i + 1}</span>
+                        <span className="shrink-0 w-6 h-6 rounded-full bg-ember/[0.12] dark:bg-azure-400/[0.16] text-ember dark:text-azure-400 text-[12px] font-medium flex items-center justify-center mt-px">{i + 1}</span>
                         <span className="text-[13px] font-medium text-apple-ink/80 dark:text-white/70 leading-snug">{step}</span>
                       </li>
                     ))}
@@ -2061,15 +2164,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     <div className="mt-3.5 grid grid-cols-3 gap-2.5" aria-hidden>
                       <span className="st-glyph st-glyph-ember aspect-[4/3] flex-col gap-1.5">
                         <ImageIcon className="w-4.5 h-4.5" />
-                        <span className="text-[12px] font-semibold leading-none">{t('attach.photos')}</span>
+                        <span className="text-[12px] font-medium leading-none">{t('attach.photos')}</span>
                       </span>
                       <span className="st-glyph aspect-[4/3] flex-col gap-1.5">
                         <FileIcon className="w-4.5 h-4.5" />
-                        <span className="text-[12px] font-semibold leading-none">{t('attach.files')}</span>
+                        <span className="text-[12px] font-medium leading-none">{t('attach.files')}</span>
                       </span>
                       <span className="st-glyph aspect-[4/3] flex-col gap-1.5">
                         <Link2 className="w-4.5 h-4.5" />
-                        <span className="text-[12px] font-semibold leading-none">{t('composer.teach.paste')}</span>
+                        <span className="text-[12px] font-medium leading-none">{t('composer.teach.paste')}</span>
                       </span>
                     </div>
                   </div>
@@ -2118,9 +2221,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 Keep the same source order as the phone, not a CSS reorder. */}
             <div className="w-full min-w-0">{idleHeroNode}</div>
           </div>
+          <LandingActivity />
+          <ThreeThings />
           <BrowserCompatibility />
-          <ThreeThings onOpenSpace={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('create'); }} />
-          <WebsiteHandoff />
+          {moreWaysNode}
           <LandingFaq />
           {/* No repeat CTA down here. The hero already owns Send / Receive,
               and a second pair at the foot of the page made the same two
@@ -2210,7 +2314,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               transition={{ duration: 0.3, ease: EASE }}
               className="h-full"
             >
-              <ChatView panelMode="standalone" />
+              <ChatView panelMode="standalone" intakeError={createError?.text} />
             </motion.div>
           </Suspense>
         ) : (
@@ -2233,9 +2337,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </ScreenStack>
                   {panelMode === 'idle' && (
                     <div className="w-full">
+                      <LandingActivity />
+                      <ThreeThings />
                       <BrowserCompatibility />
-                      <ThreeThings onOpenSpace={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('create'); }} />
-                      <WebsiteHandoff />
+                      {moreWaysNode}
                       <LandingFaq />
                     </div>
                   )}
@@ -2252,9 +2357,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-4" onClick={() => setShowQRScan(false)}>
             <motion.div ref={qrScanTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[360px] bg-white dark:bg-surface-dark rounded-[24px] p-6 shadow-2xl relative" role="dialog" aria-modal="true" aria-label={t('receive.scan')}>
               <button onClick={() => setShowQRScan(false)} className="absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-full bg-apple-parchment dark:bg-white/5 flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:hover:text-white transition-colors z-10" aria-label={t('common.close')}><AlloSymbol name="close" size={16} /></button>
-              <kbd aria-hidden="true" className="hidden sm:inline absolute top-5 right-16 px-1.5 py-0.5 rounded-[8px] border border-apple-divider dark:border-white/10 bg-white/60 dark:bg-white/5 text-[12px] font-medium text-apple-ink-muted/80 dark:text-white/40">Esc</kbd>
-              <h3 className="text-[16px] font-semibold text-apple-ink dark:text-white mb-2">{t('qr.scan.title')}</h3>
-              <p className="text-[13px] text-apple-ink-muted dark:text-white/50 mb-4">{t('qr.scan.body')}</p>
+              <kbd aria-hidden="true" className="hidden sm:inline absolute top-5 right-16 px-1.5 py-0.5 rounded-[8px] border border-apple-divider dark:border-white/10 bg-white/60 dark:bg-white/5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
+              <h3 className="text-[16px] font-medium text-apple-ink dark:text-white mb-2">{t('qr.scan.title')}</h3>
+              <p className="text-[13px] text-apple-ink-muted dark:text-white/65 mb-4">{t('qr.scan.body')}</p>
               {/* Skeleton, not a text spinner: the lazy camera chunk loads in
                   under a circle-slash frame on warm caches, but on cold ones
                   the shell holds the scanner's exact place — same height, same
@@ -2267,13 +2372,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </div>
                 }
               >
-                <QRScanner onScan={handleQRScan} onErrorFallback={() => { setShowQRScan(false); }} />
+                <QRScanner onScan={handleQRScan} onErrorFallback={returnToCode} />
               </Suspense>
-              {/* Underlined always, not on hover: a touch screen has no hover,
-                  so the only escape from a dead camera looked like a caption. */}
+              {/* A real recovery action, with the same touch target as Scan. */}
               <button
-                onClick={() => setShowQRScan(false)}
-                className="mt-4 text-[13px] font-semibold text-apple-ink-muted underline underline-offset-2 hover:text-apple-ink dark:hover:text-white transition-colors"
+                onClick={returnToCode}
+                className="mt-4 min-h-[44px] px-3 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.045] dark:bg-white/[0.07] hover:bg-black/[0.08] dark:hover:bg-white/[0.12] transition-colors"
               >
                 {t('qr.scan.typeCode')}
               </button>
@@ -2290,8 +2394,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   close/Esc controls — instruction text can never run under
                   them again. */}
               <button onClick={() => setShowQROverlay(false)} className="absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-full bg-apple-parchment dark:bg-white/5 flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:hover:text-white transition-colors" aria-label={t('common.close')}><AlloSymbol name="close" size={16} /></button>
-              <kbd aria-hidden="true" className="hidden sm:inline absolute top-5 right-16 px-1.5 py-0.5 rounded-[8px] border border-apple-divider dark:border-white/10 bg-white/60 dark:bg-white/5 text-[12px] font-medium text-apple-ink-muted/80 dark:text-white/40">Esc</kbd>
-              <p className="text-[16px] font-semibold text-apple-ink dark:text-white mb-2">{t('qr.display.title')}</p>
+              <kbd aria-hidden="true" className="hidden sm:inline absolute top-5 right-16 px-1.5 py-0.5 rounded-[8px] border border-apple-divider dark:border-white/10 bg-white/60 dark:bg-white/5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
+              <p className="text-[16px] font-normal text-apple-ink dark:text-white mb-2">{t('qr.display.title')}</p>
               <p className="text-[13px] text-apple-ink-muted dark:text-white/60 mb-4 leading-relaxed">
                 {(() => { const parts = t('qr.display.body', { receive: '\u0000' }).split('\u0000'); return (<>{parts[0]}<strong className="text-apple-ink dark:text-white">{t('qr.display.receive')}</strong>{parts[1]}</>); })()}
               </p>
@@ -2307,7 +2411,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 <button
                   onClick={() => { void copyLink(); }}
                   data-testid="qr-copy"
-                  className="flex-1 flex items-center justify-center gap-2 h-11 rounded-full bg-apple-parchment dark:bg-white/[0.07] text-[13px] font-semibold text-apple-ink dark:text-white transition-colors active:scale-[0.96]"
+                  className="flex-1 flex items-center justify-center gap-2 h-11 rounded-full bg-apple-parchment dark:bg-white/[0.07] text-[13px] font-medium text-apple-ink dark:text-white transition-colors active:scale-[0.97]"
                 >
                   {copiedLink ? <AlloSymbol name="check" size={16} className="text-status-success" /> : <Copy className="w-4 h-4 text-apple-ink-muted dark:text-white/60" />}
                   {copiedLink ? t('action.copied') : t('action.copy')}
@@ -2322,7 +2426,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   testId="qr-share"
                 />
               </div>
-              <button onClick={() => setShowQROverlay(false)} className="w-full mt-2 py-2.5 min-h-[44px] rounded-full text-[13px] font-semibold text-apple-ink-muted dark:text-white/50 hover:text-apple-ink dark:hover:text-white transition-colors">{t('qr.close')}</button>
+              <button onClick={() => setShowQROverlay(false)} className="w-full mt-2 py-2.5 min-h-[44px] rounded-full text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors">{t('qr.close')}</button>
             </motion.div>
           </motion.div>
         )}
@@ -2333,7 +2437,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         open={showSettings}
         editDeviceName={settingsEditName}
         onClose={() => { setShowSettings(false); setSettingsEditName(false); }}
-        onOpenSaved={() => { setShowSettings(false); setSettingsEditName(false); setShowSaved(true); }}
+        onOpenSaved={() => { setSettingsEditName(false); setShowSaved(true); }}
       />
       </Suspense>
       {hopMounted && (
@@ -2363,7 +2467,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               into rows under the floating ✕ (which is why an 8px top inset
               was added), so the sheet never said what it was. */}
           <div className="mb-1 flex items-center justify-between gap-3 pr-9">
-            <h2 id="more-title" className="text-[20px] font-semibold tracking-[-0.01em] text-apple-ink dark:text-white">{t('nav.more')}</h2>
+            <h2 id="more-title" className="text-[20px] font-medium tracking-[-0.01em] text-apple-ink dark:text-white">{t('nav.more')}</h2>
           </div>
           {/* Mine → learn → legal, split by quiet hairlines instead of one
               undifferentiated stack of eight. The split needs no words, so
@@ -2384,7 +2488,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               affordance — this row used to show a leading icon AND the
               menu's own globe, so it read as a different kind of row. */}
           <div className="flex min-h-[52px] items-center gap-3 border-b border-apple-divider/70 px-1 py-1 dark:border-white/[0.08]" data-testid="more-language">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center text-apple-ink-muted dark:text-white/55">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center text-apple-ink-muted dark:text-white/65">
               <Languages className="h-4 w-4" strokeWidth={1.6} aria-hidden />
             </span>
             <span className="min-w-0 flex-1 text-[16px] font-medium text-apple-ink dark:text-white">{t('settings.language')}</span>
@@ -2408,7 +2512,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {/* Every sheet says what it is. This one used to start straight into
               two rows under a floating ✕, which read as a stray popover. */}
           <div className="mb-1 flex items-center justify-between gap-3 pr-9">
-            <h2 id="space-sheet-title" className="text-[20px] font-semibold tracking-[-0.01em] text-apple-ink dark:text-white">{t('space.entryTitle')}</h2>
+            <h2 id="space-sheet-title" className="text-[20px] font-medium tracking-[-0.01em] text-apple-ink dark:text-white">{t('space.entryTitle')}</h2>
           </div>
           <ListRow title={t('space.createCta')} subtitle={t('space.entryHint')} leading={<AlloSymbol name="plus" size={16} />} onClick={() => setSpaceSheet('create')} testId="space-sheet-create" />
           <ListRow title={t('space.joinTitle')} leading={<Link2 className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => setSpaceSheet('join')} testId="space-sheet-join" />

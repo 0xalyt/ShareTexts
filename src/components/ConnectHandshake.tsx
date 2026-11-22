@@ -20,7 +20,8 @@
  */
 import React from 'react';
 import { motion } from 'motion/react';
-import { Check, Monitor, Smartphone } from 'lucide-react';
+import { Monitor, Smartphone } from 'lucide-react';
+import { AlloSymbol } from './AlloSymbol';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
 import { useMotionPreference } from '../lib/useMotionPreference';
@@ -109,7 +110,7 @@ export function ConnectHandshake({ phase, localIcon = 'phone', partnerName, quie
             data-testid="connect-check"
             className="st-connect-check absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-status-success shadow-[0_2px_8px_-2px_rgba(52,199,89,0.5)]"
           >
-            <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />
+            <AlloSymbol name="check" size={14} className="text-white" />
           </span>
         )}
       </div>
@@ -120,7 +121,7 @@ export function ConnectHandshake({ phase, localIcon = 'phone', partnerName, quie
               place, so the block never flashes or jumps. */}
           <p
             aria-live="polite"
-            className="min-h-[18px] min-w-[120px] text-center text-[13px] font-semibold text-apple-ink dark:text-white/85"
+            className="min-h-[18px] min-w-[120px] text-center text-[13px] font-normal text-apple-ink dark:text-white/85"
             data-testid="connect-status"
           >
             {status}

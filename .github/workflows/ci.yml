@@ -33,6 +33,9 @@ jobs:
       - name: Typecheck client
         run: npm run lint
 
+      - name: Rich-text selection and toggle regression
+        run: npm run verify:richtext
+
       - name: Typecheck worker
         run: npm run worker:typecheck
 
@@ -46,7 +49,7 @@ jobs:
           test "$(getent ahostsv4 sharetext-signaling.alighttt.workers.dev | head -1 | cut -d' ' -f1)" = '0.0.0.0'
 
       - name: Worker protocol suite (emulator)
-        run: npm run worker:test && node scripts/verify-worker-endpoint.mjs
+        run: npm run worker:test && node scripts/verify-worker-endpoint.mjs && node scripts/verify-product.mjs
 
       - name: Build
         run: npm run build
@@ -94,12 +97,22 @@ jobs:
         run: BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-ci-worker.mjs
 
       - name: Nearby opt-in lifecycle
-        if: matrix.browsers == 'chromium'
-        run: BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
+        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
 
       - name: Nearby invite acceptance and two-way room
         if: matrix.browsers != 'webkit'
         run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-accept.mjs
+
+      - name: Responsive Settings preferences
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-settings-preferences.mjs
+
+      - name: Hop (My devices) link once, send any time
+        # Two devices on one loopback IP; start from a fresh Worker's quotas.
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-hop.mjs
 
       - name: Composer geometry gate
         # Earlier browser gates share one loopback IP and spend its quotas.
