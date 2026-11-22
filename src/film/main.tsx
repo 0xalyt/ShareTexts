@@ -5,6 +5,7 @@ import { FilmStage } from './FilmStage';
 import { HeroCut } from './HeroCut';
 import { LaunchFilm } from './LaunchFilm';
 import { ReferenceFilm } from './ReferenceFilm';
+import { StoryFilm } from './StoryFilm';
 
 const root = document.getElementById('film-root');
 if (!root) throw new Error('film-root missing');
@@ -18,8 +19,9 @@ if (!root) throw new Error('film-root missing');
 const hero = /(?:^|[?&])mode=hero(?:&|$)/.test(window.location.search);
 const launch = new URLSearchParams(window.location.search).get('mode') === 'launch';
 const reference = new URLSearchParams(window.location.search).get('mode') === 'reference';
+const story = new URLSearchParams(window.location.search).get('mode') === 'story';
 // Authoring uses an explicit palette, never the renderer machine's OS theme.
-if (launch || reference) {
+if (launch || reference || story) {
   const dark = new URLSearchParams(location.search).get('theme') === 'dark';
   document.documentElement.classList.toggle('dark', dark);
   document.documentElement.style.background = dark ? '#181818' : '#fff';
@@ -27,5 +29,5 @@ if (launch || reference) {
 }
 
 createRoot(root).render(
-  <I18nProvider>{reference ? <ReferenceFilm /> : launch ? <LaunchFilm /> : hero ? <HeroCut /> : <FilmStage />}</I18nProvider>,
+  <I18nProvider>{story ? <StoryFilm /> : reference ? <ReferenceFilm /> : launch ? <LaunchFilm /> : hero ? <HeroCut /> : <FilmStage />}</I18nProvider>,
 );

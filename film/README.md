@@ -1,6 +1,74 @@
 # ShareTexts product film
 
-## V6 reference-inspired edit
+## V7 story-led edit
+
+The 30-second cut starts with a photo on the wrong screen, introduces ShareTexts
+through real code pairing and a photo receipt, then returns to the same desk with
+the problem resolved. Text/a maps link, an original itinerary PDF and visibly
+moving NASA launch footage show different content rather than repeating one image.
+The surrounding desktop and phone gallery are editorial illustrations; ShareTexts
+itself is footage of two real clients against the local Worker. No chat or transport
+state is fabricated, and edited timings are not transfer-speed claims.
+
+Authoring lives in `src/film/StoryFilm.tsx` and `story-film.css`, selected only by
+`film.html?mode=story`; it does not enter the public application bundle.
+Allo (ROND 0, display opsz 32) and the native ShareTexts symbol stay in use.
+Encoded copy is English; runtime controls and the hidden description stay localized.
+
+### Reproduce V7
+
+Requires the project dependencies, Playwright Chrome, ffmpeg, Python 3 with Pillow
+and fonttools[woff]. No Blender is required for this 2.5D cut. With the local Worker
+on 8787, start the app on 3044 with **both** `VITE_CI_LOCAL_WORKER=1` and
+`VITE_SIGNALING_URL=http://localhost:8787`; never capture production signaling.
+`FILM_UI_BASE_URL` overrides the local app URL.
+
+```sh
+python3 scripts/make-story-fixtures.py
+node scripts/capture-story-ui.mjs
+FILM_THEME=dark node scripts/capture-story-ui.mjs
+node scripts/capture-reference-pairing.mjs
+node scripts/render-story-film.mjs probe
+node scripts/render-story-film.mjs render
+FILM_THEME=dark node scripts/render-story-film.mjs render
+FILM_FRAMING=phone node scripts/render-story-film.mjs render
+FILM_THEME=dark FILM_FRAMING=phone node scripts/render-story-film.mjs render
+```
+
+The fixture generator preserves existing captured payloads and creates the original
+PDF artwork and cached blurred colour fields under ignored `film/out/`. Cached
+RGBA fields retain the moving colour treatment without live large-radius filters.
+Both theme captures require `captureVersion: 4`; the editor uses semantic states
+and measured screen/action anchors, not recorder wall-clock times.
+
+Families are `sharetexts-story-v7-{light,dark}`; mobile adds `-mobile`. Inline files
+are 30 seconds/60 fps, H.264/yuv420p/bt709, fast-start and muted, at 1440×810 desktop
+or independently composed 960×720 phone. Two-pass 720 kbps keeps each below 3 MB;
+matching opening posters stay below 150 KB. Optional desktop `-full.mp4` retains
+1920×1080 with an original synthesized score and is never preloaded.
+`FILM_PREVIEW=1 FILM_FPS=30` writes an editorial preview under the family’s ignored
+output directory instead of replacing production assets. FPS-specific frame folders
+and an explicit encoded-frame cap prevent a previous preview’s frames leaking into
+a later export. `FILM_RANGE=a:b` is only for a bounded change with a complete,
+otherwise unchanged frame set; use a full render after composition changes.
+Review decoded contacts and full-speed playback, not just authoring stills.
+
+### V7 sources
+
+- Three licensed [Unsplash photographs](https://help.unsplash.com/en/articles/2511245-unsplash-license),
+  image IDs `photo-1464822759023-fed622ff2c3b`, `photo-1470770841072-f978cf4d019e`
+  and `photo-1501785888041-af3ef285b470`. Exact download URLs and provenance are
+  generated in `film/out/story-fixtures/sources.json`.
+- NASA, [Artemis I Launch (Press Site)](https://images-assets.nasa.gov/video/Artemis%20I%20Launch%202022%20CU%20tracking%20from%20Press%20Site_compressed/collection.json),
+  52–64.5 seconds retimed 2.5× into a five-second, muted payload, `Launch — NASA.mp4`.
+  The actual received payload supplies the moving video pixels, aligned to the
+  captured native player. [NASA media-use guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/)
+  applies; NASA does not endorse ShareTexts.
+- Itinerary artwork, colour fields and score are original.
+- Device chrome is vendored from [Stageshow](https://github.com/benjitaylor/skills/tree/299140fafd08df55a9c234e610c3f64af3f45531/stageshow)
+  under MIT; its license and attribution are retained in `src/film/story-kit/`.
+
+## V6 reference-inspired edit (earlier authoring study)
 
 The 24-second editorial cut uses the owner's Fastlane *Claude for Ads* reference
 for close-up UI staging, layered surfaces, object-preserving transitions and the
@@ -99,4 +167,4 @@ The cinematic hero budget is **< 3,000,000 bytes per inline MP4**, with each pos
 - NASA, *Earth Views from the ISS*, media ID `NHQ_2019_0626_Earth Views from the ISS`: [original collection](https://images-assets.nasa.gov/video/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS/collection.json), [media-use guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/). Use an Earth-only five-second excerpt with original audio removed, a derived still and a ZIP containing it. In `film/out/fixtures`, name them `Earth — NASA.mp4`, `Earth — NASA.jpg` and `Earth photos.zip`. NASA is credited in visible filenames/source imagery and does not endorse ShareTexts.
 - Craft: [Serena-inspected launch reference](https://x.com/bot/status/2112252507762368684), [device frames](https://www.ui-skills.com/skills/ibelick/device-frames), [animation principles](https://www.userinterface.wiki/12-principles-of-animation), [Detail](https://detail.design/), Preet Suthar on [frame budgets](https://preetsuthar.me/writing/every-frame-has-16ms), [springs](https://preetsuthar.me/writing/what-a-spring-actually-is) and [shape joining](https://preetsuthar.me/writing/how-shapes-melt-into-each-other). Reference footage is not redistributed.
 
-**Release gate:** V4 was rejected and must not ship. Review V5 at full speed and send decoded contact sheets before release. Verify distinct download/bookmark actions, separate photo receipt, theme-equivalent states, fixed movie-space cursor size, visible dark hardware and readable copy confirmation. Keep preload/player poster equality, matching theme families, codec/duration checks and the dev-only bundle boundary. Run the local build/player gates and handle Devin Review before merging.
+**Release gate:** V7 is the current delivery; earlier authoring studies are not selected by the player. Review decoded contacts and full-speed playback in all four cuts. Verify the opening handoff has no text ghosting, the laptop-arrival cue is readable, the received video visibly moves, and background words do not obscure meaning. Keep real copy/download confirmations, semantic theme equivalence, cursor targeting, matching poster/opening frames, codec/duration/budget checks and the dev-only bundle boundary. Verify phone WebKit before play as well as playback, without a duplicate poster or an outer decorative backdrop. Run the local build/player gates and settle CI and Devin Review before merging.
