@@ -23,7 +23,10 @@ if (![24, 30, 60].includes(fps)) throw Error('FILM_FPS must be 24, 30 or 60');
 const range = process.env.FILM_RANGE?.split(':').map(Number) || [0, duration];
 if (range.length !== 2 || range.some(t => !Number.isFinite(t)) || range[0] < 0 || range[1] > duration || range[0] >= range[1]) throw Error('FILM_RANGE must be start:end seconds within 0:24');
 const probes = [0, .65, 1.3, 2.3, 3.65, 4.8, 5.5, 6.65, 7.5, 8.5, 9.8, 11.2, 12.8, 13.8, 14.8, 15.7, 16.8, 17.8, 19.2, 20.4, 21.8, 22.7, 23.6];
+// Bounded previews must never reuse frames captured at a different FPS.
+const frames = path.join(out, `frames-${fps}fps`);
 mkdirSync(out, { recursive: true });
+mkdirSync(frames, { recursive: true });
 mkdirSync(web, { recursive: true });
 const ffmpeg = args => execFileSync('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', ...args], { stdio: 'inherit' });
 
@@ -77,10 +80,10 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/film.html?mode=reference&theme=${theme}${phone ? '&framing=phone' : ''}`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => typeof window.__film === 'function');
   await page.evaluate(() => document.fonts.ready);
-  const capture = async (t, file) => {
+  const capture = async (t, file, directory = out) => {
     await page.evaluate(t => window.__film(t), t);
     if (errors.length) throw Error(errors.join('\n'));
-    await page.screenshot({ path: path.join(out, file), type: 'jpeg', quality: 95, animations: 'disabled' });
+    await page.screenshot({ path: path.join(directory, file), type: 'jpeg', quality: 95, animations: 'disabled' });
   };
   for (const t of probes) await capture(t, `probe-${t}.jpg`);
   await capture(0, 'poster-source.jpg');
@@ -89,16 +92,16 @@ try {
   if (mode === 'render') {
     for (let i = 0; i < duration * fps; i++) {
       const file = `f${String(i).padStart(5, '0')}.jpg`;
-      if (i / fps >= range[0] && i / fps < range[1]) await capture(i === duration * fps - 1 ? 0 : i / fps, file);
-      else if (!existsSync(path.join(out, file))) throw Error(`Incremental render missing ${file}; run a full render first`);
+      if (i / fps >= range[0] && i / fps < range[1]) await capture(i === duration * fps - 1 ? 0 : i / fps, file, frames);
+      else if (!existsSync(path.join(frames, file))) throw Error(`Incremental render missing ${file} at ${fps} fps; run a full render first`);
       if (i % fps === 0) console.log(`${family}: ${i / fps}/${duration}s`);
     }
   }
 } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
 
 if (mode === 'render') {
-  const input = ['-framerate', String(fps), '-i', path.join(out, 'f%05d.jpg')];
-  const codec = ['-c:v', 'libx264', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_trc', 'bt709', '-color_primaries', 'bt709', '-movflags', '+faststart'];
+  const input = ['-framerate', String(fps), '-i', path.join(frames, 'f%05d.jpg')];
+  const codec = ['-frames:v', String(duration * fps), '-c:v', 'libx264', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_trc', 'bt709', '-color_primaries', 'bt709', '-movflags', '+faststart'];
   const movie = path.join(web, `sharetexts-${family}.mp4`);
   // Two-pass ABR gives every mutually-exclusive cut the same hard budget.
   const pass = path.join(out, 'encode-pass');
