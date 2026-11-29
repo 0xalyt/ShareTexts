@@ -566,10 +566,11 @@ export class PeerManager {
    */
   public retryConnection(): void {
     if (this.destroyed || !this.peerId) return;
-    if (this.dc && this.dc.readyState === 'open') return;
+    if (this.isReady()) return;
     if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
     diag('webrtc.retry_manual', true);
     this.teardownPeerConnection();
+    this.armRelayFallback();
     this.startOfferCycle();
   }
 
@@ -1089,7 +1090,11 @@ export class PeerManager {
     // acceptSignal binds the id and promotes it to a full registration.
     if (this.peerId) signalRouter.register(this.peerId, this);
     else signalRouter.registerFallback(this);
+    this.armRelayFallback();
+  }
 
+  private armRelayFallback() {
+    if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);
     // Fallback: if WebRTC never opens within the probe window, switch the
     // connection badge to relay. Only surface the partner as reachable if
     // a peer has actually joined (peerId set) — a creator waiting alone

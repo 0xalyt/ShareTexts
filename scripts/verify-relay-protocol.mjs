@@ -344,6 +344,14 @@ try {
     channel.readyState = 'closed'; channel.onclose();
     assert.equal(disconnects, 1, 'a real active-channel close still disconnects');
     assert.equal(lifecycle.lastFailureCode, 'DATA_CHANNEL_FAILED');
+    const consumedFallback = lifecycle.relayFallbackTimer;
+    timeouts.delete(consumedFallback); // The original one-shot timer already fired.
+    lifecycle.retryConnection();
+    await settle();
+    assert.notEqual(lifecycle.relayFallbackTimer, consumedFallback, 'a user reconnect must get a fresh relay fallback window');
+    timeouts.get(lifecycle.relayFallbackTimer).fn();
+    await settle();
+    assert.equal(lifecycle.isReady(), true, 'manual reconnect must recover over signaling when direct ICE stays unavailable');
     lifecycle.destroy();
   } finally {
     lifecycle?.destroy();
