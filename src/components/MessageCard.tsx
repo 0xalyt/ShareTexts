@@ -992,9 +992,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           </div>
           {/* Progress bar + live rolling-window speed readout */}
           {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && (
-            <>
+            <div className="px-3 pb-3">
               <div
-                className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10 text-apple-ink-muted dark:text-white/65"
+                className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10 text-ember"
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -1004,7 +1004,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                 <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
               </div>
               <LiveSpeed transferId={a.id} />
-            </>
+            </div>
           )}
         </div>
         <ReactionBar msg={msg} disabled={selectMode} />
@@ -1041,8 +1041,8 @@ function LiveSpeed({ transferId }: { transferId: string }) {
   const txt = formatSpeed(speed.bytesPerSec);
   const eta = formatEta(speed.etaSec);
   return (
-    <div className="flex items-center gap-2 pt-1.5 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite">
-      <span className="font-medium text-apple-blue">{txt}</span>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite">
+      <span className="font-medium">{txt}</span>
       {eta && <span>· {eta}</span>}
     </div>
   );
