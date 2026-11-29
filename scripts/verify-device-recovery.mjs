@@ -249,3 +249,20 @@ for (const frame of [classicRetryFrame, focusedRetryFrame]) {
   assert.equal(session.messages[0].attachment.status, 'cancelled', 'a late checksum from the same attempt must not revive it');
 }
 console.log('PASS classic/focused Retry restores receiver cancellation without duplicate bubbles or stale-attempt revival');
+
+session.messages = [];
+const metadataPeer = peer('metadata-peer');
+primaryPeer = metadataPeer;
+const sendMetadata = metadataPeer.send;
+metadataPeer.send = async () => { throw new TransferInterruptedError(); };
+const metadataAttachment = { ...attachment, id: crypto.randomUUID() };
+current = engine(true);
+await current.sendMessage('', metadataAttachment, file);
+assert.equal(session.messages[0].attachment.status, 'interrupted', 'a socket drop while flushing file metadata must preserve automatic recovery');
+metadataPeer.send = sendMetadata;
+current = engine(true); // Fresh in-memory refs: recovery must use the saved source.
+await current.handleChannelOpen(metadataPeer);
+await new Promise(setImmediate);
+assert.equal(metadataPeer.bytes.length, 1, 'metadata interruption resumes its saved file when the peer reconnects');
+assert.equal(session.messages[0].attachment.status, 'complete');
+console.log('PASS classic metadata interruption preserves the source and resumes on a replacement link');

@@ -987,8 +987,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       const payload = JSON.stringify(partnerMsg);
       try {
         await pm.send(payload);
-      } catch {
-        updateMessageAttachment(msg.id, { status: 'failed' });
+      } catch (error) {
+        if (error instanceof TransferInterruptedError) markTransferInterrupted(msg.id);
+        else updateMessageAttachment(msg.id, { status: 'failed' });
         return;
       }
 

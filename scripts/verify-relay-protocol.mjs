@@ -197,6 +197,41 @@ try {
   delete globalThis.__relaySocket;
   console.log('PASS slow relay: native-buffer backpressure, immediate queued Cancel, FIFO isolation and receiver proof after drain');
 
+  globalThis.__relaySocket = pressure;
+  const interruptedPeer = new PeerManager('pressure', 'secret', false, pressureKey);
+  interruptedPeer.peerFileAcks = false;
+  interruptedPeer.peerRelayFragments = false;
+  interruptedPeer.sendControl = async () => {};
+  const droppedSend = interruptedPeer.sendFile(new File(['socket closes during native flush'], 'drop.txt'), crypto.randomUUID()).catch(error => error);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(pressureWs.bufferedAmount > 0, 'precondition: file frame is waiting on the native socket');
+  pressureWs.readyState = 3;
+  assert.equal((await droppedSend)?.name, 'TransferInterruptedError', 'a relay disconnect must remain automatically resumable, not become a permanent failure');
+  interruptedPeer.destroy();
+  pressureWs.readyState = 1; pressureWs.bufferedAmount = 0;
+
+  const cancelledPeer = new PeerManager('pressure', 'secret', false, pressureKey);
+  cancelledPeer.peerFileAcks = false;
+  cancelledPeer.peerRelayFragments = false;
+  cancelledPeer.sendControl = async () => {};
+  const cancelId = crypto.randomUUID();
+  const activeCancel = cancelledPeer.sendFile(new File(['cancel native flush'], 'cancel-native.txt'), cancelId).catch(error => error);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(pressureWs.bufferedAmount > 0);
+  const beforeCancel = pressureFrames.length;
+  cancelledPeer.cancelTransfer(cancelId);
+  assert.equal((await activeCancel)?.name, 'TransferCancelledError', 'native AbortError must preserve the engine Cancelled state and saved-source cleanup');
+  const afterCancel = pressure.sendRelay({ roomId: 'pressure', data: raw });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pressureFrames.length, beforeCancel, 'an already-queued cancelled frame keeps its native FIFO place until it drains');
+  pressureWs.bufferedAmount = 0;
+  await new Promise(resolve => setTimeout(resolve, 15));
+  pressureWs.bufferedAmount = 0;
+  await afterCancel;
+  cancelledPeer.destroy();
+  delete globalThis.__relaySocket;
+  console.log('PASS native relay file outcomes: disconnect is Interrupted, active Cancel is Cancelled, later recipients keep FIFO isolation');
+
   const clockPeer = new PeerManager('proof-clock', 'secret', false, pressureKey);
   clockPeer.peerFileAcks = true;
   clockPeer.dc = { readyState: 'open', bufferedAmount: 0, send() {}, close() {} };

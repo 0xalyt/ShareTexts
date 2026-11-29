@@ -1081,8 +1081,13 @@ export class PeerManager {
   private async sendRelay(data: string | ArrayBuffer, signal?: AbortSignal): Promise<void> {
     const socket = getSocket();
     const payload = { roomId: this.roomId, to: this.peerId || undefined, data };
-    if (socket.sendRelay) await socket.sendRelay(payload, signal);
-    else socket.emit('relay_message', payload);
+    try {
+      if (socket.sendRelay) await socket.sendRelay(payload, signal);
+      else socket.emit('relay_message', payload);
+    } catch {
+      throw signal?.aborted && !(signal.reason instanceof TransferInterruptedError)
+        ? new TransferCancelledError() : new TransferInterruptedError();
+    }
   }
 
   private async sendRelayBinary(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
