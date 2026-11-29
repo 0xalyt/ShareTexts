@@ -609,6 +609,9 @@ function seatParticipant(
   const byRoom = socketParticipants.get(socketId) ?? new Map<string, string>();
   byRoom.set(room.id, info.id);
   socketParticipants.set(socketId, byRoom);
+  // Every successful seat/reclaim announces authoritative presence. A return
+  // must outrank snapshots in which the other devices remember it offline.
+  room.rosterSeq++;
   if (existing) {
     cancelGrace(existing.socketId);
     if (existing.socketId !== socketId) {
