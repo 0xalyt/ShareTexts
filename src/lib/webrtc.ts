@@ -1077,6 +1077,13 @@ export class PeerManager {
     void this.handleIncomingData(data);
   };
 
+  private async sendRelay(data: string | ArrayBuffer, signal?: AbortSignal): Promise<void> {
+    const socket = getSocket();
+    const payload = { roomId: this.roomId, to: this.peerId || undefined, data };
+    if (socket.sendRelay) await socket.sendRelay(payload, signal);
+    else socket.emit('relay_message', payload);
+  }
+
   private async sendRelayBinary(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
     const { relayBinaryFrames, relayFrameDelay, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
     if (packet.byteLength > RELAY_PACKET_LIMIT && this.peerRelayFragments === null) {
@@ -1090,7 +1097,7 @@ export class PeerManager {
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
       if (this.destroyed) throw new TransferInterruptedError();
       if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
-      getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data });
+      await this.sendRelay(data, signal);
     }
   }
 
@@ -1474,7 +1481,7 @@ export class PeerManager {
       if (this.dc && this.dc.readyState === 'open') {
         this.dc.send(serialized);
       } else {
-        getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data: serialized });
+        await this.sendRelay(serialized);
       }
     } catch { /* hello is best-effort */ }
   }
@@ -1514,7 +1521,7 @@ export class PeerManager {
       if (!sentViaDc) {
         this.isRelayFallback = true;
         if (this.onConnectionTypeChange) this.onConnectionTypeChange('relay');
-        getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data: serialized });
+        await this.sendRelay(serialized);
       }
     }
   }
@@ -1570,7 +1577,7 @@ export class PeerManager {
       if (this.dc && this.dc.readyState === 'open') {
         this.dc.send(serialized);
       } else {
-        getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data: serialized });
+        await this.sendRelay(serialized);
       }
     } catch { /* cancel is best-effort */ }
   }

@@ -55,6 +55,7 @@ export class CloudflareSocket implements SignalingSocket {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private stopped = false;
+  private relayTail: Promise<void> = Promise.resolve();
 
   constructor(endpoint: string, private onRepeatedLobbyFailure?: () => void, private bootProbe?: Promise<void>) {
     const normalized = endpoint.replace(/\/+$/, '').replace(/\/ws$/i, '');
@@ -185,7 +186,7 @@ export class CloudflareSocket implements SignalingSocket {
     } else if (event === 'signal') {
       void this.sendSignal(payload);
     } else if (event === 'relay_message') {
-      void this.sendRelay(payload);
+      void this.sendRelay(payload).catch(() => { /* legacy fire-and-forget API */ });
     } else if (event === 'close_room') {
       void this.sendClose();
     } else if (event === 'stay_connected_enable' || event === 'stay_connected_disable') {
@@ -511,9 +512,12 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
-  private async sendRelay(payload: { roomId?: string; to?: string; data?: string | ArrayBuffer } | undefined) {
-    if (!payload?.roomId) return;
-    try {
+  sendRelay(payload: { roomId?: string; to?: string; data?: string | ArrayBuffer } | undefined, signal?: AbortSignal): Promise<void> {
+    if (!payload?.roomId) return Promise.resolve();
+    const roomId = payload.roomId;
+    const queued = this.relayTail.then(async () => {
+      if (signal?.aborted) throw signal.reason;
+      if (this.stopped || (this.currentRoom && this.currentRoom !== roomId)) throw new Error('Relay room changed');
       const ws = await this.openRoom(payload.roomId);
       if (typeof payload.data === 'string') {
         this.sendJson(ws, 'relay_message', { to: payload.to, data: payload.data });
@@ -521,9 +525,25 @@ export class CloudflareSocket implements SignalingSocket {
         if (payload.to && this.binaryTargets) this.sendJson(ws, 'relay_binary_target', { to: payload.to });
         ws.send(payload.data);
       }
-    } catch {
-      /* relay is best-effort */
-    }
+      // Bound native memory and do not start EOF confirmation behind an
+      // entire file on a slow uplink. Keep target hint + binary atomic.
+      while (ws.bufferedAmount > 0) {
+        if (signal?.aborted) throw signal.reason;
+        if (ws.readyState !== 1 || this.ws !== ws) throw new Error('Relay disconnected');
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    });
+    this.relayTail = queued.catch(() => {});
+    if (!signal) return queued;
+    // Cancellation releases the caller immediately, but NOT the FIFO lane:
+    // the skipped job must still stay behind any other recipient's flush.
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      if (signal.aborted) abort();
+      else signal.addEventListener('abort', abort, { once: true });
+      queued.then(() => { signal.removeEventListener('abort', abort); resolve(); },
+        error => { signal.removeEventListener('abort', abort); reject(error); });
+    });
   }
 
   private async sendClose() {

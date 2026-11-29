@@ -8,7 +8,7 @@ import { gotoPage } from './lib.mjs';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'sharetexts-relay-'));
 try {
-  const stub = 'export const getSocket=()=>({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
+  const stub = 'export const getSocket=()=>globalThis.__relaySocket??({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
   await build({
     entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts'],
     bundle: true, platform: 'node', format: 'esm', outdir: directory,
@@ -73,6 +73,53 @@ try {
   assert.equal(sent[4], raw);
   assert.equal(sent.length, 5, 'target capability must reset on reconnect');
   console.log('PASS relay recipient: targeted text, adjacent binary target hint, unchanged legacy bytes');
+
+  const pressure = new CloudflareSocket('http://localhost:8787');
+  const pressureFrames = [];
+  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1024; } };
+  pressure.currentRoom = 'pressure';
+  pressure.ws = pressureWs;
+  pressure.openRoom = async () => pressureWs;
+  let flushed = false;
+  const firstFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }).then(() => { flushed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(flushed, false, 'a relay frame is not flushed while the browser WebSocket still has queued bytes');
+  const queuedCancel = new AbortController();
+  const cancelledFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }, queuedCancel.signal).catch(error => error);
+  const lastFlush = pressure.sendRelay({ roomId: 'pressure', data: raw });
+  const cancelReason = new Error('cancel queued relay');
+  queuedCancel.abort(cancelReason);
+  assert.equal(await cancelledFlush, cancelReason, 'Cancel must reject immediately, even behind another slow recipient');
+  assert.equal(pressureFrames.length, 1, 'cancelling a queued recipient must not release a later frame past the still-buffered head');
+  pressureWs.bufferedAmount = 0;
+  await firstFlush;
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(pressureFrames.length, 2, 'the cancelled recipient must never put its bytes on the wire');
+  pressureWs.bufferedAmount = 0;
+  await lastFlush;
+
+  const pressureKey = await generateKey('pressure-secret');
+  const pressurePeer = new PeerManager('pressure', 'secret', false, pressureKey);
+  pressurePeer.peerFileAcks = true;
+  pressurePeer.peerRelayFragments = false;
+  const pressureControls = [];
+  pressurePeer.sendControl = async packet => { pressureControls.push(packet); };
+  globalThis.__relaySocket = pressure;
+  const pressureId = crypto.randomUUID();
+  const pressureSend = pressurePeer.sendFile(new File(['slow uplink'], 'slow.txt'), pressureId);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(pressureWs.bufferedAmount > 0);
+  assert.equal(pressureControls.some(packet => packet.type === 'resume_query'), false,
+    'the receiver-confirmation deadline must not start behind file bytes still queued on a slow WebSocket');
+  pressureWs.bufferedAmount = 0;
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const pressureQuery = pressureControls.find(packet => packet.type === 'resume_query');
+  assert.ok(pressureQuery, 'EOF proof starts once the transport really drains');
+  pressurePeer.routeControl({ type: 'ack', transferId: pressureId, received: 1, complete: true, requestId: pressureQuery.requestId });
+  await pressureSend;
+  pressurePeer.destroy();
+  delete globalThis.__relaySocket;
+  console.log('PASS slow relay: native-buffer backpressure, immediate queued Cancel, FIFO isolation and receiver proof after drain');
 
   const key = await generateKey('relay-regression-secret');
   const cancelling = new PeerManager('cancel-recovery', 'secret', false, key);

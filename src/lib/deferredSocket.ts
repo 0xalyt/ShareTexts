@@ -72,6 +72,13 @@ export class DeferredSocket implements DeferredTransport {
     this.transport?.retarget?.(endpoint);
   }
 
+  async sendRelay(payload: { roomId: string; to?: string; data: string | ArrayBuffer }, signal?: AbortSignal): Promise<void> {
+    await this.ready;
+    if (this.destroyed || this.failure || !this.transport) throw this.failure ?? new Error('Relay unavailable');
+    if (this.transport.sendRelay) await this.transport.sendRelay(payload, signal);
+    else this.transport.emit('relay_message', payload);
+  }
+
   async refreshCode(roomId: string, secret: string): Promise<{ success: boolean; createdAt?: number }> {
     try {
       await this.ready;
