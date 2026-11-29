@@ -3,7 +3,7 @@
  *
  *   /iphone-to-windows     photos and files from an iPhone to a Windows PC
  *   /android-to-iphone     files between Android and iPhone
- *   /airdrop-alternative   an honest comparison, including where we lose
+ *   /browser-sharing   an honest comparison, including where we lose
  *
  * Each one is a static HTML file in public/guides/, served at its short URL
  * (server.ts + vercel.json), with:
@@ -108,7 +108,7 @@ const PAGES = [
     ],
     related: [
       ['/android-to-iphone', 'Android → iPhone'],
-      ['/airdrop-alternative', 'AirDrop alternative'],
+      ['/browser-sharing', 'Browser sharing'],
       ['/guides/how-to-transfer-files-from-phone-to-computer.html', 'Phone → Computer'],
       ['/guides/transfer-photos-without-an-app.html', 'Photos without an app'],
     ],
@@ -152,33 +152,33 @@ const PAGES = [
     ],
     related: [
       ['/iphone-to-windows', 'iPhone → Windows'],
-      ['/airdrop-alternative', 'AirDrop alternative'],
+      ['/browser-sharing', 'Browser sharing'],
       ['/guides/how-to-transfer-files-between-devices.html', 'Between any devices'],
       ['/guides/supported-devices.html', 'Supported devices'],
     ],
   },
   {
-    slug: 'airdrop-alternative',
-    path: '/airdrop-alternative',
-    title: 'An AirDrop alternative for Windows, Android and the browser',
+    slug: 'browser-sharing',
+    path: '/browser-sharing',
+    title: 'Share between Windows, Android and iPhone in your browser',
     description:
-      'AirDrop only talks to Apple devices. ShareTexts moves files between any two devices in the browser, including iPhone to Windows. An honest comparison of where each one wins.',
-    h1: 'AirDrop alternative: what to use when the other device is not an Apple device',
+      'ShareTexts moves files between devices in the browser, including iPhone to Windows and Android to iPhone. No app or account needed.',
+    h1: 'Share across devices with a browser',
     lead:
-      'AirDrop only connects Apple devices to Apple devices. For an iPhone to a Windows PC, or an Android phone to an iPhone, open sharetexts.online on both and pair them with a six-digit code. The file goes straight between the two browsers. Nothing is installed, and no account is created.',
+      'For an iPhone to a Windows PC, or an Android phone to an iPhone, open sharetexts.online on both and pair them with a six-digit code. The file goes straight between the two browsers. Nothing is installed, and no account is created.',
     sections: [
       [
-        'Where AirDrop is simply better',
-        'Between two Apple devices, AirDrop is the right answer. It is built into the system, it works with no network at all, and it moves a large video fast. If both devices are Apple and near each other, use AirDrop and ignore this page.',
+        'When built-in sharing works best',
+        'For nearby Apple devices, the system’s built-in sharing can work without an internet connection and move large videos quickly.',
       ],
       [
         'Where a browser wins',
-        'AirDrop does not exist on Windows or Android. There is no Apple-supported version of it for those platforms. A browser page runs on all of them, needs no install, and can also carry text and links, which AirDrop handles awkwardly.',
+        'A browser page runs on Windows, Android and Apple devices, needs no install, and can carry text, files and links.',
       ],
       ['How the two compare', null],
       [
         'What it costs you',
-        'Both devices need an internet connection, where AirDrop can work offline over its own radio. The first transfer needs a code typed on the second device. A browser tab has to stay open, and iOS pauses a backgrounded tab.',
+        'Both devices need an internet connection, where Apple’s built-in sharing can work offline over its own radio. The first transfer needs a code typed on the second device. A browser tab has to stay open, and iOS pauses a backgrounded tab.',
       ],
       [
         'Privacy, plainly',
@@ -194,7 +194,7 @@ const PAGES = [
       ['Speed on a large video', 'Very fast, local radio', 'As fast as the network allows'],
     ],
     faq: [
-      ['Is this as fast as AirDrop?', 'No. AirDrop uses a direct local radio link. This uses the network both devices are on, so a large video takes longer.'],
+      ['How fast are large transfers?', 'Transfer speed depends on the connection between the browsers. Built-in nearby sharing can be faster for large videos.'],
       ['Does it need internet?', 'Yes. The two browsers need a route to each other, which today means both have a connection.'],
       ['Is it private?', 'Live-room transfers are encrypted in transit. The service issues the room secret, so this is not zero knowledge. Live-room content is not stored server-side; Temporary Spaces store text and links until closed or expired. Saved items stay in your browser. It has not been independently audited, and the code is public.'],
       ['Can I send to more than one device?', 'A room connects one sender to one receiver at a time. Send to a second device by joining with the same code from that device.'],
@@ -203,7 +203,7 @@ const PAGES = [
     related: [
       ['/iphone-to-windows', 'iPhone → Windows'],
       ['/android-to-iphone', 'Android → iPhone'],
-      ['/guides/compare-airdrop.html', 'Full AirDrop comparison'],
+      ['/guides/compare-device-sharing.html', 'Compare browser and built-in sharing'],
       ['/guides/how-it-works.html', 'How it works'],
     ],
   },
@@ -241,7 +241,7 @@ ${page.sections
       const rows = page.compare
         .map(([a, b, c], i) => `          <tr${i === 0 ? ' style="border-top:none"' : ''}><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">${a}</th><td style="padding:10px 12px; color:#6e6e73;">${b}</td><td style="padding:10px 12px;">${c}</td></tr>`)
         .join('\n');
-      return `      <h2>${h2}</h2>\n      <table style="width:100%; border-collapse:collapse; font-size:15px; margin-bottom:16px;">\n        <thead><tr><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">Case</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">AirDrop</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">ShareTexts</th></tr></thead>\n        <tbody>\n${rows}\n        </tbody>\n      </table>`;
+      return `      <h2>${h2}</h2>\n      <table style="width:100%; border-collapse:collapse; font-size:15px; margin-bottom:16px;">\n        <thead><tr><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">Case</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">Apple device sharing</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">ShareTexts</th></tr></thead>\n        <tbody>\n${rows}\n        </tbody>\n      </table>`;
     }
     return `      <h2>${h2}</h2>\n      <p>${text}</p>`;
   })

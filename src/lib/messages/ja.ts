@@ -508,6 +508,7 @@ const ja: Dict = {
   'nearby.inviteTitle': '{name} が接続を求めています',
   'nearby.inviteBody': 'このデバイスと直接転送を開始しますか？',
   'nearby.accept': '受け入れる',
+  'nearby.connect': '接続',
   'nearby.decline': '拒否',
   'nearby.connectAria': '{name} に接続',
   'nearby.visibleTitle': '付近での表示',
