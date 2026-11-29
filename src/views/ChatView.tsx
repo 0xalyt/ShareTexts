@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import '../components/ui/task-surfaces.css';
 import { DUR, EASE, SPRING, STAGGER_STEP } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
-import { SceneRoomEnded } from '../components/art/Scenes';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
 import { PullToRefresh } from '../components/PullToRefresh';
@@ -241,6 +240,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [previewUrls]);
   const disconnected = activeDeviceId ? activeDevice?.link !== 'connected' : !session.partnerConnected && session.connectionType === 'disconnected';
+  const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : !isMultiRoom ? session.partnerName : undefined;
   // Truthful attribution for the disconnect banner: when THIS device loses
   // its network, the honest sentence is "your device is offline" — not the
   // false claim that the peer left. navigator.onLine + live events, so the
@@ -796,11 +796,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     if (sendingRef.current || !draftReady) return;
     if (!inputText.trim() && attachments.length === 0) return;
     if (disconnected) {
-      // The send button is already disabled here, but Enter reaches this
-      // handler, and returning silently made a fast typist believe the message
-      // had gone: no bubble, no error, and the text still sitting in the box.
-      // Say the true thing and keep the draft — nothing is cleared below.
-      setErrorMsg(t('room.waiting'));
+      // The named notice explains this destination; keep the draft without
+      // adding a second, urgent-looking connection warning on Enter.
       return;
     }
     // Multi-device: any chosen recipient routes the send through the fan-out
@@ -1176,22 +1173,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         <p className="mt-2 text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>
         {session.secret && <PairingMini secret={session.secret} createdAt={session.createdAt} className="mt-6" />}
       </OverlaySheet>
-      {/* Disconnect banner */}
-      <AnimatePresence>
+      {/* One quiet, scoped notice; an offline tab does not close the room. */}
         {disconnected && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            role="status"
-            className="overflow-hidden bg-status-warning/10 border-b border-status-warning/20"
-          >
-            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2 text-[13px] font-medium text-status-warning-ink dark:text-status-warning-ink-dark">
-              <span className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-status-warning animate-pulse shrink-0" />
-                {/* min-w-0 lets the sentence wrap on narrow screens instead
-                    of pushing the code chip out of the row. */}
-                <span className="min-w-0">{!deviceOnline ? t('banner.deviceOffline') : t('banner.peerGone')}</span>
+          <div>
+            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-3 text-[13px] text-apple-ink-muted dark:text-white/65">
+              <span id="room-offline-notice" role="status" className="min-w-0 break-words">
+                {!deviceOnline ? t('banner.deviceOffline') : disconnectedDeviceName
+                  ? t('banner.deviceGone', { name: disconnectedDeviceName })
+                  : t('banner.peerGone')}
               </span>
               {/* The code is the room's lifeline while waiting: shrink the
                   sentence first, never let the digits wrap — a code broken
@@ -1200,7 +1189,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 <span
                   data-testid="banner-rejoin-code"
                   title={t('details.rejoinNote')}
-                  className="hidden sm:flex shrink-0 items-center gap-1.5 font-sans tnum text-[13px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-status-warning/15 rounded-full px-2.5 py-1"
+                  className="hidden sm:flex shrink-0 items-center gap-1.5 font-sans tnum text-[13px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2.5 py-1"
                 >
                   <LiveRejoinCode secret={session.secret} createdAt={session.createdAt} />
                 </span>
@@ -1209,7 +1198,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 data-testid="reconnect"
                 onPointerDown={startReconnectFeedback}
                 disabled={reconnecting}
-                className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-status-warning/15 hover:bg-status-warning/25 disabled:opacity-60 transition-colors active:scale-[0.97] shrink-0 flex items-center gap-1.5"
+                className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] disabled:opacity-60 transition-colors active:scale-[0.96] shrink-0 flex items-center gap-1.5"
               >
                 {/* In-flight acknowledgment: the arrow spins while the
                     handshake runs and the label says so — a tap always
@@ -1221,9 +1210,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 {reconnecting ? t('pair.reconnecting') : t('banner.reconnect')}
               </button>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
       {/* Messages */}
       <div className="relative flex-1 min-h-0">
       <div
@@ -1261,35 +1249,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           aria-label={t('chat.threadAria')}
         >
           {messages.length === 0 ? (
-            // Empty room: the room's first real surface, and the one every
-            // session sees. It used to be a 168px drawing centred in a 400px
-            // void with three pill chips underneath — the empty-state template
-            // every generated app ships, identical in every room. Now it is a
-            // handover: a smaller drawing, the destination stated as a
-            // sentence, and three quiet text actions that read as things to do
-            // rather than buttons bolted to the middle of nothing.
-            // The arrival toast floats at top-[76px]; while it is up, the
-            // first line of the thread steps down instead of being cut in
-            // half by it. One 40px shift, once per room, then back.
-            <div
-              className={cn(
-                'flex-1 flex flex-col justify-center min-h-[40vh] py-6 transition-[padding] duration-300 ease-out',
-              )}
-            >
-              {disconnected ? (
-                <div className="flex flex-col items-start max-w-[420px]">
-                  <SceneRoomEnded size={112} className="text-apple-ink dark:text-white" />
-                  <p className="text-[18px] font-normal tracking-[-0.01em] text-apple-ink dark:text-white mt-4">
-                    {t('chat.peerOffline.title')}
-                  </p>
-                  <p className="text-[13px] text-apple-ink-muted dark:text-white/60 max-w-[300px] leading-relaxed mt-1.5">
-                    {t('chat.peerOffline.body')}
-                  </p>
-                </div>
-              ) : (
-                <div data-testid="room-empty" className="flex-1" />
-              )}
-            </div>
+            <div data-testid="room-empty" className="flex-1" />
           ) : (
             <>
               {/* Pushes a short thread to the bottom of the pane. It collapses
@@ -1675,6 +1635,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   ? t('composer.to', { name: activeDevice?.name ?? session.partnerName })
                   : t('composer.placeholderShort'),
                 'aria-label': t('composer.aria'),
+                'aria-describedby': disconnected ? 'room-offline-notice' : undefined,
                 'aria-keyshortcuts': 'Enter Control+V Meta+V',
                 title: t('composer.title'),
               }}

@@ -16,6 +16,8 @@ export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
   'status.failed.source': 'O ficheiro original já não está disponível aqui. Volte a selecioná-lo para o enviar.',
+  "banner.peerGone": "À espera de voltar a ligar. As mensagens ficam aqui.",
+  "banner.deviceGone": "{name} desligou-se. As mensagens ficam aqui à espera que volte.",
   'xfer.doneInCompact': 'Enviado em {time}',
   'xfer.receivedInCompact': 'Recebido em {time}',
   'xfer.receivedInFromCompact': 'Recebido de {name} em {time}',
