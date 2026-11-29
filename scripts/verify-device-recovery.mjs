@@ -28,6 +28,7 @@ const peer = id => ({
   isSendLoopActive: () => false, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
   pauses: [], resumes: [],
   pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
+  expected: [], expectBinaryTransfer(id, total) { this.expected.push({ id, total }); },
 });
 const laptop = peer('laptop'), tablet = peer('tablet');
 let primaryPeer = laptop;
@@ -198,6 +199,7 @@ current = engine(true);
 await current.retryTransfer(message.id);
 assert.equal(laptop.bytes.length, 1, 'explicit Retry must clear an old cancellation and resend the retained classic source');
 assert.equal(session.messages[0].attachment.status, 'complete');
+const classicRetryFrame = laptop.frames.at(-1);
 primaryPeer = laptop;
 console.log('PASS Cancel wins during classic source restoration, and a later explicit Retry can send again');
 
@@ -219,3 +221,31 @@ await current.handleChannelOpen(tablet);
 await new Promise(setImmediate);
 assert.equal(tablet.bytes.length, 0, 'a replacement link must not recover a cancelled Preparing upload');
 console.log('PASS Cancel during initial file persistence survives reconnect without sending bytes');
+
+session.messages = [{ ...message, attachment: { ...message.attachment, status: 'failed',
+  recipients: [{ recipientId: 'tablet', state: 'failed', retryable: true }] } }];
+current = engine();
+await current.retryRecipient(message.id, 'tablet');
+const focusedRetryFrame = tablet.frames.at(-1);
+
+for (const frame of [classicRetryFrame, focusedRetryFrame]) {
+  const original = { ...frame, attachment: { ...frame.attachment, attempt: 0 } };
+  session.messages = [];
+  current = engine();
+  laptop.onMessage(JSON.stringify(original));
+  laptop.onCancel(original.attachment.id);
+  assert.equal(session.messages[0].attachment.status, 'cancelled');
+  laptop.onMessage(JSON.stringify(frame));
+  assert.equal(session.messages.length, 1, 'a retry updates its original receiver bubble');
+  assert.equal(session.messages[0].attachment.status, 'receiving', 'new retry metadata must restore receiver controls after cancellation');
+  current = engine();
+  current.cancelTransfer(frame.id);
+  assert.equal(session.messages[0].attachment.status, 'cancelled', 'the receiver must be able to cancel the retried transfer');
+  const registrations = laptop.expected.length;
+  laptop.onMessage(JSON.stringify(original));
+  assert.equal(laptop.expected.length, registrations, 'stale pre-retry metadata must not register an old receive again');
+  assert.equal(session.messages[0].attachment.status, 'cancelled');
+  laptop.onMessage(JSON.stringify({ ...frame, attachment: { ...frame.attachment, checksum: 'late-checksum' } }));
+  assert.equal(session.messages[0].attachment.status, 'cancelled', 'a late checksum from the same attempt must not revive it');
+}
+console.log('PASS classic/focused Retry restores receiver cancellation without duplicate bubbles or stale-attempt revival');

@@ -163,8 +163,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // the data channel opens mid-transfer and BOTH it and the relay fallback
   // deliver the same payload) both pass a `messagesRef`-based check and append
   // twice — duplicate bubbles and duplicate React keys. A Set updated in the
-  // handler itself is immune to batching.
-  const receivedIdsRef = useRef<Set<string>>(new Set());
+  // handler itself is immune to batching. Keep the retry revision too: an
+  // older attempt's metadata must not undo a newer attempt or its cancel.
+  const receivedIdsRef = useRef<Map<string, number>>(new Map());
   // In-flight agent-push file chunks, keyed by push message id. The server
   // delivers files as ~45KB base64 chunks (to fit WS frame caps on both
   // transports); this buffer reassembles them before the bubble appears.
@@ -368,15 +369,19 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           // New structured format. Dedupe by message id so a retried transfer
           // (metadata re-sent after a failure) doesn't create a duplicate
           // bubble, while still (re)registering the binary expectation.
-          const isDuplicate = receivedIdsRef.current.has(parsed.id);
-          receivedIdsRef.current.add(parsed.id);
+          const previous = getMessages().find(m => m.id === parsed.id);
+          const attempt = Number.isSafeInteger(parsed.attachment?.attempt) && parsed.attachment.attempt >= 0 ? parsed.attachment.attempt : 0;
+          const previousAttempt = Math.max(receivedIdsRef.current.get(parsed.id) ?? 0, previous?.attachment?.attempt ?? 0);
+          if (attempt < previousAttempt) return;
+          const isDuplicate = receivedIdsRef.current.has(parsed.id) || !!previous;
+          receivedIdsRef.current.set(parsed.id, attempt);
           if (!isDuplicate) {
             // A peer's 'sending' is our 'receiving'.
             // Sanitize the sender-provided filename to prevent path traversal,
             // control characters, and other injection vectors.
-            const incoming = parsed.attachment && parsed.attachment.status === 'sending'
-              ? { ...parsed, attachment: { ...parsed.attachment, status: 'receiving', name: sanitizeFilename(parsed.attachment.name || 'file') } }
-              : parsed.attachment ? { ...parsed, attachment: { ...parsed.attachment, name: sanitizeFilename(parsed.attachment.name || 'file') } } : parsed;
+            const incoming = parsed.attachment && ['sending', 'preparing', 'resuming'].includes(parsed.attachment.status)
+              ? { ...parsed, attachment: { ...parsed.attachment, attempt, status: 'receiving', name: sanitizeFilename(parsed.attachment.name || 'file') } }
+              : parsed.attachment ? { ...parsed, attachment: { ...parsed.attachment, attempt, name: sanitizeFilename(parsed.attachment.name || 'file') } } : parsed;
             setSession(s => ({
               ...s,
               messages: [...s.messages, { ...incoming, sender: 'partner', senderParticipantId: senderId(), senderDeviceName: pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name }]
@@ -386,7 +391,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             // A re-sent metadata for a message we already have (e.g. the
             // checksum arrives after the sender finished hashing). Merge the
             // new fields into the existing bubble — never duplicate it — and
-            // keep our status ('receiving'/'interrupted'/'complete') intact.
+            // keep our status intact for the SAME attempt. A new explicit
+            // retry must restore receiving controls, not keep Cancelled.
             // The merge runs INSIDE the updater against current state so a
             // stale snapshot can never clobber a newer one (e.g. completion).
             setSession(s => {
@@ -395,12 +401,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
                 ...s,
                 messages: s.messages.map(m => {
                   if (m.id !== parsed.id || !m.attachment) return m;
+                  if (attempt < (m.attachment.attempt ?? 0)) return m;
+                  const restarted = parsed.attachment.id !== m.attachment.id
+                    || (attempt > (m.attachment.attempt ?? 0) && m.attachment.status !== 'complete');
                   return {
                     ...m,
                     attachment: {
                       ...m.attachment,
                       ...parsed.attachment,
-                      status: m.attachment.status,
+                      ...(restarted ? { url: undefined, verified: undefined, note: undefined, completedAt: undefined } : {}),
+                      status: restarted ? 'receiving' : m.attachment.status,
+                      progress: restarted ? parsed.attachment.progress ?? 0 : m.attachment.progress,
+                      attempt,
                       name: sanitizeFilename(m.attachment.name || parsed.attachment.name || 'file')
                     }
                   };
@@ -1110,7 +1122,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const generation = runtimeGeneration.current;
     // A new explicit Retry clears an earlier cancellation before restoring
     // bytes; a NEW Cancel during the await still wins below.
-    updateMessageAttachment(messageId, { status: 'resuming', progress: msg.attachment.progress || 0 });
+    const attempt = (msg.attachment.attempt ?? 0) + 1;
+    const progress = msg.attachment.status === 'cancelled' ? 0 : msg.attachment.progress || 0;
+    updateMessageAttachment(messageId, { status: 'resuming', progress, attempt });
     const file = await sourceFor(msg);
     if (generation !== runtimeGeneration.current || getMessages().find(m => m.id === messageId)?.attachment?.status === 'cancelled') return;
     if (!file) { updateMessageAttachment(messageId, { status: 'failed' }); return; }
@@ -1118,7 +1132,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const partnerMsg: ChatMessage = {
       ...msg,
       sender: 'partner',
-      attachment: { ...msg.attachment, status: 'sending', progress: msg.attachment.progress || 0 }
+      attachment: { ...msg.attachment, status: 'sending', progress, attempt }
     };
     try {
       await pm.resumeTransfer(JSON.stringify(partnerMsg), file, msg.attachment.id);
@@ -1210,6 +1224,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const generation = runtimeGeneration.current;
     try {
     cancelledRecipients.current.delete(messageId + ':' + recipientId);
+    const attempt = (msg.attachment?.attempt ?? 0) + (resume ? 0 : 1);
+    if (msg.attachment && !resume) updateMessageAttachment(messageId, { attempt });
     const setRecipientState = (patch: Partial<RecipientTransferPatch>) => {
       setSession(s => ({
         ...s,
@@ -1247,7 +1263,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           })
         }));
         const myAttachment = msg.attachment
-          ? { ...msg.attachment, id: wireId, url: undefined, recipients: undefined, transferIds: undefined, status: file ? 'sending' as const : msg.attachment.status }
+          ? { ...msg.attachment, id: wireId, url: undefined, recipients: undefined, transferIds: undefined, attempt, status: file ? 'sending' as const : msg.attachment.status }
           : undefined;
         const payloadMsg: ChatMessage = { ...msg, sender: 'partner', attachment: myAttachment, textRecipients: undefined };
         try {

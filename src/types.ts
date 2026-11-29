@@ -31,6 +31,9 @@ export interface RecipientTransfer {
 
 export interface Attachment {
   id: string; // unique transfer id
+  /** Explicit retry revision. Resume/checksum metadata keeps the revision so
+   *  a late packet cannot revive a cancelled attempt. Missing = first try. */
+  attempt?: number;
   type: 'image' | 'file' | 'video' | 'audio'; // maps onto protocol ObjectType (see lib/protocol.ts)
   name: string;
   size: number;
