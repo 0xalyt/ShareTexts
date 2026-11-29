@@ -665,13 +665,18 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     <div className="w-full">
       {host ? createPortal(suggestStrip, host) : suggestStrip}
 
-      {/* Live devices are data: a stable grid, without per-card entrances. */}
+      <div className="mb-4 pr-9">
+        <h2 className="text-[20px] font-medium leading-tight tracking-[-0.02em] text-apple-ink dark:text-white">{t('nearby.sectionTitle')}</h2>
+        {devices.length > 0 && <p className="mt-1 text-[13px] text-apple-ink-muted dark:text-white/65">
+          {devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })}
+        </p>}
+      </div>
+
+      {/* One stable row on wider screens. A third (or fifth) device continues
+          along the rail instead of becoming an orphan in an empty grid row. */}
       {devices.length > 0 && (
-        <section data-testid="nearby-devices" className="mt-4 w-full">
-          <p className="mb-3 text-[13px] text-apple-ink-muted dark:text-white/65">
-            {devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })}
-          </p>
-          <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+        <section data-testid="nearby-devices" className="w-full">
+          <div className="grid grid-cols-1 gap-3 pb-2 min-[400px]:grid-flow-col min-[400px]:auto-cols-[180px] min-[400px]:grid-cols-none min-[400px]:overflow-x-auto min-[400px]:overscroll-x-contain min-[400px]:snap-x min-[400px]:snap-proximity">
             {devices.map((device) => (
               <NearbyDeviceCard
                 key={device.id}

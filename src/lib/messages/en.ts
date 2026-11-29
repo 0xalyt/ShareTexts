@@ -591,7 +591,7 @@ const en = {
   'nearby.title': 'Nearby',
   'nearby.autoTitle': 'Auto-connect',
   "nearby.autoHint": "Reconnects devices you’ve paired before. New devices need your approval.",
-  'nearby.sectionTitle': 'Available devices',
+  'nearby.sectionTitle': 'Nearby devices',
   'nearby.countOne': 'Available · 1 device',
   'nearby.countMany': 'Available · {n} devices',
   'nearby.nearby': 'Available',
