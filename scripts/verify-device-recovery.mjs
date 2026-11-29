@@ -30,12 +30,13 @@ const peer = id => ({
   pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
 });
 const laptop = peer('laptop'), tablet = peer('tablet');
+let primaryPeer = laptop;
 let session = { messages: [] };
 const engine = (classic = false) => {
   const renderMessages = session.messages;
   const instance = useMessageEngine({
     getRoomId: () => 'private-test', getMessages: () => session.messages,
-    getRenderMessages: () => renderMessages, getPeer: () => laptop,
+    getRenderMessages: () => renderMessages, getPeer: () => primaryPeer,
     getRecipients: () => classic ? [] : ['tablet'], ensureLink: async () => true,
     setSession: update => { session = update(session); }, sendSeenWhenVisible() {},
   });
@@ -166,5 +167,14 @@ for (const classic of [true, false]) {
   await new Promise(setImmediate);
   assert.equal(target.bytes.length, 0, 'a reopened recipient must not auto-resume an intentionally paused upload');
   target.sendFile = originalSend;
+  const pausedAttachment = session.messages[0].attachment;
+  const wireId = classic ? pausedAttachment.id : pausedAttachment.transferIds[target.boundId];
+  if (classic) primaryPeer = tablet; // Another room member can become the classic fallback.
+  current = engine(classic); // Also prove a fresh engine can restore its durable source.
+  current.resumeTransferById(pausedId);
+  await new Promise(setImmediate);
+  assert.equal(target.bytes.length, 1, 'explicit Resume must restart a missing classic/focused send loop');
+  assert.equal(target.bytes[0].id, wireId, 'Resume preserves the receive offset on the original wire id');
+  primaryPeer = laptop;
 }
-console.log('PASS classic and focused uploads stay paused across recipient link replacement');
+console.log('PASS classic and focused uploads stay paused on link replacement, then Resume restores the same wire id');

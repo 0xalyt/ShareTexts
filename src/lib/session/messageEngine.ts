@@ -1087,7 +1087,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const retryTransfer = async (messageId: string) => {
     const msg = getRenderMessages().find(m => m.id === messageId);
     if (!msg?.attachment) return;
-    const pm = msg.senderParticipantId ? getPeerForRecipient(msg.senderParticipantId) : getPeer();
+    const participantId = msg.sender === 'partner' ? msg.senderParticipantId : messagePeerIds(msg, getPeer()?.boundId)[0];
+    const pm = participantId ? getPeerForRecipient(participantId) : getPeer();
     if (!pm) return;
     // Receiver-side recovery: the peer said it no longer holds the bytes, or
     // we restored this file and never got it back — ask again now. For a
@@ -1102,8 +1103,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       try { await pm.send(JSON.stringify({ kind: 'resend_request', id: messageId })); } catch { /* channel gone */ }
       return;
     }
-    const file = pendingFilesRef.current.get(messageId);
-    if (!file) return;
+    const generation = runtimeGeneration.current;
+    const file = await sourceFor(msg);
+    if (generation !== runtimeGeneration.current || getMessages().find(m => m.id === messageId)?.attachment?.status === 'cancelled') return;
+    if (!file) { updateMessageAttachment(messageId, { status: 'failed' }); return; }
 
     updateMessageAttachment(messageId, { status: 'resuming', progress: msg.attachment.progress || 0 });
     const partnerMsg: ChatMessage = {
@@ -1113,6 +1116,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     };
     try {
       await pm.resumeTransfer(JSON.stringify(partnerMsg), file, msg.attachment.id);
+      if (generation !== runtimeGeneration.current || getMessages().find(m => m.id === messageId)?.attachment?.status === 'cancelled') return;
       updateMessageAttachment(messageId, { status: 'complete', progress: 1, completedAt: Date.now() });
     } catch (e) {
       if (e instanceof TransferInterruptedError) {
@@ -1143,14 +1147,16 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const setTransferPaused = (messageId: string, paused: boolean) => {
     const msg = getRenderMessages().find(m => m.id === messageId);
     const attachment = msg?.attachment;
-    if (!attachment || attachment.status !== (paused ? 'sending' : 'paused')) return;
+    if (!msg || !attachment || attachment.status !== (paused ? 'sending' : 'paused')) return;
     const recipient = attachment.recipients?.[0];
     if (attachment.recipients && attachment.recipients.length !== 1) return;
-    const pm = recipient ? getPeerForRecipient(recipient.recipientId) : getPeer();
+    const participantId = recipient?.recipientId ?? messagePeerIds(msg, getPeer()?.boundId)[0];
+    const pm = participantId ? getPeerForRecipient(participantId) : getPeer();
     const wireId = recipient ? attachment.transferIds?.[recipient.recipientId] : attachment.id;
     if (!pm || !wireId) return;
-    if (!paused && recipient && !pm.isSendLoopActive(wireId)) {
-      void retryRecipient(messageId, recipient.recipientId, true);
+    if (!paused && !pm.isSendLoopActive(wireId)) {
+      if (recipient) void retryRecipient(messageId, recipient.recipientId, true);
+      else void retryTransfer(messageId);
       return;
     }
     pm[paused ? 'pauseTransfer' : 'resumeTransferById'](wireId);
