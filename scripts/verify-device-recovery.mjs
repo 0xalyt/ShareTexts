@@ -13,7 +13,7 @@ const bundle = await build({
     builder.onResolve({ filter: /transferStore$/ }, () => ({ path: 'storage', namespace: 'engine-test' }));
     builder.onLoad({ filter: /.*/, namespace: 'engine-test' }, ({ path }) => ({ contents: path === 'react'
       ? 'export const useRef=value=>({current:value}); export const useCallback=fn=>fn; export const useEffect=()=>{};'
-      : 'export const saveSendable=async(id,file)=>globalThis.__sendables.set(id,file); export const getSendable=async id=>globalThis.__sendables.get(id)??null; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
+      : 'export const saveSendable=async(id,file)=>globalThis.__sendables.set(id,file); export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
   } }],
 });
 const { useMessageEngine } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
@@ -25,7 +25,7 @@ const peer = id => ({
   sendFile: async function(file, id) { this.bytes.push({ file, id }); },
   resumeTransfer: async function(frame, file, id) { this.frames.push(JSON.parse(frame)); this.bytes.push({ file, id }); },
   sendFileHash() {}, sendReaction(...args) { this.reactions.push(args); },
-  isSendLoopActive: () => false,
+  isSendLoopActive: () => false, cancelTransfer() {},
   pauses: [], resumes: [],
   pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
 });
@@ -110,3 +110,21 @@ await new Promise(setImmediate);
 assert.equal(tablet.bytes.length, 1, 'Resume after refresh restores the paused leg from durable bytes');
 assert.equal(tablet.bytes[0].id, originalWireId);
 console.log('PASS paused focused upload can resume after refresh');
+let releaseSource;
+globalThis.__readGate = new Promise(resolve => { releaseSource = resolve; });
+session.messages = [{ ...session.messages[0], attachment: { ...session.messages[0].attachment, status: 'paused',
+  recipients: [{ recipientId: 'tablet', state: 'paused', progress: .3 }] } }];
+tablet.bytes = [];
+current = engine(); current.resumeTransferById(message.id);
+current.cancelRecipient(message.id, 'tablet');
+releaseSource(); await new Promise(setImmediate);
+assert.equal(tablet.bytes.length, 0);
+assert.equal(session.messages[0].attachment.recipients[0].state, 'cancelled', 'Cancel during local source restoration must not return to Waiting');
+console.log('PASS cancel wins over an asynchronous local source restore');
+session.messages = [{ ...message, recipientParticipantIds: ['laptop'], attachment: { ...message.attachment,
+  recipients: undefined, transferIds: undefined, status: 'interrupted' } }];
+tablet.bytes = [];
+current = engine(); await current.handleChannelOpen(tablet);
+await new Promise(setImmediate);
+assert.equal(tablet.bytes.length, 0, 'opening Tablet must not auto-resume a classic upload originally addressed to Laptop');
+console.log('PASS automatic legacy recovery remains restricted to its original peer');

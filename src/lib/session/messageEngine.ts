@@ -154,6 +154,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // so they can't live on the message; this map is keyed by message id and
   // cleared when the session resets.
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
+  const sourceFor = async (message: ChatMessage) => pendingFilesRef.current.get(message.id)
+    ?? (message.attachment ? await getSendable(message.attachment.id) : null);
   const cancelledRecipients = useRef(new Set<string>());
   const activeRecipientOps = useRef(new Set<string>());
   // Synchronous received-id ledger. The mirror above only updates on RENDER,
@@ -660,6 +662,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     for (const m of getMessages()) {
       const a = m.attachment;
       if (!a) continue;
+      if (m.sender === 'me' && !messagePeerIds(m, getPeer()?.boundId).includes(pm.boundId ?? '')) continue;
       if (m.sender === 'me' && a.recipients) {
         const recipient = a.recipients.find(r => r.recipientId === pm.boundId);
         const wireId = pm.boundId && a.transferIds?.[pm.boundId];
@@ -682,17 +685,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // resuming (and double-sending) it.
       const queuedButDead = a.status === 'waiting' && !getPeer()?.isSendLoopActive(a.id);
       if (m.sender === 'me' && (a.status === 'interrupted' || a.status === 'resuming' || (a.status === 'sending' && hasSendProgress(a.id)) || crashedMidSend || queuedButDead)) {
-        let file = pendingFilesRef.current.get(m.id);
-        if (!file) {
-          // Memory lost (refresh/sleep) — the IndexedDB sendable is exactly
-          // for this case: restore the bytes and RESUME instead of failing.
-          file = (await getSendable(a.id)) ?? undefined;
-          if (file) {
-            pendingFilesRef.current.set(m.id, file);
-            diag('transfer.sendable_restored', true, `${a.name} (${a.size}b)`);
-          }
-        }
+        const file = await sourceFor(m);
         if (!file) continue; // no bytes anywhere — nothing safe to re-send
+        pendingFilesRef.current.set(m.id, file);
         updateMessageAttachment(m.id, { status: 'resuming', progress: a.progress });
         const partnerMsg: ChatMessage = {
           ...m,
@@ -1050,15 +1045,15 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   /**
    * A peer that reloaded lost the bytes of a file we sent them and is asking
-   * us to re-send it. Works only while this tab still holds the File in
-   * memory; otherwise we tell them honestly it's gone (resend_unavailable) so
+   * us to re-send it. Uses retained memory or the local durable File;
+   * otherwise we tell them honestly it's gone (resend_unavailable) so
    * their card fails cleanly instead of spinning forever.
    */
   const handleResendRequest = async (messageId: string, pm: PeerManager) => {
     const msg = getMessages().find(m => m.id === messageId);
     if (!msg?.attachment || msg.sender !== 'me' || !pm.boundId
       || !messagePeerIds(msg, getPeer()?.boundId).includes(pm.boundId)) return;
-    const file = pendingFilesRef.current.get(messageId) ?? await getSendable(msg.attachment.id);
+    const file = await sourceFor(msg);
     if (!file) {
       try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
       return;
@@ -1143,44 +1138,27 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     pm.cancelTransfer(msg.attachment.id);
   };
 
-  /** Pause one of our in-flight uploads at the next chunk boundary. */
-  const pauseTransfer = (messageId: string) => {
+  /** Pause/resume the addressed upload, keeping the same send loop. */
+  const setTransferPaused = (messageId: string, paused: boolean) => {
     const msg = getRenderMessages().find(m => m.id === messageId);
-    if (msg?.attachment?.recipients) {
-      const recipient = msg.attachment.recipients.length === 1 && msg.attachment.recipients[0];
-      const wireId = recipient && msg.attachment.transferIds?.[recipient.recipientId];
-      const pm = recipient && getPeerForRecipient(recipient.recipientId);
-      if (!recipient || recipient.state !== 'sending' || !wireId || !pm) return;
-      pm.pauseTransfer(wireId);
-      setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, recipient.recipientId, { state: 'paused' }) : m) }));
+    const attachment = msg?.attachment;
+    if (!attachment || attachment.status !== (paused ? 'sending' : 'paused')) return;
+    const recipient = attachment.recipients?.[0];
+    if (attachment.recipients && attachment.recipients.length !== 1) return;
+    const pm = recipient ? getPeerForRecipient(recipient.recipientId) : getPeer();
+    const wireId = recipient ? attachment.transferIds?.[recipient.recipientId] : attachment.id;
+    if (!pm || !wireId) return;
+    if (!paused && recipient && !pm.isSendLoopActive(wireId)) {
+      void retryRecipient(messageId, recipient.recipientId, true);
       return;
     }
-    const pm = getPeer();
-    if (!pm || !msg?.attachment) return;
-    if (msg.attachment.status !== 'sending') return;
-    updateMessageAttachment(messageId, { status: 'paused' });
-    pm.pauseTransfer(msg.attachment.id);
+    pm[paused ? 'pauseTransfer' : 'resumeTransferById'](wireId);
+    const state = paused ? 'paused' : 'sending';
+    if (recipient) setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, recipient.recipientId, { state }) : m) }));
+    else updateMessageAttachment(messageId, { status: state });
   };
-
-  /** Resume a paused upload — the same send loop continues. */
-  const resumeTransferById = (messageId: string) => {
-    const msg = getRenderMessages().find(m => m.id === messageId);
-    if (msg?.attachment?.recipients) {
-      const recipient = msg.attachment.recipients.length === 1 && msg.attachment.recipients[0];
-      const wireId = recipient && msg.attachment.transferIds?.[recipient.recipientId];
-      const pm = recipient && getPeerForRecipient(recipient.recipientId);
-      if (!recipient || recipient.state !== 'paused' || !wireId || !pm) return;
-      if (!pm.isSendLoopActive(wireId)) { void retryRecipient(messageId, recipient.recipientId, true); return; }
-      pm.resumeTransferById(wireId);
-      setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, recipient.recipientId, { state: 'sending' }) : m) }));
-      return;
-    }
-    const pm = getPeer();
-    if (!pm || !msg?.attachment) return;
-    if (msg.attachment.status !== 'paused') return;
-    updateMessageAttachment(messageId, { status: 'sending' });
-    pm.resumeTransferById(msg.attachment.id);
-  };
+  const pauseTransfer = (messageId: string) => setTransferPaused(messageId, true);
+  const resumeTransferById = (messageId: string) => setTransferPaused(messageId, false);
 
   /** Live rolling-window speed for an in-flight transfer (MessageCard). */
   const transferSpeedFor = useCallback((transferId: string) => {
@@ -1226,8 +1204,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         })
       }));
     };
-    const file = msg.attachment ? pendingFilesRef.current.get(messageId) ?? await getSendable(msg.attachment.id) : undefined;
-    if (generation !== runtimeGeneration.current) return;
+    const file = msg.attachment ? await sourceFor(msg) : undefined;
+    if (generation !== runtimeGeneration.current || cancelledRecipients.current.has(opId)) return;
     if (msg.attachment && !file) {
       setRecipientState({ state: 'failed', error: 'source-unavailable', retryable: false, completedAt: Date.now() });
       return;
