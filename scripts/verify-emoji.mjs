@@ -35,14 +35,14 @@ try {
     }, theme);
     await pb.getByRole('button', { name: 'React', exact: true }).first().click();
     for (const emoji of emojis) {
-      const button = pb.getByRole('button', { name: 'React with ' + emoji, exact: true }).last();
+      const button = pb.getByRole('menuitem', { name: 'React with ' + emoji, exact: true });
       assert.equal(await button.locator('img').count(), 0, 'No reaction images');
-      const glyph = button.getByRole('img');
+      const glyph = button.locator('[role="img"]');
       assert.equal(await glyph.textContent(), emoji);
       const box = await glyph.boundingBox();
       assert(box && box.width > 0 && box.height > 0, 'Visible fixed emoji box');
     }
-    await pb.getByRole('button', { name: 'React with ❤️', exact: true }).last().click();
+    await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
     const chip = pa.locator('[data-testid^="reaction-chip-"]').first();
     await chip.waitFor();
     assert((await chip.textContent()).includes('❤️'), 'Unicode reaction arrived on other device');
