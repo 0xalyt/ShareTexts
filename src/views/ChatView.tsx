@@ -332,6 +332,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     });
   }
   useEffect(() => {
+    const stopWhenHidden = () => {
+      if (document.visibilityState === 'hidden') typingSender.current?.stop();
+    };
+    document.addEventListener('visibilitychange', stopWhenHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', stopWhenHidden);
+      typingSender.current?.stop();
+    };
+  }, []);
+  useEffect(() => {
     // A tick, not a listener: session state carries the expiry, and this only
     // re-renders often enough for the TTL to become visible when a `stop`
     // never arrives.
@@ -1011,7 +1021,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         if (!latest) latest = { name: a.name || 'file', progress: a.progress, isMe: session.messages[i].sender === 'me' };
       }
     }
-    const pct = latest && typeof latest.progress === 'number' ? Math.round(latest.progress * 100) : 0;
+    const progress = latest?.progress ?? 0;
+    const pct = Number.isFinite(progress) ? Math.round(Math.max(0, Math.min(1, progress)) * 100) : 0;
     return { stripTransfer: latest, activeCount: count, stripPct: pct };
   }, [session.messages]);
 
@@ -1326,51 +1337,42 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Active transfer strip — pinned between header and messages so
-          "is it actually sending?" never scrolls away. Newest real
-          transfer, lit from inside (st-glow) with a measured track and a
-          glowing head: direction on the first line, live percent on the
-          second, a count chip when several move at once. Vanishes
-          entirely when the room is quiet. */}
-      <AnimatePresence initial={false}>
+      {/* Real transfer state stays above the thread. Words and measured
+          progress carry the feedback, without a second decorative pulse. */}
         {stripTransfer && (
           <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="overflow-hidden shrink-0"
+            initial={quietMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: DUR.micro / 1000, ease: EASE.out }}
+            className="shrink-0"
           >
-            <div data-testid="active-transfer-strip" className="st-glow mx-3 sm:mx-6 mt-2 px-3.5 py-2.5 min-w-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-apple-blue animate-pulse shrink-0" aria-hidden />
-                <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate min-w-0">{stripTransfer.name}</span>
-                <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65 truncate min-w-0 flex-1">
-                  {t(stripTransfer.isMe ? 'xfer.to' : 'xfer.from', { name: stripTransfer.isMe ? (session.partnerName || t('chat.pairedDevice')) : session.deviceName })}
-                </span>
+            <div data-testid="active-transfer-strip" className="mx-3 sm:mx-6 mt-2 rounded-2xl border border-black/[0.08] dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-3 min-w-0 text-apple-ink dark:text-white">
+              <div className="flex items-center gap-2 min-w-0 text-[12px] font-medium">
+                {stripTransfer.isMe ? <ArrowUp className="w-4 h-4 shrink-0" aria-hidden="true" /> : <Download className="w-4 h-4 shrink-0" aria-hidden="true" />}
+                <span className="min-w-0 flex-1 truncate">{t(stripTransfer.isMe ? 'status.sendingShort' : 'status.receivingShort')}</span>
+                <span className="tnum shrink-0">{stripPct}%</span>
+              </div>
+              <div className="mt-1 flex items-center gap-2 min-w-0 text-[12px] text-apple-ink-muted dark:text-white/65">
+                <span className="truncate min-w-0 flex-1" title={stripTransfer.name}>{stripTransfer.name}</span>
                 {activeCount > 1 && (
-                  <span data-testid="transfer-count" className="shrink-0 px-2 py-0.5 rounded-full bg-apple-blue/10 text-apple-blue text-[12px] font-medium tnum whitespace-nowrap">
+                  <span data-testid="transfer-count" className="max-w-[60%] truncate tnum">
                     {t('xfer.multi', { n: activeCount })}
                   </span>
                 )}
               </div>
-              <div className="mt-2 flex items-center gap-2.5">
                 <div
-                  className="st-bar st-bar-live flex-1"
+                  className="mt-2 h-1 rounded-full overflow-hidden bg-black/[0.06] dark:bg-white/10"
                   role="progressbar"
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={stripPct}
-                  aria-label={stripTransfer.name}
+                  aria-label={`${t(stripTransfer.isMe ? 'status.sendingShort' : 'status.receivingShort')} ${stripTransfer.name}`}
                 >
-                  <i style={{ width: `${stripPct}%` }} />
+                  <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${stripPct / 100})` }} />
                 </div>
-                <span className="tnum text-[12px] font-medium text-apple-blue min-w-[38px] text-right">{stripPct}%</span>
-              </div>
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
       {/* Messages */}
       <div className="relative flex-1 min-h-0">
       <div
@@ -1497,10 +1499,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   </React.Fragment>
                 );
                 })}
-                <AnimatePresence>{peerTyping && <TypingGhostBubble align="left" />}</AnimatePresence>
               </AnimatePresence>
             </>
           )}
+          {/* A stable slot keeps messages still and works before the first
+              message too. The live log announces the label, not the dots. */}
+          <div className="min-h-10 shrink-0 flex items-center pt-2" data-testid="typing-slot">
+            {peerTyping && <TypingGhostBubble align="left" />}
+          </div>
           <AnimatePresence>
             {showJump && (
               <motion.button
@@ -1792,7 +1798,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               input={{
                 'data-testid': 'composer',
                 value: inputText,
-                onChange: (e) => { setComposerTouched(true); setInputText(e.target.value); typingSender.current?.pulse(); },
+                onChange: (e) => {
+                  const value = e.target.value;
+                  setComposerTouched(true);
+                  setInputText(value);
+                  if (value.trim()) typingSender.current?.pulse();
+                  else typingSender.current?.stop();
+                },
                 onBlur: () => typingSender.current?.stop(),
                 onPaste: (e) => { setComposerTouched(true); handlePaste(e); },
                 onKeyDown: (e) => {

@@ -108,6 +108,11 @@ jobs:
           node scripts/start-ci-worker.mjs --restart
           BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-settings-preferences.mjs
 
+      - name: Room typing states and reduced motion
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-typing.mjs
+
       - name: Hop (My devices) link once, send any time
         # Two devices on one loopback IP; start from a fresh Worker's quotas.
         run: |
