@@ -27,6 +27,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "tabs.computer": "Computador",
   "tabs.previewTitle": "Um separador por dispositivo",
   "tabs.previewBody": "Ligue outro dispositivo com o mesmo código. Alterne entre conversas ou envie para todos os dispositivos de uma vez.",
+  'nearby.connect': 'Ligar',
   "send.registering": "A concluir a configuração…",
   "receive.paste": "Colar código",
   "receive.pasteHint": "Escreva ou cole o código de seis dígitos do outro dispositivo.",

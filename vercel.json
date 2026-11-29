@@ -26,7 +26,10 @@
       "source": "/guides/",
       "destination": "/guides",
       "permanent": true
-    }
+    },
+    { "source": "/airdrop-alternative", "destination": "/browser-sharing", "permanent": true },
+    { "source": "/guides/airdrop-alternative.html", "destination": "/browser-sharing", "permanent": true },
+    { "source": "/guides/compare-airdrop.html", "destination": "/guides/compare-device-sharing.html", "permanent": true }
   ],
   "rewrites": [
     {
@@ -98,8 +101,8 @@
       "destination": "/guides/android-to-iphone.html"
     },
     {
-      "source": "/airdrop-alternative",
-      "destination": "/guides/airdrop-alternative.html"
+      "source": "/browser-sharing",
+      "destination": "/guides/browser-sharing.html"
     }
   ],
   "headers": [
@@ -142,7 +145,7 @@
       ]
     },
     {
-      "source": "/(og|brand|demo|emoji-apple|fonts|film)/(.*)",
+      "source": "/(og|brand|demo|fonts|film)/(.*)",
       "headers": [
         {
           "key": "Cache-Control",

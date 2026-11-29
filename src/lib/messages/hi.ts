@@ -520,6 +520,7 @@ const hi: Dict = {
   'nearby.inviteTitle': '{name} कनेक्ट होना चाहता है',
   'nearby.inviteBody': 'इस डिवाइस के साथ सीधा ट्रांसफ़र शुरू करें?',
   'nearby.accept': 'स्वीकार करें',
+  'nearby.connect': 'कनेक्ट करें',
   'nearby.decline': 'अस्वीकार करें',
   'nearby.connectAria': '{name} से कनेक्ट करें',
   'nearby.visibleTitle': 'आस-पास दिखना',

@@ -520,6 +520,7 @@ const zh: Dict = {
   'nearby.inviteTitle': '{name} 想要连接',
   'nearby.inviteBody': '与此设备开始直接传输？',
   'nearby.accept': '接受',
+  'nearby.connect': '连接',
   'nearby.decline': '拒绝',
   'nearby.connectAria': '连接到 {name}',
   'nearby.visibleTitle': '附近可见性',

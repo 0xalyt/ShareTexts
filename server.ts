@@ -1781,8 +1781,11 @@ async function start() {
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-iphone.html'));
     });
-    app.get('/airdrop-alternative', (_req, res) => {
-      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'airdrop-alternative.html'));
+    // Keep previously shared guide links working without old branding.
+    app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));
+    app.get('/guides/compare-airdrop.html', (_req, res) => res.redirect(301, '/guides/compare-device-sharing.html'));
+    app.get('/browser-sharing', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'browser-sharing.html'));
     });
     // Dev parity note: /docs, /privacy and /terms fall through to Vite and
     // render the React views, exactly like production after hydration. The
@@ -1805,8 +1808,11 @@ async function start() {
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(distPath, 'guides', 'android-to-iphone.html'));
     });
-    app.get('/airdrop-alternative', (_req, res) => {
-      res.sendFile(path.join(distPath, 'guides', 'airdrop-alternative.html'));
+    // Keep previously shared guide links working without old branding.
+    app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));
+    app.get('/guides/compare-airdrop.html', (_req, res) => res.redirect(301, '/guides/compare-device-sharing.html'));
+    app.get('/browser-sharing', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'browser-sharing.html'));
     });
     // Hashed build assets are immutable — cache them hard; everything else
     // (html, manifest, icons, guides, og images) revalidates cheaply.

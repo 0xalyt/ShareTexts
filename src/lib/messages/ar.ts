@@ -520,6 +520,7 @@ const ar: Dict = {
   'nearby.inviteTitle': '{name} يريد الاتصال',
   'nearby.inviteBody': 'بدء نقل مباشر مع هذا الجهاز؟',
   'nearby.accept': 'قبول',
+  'nearby.connect': 'اتصال',
   'nearby.decline': 'رفض',
   'nearby.connectAria': 'الاتصال بـ {name}',
   'nearby.visibleTitle': 'الظهور للأجهزة القريبة',

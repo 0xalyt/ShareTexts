@@ -85,7 +85,7 @@ Rules:
 - State changes happen inside the same button at a fixed width: Send → Sending → Sent.
 
 ## 7. Icons and emoji
-Lucide only, stroke 1.5, 20px in chrome, 24px in feature areas, currentColor. No emoji as icons in UI. Emoji appear only as message reactions and quick chips, drawn as Apple-style images from public/emoji-apple through src/lib/emoji.ts. One switch: VITE_EMOJI_SET=apple|native. If an image fails, fall back to the native character; a reaction never disappears.
+Lucide only, stroke 1.5, 20px in chrome, 24px in feature areas, currentColor. No emoji as icons in UI. Emoji appear as message reactions, quick chips, and Hop's matching check. Reactions use native Unicode glyphs through src/lib/emoji.ts and the shared Emoji component; no third-party artwork or emoji fonts are distributed. Keep fixed boxes and platform emoji-font fallbacks so glyphs stay legible in both themes and offline.
 
 ## 8. Motion and haptics
 - Durations from src/lib/motion/tokens.ts (60/120/180/280/480 ms). Springs without overshoot for UI. One playful spring is allowed, only for the two peak moments.
@@ -161,7 +161,7 @@ Where the code and this contract disagreed, the owner chose. This table is the r
 | Two motion ladders, springs with small overshoot | contract wins: one ladder 60/120/180/280/480; springs with damping ratio of at least 1 | P5 |
 | Haptic names | contract wins: tap, toggle, success, error | P5 |
 | Hard-coded aria-labels outside messages | contract wins | P6 |
-| Emoji: Apple images through src/lib/emoji.ts | shipped in STEP 1 | P1a |
+| Emoji: native Unicode through src/lib/emoji.ts | shipped in STEP 1 | P1a |
 
 ## 18. Apple DNA grammar (v1.3, owner approved)
 Source: the Apple DNA reference kit (docs/references/apple-dna/ if present). Its numbers are inferred starting points, not official Apple values. We take the grammar, not the look.

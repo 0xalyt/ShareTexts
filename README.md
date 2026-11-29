@@ -1,6 +1,6 @@
 # ShareTexts
 
-AirDrop for any device — share text, links, photos and files between any two
+Share text, links, photos and files between any two
 devices, right in the browser. No app, no account, no wires. Transfers are
 encrypted in transit; the signaling server relays messages, keeps no room
 content after the room closes, and pairs devices with a six-digit code.

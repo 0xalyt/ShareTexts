@@ -521,6 +521,7 @@ const de: Dict = {
   'nearby.inviteTitle': '{name} möchte sich verbinden',
   'nearby.inviteBody': 'Direkte Übertragung mit diesem Gerät starten?',
   'nearby.accept': 'Annehmen',
+  'nearby.connect': 'Verbinden',
   'nearby.decline': 'Ablehnen',
   'nearby.connectAria': 'Mit {name} verbinden',
   'nearby.visibleTitle': 'Sichtbarkeit in der Nähe',

@@ -27,6 +27,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "tabs.computer": "電腦",
   "tabs.previewTitle": "每台裝置都有自己的分頁",
   "tabs.previewBody": "使用同一個房間代碼連接其他裝置。切換對話，或一次傳送給所有裝置。",
+  'nearby.connect': '連線',
   "send.registering": "正在完成設定…",
   "receive.paste": "貼上代碼",
   "receive.pasteHint": "輸入或貼上另一部裝置上的六位數代碼。",
