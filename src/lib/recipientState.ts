@@ -7,9 +7,10 @@ export function withRecipientState(message: ChatMessage, participantId: string, 
   if (!previous) return message;
   const recipients = previous.map(recipient => recipient.recipientId === participantId ? { ...recipient, ...patch } : recipient);
   if (!message.attachment) return { ...message, textRecipients: recipients };
-  const busy = recipients.some(recipient => ['pending', 'waiting', 'sending'].includes(recipient.state));
+  const busy = recipients.some(recipient => ['pending', 'waiting', 'sending', 'paused'].includes(recipient.state));
   const status = busy
-    ? recipients.some(recipient => recipient.state === 'sending') ? 'sending' : 'waiting'
+    ? recipients.some(recipient => recipient.state === 'sending') ? 'sending'
+    : recipients.some(recipient => ['pending', 'waiting'].includes(recipient.state)) ? 'waiting' : 'paused'
     : recipients.every(recipient => recipient.state === 'sent') ? 'complete'
     : recipients.some(recipient => recipient.state === 'failed') ? 'failed' : 'cancelled';
   const starts = recipients.flatMap(recipient => recipient.startedAt == null ? [] : [recipient.startedAt]);

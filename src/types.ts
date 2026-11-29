@@ -21,7 +21,7 @@ export interface PeerDevice {
  *  globally "failed" because one device dropped. */
 export interface RecipientTransfer {
   recipientId: string; // stable participant id
-  state: 'pending' | 'waiting' | 'sending' | 'sent' | 'failed' | 'cancelled';
+  state: 'pending' | 'waiting' | 'sending' | 'paused' | 'sent' | 'failed' | 'cancelled';
   progress?: number; // 0..1 real byte progress
   startedAt?: number;
   completedAt?: number;

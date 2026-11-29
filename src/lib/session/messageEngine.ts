@@ -1145,8 +1145,17 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   /** Pause one of our in-flight uploads at the next chunk boundary. */
   const pauseTransfer = (messageId: string) => {
-    const pm = getPeer();
     const msg = getRenderMessages().find(m => m.id === messageId);
+    if (msg?.attachment?.recipients) {
+      const recipient = msg.attachment.recipients.length === 1 && msg.attachment.recipients[0];
+      const wireId = recipient && msg.attachment.transferIds?.[recipient.recipientId];
+      const pm = recipient && getPeerForRecipient(recipient.recipientId);
+      if (!recipient || recipient.state !== 'sending' || !wireId || !pm) return;
+      pm.pauseTransfer(wireId);
+      setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, recipient.recipientId, { state: 'paused' }) : m) }));
+      return;
+    }
+    const pm = getPeer();
     if (!pm || !msg?.attachment) return;
     if (msg.attachment.status !== 'sending') return;
     updateMessageAttachment(messageId, { status: 'paused' });
@@ -1155,8 +1164,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   /** Resume a paused upload — the same send loop continues. */
   const resumeTransferById = (messageId: string) => {
-    const pm = getPeer();
     const msg = getRenderMessages().find(m => m.id === messageId);
+    if (msg?.attachment?.recipients) {
+      const recipient = msg.attachment.recipients.length === 1 && msg.attachment.recipients[0];
+      const wireId = recipient && msg.attachment.transferIds?.[recipient.recipientId];
+      const pm = recipient && getPeerForRecipient(recipient.recipientId);
+      if (!recipient || recipient.state !== 'paused' || !wireId || !pm) return;
+      if (!pm.isSendLoopActive(wireId)) { void retryRecipient(messageId, recipient.recipientId, true); return; }
+      pm.resumeTransferById(wireId);
+      setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, recipient.recipientId, { state: 'sending' }) : m) }));
+      return;
+    }
+    const pm = getPeer();
     if (!pm || !msg?.attachment) return;
     if (msg.attachment.status !== 'paused') return;
     updateMessageAttachment(messageId, { status: 'sending' });
@@ -1343,7 +1362,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         const rs = m.attachment?.recipients ?? m.textRecipients;
         if (!rs) return m;
         const recipient = rs.find(recipient => recipient.recipientId === recipientId);
-        return recipient && ['pending', 'waiting', 'sending'].includes(recipient.state)
+        return recipient && ['pending', 'waiting', 'sending', 'paused'].includes(recipient.state)
           ? withRecipientState(m, recipientId, { state: 'cancelled', completedAt: Date.now() }) : m;
       })
     }));

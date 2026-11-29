@@ -983,7 +983,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   </div>
                 </>
               )}
-              {!a.recipients && (a.status === 'sending') && (
+              {(!a.recipients || a.recipients.length === 1) && (a.status === 'sending') && (
                 <ActionButton icon={<Pause />} label={t('action.pause')} onClick={() => pauseTransfer(msg.id)} onBlue={isMe} testId="pause-transfer" />
               )}
               {(a.status === 'paused') && (

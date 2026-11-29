@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, X, RotateCw, ChevronDown, CircleSlash } from 'lucide-react';
+import { Check, X, RotateCw, ChevronDown, CircleSlash, Pause } from 'lucide-react';
 import { SpinLoader } from './SpinLoader';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
@@ -26,6 +26,8 @@ function StateIcon({ state }: { state: RecipientTransfer['state'] }) {
       return <X className="h-3.5 w-3.5 text-red-600 dark:text-red-400" strokeWidth={3} aria-hidden="true" />;
     case 'cancelled':
       return <CircleSlash className="h-3.5 w-3.5 text-neutral-400" aria-hidden="true" />;
+    case 'paused':
+      return <Pause className="h-3.5 w-3.5 text-neutral-400" aria-hidden="true" />;
     default:
       return <span className="h-3.5 w-3.5 rounded-full border border-neutral-300 dark:border-neutral-600" aria-hidden="true" />;
   }
@@ -49,10 +51,11 @@ export function RecipientStrip({
   const sent = recipients.filter(r => r.state === 'sent').length;
   const failed = recipients.filter(r => r.state === 'failed' || r.state === 'cancelled').length;
   const active = recipients.filter(r => r.state === 'sending' || r.state === 'waiting').length;
+  const paused = recipients.some(r => r.state === 'paused') && active === 0;
   const allSent = sent === recipients.length;
-  const noneSent = sent === 0 && active === 0;
+  const noneSent = sent === 0 && active === 0 && !paused;
 
-  const summary = allSent
+  const summary = paused ? t('status.paused') : allSent
     ? recipients.length === 1 ? t('xfer.sentTo', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sentAll', { count: String(recipients.length) })
     : noneSent && failed > 0
       ? t('xfer.sentNone', { failed: String(failed), total: String(recipients.length) })
@@ -72,7 +75,7 @@ export function RecipientStrip({
           'inline-flex items-center gap-1.5 text-xs font-medium',
           noneSent && failed > 0 ? 'text-red-600 dark:text-red-400' : 'text-neutral-600 dark:text-neutral-300'
         )}>
-          {allSent ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> : active > 0 ? <SpinLoader size={14} className="text-[--ember]" aria-hidden="true" /> : <X className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden="true" />}
+          {allSent ? <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> : paused ? <Pause className="h-3.5 w-3.5 text-neutral-400" aria-hidden="true" /> : active > 0 ? <SpinLoader size={14} className="text-[--ember]" aria-hidden="true" /> : <X className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden="true" />}
           {summary}
         </span>
         <ChevronDown className={cn('h-4 w-4 text-neutral-400 transition-transform', open && 'rotate-180')} aria-hidden="true" />
@@ -110,7 +113,7 @@ export function RecipientStrip({
                   {t('xfer.retryFor', { name: nameOf(r.recipientId) })}
                 </button>
               )}
-              {(r.state === 'sending' || r.state === 'waiting') && (
+              {(r.state === 'sending' || r.state === 'waiting' || r.state === 'paused') && (
                 <button
                   type="button"
                   onClick={() => onCancel(message.id, r.recipientId)}

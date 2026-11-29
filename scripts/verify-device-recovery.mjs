@@ -26,6 +26,8 @@ const peer = id => ({
   resumeTransfer: async function(frame, file, id) { this.frames.push(JSON.parse(frame)); this.bytes.push({ file, id }); },
   sendFileHash() {}, sendReaction(...args) { this.reactions.push(args); },
   isSendLoopActive: () => false,
+  pauses: [], resumes: [],
+  pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
 });
 const laptop = peer('laptop'), tablet = peer('tablet');
 let session = { messages: [] };
@@ -85,3 +87,26 @@ assert.equal(tablet.bytes[0].file, file);
 assert.equal(laptop.bytes.length, 0, 'a completed recipient must not be resent during another peer recovery');
 assert.equal(session.messages[0].attachment.recipients[0].state, 'sent');
 console.log('PASS focused upload refresh restores bytes and the same wire id, without resending successful legs');
+
+session.messages = [{ ...message, attachment: { ...message.attachment, status: 'sending',
+  recipients: [{ recipientId: 'tablet', state: 'sending', progress: .3 }] } }];
+tablet.isSendLoopActive = () => true;
+current = engine();
+current.pauseTransfer(message.id);
+assert.deepEqual(tablet.pauses, [originalWireId], 'focused pause must reach the addressed peer and wire transfer, not the classic peer');
+assert.deepEqual(laptop.pauses, []);
+assert.equal(session.messages[0].attachment.status, 'paused');
+assert.equal(session.messages[0].attachment.recipients[0].state, 'paused');
+current = engine(); current.resumeTransferById(message.id);
+assert.deepEqual(tablet.resumes, [originalWireId]);
+assert.equal(session.messages[0].attachment.recipients[0].state, 'sending');
+console.log('PASS focused pause/resume controls the same per-device send loop');
+session.messages = [{ ...session.messages[0], attachment: { ...session.messages[0].attachment, status: 'paused',
+  recipients: [{ recipientId: 'tablet', state: 'paused', progress: .3 }] } }];
+tablet.isSendLoopActive = () => false;
+tablet.bytes = [];
+current = engine(); current.resumeTransferById(message.id);
+await new Promise(setImmediate);
+assert.equal(tablet.bytes.length, 1, 'Resume after refresh restores the paused leg from durable bytes');
+assert.equal(tablet.bytes[0].id, originalWireId);
+console.log('PASS paused focused upload can resume after refresh');
