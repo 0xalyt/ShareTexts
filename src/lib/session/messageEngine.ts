@@ -994,7 +994,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }
 
       try {
-        if (!getMessages().some(m => m.id === msg.id && m.attachment?.status !== 'cancelled')) throw new TransferCancelledError();
+        if (getMessages().find(m => m.id === msg.id)?.attachment?.status === 'cancelled') throw new TransferCancelledError();
         await pm.sendFile(file, attachment.id);
         updateMessageAttachment(msg.id, { status: 'complete', progress: 1, completedAt: Date.now() });
         // Transfer done — the durable copies are no longer needed.

@@ -288,3 +288,23 @@ assert.equal(waitingMetadataPeer.bytes.length, 0, 'Cancel during a slow metadata
 assert.equal(session.messages[0].attachment.status, 'cancelled');
 assert.equal(globalThis.__sendables.has(waitingAttachment.id), false, 'metadata-stage cancellation also drops the saved source');
 console.log('PASS Cancel while metadata flushes prevents a new file loop and cleans up its source');
+
+session.messages = [];
+const locallyDeletedPeer = peer('laptop');
+primaryPeer = locallyDeletedPeer;
+let releaseDeletedMetadata;
+const deletedMetadataGate = new Promise(resolve => { releaseDeletedMetadata = resolve; });
+locallyDeletedPeer.send = async () => deletedMetadataGate;
+current = engine(true);
+const locallyDeletedSend = current.sendMessage('', { ...attachment, id: crypto.randomUUID() }, file);
+await new Promise(setImmediate);
+const locallyDeletedMessage = session.messages[0];
+current = engine(true);
+current.deleteLocalMessage(locallyDeletedMessage.id);
+assert.equal(session.messages.length, 0);
+releaseDeletedMetadata();
+await locallyDeletedSend;
+assert.equal(locallyDeletedPeer.bytes.length, 1,
+  'deleting the local copy during metadata flush must not recall the remote file delivery');
+assert.equal(session.messages.length, 0, 'finishing delivery must not recreate the locally deleted message');
+console.log('PASS local-only deletion during metadata flush preserves remote file delivery');
