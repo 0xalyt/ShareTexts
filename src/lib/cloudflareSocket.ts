@@ -56,6 +56,7 @@ export class CloudflareSocket implements SignalingSocket {
   private reconnectAttempts = 0;
   private stopped = false;
   private relayTail: Promise<void> = Promise.resolve();
+  private nextRelayTextAt = 0;
 
   constructor(endpoint: string, private onRepeatedLobbyFailure?: () => void, private bootProbe?: Promise<void>) {
     const normalized = endpoint.replace(/\/+$/, '').replace(/\/ws$/i, '');
@@ -520,6 +521,13 @@ export class CloudflareSocket implements SignalingSocket {
       if (this.stopped || (this.currentRoom && this.currentRoom !== roomId)) throw new Error('Relay room changed');
       const ws = await this.openRoom(payload.roomId);
       if (typeof payload.data === 'string') {
+        // The Worker permits 120 text frames/10s per connection. Share an
+        // 8/s lane across peers, leaving room for ICE and room commands.
+        const delay = this.nextRelayTextAt - performance.now();
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        if (signal?.aborted) throw signal.reason;
+        if (ws.readyState !== 1) throw new Error('Relay disconnected');
+        this.nextRelayTextAt = performance.now() + 125;
         this.sendJson(ws, 'relay_message', { to: payload.to, data: payload.data });
       } else if (payload.data instanceof ArrayBuffer) {
         if (payload.to && this.binaryTargets) this.sendJson(ws, 'relay_binary_target', { to: payload.to });

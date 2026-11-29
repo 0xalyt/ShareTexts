@@ -447,6 +447,7 @@ export class PeerManager {
   private destroyed = false;
   private peerRelayFragments: boolean | null = null;
   private peerFileAcks: boolean | null = null;
+  private pendingAcks = new Set<string>();
   private relayCapabilityWaiters = new Set<() => void>();
   private relayAssembly: RelayBinaryAssembler | null = null;
   private retryTimer: ReturnType<typeof setInterval> | null = null;
@@ -1555,6 +1556,9 @@ export class PeerManager {
 
   /** Send a tiny encrypted control packet (hello/cancel) via channel or relay. */
   private async sendControl(payload: { type: string; [k: string]: unknown }) {
+    const ackKey = payload.type === 'ack' ? `${payload.transferId}:${payload.requestId ?? ''}` : null;
+    if (ackKey && this.pendingAcks.has(ackKey)) return;
+    if (ackKey) this.pendingAcks.add(ackKey);
     try {
       const key = await this.waitForCrypto();
       const encrypted = await encryptText(JSON.stringify(payload), key);
@@ -1580,6 +1584,7 @@ export class PeerManager {
         await this.sendRelay(serialized);
       }
     } catch { /* cancel is best-effort */ }
+    finally { if (ackKey) this.pendingAcks.delete(ackKey); }
   }
 
   /**
@@ -1666,6 +1671,8 @@ export class PeerManager {
     return new Promise((resolve, reject) => {
       const requestId = crypto.randomUUID();
       let settled = false;
+      let querying = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const onAck = (received: number, replyId?: string, complete?: boolean) => {
         if (replyId !== requestId) return;
         if (expectedTotal === undefined || (complete && received === expectedTotal)) finish(received);
@@ -1679,12 +1686,20 @@ export class PeerManager {
         if (ackWaiters.get(transferId) === onAck) ackWaiters.delete(transferId);
         if (error) reject(error); else resolve(received!);
       };
-      const query = () => { void this.sendControl({ type: 'resume_query', transferId, requestId }); };
-      const timer = setTimeout(() => finish(undefined, new TransferInterruptedError()), expectedTotal === undefined ? 5000 : 30000);
-      const poll = setInterval(query, 1000);
+      const query = async () => {
+        if (settled || querying) return;
+        querying = true;
+        try {
+          await this.sendControl({ type: 'resume_query', transferId, requestId });
+          if (!settled && timer === undefined) {
+            timer = setTimeout(() => finish(undefined, new TransferInterruptedError()), expectedTotal === undefined ? 5000 : 30000);
+          }
+        } finally { querying = false; }
+      };
+      const poll = setInterval(() => { void query(); }, 1000);
       ackWaiters.set(transferId, onAck);
       if (signal.aborted) onAbort();
-      else { signal.addEventListener('abort', onAbort, { once: true }); query(); }
+      else { signal.addEventListener('abort', onAbort, { once: true }); void query(); }
     });
   }
 

@@ -55,7 +55,7 @@ try {
   assert.equal(received.at(-2).from, 'next-sender');
   console.log('PASS relay labels: attributed, legacy raw, malformed, one-shot, reconnect reset, asynchronous Blob');
   const sent = [];
-  transport.openRoom = async () => ({ send: data => sent.push(data) });
+  transport.openRoom = async () => ({ readyState: 1, send: data => sent.push(data) });
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: 'enc:AAAA' });
   assert.equal(JSON.parse(sent[0]).payload.to, 'selected-peer');
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
@@ -120,6 +120,52 @@ try {
   pressurePeer.destroy();
   delete globalThis.__relaySocket;
   console.log('PASS slow relay: native-buffer backpressure, immediate queued Cancel, FIFO isolation and receiver proof after drain');
+
+  const clockPeer = new PeerManager('proof-clock', 'secret', false, pressureKey);
+  clockPeer.peerFileAcks = true;
+  clockPeer.dc = { readyState: 'open', bufferedAmount: 0, send() {}, close() {} };
+  let releaseQuery;
+  let heldQuery;
+  clockPeer.sendControl = async packet => {
+    if (packet.type === 'resume_query') {
+      heldQuery = packet;
+      await new Promise(resolve => { releaseQuery = resolve; });
+    }
+  };
+  const realTimeout = globalThis.setTimeout;
+  let proofDeadlines = 0;
+  globalThis.setTimeout = (fn, delay, ...args) => { if (delay === 30000) proofDeadlines++; return realTimeout(fn, delay, ...args); };
+  const clockId = crypto.randomUUID();
+  const clockSend = clockPeer.sendFile(new File(['proof request waiting for transport'], 'clock.txt'), clockId);
+  await new Promise(resolve => realTimeout(resolve, 25));
+  assert.ok(heldQuery);
+  assert.equal(proofDeadlines, 0, 'receiver deadline excludes time the confirmation request spends queued behind other relay traffic');
+  releaseQuery();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(proofDeadlines, 1, 'receiver response timeout starts only after the query actually flushes');
+  clockPeer.routeControl({ type: 'ack', transferId: clockId, received: 1, complete: true, requestId: heldQuery.requestId });
+  await clockSend;
+  clockPeer.destroy();
+  globalThis.setTimeout = realTimeout;
+
+  const batch = new CloudflareSocket('http://localhost:8787');
+  const textTimes = [];
+  const batchWs = { readyState: 1, bufferedAmount: 0, send(data) { textTimes.push(performance.now()); } };
+  batch.currentRoom = 'batch'; batch.ws = batchWs; batch.openRoom = async () => batchWs;
+  await Promise.all(Array.from({ length: 150 }, (_, i) => batch.sendRelay({ roomId: 'batch',
+    to: i % 2 ? 'tablet' : 'laptop', data: JSON.stringify({ type: i % 2 ? 'resume_query' : 'metadata', i }) })));
+  assert.equal(textTimes.length, 150, 'every metadata/control frame is flushed');
+  for (const begin of textTimes) assert.ok(textTimes.filter(time => time >= begin && time < begin + 10000).length <= 120,
+    'metadata and confirmation requests across recipients must share the Worker 120-text-frames/10s bucket');
+  globalThis.__relaySocket = batch;
+  const ackPeer = new PeerManager('batch', 'secret', false, pressureKey);
+  const beforeAcks = textTimes.length;
+  const ack = { type: 'ack', transferId: crypto.randomUUID(), received: 1, complete: true, requestId: 'same-proof-request' };
+  await Promise.all(Array.from({ length: 20 }, () => ackPeer.sendControl(ack)));
+  assert.equal(textTimes.length - beforeAcks, 1, 'duplicate proof polls must not amplify the receiver ACK queue under text backpressure');
+  ackPeer.destroy();
+  delete globalThis.__relaySocket;
+  console.log('PASS relay text budget: mixed metadata/confirmation fan-out, post-flush deadline and coalesced proof replies');
 
   const key = await generateKey('relay-regression-secret');
   const cancelling = new PeerManager('cancel-recovery', 'secret', false, key);
