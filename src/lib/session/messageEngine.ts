@@ -821,6 +821,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
               // recipient's fresh wire id.
               await pm.sendFile(file, wireId);
             }
+            if (cancelledRecipients.current.has(msgId + ':' + rid)) return;
             setRecipientState(rid, { state: 'sent', progress: 1, completedAt: Date.now() });
           } catch (e) {
             if (e instanceof TransferInterruptedError) {
@@ -1243,6 +1244,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           if (cancelledRecipients.current.has(messageId + ':' + recipientId)) { pm.cancelTransfer(wireId); return; }
           if (file && myAttachment) await pm.sendFile(file, wireId);
           }
+          if (cancelledRecipients.current.has(opId)) return;
           setRecipientState({ state: 'sent', progress: 1, completedAt: Date.now() });
         } catch (e) {
           if (e instanceof TransferInterruptedError) {

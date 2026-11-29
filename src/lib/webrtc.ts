@@ -1633,8 +1633,13 @@ export class PeerManager {
    * chunks by sequence and dedupes, so re-sending from a confirmed position
    * (rather than zero) is safe even if the peer already holds earlier chunks.
    */
-  public async sendFile(file: File, transferId: string, startIndex = 0) {
+  public async sendFile(file: File, transferId: string, startIndex = 0, controller = new AbortController()) {
+    this.transferControllers.set(transferId, controller);
+    const signal = controller.signal;
+    const cancellation = () => signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+    try {
     const key = await this.waitForCrypto();
+    if (signal.aborted) throw cancellation();
     if (this.destroyed) throw new TransferInterruptedError();
     if (!key) return;
     // Deterministic grid: the chunk size is FIXED (CHUNK_SIZE) and every
@@ -1645,10 +1650,6 @@ export class PeerManager {
     const numChunks = chunkCountForSize(file.size);
     let start = Math.max(0, Math.min(startIndex, numChunks - 1));
     const transferIdBytes = uuidToBytes(transferId);
-    const controller = new AbortController();
-    this.transferControllers.set(transferId, controller);
-    const signal = controller.signal;
-    const cancellation = () => signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
     const prog: SendProgress = sendProgress.get(transferId) ?? { sentUpTo: 0, total: numChunks, acked: 0, updatedAt: Date.now() };
     prog.total = numChunks;
     prog.updatedAt = Date.now();
@@ -1796,7 +1797,9 @@ export class PeerManager {
     } finally {
       globalSendSlots.release();
       fileSendSlots.release();
-      this.transferControllers.delete(transferId);
+    }
+    } finally {
+      if (this.transferControllers.get(transferId) === controller) this.transferControllers.delete(transferId);
       this.pauseSends.delete(transferId);
       this.lastPace = null;
       if (!signal.aborted) sendProgress.delete(transferId);
@@ -1852,6 +1855,10 @@ export class PeerManager {
    * that confirmed position.
    */
   public async resumeTransfer(metadataJson: string, file: File, transferId: string) {
+    // Cancel/destroy must cover offset negotiation too, not just the byte loop.
+    const controller = new AbortController();
+    this.transferControllers.set(transferId, controller);
+    try {
     await this.send(metadataJson);
     const known = sendProgress.get(transferId)?.acked ?? 0;
     const start = await new Promise<number>((resolve) => {
@@ -1861,8 +1868,12 @@ export class PeerManager {
       ackWaiters.set(transferId, (n) => { clearTimeout(timer); finish(n); });
       void this.sendControl({ type: 'resume_query', transferId });
     });
+    if (controller.signal.aborted) throw controller.signal.reason instanceof TransferInterruptedError ? controller.signal.reason : new TransferCancelledError();
     diag('transfer.resuming', true, `from chunk ${start}`);
-    await this.sendFile(file, transferId, start);
+    await this.sendFile(file, transferId, start, controller);
+    } finally {
+      if (this.transferControllers.get(transferId) === controller) this.transferControllers.delete(transferId);
+    }
   }
 
   /** True once destroy() ran. The room-level manager uses this to decide

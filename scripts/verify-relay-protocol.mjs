@@ -75,6 +75,23 @@ try {
   console.log('PASS relay recipient: targeted text, adjacent binary target hint, unchanged legacy bytes');
 
   const key = await generateKey('relay-regression-secret');
+  const cancelling = new PeerManager('cancel-recovery', 'secret', false, key);
+  let beganQuery;
+  const queried = new Promise(resolve => { beganQuery = resolve; });
+  cancelling.send = async () => {};
+  cancelling.sendControl = async packet => { if (packet.type === 'resume_query') beganQuery(); };
+  let startedBytes = 0;
+  cancelling.onLocalQueueStart = () => startedBytes++;
+  const cancelledId = crypto.randomUUID();
+  const recovered = cancelling.resumeTransfer('{}', new File(['retained bytes'], 'cancel.txt'), cancelledId);
+  const outcome = recovered.then(() => null, error => error);
+  await queried;
+  cancelling.cancelTransfer(cancelledId);
+  const cancelledError = await outcome;
+  assert.equal(cancelledError?.name, 'TransferCancelledError', 'Cancel during the resume query must reject recovery');
+  assert.equal(startedBytes, 0, 'a cancelled recovery must never start a new byte send loop');
+  cancelling.destroy();
+  console.log('PASS recovery cancellation: Cancel during offset negotiation prevents byte sends');
   const complete = [];
   let progress = 0;
   const peer = Object.assign(new PeerManager('relay-test', 'secret', false, key), {

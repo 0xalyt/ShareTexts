@@ -121,6 +121,15 @@ releaseSource(); await new Promise(setImmediate);
 assert.equal(tablet.bytes.length, 0);
 assert.equal(session.messages[0].attachment.recipients[0].state, 'cancelled', 'Cancel during local source restoration must not return to Waiting');
 console.log('PASS cancel wins over an asynchronous local source restore');
+session.messages = [{ ...message, attachment: { ...message.attachment, status: 'paused',
+  recipients: [{ recipientId: 'tablet', state: 'paused', progress: .3 }] } }];
+const resumeNormally = tablet.resumeTransfer;
+tablet.resumeTransfer = async () => { current.cancelRecipient(message.id, 'tablet'); };
+current = engine();
+await current.retryRecipient(message.id, 'tablet', true);
+assert.equal(session.messages[0].attachment.recipients[0].state, 'cancelled', 'a late send completion must not overwrite the user cancellation');
+tablet.resumeTransfer = resumeNormally;
+console.log('PASS late send completion preserves user cancellation');
 session.messages = [{ ...message, recipientParticipantIds: ['laptop'], attachment: { ...message.attachment,
   recipients: undefined, transferIds: undefined, status: 'interrupted' } }];
 tablet.bytes = [];
