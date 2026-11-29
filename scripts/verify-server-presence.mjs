@@ -35,18 +35,23 @@ const ready = new Promise((resolveReady, reject) => {
   });
 });
 const ack = (socket, event, payload) => socket.timeout(5000).emitWithAck(event, payload);
+const event = (socket, name, timeout = 10000) => once(socket, name, { signal: AbortSignal.timeout(timeout) });
+const connect = async () => {
+  const socket = io(`http://127.0.0.1:${port}`, { transports: ['websocket'], reconnection: false, autoConnect: false });
+  sockets.push(socket);
+  const connected = event(socket, 'connect');
+  socket.connect();
+  await connected;
+  return socket;
+};
 try {
   await ready;
-  for (let i = 0; i < 3; i++) {
-    const socket = io(`http://127.0.0.1:${port}`, { transports: ['websocket'], reconnection: false, autoConnect: false });
-    sockets.push(socket);
-    const connected = once(socket, 'connect');
-    socket.connect();
-    await connected;
-  }
-  const [studio, tablet, laptop] = sockets;
+  const studio = await connect();
+  const tablet = await connect();
+  const laptop = await connect();
+  const studioId = crypto.randomUUID();
   const tabletId = crypto.randomUUID();
-  const room = await ack(studio, 'create_room', { pid: crypto.randomUUID() });
+  const room = await ack(studio, 'create_room', { pid: studioId });
   assert.equal(room.success, true);
   const joined = await ack(tablet, 'join_with_link', { roomId: room.roomId, pid: tabletId });
   assert.equal(joined.success, true);
@@ -55,23 +60,31 @@ try {
   assert.equal(third.success, true);
   assert.ok(third.roster.seq > joined.roster.seq, 'each new member advances the clock');
 
-  // A real seat eviction, without waiting a minute: joining a second room
-  // frees this socket's old seat through the same removal path as grace.
-  const other = await ack(laptop, 'create_room', { pid: crypto.randomUUID() });
-  const departed = once(studio, 'peer_disconnected');
-  await ack(tablet, 'join_with_link', { roomId: other.roomId, pid: tabletId });
-  assert.equal((await departed)[0].peerId, tabletId);
-  const absent = await ack(studio, 'resume_room', { roomId: room.roomId, secret: room.secret, pid: room.myParticipantId });
-  assert.equal(absent.roster.participants.some(peer => peer.id === tabletId), false);
-  const returnedEvent = once(studio, 'peer_joined');
-  const returned = await ack(tablet, 'join_with_link', { roomId: room.roomId, pid: tabletId });
+  // Use real disconnect grace: unlike switching rooms, this retains the
+  // historical participant record. A different join must not revive it.
+  const newcomer = await connect();
+  const departed = event(tablet, 'peer_disconnected', 75000);
+  studio.disconnect();
+  assert.equal((await departed)[0].peerId, studioId);
+  const newJoinEvent = event(tablet, 'peer_joined');
+  const absent = await ack(newcomer, 'join_with_link', { roomId: room.roomId, pid: crypto.randomUUID() });
+  const newJoin = (await newJoinEvent)[0];
+  assert.equal(absent.success, true);
+  assert.equal(absent.roster.participants.some(peer => peer.id === studioId), false, 'an unrelated join must not announce a confirmed departed device as present');
+  assert.equal(absent.roster.participants.some(peer => peer.id === third.myParticipantId), true, 'the healthy laptop stays present');
+  assert.notEqual(newJoin.initiatorId, studioId, 'a remembered offline creator must not be elected to initiate new links');
+  assert.ok([tabletId, third.myParticipantId, absent.myParticipantId].includes(newJoin.initiatorId));
+  const returning = await connect();
+  const returnedEvent = event(tablet, 'peer_joined');
+  const returned = await ack(returning, 'join_with_link', { roomId: room.roomId, pid: studioId });
   const announced = (await returnedEvent)[0];
   assert.equal(returned.success, true);
-  assert.equal(returned.myParticipantId, tabletId);
+  assert.equal(returned.myParticipantId, studioId);
+  assert.equal(returned.roster.participants.find(peer => peer.id === studioId).joinedAt, room.roster.participants.find(peer => peer.id === studioId).joinedAt, 'real return preserves remembered device identity');
   assert.ok(returned.roster.seq > absent.roster.seq, 'an evicted device returning by link must beat the offline snapshot');
   assert.equal(announced.roster.seq, returned.roster.seq);
-  assert.equal(announced.peerId, tabletId);
-  console.log('PASS real Socket.IO link joins and same-ID evicted returns advance authoritative presence');
+  assert.equal(announced.peerId, studioId);
+  console.log('PASS real Socket.IO grace, unrelated joins and same-ID return preserve honest presence');
 } finally {
   for (const socket of sockets) socket.disconnect();
   if (child.exitCode === null) {
