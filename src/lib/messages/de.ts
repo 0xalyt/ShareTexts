@@ -34,7 +34,7 @@ const de: Dict = {
   'film.to': "zum anderen.",
   'film.title': "Der ShareTexts Produktfilm",
   'film.label': "Zum Teilen gemacht.",
-  'film.summary': "Raum öffnen. Geräte verbinden. Direkt senden.",
+  'film.summary': "Ein Foto, Text und ein Link, eine PDF-Datei, eine ZIP-Datei und ein Video werden mit ShareTexts vom Smartphone auf den Laptop übertragen.",
   'film.play': "Film abspielen",
   'film.pause': "Film pausieren",
   'film.watch': "Film ansehen",
