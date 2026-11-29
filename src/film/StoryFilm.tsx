@@ -115,7 +115,7 @@ export function StoryFilm() {
   const phoneTrack = e(t, 2.05, .95);
 
   return <LookContext.Provider value={{ theme: dark ? 'dark' : 'light', palette: 'accent', fidelity: 'realistic', layout: compact ? 'compact' : 'wide' }}><div className={`sf-stage ss-stage${dark ? ' sf-dark' : ''}${compact ? ' sf-compact' : ''}${vertical ? ' sf-vertical' : ''}`} style={{ width: W }} data-theme={dark ? 'dark' : 'light'} data-film-time={time}>
-    <div className="sf-ground"><div className="sf-color sf-blue" style={{ transform: `translate(${Math.sin(t * .18) * 240}px,${Math.cos(t * .16) * 80}px) rotate(${t * 2}deg)` }} /><div className="sf-color sf-coral" style={{ transform: `translate(${-t * 13}px,${Math.sin(t * .3) * 160}px) rotate(${-t * 2}deg)` }} /><div className="sf-color sf-gold" style={{ transform: `translate(${Math.cos(t * .2) * 170}px,${Math.sin(t * .2) * 100}px)` }} /><div className="sf-ground-glass" /></div>
+    <div className="sf-ground"><div className="sf-ground-glass" /></div>
 
     {(t < 3.05 || t >= 23.65) && t < 27 && <div className="sf-scene sf-desktop" style={{ opacity: t < 3.05 ? 1 - e(t, 2.45, .2) : on(t, 23.65, 27, .35), transform: `perspective(2600px) translateX(${t < 3.05 ? -W * e(t, 2, .65) : 0}px) scale(${t < 3.05 ? mix(1, 1.12, e(t, 0, 3)) : mix(1.08, 1, e(t, 23.65, .9))})` }}>
       <Desktop W={W} compact={compact} vertical={vertical} complete={t >= 23.65} root={root} picture={picture} />

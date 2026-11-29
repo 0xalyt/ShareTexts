@@ -342,9 +342,9 @@ try {
           return sum + (pixel[0] + pixel[1] + pixel[2]) / 12;
         }, 0);
       });
-      // Classify light/dark, not near-white/near-black: the arrival posters
-      // now have saturated colour fields. Swapped themes must still fail.
-      check(`${name}: the real poster belongs to its theme (${brightness.toFixed(1)}/255)`, expected === 'dark' ? brightness < 128 : brightness > 128);
+      // Read the neutral studio's pixels, not just its filename, so an export
+      // mislabeled as the opposite theme cannot pass.
+      check(`${name}: the real poster belongs to its theme (${brightness.toFixed(1)}/255)`, expected === 'dark' ? brightness < 55 : brightness > 200);
       if (!saved) {
         await page.emulateMedia({ colorScheme: os === 'dark' ? 'light' : 'dark', reducedMotion: 'reduce' });
         await page.waitForFunction(({ wasDark, oldPoster }) => document.documentElement.classList.contains('dark') !== wasDark &&

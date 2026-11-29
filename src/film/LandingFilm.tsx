@@ -87,7 +87,7 @@ export function LandingFilm() {
 
   return <LookContext.Provider value={{ theme: dark ? 'dark' : 'light', palette: 'accent', fidelity: 'realistic', layout: compact ? 'compact' : 'wide' }}>
     <div className={`sf-stage ss-stage sh-stage${dark ? ' sf-dark' : ''}`} style={{ width: W }} data-theme={dark ? 'dark' : 'light'} data-film-time={time}>
-      <div className="sf-ground"><div className="sf-color sf-blue" /><div className="sf-color sf-coral" /><div className="sf-color sf-gold" /><div className="sf-ground-glass" /></div>
+      <div className="sf-ground"><div className="sf-ground-glass" /></div>
       <div className="sh-world">
         <div className="sh-phone" style={pose(phoneX - arc * 12, 557 + arc * 18, compact ? .79 : .90, 8 - arc * 3, -3)}>
           <Phone width={430} frame="silver" dark={dark}><Native root={root} actor="phone" state={summary ? 'final' : phoneStates[phase]} width={402} height={774} /></Phone>

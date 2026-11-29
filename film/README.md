@@ -1,6 +1,6 @@
 # ShareTexts product film
 
-## V8 landing film and vertical launch edit
+## V9 landing film and vertical launch edit
 
 The landing plays a 14-second, overlay-free film: a photo, text and a link,
 an itinerary PDF, a ZIP and a visibly moving video cross from a phone into
@@ -25,7 +25,11 @@ camera targets and sizes receipts for portrait; it is not a crop of the desktop.
 Allo (ROND 0, display opsz 32) and the native ShareTexts symbol stay in use.
 Encoded copy is English; runtime controls and the hidden description stay localized.
 
-### Reproduce V8
+Both edits use pale whites and soft grays in light mode, charcoal in dark mode,
+with orange reserved for the product's small brand accents. Product photos and
+video retain their original colors; there are no saturated background fields.
+
+### Reproduce V9
 
 Requires the project dependencies, Playwright Chrome, ffmpeg, Python 3 with Pillow
 and fonttools[woff]. No Blender is required for this 2.5D cut. With the local Worker
@@ -48,8 +52,8 @@ FILM_EDIT=vertical FILM_THEME=dark node scripts/render-story-film.mjs render
 ```
 
 The fixture generator preserves existing captured payloads and creates the original
-PDF artwork and cached blurred colour fields under ignored `film/out/`. Cached
-RGBA fields retain the moving colour treatment without live large-radius filters.
+PDF artwork under ignored `film/out/`. The current backdrop is neutral CSS lighting,
+without large live filters or the earlier blue/orange texture fields.
 Both theme captures require `captureVersion: 4`; the editor uses semantic states
 and measured screen/action anchors, not recorder wall-clock times.
 
@@ -58,12 +62,12 @@ addition to the original PDF, the fixture generator builds a real ZIP containing
 the itinerary and notes. Both are actually sent and received; their measured
 joint crop excludes unrelated messages.
 
-Landing families are `sharetexts-landing-v8-{light,dark}`; phone adds `-mobile`.
+Landing families are `sharetexts-landing-v9-{light,dark}`; phone adds `-mobile`.
 Inline files are 14 seconds/60 fps, H.264/yuv420p/bt709, square pixels, fast-start
 and muted, at 1440×810 desktop or independently framed 960×720 phone. Two-pass
 1400 kbps targets keep each below 3 MB; arrival-frame posters stay below 150 KB.
 The renderer captures at decoded delivery resolution rather than upscaling an
-editorial preview. The portrait launch families are `sharetexts-launch-v8-{light,dark}`,
+editorial preview. The portrait launch families are `sharetexts-launch-v9-{light,dark}`,
 30 seconds/60 fps at 1080×1920, 2500 kbps. These social exports are not loaded by
 the landing page and do not share its 3 MB limit. Their optional `-full.mp4` adds
 the original synthesized score without re-encoding video.
@@ -73,6 +77,9 @@ and an explicit encoded-frame cap prevent a previous preview’s frames leaking 
 a later export. `FILM_RANGE=a:b` is only for a bounded change with a complete,
 otherwise unchanged frame set; use a full render after composition changes.
 Review decoded contacts and full-speed playback, not just authoring stills.
+Near-arrival probes at 1.2, 4.05, 6.45 and 8.95 seconds cover the interval where
+the flying card meets its receiver. Their separate projected 3D contexts prevent
+the coplanar surface intersection that produced a white seam in V8.
 
 ### Landing choreography
 
