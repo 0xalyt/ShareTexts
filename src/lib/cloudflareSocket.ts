@@ -284,7 +284,7 @@ export class CloudflareSocket implements SignalingSocket {
         this.emitLocal('connect');
         // Transport-level recovery: re-seat the session so the peer re-offers.
         if (this.lastSecret && this.currentRoom) {
-          this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId });
+          this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId, reconnect: true });
         }
         resolve(ws);
       };

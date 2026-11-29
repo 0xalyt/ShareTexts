@@ -111,6 +111,10 @@ try {
     secondRoom.close();
     await new Promise(resolve => setTimeout(resolve, 1050));
     assert.equal(roomSockets.length, 3, 'a new room also restores automatic reconnect after its own unexpected disconnect');
+    assert.ok(roomSockets.at(-1).frames.some(frame => {
+      const request = JSON.parse(frame);
+      return request.event === 'resume_room' && request.payload?.reconnect === true;
+    }), 'automatic socket replacement must request peer recovery even when the old Worker seat has not entered grace');
     await reused.sendRelay({ roomId: 'second-room', data: raw });
     assert.equal(roomSockets.at(-1).frames.at(-1), raw);
   } finally {
