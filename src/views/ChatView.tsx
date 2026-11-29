@@ -41,6 +41,7 @@ import { saveDraft, loadDraft, clearDraft, ComposerDraft } from '../lib/draftSto
 import { composerIntentGeneration } from '../lib/composerIntent';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { hasOpenLayer } from '../lib/layers';
+import { MotionSurface } from '../components/ui/MotionSurface';
 import { useI18n } from '../lib/i18n';
 import { fmtDayHeading, fmtShortDate, fmtTime } from '../lib/format';
 import { applyFormat, type FormatKind } from '../lib/richText';
@@ -411,14 +412,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     atBottomRef.current = nearBottom;
     if (nearBottom) setShowJump(false);
   };
-  // Haptic feedback — a light tap when a message leaves this device, a
-  // short double-tap when one arrives. Mobile-only, silently ignored
-  // anywhere the API doesn't exist.
-  const haptic = (pattern: number | number[]) => {
-    try {
-      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
-    } catch { /* unsupported */ }
-  };
   useEffect(() => {
     const prev = prevCountRef.current;
     const count = session.messages.length;
@@ -427,7 +420,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     const last = session.messages[count - 1];
     if (last?.sender === 'partner') {
       // The one receive moment that earns a pulse: something arrived.
-      haptic([10, 40, 12]);
+      // Files acknowledge their actual completion below, not their placeholder.
+      if (!last.attachment) hapticArrive();
       if (!atBottomRef.current && !disconnected) setShowJump(true);
     }
     // (Own sends stay visually confirmed by the card appearing — no extra
@@ -1288,11 +1282,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       </>)} {/* Connected toast — the "alert" when the other device arrives. */}
       <AnimatePresence>
         {showConnected && (
-          <motion.div
-            initial={quietMotion ? false : { opacity: 0, transform: 'translateY(-6px)' }}
-            animate={{ opacity: 1, transform: 'translateY(0px)' }}
-            exit={{ opacity: 0, transform: quietMotion ? 'none' : 'translateY(-6px)' }}
-            transition={{ duration: quietMotion ? 0 : DUR.short / 1000, ease: EASE.out }}
+          <MotionSurface
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: DUR.short / 1000, ease: EASE.out }}
             role="status"
             data-testid="connected-toast"
             data-motion-enter={entranceMotion}
@@ -1305,7 +1299,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             {/* The moment names the DEVICE: "Connected to iPhone" — a real
                 session with a real counterpart, never a generic ack. */}
             <span className="truncate">{session.partnerName ? t('toast.connectedTo', { name: session.partnerName }) : t('toast.connected')}</span>
-          </motion.div>
+          </MotionSurface>
         )}
       </AnimatePresence>
       {/* Disconnect banner */}

@@ -25,6 +25,7 @@ import { AlloSymbol } from './AlloSymbol';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
 import { useMotionPreference } from '../lib/useMotionPreference';
+import { usePointerMotionIntent } from '../lib/motionIntent';
 import { SPRING } from '../lib/motion/tokens';
 
 export type HandshakePhase = 'searching' | 'connecting' | 'connected';
@@ -50,7 +51,8 @@ export function ConnectHandshake({ phase, localIcon = 'phone', partnerName, quie
   const { t } = useI18n();
   const animateEntrance = React.useRef(document.documentElement.dataset.motionIntent === 'pointer').current;
   const reduced = useMotionPreference();
-  const immediate = reduced || !animateEntrance;
+  const pointerIntent = usePointerMotionIntent();
+  const immediate = reduced || !animateEntrance || !pointerIntent;
   const connected = phase === 'connected';
   const separation = immediate || connected ? 0 : 6;
   const LocalIcon = localIcon === 'phone' ? Smartphone : Monitor;
@@ -97,6 +99,7 @@ export function ConnectHandshake({ phase, localIcon = 'phone', partnerName, quie
               'st-connect-line',
               connected ? 'stroke-status-success' : 'stroke-apple-ink/25 dark:stroke-white/30',
             )}
+            style={immediate ? { animation: 'none', strokeDashoffset: 0 } : undefined}
             data-connected={connected ? 'true' : 'false'}
           />
         </svg>
@@ -108,6 +111,7 @@ export function ConnectHandshake({ phase, localIcon = 'phone', partnerName, quie
           <span
             aria-hidden="true"
             data-testid="connect-check"
+            style={immediate ? { animation: 'none' } : undefined}
             className="st-connect-check absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-status-success shadow-[0_2px_8px_-2px_rgba(52,199,89,0.5)]"
           >
             <AlloSymbol name="check" size={14} className="text-white" />

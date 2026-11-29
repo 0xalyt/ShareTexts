@@ -18,9 +18,10 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy,
 import { useSession } from '../lib/SessionContext';
 import { hasOpenLayer } from '../lib/layers';
 import { diag } from '../lib/diag';
-import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { MotionSurface } from '../components/ui/MotionSurface';
+import { DUR, SPRING } from '../lib/motion/tokens';
 import { ShareTextsLogo } from '../components/ShareTextsLogo';
 import { NumberTicker } from '../components/NumberTicker';
 // Lazy: the QR art carries qrcode-generator (~11 KB gzip) and only one
@@ -562,7 +563,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (celebratedRoomRef.current === session.roomId) return;
     celebratedRoomRef.current = session.roomId;
     if (!session.isCreator) return;
-    hapticSuccess();
+    // The connected room owns haptics for both creator and joiner; this
+    // visual handoff must not play a second pulse before the room mounts.
     setCelebrateConnected(true);
     const timer = setTimeout(() => setCelebrateConnected(false), reduceMotion ? 0 : devBeat || 220);
     return () => clearTimeout(timer);
@@ -1759,14 +1761,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   localIcon={isMobileDevice ? 'phone' : 'monitor'}
                   partnerName={session.partnerName}
                 />
-                <motion.p
-                  initial={{ opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: 0.35, duration: 0.3, ease: EASE }}
+                <p
                   className="mt-3 text-[13px] font-medium text-apple-ink-muted dark:text-white/65"
                 >
                   {t('conn.ready')}
-                </motion.p>
+                </p>
               </div>
             </motion.div>
           )}
@@ -2060,15 +2059,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             {/* Definite-height flex wrapper: keeps ChatView's h-full resolved on
                 the desktop two-pane layout (Suspense itself is not a flex item). */}
             <div className="flex-1 min-h-0 flex flex-col">
-              <motion.div
+              <MotionSurface
                 key="room-connected"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28, ease: EASE }}
+                transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 } }}
                 className="h-full flex flex-col min-h-0"
               >
                 <ChatView panelMode="embedded" intakeError={createError?.text} />
-              </motion.div>
+              </MotionSurface>
             </div>
           </Suspense>
         ) : (
@@ -2307,15 +2306,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               stacked summary card above the chat, no second scroll surface. */
         panelMode === 'connected' ? (
           <Suspense fallback={<SkeletonScreen variant="room" />}>
-            <motion.div
+            <MotionSurface
               key="room-fullscreen"
-              initial={{ opacity: 0, y: 14 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: EASE }}
+              transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 } }}
               className="h-full"
             >
               <ChatView panelMode="standalone" intakeError={createError?.text} />
-            </motion.div>
+            </MotionSurface>
           </Suspense>
         ) : (
           <div ref={shellScrollRef} className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">

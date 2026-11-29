@@ -36,6 +36,13 @@ const DEFAULT_ON: Record<HapticEvent, boolean> = {
   error: true,
 };
 
+// A batch of arrivals is one moment, not a queue of motor commands. Stronger
+// feedback (an error) may interrupt a quieter selection, never the reverse.
+const PRIORITY: Record<HapticEvent, number> = { tap: 0, select: 1, success: 2, error: 3 };
+const PULSE_GAP_MS = 160;
+let lastPulseAt = -Infinity;
+let lastPriority = -1;
+
 function prefEnabled(event: HapticEvent): boolean {
   try {
     const master = localStorage.getItem(HAPTICS_STORE);
@@ -55,7 +62,7 @@ function reducedMotion(): boolean {
   }
 }
 
-function vibrate(pattern: number | number[]) {
+function vibrate(event: HapticEvent) {
   try {
     if (typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
     // Chrome refuses vibrate() before the page has been touched at all (and
@@ -63,24 +70,29 @@ function vibrate(pattern: number | number[]) {
     // the call is never made, instead of being made and rejected.
     const activation = (navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation;
     if (activation && activation.hasBeenActive === false) return;
-    navigator.vibrate(pattern);
+    const now = performance.now();
+    if (now - lastPulseAt < PULSE_GAP_MS && PRIORITY[event] <= lastPriority) return;
+    if (navigator.vibrate(PATTERNS[event])) {
+      lastPulseAt = now;
+      lastPriority = PRIORITY[event];
+    }
   } catch { /* never let feedback break an action */ }
 }
 
 /**
- * Fire one named haptic. Call it inside a user gesture (a tap handler), not
- * from an effect — browsers require activation, and a motor that buzzes
- * without a touch reads as a bug rather than as feedback.
+ * Fire at a meaningful state change or gesture. Sticky activation is required;
+ * hidden pages, reduced motion and the feedback preference stay silent.
  */
 export function haptic(event: HapticEvent): void {
   if (typeof window === 'undefined') return;
+  if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
   if (reducedMotion()) return;
   if (typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent) && !HAPTICS_IOS) return;
   if (!prefEnabled(event)) return;
-  vibrate(PATTERNS[event]);
+  vibrate(event);
 }
 
-/** Rising pulse — a device connected (the AirDrop moment). Once per room. */
+/** A device connected. Once per room, owned by the connected room view. */
 export const hapticSuccess = () => haptic('success');
 
 /** Quieter double-tick — a transfer arrived intact. */

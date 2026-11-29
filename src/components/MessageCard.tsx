@@ -148,9 +148,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
         <motion.button
           key={emoji}
           type="button"
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.22, ease: EASE.out }}
+          initial={false}
           disabled={disabled}
           onPointerDown={(e) => { if (!e.pointerType) return; e.preventDefault(); if (!disabled) pick(emoji); }}
           onClick={(e) => { if (e.detail === 0 && !disabled) pick(emoji); }}
@@ -538,9 +536,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
   if (!a) {
     return (
       <motion.div
-        initial={{ opacity: 0, y: 6 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.9 }}
+        data-reaction-anchor
+        initial={false}
         className={cn(
           "group/msg relative flex w-full items-center gap-2",
           // Row-reverse for own messages puts the selection ring OUTSIDE the
@@ -728,18 +725,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
-  // Quiet-delight settle: a message RECEIVED from the partner lands with a
-  // tiny scale-settle (1.02 → 1) — the physical "it's here" beat — while own
-  // sends just fade up (the send button already acknowledged the action).
-  // Plays once per mount; reduced-motion flattens the transform globally.
-  const settled = msg.sender === 'partner';
+  // Frequent arrivals change in place. Transfer progress and the verified
+  // completion mark carry the feedback; the whole card need not bounce.
   return (
     <motion.div
-      initial={{ opacity: 0, y: 6, scale: settled ? 1.015 : 1 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={settled
-        ? { type: 'spring', stiffness: 380, damping: 26, mass: 0.9 }
-        : { type: 'spring', stiffness: 420, damping: 34, mass: 0.9 }}
+      data-reaction-anchor
+      initial={false}
       className={cn(
         "group/msg relative flex w-full items-center gap-2",
         isMe ? "flex-row-reverse justify-start" : "justify-start",
@@ -868,7 +859,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
               as the file row, never a broken or inline preview. */}
           {(a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && !unsafePreview && decodeFailed)) && (
             <div className="p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20">
-              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} />
+              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
                 <span className="text-[12px] font-medium text-apple-ink-muted">
@@ -1002,7 +993,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
                 aria-valuenow={Math.round((a.progress || 0) * 100)}
                 aria-label={a.name}
               >
-                <i style={{ width: `${(a.progress || 0) * 100}%` }} />
+                <i style={{ width: '100%', transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})`, transformOrigin: 'left', transition: 'none' }} />
               </div>
               <LiveSpeed transferId={a.id} progressPct={a.progress || 0} />
             </>
