@@ -14,6 +14,8 @@ export { devLog };
  */
 export interface SignalingSocket {
   connected: boolean;
+  /** Room commands open their own connection; they need no live socket first. */
+  readonly connectsOnDemand?: boolean;
   on(event: string, listener: (...args: any[]) => void): unknown;
   once(event: string, listener: (...args: any[]) => void): unknown;
   off(event: string, listener?: (...args: any[]) => void): unknown;

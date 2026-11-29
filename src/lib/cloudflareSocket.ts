@@ -32,6 +32,7 @@ function uuid(): string {
 
 export class CloudflareSocket implements SignalingSocket {
   connected = false;
+  readonly connectsOnDemand: boolean = true;
 
   private listeners = new Map<string, Set<Handler>>();
   private pending = new Map<string, (res: any) => void>();

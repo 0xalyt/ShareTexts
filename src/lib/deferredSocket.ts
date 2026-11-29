@@ -34,6 +34,7 @@ export class DeferredSocket implements DeferredTransport {
   }
 
   get connected(): boolean { return !this.destroyed && (this.transport?.connected ?? false); }
+  get connectsOnDemand(): boolean { return !this.destroyed && this.transport?.connectsOnDemand === true; }
 
   on(event: string, listener: Handler): this {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());

@@ -4,23 +4,26 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { EventEmitter } from 'node:events';
 import { gotoPage } from './lib.mjs';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'sharetexts-relay-'));
 try {
-  const stub = 'export const getSocket=()=>globalThis.__relaySocket??({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
+  const stub = 'export const getSocket=()=>globalThis.__relaySocket??({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const signalingConfigIssue=()=>null; export const probeSignalingHealth=async()=>"ok"; export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
   await build({
-    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts'],
+    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts', 'src/lib/deferredSocket.ts', 'src/lib/session/socketReady.ts'],
     bundle: true, platform: 'node', format: 'esm', outdir: directory,
     define: { 'import.meta.env': '{}' }, logLevel: 'silent',
     plugins: [{ name: 'browser-services', setup(builder) {
-      builder.onResolve({ filter: /^\.\/(socket|diag|devlog|transferMetrics|telemetry|netStats)$/ }, args => ({ path: args.path, namespace: 'stub' }));
+      builder.onResolve({ filter: /^\.{1,2}\/(socket|diag|devlog|transferMetrics|telemetry|netStats)$/ }, args => ({ path: args.path, namespace: 'stub' }));
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: stub }));
     } }],
   });
   writeFileSync(path.join(directory, 'package.json'), '{"type":"module"}');
   const load = name => import(pathToFileURL(path.join(directory, `${name}.js`)).href);
   const { CloudflareSocket } = await load('cloudflareSocket');
+  const { DeferredSocket } = await load('deferredSocket');
+  const { ensureSocketConnected } = await load('session/socketReady');
   const { PeerManager, clearTransferState, clearAllTransferState } = await load('webrtc');
   const { generateKey, encryptBinaryChunk, encryptText } = await load('crypto');
   const { uuidToBytes } = await load('binaryUtils');
@@ -129,7 +132,11 @@ try {
   globalThis.WebSocket = RoomWebSocket;
   const failedRestore = new CloudflareSocket('http://localhost:8787');
   failedRestore.classifyFailure = async () => 'offline';
+  const restoredFacade = new DeferredSocket(async () => () => failedRestore);
+  globalThis.__relaySocket = restoredFacade;
   try {
+    await new Promise(setImmediate);
+    await ensureSocketConnected(50);
     const beforeRestore = roomSockets.length;
     failedRoomDials = 1;
     const result = await new Promise(resolve => failedRestore.emit('resume_room', { roomId: 'forgotten-room', secret: 'old-secret', pid: 'old-device' }, resolve));
@@ -140,12 +147,42 @@ try {
     restoreVisibility();
     await new Promise(setImmediate);
     assert.equal(roomSockets.length, beforeRestore + 1, 'returning to the tab must not resurrect an unconfirmed room');
+    await ensureSocketConnected(50);
+    const created = await new Promise(resolve => restoredFacade.emit('create_room', { roomId: 'deliberate-new-room' }, resolve));
+    assert.equal(created.success, true, 'a new user command must reconnect after the rejected initial restore');
+    restoredFacade.emit('close_room');
+    await new Promise(setImmediate);
+    await ensureSocketConnected(50);
+    const joined = await new Promise(resolve => restoredFacade.emit('join_with_link', { roomId: 'another-room', secret: 'another-secret' }, resolve));
+    assert.equal(joined.success, true, 'pairing must also work after intentionally leaving the previous room');
   } finally {
-    failedRestore.destroy();
+    restoredFacade.destroy();
+    delete globalThis.__relaySocket;
     globalThis.document = NativeDocument;
     globalThis.WebSocket = NativeWebSocket;
   }
-  console.log('PASS failed initial restore: no automatic or visibility-driven phantom rejoin');
+  console.log('PASS failed initial restore: no phantom rejoin, but explicit create/join works through the real readiness gate and lazy facade');
+
+  const legacySocket = Object.assign(new EventEmitter(), { connected: false });
+  let finishLoading;
+  const legacyFacade = new DeferredSocket(() => new Promise(resolve => { finishLoading = () => resolve(() => legacySocket); }));
+  globalThis.__relaySocket = legacyFacade;
+  try {
+    let ready = false;
+    const waiting = ensureSocketConnected(1000).then(() => { ready = true; });
+    await new Promise(setImmediate);
+    assert.equal(ready, false, 'an unloaded transport must not claim command readiness');
+    finishLoading();
+    await new Promise(setImmediate);
+    assert.equal(ready, false, 'a non-lazy transport must still await its native connection');
+    legacySocket.connected = true;
+    legacySocket.emit('connect');
+    await waiting;
+  } finally {
+    legacyFacade.destroy();
+    delete globalThis.__relaySocket;
+  }
+  console.log('PASS readiness boundary: unloaded and non-lazy transports retain their real connection gate');
 
   globalThis.WebSocket = RoomWebSocket;
   const recovery = new CloudflareSocket('http://localhost:8787');
