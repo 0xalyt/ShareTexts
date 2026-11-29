@@ -78,10 +78,10 @@ function getPlacement(
 ): Placement {
   const anchored =
     align === 'left'
-      ? trigger.left
+      ? message.left
       : align === 'right'
-        ? trigger.right - width
-        : trigger.left + trigger.width / 2 - width / 2;
+        ? message.right - width
+        : message.left + message.width / 2 - width / 2;
 
   const overhangLeft = EDGE - anchored;
   const overhangRight = anchored + width - (window.innerWidth - EDGE);
@@ -98,12 +98,15 @@ function getPlacement(
   const preferredTop = side === 'top'
     ? (fitsAbove ? message.top : trigger.top) - height - GAP
     : (fitsBelow ? message.bottom : trigger.bottom) + GAP;
+  const tailTarget = align === 'right' ? message.right - EDGE
+    : align === 'left' ? message.left + EDGE
+      : message.left + message.width / 2;
   return {
     side,
     left: anchored + shift,
     top: Math.max(EDGE, Math.min(window.innerHeight - height - EDGE, preferredTop)),
-    // keeps the tail over the trigger whatever the alignment and shift are
-    tailX: trigger.left + trigger.width / 2 - (anchored + shift),
+    // Point into the message, not at a footer control that moves after a reaction.
+    tailX: Math.max(EDGE, Math.min(width - EDGE, tailTarget - (anchored + shift))),
   };
 }
 
@@ -217,6 +220,11 @@ export function EmojiReaction({
       triggerRef.current?.focus();
     };
     const reposition = () => placeBar(barRef.current);
+    // Chips and decoded media can resize the message while the portaled
+    // palette stays open. Keep it attached to that same message.
+    const anchor = rootRef.current?.closest('[data-reaction-anchor]');
+    const observer = new ResizeObserver(reposition);
+    if (anchor) observer.observe(anchor);
 
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -227,6 +235,7 @@ export function EmojiReaction({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', reposition);
+      observer.disconnect();
       window.removeEventListener('scroll', close, true);
       openEventTs.current = null;
     };

@@ -143,10 +143,10 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
     <div className={cn(
       'st-message-reactions flex items-center gap-1 flex-wrap',
       // A reaction-free message needs no footer row. Keep its accessible
-      // picker beside the bubble, in the opposite-side gutter, rather than
+      // picker beside the bubble, in its adjacent gutter, rather than
       // reserving 46px below a trigger that is invisible until hover.
       entries.length === 0
-        ? cn('absolute top-0 bottom-0 w-11 justify-center', isMeSide(msg) ? 'left-0' : 'right-0')
+        ? cn('absolute top-0 bottom-0 w-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
         : 'relative mt-1.5',
     )}>
       {entries.map(([emoji, r]) => (
@@ -546,7 +546,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   if (!a) {
     return (
       <motion.div
-        data-reaction-anchor
         initial={false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.9 }}
@@ -581,7 +580,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           canDelete
         />
         {selectMode && <SelectionRing selected={selected} />}
-        <div className={cn("flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
+        <div data-reaction-anchor className={cn("relative flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
         <div className={cn(
           // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
           // an auto-width box, so a child that refuses to shrink (a 140-char
@@ -739,7 +738,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
   return (
     <motion.div
-      data-reaction-anchor
       initial={arrival && !reducedMotion ? { opacity: 0, y: arrival === 'first-file' ? 16 : 6, scale: arrival === 'first-file' ? .985 : 1 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', ...SPRING.sheet }}
@@ -769,8 +767,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
         canDelete
       />
       {selectMode && <SelectionRing selected={selected} />}
-      <div className={cn(
-        "st-file-bubble flex flex-col gap-0 max-w-[calc(100%-3rem)] sm:max-w-[65%] w-full transition-shadow",
+      <div data-reaction-anchor className={cn(
+        "st-file-bubble relative flex flex-col gap-0 max-w-[calc(100%-3rem)] sm:max-w-[65%] w-full transition-shadow",
         selected && "ring-2 ring-ember/60",
         isMe ? "items-end" : "items-start"
       )}>

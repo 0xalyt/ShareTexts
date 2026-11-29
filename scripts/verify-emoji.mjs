@@ -15,6 +15,17 @@ async function verifyPalette(page) {
     const matrix = new DOMMatrix(style.transform);
     return Number(style.opacity) === 1 && Math.abs(matrix.a - 1) < .001 && Math.abs(matrix.f) < .5;
   });
+  const menu = await page.locator('[data-reaction-palette] [role="menu"]').boundingBox();
+  const message = await page.locator('.st-verbatim').filter({ hasText: 'Emoji rendering check' }).evaluate(node => {
+    const r = node.parentElement.getBoundingClientRect();
+    return { x: r.left, y: r.top, width: r.width, height: r.height };
+  });
+  const outgoing = await page.locator('[data-slot="emoji-reaction"]').first().evaluate(node =>
+    node.closest('[class~="group/msg"]').classList.contains('flex-row-reverse'));
+  const preferredLeft = outgoing ? message.x + message.width - menu.width : message.x;
+  const expectedLeft = Math.max(16, Math.min(page.viewportSize().width - menu.width - 16, preferredLeft));
+  assert(Math.abs(menu.x - expectedLeft) < 1, 'Picker stays on the same side as its message, not at the far-away trigger');
+  assert(menu.y + menu.height <= message.y - 15 || menu.y >= message.y + message.height + 15, 'Picker never covers its own message');
   for (const emoji of emojis) {
     const button = page.getByRole('menuitem', { name: 'React with ' + emoji, exact: true });
     await button.waitFor({ state: 'visible' });
@@ -50,30 +61,33 @@ try {
   await pa.keyboard.press('Enter');
   await pb.getByText('Emoji rendering check', { exact: true }).waitFor();
 
-  for (const theme of ['light', 'dark']) {
-    for (const page of [pa, pb]) await page.evaluate(theme => {
-      localStorage.setItem('theme', theme);
-      document.documentElement.classList.toggle('dark', theme === 'dark');
-    }, theme);
-    // Both sides, before and after a chip changes the trigger's position.
-    for (const page of [pa, pb]) {
-      await page.getByRole('button', { name: 'React', exact: true }).first().click();
-      await verifyPalette(page);
-      await page.keyboard.press('Escape');
-      await page.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
+  for (const width of [1463, 320]) {
+    for (const page of [pa, pb]) await page.setViewportSize({ width, height: width === 320 ? 760 : 1011 });
+    for (const theme of ['light', 'dark']) {
+      for (const page of [pa, pb]) await page.evaluate(theme => {
+        localStorage.setItem('theme', theme);
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+      }, theme);
+      // Both sides, before and after a chip changes the trigger's position.
+      for (const page of [pa, pb]) {
+        await page.getByRole('button', { name: 'React', exact: true }).first().click();
+        await verifyPalette(page);
+        await page.keyboard.press('Escape');
+        await page.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
+      }
+      await pb.getByRole('button', { name: 'React', exact: true }).first().click();
+      await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
+      const chip = pa.locator('[data-testid^="reaction-chip-"]').first();
+      await chip.waitFor();
+      assert((await chip.textContent()).includes('❤️'), 'Unicode reaction arrived on other device');
+      assert.equal(await chip.locator('img').count(), 0);
+      await verifyPalette(pb);
+      await pb.locator('[data-testid^="reaction-chip-"]').first().click();
+      await pb.keyboard.press('Escape');
+      await pb.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
+      await chip.waitFor({ state: 'detached' });
+      console.log(`PASS ${width}px native picker placement and cross-device reaction in ${theme}`);
     }
-    await pb.getByRole('button', { name: 'React', exact: true }).first().click();
-    await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
-    const chip = pa.locator('[data-testid^="reaction-chip-"]').first();
-    await chip.waitFor();
-    assert((await chip.textContent()).includes('❤️'), 'Unicode reaction arrived on other device');
-    assert.equal(await chip.locator('img').count(), 0);
-    await verifyPalette(pb);
-    await pb.locator('[data-testid^="reaction-chip-"]').first().click();
-    await pb.keyboard.press('Escape');
-    await pb.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
-    await chip.waitFor({ state: 'detached' });
-    console.log('PASS native picker and cross-device reaction in ' + theme);
   }
   await a.close();
   await b.close();
