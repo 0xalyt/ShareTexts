@@ -660,14 +660,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       catchUpSeenOnOpen(pm.sendSeen.bind(pm));
     };
 
-    // The peer confirmed one of our messages is on their screen.
-    pm.onSeen = (messageId) => {
-      setSession(s => ({
-        ...s,
-        messages: s.messages.map(m => m.id === messageId ? { ...m, seen: true } : m)
-      }));
-    };
-
     pm.onHello = (name) => {
       setSession(s => ({ ...s, partnerName: name || null }));
       // The real display name just landed — this is when the distinct-

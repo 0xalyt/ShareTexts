@@ -62,11 +62,15 @@ type MessageStateInput = Pick<ChatMessage, 'sender' | 'delivery' | 'delivered' |
  * one has confirmed arrival, and otherwise "sent" — an aggregate that never
  * claims more than the weakest recipient.
  */
-export function messageState(msg: MessageStateInput): ItemState {
+export function messageState(msg: MessageStateInput, participantId?: string | null): ItemState {
   if (msg.delivery === 'failed') return 'failed';
 
-  const recipients = msg.textRecipients;
+  const recipients = participantId
+    ? msg.textRecipients?.filter(recipient => recipient.recipientId === participantId)
+    : msg.textRecipients;
   if (recipients && recipients.length > 0) {
+    if (recipients.every(recipient => recipient.seen)) return 'seen';
+    if (recipients.every(recipient => recipient.delivered || recipient.seen)) return 'delivered';
     // Per-recipient states are transport states, not receipts: the weakest
     // one decides, so a fan-out never claims more than its slowest device.
     if (recipients.some((r) => r.state === 'failed')) return 'failed';

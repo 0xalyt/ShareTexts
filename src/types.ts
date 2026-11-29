@@ -27,6 +27,9 @@ export interface RecipientTransfer {
   completedAt?: number;
   error?: string;
   retryable?: boolean;
+  /** Explicit receipts from this device, separate from local send progress. */
+  delivered?: boolean;
+  seen?: boolean;
 }
 
 export interface Attachment {

@@ -39,7 +39,7 @@ import { ReceivedFileIntegrity } from './receivedFileIntegrity';
 // own fast lane).
 import { TransferScheduler } from '../transferScheduler';
 import { roomRoster } from '../roomRoster';
-import { withRecipientState } from '../recipientState';
+import { withRecipientReceipt, withRecipientState } from '../recipientState';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
 /** Partial patch shape for one recipient's state row. */
@@ -566,12 +566,21 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
     // The peer confirmed one of our messages arrived.
     pm.onReceipt = (messageId) => {
-      if (getMessages().some(message => message.id === messageId && message.sender === 'me')) {
+      const message = getMessages().find(message => message.id === messageId);
+      if (message && withRecipientReceipt(message, senderId(), false) !== message) {
         noteCompletedItem(messageId, false, deps.getRoomId());
       }
       setSession(s => ({
         ...s,
-        messages: s.messages.map(m => m.id === messageId ? { ...m, delivered: true } : m)
+        messages: s.messages.map(m => m.id === messageId ? withRecipientReceipt(m, senderId(), false) : m)
+      }));
+    };
+
+    // Installed for EVERY link, including peers added after the first pair.
+    pm.onSeen = (messageId) => {
+      setSession(s => ({
+        ...s,
+        messages: s.messages.map(m => m.id === messageId ? withRecipientReceipt(m, senderId(), true) : m)
       }));
     };
 

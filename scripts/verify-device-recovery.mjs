@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 // Exercise the real engine with synchronous React refs and an in-memory
 // IndexedDB boundary. No browser, signaling service, or real sockets.
 const bundle = await build({
-  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc';", resolveDir: process.cwd() },
+  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc'; export { messageState } from './src/lib/itemState';", resolveDir: process.cwd() },
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
   bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
@@ -16,7 +16,7 @@ const bundle = await build({
       : 'export const saveSendable=async(id,file)=>{await globalThis.__writeGate;globalThis.__sendables.set(id,file)}; export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
   } }],
 });
-const { useMessageEngine, TransferInterruptedError } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { useMessageEngine, TransferInterruptedError, messageState } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 globalThis.__sendables = new Map();
 const peer = id => ({
   boundId: id, frames: [], bytes: [], reactions: [],
@@ -33,12 +33,12 @@ const peer = id => ({
 const laptop = peer('laptop'), tablet = peer('tablet');
 let primaryPeer = laptop;
 let session = { messages: [] };
-const engine = (classic = false) => {
+const engine = (classic = false, recipientIds = ['tablet']) => {
   const renderMessages = session.messages;
   const instance = useMessageEngine({
     getRoomId: () => 'private-test', getMessages: () => session.messages,
     getRenderMessages: () => renderMessages, getPeer: () => primaryPeer,
-    getRecipients: () => classic ? [] : ['tablet'], ensureLink: async () => true,
+    getRecipients: () => classic ? [] : recipientIds, ensureLink: async () => true,
     setSession: update => { session = update(session); }, sendSeenWhenVisible() {},
   });
   instance.setPcm({ get: id => id === 'tablet' ? tablet : laptop });
@@ -308,3 +308,40 @@ assert.equal(locallyDeletedPeer.bytes.length, 1,
   'deleting the local copy during metadata flush must not recall the remote file delivery');
 assert.equal(session.messages.length, 0, 'finishing delivery must not recreate the locally deleted message');
 console.log('PASS local-only deletion during metadata flush preserves remote file delivery');
+
+// The real completed-item receipt side effect dispatches a browser event.
+globalThis.window = new EventTarget();
+session.messages = [];
+current = engine();
+await current.sendMessage('Seen only by Tablet');
+const seenMessageId = session.messages[0].id;
+laptop.onSeen?.(seenMessageId);
+assert.equal(messageState(session.messages[0], 'tablet'), 'sent', 'an unaddressed peer cannot claim Seen');
+tablet.onSeen?.(seenMessageId);
+assert.equal(messageState(session.messages[0], 'tablet'), 'seen',
+  'a Seen receipt on a secondary device link must reach the focused thread status');
+console.log('PASS secondary-link Seen is shown only for an addressed recipient');
+
+session.messages = [];
+current = engine(false, ['laptop', 'tablet']);
+await current.sendMessage('Independent broadcast read receipts');
+const broadcastSeenId = session.messages[0].id;
+laptop.onSeen(broadcastSeenId);
+assert.equal(messageState(session.messages[0], 'laptop'), 'seen');
+assert.equal(messageState(session.messages[0], 'tablet'), 'sent', 'Laptop reading must not claim Tablet read it');
+assert.equal(messageState(session.messages[0]), 'sent', 'All devices keeps the weakest receipt');
+tablet.onReceipt(broadcastSeenId);
+assert.equal(messageState(session.messages[0]), 'delivered');
+laptop.onReceipt(broadcastSeenId);
+assert.equal(messageState(session.messages[0], 'laptop'), 'seen', 'a late Delivered must not regress Seen');
+tablet.onSeen(broadcastSeenId);
+assert.equal(messageState(session.messages[0]), 'seen');
+console.log('PASS broadcast receipts remain independent in focused and All devices views');
+
+session.messages = [];
+primaryPeer = laptop;
+current = engine(true);
+await current.sendMessage('Classic receipt');
+laptop.onSeen(session.messages[0].id);
+assert.equal(messageState(session.messages[0]), 'seen', 'classic peer wiring retains Seen after sharing its handler');
+console.log('PASS classic Seen uses the shared peer handler');

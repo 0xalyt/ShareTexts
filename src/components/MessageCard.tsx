@@ -401,7 +401,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   const reducedMotion = useMotionPreference();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage } = useSession();
+  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
   const a = msg.attachment;
   const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
@@ -678,8 +678,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   {isMe ? (
                     // One state word, one bubble: the newest own message carries
                     // the receipt; older ones stay silent unless they failed.
-                    (showStateWord || isFailed(messageState(msg))) && (
-                      <DeliveryTick state={messageState(msg)} onBlue />
+                    (showStateWord || isFailed(messageState(msg, activeDeviceId))) && (
+                      <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue />
                     )
                   ) : msg.source === 'push' ? (
                     <span className="font-medium flex items-center gap-1">
@@ -921,7 +921,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                           ? t('xfer.receivedInFrom', { size: formatBytes(a.size), name: peerName, time: formatElapsed(a.completedAt - a.startedAt) })
                           : t('xfer.receivedIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })}
                     </span>
-                  ) : isMe ? <DeliveryTick state={messageState(msg)} onBlue /> : msg.source === 'push' ? (
+                  ) : isMe ? <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue /> : msg.source === 'push' ? (
                     <span className="font-medium flex items-center gap-1"><Terminal className="w-3 h-3" /> {t('msg.fromPush')}</span>
                   ) : <span className="font-medium">{t('xfer.receivedShort')}</span>}
                   {/* "Verified" explains itself in place — the term carries the

@@ -1,5 +1,23 @@
 import type { ChatMessage, RecipientTransfer } from '../types';
 
+/** A bound peer may confirm only its own copy. Never infer that its neighbours
+ * read the broadcast, or turn a file receipt into transfer completion proof. */
+export function withRecipientReceipt(message: ChatMessage, participantId: string | undefined, seen: boolean): ChatMessage {
+  if (message.sender !== 'me') return message;
+  const recipients = message.attachment?.recipients ?? message.textRecipients;
+  const targets = message.recipientParticipantIds ?? recipients?.map(recipient => recipient.recipientId);
+  if (targets?.length && (!participantId || !targets.includes(participantId))) return message;
+  const receipt = seen ? { delivered: true, seen: true } : { delivered: true };
+  if (!recipients?.length) return { ...message, ...receipt };
+  if (!recipients.some(recipient => recipient.recipientId === participantId)) return message;
+  const next = recipients.map(recipient => recipient.recipientId === participantId ? { ...recipient, ...receipt } : recipient);
+  return { ...message,
+    ...(message.attachment ? { attachment: { ...message.attachment, recipients: next } } : { textRecipients: next }),
+    delivered: next.every(recipient => recipient.delivered || recipient.seen),
+    seen: next.every(recipient => recipient.seen),
+  };
+}
+
 /** The card and its recipient strip describe the same transfer, not two
  * independent state machines. A failed leg never resets a successful one. */
 export function withRecipientState(message: ChatMessage, participantId: string, patch: Partial<RecipientTransfer>): ChatMessage {
