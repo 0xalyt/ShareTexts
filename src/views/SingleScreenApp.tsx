@@ -48,7 +48,8 @@ import { OverlaySheet } from '../components/OverlaySheet';
 import { TactileButton } from '../components/TactileButton';
 import { GlossyButton } from '../components/GlossyButton';
 import { SlideToConfirm } from '../components/SlideToConfirm';
-import { ShareMenu } from '../components/ShareMenu';
+// Only the opened QR overlay needs the share destinations, not first paint.
+const ShareMenu = lazy(() => import('../components/ShareMenu').then(m => ({ default: m.ShareMenu })));
 const SystemAlert = lazy(() => import('../components/SystemAlert').then(m => ({ default: m.SystemAlert })));
 /* type-only: the component itself is lazy above */
 type PresenceEntry = PresenceEntryType;
@@ -2344,7 +2345,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   {copiedLink ? <AlloSymbol name="check" size={16} className="text-status-success" /> : <Copy className="w-4 h-4 text-apple-ink-muted dark:text-white/60" />}
                   {copiedLink ? t('action.copied') : t('action.copy')}
                 </button>
-                <ShareMenu
+                <Suspense fallback={<div className="flex-1 h-11" aria-hidden />}><ShareMenu
                   className="flex-1"
                   url={shareUrlRef.current}
                   code={qrCode || null}
@@ -2352,7 +2353,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   pillTone="brand"
                   triggerLabel={t('action.share')}
                   testId="qr-share"
-                />
+                /></Suspense>
               </div>
               <button onClick={() => setShowQROverlay(false)} className="w-full mt-2 py-2.5 min-h-[44px] rounded-full text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors">{t('qr.close')}</button>
             </motion.div>
