@@ -9,7 +9,7 @@
   to { opacity: 0; transform: scale(1); }
 }
 
-/* Task surfaces deliberately share the product's type, orange identity and
+/* Task surfaces deliberately share the product's type, neutral canvas and
    motion tokens. Nothing here reaches the landing or reading pages. */
 .st-task, .st-task-sheet, .st-room, .st-space {
   --task-surface: #fff;
@@ -17,8 +17,8 @@
   --task-inset: var(--color-apple-parchment);
   --task-line: var(--color-apple-divider);
   --task-muted: var(--color-apple-ink-muted);
-  --task-accent: var(--color-ember-ink);
-  --task-soft: var(--color-brand-light);
+  --task-accent: var(--color-text);
+  --task-soft: var(--color-interaction);
   --task-shadow: var(--st-elev-raised);
 }
 .dark :is(.st-task, .st-task-sheet, .st-room, .st-space) {
@@ -27,8 +27,8 @@
   --task-inset: var(--color-apple-tile-1);
   --task-line: rgb(255 255 255 / .12);
   --task-muted: #b0b0b0;
-  --task-accent: var(--color-brand-dark);
-  --task-soft: var(--color-brand-light);
+  --task-accent: var(--color-text);
+  --task-soft: var(--color-interaction);
 }
 .st-task-intro {
   margin-top: 12px;
@@ -103,7 +103,7 @@
   .st-space-empty-mark { display: none; }
 }
 .st-space [data-testid='space-item'] { background: var(--task-surface); border-color: var(--task-line); border-radius: 16px; box-shadow: var(--task-shadow); }
-.st-space-share { background: var(--color-brand); color: #1d1d1f; border: 1px solid transparent; }
+.st-space-share { background: var(--task-soft); color: var(--task-ink); border: 1px solid var(--task-line); }
 /* Notes stay quiet until intent. Fine pointers reveal on hover/focus;
    touch has an explicit 44px More target as well as horizontal swipe. */
 .st-space-item-actions { display: none; }

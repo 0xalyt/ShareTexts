@@ -1067,7 +1067,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               identity, and two truncated names + icons cannot share 375px
               with the header controls (they collided before). Your own name
               lives one tap away in the details sheet; sm+ shows the pair. */}
-          <span className="hidden sm:shrink-0 sm:flex sm:items-center sm:justify-center w-8 h-8 rounded-[12px] bg-ember/10 border border-ember/20 text-ember">
+          <span className="hidden sm:shrink-0 sm:flex sm:items-center sm:justify-center w-8 h-8 rounded-[12px] bg-interaction border border-apple-divider text-apple-ink">
             <ThisDeviceIcon className="w-4 h-4" />
           </span>
           <span className="hidden sm:flex flex-col items-start min-w-0 leading-tight">
@@ -1202,8 +1202,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {/* The two devices — tap your name to rename; the other device
                   sees the change immediately. */}
               <div className="flex items-center gap-2">
-                <div className="flex-1 flex flex-col items-center gap-1 rounded-[12px] bg-ember/5 dark:bg-azure-400/5 border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
-                  <ThisDeviceIcon className="w-5 h-5 text-ember dark:text-azure-400" />
+                <div className="flex-1 flex flex-col items-center gap-1 rounded-[12px] bg-apple-parchment border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
+                  <ThisDeviceIcon className="w-5 h-5 text-apple-ink dark:text-white" />
                   {editingName ? (
                     <input
                       autoFocus
@@ -1216,7 +1216,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                       }}
                       aria-label={t('pair.renameField')}
                       maxLength={32}
-                      className="w-full min-h-[44px] text-center text-[16px] sm:text-[12px] font-medium text-apple-ink dark:text-white bg-transparent border-b border-ember/50 dark:border-azure-400/50 outline-none"
+                      className="w-full min-h-[44px] text-center text-[16px] sm:text-[12px] font-medium text-apple-ink dark:text-white bg-transparent border-b border-focus/50 outline-none"
                     />
                   ) : (
                     <button
@@ -1261,8 +1261,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {/* One-time auto-rename explanation (mobile joiners never see
                   the desktop summary) — dismissible. */}
               {nameNoticeOpen && (
-                <div role="status" className="mt-3 flex items-start gap-2 p-2.5 rounded-[12px] bg-ember/8 dark:bg-azure-400/10 border border-ember/15 dark:border-azure-400/15 text-[12px] text-apple-ink-muted dark:text-white/60 leading-snug">
-                  <Info className="w-3.5 h-3.5 text-ember dark:text-azure-400 shrink-0 mt-px" />
+                <div role="status" className="mt-3 flex items-start gap-2 p-2.5 rounded-[12px] bg-apple-parchment border border-apple-divider text-[12px] text-apple-ink-muted dark:text-white/60 leading-snug">
+                  <Info className="w-3.5 h-3.5 text-apple-ink dark:text-white shrink-0 mt-px" />
                   <span className="flex-1">{t('pair.autoRename', { name: session.deviceName })}</span>
                   <button
                     onPointerDown={() => setNameNoticeOpen(false)}
@@ -1555,10 +1555,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           )}
         </AnimatePresence>
         {dragOver && (
-          <div className="absolute inset-0 z-20 m-2 rounded-[24px] border-2 border-dashed border-ember dark:border-azure-400 bg-ember/10 dark:bg-azure-400/10 pointer-events-none flex items-center justify-center">
-            <div className="flex flex-col items-center gap-2 px-8 py-6 bg-white dark:bg-surface-dark rounded-[24px] border border-ember/20 dark:border-azure-400/20">
-              <div className="w-12 h-12 rounded-full bg-ember/10 dark:bg-azure-400/10 flex items-center justify-center">
-                <ArrowUp className="w-5 h-5 text-ember dark:text-azure-400" />
+          <div className="absolute inset-0 z-20 m-2 rounded-[24px] border-2 border-dashed border-ember dark:border-azure-400 bg-interaction pointer-events-none flex items-center justify-center">
+            <div className="flex flex-col items-center gap-2 px-8 py-6 bg-white dark:bg-surface-dark rounded-[24px] border border-apple-divider dark:border-white/10">
+              <div className="w-12 h-12 rounded-full bg-interaction flex items-center justify-center">
+                <ArrowUp className="w-5 h-5 text-apple-ink dark:text-white" />
               </div>
               <span className="text-[16px] font-medium text-apple-ink dark:text-white">{t('chat.drop.title')}</span>
               <span className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('chat.drop.subtitle')}</span>
@@ -1619,7 +1619,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           {inputText.length >= 1024 && (
             <div className="hidden sm:flex items-center justify-end gap-1.5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65 px-1" aria-live="polite">
               {isLargeInput && (
-                <span className="text-ember dark:text-azure-400 font-medium">{t('composer.largePayload')}</span>
+                <span className="text-apple-ink dark:text-white font-medium">{t('composer.largePayload')}</span>
               )}
               <span className={cn('tnum', isLargeInput && 'font-medium')}>{formatBytes(inputBytes)}</span>
             </div>
@@ -1650,7 +1650,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 ~100ms to as much as 2000ms (measured, verify-quality). The
                 rim, specular and graded fill cost a single paint and read
                 the same at this size; the blur stays on static chrome. */}
-            <motion.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:ring-2 focus-within:ring-ember transition-shadow">
+            <motion.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2 transition-shadow">
             <ShortcutHints />
 
             {/* Multi-attachment preview strip — up to 20 files, each with a
@@ -1733,9 +1733,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className="overflow-hidden"
                 >
-                  <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-apple-blue/[0.07] dark:bg-apple-blue/[0.12] border border-apple-blue/15">
-                    <Link2 className="w-3.5 h-3.5 text-apple-blue shrink-0" />
-                    <span className="text-[12px] font-medium text-apple-blue truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
+                  <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-interaction border border-apple-divider dark:border-white/10">
+                    <Link2 className="w-3.5 h-3.5 text-apple-ink shrink-0" />
+                    <span className="text-[12px] font-medium text-apple-ink truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
                     <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65 truncate flex-1 min-w-0" dir="ltr">{composerLinkUrl}</span>
                   </div>
                 </motion.div>
@@ -1773,7 +1773,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                           aria-label={label}
                           data-testid={`format-${kind}`}
                           onClick={() => applyFormatting(kind)}
-                          className="w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-ember dark:hover:text-azure-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+                          className="w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                         >
                           {glyph}
                         </button>

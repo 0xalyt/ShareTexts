@@ -105,11 +105,12 @@ export function fileBucket(name: string, mimeType?: string): Bucket {
 
 /** A small colored tile + type icon — the same language in the composer
  *  strip, message cards, and anywhere a file is shown. */
-export function FileTypeIcon({ name, mimeType, size = 20, className }: {
+export function FileTypeIcon({ name, mimeType, size = 20, className, neutral = false }: {
   name: string;
   mimeType?: string;
   size?: number;
   className?: string;
+  neutral?: boolean;
 }) {
   const bucket = fileBucket(name, mimeType);
   const def = BUCKETS[bucket];
@@ -118,12 +119,12 @@ export function FileTypeIcon({ name, mimeType, size = 20, className }: {
     <span
       className={cn(
         'flex items-center justify-center rounded-[12px] shrink-0',
-        def.bg, def.bgDark, className
+        neutral ? 'bg-interaction' : [def.bg, def.bgDark], className
       )}
       style={{ width: size * 1.9, height: size * 1.9 }}
       aria-hidden
     >
-      <Icon className={def.color} style={{ width: size, height: size }} strokeWidth={2} />
+      <Icon className={neutral ? 'text-apple-ink' : def.color} style={{ width: size, height: size }} strokeWidth={2} />
     </span>
   );
 }

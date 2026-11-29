@@ -15,19 +15,15 @@ export function TransferStamp({ name, mimeType, complete, active = false }: { na
   const quiet = reduced || !pointer;
   return (
     <span className="st-transfer-stamp" data-complete={complete} data-testid="transfer-stamp" aria-hidden="true">
-      {/* File-box reference: a recognizable file lifts out of a fixed tray
-          while bytes move, then rests when they really finish. No loop,
-          pretend progress, or replay for already-complete history. */}
-      <svg width="30" height="30" viewBox="0 0 30 30" className="text-apple-ink-muted dark:text-white/65" aria-hidden>
-        <path d="M3 21v5a2 2 0 0 0 2 2h20a2 2 0 0 0 2-2v-5M3 21h7l2 3h6l2-3h7" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
-      </svg>
+      {/* The type tile owns its full footprint. An absolute 38px tile in a
+          30px tray hid the tray and put the completion seal over its glyph. */}
       <motion.span
-        className="absolute left-[5px] top-[2px]"
+        className="inline-flex"
         data-testid="transfer-stamp-file"
         initial={false}
         animate={{ y: active && !complete && !quiet ? -4 : 0 }}
         transition={quiet ? { duration: 0 } : { type: 'spring', ...SPRING.snap }}
-      ><FileTypeIcon name={name} mimeType={mimeType} size={20} /></motion.span>
+      ><FileTypeIcon name={name} mimeType={mimeType} size={20} neutral /></motion.span>
       <motion.span
         className="st-transfer-stamp-check"
         initial={false}

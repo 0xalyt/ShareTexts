@@ -1438,9 +1438,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                         data-testid="stay-rejoin"
                         onClick={handleStayRejoin}
                         disabled={isRejoining}
-                        className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card hover:border-ember/45 dark:hover:border-azure-400/50 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
+                        className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card hover:border-apple-ink-muted/45 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
                       >
-                        <span className="relative shrink-0 w-9 h-9 rounded-full bg-ember/10 dark:bg-azure-400/15 flex items-center justify-center text-ember dark:text-azure-400" aria-hidden>
+                        <span className="relative shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
                           {/* Live pulse: this room is still breathing upstream. */}
                           <span className="absolute inset-0 rounded-full bg-ember/20 dark:bg-azure-400/20 st-halo-ring motion-reduce:animate-none" />
                           <InfinityIcon className="relative w-4 h-4" strokeWidth={2} />
@@ -1619,8 +1619,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   shared inset their labels sat 10 px apart — two names on one
                   axis read as a mistake long before anyone can say why. */}
               <div className="flex items-center gap-2.5 px-2.5 mb-5">
-                <span className="flex items-center justify-center w-9 h-9 rounded-[12px] bg-ember/10 dark:bg-azure-400/10 border border-ember/15 dark:border-azure-400/15 shrink-0" aria-hidden>
-                  <ThisDeviceIcon className="w-4.5 h-4.5 text-ember dark:text-azure-400" />
+                <span className="flex items-center justify-center w-9 h-9 rounded-[12px] bg-interaction border border-apple-divider shrink-0" aria-hidden>
+                  <ThisDeviceIcon className="w-4.5 h-4.5 text-apple-ink dark:text-white" />
                 </span>
                 {editingName ? (
                   <input
@@ -1634,7 +1634,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     }}
                     aria-label={t('pair.renameField')}
                     maxLength={32}
-                    className="min-w-0 flex-1 min-h-[44px] text-[16px] font-medium text-apple-ink dark:text-white bg-transparent border-b border-ember/50 dark:border-azure-400/50 outline-none px-0.5 py-1"
+                    className="min-w-0 flex-1 min-h-[44px] text-[16px] font-medium text-apple-ink dark:text-white bg-transparent border-b border-focus/50 outline-none px-0.5 py-1"
                   />
                 ) : (
                   <button
@@ -1652,7 +1652,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               {/* One-time notice when the auto-disambiguation renamed us. */}
                 {session.autoAdjustedName && !dismissedNameNotice && (
                   <div role="status" className="st-band w-full sm:max-w-[340px] flex items-start gap-2 text-[12px] leading-snug">
-                    <Info className="w-3.5 h-3.5 text-ember dark:text-azure-400 shrink-0 mt-px" />
+                    <Info className="w-3.5 h-3.5 text-apple-ink dark:text-white shrink-0 mt-px" />
                     <span className="flex-1">
                       {(() => { const parts = t('pair.autoRename', { name: '\u0000' }).split('\u0000'); return (<>{parts[0]}<span className="font-medium text-apple-ink dark:text-white">{session.autoAdjustedName}</span>{parts[1]}</>); })()}
                     </span>
@@ -1910,7 +1910,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         <div className="flex items-center gap-2.5 min-w-0">
           {panelMode === 'connected' ? (
             <>
-              <span className="flex items-center justify-center w-7 h-7 rounded-[8px] bg-ember/10 border border-ember/20 text-ember shrink-0" aria-hidden>
+              <span className="flex items-center justify-center w-7 h-7 rounded-[8px] bg-interaction border border-apple-divider text-apple-ink shrink-0" aria-hidden>
                 <ThisDeviceIcon className="w-4 h-4" />
               </span>
               <span className="text-[13px] font-medium text-apple-ink dark:text-white truncate max-w-[110px]">{session.deviceName}</span>
@@ -2054,7 +2054,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <div className="w-full max-w-[420px] space-y-3.5">
                     {[t('room.step.1'), t('room.step.2'), t('room.step.3')].map((step, i) => (
                       <div key={i} className="flex items-center gap-3">
-                        <span className="shrink-0 w-7 h-7 rounded-full bg-ember/[0.1] dark:bg-ember/[0.16] text-ember dark:text-azure-400 text-[13px] font-medium flex items-center justify-center">{i + 1}</span>
+                        <span className="shrink-0 w-7 h-7 rounded-full bg-interaction text-apple-ink dark:text-white text-[13px] font-medium flex items-center justify-center">{i + 1}</span>
                         <span className="text-[16px] font-medium text-apple-ink/80 dark:text-white/65 leading-snug">{step}</span>
                       </div>
                     ))}
@@ -2104,7 +2104,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <ol className="w-full max-w-[340px] mb-6 flex flex-col gap-3 text-left">
                     {[t('room.step.1'), t('room.step.2'), t('room.step.3')].map((step, i) => (
                       <li key={i} className="flex items-start gap-3">
-                        <span className="shrink-0 w-6 h-6 rounded-full bg-ember/[0.12] dark:bg-azure-400/[0.16] text-ember dark:text-azure-400 text-[12px] font-medium flex items-center justify-center mt-px">{i + 1}</span>
+                        <span className="shrink-0 w-6 h-6 rounded-full bg-interaction text-apple-ink dark:text-white text-[12px] font-medium flex items-center justify-center mt-px">{i + 1}</span>
                         <span className="text-[13px] font-medium text-apple-ink/80 dark:text-white/70 leading-snug">{step}</span>
                       </li>
                     ))}
