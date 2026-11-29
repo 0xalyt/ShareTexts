@@ -1,6 +1,6 @@
 # ShareTexts product film
 
-## V9 landing film and vertical launch edit
+## V9 landing film and V10 vertical launch edit
 
 The landing plays a 14-second, overlay-free film: a photo, text and a link,
 an itinerary PDF, a ZIP and a visibly moving video cross from a phone into
@@ -29,7 +29,7 @@ Both edits use pale whites and soft grays in light mode, charcoal in dark mode,
 with orange reserved for the product's small brand accents. Product photos and
 video retain their original colors; there are no saturated background fields.
 
-### Reproduce V9
+### Reproduce the film families
 
 Requires the project dependencies, Playwright Chrome, ffmpeg, Python 3 with Pillow
 and fonttools[woff]. No Blender is required for this 2.5D cut. With the local Worker
@@ -67,7 +67,7 @@ Inline files are 14 seconds/60 fps, H.264/yuv420p/bt709, square pixels, fast-sta
 and muted, at 1440×810 desktop or independently framed 960×720 phone. Two-pass
 1400 kbps targets keep each below 3 MB; arrival-frame posters stay below 150 KB.
 The renderer captures at decoded delivery resolution rather than upscaling an
-editorial preview. The portrait launch families are `sharetexts-launch-v9-{light,dark}`,
+editorial preview. The portrait launch families are `sharetexts-launch-v10-{light,dark}`,
 30 seconds/60 fps at 1080×1920, 2500 kbps. These social exports are not loaded by
 the landing page and do not share its 3 MB limit. Their optional `-full.mp4` adds
 the original synthesized score without re-encoding video.

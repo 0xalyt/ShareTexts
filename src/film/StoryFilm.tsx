@@ -43,7 +43,7 @@ function Desktop({ W, compact, complete, root, picture, vertical = false }: { W:
   return <>
     <div className="sf-menu"><span>Finder</span><span>File</span><span>Edit</span><span>View</span><span className="sf-menu-right"><Wifi size={24} /> Fri 9:41</span></div>
     <div className="sf-desktop-paper" style={{ ...at(W * .86, 800, 1, -100, -12, 4, 9), width: 380 }}><img src={pdf} /></div>
-    <div className="sf-desktop-folder" style={{ ...at(W * .88, 225, 1, -150, -9), opacity: complete ? .35 : .8 }}><Folder size={100} fill="#72bfff" stroke="#a8daff" /><span>For Friday</span></div>
+    <div className="sf-desktop-folder" style={{ ...at(W * .88, 225, 1, -150, -9), opacity: complete ? .35 : .8 }}><Folder size={100} fill="#aeb0b5" stroke="#e2e3e5" /><span>For Friday</span></div>
     <div className="sf-desktop-window" style={{ ...at(W * .47, 630, 1, 0, complete ? 1 : -5, 5, -2), width }}>
       <Window title={complete ? 'ShareTexts' : 'Weekend deck'} lightsSize="large" className="sf-work-window" style={{ width }}>
         {complete ? <Native root={root} state="photo-received" crop={{ ...picture, width: picture.width + 12, height: picture.height + 12 }} width={width} height={compact ? 980 : 870} /> : <div className="sf-deck"><div className="sf-deck-toolbar"><span><ImageIcon size={27} /> Cover</span><span><Share2 size={26} /><MoreHorizontal size={28} /></span></div><div className="sf-deck-cover"><div className="sf-deck-word">THE<br />WEEKEND<br /><i>PLAN.</i></div><div className="sf-drop"><ImageIcon size={70} /><span>Cover photo</span><small>Still on my phone.</small><div><Plus size={24} /> Add image</div></div></div><div className="sf-deck-pages">1 / 8 <span>Friday can't come soon enough.</span></div></div>}
@@ -113,11 +113,14 @@ export function StoryFilm() {
   const photoFlight = e(t, 10.05, .85);
   const photoPush = e(t, 11.65, 1.25);
   const phoneTrack = e(t, 2.05, .95);
+  // Exchange opaque groups along one shared camera move, rather than
+  // dissolving two full UI compositions into a transparent double image.
+  const returnMove = e(t, 23.65, .65);
 
   return <LookContext.Provider value={{ theme: dark ? 'dark' : 'light', palette: 'accent', fidelity: 'realistic', layout: compact ? 'compact' : 'wide' }}><div className={`sf-stage ss-stage${dark ? ' sf-dark' : ''}${compact ? ' sf-compact' : ''}${vertical ? ' sf-vertical' : ''}`} style={{ width: W }} data-theme={dark ? 'dark' : 'light'} data-film-time={time}>
     <div className="sf-ground"><div className="sf-ground-glass" /></div>
 
-    {(t < 3.05 || t >= 23.65) && t < 27 && <div className="sf-scene sf-desktop" style={{ opacity: t < 3.05 ? 1 - e(t, 2.45, .2) : on(t, 23.65, 27, .35), transform: `perspective(2600px) translateX(${t < 3.05 ? -W * e(t, 2, .65) : 0}px) scale(${t < 3.05 ? mix(1, 1.12, e(t, 0, 3)) : mix(1.08, 1, e(t, 23.65, .9))})` }}>
+    {(t < 3.05 || t >= 23.65) && t < 27 && <div className="sf-scene sf-desktop" style={{ opacity: t < 3.05 ? 1 - e(t, 2.45, .2) : 1 - e(t, 26.65, .35), transform: `perspective(2600px) translateX(${t < 3.05 ? -W * e(t, 2, .65) : W * 1.6 * (1 - returnMove)}px) scale(${t < 3.05 ? mix(1, 1.12, e(t, 0, 3)) : mix(1.08, 1, e(t, 23.65, .9))})` }}>
       <Desktop W={W} compact={compact} vertical={vertical} complete={t >= 23.65} root={root} picture={picture} />
       <div className="sf-thought" style={{ ...at(W * .59, t < 3.05 ? 266 : 208, mix(.96, 1, e(t < 3.05 ? t : t - 23.65, 0, .7)), 260, -3, 0, 2), opacity: t < 3.05 ? 1 : e(t, 23.8, .25) }}><span className="sf-thought-dot">{t < 3.05 ? <ImageIcon size={34} /> : <Check size={34} />}</span><span>{t < 3.05 ? <>Need these on<br /><b>my laptop.</b></> : <>Same photo.<br /><b>Right screen.</b></>}</span></div>
     </div>}
@@ -154,7 +157,7 @@ export function StoryFilm() {
 
     {t >= 18.7 && t < 21.8 && <div className="sf-scene sf-video-scene" style={{ opacity: on(t, 18.7, 21.8, .25) }}><div className="sf-video-plane" style={{ ...at(W / 2, vertical ? 1000 : 550, mix(1.12, 1, e(t, 18.7, .75)), 130, mix(13, -3, e(t, 18.7, 1.5)), 3, 2), width: vertical ? 900 : compact ? 1210 : 1360 }}><VideoCard root={root} card={movie} video={video} width={vertical ? 900 : compact ? 1210 : 1360} playing={t >= 19.1} /></div></div>}
 
-    {t >= 21.4 && t < 24.2 && <div className="sf-scene sf-mixed" style={{ opacity: on(t, 21.4, 24.2, .3), transform: `perspective(2200px) rotateY(${mix(14, -8, e(t, 21.4, 2.6))}deg) scale(${mix(.76, 1.12, e(t, 21.4, 2.6))})` }}>
+    {t >= 21.4 && t < 24.3 && <div className="sf-scene sf-mixed" style={{ opacity: e(t, 21.4, .3), transform: `translateX(${-W * 1.6 * returnMove}px) perspective(2200px) rotateY(${mix(14, -8, e(t, 21.4, 2.6))}deg) scale(${mix(.76, 1.12, e(t, 21.4, 2.6))})` }}>
       <div className="sf-mix-photo" style={{ ...at(W * .18, 620, 1, -160, 24, 0, -12), width: 580 }}><img src={lake} /></div>
       <div className="sf-mix-pdf" style={{ ...at(W * .86, 570, 1, -220, -20, 0, 11), width: 440 }}><img src={pdf} /></div>
       <div className="sf-mix-link" style={{ ...at(W * .14, 250, 1, -320, 21, 0, -7), width: 680 }}><Native root={root} state="text-copied" crop={copyCrop} width={680} height={copyCrop.height * 680 / copyCrop.width} /></div>
