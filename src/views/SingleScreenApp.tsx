@@ -2460,7 +2460,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           unmounting it when the list closes would stop presence, auto-connect
           and the AirDrop-style detect popup (which portals out on its own and
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
-      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('nearby.title')} maxWidth={460} testId="nearby-sheet" keepMounted>
+      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('nearby.title')} maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
           <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} />
         </Suspense>
