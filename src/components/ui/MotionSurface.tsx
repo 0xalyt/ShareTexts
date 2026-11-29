@@ -1,6 +1,7 @@
-import React, { useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { animate, motion, useIsPresent, type DOMKeyframesDefinition } from 'motion/react';
 import { useMotionPreference } from '../../lib/useMotionPreference';
+import { usePointerMotionIntent } from '../../lib/motionIntent';
 
 /** Structural motion belongs to the opening action, not a later pointer
  * event. Exiting surfaces may remain visible, but never own input or focus. */
@@ -8,12 +9,13 @@ export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentPro
   function MotionSurface({ style, initial, exit, transition, ...props }, ref) {
     const present = useIsPresent();
     const reduced = useMotionPreference();
-    const [pointerEntry] = useState(() => typeof document !== 'undefined' && document.documentElement.dataset.motionIntent === 'pointer');
-    const quiet = reduced || !pointerEntry || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent === 'keyboard');
+    const pointerIntent = usePointerMotionIntent();
+    const [pointerEntry] = useState(() => pointerIntent);
+    const quiet = reduced || !pointerEntry || !pointerIntent;
     const element = useRef<HTMLDivElement>(null);
     const wasQuiet = useRef(quiet);
     useImperativeHandle(ref, () => element.current!, []);
-    useLayoutEffect(() => {
+    useEffect(() => {
       const becameQuiet = quiet && !wasQuiet.current;
       wasQuiet.current = quiet;
       // Changing a transition doesn't interrupt an already-running animation

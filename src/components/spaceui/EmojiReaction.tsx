@@ -5,13 +5,9 @@
 // ---------------------------------------------------------------------------
 // Port of rareui.com/components/emojireaction (the real `EmojiReaction`
 // source, MIT + Commons Clause with attribution — credited in README).
-// What shipped verbatim: the particle burst model (BURST_COUNT 5,
-// HOLD_INTERVAL 550ms hold-to-repeat, 60-particle cap, drift/tilt/blur curve
-// and the shared EASE), the placement engine (top/bottom flip with edge
-// clamping and the two-dot tail), the press-and-drag gesture (press the
-// trigger, slide onto an emoji, release to pick), hold-to-stream,
-// Escape/outside-close, arrow-key roving focus, and the trigger's
-// X / last-emoji / smile states.
+// The placement engine, press-and-drag selection, hold-to-repeat and
+// keyboard navigation come from the source. The palette moves as one
+// surface; frequent reactions do not launch decorative particles.
 //
 // Adaptations for this app: emoji render through the shared <Emoji>
 // component (src/components/Emoji.tsx), which uses native Unicode glyphs
@@ -20,16 +16,20 @@
 // the app's dark palette tokens.
 // ---------------------------------------------------------------------------
 
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../lib/i18n';
 import type { ComponentProps, KeyboardEvent } from 'react';
 import { Slot } from '@radix-ui/react-slot';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { hapticTick } from '../../lib/haptics';
 import { REACTIONS } from '../../lib/emoji';
 import { Emoji } from '../Emoji';
+import { MotionSurface } from '../ui/MotionSurface';
+import { useMotionPreference } from '../../lib/useMotionPreference';
+import { DUR, SPRING } from '../../lib/motion/tokens';
 
 // Only the room's palette — six reactions, names hyphenated as on Emojipedia.
 // The list and the artwork/native switch live in src/lib/emoji.ts; the
@@ -38,18 +38,9 @@ const REACTION_NAMES: string[] = REACTIONS.map((r) => r.id);
 
 const SURFACE = 'bg-apple-parchment dark:bg-apple-tile-2';
 
-const BURST_COUNT = 5;
 const HOLD_INTERVAL = 550;
-const MAX_PARTICLES = 60;
-const RISE = 450;
-const LAUNCH_SPREAD = 6;
-const CLIMB_SPREAD = 78;
-// soft ease out, roughly 65% of the distance by the halfway point so it keeps moving
-const EASE = [0.4, 0.3, 0.5, 1] as const;
-const SWAY = [0, 0.3, 0.65, 1];
-
 const GAP = 16;
-const EDGE = 8;
+const EDGE = 16;
 
 const SIZES = {
   sm: {
@@ -57,45 +48,24 @@ const SIZES = {
     icon: 'size-4',
     emoji: 26,
     pill: 'gap-0.5 p-1',
-    burst: 26,
   },
   md: {
     trigger: 'size-11',
     icon: 'size-[18px]',
     emoji: 30,
     pill: 'gap-0.5 p-1.5',
-    burst: 30,
   },
   lg: {
     trigger: 'size-12',
     icon: 'size-6',
     emoji: 42,
     pill: 'gap-1.5 p-2',
-    burst: 42,
   },
 } as const;
 
 type Align = 'left' | 'center' | 'right';
 
-type Placement = { side: 'top' | 'bottom'; shift: number; tailX: number };
-
-type Particle = {
-  id: number;
-  name: string;
-  originX: number;
-  originY: number;
-  x: number;
-  drift: number;
-  tilt: number;
-  travel: number;
-  scale: number;
-  blurRatio: number;
-  fadeAt: number;
-  duration: number;
-  delay: number;
-};
-
-const rand = (min: number, max: number) => min + Math.random() * (max - min);
+type Placement = { side: 'top' | 'bottom'; left: number; top: number; tailX: number };
 
 const label = (name: string) => name.replaceAll('-', ' ');
 
@@ -104,6 +74,7 @@ function getPlacement(
   width: number,
   height: number,
   align: Align,
+  message: DOMRect = trigger,
 ): Placement {
   const anchored =
     align === 'left'
@@ -117,113 +88,24 @@ function getPlacement(
   const shift =
     overhangLeft > 0 ? overhangLeft : overhangRight > 0 ? -overhangRight : 0;
 
+  const above = message.top - height - GAP;
+  const below = message.bottom + GAP;
+  const fitsAbove = above >= EDGE;
+  const fitsBelow = below + height <= window.innerHeight - EDGE;
+  const side = fitsAbove ? 'top' : fitsBelow ? 'bottom' : trigger.top - height - GAP >= EDGE ? 'top' : 'bottom';
+  // A long message may fill the viewport. In that case keep every choice
+  // reachable beside the trigger instead of clearing an off-screen edge.
+  const preferredTop = side === 'top'
+    ? (fitsAbove ? message.top : trigger.top) - height - GAP
+    : (fitsBelow ? message.bottom : trigger.bottom) + GAP;
   return {
-    side: trigger.top - height - GAP < EDGE ? 'bottom' : 'top',
-    shift,
+    side,
+    left: anchored + shift,
+    top: Math.max(EDGE, Math.min(window.innerHeight - height - EDGE, preferredTop)),
     // keeps the tail over the trigger whatever the alignment and shift are
     tailX: trigger.left + trigger.width / 2 - (anchored + shift),
   };
 }
-
-function makeParticles(
-  name: string,
-  seed: number,
-  from: DOMRect,
-  bar: DOMRect,
-): Particle[] {
-  const originX = from.left + from.width / 2 - bar.left;
-  const originY = from.top + from.height / 2 - bar.top;
-
-  return Array.from({ length: BURST_COUNT }, (_, i) => {
-    const lane = rand(-1, 1);
-    const dir = lane < 0 ? -1 : 1;
-    return {
-      id: seed + i,
-      name,
-      originX,
-      originY,
-      x: lane * LAUNCH_SPREAD,
-      drift: lane * CLIMB_SPREAD,
-      tilt: rand(1, 4) * dir,
-      travel: RISE * rand(0.86, 1),
-      scale: rand(0.78, 1.05),
-      blurRatio: rand(0.18, 0.3),
-      fadeAt: rand(0.55, 0.88),
-      duration: rand(1.4, 1.8),
-      delay: i * 0.25,
-    };
-  });
-}
-
-// memo, a parent render restarts the flight and replays its delay
-const BurstEmoji = memo(function BurstEmoji({
-  particle,
-  size,
-  onDone,
-}: {
-  particle: Particle;
-  size: number;
-  onDone: (id: number) => void;
-}) {
-  return (
-    <motion.span
-      className="pointer-events-none absolute z-0 will-change-transform"
-      style={{
-        left: particle.originX,
-        top: particle.originY,
-        marginLeft: -size / 2,
-        marginTop: -size / 2,
-      }}
-      // entrance-exempt: burst particle flying outward; its scale is the spark
-      initial={{
-        x: particle.x,
-        y: 0,
-        scale: 0.6,
-        opacity: 0,
-        rotate: 0,
-        filter: 'blur(0px)',
-      }}
-      animate={{
-        // shares the parent ease with y, any override here bends the path sideways
-        x: particle.x + particle.drift,
-        y: -particle.travel,
-        scale: [
-          0.6,
-          particle.scale * 1.15,
-          particle.scale,
-          particle.scale * 0.75,
-        ],
-        rotate: [0, particle.tilt, -particle.tilt * 0.65, particle.tilt * 0.35],
-        opacity: [0, 1, 1, 0],
-        filter: [
-          'blur(0px)',
-          'blur(0px)',
-          `blur(${particle.blurRatio * size}px)`,
-        ],
-      }}
-      transition={{
-        duration: particle.duration,
-        delay: particle.delay,
-        ease: EASE,
-        // inherit, a per value transition replaces the parent one without it
-        rotate: { inherit: true, times: SWAY, ease: 'easeInOut' },
-        scale: { inherit: true, times: [0, 0.1, 0.22, 1], ease: 'easeOut' },
-        opacity: {
-          inherit: true,
-          times: [0, 0.03, particle.fadeAt, 1],
-          ease: 'linear',
-        },
-        // no ease override, blur has to track the climb curve or it lags the rise
-        filter: { inherit: true, times: [0, 0.12, 1] },
-      }}
-      onAnimationComplete={() => onDone(particle.id)}
-    >
-      <span aria-hidden className="max-w-none leading-none" style={{ width: size, height: size, display: 'inline-flex' }}>
-        <Emoji id={particle.name} size={size} />
-      </span>
-    </motion.span>
-  );
-});
 
 export type EmojiReactionSize = keyof typeof SIZES;
 
@@ -254,14 +136,13 @@ export function EmojiReaction({
 }: EmojiReactionProps) {
   const { t } = useI18n();
   const s = SIZES[size];
-  const reduced = useReducedMotion();
+  const reduced = useMotionPreference();
 
   const [open, setOpen] = useState(false);
-  const [last, setLast] = useState<string | null>(null);
-  const [particles, setParticles] = useState<Particle[]>([]);
   const [placement, setPlacement] = useState<Placement>({
     side: 'top',
-    shift: 0,
+    left: 0,
+    top: 0,
     tailX: 0,
   });
   const [activeIndex, setActiveIndex] = useState(0);
@@ -273,7 +154,6 @@ export function EmojiReaction({
   const barRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const seed = useRef(0);
   const hold = useRef<number | null>(null);
   const justOpened = useRef(false);
 
@@ -288,11 +168,10 @@ export function EmojiReaction({
     hold.current = null;
   }, []);
 
-  // closing unmounts the copies mid flight, so their completion never fires
+  // Closing also releases hold-to-repeat immediately, before the visual exit.
   const close = useCallback(() => {
     stopHold();
     setOpen(false);
-    setParticles([]);
   }, [stopHold]);
 
   // a ref callback, not an effect, so measuring cannot cascade an extra render pass
@@ -307,6 +186,7 @@ export function EmojiReaction({
           node.offsetWidth,
           node.offsetHeight,
           align,
+          rootRef.current?.closest('[data-reaction-anchor]')?.getBoundingClientRect(),
         ),
       );
     },
@@ -326,64 +206,62 @@ export function EmojiReaction({
       // whose target got detached mid-dispatch.
       if (openEventTs.current !== null && event.timeStamp === openEventTs.current) return;
       if (!(event.target as Node | null)?.isConnected) return;
-      if (!rootRef.current?.contains(event.target as Node)) close();
+      if (!rootRef.current?.contains(event.target as Node) &&
+          !barRef.current?.parentElement?.contains(event.target as Node)) close();
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
       close();
       triggerRef.current?.focus();
     };
+    const reposition = () => placeBar(barRef.current);
 
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('resize', reposition);
+    // A portaled menu must not outlive its message's place in the feed.
+    window.addEventListener('scroll', close, { capture: true, passive: true });
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('resize', reposition);
+      window.removeEventListener('scroll', close, true);
       openEventTs.current = null;
     };
-  }, [open, close]);
+  }, [open, close, placeBar]);
 
   useEffect(() => {
     if (open) itemRefs.current[0]?.focus();
   }, [open]);
 
   const react = useCallback(
-    (name: string, from: DOMRect) => {
-      setLast(name);
+    (name: string) => {
       hapticTick();
       onReact?.(name);
-
-      const bar = barRef.current?.getBoundingClientRect();
-      if (reduced || !bar) return;
-      seed.current += BURST_COUNT;
-      setParticles((prev) =>
-        [...prev, ...makeParticles(name, seed.current, from, bar)].slice(
-          -MAX_PARTICLES,
-        ),
-      );
     },
-    [onReact, reduced],
+    [onReact],
   );
 
   const startHold = useCallback(
-    (name: string, from: DOMRect) => {
-      react(name, from);
+    (name: string) => {
+      react(name);
       stopHold();
-      hold.current = window.setInterval(() => react(name, from), HOLD_INTERVAL);
+      hold.current = window.setInterval(() => react(name), HOLD_INTERVAL);
     },
     [react, stopHold],
   );
 
   useEffect(() => stopHold, [stopHold]);
 
-  const settle = useCallback((id: number) => {
-    setParticles((prev) => prev.filter((particle) => particle.id !== id));
-  }, []);
-
   // press the trigger and drag along the bar, releasing over an emoji picks it
   // (the up handler below completes the gesture)
   const onTriggerPointerDown = useCallback((event: React.PointerEvent) => {
     if (open) return;
+    // The menu takes focus in the opening render. Native pointerdown focus
+    // would otherwise run afterwards and steal it back (or drop it on body).
+    event.preventDefault();
     openEventTs.current = event.timeStamp;
     setOpen(true);
     justOpened.current = true;
@@ -398,7 +276,7 @@ export function EmojiReaction({
 
       const picked = target?.closest<HTMLElement>('[data-emoji]');
       if (picked?.dataset.emoji) {
-        react(picked.dataset.emoji, picked.getBoundingClientRect());
+        react(picked.dataset.emoji);
       }
 
       // releasing off the trigger fires no click, so nothing else would clear the guard
@@ -410,6 +288,12 @@ export function EmojiReaction({
 
   const onMenuKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Tab') {
+        // Continue native tab order from the trigger, not the body portal.
+        close();
+        triggerRef.current?.focus();
+        return;
+      }
       const count = emojis.length;
       let next = activeIndex;
 
@@ -424,29 +308,12 @@ export function EmojiReaction({
       setActiveIndex(next);
       itemRefs.current[next]?.focus();
     },
-    [activeIndex, emojis.length],
+    [activeIndex, emojis.length, close],
   );
-
-  const burst = particles.map((particle) => (
-    <BurstEmoji
-      key={particle.id}
-      particle={particle}
-      size={s.burst}
-      onDone={settle}
-    />
-  ));
 
   const Trigger = asChild ? Slot : 'button';
 
   const top = placement.side === 'top';
-  const anchor =
-    align === 'left' ? 'left-0' : align === 'right' ? 'right-0' : 'left-1/2';
-  const centering = align === 'center' ? '-50%' : 0;
-  // right anchored bars pin their right edge, so a left margin cannot move them
-  const nudge =
-    align === 'right'
-      ? { marginRight: -placement.shift }
-      : { marginLeft: placement.shift };
 
   return (
       <div
@@ -455,28 +322,20 @@ export function EmojiReaction({
         className={cn('relative flex w-fit items-center', className)}
         {...props}
       >
-        <AnimatePresence>
+        {typeof document !== 'undefined' && createPortal(<AnimatePresence initial={false}>
           {open && (
-            <motion.div
-              className={cn(
-                'absolute z-30',
-                anchor,
-                top ? 'bottom-full mb-4' : 'top-full mt-4',
-              )}
+            <MotionSurface
+              data-reaction-palette
+              className="fixed z-30"
               initial={{
                 opacity: 0,
-                y: top ? 10 : -10,
-                scale: 0.9,
-                x: centering,
+                y: top ? 6 : -6,
+                scale: 0.98,
               }}
-              animate={{ opacity: 1, y: 0, scale: 1, x: centering }}
-              exit={{ opacity: 0, y: top ? 6 : -6, scale: 0.9, x: centering }}
-              transition={
-                reduced
-                  ? { duration: 0.15 }
-                  : { type: 'spring', stiffness: 520, damping: 30 }
-              }
-              style={{ originY: top ? 1 : 0, ...nudge }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: top ? 4 : -4, scale: 0.98 }}
+              transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 } }}
+              style={{ originY: top ? 1 : 0, left: placement.left, top: placement.top }}
             >
               <div
                 ref={placeBar}
@@ -484,14 +343,15 @@ export function EmojiReaction({
                 aria-label={t('msg.pickReaction')}
                 aria-orientation="horizontal"
                 onKeyDown={onMenuKeyDown}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) close();
+                }}
                 className={cn(
                   'relative flex items-center rounded-full shadow-[0_10px_30px_-12px_rgba(0,0,0,0.35)]',
                   SURFACE,
                   s.pill,
                 )}
               >
-                {burst}
-
                 {emojis.map((name, i) => (
                   <motion.button
                     key={`${name}-${i}`}
@@ -509,10 +369,7 @@ export function EmojiReaction({
                     // pointerType for Enter. The native click below owns
                     // keyboard/AT activation; handling both toggles it off.
                     onPointerDown={(event) => event.pointerType &&
-                      startHold(
-                        name,
-                        event.currentTarget.getBoundingClientRect(),
-                      )
+                      startHold(name)
                     }
                     onPointerUp={stopHold}
                     onPointerLeave={stopHold}
@@ -520,18 +377,12 @@ export function EmojiReaction({
                     // detail is 0 only for keyboard, pointer already fired above
                     onClick={(event) =>
                       event.detail === 0 &&
-                      react(name, event.currentTarget.getBoundingClientRect())
+                      react(name)
                     }
                     className="relative z-10 min-h-11 min-w-11 rounded-full p-1 outline-none focus-visible:ring-2 focus-visible:ring-ember/60"
-                    initial={reduced ? false : { scale: 0.9, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    transition={{
-                      duration: 0.18,
-                      ease: [0.23, 1, 0.32, 1] as [number, number, number, number],
-                      delay: reduced ? 0 : 0.04 + i * 0.035,
-                      }}
-                    whileHover={reduced ? undefined : { scale: 1.22 }}
-                    whileTap={{ scale: 0.92 }}
+                    transition={{ type: 'spring', ...SPRING.snap }}
+                    whileHover={reduced ? undefined : { scale: 1.08 }}
+                    whileTap={reduced ? undefined : { scale: 0.97 }}
                   >
                     <Emoji id={name} size={s.emoji} className="max-w-none" />
                   </motion.button>
@@ -554,9 +405,9 @@ export function EmojiReaction({
                 )}
                 style={{ left: placement.tailX + 6 }}
               />
-            </motion.div>
+            </MotionSurface>
           )}
-        </AnimatePresence>
+        </AnimatePresence>, document.body)}
 
         <Trigger
           ref={setTriggerRef}
