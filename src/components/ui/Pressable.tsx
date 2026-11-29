@@ -35,7 +35,7 @@ export function Pressable({
 }) {
   const classes = cn(
     'press block w-full text-left',
-    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember',
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
     disabled && 'opacity-40 pointer-events-none',
     className,
   );

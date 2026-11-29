@@ -46,7 +46,7 @@ const hi: Dict = {
   'film.to': "दूसरी स्क्रीन तक।",
   'film.title': "ShareTexts की परिचय फ़िल्म",
   'film.label': "भेजने के लिए बना।",
-  'film.summary': "रूम खोलें। डिवाइस जोड़ें। सीधे भेजें।",
+  'film.summary': "ShareTexts में एक फ़ोटो, टेक्स्ट और लिंक, एक PDF, एक ZIP फ़ाइल और एक वीडियो फ़ोन से लैपटॉप पर पहुँचते हैं।",
   'film.play': "फ़िल्म चलाएँ",
   'film.pause': "फ़िल्म रोकें",
   'film.watch': "फ़िल्म देखें",

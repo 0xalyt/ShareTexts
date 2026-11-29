@@ -46,8 +46,8 @@
 @theme {
   /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
      SHARETEXT DESIGN SYSTEM
-     Warm paper in light, true neutral dark at night. One accent: iOS blue,
-     reserved for actions and links. Ink (near-black) carries primary CTAs.
+     Pale white in light, soft graphite at night. Orange is a brand accent,
+     reserved for the mark, main sharing actions and transfer progress.
      Green = success/connected. Amber = waiting/warning. Red = error.
      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
@@ -57,15 +57,14 @@
   --font-display: var(--st-font-sans);
 
   /* ── Brand: EMBER — the one accent across the entire app ──────
-     Ember is the brand color, full stop: buttons, links, focus,
-     selection, code rings — everything interactive speaks ember.
-     (The old blue accent is retired; no component should introduce it.) */
+     Ember identifies the product, not every interactive element. Content,
+     selection, device chrome and focus use the neutral interaction ramp. */
   --color-brand: #f06413;
   --color-brand-strong: #d9560e;
   --color-brand-light: #fff4ea;
   --color-brand-dark: #fb9243;
 
-  /* ── Ember: the brand material AND the interactive accent ────── */
+  /* ── Ember: the brand material and primary sharing action ────── */
   --color-ember: #f06413;
   /* Light-only deep ember: the ONLY tone allowed for ember TEXT and
      ember BUTTON backing on light — measured 4.78:1 as text on #fbfbfd
@@ -103,7 +102,9 @@
   --color-error-light: #ffeaea;
 
   /* ── Focus ──────────────────────────────────────────────────────────── */
-  --color-focus: #f06413;
+  --color-focus: #6e6e73;
+  --color-interaction: #e9e9ed;
+  --color-message-sent: #dedee3;
 
   /* ── Semantic aliases — the "apple-*" names now resolve to ember.
      (Historic token names kept so every existing component re-skins
@@ -111,7 +112,7 @@
   --color-apple-canvas: #fbfbfd;
   --color-apple-parchment: #f5f5f7;
   --color-apple-ink: #1d1d1f;
-  --color-apple-ink-muted: #63636a;
+  --color-apple-ink-muted: #606066;
   --color-eyebrow: #6e6e73;
   --color-apple-blue: #f06413;
   --color-apple-blue-focus: #d9560e;
@@ -240,7 +241,7 @@
 
   /* ── Status — the two missing semantic pairs drift-prone code used to
      hand-mix. Soft = translucent fills for truth pills w/ ink-on-tint. */
-  --color-status-success-ink: #1d7a35;     /* success on soft, light theme   */
+  --color-status-success-ink: #176b2d;     /* AA on sent bubbles and soft success fills */
   --color-status-success-ink-dark: #4fd071;/* success on soft, dark theme    */
   --color-status-success-soft: rgba(52, 199, 89, 0.12);
   --color-status-warning-soft: rgba(255, 149, 0, 0.10);
@@ -414,6 +415,9 @@
     --color-azure-600: #fb7a2e;
     --color-azure-700: #f06413;
     --color-ember: #fb7a2e;
+    --color-focus: #b5b5ba;
+    --color-interaction: #343434;
+    --color-message-sent: #343434;
     --color-honey: #ffc25c;
     --gradient-ember: var(--gradient-ember-dark);
     /* Night radius relight: 26px reads bulbous on graphite; the hero stage
@@ -460,7 +464,7 @@
   p { text-wrap: pretty; }
 
   :focus-visible {
-    outline: 2px solid var(--color-ember);
+    outline: 2px solid var(--color-focus);
     outline-offset: 2px;
     border-radius: 6px;
   }
@@ -469,10 +473,10 @@
   }
 
   ::selection {
-    background: rgba(240, 100, 19, 0.22);
+    background: rgb(29 29 31 / 0.16);
   }
   html.dark ::selection {
-    background: rgba(251, 122, 46, 0.4);
+    background: rgb(228 228 228 / 0.25);
   }
 }
 
@@ -1399,14 +1403,14 @@ html.dark .st-horizon {
     color: var(--color-text-secondary);
   }
   .st-chip-ember {
-    background: rgba(240, 100, 19, 0.10);
-    border-color: rgba(240, 100, 19, 0.30);
-    color: var(--color-azure-800);
+    background: var(--color-interaction);
+    border-color: var(--color-border);
+    color: var(--color-text);
   }
   html.dark .st-chip-ember {
-    background: rgba(251, 146, 67, 0.14);
-    border-color: rgba(251, 146, 67, 0.34);
-    color: var(--color-azure-400);
+    background: var(--color-interaction);
+    border-color: var(--color-border);
+    color: var(--color-text);
   }
   .st-chip-ok {
     background: var(--color-status-success-soft);
@@ -1451,14 +1455,14 @@ html.dark .st-horizon {
     color: var(--color-text-secondary);
   }
   .st-glyph-ember {
-    background: rgba(240, 100, 19, 0.11);
-    border-color: rgba(240, 100, 19, 0.22);
-    color: var(--color-azure-800);
+    background: var(--color-interaction);
+    border-color: var(--color-border);
+    color: var(--color-text);
   }
   html.dark .st-glyph-ember {
-    background: rgba(251, 146, 67, 0.14);
-    border-color: rgba(251, 146, 67, 0.26);
-    color: var(--color-azure-400);
+    background: var(--color-interaction);
+    border-color: var(--color-border);
+    color: var(--color-text);
   }
   .st-glyph-ok {
     background: var(--color-status-success-soft);

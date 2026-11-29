@@ -48,6 +48,22 @@ try {
   const send = A.getByTestId('send').first();
   await composer.waitFor({ timeout: 15000 });
 
+  // The dark lens has its own box-shadow; it must not erase keyboard focus.
+  for (const dark of [false, true]) {
+    await A.evaluate(value => document.documentElement.classList.toggle('dark', value), dark);
+    await composer.focus();
+    const focus = await composer.evaluate(el => {
+      const lens = el.closest('.st-lens');
+      const style = getComputedStyle(lens);
+      return { active: lens.matches(':focus-within'), width: style.outlineWidth,
+        style: style.outlineStyle, color: style.outlineColor,
+        expected: getComputedStyle(document.documentElement).getPropertyValue('--color-focus').trim() };
+    });
+    out(focus.active && parseFloat(focus.width) >= 2 && focus.style !== 'none',
+      `${dark ? 'dark' : 'light'} composer keeps its focus outline above the glass shadow`, JSON.stringify(focus));
+  }
+  await A.evaluate(() => document.documentElement.classList.remove('dark'));
+
   const box = async () => {
     const b = await send.boundingBox();
     return { x: b.x, y: b.y, right: b.x + b.width, bottom: b.y + b.height, w: b.width, h: b.height };

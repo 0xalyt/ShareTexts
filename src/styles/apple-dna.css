@@ -333,7 +333,7 @@ html.dark .sheet-grabber {
     box-shadow var(--st-t-press) var(--st-ease-enter);
 }
 .st-btn:focus-visible {
-  outline: 2px solid var(--color-ember);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 .st-btn:disabled,
@@ -583,7 +583,7 @@ html.dark .glossy-btn {
 }
 
 .glossy-btn:focus-visible {
-  outline: 2px solid var(--color-ember);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 
@@ -641,7 +641,7 @@ html.dark .glossy-btn {
   }
 
   .morph-btn:focus-visible {
-    outline: 2px solid var(--color-ember);
+    outline: 2px solid var(--color-focus);
     outline-offset: 3px;
   }
 
@@ -946,8 +946,8 @@ without the row jumping. The transform/stagger lives in the component
    replacing its file type with an unrelated celebration. No history replay. */
 .st-transfer-stamp { display: inline-flex; position: relative; flex-shrink: 0; }
 .st-transfer-stamp-check {
-  display: grid; place-items: center; position: absolute; right: -4px; bottom: -4px;
-  width: 20px; height: 20px; border: 2px solid var(--color-apple-canvas); border-radius: 50%;
+  display: grid; place-items: center; position: absolute; right: -6px; bottom: -6px;
+  width: 18px; height: 18px; border: 2px solid var(--color-apple-canvas); border-radius: 50%;
   background: var(--color-status-success); color: white;
   transform-origin: center;
 }

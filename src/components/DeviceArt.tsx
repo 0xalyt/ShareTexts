@@ -74,7 +74,7 @@ export function DeviceArt({ kind, model, gpu, size = 56, mark = true, pulse = fa
 
   // Compute interactive styles
   const baseScale = isPressed ? 0.96 : 1;
-  const focusClass = hasFocus ? ' focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-azure-500' : '';
+  const focusClass = hasFocus ? ' focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus' : '';
 
   return (
     <span
