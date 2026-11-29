@@ -91,6 +91,11 @@ jobs:
         if: matrix.browsers == 'chromium'
         run: URL=http://localhost:3311 npm run test:reactions
 
+      - name: Native Unicode emoji rendering
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 npm run test:emoji
+
       - name: Motion and reduced-motion contracts
         run: BROWSERS=${{ matrix.browsers }} node scripts/verify-motion-contracts.mjs
 

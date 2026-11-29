@@ -18,7 +18,7 @@ Allow: /about
 Allow: /guides/
 Allow: /iphone-to-windows
 Allow: /android-to-iphone
-Allow: /airdrop-alternative
+Allow: /browser-sharing
 Allow: /privacy
 Allow: /terms
 Disallow: /api/

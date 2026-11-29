@@ -10,10 +10,8 @@
 // surface; frequent reactions do not launch decorative particles.
 //
 // Adaptations for this app: emoji render through the shared <Emoji>
-// component (src/components/Emoji.tsx), which draws the bundled Apple
-// artwork from public/emoji-apple and falls back to the native character on
-// image error — the switch (VITE_EMOJI_SET=apple|native) lives in
-// src/lib/emoji.ts (P1 STEP 1). The closed trigger uses an inline monoline
+// component (src/components/Emoji.tsx), which uses native Unicode glyphs
+// without distributing third-party artwork. The closed trigger uses an inline monoline
 // glyph, picking ticks the app's haptic engine, and the surface tints follow
 // the app's dark palette tokens.
 // ---------------------------------------------------------------------------
@@ -27,14 +25,14 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { hapticTick } from '../../lib/haptics';
-import { REACTIONS, preloadReactionEmoji } from '../../lib/emoji';
+import { REACTIONS } from '../../lib/emoji';
 import { Emoji } from '../Emoji';
 import { MotionSurface } from '../ui/MotionSurface';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { DUR, SPRING } from '../../lib/motion/tokens';
 
 // Only the room's palette — six reactions, names hyphenated as on Emojipedia.
-// The list and the artwork/native switch live in src/lib/emoji.ts; the
+// The list and stable native characters live in src/lib/emoji.ts; the
 // picker just names the ids.
 const REACTION_NAMES: string[] = REACTIONS.map((r) => r.id);
 
@@ -80,10 +78,10 @@ function getPlacement(
 ): Placement {
   const anchored =
     align === 'left'
-      ? trigger.left
+      ? message.left
       : align === 'right'
-        ? trigger.right - width
-        : trigger.left + trigger.width / 2 - width / 2;
+        ? message.right - width
+        : message.left + message.width / 2 - width / 2;
 
   const overhangLeft = EDGE - anchored;
   const overhangRight = anchored + width - (window.innerWidth - EDGE);
@@ -100,12 +98,15 @@ function getPlacement(
   const preferredTop = side === 'top'
     ? (fitsAbove ? message.top : trigger.top) - height - GAP
     : (fitsBelow ? message.bottom : trigger.bottom) + GAP;
+  const tailTarget = align === 'right' ? message.right - EDGE
+    : align === 'left' ? message.left + EDGE
+      : message.left + message.width / 2;
   return {
     side,
     left: anchored + shift,
     top: Math.max(EDGE, Math.min(window.innerHeight - height - EDGE, preferredTop)),
-    // keeps the tail over the trigger whatever the alignment and shift are
-    tailX: trigger.left + trigger.width / 2 - (anchored + shift),
+    // Point into the message, not at a footer control that moves after a reaction.
+    tailX: Math.max(EDGE, Math.min(width - EDGE, tailTarget - (anchored + shift))),
   };
 }
 
@@ -219,6 +220,11 @@ export function EmojiReaction({
       triggerRef.current?.focus();
     };
     const reposition = () => placeBar(barRef.current);
+    // Chips and decoded media can resize the message while the portaled
+    // palette stays open. Keep it attached to that same message.
+    const anchor = rootRef.current?.closest('[data-reaction-anchor]');
+    const observer = new ResizeObserver(reposition);
+    if (anchor) observer.observe(anchor);
 
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
@@ -229,6 +235,7 @@ export function EmojiReaction({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', reposition);
+      observer.disconnect();
       window.removeEventListener('scroll', close, true);
       openEventTs.current = null;
     };
@@ -265,7 +272,6 @@ export function EmojiReaction({
     // would otherwise run afterwards and steal it back (or drop it on body).
     event.preventDefault();
     openEventTs.current = event.timeStamp;
-    preloadReactionEmoji();
     setOpen(true);
     justOpened.current = true;
 
