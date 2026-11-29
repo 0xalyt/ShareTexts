@@ -210,6 +210,10 @@ try {
         assert.equal(await page.locator('[data-reaction-palette]').getAttribute('data-motion-entry'), 'quiet');
         await page.keyboard.press('Escape');
         await emojiItems.first().waitFor({ state: 'detached' });
+        await reaction.click();
+        await page.evaluate(() => document.querySelector('main').dispatchEvent(new Event('scroll')));
+        await emojiItems.first().waitFor({ state: 'detached' });
+        assert.equal(await reaction.getAttribute('aria-expanded'), 'false', 'Scrolling must dismiss a portaled reaction menu');
         // Own-message controls sit at the left of a clipped chat column.
         // Every choice must remain hit-testable, not only inside the viewport.
         await page.setViewportSize({ width: 1280, height: 844 });

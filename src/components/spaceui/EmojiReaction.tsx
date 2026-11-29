@@ -223,12 +223,13 @@ export function EmojiReaction({
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', reposition);
-    window.addEventListener('scroll', reposition, { capture: true, passive: true });
+    // A portaled menu must not outlive its message's place in the feed.
+    window.addEventListener('scroll', close, { capture: true, passive: true });
     return () => {
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', reposition);
-      window.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('scroll', close, true);
       openEventTs.current = null;
     };
   }, [open, close, placeBar]);
