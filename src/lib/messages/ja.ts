@@ -34,7 +34,7 @@ const ja: Dict = {
   'film.to': "もうひとつの画面へ。",
   'film.title': "ShareTexts 紹介動画",
   'film.label': "共有を、もっと自由に。",
-  'film.summary': "ルームを開く。デバイスをつなぐ。そのまま送る。",
+  'film.summary': "ShareTextsで、写真、テキストとリンク、PDF、ZIPファイル、動画がスマートフォンからノートパソコンへ送られます。",
   'film.play': "動画を再生",
   'film.pause': "動画を一時停止",
   'film.watch': "動画を見る",
