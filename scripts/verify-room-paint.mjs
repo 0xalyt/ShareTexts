@@ -79,12 +79,38 @@ const SAMPLER = () => {
 
 const browser = await launchBrowser();
 
+// Model a software keyboard at the browser API boundary without resizing the
+// layout viewport; headless desktop browsers have no operating-system keyboard.
+const KEYBOARD_VIEWPORT = () => {
+  const vv = window.visualViewport;
+  const proto = Object.getPrototypeOf(vv);
+  const readHeight = Object.getOwnPropertyDescriptor(proto, 'height').get;
+  const readTop = Object.getOwnPropertyDescriptor(proto, 'offsetTop').get;
+  let height = null, top = null;
+  Object.defineProperty(vv, 'height', { get: () => height ?? readHeight.call(vv) });
+  Object.defineProperty(vv, 'offsetTop', { get: () => top ?? readTop.call(vv) });
+  window.__stKeyboard = (nextHeight, nextTop = 0) => {
+    height = nextHeight;
+    top = nextHeight == null ? null : nextTop;
+    vv.dispatchEvent(new Event('resize'));
+  };
+};
+
+const COMPOSER_BOUNDS = () => {
+  const rect = document.querySelector('textarea').getBoundingClientRect();
+  const pane = document.querySelector('.st-room').parentElement.getBoundingClientRect();
+  const vv = window.visualViewport;
+  return { top: rect.top, bottom: rect.bottom, height: rect.height,
+    edge: Math.min(innerHeight, pane.bottom, vv.offsetTop + vv.height) };
+};
+
 async function pairRoom(extraDevice = false) {
   const ctxA = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
   await a.addInitScript(SAMPLER);
+  await a.addInitScript(KEYBOARD_VIEWPORT);
   await a.goto(BASE, { waitUntil: 'domcontentloaded' });
   await b.goto(BASE, { waitUntil: 'domcontentloaded' });
   await a.getByRole('button', { name: /^send$/i }).first().click();
@@ -160,11 +186,7 @@ for (const [w, h] of [[1024, 768], [1440, 900]]) {
   out(`${w}×${h} — the presence dock is in the first room frame`, at.dock, `dock at +${settle('dock')} frame(s)`);
   out(`${w}×${h} — the composer is in the first room frame`, at.composer, `composer at +${settle('composer')} frame(s)`);
 
-  const composerBounds = await a.locator('textarea').first().evaluate(el => {
-    const rect = el.getBoundingClientRect();
-    const pane = el.closest('.st-room').parentElement.getBoundingClientRect();
-    return { top: rect.top, bottom: rect.bottom, height: rect.height, edge: Math.min(innerHeight, pane.bottom) };
-  });
+  const composerBounds = await a.evaluate(COMPOSER_BOUNDS);
   out(`${w}×${h} — the whole composer fits after shrinking a desktop window`,
     composerBounds.top >= 0 && composerBounds.height >= 44 && composerBounds.bottom <= composerBounds.edge + 1,
     JSON.stringify(composerBounds));
@@ -173,6 +195,29 @@ for (const [w, h] of [[1024, 768], [1440, 900]]) {
   const t0 = at.t;
   const cls = shifts.filter((s) => s.t >= t0 - 16 && s.t <= t0 + 1200).reduce((n, s) => n + s.v, 0);
   out(`${w}×${h} — room entry shifts less than 0.02`, cls <= 0.02, `CLS ${cls.toFixed(4)}`);
+
+  for (const offset of [0, 60]) {
+    await a.evaluate(({ height, offset }) => window.__stKeyboard(height, offset), { height: Math.floor(h * .55), offset });
+    await a.waitForTimeout(200);
+    const bounds = await a.evaluate(COMPOSER_BOUNDS);
+    out(`${w}×${h} — embedded composer stays above a software keyboard (pan ${offset}px)`,
+      bounds.height >= 44 && bounds.top >= offset && bounds.bottom <= bounds.edge + 1, JSON.stringify(bounds));
+  }
+  await a.evaluate(() => window.__stKeyboard(null));
+
+  if (w === 1440) {
+    await a.setViewportSize({ width: 390, height: 844 });
+    await a.waitForFunction(() => !document.querySelector('[data-testid="room-panel"]') && !!document.querySelector('textarea'));
+    for (const offset of [0, 60]) {
+      await a.evaluate(offset => window.__stKeyboard(460, offset), offset);
+      await a.waitForTimeout(200);
+      const bounds = await a.evaluate(COMPOSER_BOUNDS);
+      out(`phone composer follows the software keyboard without a blank gap (pan ${offset}px)`,
+        bounds.height >= 44 && bounds.top >= offset && bounds.bottom <= bounds.edge + 1 && bounds.edge - bounds.bottom <= 64,
+        JSON.stringify(bounds));
+    }
+    await a.evaluate(() => window.__stKeyboard(null));
+  }
 
   await ctxA.close();
   await ctxB.close();

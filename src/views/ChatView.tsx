@@ -336,29 +336,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       : 44;
     el.style.height = Math.max(44, next) + 'px';
   }, [inputText]);
-  // Keyboard-safe height: when the on-screen keyboard opens, the visual
-  // viewport shrinks while 100dvh doesn't. Track it so the composer stays
-  // pinned above the keyboard (the primary mobile input surface).
-  //
-  // The visible area is `vv.height - vv.offsetTop` — offsetTop is the space
-  // ABOVE the visual viewport (e.g. collapsed browser chrome), and counting
-  // it in the container height is what produced the "huge gap" between the
-  // composer and the keyboard on some devices. Focus/blur are also tracked:
-  // Android fires a resize when the keyboard opens but can fire blur before
-  // the viewport restores, leaving a stale shrunken height behind.
-  const [visualHeight, setVisualHeight] = useState<number | null>(null);
+  // A keyboard can cover part of 100dvh without resizing the layout viewport.
+  // Track the visible bottom in layout coordinates, including viewport panning;
+  // subtract the covered area from this pane, which already excludes its header.
+  const [visibleBottom, setVisibleBottom] = useState<number | null>(null);
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    // Baseline: the tallest visual viewport we've seen is the keyboard-closed
-    // height. Detecting "shrunk" against a running max (not innerHeight) is
-    // robust on Android, where innerHeight also shrinks with the keyboard.
-    let maxHeight = vv.height;
-    const update = () => {
-      maxHeight = Math.max(maxHeight, vv.height);
-      const shrank = vv.height < maxHeight - 120; // keyboard open
-      setVisualHeight(shrank ? Math.max(0, vv.height - vv.offsetTop) : null);
-    };
+    const update = () => setVisibleBottom(Math.max(0, vv.offsetTop + vv.height));
     update();
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
@@ -948,8 +933,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     <div
       data-app-state="connected"
       className={cn("st-room relative flex flex-col bg-apple-canvas dark:bg-night-950 font-sans", panelMode === "embedded" ? "h-full" : "h-dvh")}
-      // Embedded panes exclude their header; a full-viewport height clips the composer.
-      style={panelMode !== 'embedded' && visualHeight ? { height: `${visualHeight}px` } : undefined}
+      style={visibleBottom == null ? undefined : { maxHeight: `max(0px, calc(100% - max(0px, 100dvh - ${visibleBottom}px)))` }}
       // The WHOLE room is the drop surface: header, messages, composer —
       // release anywhere. The messages list keeps its own handlers too;
       // the outer ones catch everything they miss (bubbling makes both
