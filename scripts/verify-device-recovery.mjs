@@ -194,8 +194,12 @@ assert.equal(session.messages[0].attachment.status, 'cancelled', 'Cancel must wo
 assert.equal(laptop.bytes.length, 0, 'Cancel during classic source restoration must stop the resumed bytes');
 assert.equal(laptop.cancels.at(-1), message.attachment.id, 'Cancel addresses the original classic peer and wire id');
 assert.equal(tablet.cancels.length, unrelatedCancels, 'changing the fallback peer must not cancel an unrelated link');
+current = engine(true);
+await current.retryTransfer(message.id);
+assert.equal(laptop.bytes.length, 1, 'explicit Retry must clear an old cancellation and resend the retained classic source');
+assert.equal(session.messages[0].attachment.status, 'complete');
 primaryPeer = laptop;
-console.log('PASS Cancel wins while a paused classic upload restores its durable source');
+console.log('PASS Cancel wins during classic source restoration, and a later explicit Retry can send again');
 
 let releaseSave;
 globalThis.__writeGate = new Promise(resolve => { releaseSave = resolve; });

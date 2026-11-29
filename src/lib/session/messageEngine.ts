@@ -1108,11 +1108,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       return;
     }
     const generation = runtimeGeneration.current;
+    // A new explicit Retry clears an earlier cancellation before restoring
+    // bytes; a NEW Cancel during the await still wins below.
+    updateMessageAttachment(messageId, { status: 'resuming', progress: msg.attachment.progress || 0 });
     const file = await sourceFor(msg);
     if (generation !== runtimeGeneration.current || getMessages().find(m => m.id === messageId)?.attachment?.status === 'cancelled') return;
     if (!file) { updateMessageAttachment(messageId, { status: 'failed' }); return; }
 
-    updateMessageAttachment(messageId, { status: 'resuming', progress: msg.attachment.progress || 0 });
     const partnerMsg: ChatMessage = {
       ...msg,
       sender: 'partner',
