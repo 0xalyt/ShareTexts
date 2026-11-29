@@ -14,10 +14,8 @@
 // X / last-emoji / smile states.
 //
 // Adaptations for this app: emoji render through the shared <Emoji>
-// component (src/components/Emoji.tsx), which draws the bundled Apple
-// artwork from public/emoji-apple and falls back to the native character on
-// image error — the switch (VITE_EMOJI_SET=apple|native) lives in
-// src/lib/emoji.ts (P1 STEP 1). The closed trigger uses an inline monoline
+// component (src/components/Emoji.tsx), which uses native Unicode glyphs
+// without distributing third-party artwork. The closed trigger uses an inline monoline
 // glyph, picking ticks the app's haptic engine, and the surface tints follow
 // the app's dark palette tokens.
 // ---------------------------------------------------------------------------
@@ -30,7 +28,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { hapticTick } from '../../lib/haptics';
-import { REACTIONS, preloadReactionEmoji } from '../../lib/emoji';
+import { REACTIONS } from '../../lib/emoji';
 import { Emoji } from '../Emoji';
 
 // Only the room's palette — six reactions, names hyphenated as on Emojipedia.
@@ -387,7 +385,6 @@ export function EmojiReaction({
   const onTriggerPointerDown = useCallback((event: React.PointerEvent) => {
     if (open) return;
     openEventTs.current = event.timeStamp;
-    preloadReactionEmoji();
     setOpen(true);
     justOpened.current = true;
 

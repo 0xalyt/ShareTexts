@@ -77,7 +77,7 @@ if (needHub) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Guides — ShareTexts</title>
-  <meta name="description" content="Every ShareTexts guide: how to transfer files between devices, compare AirDrop alternatives, secure your transfers, and use Temporary Spaces." />
+  <meta name="description" content="Every ShareTexts guide: how to transfer files between devices, compare Browser sharings, secure your transfers, and use Temporary Spaces." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="${ORIGIN}/guides" />
   <meta property="og:type" content="website" />
