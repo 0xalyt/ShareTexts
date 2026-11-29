@@ -257,9 +257,10 @@ function shortFormat(mime?: string): string {
 
 /** In-flight byte progress: "1.2 MB of 4.1 MB", falling back to a percent. */
 function byteProgress(a: Attachment): string {
-  return a.size && a.progress
-    ? `${formatBytes(Math.floor(a.size * a.progress))} of ${formatBytes(a.size)}`
-    : `${Math.round((a.progress || 0) * 100)}%`;
+  const progress = Number.isFinite(a.progress) ? Math.max(0, Math.min(1, a.progress!)) : 0;
+  return a.size
+    ? `${formatBytes(Math.floor(a.size * progress))} of ${formatBytes(a.size)}`
+    : `${Math.round(progress * 100)}%`;
 }
 
 /**
@@ -281,7 +282,10 @@ function formatElapsed(ms: number): string {
   return `${m}m ${s % 60}s`;
 }
 
-function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t']): string {
+function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string): string {
+  if ((a.status === 'sending' || a.status === 'receiving') && peerName) {
+    return `${t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} · ${byteProgress(a)}`;
+  }
   switch (a.status) {
     case 'failed':
       return a.note === 'resend-unavailable'
@@ -311,8 +315,8 @@ const STATUS_TONE: Record<string, string> = {
   waiting: 'text-apple-ink-muted animate-pulse',
   restoring: 'text-apple-ink-muted animate-pulse',
   resuming: 'text-apple-blue',
-  sending: 'text-apple-ink-muted animate-pulse',
-  receiving: 'text-apple-ink-muted animate-pulse',
+  sending: 'text-apple-ink-muted',
+  receiving: 'text-apple-ink-muted',
 };
 
 /**
@@ -843,7 +847,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
                   <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={session.partnerName} />
                 </div>
               )}
             </div>
@@ -864,7 +868,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
                   <Play className="w-10 h-10 mb-3 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={session.partnerName} />
                 </div>
               )}
             </div>
@@ -949,23 +953,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   </span>
                 </span>
               ) : (
-                <span className={cn("text-[12px] font-medium flex flex-wrap items-center gap-x-1.5", a.status === 'failed' ? "text-status-danger" : a.status === 'cancelled' || a.status === 'interrupted' ? "text-apple-ink-muted" : "text-apple-blue")}>
-                  {/* Who it's talking to, while bytes are moving. */}
-                  {(a.status === 'sending' || a.status === 'receiving') && session.partnerName && (
-                    <span className="text-apple-ink-muted dark:text-white/65 font-medium">
-                      {t(isMe ? 'xfer.to' : 'xfer.from', { name: session.partnerName })} ·
-                    </span>
-                  )}
+                <span className={cn("text-[12px] font-medium break-words", STATUS_TONE[a.status] || 'text-apple-ink-muted')}>
                   {/* Media cards already show this status inside the image/
                       video placeholder — repeating it in the footer doubled
                       the words ("Restoring file…" twice on one card). */}
-                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t)}</span>}
-                  {/* The number the eye hunts for while waiting: real byte
-                      progress, localized percent, mobile-inclusive (the
-                      LiveSpeed row hides it on phones). */}
-                  {(a.status === 'sending' || a.status === 'receiving') && typeof a.progress === 'number' && a.progress > 0 && (
-                    <span className="tnum">{t('xfer.pct', { n: Math.round(a.progress * 100) })}</span>
-                  )}
+                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, session.partnerName)}</span>}
                 </span>
               )}
             </div>
@@ -1002,16 +994,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && (
             <>
               <div
-                className="w-full st-bar st-bar-live"
+                className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10 text-apple-ink-muted dark:text-white/65"
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round((a.progress || 0) * 100)}
+                aria-valuenow={Math.round(Math.max(0, Math.min(1, a.progress || 0)) * 100)}
                 aria-label={a.name}
               >
-                <i style={{ width: `${(a.progress || 0) * 100}%` }} />
+                <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
               </div>
-              <LiveSpeed transferId={a.id} progressPct={a.progress || 0} />
+              <LiveSpeed transferId={a.id} />
             </>
           )}
         </div>
@@ -1025,19 +1017,19 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
 };
 
 /** Placeholder status shown in the media area while an image/video arrives. */
-function ProgressState({ attachment: a, isMe }: { attachment: Attachment; isMe: boolean }) {
+function ProgressState({ attachment: a, isMe, peerName }: { attachment: Attachment; isMe: boolean; peerName?: string }) {
   const { t } = useI18n();
   if (a.status === 'complete') return null;
   return (
     <span className={cn("font-medium", STATUS_TONE[a.status] || 'text-apple-ink-muted')}>
-      {transferStatusText(a, isMe, t)}
+      {transferStatusText(a, isMe, t, peerName)}
     </span>
   );
 }
 
 /** Live speed readout under the progress bar — rolling-window throughput
  *  plus ETA, rendered only while bytes are actually moving. */
-function LiveSpeed({ transferId, progressPct }: { transferId: string; progressPct: number }) {
+function LiveSpeed({ transferId }: { transferId: string }) {
   const { transferSpeedFor } = useSession();
   const [, force] = useState(0);
   useEffect(() => {
@@ -1052,7 +1044,6 @@ function LiveSpeed({ transferId, progressPct }: { transferId: string; progressPc
     <div className="flex items-center gap-2 pt-1.5 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite">
       <span className="font-medium text-apple-blue">{txt}</span>
       {eta && <span>· {eta}</span>}
-      <span className="hidden sm:inline">· {Math.round(progressPct * 100)}%</span>
     </div>
   );
 }

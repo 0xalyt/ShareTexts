@@ -46,6 +46,8 @@ try {
   const accessible = await b.locator(BUBBLE).ariaSnapshot();
   assert.match(accessible, /typing/i, 'Typing label must not be aria-hidden');
   assert.equal(await b.getByTestId('msg-time').count(), 0);
+  assert.doesNotMatch(await b.getByTestId('room-device-count').innerText(), /typing/i,
+    'The narrow header should keep its connection status, not repeat typing');
   console.log('PASS readable, accessible typing before the first message');
 
   // Mobile keyboards shrink the visual viewport, not the CSS vh unit.

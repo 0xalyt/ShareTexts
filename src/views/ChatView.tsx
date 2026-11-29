@@ -9,14 +9,13 @@ import { PullToRefresh } from '../components/PullToRefresh';
 import { motion, AnimatePresence } from 'motion/react';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
-import { TransferFlight } from '../components/TransferFlight';
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
 import {
   X as X, Plus, Copy, Check, Play, CircleAlert as AlertCircle,
   ChevronDown, ArrowUp, ShieldCheck, Smartphone, Monitor as Monitor, MonitorSmartphone, Tablet, Users, Pencil,
   ArrowLeftRight as ArrowRightLeft, Info,
-  RefreshCw, Link as Link2, FileText, Download,
+  RefreshCw, Link as Link2, FileText,
 } from 'lucide-react';
 import { ClipboardPaste } from 'lucide-react';
 import { FileTypeIcon } from '../components/FileTypeIcon';
@@ -980,52 +979,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     focusTimerRef.current = setTimeout(attempt, fresh ? 380 : 320);
   }, [panelMode, session.partnerConnected]);
 
-  // Transfer flight: while a file is genuinely in motion (sender hashing it
-  // first, then bytes moving), a compact tile travels across the room between
-  // the two device sides, driven by real progress. When the transfer ends,
-  // AnimatePresence's `custom` tells the exiting tile to settle into the card
-  // (complete) or fade away (cancel/disconnect).
-  const flight = useMemo(() => {
-    for (let i = session.messages.length - 1; i >= 0; i--) {
-      const a = session.messages[i].attachment;
-      if (!a) continue;
-      const st = a.status;
-      if (st === 'sending' || st === 'receiving' || st === 'resuming') {
-        return {
-          active: true as const,
-          name: a.name || 'file',
-          progress: Math.min(1, a.progress ?? 0),
-          reverse: session.messages[i].sender === 'partner',
-          size: a.size ?? 0,
-        };
-      }
-      // Newest attachment is terminal (complete/cancelled/failed/…): the
-      // flight is over. Complete → settle into the card; anything else → fade.
-      return { active: false as const, exitMode: st === 'complete' ? ('settle' as const) : ('fade' as const) };
-    }
-    return null;
-  }, [session.messages]);
-
-  // Glanceable transfer state: the newest genuinely-in-motion transfer,
-  // plus the honest count of everything still moving. "Is it actually
-  // sending?" is answered from real attachment status — never a timer.
-  const { stripTransfer, activeCount, stripPct } = useMemo(() => {
-    let latest: { name: string; progress?: number; isMe: boolean } | null = null;
-    let count = 0;
-    for (let i = session.messages.length - 1; i >= 0; i--) {
-      const a = session.messages[i].attachment;
-      if (!a) continue;
-      const st = a.status;
-      if (st === 'sending' || st === 'receiving' || st === 'resuming') {
-        count++;
-        if (!latest) latest = { name: a.name || 'file', progress: a.progress, isMe: session.messages[i].sender === 'me' };
-      }
-    }
-    const progress = latest?.progress ?? 0;
-    const pct = Number.isFinite(progress) ? Math.round(Math.max(0, Math.min(1, progress)) * 100) : 0;
-    return { stripTransfer: latest, activeCount: count, stripPct: pct };
-  }, [session.messages]);
-
   return (
     <div
       data-app-state="connected"
@@ -1041,18 +994,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       onDragLeave={handleRootDragLeave}
       onDrop={handleRootDrop}
     >
-      {/* Transfer flight overlay — the file traveling device-to-device. */}
-      <AnimatePresence custom={flight?.exitMode ?? 'fade'} initial={false}>
-        {flight?.active && (
-          <TransferFlight
-            feedRef={scrollRef}
-            progress={flight.progress}
-            reverse={flight.reverse}
-            name={flight.name}
-            size={flight.size}
-          />
-        )}
-      </AnimatePresence>
       {/* Screen-reader live region — invisible, announced on state changes */}
       <div aria-live="polite" role="status" className="sr-only">{announcement}</div>
       {panelMode !== "embedded" && (<>
@@ -1163,8 +1104,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   })()
                 : disconnected
                   ? t('chat.disconnected')
-                  : peerTyping
-                    ? (session.partnerName ? t('chat.typingName', { name: session.partnerName }) : t('chat.typing'))
                   : session.connectionType === 'connecting'
                     ? t('chat.reconnecting')
                     : session.connectionType === 'direct' || session.connectionType === 'local'
@@ -1337,42 +1276,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </motion.div>
         )}
       </AnimatePresence>
-      {/* Real transfer state stays above the thread. Words and measured
-          progress carry the feedback, without a second decorative pulse. */}
-        {stripTransfer && (
-          <motion.div
-            initial={quietMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: DUR.micro / 1000, ease: EASE.out }}
-            className="shrink-0"
-          >
-            <div data-testid="active-transfer-strip" className="mx-3 sm:mx-6 mt-2 rounded-2xl border border-black/[0.08] dark:border-white/10 bg-white dark:bg-white/[0.04] px-3 py-3 min-w-0 text-apple-ink dark:text-white">
-              <div className="flex items-center gap-2 min-w-0 text-[12px] font-medium">
-                {stripTransfer.isMe ? <ArrowUp className="w-4 h-4 shrink-0" aria-hidden="true" /> : <Download className="w-4 h-4 shrink-0" aria-hidden="true" />}
-                <span className="min-w-0 flex-1 truncate">{t(stripTransfer.isMe ? 'status.sendingShort' : 'status.receivingShort')}</span>
-                <span className="tnum shrink-0">{stripPct}%</span>
-              </div>
-              <div className="mt-1 flex items-center gap-2 min-w-0 text-[12px] text-apple-ink-muted dark:text-white/65">
-                <span className="truncate min-w-0 flex-1" title={stripTransfer.name}>{stripTransfer.name}</span>
-                {activeCount > 1 && (
-                  <span data-testid="transfer-count" className="max-w-[60%] truncate tnum">
-                    {t('xfer.multi', { n: activeCount })}
-                  </span>
-                )}
-              </div>
-                <div
-                  className="mt-2 h-1 rounded-full overflow-hidden bg-black/[0.06] dark:bg-white/10"
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={stripPct}
-                  aria-label={`${t(stripTransfer.isMe ? 'status.sendingShort' : 'status.receivingShort')} ${stripTransfer.name}`}
-                >
-                  <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${stripPct / 100})` }} />
-                </div>
-            </div>
-          </motion.div>
-        )}
       {/* Messages */}
       <div className="relative flex-1 min-h-0">
       <div
