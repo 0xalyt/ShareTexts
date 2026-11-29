@@ -3,6 +3,18 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ja: Dict = {
+  "tabs.all": "すべてのデバイス",
+  "xfer.sentTo": "{name} に送信しました",
+  "xfer.sendingToDevice": "{name} に送信中…",
+  "tabs.label": "デバイスごとの会話",
+  "tabs.add": "デバイスを追加",
+  "tabs.invite": "別のデバイスでShareTextsを開き、「受信」を選んでこのコードを入力します。接続中のデバイスはそのまま使えます。",
+  "tabs.unread": "未読{n}件",
+  "tabs.transferring": "転送中",
+  "tabs.phone": "スマートフォン",
+  "tabs.computer": "パソコン",
+  "tabs.previewTitle": "デバイスごとにタブを",
+  "tabs.previewBody": "同じルームコードで別のデバイスを接続。会話を切り替えたり、すべてのデバイスにまとめて送信できます。",
   "send.registering": "準備を完了しています…",
   "receive.paste": "コードを貼り付け",
   "receive.pasteHint": "もう一方のデバイスの6桁のコードを入力するか貼り付けてください。",

@@ -21,6 +21,7 @@ export { PeerManager };
  */
 export class PeerConnectionManager {
   private links = new Map<string, PeerManager>();
+  private pending = new Map<string, Promise<PeerManager>>();
   private destroyed = false;
   /** Bounded warm-idle reaping: a link that has been idle (no open channel)
    *  this long is torn down. Chosen long enough that a backgrounded-but-
@@ -69,9 +70,11 @@ export class PeerConnectionManager {
   ): Promise<PeerManager> {
     const existing = this.links.get(participantId);
     if (existing && !existing.isDestroyed()) return Promise.resolve(existing);
+    const inFlight = this.pending.get(participantId);
+    if (inFlight) return inFlight;
     if (existing) this.destroyLink(participantId);
-    return factory().then((pm) => {
-      if (this.destroyed) {
+    const creating = factory().then((pm) => {
+      if (this.destroyed || this.pending.get(participantId) !== creating) {
         pm.destroy();
         throw new Error('room link manager destroyed');
       }
@@ -98,12 +101,17 @@ export class PeerConnectionManager {
       pm.onNegotiating = hooks.onNegotiating;
       diag('room.link_ensure', true, `to ${participantId.slice(0, 8)} (links=${this.links.size})`);
       return pm;
+    }).finally(() => {
+      if (this.pending.get(participantId) === creating) this.pending.delete(participantId);
     });
+    this.pending.set(participantId, creating);
+    return creating;
   }
 
   /** Destroy one link. Other links are untouched — a peer's failure is
    *  isolated to its own link by construction. */
   destroyLink(participantId: string): void {
+    this.pending.delete(participantId);
     const pm = this.links.get(participantId);
     if (!pm) return;
     this.links.delete(participantId);
@@ -117,6 +125,7 @@ export class PeerConnectionManager {
 
   /** Destroy every link (room teardown). */
   destroyAll(): void {
+    this.pending.clear();
     for (const id of [...this.links.keys()]) this.destroyLink(id);
   }
 

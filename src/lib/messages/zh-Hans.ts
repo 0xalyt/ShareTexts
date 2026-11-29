@@ -3,6 +3,18 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const zh: Dict = {
+  "tabs.all": "所有设备",
+  "xfer.sentTo": "已发送到 {name}",
+  "xfer.sendingToDevice": "正在发送到 {name}…",
+  "tabs.label": "设备对话",
+  "tabs.add": "添加设备",
+  "tabs.invite": "在另一台设备上打开 ShareTexts，选择接收并输入此代码。当前设备会保持连接。",
+  "tabs.unread": "{n} 条未读",
+  "tabs.transferring": "正在传输",
+  "tabs.phone": "手机",
+  "tabs.computer": "电脑",
+  "tabs.previewTitle": "每台设备都有自己的标签页",
+  "tabs.previewBody": "使用同一个房间码连接其他设备。切换对话，或一次发送给所有设备。",
   "send.registering": "正在完成设置…",
   "receive.paste": "粘贴代码",
   "receive.pasteHint": "输入或粘贴另一台设备上的六位代码。",

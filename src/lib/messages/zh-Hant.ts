@@ -15,6 +15,18 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  "tabs.all": "所有裝置",
+  "xfer.sentTo": "已傳送至 {name}",
+  "xfer.sendingToDevice": "正在傳送至 {name}…",
+  "tabs.label": "裝置對話",
+  "tabs.add": "新增裝置",
+  "tabs.invite": "在另一台裝置上開啟 ShareTexts，選擇接收並輸入此代碼。目前的裝置會保持連線。",
+  "tabs.unread": "{n} 則未讀",
+  "tabs.transferring": "正在傳輸",
+  "tabs.phone": "手機",
+  "tabs.computer": "電腦",
+  "tabs.previewTitle": "每台裝置都有自己的分頁",
+  "tabs.previewBody": "使用同一個房間代碼連接其他裝置。切換對話，或一次傳送給所有裝置。",
   "send.registering": "正在完成設定…",
   "receive.paste": "貼上代碼",
   "receive.pasteHint": "輸入或貼上另一部裝置上的六位數代碼。",

@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import { build } from 'esbuild';
+
+const bundle = await build({
+  banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
+  stdin: { contents: `export * from './src/lib/roomTabs'; export * from './src/lib/roomRoster'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/recipientState'; export * from './src/lib/peerConnections';`, resolveDir: process.cwd() },
+  bundle: true, write: false, platform: 'node', format: 'esm',
+  define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
+});
+const { messageInDeviceTab: includes, roomDraftKey, RoomRoster, CloudflareSocket, withRecipientState, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const helloReplies = [];
+const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
+PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });
+assert.deepEqual(helloReplies, [false], 'a refreshed peer must receive the existing device name/capabilities again');
+PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', requestReply: false, features: ['relay-fragments-v1'] });
+assert.deepEqual(helloReplies, [false], 'hello replies must not ping-pong');
+let constructed = 0;
+const manager = new PeerConnectionManager('room', 'local-test');
+const fakePeer = { isDestroyed: () => false, destroy() {} };
+const factory = async () => { constructed++; return fakePeer; };
+const pair = await Promise.all([manager.ensure('phone', {}, factory), manager.ensure('phone', {}, factory)]);
+assert.equal(constructed, 1, 'concurrent selection and send must not construct competing links for one participant');
+assert.equal(pair[0], pair[1]);
+manager.destroy();
+console.log('PASS refreshed peer hello reply without loops and concurrent link deduplication');
+let outgoingFile = { sender: 'me', attachment: { status: 'preparing', recipients: [{ recipientId: 'phone', state: 'pending' }, { recipientId: 'laptop', state: 'pending' }] } };
+outgoingFile = withRecipientState(outgoingFile, 'phone', { state: 'sending', progress: .5, startedAt: 10 });
+assert.equal(outgoingFile.attachment.status, 'sending');
+assert.equal(outgoingFile.attachment.progress, .25);
+outgoingFile = withRecipientState(outgoingFile, 'phone', { state: 'sent', progress: 1, completedAt: 20 });
+assert.notEqual(outgoingFile.attachment.status, 'complete', 'one completed leg is not whole-share success');
+outgoingFile = withRecipientState(outgoingFile, 'laptop', { state: 'failed', completedAt: 30 });
+assert.equal(outgoingFile.attachment.status, 'failed');
+assert.equal(outgoingFile.attachment.recipients[0].state, 'sent', 'one failed peer must not reset a successful leg');
+outgoingFile = withRecipientState(outgoingFile, 'laptop', { state: 'waiting', progress: 0, startedAt: 40 });
+assert.equal(outgoingFile.attachment.status, 'waiting');
+outgoingFile = withRecipientState(outgoingFile, 'laptop', { state: 'sent', progress: 1, completedAt: 50 });
+assert.equal(outgoingFile.attachment.status, 'complete', 'sender must leave Preparing after delivery');
+assert.equal(outgoingFile.attachment.progress, 1);
+assert.equal(outgoingFile.attachment.completedAt, 50);
+console.log('PASS independent transfer progress, partial failure, retry and aggregate completion');
+const incoming = { id: 'received', sender: 'partner', senderParticipantId: 'phone' };
+assert.equal(includes(incoming, 'phone'), true);
+assert.equal(includes(incoming, 'laptop'), false);
+assert.equal(includes(incoming, null), true);
+assert.equal(includes({ sender: 'partner' }, 'phone'), false, 'unattributed legacy messages must not leak into a device thread');
+for (const message of [
+  { sender: 'me', recipientParticipantIds: ['phone'] },
+  { sender: 'me', textRecipients: [{ recipientId: 'phone', state: 'sent' }] },
+  { sender: 'me', attachment: { recipients: [{ recipientId: 'phone', state: 'sent' }] } },
+]) {
+  assert.equal(includes(message, 'phone'), true);
+  assert.equal(includes(message, 'laptop'), false);
+}
+assert.equal(includes({ sender: 'me', recipientParticipantIds: ['phone', 'laptop'] }, 'laptop'), true);
+assert.equal(roomDraftKey('room-a', null), 'room-a', 'retain existing all-devices drafts');
+assert.notEqual(roomDraftKey('room-a', 'phone'), roomDraftKey('room-a', 'laptop'));
+assert.notEqual(roomDraftKey('room-a', 'phone'), roomDraftKey('room-b', 'phone'));
+assert.equal(roomDraftKey(null, 'phone'), null);
+console.log('PASS device feed isolation, broadcast membership and room/device draft keys');
+
+const roster = new RoomRoster();
+const members = [{ id: 'phone', name: 'Device', platform: 'desktop', joinedAt: 1 }];
+roster.reset('self');
+roster.applySnapshot({ seq: 1, participants: members });
+roster.setDisplayName('phone', 'My phone', 'phone');
+roster.applySnapshot({ seq: 2, participants: members });
+assert.equal(roster.get('phone').name, 'My phone', 'generic presence snapshots cannot erase a hello name');
+assert.equal(roster.get('phone').platform, 'phone', 'signaling cannot replace a truthful device icon with desktop');
+assert.equal(roster.entries()[0].name, 'My phone');
+roster.setDisplayName('phone', 'Renamed phone');
+assert.equal(roster.get('phone').name, 'Renamed phone');
+roster.applySnapshot({ seq: 3, participants: [] });
+roster.applySnapshot({ seq: 4, participants: members });
+assert.equal(roster.get('phone').name, 'Device', 'pruned participants do not retain stale names');
+roster.setDisplayName('phone', 'Old room');
+roster.reset('self');
+roster.applySnapshot({ seq: 1, participants: members });
+assert.equal(roster.get('phone').name, 'Device', 'room teardown clears peer names');
+console.log('PASS stable peer labels, live rename and room teardown');
+
+const socket = new CloudflareSocket('http://localhost:8787');
+const requests = [];
+socket.request = async (...args) => { requests.push(args); return { success: true, secret: 'test-secret', myParticipantId: 'stable-device' }; };
+const fetchBefore = globalThis.fetch;
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ roomId: 'room' }) });
+try {
+  await new Promise(resolve => socket.emit('join_with_code', { code: '123456', pid: 'stable-device' }, resolve));
+  assert.equal(requests.pop()[2].pid, 'stable-device');
+  await new Promise(resolve => socket.emit('join_with_link', { roomId: 'room', pid: 'stable-device' }, resolve));
+  assert.equal(requests.pop()[2].pid, 'stable-device');
+  await new Promise(resolve => socket.emit('resume_room', { roomId: 'room', secret: 'test-secret', pid: 'stable-device', reconnect: true }, resolve));
+  assert.deepEqual(requests.pop(), ['room', 'resume_room', { roomId: 'room', secret: 'test-secret', pid: 'stable-device', reconnect: true }]);
+  // Exercise the transport's automatic recovery too, not just manual refresh.
+  const sent = [];
+  const previousWebSocket = globalThis.WebSocket;
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 1;
+    constructor() { queueMicrotask(() => this.onopen?.()); }
+    send(frame) { sent.push(JSON.parse(frame)); }
+    close() {}
+  };
+  try {
+    await socket.openRoom('room');
+    assert.equal(sent[0].event, 'resume_room');
+    assert.equal(sent[0].payload.pid, 'stable-device', 'automatic recovery must reclaim the same device tab');
+    socket.closeWs();
+  } finally { globalThis.WebSocket = previousWebSocket; }
+} finally { globalThis.fetch = fetchBefore; }
+console.log('PASS participant identity survives code/link joins, refresh and transport recovery');

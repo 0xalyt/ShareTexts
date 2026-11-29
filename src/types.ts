@@ -71,6 +71,10 @@ export interface ChatMessage {
   sender: 'me' | 'partner';
   /** Local roster attribution, never trusted from the incoming payload. */
   senderDeviceName?: string;
+  /** Bound locally to the link that delivered it; never trusted from payloads. */
+  senderParticipantId?: string;
+  /** Local destination snapshot for the classic two-device send path. */
+  recipientParticipantIds?: string[];
   /** 'push' = arrived via the agent push API (script/AI agent), not typed on
    *  the partner device. Renders like an incoming message with a small
    *  "From your push link" tag instead of the partner's name. */
@@ -110,6 +114,7 @@ export interface SessionState {
   /** OD-4: when the peer's typing state expires (ms since epoch). 0 = not
    *  typing. Ephemeral: never persisted, never logged, cleared by its own TTL. */
   peerTypingUntil?: number;
+  peerTypingById?: Record<string, number>;
   /** True from the moment a peer joins until the data channel actually opens —
    *  lets the creator's pairing screen react the instant the joiner arrives. */
   partnerConnecting: boolean;

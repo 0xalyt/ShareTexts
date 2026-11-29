@@ -99,6 +99,7 @@ export function forgetParticipantId(roomId: string): void {
 }
 
 export class RoomRoster {
+  private displayNames = new Map<string, { name: string; platform: string }>();
   private participants = new Map<string, RosterParticipant>();
   private links = new Map<string, LinkState>();
   private selfId: string | null = null;
@@ -120,6 +121,7 @@ export class RoomRoster {
 
   /** Reset for a (new) room. `selfId` marks which participant is THIS device. */
   reset(selfId: string | null): void {
+    this.displayNames.clear();
     this.participants.clear();
     this.links.clear();
     this.seq = 0;
@@ -140,6 +142,7 @@ export class RoomRoster {
     for (const p of this.participants.values()) {
       out.push({
         ...p,
+        ...(this.displayNames.get(p.id) ?? {}),
         link: p.id === this.selfId ? 'connected' : (this.links.get(p.id) ?? 'none'),
         isSelf: p.id === this.selfId,
       });
@@ -160,6 +163,7 @@ export class RoomRoster {
     if (!p) return null;
     return {
       ...p,
+      ...(this.displayNames.get(p.id) ?? {}),
       link: p.id === this.selfId ? 'connected' : (this.links.get(p.id) ?? 'none'),
       isSelf: p.id === this.selfId,
     };
@@ -167,6 +171,17 @@ export class RoomRoster {
 
   get size(): number {
     return this.participants.size;
+  }
+
+  /** Link hello names override generic signaling labels, including snapshots. */
+  setDisplayName(participantId: string, name: string, kind?: string): void {
+    const member = this.participants.get(participantId);
+    if (!member || !name) return;
+    const previous = this.displayNames.get(participantId);
+    const platform = kind && ['phone', 'tablet', 'desktop'].includes(kind) ? kind : previous?.platform ?? member.platform;
+    if (previous?.name === name && previous.platform === platform) return;
+    this.displayNames.set(participantId, { name, platform });
+    this.emit();
   }
 
   linkState(participantId: string): LinkState {
@@ -210,6 +225,7 @@ export class RoomRoster {
     for (const id of [...this.participants.keys()]) {
       if (!seen.has(id)) {
         this.participants.delete(id);
+        this.displayNames.delete(id);
         this.links.delete(id);
       }
     }
@@ -245,6 +261,7 @@ export class RoomRoster {
    *  path; this is for explicit prunes). */
   remove(participantId: string): void {
     if (this.participants.delete(participantId)) {
+      this.displayNames.delete(participantId);
       this.links.delete(participantId);
       this.emit();
     }

@@ -3,6 +3,18 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ar: Dict = {
+  "tabs.all": "كل الأجهزة",
+  "xfer.sentTo": "تم الإرسال إلى {name}",
+  "xfer.sendingToDevice": "جارٍ الإرسال إلى {name}…",
+  "tabs.label": "المحادثات حسب الجهاز",
+  "tabs.add": "إضافة جهاز",
+  "tabs.invite": "افتح ShareTexts على الجهاز الآخر، واختر استقبال وأدخل هذا الرمز. ستبقى أجهزتك الحالية متصلة.",
+  "tabs.unread": "{n} غير مقروءة",
+  "tabs.transferring": "جارٍ النقل",
+  "tabs.phone": "هاتف",
+  "tabs.computer": "كمبيوتر",
+  "tabs.previewTitle": "علامة تبويب لكل جهاز",
+  "tabs.previewBody": "اربط جهازًا آخر برمز الغرفة نفسه. تنقّل بين المحادثات أو أرسل إلى جميع أجهزتك معًا.",
   "send.registering": "جارٍ إكمال الإعداد…",
   "receive.paste": "لصق الرمز",
   "receive.pasteHint": "اكتب أو الصق الرمز المكوّن من ستة أرقام من جهازك الآخر.",

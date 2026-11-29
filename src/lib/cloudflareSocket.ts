@@ -51,6 +51,7 @@ export class CloudflareSocket implements SignalingSocket {
   private ws: WebSocket | null = null;
   private currentRoom: string | null = null;
   private lastSecret: string | null = null;
+  private lastParticipantId: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private stopped = false;
@@ -264,7 +265,7 @@ export class CloudflareSocket implements SignalingSocket {
         this.emitLocal('connect');
         // Transport-level recovery: re-seat the session so the peer re-offers.
         if (this.lastSecret && this.currentRoom) {
-          this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret });
+          this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId });
         }
         resolve(ws);
       };
@@ -428,14 +429,14 @@ export class CloudflareSocket implements SignalingSocket {
       await this.settleProbe();
       const roomId = payload?.roomId || uuid();
       const res = await this.request(roomId, 'create_room', payload);
-      if (res.success) this.lastSecret = res.secret;
+      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
     }
   }
 
-  private async joinWithCode(payload: { code?: string } | undefined, cb?: (r: any) => void) {
+  private async joinWithCode(payload: { code?: string; pid?: string } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const code = payload?.code;
@@ -450,35 +451,36 @@ export class CloudflareSocket implements SignalingSocket {
       }
       const found = (await res.json()) as { roomId?: string };
       if (!found.roomId) return cb?.({ success: false, error: 'Invalid or expired code' });
-      const joined = await this.request(found.roomId, 'join_with_code', { code });
-      if (joined.success) this.lastSecret = joined.secret;
+      const joined = await this.request(found.roomId, 'join_with_code', { code, pid: payload?.pid });
+      if (joined.success) { this.lastSecret = joined.secret; this.lastParticipantId = joined.myParticipantId ?? payload?.pid ?? null; }
       cb?.(joined);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
     }
   }
 
-  private async joinWithLink(payload: { roomId?: string } | undefined, cb?: (r: any) => void) {
+  private async joinWithLink(payload: { roomId?: string; pid?: string } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const roomId = payload?.roomId;
       if (!roomId) return cb?.({ success: false, error: 'Invalid session' });
-      const res = await this.request(roomId, 'join_with_link', { roomId });
-      if (res.success) this.lastSecret = res.secret;
+      const res = await this.request(roomId, 'join_with_link', { roomId, pid: payload?.pid });
+      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
     }
   }
 
-  private async resumeRoom(payload: { roomId?: string; secret?: string; reconnect?: boolean } | undefined, cb?: (r: any) => void) {
+  private async resumeRoom(payload: { roomId?: string; secret?: string; pid?: string; reconnect?: boolean } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const roomId = payload?.roomId;
       const secret = payload?.secret;
       if (!roomId || !secret) return cb?.({ success: false, error: 'Session expired' });
       this.lastSecret = secret;
-      const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(payload?.reconnect === true ? { reconnect: true } : {}) });
+      this.lastParticipantId = payload?.pid ?? (roomId === this.currentRoom ? this.lastParticipantId : null);
+      const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(this.lastParticipantId ? { pid: this.lastParticipantId } : {}), ...(payload?.reconnect === true ? { reconnect: true } : {}) });
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -533,6 +535,7 @@ export class CloudflareSocket implements SignalingSocket {
       this.closeWs();
       this.currentRoom = null;
       this.lastSecret = null;
+      this.lastParticipantId = null;
     } catch {
       /* nothing to close */
     }

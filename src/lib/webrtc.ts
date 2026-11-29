@@ -7,6 +7,7 @@ import { productEvent } from './telemetry';
 import type { ChunkEnvelope } from './protocol';
 import { setDataChannel } from './netStats';
 import type { RelayBinaryAssembler } from './relayBinary';
+import { currentDeviceKind } from './nearby';
 
 const loadRelayCodec = () => import('./relayBinary');
 
@@ -479,7 +480,7 @@ export class PeerManager {
   /** Fired when the drop is CONFIRMED — the server told us the peer really
    *  left (grace elapsed / clean leave) and no calm window should apply. */
   public onDisconnectImmediate: (() => void) | null = null;
-  public onHello: ((name: string) => void) | null = null;
+  public onHello: ((name: string, platform?: string) => void) | null = null;
   /** The actual peer's hello name, not a server roster placeholder. */
   public remoteDisplayName: string | null = null;
   /** The peer's hello handshake (name + protocol capabilities) arrived.
@@ -945,12 +946,14 @@ export class PeerManager {
         if (this.onDisconnectImmediate) this.onDisconnectImmediate();
         return;
       case 'hello':
-        if (this.peerRelayFragments === null) void this.sendHello();
+        // A refreshed page lost our hello, even if this surviving link still
+        // knows its capabilities. Reply once, never bounce replies forever.
+        if (this.peerRelayFragments === null || inner.requestReply === true) void this.sendHello(false);
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
         for (const done of this.relayCapabilityWaiters) done();
         if (typeof inner.name === 'string') {
           this.remoteDisplayName = inner.name;
-          this.onHello?.(inner.name);
+          this.onHello?.(inner.name, typeof inner.platform === 'string' && ['phone', 'tablet', 'desktop'].includes(inner.platform) ? inner.platform : undefined);
         }
         if (this.onPeerCapabilities) {
           // Capability negotiation: intersect our features with the peer's so
@@ -1415,7 +1418,7 @@ export class PeerManager {
    * auto-disambiguation rename or a user edit — the peer updates its "who am
    * I talking to" label and learns which protocol features we share.
    */
-  public async sendHello() {
+  public async sendHello(requestReply = true) {
     try {
       const name = typeof window !== 'undefined'
         ? (window.localStorage.getItem('sharetext.deviceName') || undefined)
@@ -1424,7 +1427,9 @@ export class PeerManager {
       if (!this.peerId) return;
       const hello = JSON.stringify({
         type: 'hello',
+        requestReply,
         name: name || 'Device',
+        platform: currentDeviceKind(),
         protocolVersion: PeerManager.TRANSFER_PROTOCOL,
         features: PeerManager.FEATURES,
       });

@@ -15,6 +15,18 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  "tabs.all": "Todos os dispositivos",
+  "xfer.sentTo": "Enviado para {name}",
+  "xfer.sendingToDevice": "A enviar para {name}…",
+  "tabs.label": "Conversas por dispositivo",
+  "tabs.add": "Adicionar dispositivo",
+  "tabs.invite": "Abra o ShareTexts no outro dispositivo, escolha Receber e introduza este código. Os seus dispositivos continuam ligados.",
+  "tabs.unread": "{n} por ler",
+  "tabs.transferring": "A transferir",
+  "tabs.phone": "Telemóvel",
+  "tabs.computer": "Computador",
+  "tabs.previewTitle": "Um separador por dispositivo",
+  "tabs.previewBody": "Ligue outro dispositivo com o mesmo código. Alterne entre conversas ou envie para todos os dispositivos de uma vez.",
   "send.registering": "A concluir a configuração…",
   "receive.paste": "Colar código",
   "receive.pasteHint": "Escreva ou cole o código de seis dígitos do outro dispositivo.",

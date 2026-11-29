@@ -3,6 +3,18 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const pt: Dict = {
+  "tabs.all": "Todos os dispositivos",
+  "xfer.sentTo": "Enviado para {name}",
+  "xfer.sendingToDevice": "Enviando para {name}…",
+  "tabs.label": "Conversas por dispositivo",
+  "tabs.add": "Adicionar dispositivo",
+  "tabs.invite": "Abra o ShareTexts no outro dispositivo, escolha Receber e digite este código. Seus dispositivos continuam conectados.",
+  "tabs.unread": "{n} não lidas",
+  "tabs.transferring": "Transferindo",
+  "tabs.phone": "Celular",
+  "tabs.computer": "Computador",
+  "tabs.previewTitle": "Uma aba para cada dispositivo",
+  "tabs.previewBody": "Conecte outro dispositivo com o mesmo código. Alterne entre conversas ou envie para todos os dispositivos de uma vez.",
   "send.registering": "Concluindo a configuração…",
   "receive.paste": "Colar código",
   "receive.pasteHint": "Digite ou cole o código de seis dígitos do outro dispositivo.",

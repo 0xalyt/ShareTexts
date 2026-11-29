@@ -93,10 +93,12 @@ import { LanguageMenu } from '../components/LanguageMenu';
 import { InstallLink } from '../components/InstallLink';
 import { cn, shortCodeOf, sanitizeDeviceName, formatBytes } from '../lib/utils';
 import { AlloSymbol } from '../components/AlloSymbol';
+import { deviceIconFor } from '../components/deviceIcons';
+import { currentDeviceKind } from '../lib/nearby';
 // Allo supplies interface marks; Lucide supplies detailed pictograms.
 import {
   LogOut, QrCode, Link as Link2, Copy,
-  Smartphone, Monitor as Monitor, ArrowLeftRight as ArrowRightLeft,
+  ArrowLeftRight as ArrowRightLeft,
   Info, Pencil,
   RefreshCw as RotateCcw, Settings as SettingsIcon, Clock as Clock3,
   ChevronRight, File as FileIcon, Bookmark,
@@ -126,21 +128,6 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 /* ------------------------------------------------------------------ */
 /*  Tiny hooks                                                        */
 /* ------------------------------------------------------------------ */
-function useIsMobileDevice() {
-  const [mobile, setMobile] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return /Android|webOS|iPhone|iPad|iPod/i.test(navigator.userAgent) || (window.innerWidth < 1024 && 'ontouchstart' in window);
-  });
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 1023px)');
-    const update = () => setMobile(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
-  return mobile;
-}
-
 /**
  * True when the two-pane desktop layout is active. Desktop and mobile layout
  * branches both reference the same leftPanel/roomPanel elements; only mounting
@@ -1068,25 +1055,28 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   /* ---------------------------------------------------------------- */
   /*  LEFT / TOP PANEL                                                */
   /* ---------------------------------------------------------------- */
-  const isMobileDevice = useIsMobileDevice();
   // Which device am I? The connected state shows two physical devices, so the
   // "this device" tile must match reality — a phone on phones, a screen on
   // desktops — instead of always drawing a phone.
-  const ThisDeviceIcon = isMobileDevice ? Smartphone : Monitor;
-  const PartnerDeviceIcon = isMobileDevice ? Monitor : Smartphone;
+  const localPlatform = currentDeviceKind();
+  const isMobileDevice = localPlatform === 'phone';
+  const ThisDeviceIcon = deviceIconFor(localPlatform);
+  const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
+  const PartnerDeviceIcon = deviceIconFor(peerRows.length > 1 ? 'group' : peerRows[0]?.platform);
   // Presence dock data (rail): this device first — it is always here while
   // the room is — then every other device with its OWN link state, so a
   // multi-device room reads as a row of tiles instead of a sentence. The
   // classic two-device room has no roster rows, so the connected partner
   // becomes the single peer tile.
-  const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
   const otherTiles: PresenceEntry[] = peerRows.length > 0
-    ? peerRows.map(p => ({
+    ? peerRows.map(p => {
+      const Icon = deviceIconFor(p.platform);
+      return ({
         id: p.id,
         label: p.name,
-        icon: /mobile|phone|ios|android/i.test(p.platform || '') ? <Smartphone className="w-4 h-4" /> : <Monitor className="w-4 h-4" />,
+        icon: <Icon className="w-4 h-4" />,
         state: p.link === 'connected' ? 'connected' : (p.link === 'connecting' || p.link === 'reconnecting') ? 'connecting' : 'offline',
-      }))
+      }); })
     : (session.partnerName || session.partnerConnected)
       ? [{
           id: 'partner',

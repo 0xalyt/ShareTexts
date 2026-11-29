@@ -399,9 +399,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   const reducedMotion = useMotionPreference();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const { retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, session, reactToMessage, deleteLocalMessage } = useSession();
+  const { retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage } = useSession();
   const isMe = msg.sender === 'me';
   const a = msg.attachment;
+  const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
+  const peerName = isMe
+    ? targetIds?.length === 1 ? peers.find(peer => peer.id === targetIds[0])?.name : !targetIds ? session.partnerName : null
+    : msg.senderDeviceName || peers.find(peer => peer.id === msg.senderParticipantId)?.name || (!msg.senderParticipantId ? session.partnerName : null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -683,7 +687,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   ) : (
                     /* Attribution beats a bare "Received": the message came
                         from a DEVICE — the name makes the bridge concrete. */
-                    <span className="font-medium max-w-full truncate">{session.partnerName ? t('msg.fromDevice', { name: session.partnerName }) : t('msg.received')}</span>
+                    <span className="font-medium max-w-full truncate">{peerName ? t('msg.fromDevice', { name: peerName }) : t('msg.received')}</span>
                   )}
                   {showMeta && (
                     <span className="whitespace-nowrap">
@@ -916,8 +920,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                         // arrived FROM a named device, at real size, in real
                         // time — the completion moment answers "from where?"
                         // without opening any details panel.
-                        : session.partnerName
-                          ? t('xfer.receivedInFrom', { size: formatBytes(a.size), name: session.partnerName, time: formatElapsed(a.completedAt - a.startedAt) })
+                        : peerName
+                          ? t('xfer.receivedInFrom', { size: formatBytes(a.size), name: peerName, time: formatElapsed(a.completedAt - a.startedAt) })
                           : t('xfer.receivedIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })}
                     </span>
                   ) : isMe ? <DeliveryTick state={messageState(msg)} onBlue /> : msg.source === 'push' ? (
@@ -951,9 +955,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               ) : (
                 <span className={cn("text-[12px] font-medium flex flex-wrap items-center gap-x-1.5", a.status === 'failed' ? "text-status-danger" : a.status === 'cancelled' || a.status === 'interrupted' ? "text-apple-ink-muted" : "text-apple-blue")}>
                   {/* Who it's talking to, while bytes are moving. */}
-                  {(a.status === 'sending' || a.status === 'receiving') && session.partnerName && (
+                  {(a.status === 'sending' || a.status === 'receiving') && peerName && (
                     <span className="text-apple-ink-muted dark:text-white/65 font-medium">
-                      {t(isMe ? 'xfer.to' : 'xfer.from', { name: session.partnerName })} ·
+                      {t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} ·
                     </span>
                   )}
                   {/* Media cards already show this status inside the image/
@@ -984,16 +988,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   </div>
                 </>
               )}
-              {(a.status === 'sending') && (
+              {!a.recipients && (a.status === 'sending') && (
                 <ActionButton icon={<Pause />} label={t('action.pause')} onClick={() => pauseTransfer(msg.id)} onBlue={isMe} testId="pause-transfer" />
               )}
               {(a.status === 'paused') && (
                 <ActionButton icon={<Play />} label={t('action.resume')} onClick={() => resumeTransferById(msg.id)} onBlue={isMe} testId="resume-transfer" />
               )}
-              {(a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
+              {!a.recipients && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
                 <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
               )}
-              {(a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
+              {!a.recipients && (a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
                 <ActionButton icon={<RefreshCw />} label={t('action.retry')} onClick={() => { void retryTransfer(msg.id); }} onBlue={isMe} testId="retry" />
               )}
             </div>

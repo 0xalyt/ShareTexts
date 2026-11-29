@@ -53,12 +53,12 @@ export function RecipientStrip({
   const noneSent = sent === 0 && active === 0;
 
   const summary = allSent
-    ? t('xfer.sentAll', { count: String(recipients.length) })
+    ? recipients.length === 1 ? t('xfer.sentTo', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sentAll', { count: String(recipients.length) })
     : noneSent && failed > 0
       ? t('xfer.sentNone', { failed: String(failed), total: String(recipients.length) })
       : sent > 0
         ? t('xfer.sentSome', { sent: String(sent), total: String(recipients.length) })
-        : t('xfer.sendingTo', { count: String(recipients.length) });
+        : recipients.length === 1 ? t('xfer.sendingToDevice', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sendingTo', { count: String(recipients.length) });
 
   return (
     <div className="mt-2 rounded-xl border border-black/6 bg-black/2 dark:border-white/8 dark:bg-white/3">

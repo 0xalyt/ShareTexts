@@ -75,3 +75,22 @@ export async function clearDraft(roomId: string): Promise<void> {
     // best-effort
   }
 }
+
+/** A deliberate room exit also discards each device's private composer. */
+export async function clearRoomDrafts(roomId: string): Promise<void> {
+  await clearDraft(roomId);
+  try {
+    const prefix = `${KEY_PREFIX}${roomId}:device:`;
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE, 'readwrite');
+      const request = transaction.objectStore(STORE).openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (cursor) { cursor.delete(); cursor.continue(); }
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+  } catch { /* best-effort */ }
+}
