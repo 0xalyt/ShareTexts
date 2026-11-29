@@ -342,7 +342,9 @@ try {
           return sum + (pixel[0] + pixel[1] + pixel[2]) / 12;
         }, 0);
       });
-      check(`${name}: the real poster belongs to its theme (${brightness.toFixed(1)}/255)`, expected === 'dark' ? brightness < 55 : brightness > 200);
+      // Classify light/dark, not near-white/near-black: the arrival posters
+      // now have saturated colour fields. Swapped themes must still fail.
+      check(`${name}: the real poster belongs to its theme (${brightness.toFixed(1)}/255)`, expected === 'dark' ? brightness < 128 : brightness > 128);
       if (!saved) {
         await page.emulateMedia({ colorScheme: os === 'dark' ? 'light' : 'dark', reducedMotion: 'reduce' });
         await page.waitForFunction(({ wasDark, oldPoster }) => document.documentElement.classList.contains('dark') !== wasDark &&
@@ -354,11 +356,10 @@ try {
       await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="hero-demo"] video').getAttribute('src')));
       const assets = await demo.evaluate(el => ({ movie: el.querySelector('video').src, poster: el.querySelector('video').poster }));
       check(`${name}: movie and still use the same cut`, assets.movie === assets.poster.replace('-poster.jpg', '.mp4'));
-      // Full exports remain downloadable assets, not landing controls.
-      for (const url of [assets.movie, assets.poster.replace(/(?:-mobile)?-poster\.jpg$/, '-full.mp4')]) {
-        const file = await page.request.get(url, { headers: { Range: 'bytes=0-63' } });
-        check(`${name}: the encoded movie exists (${new URL(url).pathname})`, file.ok() && /video\/mp4/.test(file.headers()['content-type'] || ''));
-      }
+      // Portrait launch exports are a separate family, not a URL derived
+      // from the short landing cut. Check the actual selected movie.
+      const file = await page.request.get(assets.movie, { headers: { Range: 'bytes=0-63' } });
+      check(`${name}: the encoded movie exists (${new URL(assets.movie).pathname})`, file.ok() && /video\/mp4/.test(file.headers()['content-type'] || ''));
       await ctx.close();
     }
   }
