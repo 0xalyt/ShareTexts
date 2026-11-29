@@ -59,7 +59,7 @@ export function NearbyDetectOverlay({ mode, device, busy = false, stayBadge = fa
         <MotionSurface key="nearby-request" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
           transition={{ duration: DUR.short / 1000 }}
           className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto bg-black/35 p-4 dark:bg-black/60"
-          onPointerDown={(e) => { if (e.target === e.currentTarget) dismiss(); }}
+          onPointerDown={(e) => { if (e.button === 0 && e.target === e.currentTarget) dismiss(); }}
         >
           <MotionSurface ref={trapRef} role="dialog" aria-modal="true" aria-label={mode === 'incoming' ? t('nearby.inviteTitle', { name: shown.name }) : t('nearby.connectAria', { name: shown.name })}
             data-testid="nearby-detect-overlay"

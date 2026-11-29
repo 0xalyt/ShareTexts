@@ -42,6 +42,12 @@ try {
       await row.waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'discovery without acceptance must not join');
       await row.evaluate(el => el.click());
+      const incoming = b.getByTestId('nearby-detect-overlay');
+      await incoming.waitFor({ state: 'visible' });
+      await incoming.locator('..').click({ position: { x: 8, y: 8 }, button: 'right' });
+      await delay(250);
+      assert.equal(await incoming.isVisible(), true, 'opening the backdrop context menu must not decline');
+      assert.equal(await row.getAttribute('aria-busy'), 'true', 'sender remains pending after a secondary click');
       await b.getByTestId('nearby-detect-decline').click();
       await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'declining must not join');
