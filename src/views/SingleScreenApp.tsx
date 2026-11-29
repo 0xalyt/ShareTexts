@@ -21,6 +21,8 @@ import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { MotionSurface } from '../components/ui/MotionSurface';
+import { DUR, SPRING } from '../lib/motion/tokens';
 import { ShareTextsLogo } from '../components/ShareTextsLogo';
 import { NumberTicker } from '../components/NumberTicker';
 // Lazy: the QR art carries qrcode-generator (~11 KB gzip) and only one
@@ -2004,15 +2006,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             {/* Definite-height flex wrapper: keeps ChatView's h-full resolved on
                 the desktop two-pane layout (Suspense itself is not a flex item). */}
             <div className="flex-1 min-h-0 flex flex-col">
-              <motion.div
+              <MotionSurface
                 key="room-connected"
-                initial={{ opacity: 0, y: 10 }}
+                initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.28, ease: EASE }}
+                transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 } }}
                 className="h-full flex flex-col min-h-0"
               >
                 <ChatView panelMode="embedded" intakeError={createError?.text} />
-              </motion.div>
+              </MotionSurface>
             </div>
           </Suspense>
         ) : (
@@ -2255,15 +2257,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           </div>
         ) : panelMode === 'connected' ? (
           <Suspense fallback={<SkeletonScreen variant="room" />}>
-            <motion.div
+            <MotionSurface
               key="room-fullscreen"
-              initial={{ opacity: 0, y: 14 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: EASE }}
+              transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 } }}
               className="h-full"
             >
               <ChatView panelMode="standalone" intakeError={createError?.text} />
-            </motion.div>
+            </MotionSurface>
           </Suspense>
         ) : (
           <div ref={shellScrollRef} className="h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
