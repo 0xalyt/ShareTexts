@@ -40,6 +40,7 @@ import { ReceivedFileIntegrity } from './receivedFileIntegrity';
 import { TransferScheduler } from '../transferScheduler';
 import { roomRoster } from '../roomRoster';
 import { withRecipientState } from '../recipientState';
+import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
 /** Partial patch shape for one recipient's state row. */
 type RecipientTransferPatch = RecipientTransfer;
@@ -1038,7 +1039,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    */
   const handleResendRequest = async (messageId: string, pm: PeerManager) => {
     const msg = getMessages().find(m => m.id === messageId);
-    if (!msg?.attachment) return;
+    if (!msg?.attachment || msg.sender !== 'me' || !pm.boundId
+      || !messagePeerIds(msg, getPeer()?.boundId).includes(pm.boundId)) return;
     const file = pendingFilesRef.current.get(messageId);
     if (!file) {
       try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
@@ -1278,12 +1280,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // id so a recipient never hears the same reaction twice.
     const told = new Set<string>();
     const direct = getPeer();
-    if (direct && !direct.isDestroyed()) {
+    const audience = new Set(messagePeerIds(msg, direct?.boundId));
+    if (direct?.boundId && audience.has(direct.boundId) && !direct.isDestroyed()) {
       if (direct.boundId) told.add(direct.boundId);
       try { direct.sendReaction(messageId, emoji, on); } catch { /* best-effort */ }
     }
     for (const e of roomRoster.otherEntries()) {
-      if (told.has(e.id)) continue;
+      if (told.has(e.id) || !audience.has(e.id)) continue;
       const pm = getPeerForRecipient(e.id);
       if (!pm) continue;
       try { pm.sendReaction(messageId, emoji, on); } catch { /* best-effort */ }
