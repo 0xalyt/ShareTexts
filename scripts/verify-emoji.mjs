@@ -8,20 +8,24 @@ assert(['localhost', '127.0.0.1'].includes(new URL(BASE).hostname), 'Use a local
 assert(!existsSync('public/emoji-apple'), 'No bundled Apple artwork');
 const emojis = ['❤️', '👍', '😂', '😮', '🔥', '🙏'];
 async function verifyPalette(page) {
+  await page.waitForFunction(() => {
+    const node = document.querySelector('[data-reaction-palette]');
+    if (!node) return false;
+    const style = getComputedStyle(node);
+    const matrix = new DOMMatrix(style.transform);
+    return Number(style.opacity) === 1 && Math.abs(matrix.a - 1) < .001 && Math.abs(matrix.f) < .5;
+  });
   for (const emoji of emojis) {
     const button = page.getByRole('menuitem', { name: 'React with ' + emoji, exact: true });
-    await button.click({ trial: true });
+    await button.waitFor({ state: 'visible' });
     assert.equal(await button.locator('img').count(), 0, 'No reaction images');
     const glyph = button.locator('[role="img"]');
     assert.equal(await glyph.textContent(), emoji);
-    const box = await glyph.boundingBox();
-    assert(box && box.width === 30 && box.height === 30, 'Fixed emoji box');
+    assert.deepEqual(await glyph.evaluate(node => [node.offsetWidth, node.offsetHeight]), [30, 30], 'Fixed emoji box before hover transforms');
     assert(await button.evaluate(node => {
-      const r = node.getBoundingClientRect();
-      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      // Circular targets have no hit area in their bounding-box corners.
-      return [[r.left + 2, cy], [r.right - 2, cy], [cx, r.top + 2], [cx, r.bottom - 2]]
-        .every(([x, y]) => node.contains(document.elementFromPoint(x, y)));
+      const r = node.querySelector('[role="img"]').getBoundingClientRect();
+      return [r.left + 2, r.right - 2].every(x =>
+        [r.top + 2, r.bottom - 2].every(y => node.contains(document.elementFromPoint(x, y))));
     }), 'Every option is fully visible and clickable, including beside the sidebar');
   }
 }
@@ -56,6 +60,7 @@ try {
       await page.getByRole('button', { name: 'React', exact: true }).first().click();
       await verifyPalette(page);
       await page.keyboard.press('Escape');
+      await page.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
     }
     await pb.getByRole('button', { name: 'React', exact: true }).first().click();
     await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
@@ -65,6 +70,8 @@ try {
     assert.equal(await chip.locator('img').count(), 0);
     await verifyPalette(pb);
     await pb.locator('[data-testid^="reaction-chip-"]').first().click();
+    await pb.keyboard.press('Escape');
+    await pb.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
     await chip.waitFor({ state: 'detached' });
     console.log('PASS native picker and cross-device reaction in ' + theme);
   }

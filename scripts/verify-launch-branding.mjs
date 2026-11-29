@@ -14,7 +14,7 @@ function scan(dir) {
 }
 scan('public');
 scan('src/lib/messages');
-for (const file of ['index.html', 'scripts/gen-search-pages.mjs', 'scripts/seo-harden.mjs']) {
+for (const file of ['README.md', 'index.html', 'scripts/gen-search-pages.mjs', 'scripts/seo-harden.mjs']) {
   assert(!/\bairdrop\b/i.test(readFileSync(file, 'utf8')), `Old branding in ${file}`);
 }
 assert(!existsSync('public/emoji-apple'), 'Apple artwork must not be distributed');
