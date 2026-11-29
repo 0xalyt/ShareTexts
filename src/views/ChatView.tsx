@@ -1032,7 +1032,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               className="text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 max-w-[calc(100%_-_1rem)] sm:max-w-[190px]"
             >
               {others.length > 1
-                ? connectedLabel
+                ? <><span className="sm:hidden">{t('room.connectedCompact', { count: connected })}</span><span className="hidden sm:inline">{connectedLabel}</span></>
                 : (session.partnerName || t('chat.pairedDevice'))}
             </motion.span>
             {others.length <= 1 && <><span

@@ -20,6 +20,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'xfer.receivedInFromCompact': 'Recebido de {name} em {time}',
   'room.oneConnected': '1 dispositivo ligado',
   'room.connectedCount': '{count} dispositivos ligados',
+  'room.connectedCompact': 'Ligados: {count}',
   "tabs.all": "Todos os dispositivos",
   "xfer.sentTo": "Enviado para {name}",
   "xfer.sendingToDevice": "A enviar para {name}…",

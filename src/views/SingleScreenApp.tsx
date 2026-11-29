@@ -1655,7 +1655,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   each with its own link state. */}
               <PresenceDock
                 className="mb-4 px-1"
-                title={connectedLabel}
+                title={otherTiles.map(peer => peer.label).join(' · ')}
                 entries={otherTiles}
               />
 

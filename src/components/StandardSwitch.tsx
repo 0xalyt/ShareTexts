@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { animate, motion, useMotionValue } from 'motion/react';
+import { Check } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { useMotionPreference } from '../lib/useMotionPreference';
 
 /**
  * StandardSwitch — THE switch of ShareTexts, extracted from the theme
@@ -60,6 +62,7 @@ export function StandardSwitch({
   className?: string;
   disabled?: boolean;
 }) {
+  const reducedMotion = useMotionPreference();
   const x = useMotionValue(checked ? X_ON : 0);
   const draggingRef = useRef(false);
   const movedRef = useRef(false);
@@ -81,9 +84,10 @@ export function StandardSwitch({
   // State → thumb position. Skipped while dragging (the pointer owns x).
   useEffect(() => {
     if (draggingRef.current) return;
+    if (reducedMotion) { x.set(checked ? X_ON : 0); return; }
     const controls = animate(x, checked ? X_ON : 0, SPRING);
     return () => controls.stop();
-  }, [checked, x]);
+  }, [checked, x, reducedMotion]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disabled) return;
@@ -108,6 +112,7 @@ export function StandardSwitch({
     if (!movedRef.current) return;
     const target = x.get() > X_ON / 2;
     if (target !== checked) onChange(target);
+    else if (reducedMotion) x.set(checked ? X_ON : 0);
     else animate(x, checked ? X_ON : 0, SPRING);
   };
 
@@ -167,7 +172,7 @@ export function StandardSwitch({
           backgroundColor: checked
             ? GREEN_ON
             : (isDark ? GRAY_OFF_DARK : GRAY_OFF),
-          transition: 'background-color 250ms cubic-bezier(0.23, 1, 0.32, 1)',
+          boxShadow: !checked && isDark ? 'inset 0 0 0 1px rgba(255,255,255,0.12)' : undefined,
         }}
       >
         <motion.div
@@ -182,13 +187,18 @@ export function StandardSwitch({
             minHeight: THUMB_H,
             maxHeight: THUMB_H,
             borderRadius: RADIUS_THUMB,
-            backgroundColor: '#ffffff',
+            backgroundColor: !checked && isDark ? '#a1a1a6' : '#ffffff',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             boxShadow: '0 1px 3px rgba(0,0,0,0.18)',
             x,
             willChange: 'transform',
           }}
           initial={false}
-        />
+        >
+          {checked && <Check size={13} strokeWidth={2} style={{ color: GREEN_ON }} />}
+        </motion.div>
       </motion.div>
     </div>
   );

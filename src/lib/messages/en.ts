@@ -120,6 +120,7 @@ const en = {
   // ── multi-device room: header / room state ───────────────────────
   'room.oneConnected': '1 device connected',
   'room.connectedCount': '{count} devices connected',
+  'room.connectedCompact': '{count} connected',
   'room.deviceCount': '{count} devices',
   'room.oneDevice': '1 device',
   'room.readyCount': '{count} ready',

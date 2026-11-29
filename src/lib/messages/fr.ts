@@ -151,6 +151,7 @@ const fr: Dict = {
   'xfer.cancelFor': 'Annuler pour {name}',
   'room.oneConnected': '1 appareil connecté',
   'room.connectedCount': '{count} appareils connectés',
+  'room.connectedCompact': 'En ligne : {count}',
   'room.deviceCount': '{count} appareils',
   'room.oneDevice': '1 appareil',
   'room.readyCount': '{count} prêts',

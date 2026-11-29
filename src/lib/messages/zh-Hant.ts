@@ -20,6 +20,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'xfer.receivedInFromCompact': '已從 {name} 接收，用時 {time}',
   'room.oneConnected': '已連線 1 台裝置',
   'room.connectedCount': '已連線 {count} 台裝置',
+  'room.connectedCompact': '已連線 {count} 台',
   "tabs.all": "所有裝置",
   "xfer.sentTo": "已傳送至 {name}",
   "xfer.sendingToDevice": "正在傳送至 {name}…",

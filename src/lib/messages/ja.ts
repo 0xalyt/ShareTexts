@@ -151,6 +151,7 @@ const ja: Dict = {
   'xfer.cancelFor': '{name} への送信をキャンセル',
   'room.oneConnected': '1 台のデバイスが接続中',
   'room.connectedCount': '{count} 台のデバイスが接続中',
+  'room.connectedCompact': '{count} 台が接続中',
   'room.deviceCount': '{count} 台のデバイス',
   'room.oneDevice': '1 台のデバイス',
   'room.readyCount': '{count} 台が準備完了',

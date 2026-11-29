@@ -151,6 +151,7 @@ const hi: Dict = {
   'xfer.cancelFor': '{name} के लिए रद्द करें',
   'room.oneConnected': '1 डिवाइस जुड़ा है',
   'room.connectedCount': '{count} डिवाइस जुड़े हैं',
+  'room.connectedCompact': 'जुड़े: {count}',
   'room.deviceCount': '{count} डिवाइस',
   'room.oneDevice': '1 डिवाइस',
   'room.readyCount': '{count} तैयार',
