@@ -114,6 +114,42 @@ try {
   }
   console.log('PASS room reuse: close, create another room, relay text/file and reconnect without page reload');
 
+  const stalled = new CloudflareSocket('http://localhost:8787');
+  let stalledError;
+  let afterStallError;
+  let afterStallDelivered = false;
+  let disconnected = false;
+  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
+  const replacementWs = { readyState: 1, bufferedAmount: 0, send() { afterStallDelivered = true; }, close() {} };
+  stalled.currentRoom = 'stalled'; stalled.ws = stalledWs;
+  stalled.openRoom = async () => stalled.ws ?? (stalled.ws = replacementWs);
+  stalled.on('disconnect', () => { disconnected = true; });
+  let flushClock = 0;
+  const realNow = performance.now;
+  performance.now = () => flushClock;
+  try {
+    const stuckFlush = stalled.sendRelay({ roomId: 'stalled', data: raw }).catch(error => { stalledError = error; });
+    const followingFlush = stalled.sendRelay({ roomId: 'stalled', data: 'next recipient' }).catch(error => { afterStallError = error; });
+    await new Promise(resolve => setImmediate(resolve));
+    flushClock = 20000; stalledWs.bufferedAmount = 512;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    flushClock = 40000; stalledWs.bufferedAmount = 256;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(stalledError, undefined, 'a slow but draining upload is not limited by a total flush deadline');
+    flushClock = 71000;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.ok(stalledError instanceof Error, 'a native socket making no progress for 30 seconds must release the relay queue');
+    await stuckFlush; await followingFlush;
+    assert.equal(disconnected, true, 'a wedged socket is retired so the room can reconnect');
+    assert.equal(stalledWs.readyState, 3);
+    assert.equal(afterStallError, undefined);
+    assert.equal(afterStallDelivered, true, 'another recipient can send through a replacement socket instead of hanging forever');
+  } finally {
+    stalled.destroy(); stalledWs.bufferedAmount = 0;
+    performance.now = realNow;
+  }
+  console.log('PASS relay stall recovery: progress extends flush, inactivity replaces socket and unblocks following recipients');
+
   const pressure = new CloudflareSocket('http://localhost:8787');
   const pressureFrames = [];
   const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1024; } };

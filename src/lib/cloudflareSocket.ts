@@ -273,6 +273,7 @@ export class CloudflareSocket implements SignalingSocket {
       };
       ws.onmessage = (ev) => { if (this.ws === ws) this.handleMessage(ev.data); };
       ws.onclose = () => {
+        if (opened && this.ws !== ws) return;
         if (this.ws === ws) this.binaryFrom = undefined;
         if (this.ws === ws) this.ws = null;
         this.connected = false;
@@ -521,6 +522,8 @@ export class CloudflareSocket implements SignalingSocket {
       if (signal?.aborted) throw signal.reason;
       if (this.stopped || (this.currentRoom && this.currentRoom !== roomId)) throw new Error('Relay room changed');
       const ws = await this.openRoom(payload.roomId);
+      if (signal?.aborted) throw signal.reason;
+      if (ws.readyState !== 1) throw new Error('Relay disconnected');
       if (typeof payload.data === 'string') {
         // The Worker permits 120 text frames/10s per connection. Share an
         // 8/s lane across peers, leaving room for ICE and room commands.
@@ -536,9 +539,20 @@ export class CloudflareSocket implements SignalingSocket {
       }
       // Bound native memory and do not start EOF confirmation behind an
       // entire file on a slow uplink. Keep target hint + binary atomic.
+      let buffered = ws.bufferedAmount;
+      let progressedAt = performance.now();
       while (ws.bufferedAmount > 0) {
-        if (signal?.aborted) throw signal.reason;
         if (ws.readyState !== 1 || this.ws !== ws) throw new Error('Relay disconnected');
+        const now = performance.now();
+        if (ws.bufferedAmount < buffered) progressedAt = now;
+        else if (now - progressedAt >= 30000) {
+          this.closeWs();
+          this.connected = false;
+          this.emitLocal('disconnect', 'relay stalled');
+          if (!this.stopped) this.scheduleReconnect();
+          throw new Error('Relay stalled');
+        }
+        buffered = ws.bufferedAmount;
         await new Promise(resolve => setTimeout(resolve, 10));
       }
     });
