@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, CircleSlash, Monitor, Plus, Smartphone, Users } from 'lucide-react';
+import { ArrowUpDown, CircleSlash, Plus, Users } from 'lucide-react';
 import { useSession } from '../lib/SessionContext';
 import { useI18n } from '../lib/i18n';
 import { messageInDeviceTab } from '../lib/roomTabs';
@@ -78,19 +78,5 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
         label={t('tabs.label')} id="device-tabs" testId="device-tabs" panelId={() => 'device-thread'} className="device-tabs" />
     </div>
     <button type="button" onClick={onAddDevice} className="device-tab-add press" aria-label={t('tabs.add')} title={t('tabs.add')} data-testid="add-device"><Plus size={18} aria-hidden /></button>
-  </div>;
-}
-
-/** A quiet, explicitly illustrative glimpse of the real room navigation. */
-export function DeviceTabsPreview() {
-  const { t } = useI18n();
-  return <div className="device-tabs-preview" data-testid="device-tabs-preview">
-    <div className="device-tabs-example" aria-hidden>
-      <span><Users size={16} />{t('tabs.all')}</span>
-      <span className="device-tabs-example-active"><Smartphone size={16} />{t('tabs.phone')}<i /></span>
-      <span><Monitor size={16} />{t('tabs.computer')}</span>
-    </div>
-    <h3>{t('tabs.previewTitle')}</h3>
-    <p>{t('tabs.previewBody')}</p>
   </div>;
 }
