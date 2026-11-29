@@ -29,7 +29,7 @@ const pillGhost = cn(
   'bg-white dark:bg-white/[0.06] border border-apple-divider/60 dark:border-white/10',
   'hover:bg-apple-parchment dark:hover:bg-white/[0.08] text-apple-ink dark:text-white',
   'text-[13px] font-medium active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]',
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-azure-500'
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
 );
 /**
  * NearbyDevices — the landing-page discovery section.
@@ -107,9 +107,9 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
     >
       <span
         className={cn(
-          'shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/35 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:ring-offset-surface-dark',
+          'shrink-0 w-7 h-7 rounded-full flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/35 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:ring-offset-surface-dark',
           active
-            ? 'bg-ember/10 dark:bg-azure-400/15 text-ember dark:text-azure-400'
+            ? 'bg-interaction text-apple-ink dark:text-white'
             : 'bg-apple-divider/40 dark:bg-white/[0.06] text-apple-ink-muted dark:text-white/65'
         )}
         aria-hidden
@@ -617,9 +617,9 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
             transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
-            className="mb-2 flex w-full items-center gap-3 rounded-[16px] bg-ember/[0.06] px-3 py-2.5 text-left dark:bg-azure-400/[0.09]"
+            className="mb-2 flex w-full items-center gap-3 rounded-[16px] bg-interaction px-3 py-2.5 text-left"
           >
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-ember shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white/[0.10] dark:text-azure-400">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-apple-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white/[0.10] dark:text-white">
               <DeviceArt kind={suggest.kind} model={suggest.model} gpu={suggest.gpu} size={26} />
             </span>
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
@@ -633,7 +633,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
               /* 44px tall, not the pill's visual 28: this is the one control in
                  the strip that commits something, so it has to meet the repo's
                  tap-target floor rather than inherit the label's line height. */
-              className="press inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center rounded-full bg-ember-ink px-3.5 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(240,100,19,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/35 focus-visible:ring-offset-2 dark:bg-azure-400 dark:text-apple-ink"
+              className="press inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center rounded-full bg-ember-ink px-3.5 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(240,100,19,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/35 focus-visible:ring-offset-2 dark:bg-azure-400 dark:text-apple-ink"
             >
               {t('nearby.accept')}
             </button>
@@ -642,7 +642,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
               onClick={dismissSuggestion}
               aria-label={t('common.close')}
               data-testid="nearby-suggest-dismiss"
-              className="press grid h-11 w-11 shrink-0 place-items-center rounded-full text-apple-ink-muted hover:bg-black/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/35 dark:text-white/65 dark:hover:bg-white/[0.08]"
+              className="press grid h-11 w-11 shrink-0 place-items-center rounded-full text-apple-ink-muted hover:bg-black/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/35 dark:text-white/65 dark:hover:bg-white/[0.08]"
             >
               <X className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
             </button>
@@ -702,18 +702,18 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
                          the page. The unavailable rows below sit IN it, so the
                          two never read as the same thing at a glance. */
                       'st-card',
-                      'hover:border-ember/45 dark:hover:border-azure-400/50',
+                      'hover:border-apple-ink-muted/45',
                       'active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]',
                       'disabled:opacity-50 disabled:pointer-events-none',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/35 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:ring-offset-surface-dark',
+                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/35 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:ring-offset-surface-dark',
                       'focus-visible:transition-colors' // smoother focus state
                     )}
                   >
                     <span className={cn(
-                      'relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-ember dark:text-azure-400',
+                      'relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-apple-ink dark:text-white',
                       busy
                         ? 'bg-ember-ink dark:bg-azure-400 text-white dark:text-apple-ink'
-                        : 'bg-ember/10 dark:bg-azure-400/15'
+                        : 'bg-interaction'
                     )}>
                       {busy && <span aria-hidden className="absolute -inset-1 rounded-full border border-ember/40 dark:border-azure-400/40 st-halo-ring" />}
                       <DeviceArt kind={d.kind} model={d.model} gpu={d.gpu} size={36} />
@@ -723,7 +723,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
                       <span className={cn(
                         'text-[12px] font-medium flex items-center gap-1 truncate',
                         busy
-                          ? 'text-ember dark:text-azure-400 font-medium'
+                          ? 'text-apple-ink dark:text-white font-medium'
                         : 'text-apple-ink-muted dark:text-white/65'
                       )}>
                         {busy ? t('nearby.waiting') : trusted ? (
@@ -741,7 +741,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
                       </span>
                     </span>
                     {busy ? (
-                      <LogoTraceLoader size={18} strokeWidth={7} className="text-ember dark:text-azure-400" aria-hidden />
+                      <LogoTraceLoader size={18} strokeWidth={7} className="text-apple-ink dark:text-white" aria-hidden />
                     ) : trusted ? (
                       <span
                         className="st-chip st-chip-ember shrink-0 gap-1 px-2.5"
@@ -752,7 +752,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
                     ) : (
                       <span className="st-chip shrink-0" aria-hidden>
                         <ArrowRight
-                          className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-ember dark:group-hover:text-azure-400 motion-reduce:transition-none"
+                          className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-apple-ink dark:group-hover:text-white motion-reduce:transition-none"
                         />
                       </span>
                     )}
@@ -832,7 +832,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
               </>}
               {presenceHidden
                 ? <EyeOff className="relative w-3.5 h-3.5 text-apple-ink-muted dark:text-white/60" />
-                : <Search className="relative w-3.5 h-3.5 text-ember dark:text-azure-400" strokeWidth={2.4} />}
+                : <Search className="relative w-3.5 h-3.5 text-apple-ink dark:text-white" strokeWidth={2.4} />}
             </span>
             <span className="flex-1 flex flex-col min-w-0 leading-tight">
               <span className="text-[13px] font-medium text-apple-ink dark:text-white">{presenceHidden ? t('nearby.hiddenTitle') : t('nearby.hint')}</span>

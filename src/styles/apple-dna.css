@@ -333,7 +333,7 @@ html.dark .sheet-grabber {
     box-shadow var(--st-t-press) var(--st-ease-enter);
 }
 .st-btn:focus-visible {
-  outline: 2px solid var(--color-ember);
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 .st-btn:disabled,
@@ -583,7 +583,7 @@ html.dark .glossy-btn {
 }
 
 .glossy-btn:focus-visible {
-  outline: 2px solid var(--color-ember);
+  outline: 2px solid var(--color-focus);
   outline-offset: 3px;
 }
 
@@ -641,7 +641,7 @@ html.dark .glossy-btn {
   }
 
   .morph-btn:focus-visible {
-    outline: 2px solid var(--color-ember);
+    outline: 2px solid var(--color-focus);
     outline-offset: 3px;
   }
 

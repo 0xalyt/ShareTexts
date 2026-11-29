@@ -89,7 +89,7 @@ const flatCellState = (
   if (status === 'success') return 'bg-status-success';
   if (status === 'error') return 'bg-status-danger-soft dark:bg-status-danger/[0.12]';
   if (active)
-    return 'bg-white dark:bg-white/[0.12] shadow-[inset_0_0_0_2px_#f06413] dark:shadow-[inset_0_0_0_2px_#ff8a4c]';
+    return 'bg-white dark:bg-white/[0.12] shadow-[inset_0_0_0_2px_var(--color-focus)]';
   // The band: one step off the canvas, no border, no shadow.
   return 'bg-apple-parchment dark:bg-white/[0.08]';
 };
