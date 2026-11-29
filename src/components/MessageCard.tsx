@@ -285,6 +285,9 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
   }
   switch (a.status) {
     case 'failed':
+      if (isMe && (a.note === 'source-unavailable' || a.recipients?.some(r => r.state === 'failed' && r.error === 'source-unavailable'))) {
+        return t('status.failed.source');
+      }
       return a.note === 'resend-unavailable'
         ? t('status.failed.resend')
         : a.note === 'checksum-mismatch'
@@ -980,7 +983,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               {(!a.recipients || a.recipients.length === 1) && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
                 <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { if (a.recipients?.length === 1) cancelRecipient(msg.id, a.recipients[0].recipientId); else void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
               )}
-              {!a.recipients && (a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
+              {!a.recipients && !(isMe && a.note === 'source-unavailable') && (a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
                 <ActionButton icon={<RefreshCw />} label={t('action.retry')} onClick={() => { void retryTransfer(msg.id); }} onBlue={isMe} testId="retry" />
               )}
             </div>

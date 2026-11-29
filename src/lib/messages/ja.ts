@@ -449,6 +449,7 @@ const ja: Dict = {
   'status.failed.resend': '相手のデバイスにこのファイルはもうありません。再送を依頼してください。',
   'status.failed.checksum': 'ファイルが完全に届きませんでした。もう一度送信してください。',
   'status.failed.generic': 'このファイルを送信できませんでした。',
+  'status.failed.source': 'この端末では元のファイルを利用できません。送信するには、もう一度選んでください。',
   'code.refresh': '更新中…',
   'code.active': 'コード有効 · 残り{s}秒',
   'code.refreshesIn': 'あと{s}秒で更新',

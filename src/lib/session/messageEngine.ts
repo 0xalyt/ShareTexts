@@ -1138,7 +1138,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     updateMessageAttachment(messageId, { status: 'resuming', progress, attempt });
     const file = await sourceFor(msg);
     if (generation !== runtimeGeneration.current || getMessages().find(m => m.id === messageId)?.attachment?.status === 'cancelled') return;
-    if (!file) { updateMessageAttachment(messageId, { status: 'failed' }); return; }
+    if (!file) {
+      updateMessageAttachment(messageId, { status: 'failed', note: msg.sender === 'me' ? 'source-unavailable' : msg.attachment.note });
+      return;
+    }
 
     const partnerMsg: ChatMessage = {
       ...msg,

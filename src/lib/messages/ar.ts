@@ -449,6 +449,7 @@ const ar: Dict = {
   'status.failed.resend': 'لم يعد الملف موجودًا على الجهاز الآخر. اطلب منه إعادة الإرسال.',
   'status.failed.checksum': 'لم يصل الملف سليمًا. أرسله مرة أخرى.',
   'status.failed.generic': 'تعذّر إرسال هذا الملف.',
+  'status.failed.source': 'الملف الأصلي لم يعد متاحًا هنا. اختره مجددًا لإرساله.',
   'code.refresh': 'جارٍ التحديث…',
   'code.active': 'الرمز نشط · {s}ث',
   'code.refreshesIn': 'يتجدد خلال {s}ث',

@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  'status.failed.source': '此裝置上的原始檔案已無法使用。請重新選擇檔案後再傳送。',
   'xfer.doneInCompact': '已傳送，用時 {time}',
   'xfer.receivedInCompact': '已接收，用時 {time}',
   'xfer.receivedInFromCompact': '已從 {name} 接收，用時 {time}',

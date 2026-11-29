@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'status.failed.source': 'O ficheiro original já não está disponível aqui. Volte a selecioná-lo para o enviar.',
   'xfer.doneInCompact': 'Enviado em {time}',
   'xfer.receivedInCompact': 'Recebido em {time}',
   'xfer.receivedInFromCompact': 'Recebido de {name} em {time}',

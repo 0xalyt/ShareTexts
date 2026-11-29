@@ -450,6 +450,7 @@ const fr: Dict = {
   'status.failed.resend': 'L’autre appareil n’a plus ce fichier. Demandez-lui de le renvoyer.',
   'status.failed.checksum': 'Le fichier n’est pas arrivé intact. Renvoyez-le.',
   'status.failed.generic': 'Impossible d’envoyer ce fichier.',
+  'status.failed.source': 'Le fichier d’origine n’est plus disponible ici. Choisissez-le à nouveau pour l’envoyer.',
   'code.refresh': 'Actualisation…',
   'code.active': 'Code actif · {s}s',
   'code.refreshesIn': 'Renouvellement dans {s}s',

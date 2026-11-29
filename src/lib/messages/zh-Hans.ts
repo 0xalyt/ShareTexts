@@ -449,6 +449,7 @@ const zh: Dict = {
   'status.failed.resend': '另一台设备已没有此文件。请让对方重新发送。',
   'status.failed.checksum': '文件未能完整到达。请重新发送。',
   'status.failed.generic': '无法发送此文件。',
+  'status.failed.source': '此设备上的原始文件已不可用。请重新选择文件再发送。',
   'code.refresh': '刷新中…',
   'code.active': '代码有效 · 剩余 {s} 秒',
   'code.refreshesIn': '{s} 秒后刷新',

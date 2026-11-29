@@ -449,6 +449,7 @@ const hi: Dict = {
   'status.failed.resend': 'दूसरे डिवाइस के पास यह फ़ाइल अब नहीं है। दोबारा भेजने के लिए कहें।',
   'status.failed.checksum': 'फ़ाइल सही-सलामत नहीं पहुँची। इसे दोबारा भेजें।',
   'status.failed.generic': 'यह फ़ाइल नहीं भेजी जा सकी।',
+  'status.failed.source': 'मूल फ़ाइल अब यहाँ उपलब्ध नहीं है। इसे भेजने के लिए दोबारा चुनें।',
   'code.refresh': 'बदल रहा है…',
   'code.active': 'कोड सक्रिय · {s}से',
   'code.refreshesIn': '{s} सेकंड में बदलेगा',

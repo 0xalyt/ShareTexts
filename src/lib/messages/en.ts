@@ -536,6 +536,7 @@ const en = {
   'status.failed.resend': 'The other device no longer has this file. Ask them to send it again.',
   'status.failed.checksum': "The file didn't arrive intact. Send it again.",
   'status.failed.generic': "Couldn't send this file. Send it again.",
+  'status.failed.source': "The original file isn't available here. Choose it again to send.",
 
   // ── pairing code ───────────────────────────────────────────────────
   'code.refresh': 'Refreshing…',

@@ -61,8 +61,10 @@ export interface Attachment {
    *  longer holds the bytes (e.g. it also reloaded) — the user must ask the
    *  sender to send it again.
    *  'checksum-mismatch' = the bytes arrived but don't match the original
-   *  (corruption mid-flight) — retry restarts the transfer from zero. */
-  note?: 'resend-unavailable' | 'checksum-mismatch';
+   *  (corruption mid-flight) — retry restarts the transfer from zero.
+   *  'source-unavailable' = this sender no longer has the original file and
+   *  must choose it again before sending a new copy. */
+  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable';
   /** Multi-recipient fan-out (sender side): one sub-transfer per recipient,
    *  each with its OWN real state. `transferIds` maps participant id → the
    *  fresh wire transfer id that recipient receives (fresh per recipient so

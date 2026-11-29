@@ -74,6 +74,17 @@ assert.equal(session.messages[0].attachment.recipients[0].retryable, false);
 assert.equal(durableFile, file, 'focused uploads must persist their one shared source before starting');
 console.log('PASS missing-source retry remains failed without sending metadata');
 
+session.messages = [{ ...message, recipientParticipantIds: ['laptop'], attachment: {
+  ...message.attachment, recipients: undefined, transferIds: undefined, status: 'failed',
+} }];
+const classicMissingFrames = laptop.frames.length;
+current = engine(true);
+await current.retryTransfer(message.id);
+assert.equal(session.messages[0].attachment.note, 'source-unavailable', 'a missing local source must explain reselection, not blame the receiver or suggest a blind Retry');
+assert.equal(session.messages[0].attachment.status, 'failed');
+assert.equal(laptop.frames.length, classicMissingFrames, 'a missing classic source must send no retry metadata');
+console.log('PASS classic missing-source retry preserves actionable local-source failure');
+
 globalThis.__sendables.set(attachment.id, durableFile);
 const originalWireId = message.attachment.transferIds.tablet;
 session.messages = [];
