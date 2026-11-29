@@ -1650,7 +1650,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 ~100ms to as much as 2000ms (measured, verify-quality). The
                 rim, specular and graded fill cost a single paint and read
                 the same at this size; the blur stays on static chrome. */}
-            <motion.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:ring-2 focus-within:ring-focus transition-shadow">
+            <motion.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2 transition-shadow">
             <ShortcutHints />
 
             {/* Multi-attachment preview strip — up to 20 files, each with a

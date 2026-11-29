@@ -11,7 +11,7 @@ The landing keeps its orange Send action and small illustration accents.
 | Canvas | `#fbfbfd` | `#181818` |
 | Raised surface / received message | `#ffffff` | `#262626` |
 | `--color-interaction` (selected rows, device badges, code chips) | `#e9e9ed` | `#343434` |
-| `--color-message-sent` (text, links, files and Hop) | `#e9e9ed` | `#343434` |
+| `--color-message-sent` (text, links, files and Hop) | `#dedee3` | `#343434` |
 | `--color-focus` (keyboard rings, focused composer) | `#6e6e73` | `#b5b5ba` |
 
 Sent messages keep their alignment and corner tail as well as a different

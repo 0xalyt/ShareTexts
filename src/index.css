@@ -104,7 +104,7 @@
   /* ── Focus ──────────────────────────────────────────────────────────── */
   --color-focus: #6e6e73;
   --color-interaction: #e9e9ed;
-  --color-message-sent: #e9e9ed;
+  --color-message-sent: #dedee3;
 
   /* ── Semantic aliases — the "apple-*" names now resolve to ember.
      (Historic token names kept so every existing component re-skins
