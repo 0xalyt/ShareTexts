@@ -138,6 +138,7 @@ await new Promise(setImmediate);
 assert.equal(tablet.bytes.length, 0, 'opening Tablet must not auto-resume a classic upload originally addressed to Laptop');
 console.log('PASS automatic legacy recovery remains restricted to its original peer');
 
+const pausedSource = new File([new Uint8Array(512 * 1024)], 'pause.bin', { type: 'application/octet-stream' });
 for (const classic of [true, false]) {
   const target = classic ? laptop : tablet;
   const originalSend = target.sendFile;
@@ -145,14 +146,14 @@ for (const classic of [true, false]) {
   const started = new Promise(resolve => { beganSending = resolve; });
   target.sendFile = async (_file, wireId) => {
     target.onLocalQueueStart?.(wireId);
-    target.onFileProgress?.(wireId, .3, file.size);
+    target.onFileProgress?.(wireId, 1, 4);
     beganSending();
     await new Promise((_resolve, reject) => { rejectSend = reject; });
   };
   target.bytes = [];
   session.messages = [];
   current = engine(classic);
-  const sending = current.sendMessage('', { ...attachment, id: crypto.randomUUID() }, file);
+  const sending = current.sendMessage('', { ...attachment, name: pausedSource.name, size: pausedSource.size, mimeType: pausedSource.type, id: crypto.randomUUID() }, pausedSource);
   await started;
   const pausedId = session.messages[0].id;
   current = engine(classic);
