@@ -15,6 +15,9 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  'xfer.doneInCompact': '已傳送，用時 {time}',
+  'xfer.receivedInCompact': '已接收，用時 {time}',
+  'xfer.receivedInFromCompact': '已從 {name} 接收，用時 {time}',
   'room.oneConnected': '已連線 1 台裝置',
   'room.connectedCount': '已連線 {count} 台裝置',
   "tabs.all": "所有裝置",

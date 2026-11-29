@@ -741,6 +741,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   // other device holds the file — "Sent" is truthful), partner files we
   // received become 'restoring' (re-requested from the peer on reconnect).
   const lost = a.status === 'complete' && !a.url;
+  const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
   // Media cards render the live status INSIDE the image/video placeholder;
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
@@ -873,7 +874,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           {/* File / Audio — plus active-content MIME (HTML/SVG/XML/JS) and
               restored attachments whose bytes died with the page: all render
               as the file row, never a broken or inline preview. */}
-          {(a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && !unsafePreview && decodeFailed)) && (
+          {fileRowVisible && (
             <div className="p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20">
               <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
               <div className="flex flex-col flex-1 truncate min-w-0">
@@ -906,20 +907,17 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
             <div className="min-w-0">
               {a.status === 'complete' ? (
                 <span className="text-[12px] font-medium flex items-center gap-1 flex-wrap break-words text-apple-ink-muted">
-                  {/* Honest completion story: "Sent · 2.0 GB in 18 s" — only
-                      when we hold both timestamps; otherwise the classic
-                      tick line. */}
+                  {/* File rows already name the size; media previews keep it
+                      here. Duration is shown only with both real timestamps. */}
                   {a.startedAt && a.completedAt && a.completedAt > a.startedAt ? (
                     <span className="font-medium flex items-center gap-1 text-status-success-ink dark:text-status-success-ink-dark">
                       <Check className="w-3 h-3" /> {isMe
-                        ? t('xfer.doneIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })
-                        // Receivers get the full story in one line: the object
-                        // arrived FROM a named device, at real size, in real
-                        // time — the completion moment answers "from where?"
-                        // without opening any details panel.
+                        ? t(fileRowVisible ? 'xfer.doneInCompact' : 'xfer.doneIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })
+                        // Keep the real source and elapsed time here; only
+                        // media without a file header needs the size again.
                         : peerName
-                          ? t('xfer.receivedInFrom', { size: formatBytes(a.size), name: peerName, time: formatElapsed(a.completedAt - a.startedAt) })
-                          : t('xfer.receivedIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })}
+                          ? t(fileRowVisible ? 'xfer.receivedInFromCompact' : 'xfer.receivedInFrom', { size: formatBytes(a.size), name: peerName, time: formatElapsed(a.completedAt - a.startedAt) })
+                          : t(fileRowVisible ? 'xfer.receivedInCompact' : 'xfer.receivedIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })}
                     </span>
                   ) : isMe ? <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue /> : msg.source === 'push' ? (
                     <span className="font-medium flex items-center gap-1"><Terminal className="w-3 h-3" /> {t('msg.fromPush')}</span>
@@ -937,7 +935,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   {/* Original-quality proof: size · exact pixel dimensions ·
                       exact format — read from the bytes that arrived. */}
                   <span className="hidden sm:inline">
-                    {!(a.startedAt && a.completedAt && a.completedAt > a.startedAt) && <>{' • '}{formatBytes(a.size)}</>}
+                    {!fileRowVisible && !(a.startedAt && a.completedAt && a.completedAt > a.startedAt) && <>{' • '}{formatBytes(a.size)}</>}
                     {dimsTxt ? <span title={t('msg.verifiedTitle')}>{' • '}{dimsTxt}</span> : null}
                     {a.type === 'image' && fmtShort && !decodeFailed ? ` • ${fmtShort}` : ''}
                     {' • '}{fmtTime(lang, msg.timestamp)}
