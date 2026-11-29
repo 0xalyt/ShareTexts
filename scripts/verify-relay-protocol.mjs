@@ -123,6 +123,30 @@ try {
   }
   console.log('PASS room reuse: close, create another room, relay text/file and reconnect without page reload');
 
+  const NativeDocument = globalThis.document;
+  let restoreVisibility;
+  globalThis.document = { visibilityState: 'visible', addEventListener: (_event, callback) => { restoreVisibility = callback; }, removeEventListener() {} };
+  globalThis.WebSocket = RoomWebSocket;
+  const failedRestore = new CloudflareSocket('http://localhost:8787');
+  failedRestore.classifyFailure = async () => 'offline';
+  try {
+    const beforeRestore = roomSockets.length;
+    failedRoomDials = 1;
+    const result = await new Promise(resolve => failedRestore.emit('resume_room', { roomId: 'forgotten-room', secret: 'old-secret', pid: 'old-device' }, resolve));
+    assert.equal(result.success, false, 'the restore owner is told to clear its rejected stored session');
+    await new Promise(resolve => setTimeout(resolve, 1050));
+    assert.equal(roomSockets.length, beforeRestore + 1,
+      'a failed initial restore must not reclaim a phantom seat after the UI discarded its saved session');
+    restoreVisibility();
+    await new Promise(setImmediate);
+    assert.equal(roomSockets.length, beforeRestore + 1, 'returning to the tab must not resurrect an unconfirmed room');
+  } finally {
+    failedRestore.destroy();
+    globalThis.document = NativeDocument;
+    globalThis.WebSocket = NativeWebSocket;
+  }
+  console.log('PASS failed initial restore: no automatic or visibility-driven phantom rejoin');
+
   globalThis.WebSocket = RoomWebSocket;
   const recovery = new CloudflareSocket('http://localhost:8787');
   recovery.classifyFailure = async () => 'offline';
@@ -145,6 +169,13 @@ try {
       recovery.sendRelay({ roomId: 'dial-recovery', data: 'after recovery' }),
     ]);
     assert.equal(roomSockets.length, beforeConcurrent + 1, 'concurrent recovery sends must share one native room dial');
+    recovery.closeWs();
+    const beforeClose = roomSockets.length;
+    failedRoomDials = 1;
+    await recovery.sendClose();
+    await new Promise(resolve => setTimeout(resolve, 1050));
+    assert.equal(roomSockets.length, beforeClose + 1, 'an intentional close that cannot dial must not reopen its abandoned room');
+    assert.equal(recovery.currentRoom, null, 'leaving forgets the room even while its transport is unavailable');
   } finally {
     await recovery.sendClose();
     globalThis.WebSocket = NativeWebSocket;
