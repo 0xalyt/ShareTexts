@@ -149,6 +149,8 @@ const hi: Dict = {
   'xfer.sendingTo': '{count} डिवाइस पर भेजा जा रहा है…',
   'xfer.retryFor': '{name} को फिर भेजें',
   'xfer.cancelFor': '{name} के लिए रद्द करें',
+  'room.oneConnected': '1 डिवाइस जुड़ा है',
+  'room.connectedCount': '{count} डिवाइस जुड़े हैं',
   'room.deviceCount': '{count} डिवाइस',
   'room.oneDevice': '1 डिवाइस',
   'room.readyCount': '{count} तैयार',

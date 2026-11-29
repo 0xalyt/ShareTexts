@@ -149,6 +149,8 @@ const ar: Dict = {
   'xfer.sendingTo': 'جارٍ الإرسال إلى {count} أجهزة…',
   'xfer.retryFor': 'إعادة الإرسال إلى {name}',
   'xfer.cancelFor': 'إلغاء الإرسال إلى {name}',
+  'room.oneConnected': 'جهاز واحد متصل',
+  'room.connectedCount': 'الأجهزة المتصلة: {count}',
   'room.deviceCount': '{count} أجهزة',
   'room.oneDevice': 'جهاز واحد',
   'room.readyCount': '{count} جاهزة',

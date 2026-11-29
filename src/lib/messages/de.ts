@@ -149,6 +149,8 @@ const de: Dict = {
   'xfer.sendingTo': 'Wird an {count} Geräte gesendet…',
   'xfer.retryFor': '{name} erneut senden',
   'xfer.cancelFor': 'Für {name} abbrechen',
+  'room.oneConnected': '1 Gerät verbunden',
+  'room.connectedCount': '{count} Geräte verbunden',
   'room.deviceCount': '{count} Geräte',
   'room.oneDevice': '1 Gerät',
   'room.readyCount': '{count} bereit',

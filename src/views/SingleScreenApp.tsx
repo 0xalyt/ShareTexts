@@ -1065,9 +1065,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const ThisDeviceIcon = deviceIconFor(localPlatform);
   const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
   const PartnerDeviceIcon = deviceIconFor(peerRows.length > 1 ? 'group' : peerRows[0]?.platform);
-  // Presence dock data (rail): this device first — it is always here while
-  // the room is — then every other device with its OWN link state, so a
-  // multi-device room reads as a row of tiles instead of a sentence. The
+  // Presence dock data (rail): other devices only; this device is named above.
+  // Each keeps its own link state, so a multi-device room reads as tiles. The
   // classic two-device room has no roster rows, so the connected partner
   // becomes the single peer tile.
   const otherTiles: PresenceEntry[] = peerRows.length > 0
@@ -1087,11 +1086,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           state: session.partnerConnected ? 'connected' as const : 'connecting' as const,
         }]
       : [];
-  const presenceEntries: PresenceEntry[] = [
-    { id: 'self', label: session.deviceName, icon: <ThisDeviceIcon className="w-4 h-4" />, state: 'connected', isSelf: true },
-    ...otherTiles,
-  ];
-  const roomRosterCount = presenceEntries.length;
+  const connected = otherTiles.filter(peer => peer.state === 'connected').length;
+  const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   // No ambient blobs: colored blur washes were template decor. The paper
   // canvas and the tile composition carry the screen now — quiet is the
   // luxury.
@@ -1658,8 +1654,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   each with its own link state. */}
               <PresenceDock
                 className="mb-4 px-1"
-                title={roomRosterCount === 1 ? t('room.oneDevice') : t('room.deviceCount', { count: roomRosterCount })}
-                entries={presenceEntries}
+                title={connectedLabel}
+                entries={otherTiles}
               />
 
               {/* Room controls — one grouped card, the rail's only action
@@ -1921,30 +1917,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {/* Room-aware header (F13): a 3+ device room leads with the
                     device COUNT — never "Connected to Windows PC" for a whole
                     room. The two-device room keeps the partner's name. */}
-                <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[130px]">
+                <span data-testid={peerRows.length > 1 ? 'room-device-count' : undefined} className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[200px]">
                   {(session.peers?.filter(p => !p.isSelf).length ?? 0) > 1
-                    ? t('room.deviceCount', { count: String((session.peers?.length ?? 0)) })
+                    ? connectedLabel
                     : (session.partnerName || t('chat.pairedDevice'))}
                 </span>
-                {(session.peers?.filter(p => !p.isSelf).length ?? 0) > 1 ? (
-                  <span data-testid="room-device-count" className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
-                    {(() => {
-                      const list = session.peers?.filter(p => !p.isSelf) ?? [];
-                      const parts: string[] = [];
-                      const ready = list.filter(p => p.link === 'connected').length;
-                      const connecting = list.filter(p => p.link === 'connecting' || p.link === 'reconnecting').length;
-                      const offline = list.filter(p => p.link === 'offline').length;
-                      if (ready) parts.push(t('room.readyCount', { count: String(ready) }));
-                      if (connecting) parts.push(t('room.connectingCount', { count: String(connecting) }));
-                      if (offline) parts.push(t('room.offlineCount', { count: String(offline) }));
-                      // Members with no link yet are still IN the room — the
-                      // honest baseline is the roster, never an empty string.
-                      const idle = list.length - ready - connecting - offline;
-                      if (idle > 0 && parts.length === 0) parts.push(t('room.deviceCount', { count: String(list.length) }));
-                      return parts.join(' · ');
-                    })()}
-                  </span>
-                ) : (
+                {(session.peers?.filter(p => !p.isSelf).length ?? 0) <= 1 && (
                 <span key="conn-word" className={cn("text-[12px] font-medium", session.connectionType === 'disconnected' ? "text-status-warning-ink dark:text-status-warning-ink-dark" : session.connectionType === 'connecting' ? "text-status-warning-ink dark:text-status-warning-ink-dark" : "text-status-success-ink dark:text-status-success-ink-dark")}>
                   {session.connectionType === 'disconnected'
                     ? t('chat.offline')

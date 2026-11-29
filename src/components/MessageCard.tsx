@@ -146,7 +146,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
       // picker beside the bubble, in its adjacent gutter, rather than
       // reserving 46px below a trigger that is invisible until hover.
       entries.length === 0
-        ? cn('absolute top-0 bottom-0 w-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
+        ? cn('absolute top-0 h-11 w-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
         : 'relative mt-1.5',
     )}>
       {entries.map(([emoji, r]) => (
@@ -181,8 +181,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
       ))}
       {/* The picker's trigger is a convenience, not part of the message: on a
           pointer device it fades in with the row instead of floating a pale
-          circle under every bubble; on touch (no hover) it stays visible,
-          because there is no other way to find it. */}
+          circle under every bubble. Touch uses the bubble's long-press menu. */}
       {!disabled && (
         <span className="message-reaction-trigger transition-opacity">
           <EmojiReaction
@@ -390,14 +389,15 @@ export interface MessageCardProps {
   /** DESIGN §19: the delivery state word belongs to the most recent own
    *  message only. Older ones speak only when something is wrong. */
   showStateWord?: boolean;
+  receipt?: React.ReactNode;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
   const { t, lang } = useI18n();
   const reducedMotion = useMotionPreference();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const { retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage } = useSession();
+  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage } = useSession();
   const isMe = msg.sender === 'me';
   const a = msg.attachment;
   const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
@@ -584,7 +584,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           canDelete
         />
         {selectMode && <SelectionRing selected={selected} />}
-        <div data-reaction-anchor className={cn("relative flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
+        <div className={cn("flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
+        <div data-reaction-anchor className="relative min-w-0 max-w-full">
         <div className={cn(
           // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
           // an auto-width box, so a child that refuses to shrink (a 140-char
@@ -713,6 +714,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           </div>
         </div>
         <ReactionBar msg={msg} disabled={selectMode} />
+        </div>
+        {receipt}
         </div>
       </motion.div>
     );
@@ -987,8 +990,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               {(a.status === 'paused') && (
                 <ActionButton icon={<Play />} label={t('action.resume')} onClick={() => resumeTransferById(msg.id)} onBlue={isMe} testId="resume-transfer" />
               )}
-              {!a.recipients && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
-                <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
+              {(!a.recipients || a.recipients.length === 1) && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
+                <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { if (a.recipients?.length === 1) cancelRecipient(msg.id, a.recipients[0].recipientId); else void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
               )}
               {!a.recipients && (a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
                 <ActionButton icon={<RefreshCw />} label={t('action.retry')} onClick={() => { void retryTransfer(msg.id); }} onBlue={isMe} testId="retry" />
@@ -1013,6 +1016,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           )}
         </div>
         <ReactionBar msg={msg} disabled={selectMode} />
+        {receipt}
         {viewerOpen && complete && (
           <ImageViewer src={a.url!} name={a.name} onClose={() => setViewerOpen(false)} trapRef={viewerTrap} />
         )}

@@ -15,6 +15,8 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'room.oneConnected': '1 dispositivo ligado',
+  'room.connectedCount': '{count} dispositivos ligados',
   "tabs.all": "Todos os dispositivos",
   "xfer.sentTo": "Enviado para {name}",
   "xfer.sendingToDevice": "A enviar para {name}…",

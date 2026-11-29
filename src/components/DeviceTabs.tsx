@@ -21,16 +21,20 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
       const max = Math.max(0, el.scrollWidth - el.clientWidth);
       const offset = Math.min(max, Math.max(0, Math.abs(el.scrollLeft)));
       const left = getComputedStyle(el).direction === 'rtl' ? max - offset : offset;
-      el.style.setProperty('--tab-fade-left', `${Math.min(16, left)}px`);
-      el.style.setProperty('--tab-fade-right', `${Math.min(16, max - left)}px`);
+      el.style.setProperty('--tab-fade-left', `${Math.min(32, left)}px`);
+      el.style.setProperty('--tab-fade-right', `${Math.min(32, max - left)}px`);
     };
-    update();
-    const observer = new ResizeObserver(update);
+    const reveal = () => {
+      el.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+      update();
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
     observer.observe(el);
     if (el.firstElementChild) observer.observe(el.firstElementChild);
     el.addEventListener('scroll', update, { passive: true });
     return () => { observer.disconnect(); el.removeEventListener('scroll', update); };
-  }, []);
+  }, [activeDeviceId]);
   const current = useMemo(() => peers.filter(peer => !peer.isSelf), [peers]);
   const lastSelected = useRef<{ roomId: string; peer: PeerDevice } | null>(null);
   const selected = current.find(peer => peer.id === activeDeviceId);
@@ -49,9 +53,6 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
     document.addEventListener('visibilitychange', markVisible);
     return () => document.removeEventListener('visibilitychange', markVisible);
   }, [activeDeviceId, session.messages, markDeviceMessagesRead]);
-  useEffect(() => {
-    scroll.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-  }, [activeDeviceId]);
   const options = [{ value: 'all', label: <span className="device-tab-label"><Users size={16} aria-hidden />{t('tabs.all')}</span> }, ...others.map(peer => {
     const duplicates = others.filter(other => other.name === peer.name);
     const name = duplicates.length > 1 ? `${peer.name} ${duplicates.findIndex(other => other.id === peer.id) + 1}` : peer.name;

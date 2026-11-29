@@ -20,7 +20,8 @@ import { cn } from '../lib/utils';
 export function RoomRail({ className = '' }: { className?: string }) {
   const { t } = useI18n();
   const { session, peers } = useSession();
-  const deviceCount = peers.filter(peer => !peer.isSelf).length + 1;
+  const connected = peers.filter(peer => !peer.isSelf && peer.link === 'connected').length;
+  const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   const { rooms } = useRoomList(session);
 
   return (
@@ -49,7 +50,7 @@ export function RoomRail({ className = '' }: { className?: string }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium text-apple-ink dark:text-white">
-                  {room.active && deviceCount > 2 ? t('room.deviceCount', { count: String(deviceCount) }) : room.label || t('chat.pairedDevice')}
+                  {room.active ? connectedLabel : room.label || t('chat.pairedDevice')}
                 </span>
               </span>
               <span

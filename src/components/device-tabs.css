@@ -6,7 +6,7 @@
   flex-shrink: 0;
   border-bottom: 1px solid var(--color-apple-divider);
 }
-.device-tabs-scroll { overflow-x: auto; min-width: 0; flex: 1; scrollbar-width: none; overscroll-behavior-x: contain; mask-image: linear-gradient(to right, transparent, #000 var(--tab-fade-left, 0px), #000 calc(100% - var(--tab-fade-right, 0px)), transparent); }
+.device-tabs-scroll { overflow-x: auto; min-width: 0; flex: 1; scrollbar-width: none; overscroll-behavior-x: contain; scroll-padding-inline: 24px; mask-image: linear-gradient(to right, transparent, #000 var(--tab-fade-left, 0px), #000 calc(100% - var(--tab-fade-right, 0px)), transparent); }
 .device-tabs-scroll::-webkit-scrollbar { display: none; }
 .device-tabs.segmented, html.dark .device-tabs.segmented { background: transparent; border-radius: 12px; }
 .device-tabs.segmented [role='tab'] { border-radius: 8px; flex: 0 0 auto; padding-inline: 12px; }

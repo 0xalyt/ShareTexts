@@ -90,6 +90,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // The scroll pane itself, so the pull gesture can attach native listeners.
   const [pullEl, setPullEl] = useState<HTMLDivElement | null>(null);
   const others = useMemo(() => peers.filter(p => !p.isSelf), [peers]);
+  const connected = others.filter(peer => peer.link === 'connected').length;
+  const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   const isMultiRoom = others.length > 1;
   // A phone on phones, a screen on desktops — the "who am I talking to" chips
   // in the standalone header must match the device the user is actually on.
@@ -1083,14 +1085,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             <PartnerDeviceIcon className="relative w-4 h-4" />
             {arrivalPulse && !quietMotion && <span key={arrivalPulse} aria-hidden className="st-peer-arrival absolute inset-0 rounded-[12px] bg-ember/20" />}
           </span>
-          {/* One line of truth: who is on the other side, and one word about
-              the link. This bar used to stack three 12px lines — readiness
-              counts above a state line — inside 56px, so a room with a stale
-              seat read "4 devices / 1 connecting / Connected": three
-              statements, two of them contradicting each other, in space for
-              one. The count still exists, but as the same single suffix. */}
+          {/* Count reachable OTHER devices, never this device as a ready seat.
+              Each device's name and individual status already live in its tab. */}
           <span className="flex flex-1 items-center gap-1.5 min-w-0">
             <motion.span
+              data-testid={isMultiRoom ? 'room-device-count' : undefined}
               key={session.partnerName || 'paired'}
               initial={session.partnerName ? { opacity: 0, y: 3 } : false}
               animate={{ opacity: 1, y: 0 }}
@@ -1098,10 +1097,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               className="text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 max-w-[calc(100%_-_1rem)] sm:max-w-[190px]"
             >
               {others.length > 1
-                ? t('room.deviceCount', { count: String(others.length + 1) })
+                ? connectedLabel
                 : (session.partnerName || t('chat.pairedDevice'))}
             </motion.span>
-            <span
+            {others.length <= 1 && <><span
               aria-hidden
               className={cn(
                 'shrink-0 w-1 h-1 rounded-full',
@@ -1119,18 +1118,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   : 'text-status-warning-ink dark:text-status-warning-ink-dark'
               )}
             >
-              {others.length > 1
-                ? (() => {
-                    const ready = others.filter(p => p.link === 'connected').length;
-                    const connecting = others.filter(p => p.link === 'connecting' || p.link === 'reconnecting').length;
-                    const offline = others.filter(p => p.link === 'offline').length;
-                    const parts: string[] = [];
-                    if (ready) parts.push(t('room.readyCount', { count: String(ready) }));
-                    if (connecting) parts.push(t('room.connectingCount', { count: String(connecting) }));
-                    if (offline) parts.push(t('room.offlineCount', { count: String(offline) }));
-                    return parts.join(' · ');
-                  })()
-                : disconnected
+              {disconnected
                   ? t('chat.disconnected')
                   : peerTyping
                     ? (activeDevice?.name || session.partnerName ? t('chat.typingName', { name: activeDevice?.name || session.partnerName }) : t('chat.typing'))
@@ -1139,7 +1127,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     : session.connectionType === 'direct' || session.connectionType === 'local'
                       ? t('chat.directBadge')
                       : t('common.connected')}
-            </span>
+            </span></>}
           </span>
         </button>
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -1468,20 +1456,17 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                         selected={selection.has(msg.id)}
                         onToggleSelect={() => toggleSelected(msg.id)}
                         onLongPressStart={enterSelectMode}
-                      />
-                      {/* Sender-side fan-out truth: ONE logical share renders
-                          once, with a per-recipient summary beneath it (partial
-                          success, per-device retry/cancel). Receivers never see
-                          this — their cards stay the clean 1-to-1 shape. */}
-                      {msg.sender === 'me' && (msg.attachment?.recipients || msg.textRecipients) && (
+                        receipt={msg.sender === 'me' && (msg.attachment?.recipients || msg.textRecipients) ? (
                         <RecipientStrip
                           message={msg}
                           recipients={(msg.attachment?.recipients ?? msg.textRecipients)!}
                           nameOf={(id) => peers.find(p => p.id === id)?.name ?? t('picker.unknownDevice')}
                           onRetry={(mid, rid) => { void retryRecipient(mid, rid); }}
                           onCancel={cancelRecipient}
+                          focusedDeviceId={activeDeviceId}
                         />
-                      )}
+                        ) : undefined}
+                      />
                     </React.Fragment>
                   );
                 })}

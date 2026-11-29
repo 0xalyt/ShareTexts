@@ -149,6 +149,8 @@ const zh: Dict = {
   'xfer.sendingTo': '正在发送到 {count} 台设备…',
   'xfer.retryFor': '重试发送给{name}',
   'xfer.cancelFor': '取消发往{name}',
+  'room.oneConnected': '已连接 1 台设备',
+  'room.connectedCount': '已连接 {count} 台设备',
   'room.deviceCount': '{count} 台设备',
   'room.oneDevice': '1 台设备',
   'room.readyCount': '{count} 台已就绪',
