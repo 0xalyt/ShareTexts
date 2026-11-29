@@ -90,12 +90,20 @@ function getPlacement(
   const shift =
     overhangLeft > 0 ? overhangLeft : overhangRight > 0 ? -overhangRight : 0;
 
-  const side = message.top - height - GAP < EDGE ? 'bottom' : 'top';
+  const above = message.top - height - GAP;
+  const below = message.bottom + GAP;
+  const fitsAbove = above >= EDGE;
+  const fitsBelow = below + height <= window.innerHeight - EDGE;
+  const side = fitsAbove ? 'top' : fitsBelow ? 'bottom' : trigger.top - height - GAP >= EDGE ? 'top' : 'bottom';
+  // A long message may fill the viewport. In that case keep every choice
+  // reachable beside the trigger instead of clearing an off-screen edge.
+  const preferredTop = side === 'top'
+    ? (fitsAbove ? message.top : trigger.top) - height - GAP
+    : (fitsBelow ? message.bottom : trigger.bottom) + GAP;
   return {
     side,
     left: anchored + shift,
-    // A trigger can sit midway down a tall bubble. Clear the entire message.
-    top: side === 'top' ? message.top - height - GAP : message.bottom + GAP,
+    top: Math.max(EDGE, Math.min(window.innerHeight - height - EDGE, preferredTop)),
     // keeps the tail over the trigger whatever the alignment and shift are
     tailX: trigger.left + trigger.width / 2 - (anchored + shift),
   };

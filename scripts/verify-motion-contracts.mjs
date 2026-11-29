@@ -226,9 +226,25 @@ try {
         await page.keyboard.press('Escape');
         await emojiItems.first().waitFor({ state: 'detached' });
         await page.evaluate(() => {
+          const anchor = document.querySelector('[data-reaction-anchor]');
+          anchor.style.height = '1400px';
+          anchor.style.marginTop = '-500px';
+        });
+        await reaction.click();
+        await until(() => emojiItems.evaluateAll(items => items.every(el => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 16 && r.bottom <= innerHeight - 16 &&
+            el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })), Boolean, 'Tall messages must keep all reaction choices on screen');
+        await page.keyboard.press('Escape');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        await page.evaluate(() => {
           const main = document.querySelector('main');
           main.style.marginLeft = '';
           main.style.overflow = '';
+          const anchor = document.querySelector('[data-reaction-anchor]');
+          anchor.style.height = '120px';
+          anchor.style.marginTop = '160px';
         });
         await page.setViewportSize({ width: 390, height: 844 });
         // A ten-second entrance cannot finish naturally during this check.
