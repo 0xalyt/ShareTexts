@@ -74,6 +74,46 @@ try {
   assert.equal(sent.length, 5, 'target capability must reset on reconnect');
   console.log('PASS relay recipient: targeted text, adjacent binary target hint, unchanged legacy bytes');
 
+  const NativeWebSocket = globalThis.WebSocket;
+  const roomSockets = [];
+  globalThis.WebSocket = class {
+    static OPEN = 1;
+    readyState = 0;
+    bufferedAmount = 0;
+    frames = [];
+    constructor() {
+      roomSockets.push(this);
+      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+    }
+    send(frame) {
+      this.frames.push(frame);
+      if (typeof frame !== 'string') return;
+      const request = JSON.parse(frame);
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ type: 'ack', id: request.id, ok: true, secret: 'test-secret' }) }));
+    }
+    close() { this.readyState = 3; queueMicrotask(() => this.onclose?.()); }
+  };
+  const reused = new CloudflareSocket('http://localhost:8787');
+  try {
+    const create = roomId => new Promise(resolve => reused.emit('create_room', { roomId }, resolve));
+    assert.equal((await create('first-room')).success, true);
+    await reused.sendClose();
+    assert.equal((await create('second-room')).success, true);
+    await assert.doesNotReject(reused.sendRelay({ roomId: 'second-room', data: 'new room text' }),
+      'explicitly opening another room must restore relay sends after an intentional close');
+    const secondRoom = roomSockets.at(-1);
+    assert.ok(secondRoom.frames.some(frame => JSON.parse(frame).payload?.data === 'new room text'));
+    secondRoom.close();
+    await new Promise(resolve => setTimeout(resolve, 1050));
+    assert.equal(roomSockets.length, 3, 'a new room also restores automatic reconnect after its own unexpected disconnect');
+    await reused.sendRelay({ roomId: 'second-room', data: raw });
+    assert.equal(roomSockets.at(-1).frames.at(-1), raw);
+  } finally {
+    await reused.sendClose();
+    globalThis.WebSocket = NativeWebSocket;
+  }
+  console.log('PASS room reuse: close, create another room, relay text/file and reconnect without page reload');
+
   const pressure = new CloudflareSocket('http://localhost:8787');
   const pressureFrames = [];
   const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1024; } };

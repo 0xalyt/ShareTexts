@@ -351,6 +351,7 @@ export class CloudflareSocket implements SignalingSocket {
   }
 
   private async request(roomId: string, event: string, payload: unknown): Promise<any> {
+    if (['create_room', 'join_with_code', 'join_with_link', 'resume_room'].includes(event)) this.stopped = false;
     const ws = await this.openRoom(roomId);
     const id = `${Date.now().toString(36)}-${this.reqSeq++}`;
     return new Promise<any>((resolve) => {
