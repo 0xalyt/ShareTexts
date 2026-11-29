@@ -33,6 +33,9 @@ jobs:
       - name: Typecheck client
         run: npm run lint
 
+      - name: Haptic feedback contracts
+        run: node scripts/verify-haptics.mjs
+
       - name: Rich-text selection and toggle regression
         run: npm run verify:richtext
 

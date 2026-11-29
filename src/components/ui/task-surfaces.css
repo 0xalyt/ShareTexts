@@ -164,15 +164,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .st-pair-guide { --handoff-direction: 1; }
   .st-pair-guide[data-receiving='true'] { --handoff-direction: -1; }
-  .st-pair-guide[data-motion-enter='true'] .st-pair-tile { animation: st-pair-place var(--st-dur-short) var(--ease-out) both; }
-  .st-pair-guide .st-pair-tile-other { animation-delay: calc(var(--st-stagger-step) * 5); }
-  .st-pair-guide[data-receiving='true'] .st-pair-tile { animation-delay: calc(var(--st-stagger-step) * 5); }
-  .st-pair-guide[data-receiving='true'] .st-pair-tile-other { animation-delay: 0ms; }
-  .st-pair-guide[data-motion-enter='true'] .st-pair-paper { animation: st-pair-handoff var(--st-dur-medium) var(--ease-in-out) both; }
-  @keyframes st-pair-place {
-    from { opacity: .5; transform: translateY(4px) scale(.96); }
-    to { opacity: 1; transform: none; }
-  }
+  /* Fixed endpoints make the direction readable. Only the paper explains
+     the handoff; the screen already owns the structural entrance. */
+  html[data-motion-intent='pointer'] .st-pair-guide[data-motion-enter='true'] .st-pair-paper { animation: st-pair-handoff var(--st-dur-medium) var(--ease-in-out) both; }
   @keyframes st-pair-handoff {
     0% { opacity: 0; transform: translateX(calc(-28px * var(--handoff-direction))) rotate(calc(-8deg * var(--handoff-direction))); }
     25% { opacity: 1; }
@@ -181,15 +175,7 @@
     100% { opacity: 0; transform: translateX(calc(28px * var(--handoff-direction))) rotate(calc(8deg * var(--handoff-direction))); }
   }
 
-  /* The workspace arrives as one thought. The destination is the lead;
-     supporting words follow, not every button dancing independently. */
-  .st-room-start[data-motion-enter='true'] > * { animation: st-room-arrive var(--st-dur-short) var(--ease-out) both; }
-  .st-room-start > h2 { animation-delay: var(--st-stagger-step); }
-  .st-room-start > p { animation-delay: calc(var(--st-stagger-step) * 2); }
-  @keyframes st-room-arrive {
-    from { opacity: 0; transform: translateY(6px); }
-    to { opacity: 1; transform: none; }
-  }
+  /* Room content is present inside the entering workspace, never a queue. */
 }
 
 @media (max-width: 400px) {

@@ -153,9 +153,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
         <motion.button
           key={emoji}
           type="button"
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.22, ease: EASE.out }}
+          initial={false}
           disabled={disabled}
           onPointerDown={(e) => { if (!e.pointerType) return; e.preventDefault(); if (!disabled) pick(emoji); }}
           onClick={(e) => { if (e.detail === 0 && !disabled) pick(emoji); }}
@@ -552,6 +550,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   if (!a) {
     return (
       <motion.div
+        data-reaction-anchor
         initial={false}
         animate={{ opacity: 1, y: 0 }}
         transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.9 }}
@@ -742,13 +741,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
-  // Quiet-delight settle: a message RECEIVED from the partner lands with a
-  // tiny scale-settle (1.02 → 1) — the physical "it's here" beat — while own
-  // sends just fade up (the send button already acknowledged the action).
-  // Plays once per mount; reduced-motion flattens the transform globally.
-  const settled = msg.sender === 'partner';
   return (
     <motion.div
+      data-reaction-anchor
       initial={arrival && !reducedMotion ? { opacity: 0, y: arrival === 'first-file' ? 16 : 6, scale: arrival === 'first-file' ? .985 : 1 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', ...SPRING.sheet }}
@@ -878,7 +873,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               as the file row, never a broken or inline preview. */}
           {(a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && !unsafePreview && decodeFailed)) && (
             <div className="p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20">
-              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} />
+              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
                 <span className="text-[12px] font-medium text-apple-ink-muted">
