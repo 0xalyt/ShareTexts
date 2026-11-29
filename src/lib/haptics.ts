@@ -62,7 +62,7 @@ function reducedMotion(): boolean {
   }
 }
 
-function vibrate(event: HapticEvent) {
+function vibrate(event: HapticEvent, pattern: number | number[]) {
   try {
     if (typeof navigator === 'undefined' || !('vibrate' in navigator)) return;
     // Chrome refuses vibrate() before the page has been touched at all (and
@@ -72,7 +72,7 @@ function vibrate(event: HapticEvent) {
     if (activation && activation.hasBeenActive === false) return;
     const now = performance.now();
     if (now - lastPulseAt < PULSE_GAP_MS && PRIORITY[event] <= lastPriority) return;
-    if (navigator.vibrate(PATTERNS[event])) {
+    if (navigator.vibrate(pattern)) {
       lastPulseAt = now;
       lastPriority = PRIORITY[event];
     }
@@ -83,20 +83,20 @@ function vibrate(event: HapticEvent) {
  * Fire at a meaningful state change or gesture. Sticky activation is required;
  * hidden pages, reduced motion and the feedback preference stay silent.
  */
-export function haptic(event: HapticEvent): void {
+export function haptic(event: HapticEvent, pattern: number | number[] = PATTERNS[event]): void {
   if (typeof window === 'undefined') return;
   if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
   if (reducedMotion()) return;
   if (typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent) && !HAPTICS_IOS) return;
   if (!prefEnabled(event)) return;
-  vibrate(event);
+  vibrate(event, pattern);
 }
 
-/** A device connected. Once per room, owned by the connected room view. */
+/** A device connected. Once per room, owned by the connection handoff. */
 export const hapticSuccess = () => haptic('success');
 
-/** Quieter double-tick — a transfer arrived intact. */
-export const hapticArrive = () => haptic('success');
+/** A single quiet arrival tick, still respecting the user's preference. */
+export const hapticArrive = () => haptic('success', 10);
 
 /** The shortest beat we can ask for — shared state changing under the eyes. */
 export const hapticTick = () => haptic('select');

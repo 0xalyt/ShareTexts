@@ -48,6 +48,7 @@ for (const gate of ['reduced', 'activation', 'visibility', 'master', 'event', 'i
   state.now = 160;
   api.hapticArrive();
   assert.equal(calls.length, 4, 'A later real arrival still gets feedback');
+  assert.equal(calls[3], 10, 'Arrivals retain the room pass single quiet tick');
   prefs.set(api.HAPTICS_STORE, '0');
   state.now += 200;
   api.hapticArrive();
