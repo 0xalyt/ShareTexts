@@ -554,13 +554,12 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       : { kind: 'error', text: t('nearby.declined') };
     phaseRef.current = next;
     setPhase(next);
+    setOverlayBusy(false);
+    setOverlayTarget(null);
     if (next.kind === 'connecting' && result.roomId) {
       recordRecentDevice(prev.device.id, prev.device.name);
       nearbyPresence.stop(getSocket());
       void joinWithLink(result.roomId);
-    } else {
-      setOverlayBusy(false);
-      setOverlayTarget(null);
     }
   }), [joinWithLink, t]);
 
