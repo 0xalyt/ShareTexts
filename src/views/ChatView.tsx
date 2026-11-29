@@ -1733,9 +1733,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className="overflow-hidden"
                 >
-                  <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-apple-blue/[0.07] dark:bg-apple-blue/[0.12] border border-apple-blue/15">
-                    <Link2 className="w-3.5 h-3.5 text-apple-blue shrink-0" />
-                    <span className="text-[12px] font-medium text-apple-blue truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
+                  <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-interaction border border-apple-divider dark:border-white/10">
+                    <Link2 className="w-3.5 h-3.5 text-apple-ink shrink-0" />
+                    <span className="text-[12px] font-medium text-apple-ink truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
                     <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65 truncate flex-1 min-w-0" dir="ltr">{composerLinkUrl}</span>
                   </div>
                 </motion.div>
@@ -1773,7 +1773,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                           aria-label={label}
                           data-testid={`format-${kind}`}
                           onClick={() => applyFormatting(kind)}
-                          className="w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-ember dark:hover:text-azure-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+                          className="w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                         >
                           {glyph}
                         </button>
