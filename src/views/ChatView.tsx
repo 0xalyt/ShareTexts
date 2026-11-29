@@ -948,7 +948,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     <div
       data-app-state="connected"
       className={cn("st-room relative flex flex-col bg-apple-canvas dark:bg-night-950 font-sans", panelMode === "embedded" ? "h-full" : "h-dvh")}
-      style={visualHeight ? { height: `${visualHeight}px` } : undefined}
+      // Embedded panes exclude their header; a full-viewport height clips the composer.
+      style={panelMode !== 'embedded' && visualHeight ? { height: `${visualHeight}px` } : undefined}
       // The WHOLE room is the drop surface: header, messages, composer —
       // release anywhere. The messages list keeps its own handlers too;
       // the outer ones catch everything they miss (bubbling makes both
