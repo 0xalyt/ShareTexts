@@ -196,9 +196,15 @@ try {
         check(`${locale}/${width}: desktop QR is visible without a click`, await handoff.getByTestId('qr-art').isVisible() && !await websiteQr.isVisible());
         if (locale === 'en') check('desktop QR opens this website without room credentials', await decodeWebsiteQr(page) === new URL(BASE).origin);
       }
-      // The proof now precedes this lazy-loaded strip. Scroll it into view
-      // before checking decoded images; Firefox does not preload this far down.
+      // Reduced motion keeps one horizontally scrollable line. Native lazy
+      // loading only fetches logos near its viewport, so reveal each mark
+      // before checking it rather than waiting for offscreen requests.
       await browsers.scrollIntoViewIfNeeded();
+      for (const logo of await browsers.locator('.landing-browser-list:first-child img').all()) {
+        await logo.scrollIntoViewIfNeeded();
+        await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await logo.elementHandle());
+      }
+      await browsers.locator('.landing-browser-marquee').evaluate(el => { el.scrollLeft = 0; });
       await page.waitForFunction(() => [...document.querySelectorAll('.landing-browser-list:first-child img')].every(img => img.complete && img.naturalWidth > 0));
       check(`${locale}/${width}: the logo-only browser strip stays inside the viewport`, await browsers.locator('.landing-browser-list:not([aria-hidden]) img[alt]').count() === 8 && await browsers.evaluate(el => {
         const bounds = el.getBoundingClientRect();
