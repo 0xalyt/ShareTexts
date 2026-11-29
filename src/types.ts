@@ -92,8 +92,8 @@ export interface ChatMessage {
    *  say "Couldn't send" honestly and offer Retry (attachments use
    *  attachment.status instead). */
   delivery?: 'failed';
-  /** Multi-recipient TEXT delivery: per-recipient receipt states (sender
-   *  side only). `delivered`/`seen` stay the single-recipient story. */
+  /** Multi-recipient TEXT delivery and receipts (sender side only).
+   *  `delivered`/`seen` summarize all addressed copies. */
   textRecipients?: RecipientTransfer[];
   /** True only after the OTHER device confirms (via encrypted receipt) that
    *  this message actually arrived. Set by the sender; never guessed. */

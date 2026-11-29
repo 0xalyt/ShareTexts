@@ -61,6 +61,7 @@ type MessageStateInput = Pick<ChatMessage, 'sender' | 'delivery' | 'delivered' |
  * only "seen" when every addressed device has seen it, "delivered" when every
  * one has confirmed arrival, and otherwise "sent" — an aggregate that never
  * claims more than the weakest recipient.
+ * A focused thread can request only its own recipient's receipt.
  */
 export function messageState(msg: MessageStateInput, participantId?: string | null): ItemState {
   if (msg.delivery === 'failed') return 'failed';
