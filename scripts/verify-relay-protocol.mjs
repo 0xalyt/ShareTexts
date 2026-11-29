@@ -76,14 +76,18 @@ try {
 
   const NativeWebSocket = globalThis.WebSocket;
   const roomSockets = [];
-  globalThis.WebSocket = class {
+  let failedRoomDials = 0;
+  const RoomWebSocket = class {
     static OPEN = 1;
     readyState = 0;
     bufferedAmount = 0;
     frames = [];
     constructor() {
       roomSockets.push(this);
-      queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+      queueMicrotask(() => {
+        if (failedRoomDials > 0) { failedRoomDials--; this.readyState = 3; this.onclose?.(); }
+        else { this.readyState = 1; this.onopen?.(); }
+      });
     }
     send(frame) {
       this.frames.push(frame);
@@ -93,6 +97,7 @@ try {
     }
     close() { this.readyState = 3; queueMicrotask(() => this.onclose?.()); }
   };
+  globalThis.WebSocket = RoomWebSocket;
   const reused = new CloudflareSocket('http://localhost:8787');
   try {
     const create = roomId => new Promise(resolve => reused.emit('create_room', { roomId }, resolve));
@@ -113,6 +118,34 @@ try {
     globalThis.WebSocket = NativeWebSocket;
   }
   console.log('PASS room reuse: close, create another room, relay text/file and reconnect without page reload');
+
+  globalThis.WebSocket = RoomWebSocket;
+  const recovery = new CloudflareSocket('http://localhost:8787');
+  recovery.classifyFailure = async () => 'offline';
+  try {
+    await new Promise(resolve => recovery.emit('create_room', { roomId: 'dial-recovery' }, resolve));
+    const beforeFailure = roomSockets.length;
+    recovery.closeWs();
+    recovery.scheduleReconnect(); // The native-flush watchdog schedules this retry.
+    failedRoomDials = 1;
+    await assert.rejects(recovery.sendRelay({ roomId: 'dial-recovery', data: 'queued behind stalled frame' }), /offline/);
+    await new Promise(resolve => setTimeout(resolve, 2150)); // Second attempt uses the existing 2s backoff.
+    assert.equal(roomSockets.length, beforeFailure + 2,
+      'a queued relay dial that consumes the scheduled retry must restore automatic retry when its own handshake fails');
+    assert.equal(recovery.connected, true);
+    recovery.closeWs();
+    const beforeConcurrent = roomSockets.length;
+    await Promise.all([
+      recovery.sendSignal({ roomId: 'dial-recovery', signal: { candidate: 'one' } }),
+      recovery.sendSignal({ roomId: 'dial-recovery', signal: { candidate: 'two' } }),
+      recovery.sendRelay({ roomId: 'dial-recovery', data: 'after recovery' }),
+    ]);
+    assert.equal(roomSockets.length, beforeConcurrent + 1, 'concurrent recovery sends must share one native room dial');
+  } finally {
+    await recovery.sendClose();
+    globalThis.WebSocket = NativeWebSocket;
+  }
+  console.log('PASS queued relay recovery: failed opportunistic dial cannot cancel automatic retry; concurrent sends share one dial');
 
   const stalled = new CloudflareSocket('http://localhost:8787');
   let stalledError;

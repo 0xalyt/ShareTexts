@@ -49,6 +49,7 @@ export class CloudflareSocket implements SignalingSocket {
   private roomCids: Record<string, string>;
 
   private ws: WebSocket | null = null;
+  private openingRoom: { roomId: string; promise: Promise<WebSocket> } | null = null;
   private currentRoom: string | null = null;
   private lastSecret: string | null = null;
   private lastParticipantId: string | null = null;
@@ -207,7 +208,23 @@ export class CloudflareSocket implements SignalingSocket {
 
   // ---- room socket management --------------------------------------------
 
-  private async openRoom(roomId: string): Promise<WebSocket> {
+  private openRoom(roomId: string): Promise<WebSocket> {
+    if (this.ws?.readyState === WebSocket.OPEN && this.currentRoom === roomId) return Promise.resolve(this.ws);
+    if (this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
+    const promise = this.connectRoom(roomId);
+    const attempt = { roomId, promise };
+    this.openingRoom = attempt;
+    const release = () => { if (this.openingRoom === attempt) this.openingRoom = null; };
+    void promise.then(release, () => {
+      release();
+      // Every dial owns recovery, including one started by queued relay or
+      // signaling work that consumed the previous reconnect timer.
+      if (!this.stopped && this.currentRoom === roomId) this.scheduleReconnect();
+    });
+    return promise;
+  }
+
+  private async connectRoom(roomId: string): Promise<WebSocket> {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom === roomId) {
       return this.ws;
     }
