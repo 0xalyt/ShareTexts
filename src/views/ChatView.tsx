@@ -1416,7 +1416,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             // half by it. One 40px shift, once per room, then back.
             <div
               className={cn(
-                'flex-1 flex flex-col justify-center min-h-[40vh] py-6 transition-[padding] duration-300 ease-out',
+                'flex-1 flex flex-col justify-center min-h-0 py-6 transition-[padding] duration-300 ease-out',
               )}
             >
               {disconnected ? (

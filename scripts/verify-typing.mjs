@@ -48,6 +48,23 @@ try {
   assert.equal(await b.getByTestId('msg-time').count(), 0);
   console.log('PASS readable, accessible typing before the first message');
 
+  // Mobile keyboards shrink the visual viewport, not the CSS vh unit.
+  // Exercise the real resize handler while the 720px layout viewport stays put.
+  await b.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 360 });
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  await b.waitForFunction(() => document.querySelector('.st-room').style.height === '360px');
+  const bubble = await b.locator(BUBBLE).boundingBox();
+  const feed = await b.locator('.room-scroll').boundingBox();
+  assert(bubble.y >= feed.y && bubble.y + bubble.height <= feed.y + feed.height,
+    'First typing feedback must stay inside the visible thread with the keyboard open');
+  await b.evaluate(() => {
+    delete visualViewport.height;
+    visualViewport.dispatchEvent(new Event('resize'));
+  });
+  console.log('PASS empty-room typing stays visible above the mobile keyboard');
+
   await ta.fill('');
   await absent(b);
   await ta.fill('   ');
