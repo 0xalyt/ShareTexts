@@ -111,7 +111,7 @@ export function RecipientStrip({
                   {Math.round(r.progress * 100)}%
                 </span>
               )}
-              {r.state === 'failed' && r.retryable && (
+              {(r.state === 'failed' || r.state === 'cancelled') && r.retryable !== false && (
                 <button
                   type="button"
                   onClick={() => onRetry(message.id, r.recipientId)}
