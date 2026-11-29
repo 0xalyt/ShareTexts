@@ -25,7 +25,7 @@ const peer = id => ({
   sendFile: async function(file, id) { this.bytes.push({ file, id }); },
   resumeTransfer: async function(frame, file, id) { this.frames.push(JSON.parse(frame)); this.bytes.push({ file, id }); },
   sendFileHash() {}, sendReaction(...args) { this.reactions.push(args); },
-  isSendLoopActive: () => false, cancelTransfer() {},
+  isSendLoopActive: () => false, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
   pauses: [], resumes: [],
   pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
 });
@@ -178,6 +178,24 @@ for (const classic of [true, false]) {
   primaryPeer = laptop;
 }
 console.log('PASS classic and focused uploads stay paused on link replacement, then Resume restores the same wire id');
+
+session.messages = [{ ...message, recipientParticipantIds: ['laptop'], attachment: { ...message.attachment,
+  recipients: undefined, transferIds: undefined, status: 'paused' } }];
+laptop.bytes = [];
+primaryPeer = tablet;
+const unrelatedCancels = tablet.cancels.length;
+globalThis.__readGate = new Promise(resolve => { releaseSource = resolve; });
+current = engine(true);
+current.resumeTransferById(message.id);
+current.cancelTransfer(message.id);
+releaseSource();
+await new Promise(setImmediate);
+assert.equal(session.messages[0].attachment.status, 'cancelled', 'Cancel must work while a paused classic source is being restored');
+assert.equal(laptop.bytes.length, 0, 'Cancel during classic source restoration must stop the resumed bytes');
+assert.equal(laptop.cancels.at(-1), message.attachment.id, 'Cancel addresses the original classic peer and wire id');
+assert.equal(tablet.cancels.length, unrelatedCancels, 'changing the fallback peer must not cancel an unrelated link');
+primaryPeer = laptop;
+console.log('PASS Cancel wins while a paused classic upload restores its durable source');
 
 let releaseSave;
 globalThis.__writeGate = new Promise(resolve => { releaseSave = resolve; });

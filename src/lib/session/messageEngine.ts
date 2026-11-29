@@ -1138,10 +1138,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    */
   const cancelTransfer = (messageId: string) => {
     const msg = getRenderMessages().find(m => m.id === messageId);
-    const pm = msg?.senderParticipantId ? getPeerForRecipient(msg.senderParticipantId) : getPeer();
-    if (!pm || !msg?.attachment) return;
+    if (!msg?.attachment) return;
+    const participantId = msg.sender === 'partner' ? msg.senderParticipantId : messagePeerIds(msg, getPeer()?.boundId)[0];
+    const pm = participantId ? getPeerForRecipient(participantId) : getPeer();
+    if (!pm) return;
     const st = msg.attachment.status;
-    if (st !== 'sending' && st !== 'receiving' && st !== 'interrupted' && st !== 'resuming' && st !== 'waiting') return;
+    if (st !== 'sending' && st !== 'receiving' && st !== 'interrupted' && st !== 'resuming' && st !== 'waiting' && st !== 'paused') return;
     finishTransferRecord(msg.attachment.id, 'sent', 0, 'cancelled', { name: msg.attachment.name, kind: 'file' });
     updateMessageAttachment(messageId, { status: 'cancelled' });
     pm.cancelTransfer(msg.attachment.id);
