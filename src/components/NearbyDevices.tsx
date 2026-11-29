@@ -784,12 +784,8 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
               {recentRows.map((r) => (
                 /* UNAVAILABLE = sunk: the same block, dropped INTO the
                    page. Tone alone says “not here right now”. */
-                <MotionSurface
+                <div
                   key={r.token + r.name}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.97, transition: { duration: DUR.micro / 1000 } }}
-                  transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
                   className="group flex items-center gap-3 px-3.5 py-3 min-h-[52px] rounded-[16px] text-left st-tile opacity-90 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                 >
                   <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-apple-divider/40 dark:bg-white/[0.06] text-apple-ink-muted dark:text-white/65">
@@ -809,7 +805,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
-                </MotionSurface>
+                </div>
               ))}
             </div>
           </MotionSurface>
@@ -967,9 +963,9 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
             {whyOpen && (
               <motion.ol
                 key="why-open"
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 transition={quiet ? { duration: 0 } : { duration: DUR.short / 1000 }}
                 className="overflow-hidden"
               >
