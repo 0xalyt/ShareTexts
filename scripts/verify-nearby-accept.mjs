@@ -22,6 +22,7 @@ try {
         await context.addInitScript(({ index, run }) => {
           if (location.protocol !== 'http:') return;
           localStorage.setItem('sharetext.deviceName', `Accept ${index === 0 ? 'A' : 'B'} ${run}`);
+          if (index === 0) localStorage.setItem('sharetext.autoConnect.v1', '1');
           sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
         }, { index, run });
         const page = await context.newPage();
@@ -41,11 +42,22 @@ try {
       await row.waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'discovery without acceptance must not join');
       await row.evaluate(el => el.click());
+      const incoming = b.getByTestId('nearby-detect-overlay');
+      await incoming.waitFor({ state: 'visible' });
+      await incoming.locator('..').click({ position: { x: 8, y: 8 }, button: 'right' });
+      await delay(250);
+      assert.equal(await incoming.isVisible(), true, 'opening the backdrop context menu must not decline');
+      assert.equal(await row.getAttribute('aria-busy'), 'true', 'sender remains pending after a secondary click');
       await b.getByTestId('nearby-detect-decline').click();
       await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'declining must not join');
       await a.getByTestId('nearby-failure-card').waitFor({ state: 'hidden', timeout: 15_000 });
-      await row.evaluate(el => el.click());
+      // Pair from the landing suggestion this time. Its pending state must
+      // settle after acceptance too, not leak into the next incoming request.
+      await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+      const suggestion = a.getByTestId('nearby-suggest-connect');
+      await suggestion.waitFor({ state: 'visible' });
+      await suggestion.click();
       await b.getByTestId('nearby-detect-primary').click();
       for (const page of pages) {
         await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 25_000 });
@@ -74,6 +86,37 @@ try {
 
       assert.equal(joins[0], 1, 'one inviter join per acceptance');
       assert.equal(joins[1], 0, 'invitee creates rather than joins the room');
+
+      // Keep the same mounted discovery engine: reload would conceal a stale
+      // busy flag. A fresh third context is deliberately not a trusted peer.
+      await a.evaluate(() => { window.__nearbySameDocument = true; });
+      await a.getByTestId('end-session').click();
+      await a.getByTestId('confirm-sheet').getByRole('button', { name: 'Disconnect', exact: true }).click();
+      await a.getByTestId('home-nearby').waitFor({ state: 'visible' });
+      assert.equal(await a.evaluate(() => window.__nearbySameDocument), true, 'leave must not reload');
+      await contexts[1].close();
+      const third = await browser.newContext({ reducedMotion });
+      contexts.push(third);
+      await third.route(/workers\.dev/, route => route.abort());
+      await third.routeWebSocket(/workers\.dev/, route => route.close());
+      await third.addInitScript(({ run }) => {
+        localStorage.setItem('sharetext.deviceName', `Accept C ${run}`);
+        sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
+      }, { run });
+      const c = await third.newPage();
+      c.on('pageerror', e => errors.push(e.message));
+      c.on('websocket', ws => assert(['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname)));
+      await c.goto(base);
+      await c.getByTestId('home-nearby').click();
+      const followup = c.getByTestId('nearby-device-row').filter({ hasText: `Accept A ${run}` });
+      await followup.click();
+      const request = a.getByTestId('nearby-detect-overlay');
+      await request.waitFor({ state: 'visible' });
+      assert.match(await request.innerText(), new RegExp(`Accept C ${run}`));
+      assert.equal(await a.getByTestId('nearby-detect-primary').isEnabled(), true, 'next request can be accepted after suggestion pairing');
+      assert.equal(await a.getByTestId('nearby-detect-decline').isEnabled(), true, 'next request can be declined after suggestion pairing');
+      await a.getByTestId('nearby-detect-decline').click();
+      await c.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       assert.deepEqual(errors, []);
       console.log(`PASS Nearby accept ${browser.browserType().name()} ${reducedMotion}: decline never joins; composers usable, two-way delivery, one inviter join; Settings Language focus in/back/select`);
     } finally {

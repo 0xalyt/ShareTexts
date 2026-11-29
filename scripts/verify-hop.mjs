@@ -100,7 +100,11 @@ try {
   const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en' });
   // Only Chromium knows these permission names; the others reject the call.
   if (ENGINE === 'chromium') await ctxB.grantPermissions(['clipboard-read', 'clipboard-write']);
-  for (const c of [ctxA, ctxB]) c.setDefaultTimeout(60_000);
+  for (const c of [ctxA, ctxB]) {
+    c.setDefaultTimeout(60_000);
+    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
+    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+  }
   const A = await ctxA.newPage();
   let B = await ctxB.newPage();
   watch(A, 'A');

@@ -139,7 +139,7 @@ export function LanguageMenu({
                   ? 'min-h-[52px] px-1 border-b border-apple-divider/70 last:border-0 dark:border-white/[0.08] rounded-none'
                   : 'min-h-[44px] py-2',
                 active
-                  ? 'bg-ember/[0.08] dark:bg-ember/[0.13] text-apple-ink dark:text-white font-medium'
+                  ? 'bg-interaction text-apple-ink dark:text-white font-medium'
                   : hovered
                     ? 'bg-apple-divider/40 dark:bg-white/[0.06] text-apple-ink dark:text-white'
                     : 'text-apple-ink dark:text-white/85',
@@ -154,7 +154,7 @@ export function LanguageMenu({
                   Beta
                 </span>
               )}
-              {active && <AlloSymbol name="check" size={14} className="text-ember dark:text-ember" />}
+              {active && <AlloSymbol name="check" size={14} className="text-apple-ink" />}
             </button>
           </li>
         );

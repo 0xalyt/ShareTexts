@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'nearby.connect': 'Ligar',
   "send.registering": "A concluir a configuração…",
   "receive.paste": "Colar código",
   "receive.pasteHint": "Escreva ou cole o código de seis dígitos do outro dispositivo.",
@@ -82,7 +83,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'film.to': "para o outro.",
   'film.title': "O filme do ShareTexts",
   'film.label': "Feito para partilhar.",
-  'film.summary': "Abra uma sala. Ligue os seus dispositivos. Envie o que quiser.",
+  'film.summary': "Uma fotografia, texto e uma ligação, um PDF, um ficheiro ZIP e um vídeo passam do telemóvel para o portátil no ShareTexts.",
   'film.play': "Reproduzir filme",
   'film.pause': "Pausar filme",
   'film.watch': "Ver o filme",

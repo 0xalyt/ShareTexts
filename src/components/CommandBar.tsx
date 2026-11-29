@@ -371,12 +371,12 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                       className={cn(
                         'w-full flex items-center justify-between px-3.5 py-2.5 rounded-[12px] text-[16px] transition-colors',
                         l.code === lang
-                          ? 'bg-ember/[0.08] dark:bg-ember/[0.12] font-medium text-apple-ink dark:text-white'
+                          ? 'bg-interaction font-medium text-apple-ink dark:text-white'
                           : 'text-apple-ink dark:text-white/85 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
                       )}
                     >
                       <span>{l.native}</span>
-                      {l.code === lang && <AlloSymbol name="check" size={16} className="text-ember dark:text-ember" />}
+                      {l.code === lang && <AlloSymbol name="check" size={16} className="text-apple-ink" />}
                     </button>
                   ))}
                 </div>
@@ -420,14 +420,14 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                             className={cn(
                               'w-full flex items-center gap-3 px-3 py-2.5 rounded-[12px] text-[16px] text-left transition-colors duration-100',
                               active
-                                ? 'bg-ember/[0.08] dark:bg-ember/[0.13] text-apple-ink dark:text-white font-medium'
+                                ? 'bg-interaction text-apple-ink dark:text-white font-medium'
                                 : 'text-apple-ink/80 dark:text-white/80 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
                             )}
                           >
                             <span className={cn(
                               'flex items-center justify-center w-8 h-8 rounded-[12px] shrink-0 transition-colors',
                               active
-                                ? 'bg-ember/[0.12] dark:bg-ember/[0.2] text-ember dark:text-azure-400'
+                                ? 'bg-interaction text-apple-ink'
                                 : 'bg-black/[0.045] dark:bg-white/[0.06] text-apple-ink-muted dark:text-white/65'
                             )}>
                               {cmd.icon}

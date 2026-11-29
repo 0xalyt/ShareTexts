@@ -33,7 +33,7 @@ export function GlassCircleButton({
   const classes = cn(
     'press inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full',
     'text-apple-ink dark:text-white',
-    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ember',
+    'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
     tone === 'glass' ? 'glass' : 'bg-apple-canvas dark:bg-apple-tile-1',
     disabled && 'opacity-40',
     className,

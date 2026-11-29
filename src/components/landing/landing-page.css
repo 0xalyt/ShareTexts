@@ -107,8 +107,8 @@ html[st-theme-vt]:has(.landing-header) {
   box-shadow: none;
 }
 .landing-shortcut .intent-surface:focus-within {
-  border-color: var(--color-ember);
-  box-shadow: 0 0 0 3px rgb(240 100 19 / .1);
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus) 16%, transparent);
 }
 .landing-shortcut input::placeholder { color: var(--color-apple-ink-muted); opacity: 1; }
 .landing-shortcut [data-testid="intent-submit"] { border-radius: 12px; box-shadow: none; color: #1d1d1f; transition-property: transform, box-shadow; }
@@ -149,7 +149,7 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-browser-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .landing-quiet-button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--color-apple-divider); border-radius: 12px; background: var(--color-apple-canvas); font-size: 13px; line-height: 1.5; font-weight: 500; cursor: pointer; text-align: center; transition: transform var(--motion-micro) var(--ease-out); }
 .landing-quiet-button > svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 1.5; }
-.landing-quiet-button:focus-visible { outline: 2px solid var(--color-ember); outline-offset: 4px; }
+.landing-quiet-button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
 .landing-quiet-button:active { transform: scale(.96); }
 /* Keep the live region mounted without an empty row in the idle card. */
 .landing-browser-feedback { grid-column: 1 / -1; margin-top: 8px; font-size: 12px; line-height: 1.6; color: var(--color-apple-ink-muted); }
@@ -174,10 +174,10 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-story .landing-browser-feedback { max-width: none; font-size: var(--text-meta); }
 .landing-story .landing-browser-feedback:empty { margin: 0; }
 .landing-story p { max-width: 40ch; margin-top: 8px; font-size: 16px; line-height: 1.6; color: var(--color-apple-ink-muted); text-wrap: pretty; }
-.landing-text-action { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px; padding-block: 8px; color: var(--color-ember-ink); font-size: 13px; font-weight: 600; text-align: start; cursor: pointer; }
+.landing-text-action { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 12px; padding-block: 8px; color: var(--color-apple-ink); font-size: 13px; font-weight: 600; text-align: start; cursor: pointer; }
 .landing-text-action svg { width: 16px; height: 16px; flex-shrink: 0; transition: transform 180ms cubic-bezier(.2,.8,.2,1); }
 .landing-text-action:active { transform: scale(.98); }
-.landing-text-action:focus-visible { outline: 2px solid var(--color-ember); outline-offset: 4px; border-radius: 8px; }
+.landing-text-action:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; border-radius: 8px; }
 .landing-faq { display: grid; grid-template-columns: minmax(0,1fr); align-items: start; gap: 32px; border-top: 1px solid var(--color-apple-divider); }
 .landing-faq-list ul { border-top: 0; }
 .landing-faq-list h3 > button, .landing-faq-list h3 > span { text-align: start; padding-block: 20px; }
@@ -189,7 +189,7 @@ html[st-theme-vt]:has(.landing-header) {
 .dark .landing-intro .landing-actions [data-testid="home-receive"] { --gloss-fill: #262626; --gloss-inner: inset 0 1px 0 rgb(255 255 255 / .06); color: var(--color-apple-ink); }
 .dark .landing-shortcut .intent-surface { background: transparent; box-shadow: none; }
 .dark .landing-shortcut input::placeholder { color: #a1a1a6; }
-.dark .landing-text-action, .dark .landing-pair-link, .dark .landing-file-paper { color: var(--color-ember); }
+.dark .landing-text-action, .dark .landing-pair-link, .dark .landing-file-paper { color: var(--color-apple-ink); }
 
 @media (hover:hover) and (pointer:fine) {
   .landing-browser-marquee:hover .landing-browser-track { animation-play-state: paused; }

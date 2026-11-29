@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  'nearby.connect': '連線',
   "send.registering": "正在完成設定…",
   "receive.paste": "貼上代碼",
   "receive.pasteHint": "輸入或貼上另一部裝置上的六位數代碼。",
@@ -119,7 +120,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'film.to': "到另一個螢幕。",
   'film.title': "ShareTexts 產品短片",
   'film.label': "為分享而生。",
-  'film.summary': "開啟房間。連接裝置。直接傳送。",
+  'film.summary': "在 ShareTexts 中，照片、文字、連結、PDF、ZIP 檔案和影片從手機傳到筆記型電腦。",
   'film.play': "播放短片",
   'film.pause': "暫停短片",
   'film.watch': "觀看短片",

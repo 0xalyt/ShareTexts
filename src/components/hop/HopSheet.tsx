@@ -12,6 +12,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { Copy, Download, FileText, RotateCcw, Undo2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
+import { Emoji } from '../Emoji';
 import { MessageComposer } from '../MessageComposer';
 import { ConfirmSheet } from '../ConfirmSheet';
 import { Sheet } from '../ui/Sheet';
@@ -360,7 +361,7 @@ export function HopSheet({
   const fourEmoji = (list: string[]) => (
     <div className="hop-emoji my-8 flex items-center justify-center gap-3" data-testid="hop-emoji" role="img" aria-label={list.join(' ')}>
       {list.map((e, i) => (
-        <span key={i} style={{ animationDelay: `${i * 40}ms` }} className="flex h-16 w-16 items-center justify-center rounded-[16px] bg-apple-parchment text-[34px] leading-none dark:bg-white/[0.06]">{e}</span>
+        <span key={i} style={{ animationDelay: `${i * 40}ms` }} className="flex h-16 w-16 items-center justify-center rounded-[16px] bg-apple-parchment text-[34px] leading-none dark:bg-white/[0.06]"><Emoji char={e} size={40} /></span>
       ))}
     </div>
   );
@@ -517,7 +518,7 @@ export function HopSheet({
                       <li key={`${e.dir}:${e.id}`} className={cn('flex flex-col', mine ? 'items-end' : 'items-start')} data-testid={mine ? 'hop-out' : 'hop-in'} data-state={e.state}>
                         <div className={cn(
                           'hop-message min-w-0 max-w-[88%] rounded-[16px] px-4 py-3 text-[15px] leading-relaxed text-apple-ink dark:text-white',
-                          mine ? 'bg-ember/12 dark:bg-ember/20' : 'border border-apple-divider/70 bg-white dark:border-white/10 dark:bg-white/[0.06]',
+                          mine ? 'bg-message-sent' : 'border border-apple-divider/70 bg-white dark:border-white/10 dark:bg-white/[0.06]',
                         )}>
                           {isText ? (
                             e.kind === 'link'
@@ -588,7 +589,7 @@ export function HopSheet({
               <button type="button" onClick={() => fileRef.current?.click()} aria-label={t('hop.composer.attach')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-apple-divider/70 bg-white text-apple-ink shadow-sm hover:bg-apple-parchment dark:border-white/[0.08] dark:bg-apple-tile-2 dark:text-white dark:hover:bg-apple-tile-3">
                 <AlloSymbol name="plus" size={20} />
               </button>
-              <div className="relative min-w-0 flex-1 rounded-[24px] st-lens st-lens-quiet focus-within:ring-2 focus-within:ring-ember/25">
+              <div className="relative min-w-0 flex-1 rounded-[24px] st-lens st-lens-quiet focus-within:ring-2 focus-within:ring-focus/25">
                 <MessageComposer
                   inputRef={inputRef}
                   input={{
