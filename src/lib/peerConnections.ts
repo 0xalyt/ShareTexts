@@ -34,7 +34,11 @@ export class PeerConnectionManager {
    *  uses this to keep `partnerConnected` truthful without polling. */
   public onAnyLinkChange: ((participantId: string) => void) | null = null;
 
-  constructor(private roomId: string, private secret: string) {
+  constructor(
+    private roomId: string,
+    private secret: string,
+    private canConnect: (participantId: string) => boolean = () => true,
+  ) {
     // Lazy reap cadence: check every minute, act rarely.
     this.reapTimer = setInterval(() => this.reapIdle(), 60_000);
     if (typeof this.reapTimer === 'object' && 'unref' in this.reapTimer) {
@@ -54,6 +58,7 @@ export class PeerConnectionManager {
 
   /** Retry only an unavailable peer; never churn a healthy link or upload. */
   retryLink(participantId: string): PeerManager | null {
+    if (!this.canConnect(participantId)) return null;
     const pm = this.get(participantId);
     if (!pm || pm.isDestroyed()) return null;
     if (!pm.isReady()) pm.retryConnection();
@@ -76,6 +81,7 @@ export class PeerConnectionManager {
     },
     factory: () => Promise<PeerManager>
   ): Promise<PeerManager> {
+    if (!this.canConnect(participantId)) return Promise.reject(new Error('device is offline'));
     const existing = this.links.get(participantId);
     if (existing && !existing.isDestroyed()) return Promise.resolve(existing);
     const inFlight = this.pending.get(participantId);
@@ -86,10 +92,15 @@ export class PeerConnectionManager {
         pm.destroy();
         throw new Error('room link manager destroyed');
       }
+      if (!this.canConnect(participantId)) {
+        pm.destroy();
+        throw new Error('device is offline');
+      }
       this.links.set(participantId, pm);
       // Per-link lifecycle → the room-scoped hooks, scoped to THIS participant.
       const prevOpen = pm.onOpen;
       pm.onOpen = () => {
+        if (this.destroyed || this.links.get(participantId) !== pm || !this.canConnect(participantId)) return;
         prevOpen?.();
         hooks.onOpen?.();
         this.onAnyLinkChange?.(participantId);

@@ -844,7 +844,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           }
         }
         pcmRef.current?.destroy();
-        pcmRef.current = new PeerConnectionManager(stored.roomId, stored.secret);
+        pcmRef.current = new PeerConnectionManager(stored.roomId, stored.secret, id => roomRoster.canConnect(id));
         setPcm(pcmRef.current); // fan-out legs route through per-recipient links
         setSession(s => ({
           ...s,
@@ -962,7 +962,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
               roomRoster.applySnapshot(res.roster as never);
             }
             pcmRef.current?.destroy();
-            pcmRef.current = new PeerConnectionManager(res.roomId, res.secret);
+            pcmRef.current = new PeerConnectionManager(res.roomId, res.secret, id => roomRoster.canConnect(id));
             setPcm(pcmRef.current); // fan-out legs route through per-recipient links
             setRecipients([]); // a new room starts unaddressed — never carry a stale selection
             saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
@@ -1191,7 +1191,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       roomRoster.applySnapshot(roster as never);
     }
     pcmRef.current?.destroy();
-    pcmRef.current = new PeerConnectionManager(roomId, secret);
+    pcmRef.current = new PeerConnectionManager(roomId, secret, id => roomRoster.canConnect(id));
     setPcm(pcmRef.current); // fan-out legs route through per-recipient links
     saveStoredSession({ roomId, secret, isCreator: false, createdAt, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
     connMachine.to('PAIRING');
