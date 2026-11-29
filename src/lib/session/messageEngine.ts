@@ -762,6 +762,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         if (oldest !== undefined) pendingFilesRef.current.delete(oldest);
       }
     }
+    for (const rid of recipientIds) activeRecipientOps.current.add(msgId + ':' + rid);
     setSession(s => ({ ...s, messages: [...s.messages, msg] }));
     if (file && attachment) {
       updateMessageAttachment(msgId, { url: URL.createObjectURL(file) });
@@ -770,6 +771,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     }
 
     const setRecipientState = (rid: string, patch: Partial<RecipientTransferPatch>) => {
+      if (cancelledRecipients.current.has(msgId + ':' + rid) && patch.state !== 'cancelled') return;
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => {
@@ -786,6 +788,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         checksum = c;
         updateMessageAttachment(msgId, { checksum: c });
         for (const rid of recipientIds) {
+          if (cancelledRecipients.current.has(msgId + ':' + rid)) continue;
           const pm = getPeerForRecipient(rid);
           void pm?.sendFileHash(transferIds[rid], c);
         }
@@ -793,8 +796,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     }
 
     await Promise.all(recipientIds.map(async (rid) => {
+      try {
+      if (cancelledRecipients.current.has(msgId + ':' + rid)) return;
       setRecipientState(rid, { state: file ? 'waiting' : 'sending', startedAt: Date.now() });
-      activeRecipientOps.current.add(msgId + ':' + rid);
       const ok = await schedulerRef.current.enqueue({
         opId: msgId + ':' + rid,
         recipientId: rid,
@@ -834,8 +838,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           }
         },
       });
-      activeRecipientOps.current.delete(msgId + ':' + rid);
       if (!ok) setRecipientState(rid, { state: 'cancelled', completedAt: Date.now() });
+      } finally { activeRecipientOps.current.delete(msgId + ':' + rid); }
     }));
     // Durable copies only matter for retry; keep them (pendingFilesRef) —
     // per-recipient retries below reuse the same File.

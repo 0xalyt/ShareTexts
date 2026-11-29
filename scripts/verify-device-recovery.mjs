@@ -13,7 +13,7 @@ const bundle = await build({
     builder.onResolve({ filter: /transferStore$/ }, () => ({ path: 'storage', namespace: 'engine-test' }));
     builder.onLoad({ filter: /.*/, namespace: 'engine-test' }, ({ path }) => ({ contents: path === 'react'
       ? 'export const useRef=value=>({current:value}); export const useCallback=fn=>fn; export const useEffect=()=>{};'
-      : 'export const saveSendable=async(id,file)=>globalThis.__sendables.set(id,file); export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
+      : 'export const saveSendable=async(id,file)=>{await globalThis.__writeGate;globalThis.__sendables.set(id,file)}; export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
   } }],
 });
 const { useMessageEngine, TransferInterruptedError } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
@@ -178,3 +178,22 @@ for (const classic of [true, false]) {
   primaryPeer = laptop;
 }
 console.log('PASS classic and focused uploads stay paused on link replacement, then Resume restores the same wire id');
+
+let releaseSave;
+globalThis.__writeGate = new Promise(resolve => { releaseSave = resolve; });
+session.messages = [];
+tablet.bytes = []; tablet.frames = [];
+current = engine();
+const preparing = current.sendMessage('', { ...attachment, id: crypto.randomUUID() }, file);
+const preparingId = session.messages[0].id;
+assert.equal(session.messages[0].attachment.status, 'preparing');
+current.cancelRecipient(preparingId, 'tablet');
+releaseSave();
+await preparing;
+assert.equal(session.messages[0].attachment.recipients[0].state, 'cancelled', 'finishing local persistence must not resurrect Cancelled as Waiting');
+assert.equal(tablet.bytes.length, 0);
+current = engine();
+await current.handleChannelOpen(tablet);
+await new Promise(setImmediate);
+assert.equal(tablet.bytes.length, 0, 'a replacement link must not recover a cancelled Preparing upload');
+console.log('PASS Cancel during initial file persistence survives reconnect without sending bytes');
