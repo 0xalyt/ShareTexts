@@ -1029,7 +1029,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               initial={session.partnerName ? { opacity: 0, y: 3 } : false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              className="text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 max-w-[calc(100%_-_1rem)] sm:max-w-[190px]"
+              className={cn(
+                'text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 sm:max-w-[190px]',
+                // Only a single peer has a status dot beside its name.
+                isMultiRoom ? 'max-w-full' : 'max-w-[calc(100%_-_1rem)]'
+              )}
             >
               {others.length > 1
                 ? <><span className="sm:hidden">{t('room.connectedCompact', { count: connected })}</span><span className="hidden sm:inline">{connectedLabel}</span></>
