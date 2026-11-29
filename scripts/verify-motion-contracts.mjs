@@ -31,6 +31,7 @@ import { TransferStamp } from '/src/components/TransferStamp';
 import { AttachmentPanel, AttachmentTrigger } from '/src/components/AttachmentPanel';
 import { SavedItemsOverlay } from '/src/components/SavedItemsOverlay';
 import { DevicePicker } from '/src/components/DevicePicker';
+import { EmojiReaction } from '/src/components/spaceui/EmojiReaction';
 import { saveItem } from '/src/lib/savedStore';
 import { initMotionIntent } from '/src/lib/motionIntent';
 import '/src/index.css';
@@ -66,6 +67,7 @@ function Fixture() {
   return <MotionConfig reducedMotion="user"><I18nProvider>
     <main style={{ padding: 16, width: 320 }}>
       <button id="surface-open" onClick={() => setSurface(true)}>Open surface</button>
+      <div data-reaction-anchor style={{ marginTop: 160, height: 120, display: 'flex', alignItems: 'center' }}><EmojiReaction triggerLabel="React" onReact={() => setCalls(n => n + 1)} /></div>
       <button id="saved-open" onClick={() => setSavedOpen(true)}>Open library</button>
       <button id="picker-open" onClick={() => setPickerOpen(true)}>Open recipients</button>
       <AnimatePresence>{pickerOpen && <motion.div initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 }}><DevicePicker peers={[{ id: 'phone', name: 'Phone', platform: 'phone', link: 'connected' }]} selected={[]} onToggle={() => {}} onSelectAll={() => {}} onClear={() => {}} onClose={() => setPickerOpen(false)} /></motion.div>}</AnimatePresence>
@@ -86,7 +88,7 @@ function Fixture() {
       <section className="st-task" style={{ marginTop: 24 }}>
         <button id="guide" onClick={() => setGuide(n => n + 1)}>Show handoff</button>
         {guide > 0 && <div key={guide}><PairingGuide /><PairingGuide receiving /><ConnectHandshake phase={connected ? 'connected' : 'connecting'} /></div>}
-        <TransferStamp name="notes.pdf" complete={complete} />
+        <TransferStamp name="notes.pdf" complete={complete} active={!complete} />
         <output id="selected">{selected}</output>
         <div style={{ position: 'relative', marginTop: 280 }}>
           <AttachmentTrigger isOpen={menu} onToggle={() => setMenu(v => !v)} buttonRef={trigger} />
@@ -166,6 +168,102 @@ try {
         assert.equal(await surface.evaluate(el => el.getAnimations().length), 0);
         await page.locator('#surface-close').click();
         await surface.waitFor({ state: 'detached' });
+        // Keyboard intent must settle an active pointer entrance on its own,
+        // without a click/state update in the owning component.
+        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await page.evaluate(() => window.contracts.setSlowSurface(true));
+        await page.locator('#surface-open').click();
+        assert.ok(Number(await surface.evaluate(el => getComputedStyle(el).opacity)) < 0.5);
+        await page.keyboard.press('Shift');
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await surface.evaluate(el => getComputedStyle(el).opacity), '1', 'Keyboard intent did not settle pointer entrance');
+        await page.locator('#surface-close').focus();
+        await page.keyboard.press('Enter');
+        await surface.waitFor({ state: 'detached' });
+        await page.evaluate(() => window.contracts.setSlowSurface(false));
+        await page.emulateMedia({ reducedMotion });
+
+        // The palette carries all six choices; no delayed child entrance.
+        await page.setViewportSize({ width: 320, height: 760 });
+        const reaction = page.getByRole('button', { name: 'React', exact: true });
+        await page.evaluate(() => {
+          window.reactionEscapeLeaks = 0;
+          window.addEventListener('keydown', event => { if (event.key === 'Escape') window.reactionEscapeLeaks++; });
+        });
+        await reaction.click();
+        const emojiItems = page.locator('[data-emoji]');
+        assert.equal(await emojiItems.count(), 6);
+        assert.deepEqual(await emojiItems.evaluateAll(items => items.map(el => getComputedStyle(el).opacity)), Array(6).fill('1'));
+        await until(() => page.locator('[data-reaction-palette] [role="menu"]').evaluate(el => {
+          const menu = el.getBoundingClientRect();
+          const message = document.querySelector('[data-reaction-anchor]').getBoundingClientRect();
+          return menu.left >= 15 && menu.right <= innerWidth - 15 && (menu.bottom <= message.top - 15 || menu.top >= message.bottom + 15);
+        }), Boolean, 'Reaction menu must clear its message and retain screen margins');
+        await page.keyboard.press('End');
+        assert.equal(await emojiItems.last().evaluate(el => el === document.activeElement), true);
+        await page.keyboard.press('Escape');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        assert.equal(await page.evaluate(() => window.reactionEscapeLeaks), 0, 'Reaction Escape leaked to room shortcut');
+        assert.equal(await reaction.evaluate(el => el === document.activeElement), true, 'Escape must return to the reaction trigger');
+        await reaction.focus();
+        await page.keyboard.press('Enter');
+        assert.equal(await page.locator('[data-reaction-palette]').getAttribute('data-motion-entry'), 'quiet');
+        await page.keyboard.press('Escape');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        await reaction.click();
+        await page.evaluate(() => document.querySelector('main').dispatchEvent(new Event('scroll')));
+        await emojiItems.first().waitFor({ state: 'detached' });
+        assert.equal(await reaction.getAttribute('aria-expanded'), 'false', 'Scrolling must dismiss a portaled reaction menu');
+        await reaction.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Tab');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        assert.equal(await page.locator('#saved-open').evaluate(el => el === document.activeElement), true, 'Tab must continue after the trigger in room order');
+        await reaction.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Shift+Tab');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        assert.equal(await page.locator('#surface-open').evaluate(el => el === document.activeElement), true, 'Shift+Tab must continue before the trigger in room order');
+        await reaction.click();
+        await page.locator('#saved-open').focus();
+        await emojiItems.first().waitFor({ state: 'detached' });
+        // Own-message controls sit at the left of a clipped chat column.
+        // Every choice must remain hit-testable, not only inside the viewport.
+        await page.setViewportSize({ width: 1280, height: 844 });
+        await page.evaluate(() => {
+          const main = document.querySelector('main');
+          main.style.marginLeft = '560px';
+          main.style.overflow = 'hidden';
+        });
+        await reaction.click();
+        await until(() => emojiItems.evaluateAll(items => items.every(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })), Boolean, 'All reactions must escape chat-pane clipping');
+        await page.keyboard.press('Escape');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        await page.evaluate(() => {
+          const anchor = document.querySelector('[data-reaction-anchor]');
+          anchor.style.height = '1400px';
+          anchor.style.marginTop = '-500px';
+        });
+        await reaction.click();
+        await until(() => emojiItems.evaluateAll(items => items.every(el => {
+          const r = el.getBoundingClientRect();
+          return r.top >= 16 && r.bottom <= innerHeight - 16 &&
+            el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })), Boolean, 'Tall messages must keep all reaction choices on screen');
+        await page.keyboard.press('Escape');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        await page.evaluate(() => {
+          const main = document.querySelector('main');
+          main.style.marginLeft = '';
+          main.style.overflow = '';
+          const anchor = document.querySelector('[data-reaction-anchor]');
+          anchor.style.height = '120px';
+          anchor.style.marginTop = '160px';
+        });
+        await page.setViewportSize({ width: 390, height: 844 });
         // A ten-second entrance cannot finish naturally during this check.
         // Sample two painted frames after the actual media-change event,
         // not after a polling window that also permits normal completion.
@@ -283,6 +381,10 @@ try {
         const stamp = page.locator('[data-testid="transfer-stamp"]');
         assert.equal(await stamp.getAttribute('data-complete'), 'false');
         assert.equal(await stamp.locator('.st-transfer-stamp-check').evaluate(el => getComputedStyle(el).opacity), '0');
+        // A transfer starts from a stable tray; keyboard feedback remains still.
+        await page.keyboard.press('Shift');
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await stamp.locator('[data-testid="transfer-stamp-file"]').evaluate(el => getComputedStyle(el).transform), 'none');
         const before = await stamp.boundingBox();
         await page.evaluate(() => window.contracts.setComplete(true));
         await until(() => stamp.locator('.st-transfer-stamp-check').evaluate(el => getComputedStyle(el).opacity), value => value === '1', 'Completion stamp did not arrive');
