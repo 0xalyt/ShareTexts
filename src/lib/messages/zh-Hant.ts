@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  'nearby.connect': '連線',
   "send.registering": "正在完成設定…",
   "receive.paste": "貼上代碼",
   "receive.pasteHint": "輸入或貼上另一部裝置上的六位數代碼。",

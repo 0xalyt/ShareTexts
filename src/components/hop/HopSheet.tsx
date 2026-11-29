@@ -12,6 +12,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { Copy, Download, FileText, RotateCcw, Undo2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
+import { Emoji } from '../Emoji';
 import { MessageComposer } from '../MessageComposer';
 import { ConfirmSheet } from '../ConfirmSheet';
 import { Sheet } from '../ui/Sheet';
@@ -360,7 +361,7 @@ export function HopSheet({
   const fourEmoji = (list: string[]) => (
     <div className="hop-emoji my-8 flex items-center justify-center gap-3" data-testid="hop-emoji" role="img" aria-label={list.join(' ')}>
       {list.map((e, i) => (
-        <span key={i} style={{ animationDelay: `${i * 40}ms` }} className="flex h-16 w-16 items-center justify-center rounded-[16px] bg-apple-parchment text-[34px] leading-none dark:bg-white/[0.06]">{e}</span>
+        <span key={i} style={{ animationDelay: `${i * 40}ms` }} className="flex h-16 w-16 items-center justify-center rounded-[16px] bg-apple-parchment text-[34px] leading-none dark:bg-white/[0.06]"><Emoji char={e} size={40} /></span>
       ))}
     </div>
   );
