@@ -238,7 +238,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     setSession(s => ({
       ...s,
       messages: s.messages.map(m => {
-        if (m.id !== messageId || !m.attachment || m.attachment.status === 'cancelled' || m.attachment.status === 'complete') return m;
+        if (m.id !== messageId || !m.attachment || ['cancelled', 'complete', 'paused'].includes(m.attachment.status ?? '')) return m;
         if (getPeer()?.isSendLoopActive(m.attachment.id)) return m;
         return { ...m, attachment: { ...m.attachment, status: 'interrupted' } };
       }),

@@ -5,6 +5,9 @@ import type { ChatMessage, RecipientTransfer } from '../types';
 export function withRecipientState(message: ChatMessage, participantId: string, patch: Partial<RecipientTransfer>): ChatMessage {
   const previous = message.attachment?.recipients ?? message.textRecipients;
   if (!previous) return message;
+  // Replacing a link aborts its loop; it must not erase an intentional pause.
+  if (patch.state === 'failed' && patch.error === 'interrupted'
+    && previous.some(recipient => recipient.recipientId === participantId && recipient.state === 'paused')) return message;
   const recipients = previous.map(recipient => recipient.recipientId === participantId ? { ...recipient, ...patch } : recipient);
   if (!message.attachment) return { ...message, textRecipients: recipients };
   const busy = recipients.some(recipient => ['pending', 'waiting', 'sending', 'paused'].includes(recipient.state));

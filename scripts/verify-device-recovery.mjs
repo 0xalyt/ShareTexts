@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 // Exercise the real engine with synchronous React refs and an in-memory
 // IndexedDB boundary. No browser, signaling service, or real sockets.
 const bundle = await build({
-  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine';", resolveDir: process.cwd() },
+  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc';", resolveDir: process.cwd() },
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
   bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
@@ -16,7 +16,7 @@ const bundle = await build({
       : 'export const saveSendable=async(id,file)=>globalThis.__sendables.set(id,file); export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
   } }],
 });
-const { useMessageEngine } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { useMessageEngine, TransferInterruptedError } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 globalThis.__sendables = new Map();
 const peer = id => ({
   boundId: id, frames: [], bytes: [], reactions: [],
@@ -31,12 +31,12 @@ const peer = id => ({
 });
 const laptop = peer('laptop'), tablet = peer('tablet');
 let session = { messages: [] };
-const engine = () => {
+const engine = (classic = false) => {
   const renderMessages = session.messages;
   const instance = useMessageEngine({
     getRoomId: () => 'private-test', getMessages: () => session.messages,
     getRenderMessages: () => renderMessages, getPeer: () => laptop,
-    getRecipients: () => ['tablet'], ensureLink: async () => true,
+    getRecipients: () => classic ? [] : ['tablet'], ensureLink: async () => true,
     setSession: update => { session = update(session); }, sendSeenWhenVisible() {},
   });
   instance.setPcm({ get: id => id === 'tablet' ? tablet : laptop });
@@ -137,3 +137,33 @@ current = engine(); await current.handleChannelOpen(tablet);
 await new Promise(setImmediate);
 assert.equal(tablet.bytes.length, 0, 'opening Tablet must not auto-resume a classic upload originally addressed to Laptop');
 console.log('PASS automatic legacy recovery remains restricted to its original peer');
+
+for (const classic of [true, false]) {
+  const target = classic ? laptop : tablet;
+  const originalSend = target.sendFile;
+  let rejectSend, beganSending;
+  const started = new Promise(resolve => { beganSending = resolve; });
+  target.sendFile = async (_file, wireId) => {
+    target.onLocalQueueStart?.(wireId);
+    target.onFileProgress?.(wireId, .3, file.size);
+    beganSending();
+    await new Promise((_resolve, reject) => { rejectSend = reject; });
+  };
+  target.bytes = [];
+  session.messages = [];
+  current = engine(classic);
+  const sending = current.sendMessage('', { ...attachment, id: crypto.randomUUID() }, file);
+  await started;
+  const pausedId = session.messages[0].id;
+  current = engine(classic);
+  current.pauseTransfer(pausedId);
+  assert.equal(session.messages[0].attachment.status, 'paused');
+  rejectSend(new TransferInterruptedError()); // Peer replacement aborts its old loop.
+  await sending;
+  assert.equal(session.messages[0].attachment.status, 'paused', 'a reconnect interruption must preserve the user pause');
+  await current.handleChannelOpen(target);
+  await new Promise(setImmediate);
+  assert.equal(target.bytes.length, 0, 'a reopened recipient must not auto-resume an intentionally paused upload');
+  target.sendFile = originalSend;
+}
+console.log('PASS classic and focused uploads stay paused across recipient link replacement');
