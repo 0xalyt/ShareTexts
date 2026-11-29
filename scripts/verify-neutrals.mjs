@@ -145,6 +145,15 @@ ok(ratio('e4e4e4', '181818') >= 4.5, 'dark ink on dark bg', `${ratio('e4e4e4', '
 ok(ratio('6e6e73', 'fbfbfd') >= 4.5, 'light ink-2 on light bg', `${ratio('6e6e73', 'fbfbfd').toFixed(2)}:1`);
 ok(ratio('f06413', '181818') >= 4.5, 'bright ember text on dark', `${ratio('f06413', '181818').toFixed(2)}:1`);
 
+// Read actual light tokens so a darker sent surface cannot silently make
+// its small delivery/completion labels fail AA (including lighter footers).
+console.log('\n[4] sent-message label contrast (>= 4.5:1)');
+const lightToken = (name) => css.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, 'i'))?.[1];
+for (const name of ['--color-apple-ink-muted', '--color-status-success-ink']) {
+  const contrast = ratio(lightToken(name), lightToken('--color-message-sent'));
+  ok(contrast >= 4.5, `${name} on sent messages`, `${contrast.toFixed(2)}:1`);
+}
+
 if (failures) {
   console.log(`\n${failures} NEUTRAL/CONTRAST CHECK(S) FAILED`);
   process.exit(1);

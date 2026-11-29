@@ -112,7 +112,7 @@
   --color-apple-canvas: #fbfbfd;
   --color-apple-parchment: #f5f5f7;
   --color-apple-ink: #1d1d1f;
-  --color-apple-ink-muted: #63636a;
+  --color-apple-ink-muted: #606066;
   --color-eyebrow: #6e6e73;
   --color-apple-blue: #f06413;
   --color-apple-blue-focus: #d9560e;
@@ -241,7 +241,7 @@
 
   /* ── Status — the two missing semantic pairs drift-prone code used to
      hand-mix. Soft = translucent fills for truth pills w/ ink-on-tint. */
-  --color-status-success-ink: #1d7a35;     /* success on soft, light theme   */
+  --color-status-success-ink: #176b2d;     /* AA on sent bubbles and soft success fills */
   --color-status-success-ink-dark: #4fd071;/* success on soft, dark theme    */
   --color-status-success-soft: rgba(52, 199, 89, 0.12);
   --color-status-warning-soft: rgba(255, 149, 0, 0.10);

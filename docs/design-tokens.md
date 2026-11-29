@@ -13,6 +13,8 @@ The landing keeps its orange Send action and small illustration accents.
 | `--color-interaction` (selected rows, device badges, code chips) | `#e9e9ed` | `#343434` |
 | `--color-message-sent` (text, links, files and Hop) | `#dedee3` | `#343434` |
 | `--color-focus` (keyboard rings, focused composer) | `#6e6e73` | `#b5b5ba` |
+| `--color-apple-ink-muted` (small delivery labels) | `#606066` | `#aaaaaa` |
+| `--color-status-success-ink` (completion labels) | `#176b2d` | `#4fd071` |
 
 Sent messages keep their alignment and corner tail as well as a different
 tone from received messages; ownership never relies on hue alone. Selected
