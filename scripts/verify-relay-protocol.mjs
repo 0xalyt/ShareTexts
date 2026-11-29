@@ -8,7 +8,7 @@ import { gotoPage } from './lib.mjs';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'sharetexts-relay-'));
 try {
-  const stub = 'export const getSocket=()=>({on(){},off(){},emit:(...args)=>globalThis.__relayFrames?.push(args)}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
+  const stub = 'export const getSocket=()=>({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>globalThis.__relayFrames?.push(args)}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
   await build({
     entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts'],
     bundle: true, platform: 'node', format: 'esm', outdir: directory,
@@ -288,6 +288,24 @@ try {
     lifecycle.destroy(); assertQuiet();
 
     await startLifecycle();
+    timeouts.get(lifecycle.relayFallbackTimer).fn();
+    let negotiations = 0;
+    lifecycle.onNegotiating = () => { negotiations++; };
+    lifecycle.sendOffer();
+    await settle();
+    assert.equal(negotiations, 0, 'a direct upgrade probe must not downgrade a usable relay to Connecting');
+    const probing = lifecycle.getPc();
+    probing.connectionState = 'failed'; probing.onconnectionstatechange();
+    assert.equal(disconnects, 0, 'failed direct ICE must not disconnect a usable relay');
+    assert.equal(lifecycle.isReady(), true);
+    globalThis.__socketConnected = false;
+    assert.equal(lifecycle.isReady(), false, 'a disconnected relay socket is not ready');
+    probing.onconnectionstatechange();
+    assert.equal(disconnects, 1, 'loss of both routes still disconnects honestly');
+    delete globalThis.__socketConnected;
+    lifecycle.destroy();
+
+    await startLifecycle();
     const slow = lifecycle.getPc();
     slow.remoteDescription = { type: 'answer' };
     lifecycle.onConnectionTypeChange = type => assert.equal(type, 'relay');
@@ -298,6 +316,7 @@ try {
     await settle();
     assert.equal(lifecycle.isRelayFallback, true, 'five-second relay remains usable');
     const channel = lifecycle.getDataChannel();
+    slow.connectionState = 'connected';
     channel.readyState = 'open';
     channel.onopen();
     await settle();
@@ -305,7 +324,7 @@ try {
     await tick(7500);
     assert.equal(intervals.size, 0);
     assertQuiet();
-    channel.onclose();
+    channel.readyState = 'closed'; channel.onclose();
     assert.equal(disconnects, 1, 'a real active-channel close still disconnects');
     assert.equal(lifecycle.lastFailureCode, 'DATA_CHANNEL_FAILED');
     lifecycle.destroy();
@@ -314,6 +333,7 @@ try {
     Object.assign(globalThis, { setInterval: originals.setInterval, clearInterval: originals.clearInterval, setTimeout: originals.setTimeout, clearTimeout: originals.clearTimeout, RTCPeerConnection: originals.pc });
     Date.now = originals.now;
     delete globalThis.__peerDiags;
+    delete globalThis.__socketConnected;
     connMachine.reset();
   }
   console.log('PASS ICE lifecycle: answered checking/connected waits, failure/20s ceiling retries, bounded unanswered/manual retries, stale teardown stays quiet, relay and late direct upgrade, genuine disconnect');

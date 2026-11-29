@@ -657,12 +657,23 @@ export class PeerManager {
   public onNegotiating?: () => void;
   public resolveRelayPeer?: () => string | null;
 
+  /** Reachability is the union of usable routes, not the ICE probe's state. */
+  public isReady(): boolean {
+    if (this.destroyed) return false;
+    return (this.dc?.readyState === 'open' && this.pc?.connectionState === 'connected')
+      || (this.isRelayFallback && getSocket().connected);
+  }
+
+  private notifyDirectDisconnect() {
+    if (!this.isReady()) this.onDisconnect?.();
+  }
+
   private sendOffer() {
     if (!this.pc || !this.peerId) return;
     // Real signal, not a timer: negotiation genuinely started (ICE is about
     // to run) — the UI moves from "Connecting…" to "Establishing secure
     // connection…" at this exact moment on both devices.
-    this.onNegotiating?.();
+    if (!this.isReady()) this.onNegotiating?.();
     this.pc.createOffer()
       .then(offer => this.pc!.setLocalDescription(offer))
       .then(() => {
@@ -740,7 +751,7 @@ export class PeerManager {
           // maps this code to copy that offers the code/QR/link fallback.
           this.lastFailureCode = 'ICE_FAILED';
         }
-        if (this.onDisconnect && st !== 'closed') this.onDisconnect();
+        if (st !== 'closed') this.notifyDirectDisconnect();
       }
     };
 
@@ -772,7 +783,7 @@ export class PeerManager {
       if (idle >= 10_000) {
         diag('webrtc.stall_disconnect', true, `idle ${idle}ms while disconnected`);
         this.stopDisconnectStallWatch();
-        if (this.onDisconnect) this.onDisconnect();
+        this.notifyDirectDisconnect();
         return;
       }
       this.disconnectStallTimer = setTimeout(check, Math.min(2000, 10_000 - idle + 250));
@@ -815,7 +826,7 @@ export class PeerManager {
       // If the PC didn't already record an ICE failure, a closed channel
       // before any open means the SCTP association died — classify it.
       if (!this.lastFailureCode && !this.isRelayFallback) this.lastFailureCode = 'DATA_CHANNEL_FAILED';
-      if (this.onDisconnect) this.onDisconnect();
+      this.notifyDirectDisconnect();
     };
   }
 
@@ -1004,7 +1015,7 @@ export class PeerManager {
       if (signal.type === 'offer') {
         diag('webrtc.offer_received', true, `from ${(from || '').slice(0, 8)}`);
         // The handshake is live on the receiving side too.
-        this.onNegotiating?.();
+        if (!this.isReady()) this.onNegotiating?.();
         // Handle SDP glare defensively (both sides offered) by rolling back
         // our local offer before accepting theirs.
         if (this.pc!.signalingState !== 'stable') {
@@ -1907,9 +1918,8 @@ export class PeerManager {
    */
   ensureOpen(timeoutMs = 12000): Promise<boolean> {
     if (this.destroyed) return Promise.resolve(false);
-    if (this.dc && this.dc.readyState === 'open') return Promise.resolve(true);
+    if (this.isReady()) return Promise.resolve(true);
     if (!this.peerId) return Promise.resolve(false);
-    if (this.isRelayFallback) return Promise.resolve(true);
     if (this.opening) return this.opening;
     this.opening = new Promise<boolean>((resolve) => {
       const prev = this.onOpen;
