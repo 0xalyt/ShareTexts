@@ -91,6 +91,8 @@ interface SessionContextValue {
   /** Recipients for the NEXT send (participant ids). */
   recipients: string[];
   activeDeviceId: string | null;
+  readMessageIds: ReadonlySet<string>;
+  markDeviceMessagesRead: (messageIds: string[]) => void;
   selectDeviceTab: (participantId: string | null) => void;
   toggleRecipient: (participantId: string) => void;
   selectAllRecipients: () => void;
@@ -132,6 +134,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       recipients: []
     };
   });
+
+  // Room-owned, so switching desktop/mobile layout cannot erase unread tabs.
+  const [readMessageIds, setReadMessageIds] = useState(() => new Set(session.messages.map(message => message.id)));
+  const markDeviceMessagesRead = useCallback((messageIds: string[]) => {
+    setReadMessageIds(previous => messageIds.some(id => !previous.has(id)) ? new Set([...previous, ...messageIds]) : previous);
+  }, []);
 
   // One-time identity bootstrap (in session/deviceIdentity.ts).
   useEffect(() => {
@@ -1610,6 +1618,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     activeDeviceRef.current = null;
     setActiveDeviceId(null);
+    setReadMessageIds(new Set(sessionRef.current.messages.map(message => message.id)));
     recipientsRef.current = [];
     setRecipients([]);
   }, [session.roomId]);
@@ -1630,7 +1639,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [peers, recipients]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, isRestoringSession, createSession, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, isRestoringSession, createSession, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

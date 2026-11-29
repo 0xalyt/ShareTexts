@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { ArrowUpDown, CircleSlash, Plus, Users } from 'lucide-react';
 import { useSession } from '../lib/SessionContext';
 import { useI18n } from '../lib/i18n';
@@ -12,8 +12,7 @@ import { deviceIconFor } from './deviceIcons';
  * Transfers and each participant's link remain owned by SessionProvider. */
 export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
   const { t } = useI18n();
-  const { session, peers, activeDeviceId, selectDeviceTab } = useSession();
-  const [read, setRead] = useState(() => new Set(session.messages.map(message => message.id)));
+  const { session, peers, activeDeviceId, selectDeviceTab, readMessageIds, markDeviceMessagesRead } = useSession();
   const scroll = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = scroll.current;
@@ -44,16 +43,12 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
   useEffect(() => {
     const markVisible = () => {
       if (document.visibilityState !== 'visible') return;
-      setRead(previous => {
-        const unread = session.messages.filter(message => !previous.has(message.id) && messageInDeviceTab(message, activeDeviceId));
-        if (!unread.length) return previous;
-        return new Set([...previous, ...unread.map(message => message.id)]);
-      });
+      markDeviceMessagesRead(session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)).map(message => message.id));
     };
     markVisible();
     document.addEventListener('visibilitychange', markVisible);
     return () => document.removeEventListener('visibilitychange', markVisible);
-  }, [activeDeviceId, session.messages]);
+  }, [activeDeviceId, session.messages, markDeviceMessagesRead]);
   useEffect(() => {
     scroll.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
   }, [activeDeviceId]);
@@ -61,7 +56,7 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
     const duplicates = others.filter(other => other.name === peer.name);
     const name = duplicates.length > 1 ? `${peer.name} ${duplicates.findIndex(other => other.id === peer.id) + 1}` : peer.name;
     const Icon = deviceIconFor(peer.platform);
-    const unread = session.messages.filter(message => message.sender === 'partner' && message.senderParticipantId === peer.id && !read.has(message.id)).length;
+    const unread = session.messages.filter(message => message.sender === 'partner' && message.senderParticipantId === peer.id && !readMessageIds.has(message.id)).length;
     const transferring = session.messages.some(message => messageInDeviceTab(message, peer.id) && message.attachment && ['sending', 'receiving', 'preparing', 'waiting', 'resuming'].includes(message.attachment.status ?? ''));
     const status = t(peer.link === 'connected' ? 'picker.ready' : peer.link === 'offline' ? 'picker.offline' : peer.link === 'failed' ? 'picker.failed' : peer.link === 'none' ? 'picker.idle' : 'picker.connecting');
     return { value: peer.id, ariaLabel: `${name}, ${status}${unread ? `, ${t('tabs.unread', { n: unread })}` : ''}`, label: <span className="device-tab-label" title={`${name} · ${status}`}>
