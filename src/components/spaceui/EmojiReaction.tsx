@@ -32,7 +32,7 @@ import { useMotionPreference } from '../../lib/useMotionPreference';
 import { DUR, SPRING } from '../../lib/motion/tokens';
 
 // Only the room's palette — six reactions, names hyphenated as on Emojipedia.
-// The list and the artwork/native switch live in src/lib/emoji.ts; the
+// The list and stable native characters live in src/lib/emoji.ts; the
 // picker just names the ids.
 const REACTION_NAMES: string[] = REACTIONS.map((r) => r.id);
 

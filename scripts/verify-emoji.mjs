@@ -7,10 +7,28 @@ const BASE = process.env.URL || 'http://localhost:3012';
 assert(['localhost', '127.0.0.1'].includes(new URL(BASE).hostname), 'Use a local app');
 assert(!existsSync('public/emoji-apple'), 'No bundled Apple artwork');
 const emojis = ['❤️', '👍', '😂', '😮', '🔥', '🙏'];
+async function verifyPalette(page) {
+  for (const emoji of emojis) {
+    const button = page.getByRole('menuitem', { name: 'React with ' + emoji, exact: true });
+    await button.click({ trial: true });
+    assert.equal(await button.locator('img').count(), 0, 'No reaction images');
+    const glyph = button.locator('[role="img"]');
+    assert.equal(await glyph.textContent(), emoji);
+    const box = await glyph.boundingBox();
+    assert(box && box.width === 30 && box.height === 30, 'Fixed emoji box');
+    assert(await button.evaluate(node => {
+      const r = node.getBoundingClientRect();
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      // Circular targets have no hit area in their bounding-box corners.
+      return [[r.left + 2, cy], [r.right - 2, cy], [cx, r.top + 2], [cx, r.bottom - 2]]
+        .every(([x, y]) => node.contains(document.elementFromPoint(x, y)));
+    }), 'Every option is fully visible and clickable, including beside the sidebar');
+  }
+}
 const browser = await launchBrowser();
 try {
-  const a = await browser.newContext();
-  const b = await browser.newContext();
+  const a = await browser.newContext({ viewport: { width: 1463, height: 1011 } });
+  const b = await browser.newContext({ viewport: { width: 1463, height: 1011 } });
   // Backstop: even a misconfigured build must never spend production quota.
   for (const ctx of [a, b]) {
     await ctx.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
@@ -29,24 +47,23 @@ try {
   await pb.getByText('Emoji rendering check', { exact: true }).waitFor();
 
   for (const theme of ['light', 'dark']) {
-    await pb.evaluate(theme => {
+    for (const page of [pa, pb]) await page.evaluate(theme => {
       localStorage.setItem('theme', theme);
       document.documentElement.classList.toggle('dark', theme === 'dark');
     }, theme);
-    await pb.getByRole('button', { name: 'React', exact: true }).first().click();
-    for (const emoji of emojis) {
-      const button = pb.getByRole('menuitem', { name: 'React with ' + emoji, exact: true });
-      assert.equal(await button.locator('img').count(), 0, 'No reaction images');
-      const glyph = button.locator('[role="img"]');
-      assert.equal(await glyph.textContent(), emoji);
-      const box = await glyph.boundingBox();
-      assert(box && box.width > 0 && box.height > 0, 'Visible fixed emoji box');
+    // Both sides, before and after a chip changes the trigger's position.
+    for (const page of [pa, pb]) {
+      await page.getByRole('button', { name: 'React', exact: true }).first().click();
+      await verifyPalette(page);
+      await page.keyboard.press('Escape');
     }
+    await pb.getByRole('button', { name: 'React', exact: true }).first().click();
     await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
     const chip = pa.locator('[data-testid^="reaction-chip-"]').first();
     await chip.waitFor();
     assert((await chip.textContent()).includes('❤️'), 'Unicode reaction arrived on other device');
     assert.equal(await chip.locator('img').count(), 0);
+    await verifyPalette(pb);
     await pb.locator('[data-testid^="reaction-chip-"]').first().click();
     await chip.waitFor({ state: 'detached' });
     console.log('PASS native picker and cross-device reaction in ' + theme);

@@ -117,11 +117,11 @@ function SelectionRing({ selected }: { selected: boolean }) {
  *  EmojiReaction (real source, vendored at spaceui/EmojiReaction.tsx) is the
  *  picker. Chips hang under the bubble: the number is how many OTHER devices
  *  in the room picked that emoji, and a chip lights ember when it is ours.
- *  One tap adds, the same tap removes. The picker is the real Apple-emoji
+ *  One tap adds, the same tap removes. The picker is a native Unicode
  *  bar — press to open, slide onto an emoji, hold to stream more — opening
  *  above the bubble on the bubble's own side (inside the column, so the
  *  attachment card's clipped bubble can never eat it). */
-// The room's six reactions, from the one switchable source (src/lib/emoji.ts)
+// The room's six reactions, from the shared source (src/lib/emoji.ts)
 // so the picker, the burst and these chips can never drift apart. `char` is
 // the native fallback / the key the room's reaction state uses.
 const REACTION_CHOICES: Array<{ name: string; char: string }> =
