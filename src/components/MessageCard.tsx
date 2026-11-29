@@ -745,6 +745,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   // received become 'restoring' (re-requested from the peer on reconnect).
   const lost = a.status === 'complete' && !a.url;
   const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
+  // The live byte readout already owns the total in these states.
+  const sizeInStatus = a.size > 0 && (a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming');
   // Media cards render the live status INSIDE the image/video placeholder;
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
@@ -882,12 +884,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
-                <span className="text-[12px] font-medium text-apple-ink-muted">
+                {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
                   {formatBytes(a.size)}
                   {a.type === 'image' && decodeFailed && (
                     <span className="hidden sm:inline"> · File kept — no preview available</span>
                   )}
-                </span>
+                </span>}
               </div>
             </div>
           )}
