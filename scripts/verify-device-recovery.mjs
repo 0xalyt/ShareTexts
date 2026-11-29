@@ -30,9 +30,10 @@ const peer = id => ({
 const laptop = peer('laptop'), tablet = peer('tablet');
 let session = { messages: [] };
 const engine = () => {
+  const renderMessages = session.messages;
   const instance = useMessageEngine({
     getRoomId: () => 'private-test', getMessages: () => session.messages,
-    getRenderMessages: () => session.messages, getPeer: () => laptop,
+    getRenderMessages: () => renderMessages, getPeer: () => laptop,
     getRecipients: () => ['tablet'], ensureLink: async () => true,
     setSession: update => { session = update(session); }, sendSeenWhenVisible() {},
   });
@@ -45,6 +46,7 @@ const attachment = { id: crypto.randomUUID(), type: 'file', name: file.name, siz
 let current = engine();
 await current.sendMessage('private', attachment, file);
 const message = session.messages.at(-1);
+current = engine();
 current.reactToMessage(message.id, 'x');
 assert.equal(laptop.reactions.length, 0, 'a targeted message ID must not be revealed in an unrelated peer reaction');
 laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: message.id }));
@@ -54,3 +56,32 @@ tablet.onMessage(JSON.stringify({ kind: 'resend_request', id: message.id }));
 await new Promise(setImmediate);
 assert.equal(tablet.bytes.length, 2, 'the original recipient can still recover the bytes');
 console.log('PASS recipient-restricted reactions and retained-file recovery');
+
+const durableFile = globalThis.__sendables.get(attachment.id);
+globalThis.__sendables.clear(); // A browser can evict its local source bytes.
+session.messages = [{ ...message, attachment: { ...message.attachment,
+  recipients: [{ recipientId: 'tablet', state: 'failed', retryable: true }], status: 'failed' } }];
+tablet.frames = []; tablet.bytes = [];
+current = engine(); // A refreshed page has no in-memory File references.
+await current.retryRecipient(message.id, 'tablet');
+assert.equal(tablet.frames.length, 0, 'a missing file source must never produce a metadata-only successful retry');
+assert.equal(session.messages[0].attachment.recipients[0].state, 'failed');
+assert.equal(session.messages[0].attachment.recipients[0].retryable, false);
+assert.equal(durableFile, file, 'focused uploads must persist their one shared source before starting');
+console.log('PASS missing-source retry remains failed without sending metadata');
+
+globalThis.__sendables.set(attachment.id, durableFile);
+const originalWireId = message.attachment.transferIds.tablet;
+session.messages = [];
+current = engine(); // Link handlers predate the asynchronous history restore.
+session.messages = [{ ...message, attachment: { ...message.attachment, status: 'interrupted',
+  recipients: [{ recipientId: 'tablet', state: 'sending', progress: .3 }, { recipientId: 'laptop', state: 'sent', progress: 1 }] } }];
+tablet.frames = []; tablet.bytes = []; laptop.bytes = [];
+await current.handleChannelOpen(tablet);
+await new Promise(setImmediate);
+assert.equal(tablet.bytes.length, 1, 'refresh must resume the incomplete recipient from durable bytes');
+assert.equal(tablet.bytes[0].id, originalWireId, 'resume must keep the recipient wire id and its receive floor');
+assert.equal(tablet.bytes[0].file, file);
+assert.equal(laptop.bytes.length, 0, 'a completed recipient must not be resent during another peer recovery');
+assert.equal(session.messages[0].attachment.recipients[0].state, 'sent');
+console.log('PASS focused upload refresh restores bytes and the same wire id, without resending successful legs');

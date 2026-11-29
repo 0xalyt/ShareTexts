@@ -155,6 +155,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // cleared when the session resets.
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
   const cancelledRecipients = useRef(new Set<string>());
+  const activeRecipientOps = useRef(new Set<string>());
   // Synchronous received-id ledger. The mirror above only updates on RENDER,
   // so two deliveries of the same message inside one batch (the classic case:
   // the data channel opens mid-transfer and BOTH it and the relay fallback
@@ -627,7 +628,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     if (deps.getRoomId() !== roomId || pm.isDestroyed()) return;
     // If a transfer was interrupted by the drop, resume it from the
     // position the peer actually received — never from zero.
-    void resumeInterruptedTransfers();
+    void resumeInterruptedTransfers(pm);
     // Honest late receipts: after a reload/rejoin, the OTHER device may
     // still be open with messages it sent us that never got confirmed. We
     // genuinely hold them (restored from localStorage), so confirm
@@ -653,13 +654,23 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    * + the missing chunk range; inbound transfers just flip back to
    * "Receiving…" — the sender re-registers and resumes on its side.
    */
-  const resumeInterruptedTransfers = async () => {
-    const pm = getPeer();
+  const resumeInterruptedTransfers = async (openedPeer?: PeerManager) => {
+    const pm = openedPeer ?? getPeer();
     if (!pm) return;
     for (const m of getMessages()) {
       const a = m.attachment;
       if (!a) continue;
-      if (m.sender === 'me' && a.recipients) continue; // per-recipient legs own recovery, never send them through the classic peer
+      if (m.sender === 'me' && a.recipients) {
+        const recipient = a.recipients.find(r => r.recipientId === pm.boundId);
+        const wireId = pm.boundId && a.transferIds?.[pm.boundId];
+        if (recipient && (['pending', 'waiting', 'sending'].includes(recipient.state)
+          || (recipient.state === 'failed' && recipient.error === 'interrupted'))
+          && (!wireId || !pm.isSendLoopActive(wireId))) {
+          void retryRecipient(m.id, recipient.recipientId, true);
+        }
+        continue;
+      }
+      if (m.sender === 'partner' && m.senderParticipantId && m.senderParticipantId !== pm.boundId) continue;
       // A 'sending' attachment WITHOUT active loop progress after a reload
       // is exactly the crashed-mid-send case: sendProgress (memory) died with
       // the page. The IDB sendable makes it resumable again.
@@ -724,6 +735,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     file: File | undefined,
     recipientIds: string[],
   ): Promise<void> => {
+    const generation = runtimeGeneration.current;
     const msgId = crypto.randomUUID();
     const baseAttachment = attachment
       ? { ...attachment, status: file ? ('preparing' as const) : ('complete' as const), url: undefined }
@@ -758,6 +770,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     setSession(s => ({ ...s, messages: [...s.messages, msg] }));
     if (file && attachment) {
       updateMessageAttachment(msgId, { url: URL.createObjectURL(file) });
+      await saveSendable(attachment.id, file);
+      if (generation !== runtimeGeneration.current) return;
     }
 
     const setRecipientState = (rid: string, patch: Partial<RecipientTransferPatch>) => {
@@ -785,6 +799,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
     await Promise.all(recipientIds.map(async (rid) => {
       setRecipientState(rid, { state: file ? 'waiting' : 'sending', startedAt: Date.now() });
+      activeRecipientOps.current.add(msgId + ':' + rid);
       const ok = await schedulerRef.current.enqueue({
         opId: msgId + ':' + rid,
         recipientId: rid,
@@ -792,6 +807,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         lane: file ? 'bulk' : 'control',
         run: async () => {
           const pm = await getOrCreateLink(rid);
+          if (generation !== runtimeGeneration.current) return;
           if (cancelledRecipients.current.has(msgId + ':' + rid)) return;
           if (!pm) {
             setRecipientState(rid, { state: 'failed', error: 'unavailable', completedAt: Date.now(), retryable: true });
@@ -822,6 +838,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           }
         },
       });
+      activeRecipientOps.current.delete(msgId + ':' + rid);
       if (!ok) setRecipientState(rid, { state: 'cancelled', completedAt: Date.now() });
     }));
     // Durable copies only matter for retry; keep them (pendingFilesRef) —
@@ -1041,7 +1058,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const msg = getMessages().find(m => m.id === messageId);
     if (!msg?.attachment || msg.sender !== 'me' || !pm.boundId
       || !messagePeerIds(msg, getPeer()?.boundId).includes(pm.boundId)) return;
-    const file = pendingFilesRef.current.get(messageId);
+    const file = pendingFilesRef.current.get(messageId) ?? await getSendable(msg.attachment.id);
     if (!file) {
       try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
       return;
@@ -1155,6 +1172,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     runtimeGeneration.current++;
     pendingFilesRef.current.clear();
     cancelledRecipients.current.clear();
+    activeRecipientOps.current.clear();
     receivedIdsRef.current.clear();
     progressRef.current.clear();
     pushBuffersRef.current.clear();
@@ -1168,12 +1186,17 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    * the receiver's reassembly is clean; recipients that already succeeded
    * are never touched (idempotent by recipient id on the logical message).
    */
-  const retryRecipient = async (messageId: string, recipientId: string): Promise<void> => {
-    const msg = getRenderMessages().find(m => m.id === messageId);
+  const retryRecipient = async (messageId: string, recipientId: string, resume = false): Promise<void> => {
+    const msg = getMessages().find(m => m.id === messageId);
     if (!msg) return;
     const recs = msg.attachment?.recipients ?? msg.textRecipients;
     const rec = recs?.find(r => r.recipientId === recipientId);
-    if (!rec || (rec.state !== 'failed' && rec.state !== 'cancelled')) return;
+    if (!rec || (!resume && rec.state !== 'failed' && rec.state !== 'cancelled')) return;
+    const opId = messageId + ':' + recipientId;
+    if (activeRecipientOps.current.has(opId)) return;
+    activeRecipientOps.current.add(opId);
+    const generation = runtimeGeneration.current;
+    try {
     cancelledRecipients.current.delete(messageId + ':' + recipientId);
     const setRecipientState = (patch: Partial<RecipientTransferPatch>) => {
       setSession(s => ({
@@ -1184,20 +1207,26 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         })
       }));
     };
-    setRecipientState({ state: 'waiting', progress: 0, error: undefined, startedAt: Date.now() });
-    const file = msg.attachment ? pendingFilesRef.current.get(messageId) : undefined;
+    const file = msg.attachment ? pendingFilesRef.current.get(messageId) ?? await getSendable(msg.attachment.id) : undefined;
+    if (generation !== runtimeGeneration.current) return;
+    if (msg.attachment && !file) {
+      setRecipientState({ state: 'failed', error: 'source-unavailable', retryable: false, completedAt: Date.now() });
+      return;
+    }
+    setRecipientState({ state: 'waiting', progress: resume ? rec.progress : 0, error: undefined, startedAt: Date.now() });
     const ok = await schedulerRef.current.enqueue({
       opId: messageId + ':' + recipientId,
       recipientId,
       lane: file ? 'bulk' : 'control',
       run: async () => {
         const pm = await getOrCreateLink(recipientId);
+        if (generation !== runtimeGeneration.current) return;
         if (cancelledRecipients.current.has(messageId + ':' + recipientId)) return;
         if (!pm) {
           setRecipientState({ state: 'failed', error: 'unavailable', completedAt: Date.now(), retryable: true });
           return;
         }
-        const wireId = crypto.randomUUID();
+        const wireId = resume && msg.attachment?.transferIds?.[recipientId] || crypto.randomUUID();
         setSession(s => ({
           ...s,
           messages: s.messages.map(m => {
@@ -1210,9 +1239,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           : undefined;
         const payloadMsg: ChatMessage = { ...msg, sender: 'partner', attachment: myAttachment, textRecipients: undefined };
         try {
+          if (resume && file) {
+            await pm.resumeTransfer(JSON.stringify(payloadMsg), file, wireId);
+          } else {
           await pm.send(JSON.stringify(payloadMsg));
           if (cancelledRecipients.current.has(messageId + ':' + recipientId)) { pm.cancelTransfer(wireId); return; }
           if (file && myAttachment) await pm.sendFile(file, wireId);
+          }
           setRecipientState({ state: 'sent', progress: 1, completedAt: Date.now() });
         } catch (e) {
           if (e instanceof TransferInterruptedError) {
@@ -1226,6 +1259,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       },
     });
     if (!ok) setRecipientState({ state: 'cancelled', completedAt: Date.now() });
+    } finally { activeRecipientOps.current.delete(opId); }
   };
 
   /** Delete this device's copy of one message. Local only, on purpose: a
