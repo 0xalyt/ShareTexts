@@ -70,11 +70,13 @@ try {
       }, theme);
       // Both sides, before and after a chip changes the trigger's position.
       for (const page of [pa, pb]) {
+        await page.locator('[class~="group/msg"]').first().hover();
         await page.getByRole('button', { name: 'React', exact: true }).first().click();
         await verifyPalette(page);
         await page.keyboard.press('Escape');
         await page.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
       }
+      await pb.locator('[class~="group/msg"]').first().hover();
       await pb.getByRole('button', { name: 'React', exact: true }).first().click();
       await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
       const chip = pa.locator('[data-testid^="reaction-chip-"]').first();
