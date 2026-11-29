@@ -194,9 +194,9 @@ try {
         const emojiItems = page.locator('[data-emoji]');
         assert.equal(await emojiItems.count(), 6);
         assert.deepEqual(await emojiItems.evaluateAll(items => items.map(el => getComputedStyle(el).opacity)), Array(6).fill('1'));
-        await until(() => page.locator('[data-slot="emoji-reaction"] [role="menu"]').evaluate(el => {
+        await until(() => page.locator('[data-reaction-palette] [role="menu"]').evaluate(el => {
           const menu = el.getBoundingClientRect();
-          const message = el.closest('[data-reaction-anchor]').getBoundingClientRect();
+          const message = document.querySelector('[data-reaction-anchor]').getBoundingClientRect();
           return menu.left >= 15 && menu.right <= innerWidth - 15 && (menu.bottom <= message.top - 15 || menu.top >= message.bottom + 15);
         }), Boolean, 'Reaction menu must clear its message and retain screen margins');
         await page.keyboard.press('End');
@@ -207,9 +207,29 @@ try {
         assert.equal(await reaction.evaluate(el => el === document.activeElement), true, 'Escape must return to the reaction trigger');
         await reaction.focus();
         await page.keyboard.press('Enter');
-        assert.equal(await page.locator('[data-slot="emoji-reaction"] [data-motion-entry]').getAttribute('data-motion-entry'), 'quiet');
+        assert.equal(await page.locator('[data-reaction-palette]').getAttribute('data-motion-entry'), 'quiet');
         await page.keyboard.press('Escape');
         await emojiItems.first().waitFor({ state: 'detached' });
+        // Own-message controls sit at the left of a clipped chat column.
+        // Every choice must remain hit-testable, not only inside the viewport.
+        await page.setViewportSize({ width: 1280, height: 844 });
+        await page.evaluate(() => {
+          const main = document.querySelector('main');
+          main.style.marginLeft = '560px';
+          main.style.overflow = 'hidden';
+        });
+        await reaction.click();
+        await until(() => emojiItems.evaluateAll(items => items.every(el => {
+          const r = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        })), Boolean, 'All reactions must escape chat-pane clipping');
+        await page.keyboard.press('Escape');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        await page.evaluate(() => {
+          const main = document.querySelector('main');
+          main.style.marginLeft = '';
+          main.style.overflow = '';
+        });
         await page.setViewportSize({ width: 390, height: 844 });
         // A ten-second entrance cannot finish naturally during this check.
         // Sample two painted frames after the actual media-change event,

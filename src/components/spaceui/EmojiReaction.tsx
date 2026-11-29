@@ -19,6 +19,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../lib/i18n';
 import type { ComponentProps, KeyboardEvent } from 'react';
 import { Slot } from '@radix-ui/react-slot';
@@ -66,7 +67,7 @@ const SIZES = {
 
 type Align = 'left' | 'center' | 'right';
 
-type Placement = { side: 'top' | 'bottom'; shift: number; tailX: number; clearance: number };
+type Placement = { side: 'top' | 'bottom'; left: number; top: number; tailX: number };
 
 const label = (name: string) => name.replaceAll('-', ' ');
 
@@ -92,9 +93,9 @@ function getPlacement(
   const side = message.top - height - GAP < EDGE ? 'bottom' : 'top';
   return {
     side,
-    shift,
+    left: anchored + shift,
     // A trigger can sit midway down a tall bubble. Clear the entire message.
-    clearance: Math.max(0, side === 'top' ? trigger.top - message.top : message.bottom - trigger.bottom),
+    top: side === 'top' ? message.top - height - GAP : message.bottom + GAP,
     // keeps the tail over the trigger whatever the alignment and shift are
     tailX: trigger.left + trigger.width / 2 - (anchored + shift),
   };
@@ -134,9 +135,9 @@ export function EmojiReaction({
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<Placement>({
     side: 'top',
-    shift: 0,
+    left: 0,
+    top: 0,
     tailX: 0,
-    clearance: 0,
   });
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -199,7 +200,8 @@ export function EmojiReaction({
       // whose target got detached mid-dispatch.
       if (openEventTs.current !== null && event.timeStamp === openEventTs.current) return;
       if (!(event.target as Node | null)?.isConnected) return;
-      if (!rootRef.current?.contains(event.target as Node)) close();
+      if (!rootRef.current?.contains(event.target as Node) &&
+          !barRef.current?.parentElement?.contains(event.target as Node)) close();
     };
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -300,14 +302,6 @@ export function EmojiReaction({
   const Trigger = asChild ? Slot : 'button';
 
   const top = placement.side === 'top';
-  const anchor =
-    align === 'left' ? 'left-0' : align === 'right' ? 'right-0' : 'left-1/2';
-  const centering = align === 'center' ? '-50%' : 0;
-  // right anchored bars pin their right edge, so a left margin cannot move them
-  const nudge =
-    align === 'right'
-      ? { marginRight: -placement.shift }
-      : { marginLeft: placement.shift };
 
   return (
       <div
@@ -316,24 +310,20 @@ export function EmojiReaction({
         className={cn('relative flex w-fit items-center', className)}
         {...props}
       >
-        <AnimatePresence initial={false}>
+        {typeof document !== 'undefined' && createPortal(<AnimatePresence initial={false}>
           {open && (
             <MotionSurface
-              className={cn(
-                'absolute z-30',
-                anchor,
-                top ? 'bottom-full' : 'top-full',
-              )}
+              data-reaction-palette
+              className="fixed z-30"
               initial={{
                 opacity: 0,
                 y: top ? 6 : -6,
                 scale: 0.98,
-                x: centering,
               }}
-              animate={{ opacity: 1, y: 0, scale: 1, x: centering }}
-              exit={{ opacity: 0, y: top ? 4 : -4, scale: 0.98, x: centering }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: top ? 4 : -4, scale: 0.98 }}
               transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 } }}
-              style={{ originY: top ? 1 : 0, ...nudge, ...(top ? { marginBottom: GAP + placement.clearance } : { marginTop: GAP + placement.clearance }) }}
+              style={{ originY: top ? 1 : 0, left: placement.left, top: placement.top }}
             >
               <div
                 ref={placeBar}
@@ -402,7 +392,7 @@ export function EmojiReaction({
               />
             </MotionSurface>
           )}
-        </AnimatePresence>
+        </AnimatePresence>, document.body)}
 
         <Trigger
           ref={setTriggerRef}
