@@ -291,6 +291,12 @@ export function EmojiReaction({
 
   const onMenuKeyDown = useCallback(
     (event: KeyboardEvent<HTMLDivElement>) => {
+      if (event.key === 'Tab') {
+        // Continue native tab order from the trigger, not the body portal.
+        close();
+        triggerRef.current?.focus();
+        return;
+      }
       const count = emojis.length;
       let next = activeIndex;
 
@@ -305,7 +311,7 @@ export function EmojiReaction({
       setActiveIndex(next);
       itemRefs.current[next]?.focus();
     },
-    [activeIndex, emojis.length],
+    [activeIndex, emojis.length, close],
   );
 
   const Trigger = asChild ? Slot : 'button';
@@ -340,6 +346,9 @@ export function EmojiReaction({
                 aria-label={t('msg.pickReaction')}
                 aria-orientation="horizontal"
                 onKeyDown={onMenuKeyDown}
+                onBlur={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) close();
+                }}
                 className={cn(
                   'relative flex items-center rounded-full shadow-[0_10px_30px_-12px_rgba(0,0,0,0.35)]',
                   SURFACE,

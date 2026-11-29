@@ -214,6 +214,19 @@ try {
         await page.evaluate(() => document.querySelector('main').dispatchEvent(new Event('scroll')));
         await emojiItems.first().waitFor({ state: 'detached' });
         assert.equal(await reaction.getAttribute('aria-expanded'), 'false', 'Scrolling must dismiss a portaled reaction menu');
+        await reaction.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Tab');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        assert.equal(await page.locator('#saved-open').evaluate(el => el === document.activeElement), true, 'Tab must continue after the trigger in room order');
+        await reaction.focus();
+        await page.keyboard.press('Enter');
+        await page.keyboard.press('Shift+Tab');
+        await emojiItems.first().waitFor({ state: 'detached' });
+        assert.equal(await page.locator('#surface-open').evaluate(el => el === document.activeElement), true, 'Shift+Tab must continue before the trigger in room order');
+        await reaction.click();
+        await page.locator('#saved-open').focus();
+        await emojiItems.first().waitFor({ state: 'detached' });
         // Own-message controls sit at the left of a clipped chat column.
         // Every choice must remain hit-testable, not only inside the viewport.
         await page.setViewportSize({ width: 1280, height: 844 });
