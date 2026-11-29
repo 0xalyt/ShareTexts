@@ -1262,6 +1262,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return;
     }
+    const selected = activeDeviceRef.current;
+    if (selected || roomRoster.size > 2) {
+      const targets = selected ? [selected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
+      await Promise.all(targets.map(async id => {
+        try {
+          await ensureLinkFor(id);
+          const pm = pcmRef.current?.retryLink(id);
+          roomRoster.setLink(id, pm?.isReady() ? 'connected' : 'reconnecting');
+        } catch { roomRoster.setLink(id, 'failed'); }
+      }));
+      return;
+    }
     if (peerManagerRef.current) peerManagerRef.current.destroy();
     const gen = ++pmGenerationRef.current;
     const pm = await createPeerManager(roomId, secret, false);

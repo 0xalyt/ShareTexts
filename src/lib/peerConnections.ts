@@ -52,6 +52,14 @@ export class PeerConnectionManager {
     return this.links.get(participantId) ?? null;
   }
 
+  /** Retry only an unavailable peer; never churn a healthy link or upload. */
+  retryLink(participantId: string): PeerManager | null {
+    const pm = this.get(participantId);
+    if (!pm || pm.isDestroyed()) return null;
+    if (!pm.isReady()) pm.retryConnection();
+    return pm;
+  }
+
   /** All live participant ids with links. */
   linked(): string[] {
     return [...this.links.keys()];
