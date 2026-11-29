@@ -603,6 +603,7 @@ const en = {
   'nearby.inviteTitle': '{name} wants to connect',
   'nearby.inviteBody': 'Start a direct transfer with this device?',
   'nearby.accept': 'Accept',
+  'nearby.connect': 'Connect',
   'nearby.decline': 'Decline',
   'nearby.connectAria': 'Connect to {name}',
   'nearby.visibleTitle': 'Nearby visibility',

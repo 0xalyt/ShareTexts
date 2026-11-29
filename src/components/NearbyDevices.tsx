@@ -6,7 +6,7 @@ import { useMotionPreference } from '../lib/useMotionPreference';
 import { DUR, SPRING } from '../lib/motion/tokens';
 // Gravity UI icons aliased onto the names this file already uses (the
 // slashed wifi glyph is the one Gravity has no equivalent for).
-import { ArrowRight, Zap, Eye, EyeOff, RefreshCw, Search, Check, X, QrCode, Link as Link2 } from 'lucide-react';
+import { Zap, Eye, EyeOff, RefreshCw, Search, X, QrCode, Link as Link2 } from 'lucide-react';
 import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { getSocket } from '../lib/socket';
@@ -16,6 +16,8 @@ import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
 import { DeviceArt } from './DeviceArt';
+import { NearbyDeviceCard } from './NearbyDeviceCard';
+import { hapticTick } from '../lib/haptics';
 import { StandardSwitch } from './StandardSwitch';
 import { productEvent } from '../lib/telemetry';
 import { cn } from '../lib/utils';
@@ -91,7 +93,8 @@ type OverlayTarget = NearbyDevice;
 /** Remembered devices store a name, not a kind — the same honest heuristic
  *  the old glyph used picks phone vs desktop for the recents art. */
 function kindFromName(name: string): 'phone' | 'tablet' | 'desktop' {
-  return /iphone|ipad|android|phone|mobile/i.test(name) ? 'phone' : 'desktop';
+  if (/ipad|tablet/i.test(name)) return 'tablet';
+  return /iphone|android|phone|mobile/i.test(name) ? 'phone' : 'desktop';
 }
 
 /** A settings row with a switch — the compact shape the visibility and
@@ -399,13 +402,15 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       const timer = setTimeout(() => { void answerInviteRef.current(true, inv); }, 0);
       return () => clearTimeout(timer);
     }
+    if (phaseRef.current.kind !== 'idle' || (overlayTarget && overlayTarget.id !== inv.from)) {
+      nearbyPresence.answerInvite(inv.from, false);
+      return;
+    }
     pendingInviteRef.current = inv;
-    if (phase.kind !== 'idle') return; // busy elsewhere — result will decline it
     if (overlayTarget && overlayTarget.id === inv.from) {
       setOverlayMode('incoming'); // same device — flip the popup in place
       return;
     }
-    if (overlayTarget) return; // a different popup is up — leave it
     setOverlayMode('incoming');
     setOverlayTarget({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
     productEvent('product.method_nearby');
@@ -416,16 +421,19 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
    *  side confirmed first) it accepts and creates the room; otherwise it
    *  sends OUR invite, and the other side's popup flips to incoming. */
   const handleOverlayConnect = useCallback(async (device: NearbyDevice) => {
+    if (phaseRef.current.kind !== 'idle') return;
+    hapticTick();
     setOverlayBusy(true);
     const pending = pendingInviteRef.current;
     if (pending && pending.from === device.id) {
       pendingInviteRef.current = null;
-      await answerInviteRef.current(true, { from: pending.from, name: pending.name, kind: pending.kind, browser: pending.browser, model: pending.model, gpu: pending.gpu });
+      await answerInviteRef.current(true, pending);
       setOverlayBusy(false);
       setOverlayTarget(null);
       return;
     }
-    setPhase({ kind: 'inviting', device });
+    phaseRef.current = { kind: 'inviting', device };
+    setPhase(phaseRef.current);
     setFailedDevice(null);
     const delivered = await nearbyPresence.invite(device.id);
     if (!delivered) {
@@ -435,10 +443,8 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       setPhase({ kind: 'error', text: t('nearby.failTitle', { name: device.name }) });
       return;
     }
-    // Delivered: the receiver's popup flips to its incoming form and its
-    // single "Yes" completes the pairing. The overlay closes when the
-    // invite result / connection takes over (or the user cancels).
-    setOverlayBusy(false);
+    // The receiver's acceptance completes pairing. Keep the action busy
+    // until acceptance, rejection or timeout resolves it.
   }, [t]);
 
   /** Cancel / ✕ / backdrop: close without deciding. A cooldown keeps the
@@ -486,11 +492,14 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
 
   /* --- outgoing invite (rows / recents) ----------------------------------- */
   const handleInvite = useCallback(async (device: NearbyDevice): Promise<boolean> => {
+    if (phaseRef.current.kind !== 'idle' && phaseRef.current.kind !== 'error') return false;
+    hapticTick();
     productEvent('product.method_nearby');
-    // A direct row tap supersedes whatever the popup was showing.
+    // A direct card tap supersedes whatever the popup was showing.
     setOverlayTarget(null);
     setOverlayBusy(false);
-    setPhase({ kind: 'inviting', device });
+    phaseRef.current = { kind: 'inviting', device };
+    setPhase(phaseRef.current);
     setFailedDevice(null);
     const delivered = await nearbyPresence.invite(device.id);
     if (!delivered) {
@@ -507,7 +516,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
   /* --- the invitee side: accept creates the room ------------------------- */
   const answerInvite = useCallback(async (
     accepted: boolean,
-    override?: { from: string; name: string; kind?: 'phone' | 'tablet' | 'desktop'; browser?: string },
+    override?: IncomingInvitation,
   ) => {
     const inv = override;
     if (!inv) return;
@@ -515,6 +524,9 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       nearbyPresence.answerInvite(inv.from, false);
       return;
     }
+    if (session.roomId || phaseRef.current.kind === 'connecting') return;
+    const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
+    phaseRef.current = { kind: 'connecting', device };
     try {
       // The invitee creates the room (it holds the secret), then hands the
       // inviter the credentials through the server relay. The inviter runs
@@ -524,12 +536,12 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       // — the inviter learns on the invite-result below).
       recordRecentDevice(inv.from, inv.name);
       nearbyPresence.answerInvite(inv.from, true, { roomId, secret });
-      setPhase({ kind: 'connecting', device: { id: inv.from, name: inv.name } });
+      setPhase({ kind: 'connecting', device });
     } catch {
       nearbyPresence.answerInvite(inv.from, false);
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
-  }, [createSession, t]);
+  }, [createSession, session.roomId, t]);
   const answerInviteRef = useRef(answerInvite);
   answerInviteRef.current = answerInvite;
 
@@ -579,7 +591,6 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     .filter(r => r.liveToken === null)
     .slice(0, 4), [recents, devices]);
   const busyId = phase.kind === 'inviting' ? phase.device.id : null;
-  const busyName = phase.kind === 'inviting' ? phase.device.name : null;
   const waiting = devices.length === 0;
   // The Stay Connected promise rides with the device: when this device still
   // holds a stay room, the detection overlay says so with the ∞ badge.
@@ -620,7 +631,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
             className="mb-2 flex w-full items-center gap-3 rounded-[16px] bg-ember/[0.06] px-3 py-2.5 text-left dark:bg-azure-400/[0.09]"
           >
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-ember shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white/[0.10] dark:text-azure-400">
-              <DeviceArt kind={suggest.kind} model={suggest.model} gpu={suggest.gpu} size={26} />
+              <DeviceArt kind={suggest.kind} model={suggest.model} size={26} />
             </span>
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
               <span className="truncate text-[13px] font-medium text-apple-ink dark:text-white">{suggest.name}</span>
@@ -655,114 +666,26 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     <div className="w-full">
       {host ? createPortal(suggestStrip, host) : suggestStrip}
 
-      {/* Nearby device rows */}
-      <AnimatePresence>
-        {devices.length > 0 && (
-          <MotionSurface
-            key="nearby-devices"
-            data-testid="nearby-devices"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
-            className="mt-4 w-full"
-          >
-            <p className="st-eyebrow mb-2.5">
-              {/* ALIVE: the title itself carries the state — one device found
-                  reads differently from three, and the count moves as devices
-                  come and go. No separate "device found" banner needed. */}
-              {devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })}
-            </p>
-            <div className="flex flex-col gap-2">
-              {devices.map((d, i) => {
-                const trusted = isTrustedToken(d.id);
-                const busy = busyId === d.id || busyName === d.name;
-                return (
-                  <button
-                    key={d.id}
-                    type="button"
-                    data-testid="nearby-device-row"
-                    /* Choreography (choreograph skill): these rows are one
-                       list, not a queue. They used to arrive on a uniform
-                       `i * 0.04` metronome, 340ms each with a scale, so the
-                       sheet finished animating ~1s after it opened — and it
-                       replayed every time mDNS found a device, which is
-                       every few seconds. Now the list arrives as one motion:
-                       220ms, 6px, opacity only, no stagger. */
-
-
-
-
-                    onClick={() => handleInvite(d)}
-                    disabled={phase.kind !== 'idle'}
-                    aria-label={t('nearby.connectAria', { name: d.name })}
-                    className={cn(
-                      'group flex items-center gap-3 px-3.5 py-3 min-h-[56px] rounded-[16px] text-left',
-                      /* AVAILABLE = raised: a card you can act on, sitting ON
-                         the page. The unavailable rows below sit IN it, so the
-                         two never read as the same thing at a glance. */
-                      'st-card',
-                      'hover:border-ember/45 dark:hover:border-azure-400/50',
-                      'active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]',
-                      'disabled:opacity-50 disabled:pointer-events-none',
-                      'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/35 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:ring-offset-surface-dark',
-                      'focus-visible:transition-colors' // smoother focus state
-                    )}
-                  >
-                    <span className={cn(
-                      'relative shrink-0 w-9 h-9 rounded-full flex items-center justify-center text-ember dark:text-azure-400',
-                      busy
-                        ? 'bg-ember-ink dark:bg-azure-400 text-white dark:text-apple-ink'
-                        : 'bg-ember/10 dark:bg-azure-400/15'
-                    )}>
-                      {busy && <span aria-hidden className="absolute -inset-1 rounded-full border border-ember/40 dark:border-azure-400/40 st-halo-ring" />}
-                      <DeviceArt kind={d.kind} model={d.model} gpu={d.gpu} size={36} />
-                    </span>
-                    <span className="flex-1 flex flex-col min-w-0 leading-tight">
-                      <span className="text-[13px] font-medium text-apple-ink dark:text-white truncate">{d.name}</span>
-                      <span className={cn(
-                        'text-[12px] font-medium flex items-center gap-1 truncate',
-                        busy
-                          ? 'text-ember dark:text-azure-400 font-medium'
-                        : 'text-apple-ink-muted dark:text-white/65'
-                      )}>
-                        {busy ? t('nearby.waiting') : trusted ? (
-                          <><Check className="w-3 h-3 text-status-success shrink-0" strokeWidth={2.5} /> {t('nearby.trusted')}</>
-                        ) : t('nearby.nearby')}
-                        {/* The honest sub-spec: model when the platform told
-                            us one (Android), else the browser label — the
-                            same truth ladder the overlay card uses, so a
-                            row and its popup never disagree. */}
-                        {!busy && (d.model || d.browser) && (
-                          <span className="text-[13px] text-apple-ink-muted dark:text-white/65 truncate">
-                            · {d.model || d.browser}
-                          </span>
-                        )}
-                      </span>
-                    </span>
-                    {busy ? (
-                      <LogoTraceLoader size={18} strokeWidth={7} className="text-ember dark:text-azure-400" aria-hidden />
-                    ) : trusted ? (
-                      <span
-                        className="st-chip st-chip-ember shrink-0 gap-1 px-2.5"
-                        aria-hidden
-                      >
-                        <ArrowRight className="w-3 h-3 transition-colors duration-200" />
-                      </span>
-                    ) : (
-                      <span className="st-chip shrink-0" aria-hidden>
-                        <ArrowRight
-                          className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-ember dark:group-hover:text-azure-400 motion-reduce:transition-none"
-                        />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </MotionSurface>
-        )}
-      </AnimatePresence>
+      {/* Live devices are data: a stable grid, without per-card entrances. */}
+      {devices.length > 0 && (
+        <section data-testid="nearby-devices" className="mt-4 w-full">
+          <p className="mb-3 text-[13px] text-apple-ink-muted dark:text-white/65">
+            {devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })}
+          </p>
+          <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
+            {devices.map((device) => (
+              <NearbyDeviceCard
+                key={device.id}
+                device={device}
+                trusted={isTrustedToken(device.id)}
+                busy={busyId === device.id}
+                disabled={phase.kind !== 'idle'}
+                onConnect={() => { void handleInvite(device); }}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Recent devices — the memory. Live ones already sit in the Nearby
           rows; this lists the ones NOT present right now, with an honest
@@ -993,19 +916,10 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
         </div>
       )}
 
-      {/* THE mutual-confirm detection overlay — auto-connect ON pops it on
-          both devices; incoming invites flip it to their incoming form.
-          The OTHER nearby devices ride along as quiet bubbles on the radar
-          (AirDrop shows the whole room, not just the one asking). */}
+      {/* Incoming requests use the same image-led card as discovery. */}
       <NearbyDetectOverlay
         mode={overlayMode}
-        device={overlayTarget ? { name: overlayTarget.name, kind: overlayTarget.kind, browser: overlayTarget.browser, model: overlayTarget.model, gpu: overlayTarget.gpu } : null}
-        others={overlayTarget
-          ? devices
-              .filter(d => d.id !== overlayTarget.id)
-              .slice(0, 3)
-              .map(d => ({ name: d.name, kind: d.kind, browser: d.browser, model: d.model, gpu: d.gpu }))
-          : []}
+        device={overlayTarget}
         busy={overlayBusy || phase.kind === 'inviting'}
         stayBadge={stayBadgeForOverlay}
         onConnect={() => { if (overlayTarget) void handleOverlayConnect(overlayTarget); }}
