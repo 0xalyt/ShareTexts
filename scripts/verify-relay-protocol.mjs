@@ -8,7 +8,7 @@ import { gotoPage } from './lib.mjs';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'sharetexts-relay-'));
 try {
-  const stub = 'export const getSocket=()=>({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>globalThis.__relayFrames?.push(args)}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
+  const stub = 'export const getSocket=()=>({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
   await build({
     entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts'],
     bundle: true, platform: 'node', format: 'esm', outdir: directory,
@@ -22,7 +22,7 @@ try {
   const load = name => import(pathToFileURL(path.join(directory, `${name}.js`)).href);
   const { CloudflareSocket } = await load('cloudflareSocket');
   const { PeerManager, clearTransferState, clearAllTransferState } = await load('webrtc');
-  const { generateKey, encryptBinaryChunk } = await load('crypto');
+  const { generateKey, encryptBinaryChunk, encryptText } = await load('crypto');
   const { uuidToBytes } = await load('binaryUtils');
   const { relayBinaryFrames, RelayBinaryAssembler } = await load('relayBinary');
   const transport = new CloudflareSocket('http://localhost:8787');
@@ -97,6 +97,18 @@ try {
   const peer = Object.assign(new PeerManager('relay-test', 'secret', false, key), {
     cryptoKey: key, onFileComplete: (id, blob) => complete.push({ id, blob }), onFileProgress: () => progress++,
   });
+  const controls = [], contents = [];
+  peer.sendControl = async frame => { controls.push(frame); };
+  peer.onMessage = frame => contents.push(frame);
+  const incomingText = async value => peer.handleIncomingData(JSON.stringify({ version: 1, type: 'chunk',
+    transferId: crypto.randomUUID(), sequence: 0, total: 1, payload: await encryptText(JSON.stringify(value), key) }));
+  for (const type of ['resume_query', 'bye', 'future_control']) await incomingText({ type, transferId: 'control-only' });
+  assert.equal(contents.length, 0, 'encrypted relay controls, including resume_query, must never reach the chat handler');
+  assert.ok(controls.some(frame => frame.type === 'ack' && frame.transferId === 'control-only'));
+  const typedJson = { id: crypto.randomUUID(), sender: 'partner', text: '{"type":"resume_query"}' };
+  await incomingText(typedJson);
+  assert.deepEqual(JSON.parse(contents.at(-1)), typedJson, 'actual user-authored JSON remains ordinary content');
+  console.log('PASS relay control demux: resume query, bye and unknown controls stay out of chat; user JSON is preserved');
   const fullPacket = new Uint8Array(131120);
   fullPacket.set(uuidToBytes(crypto.randomUUID()));
   for (let i = 20; i < fullPacket.length; i++) fullPacket[i] = i % 251;
@@ -139,6 +151,69 @@ try {
   assert.ok(globalThis.__relayFrames.every(([, frame]) => frame.data.byteLength <= 126 * 1024));
   delete globalThis.__relayFrames;
   console.log('PASS relay fragmentation: bounded frames, exact out-of-order reassembly, duplicates, empty/legacy, malformed bounds, reset, legacy capability fallback');
+  const otherSender = new PeerManager('relay-test', 'secret', false, key);
+  otherSender.peerRelayFragments = true;
+  peer.peerRelayFragments = true;
+  globalThis.__relayTimes = [];
+  await Promise.all([peer, otherSender].map(async sender => {
+    for (let i = 0; i < 250; i++) await sender.sendRelayBinary(fullPacket.buffer);
+  }));
+  const times = globalThis.__relayTimes;
+  delete globalThis.__relayTimes;
+  assert.equal(times.length, 1500, 'both recipients get every fragment of all 500 chunks');
+  for (const begin of times) assert.ok(times.filter(time => time >= begin && time < begin + 10000).length <= 1200,
+    'concurrent recipient relays must stay within the Worker 1200-binary-frames/10s bucket');
+  otherSender.destroy();
+  console.log('PASS relay pacing: concurrent recipients share the Worker frame budget, including all three fragments per chunk');
+  const confirmedSender = new PeerManager('confirmed-send', 'secret', false, key);
+  confirmedSender.routeControl({ type: 'hello', features: ['file-ack-v1'] });
+  confirmedSender.dc = { readyState: 'open', bufferedAmount: 0, send() {}, close() {} };
+  const confirmationQueries = [];
+  confirmedSender.sendControl = async frame => { confirmationQueries.push(frame); };
+  const confirmationId = crypto.randomUUID();
+  let sentSuccessfully = false;
+  const confirmedSend = confirmedSender.sendFile(new File(['bytes requiring confirmation'], 'confirmed.txt'), confirmationId)
+    .then(() => { sentSuccessfully = true; });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(sentSuccessfully, false, 'locally queued bytes must not resolve sendFile before receiver confirmation');
+  confirmedSender.routeControl({ type: 'ack', transferId: confirmationId, received: 1, complete: true, requestId: 'old-attempt' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sentSuccessfully, false, 'a delayed ACK from an old attempt is not completion proof for this send');
+  confirmedSender.routeControl({ type: 'ack', transferId: confirmationId, received: 1, complete: true,
+    requestId: confirmationQueries.at(-1).requestId });
+  await confirmedSend;
+  assert.equal(sentSuccessfully, true);
+  const cancelledConfirmationId = crypto.randomUUID();
+  const cancelledConfirmation = confirmedSender.sendFile(new File(['waiting for recipient'], 'cancel-confirmation.txt'), cancelledConfirmationId)
+    .then(() => null, error => error);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  confirmedSender.cancelTransfer(cancelledConfirmationId);
+  assert.equal((await cancelledConfirmation)?.name, 'TransferCancelledError', 'Cancel still aborts confirmation waiting');
+  confirmedSender.destroy();
+  console.log('PASS completion truth: sendFile waits for receiver ACK and remains cancellable while confirming');
+  const proofSender = new PeerManager('proof-link', 'secret', false, key);
+  const proofReceiver = new PeerManager('proof-link', 'secret', false, key);
+  let heldPacket, actualBlob, proofSucceeded = false;
+  proofSender.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send(data) {
+    if (data instanceof ArrayBuffer) heldPacket = data;
+    else if (ArrayBuffer.isView(data)) heldPacket = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    else void proofReceiver.handleIncomingData(data);
+  } };
+  proofReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send(data) { void proofSender.handleIncomingData(data); } };
+  proofSender.routeControl({ type: 'hello', features: ['file-ack-v1'] });
+  proofReceiver.onFileComplete = (_id, blob) => { actualBlob = blob; };
+  const proofId = crypto.randomUUID();
+  proofReceiver.expectBinaryTransfer(proofId, 1);
+  const proofSend = proofSender.sendFile(new File(['receiver-confirmed bytes'], 'proof.txt'), proofId).then(() => { proofSucceeded = true; });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.ok(heldPacket, 'the source has queued every binary byte locally');
+  assert.equal(proofSucceeded, false, 'real encrypted receiver responses must not certify a missing chunk');
+  await proofReceiver.handleIncomingData(heldPacket);
+  await proofSend;
+  assert.equal(await actualBlob.text(), 'receiver-confirmed bytes');
+  assert.equal(proofSucceeded, true, 'the assembled receiver Blob unlocks sender completion');
+  proofSender.destroy(); proofReceiver.destroy();
+  console.log('PASS encrypted completion proof: a withheld chunk blocks Sent until the actual receiver assembles the file');
   async function packet(id, sequence, bytes) {
     const encrypted = await encryptBinaryChunk(bytes.buffer, key);
     const result = new Uint8Array(20 + encrypted.byteLength);
