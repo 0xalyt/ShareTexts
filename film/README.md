@@ -1,21 +1,31 @@
 # ShareTexts product film
 
-## V7 story-led edit
+## V8 landing film and vertical launch edit
 
-The 30-second cut starts with a photo on the wrong screen, introduces ShareTexts
-through real code pairing and a photo receipt, then returns to the same desk with
+The landing plays a 14-second, overlay-free film: a photo, text and a link,
+an itinerary PDF, a ZIP and a visibly moving video cross from a phone into
+ShareTexts. The final received-content composition holds for more than a second,
+is the poster, and matches the opening composition for a clean loop. The existing
+localized player retains play/pause, reduced-motion and data-saving behavior.
+There are no editorial captions baked into this landing cut.
+
+The separate 30-second vertical cut keeps the approved V7 story. It starts with a
+photo on the wrong screen, introduces ShareTexts through real code pairing and a
+photo receipt, then returns to the same desk with
 the problem resolved. Text/a maps link, an original itinerary PDF and visibly
 moving NASA launch footage show different content rather than repeating one image.
 The surrounding desktop and phone gallery are editorial illustrations; ShareTexts
 itself is footage of two real clients against the local Worker. No chat or transport
 state is fabricated, and edited timings are not transfer-speed claims.
 
-Authoring lives in `src/film/StoryFilm.tsx` and `story-film.css`, selected only by
-`film.html?mode=story`; it does not enter the public application bundle.
+Authoring lives in `src/film/LandingFilm.tsx` (`film.html?mode=landing`) and
+`StoryFilm.tsx` (`film.html?mode=story&framing=vertical`). None of it enters the
+public application bundle. The 9:16 edit stacks the actual pairing panels, changes
+camera targets and sizes receipts for portrait; it is not a crop of the desktop.
 Allo (ROND 0, display opsz 32) and the native ShareTexts symbol stay in use.
 Encoded copy is English; runtime controls and the hidden description stay localized.
 
-### Reproduce V7
+### Reproduce V8
 
 Requires the project dependencies, Playwright Chrome, ffmpeg, Python 3 with Pillow
 and fonttools[woff]. No Blender is required for this 2.5D cut. With the local Worker
@@ -33,6 +43,8 @@ node scripts/render-story-film.mjs render
 FILM_THEME=dark node scripts/render-story-film.mjs render
 FILM_FRAMING=phone node scripts/render-story-film.mjs render
 FILM_THEME=dark FILM_FRAMING=phone node scripts/render-story-film.mjs render
+FILM_EDIT=vertical node scripts/render-story-film.mjs render
+FILM_EDIT=vertical FILM_THEME=dark node scripts/render-story-film.mjs render
 ```
 
 The fixture generator preserves existing captured payloads and creates the original
@@ -41,11 +53,20 @@ RGBA fields retain the moving colour treatment without live large-radius filters
 Both theme captures require `captureVersion: 4`; the editor uses semantic states
 and measured screen/action anchors, not recorder wall-clock times.
 
-Families are `sharetexts-story-v7-{light,dark}`; mobile adds `-mobile`. Inline files
-are 30 seconds/60 fps, H.264/yuv420p/bt709, fast-start and muted, at 1440×810 desktop
-or independently composed 960×720 phone. Two-pass 720 kbps keeps each below 3 MB;
-matching opening posters stay below 150 KB. Optional desktop `-full.mp4` retains
-1920×1080 with an original synthesized score and is never preloaded.
+Native sources are captured into `film/out/story-v8-native-{light,dark}`. In
+addition to the original PDF, the fixture generator builds a real ZIP containing
+the itinerary and notes. Both are actually sent and received; their measured
+joint crop excludes unrelated messages.
+
+Landing families are `sharetexts-landing-v8-{light,dark}`; phone adds `-mobile`.
+Inline files are 14 seconds/60 fps, H.264/yuv420p/bt709, square pixels, fast-start
+and muted, at 1440×810 desktop or independently framed 960×720 phone. Two-pass
+1400 kbps targets keep each below 3 MB; arrival-frame posters stay below 150 KB.
+The renderer captures at decoded delivery resolution rather than upscaling an
+editorial preview. The portrait launch families are `sharetexts-launch-v8-{light,dark}`,
+30 seconds/60 fps at 1080×1920, 2500 kbps. These social exports are not loaded by
+the landing page and do not share its 3 MB limit. Their optional `-full.mp4` adds
+the original synthesized score without re-encoding video.
 `FILM_PREVIEW=1 FILM_FPS=30` writes an editorial preview under the family’s ignored
 output directory instead of replacing production assets. FPS-specific frame folders
 and an explicit encoded-frame cap prevent a previous preview’s frames leaking into
@@ -53,7 +74,22 @@ a later export. `FILM_RANGE=a:b` is only for a bounded change with a complete,
 otherwise unchanged frame set; use a full render after composition changes.
 Review decoded contacts and full-speed playback, not just authoring stills.
 
-### V7 sources
+### Landing choreography
+
+| Element | Starts | Duration | Motion and relationship |
+| --- | --- | --- | --- |
+| Photo | 0.40 s | 0.85 s | Quintic ease-in-out arc from phone to receipt. |
+| Text and link | 3.25 s | 0.85 s | Same origin/arrival; receiver then shows native Copied. |
+| PDF and ZIP | 5.65 s | 0.85 s | Joint receipt arrives; both real filenames and Download actions stay visible. |
+| Video | 8.15 s | 0.85 s | Same handoff; received Artemis footage then visibly plays. |
+| Final composition | 12.40 s | 1.60 s hold | All content received; the 13 s frame supplies the poster. |
+
+The coloured stage and window chrome do not animate independently. They establish
+one place while content leads; device movement is a small secondary arc, not a
+second competing transition. Scrub the four arrival boundaries and the 14→0 s
+loop at full speed: object continuity and perceived sharpness need visual review.
+
+### V8 sources
 
 - Three licensed [Unsplash photographs](https://help.unsplash.com/en/articles/2511245-unsplash-license),
   image IDs `photo-1464822759023-fed622ff2c3b`, `photo-1470770841072-f978cf4d019e`
@@ -68,54 +104,12 @@ Review decoded contacts and full-speed playback, not just authoring stills.
 - Device chrome is vendored from [Stageshow](https://github.com/benjitaylor/skills/tree/299140fafd08df55a9c234e610c3f64af3f45531/stageshow)
   under MIT; its license and attribution are retained in `src/film/story-kit/`.
 
-## V6 reference-inspired edit (earlier authoring study)
-
-The 24-second editorial cut uses the owner's Fastlane *Claude for Ads* reference
-for close-up UI staging, layered surfaces, object-preserving transitions and the
-central-device carousel. It does not copy its brand, footage or story. The film
-opens with a photo crossing from phone to laptop, shows actual short-code
-pairing, then native text/copy, ZIP/download, photo receipt/viewer and video
-playback before a mixed-content carousel and ShareTexts lockup.
-
-`src/film/ReferenceFilm.tsx` and `reference-film.css` are offline authoring only,
-selected by `film.html?mode=reference`. Every frame is a deterministic
-`window.__film(t)` call. Native captureVersion 4 checkpoint sources come from
-the V5 local-Worker capture below; pairing panels are an additional capture of
-two independent real clients. Text is authored in English; the existing localized
-player description and controls remain unchanged. No new dependencies or public
-renderer code are required.
-
-After capturing both V5 theme sources and placing the NASA fixtures below:
-
-```sh
-node scripts/capture-reference-pairing.mjs
-node scripts/render-reference-film.mjs probe
-node scripts/render-reference-film.mjs render
-FILM_THEME=dark node scripts/render-reference-film.mjs render
-FILM_FRAMING=phone node scripts/render-reference-film.mjs render
-FILM_THEME=dark FILM_FRAMING=phone node scripts/render-reference-film.mjs render
-```
-
-The renderer builds an isolated authoring site, emits keyframe JPEG probes and
-1920×1080/60 fps source frames (1440×1080 for the independently composed phone
-cut), then exports `sharetexts-reference-v6-{light,dark}` families. Inline H.264
-movies are 1440×810 desktop / 960×720 phone, two-pass 900 kbps, yuv420p/bt709,
-fast-start and muted. Each stays under 3 MB; opening-frame JPEG posters stay
-under 150 KB. Desktop `-full.mp4` is the source-resolution optional export with
-an original locally synthesized score; it is never preloaded. All four cuts
-share the same timing and semantic native states, not capture wall-clock times.
-The received video payload is recomposited in its measured native screen bounds.
-Film timing is editorial, not a transfer-speed benchmark.
-`FILM_RANGE=10.25:11.56` recaptures only that bounded change before re-encoding;
-use it only with existing frames from the same composition, otherwise render in
-full. `FILM_FPS` supports 24/30 fps previews; release exports default to 60 fps.
-
 The requested [VidScribe skill](https://github.com/SamuelZ12/vidscribe) was
 installed for reference inspection. Its runtime targets macOS; on this Linux
 authoring machine ffmpeg frame extraction was used instead. The owner's
 [Fastlane reference](https://x.com/UseFastlane/status/2116024172430156062) is not
 redistributed. NASA fixture attribution and the existing player/release gates
-below also apply to V6.
+below also apply to V8.
 
 ## V5 authoring (review required before release)
 
@@ -167,4 +161,4 @@ The cinematic hero budget is **< 3,000,000 bytes per inline MP4**, with each pos
 - NASA, *Earth Views from the ISS*, media ID `NHQ_2019_0626_Earth Views from the ISS`: [original collection](https://images-assets.nasa.gov/video/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS/collection.json), [media-use guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/). Use an Earth-only five-second excerpt with original audio removed, a derived still and a ZIP containing it. In `film/out/fixtures`, name them `Earth — NASA.mp4`, `Earth — NASA.jpg` and `Earth photos.zip`. NASA is credited in visible filenames/source imagery and does not endorse ShareTexts.
 - Craft: [Serena-inspected launch reference](https://x.com/bot/status/2112252507762368684), [device frames](https://www.ui-skills.com/skills/ibelick/device-frames), [animation principles](https://www.userinterface.wiki/12-principles-of-animation), [Detail](https://detail.design/), Preet Suthar on [frame budgets](https://preetsuthar.me/writing/every-frame-has-16ms), [springs](https://preetsuthar.me/writing/what-a-spring-actually-is) and [shape joining](https://preetsuthar.me/writing/how-shapes-melt-into-each-other). Reference footage is not redistributed.
 
-**Release gate:** V7 is the current delivery; earlier authoring studies are not selected by the player. Review decoded contacts and full-speed playback in all four cuts. Verify the opening handoff has no text ghosting, the laptop-arrival cue is readable, the received video visibly moves, and background words do not obscure meaning. Keep real copy/download confirmations, semantic theme equivalence, cursor targeting, matching poster/opening frames, codec/duration/budget checks and the dev-only bundle boundary. Verify phone WebKit before play as well as playback, without a duplicate poster or an outer decorative backdrop. Run the local build/player gates and settle CI and Devin Review before merging.
+**Release gate:** V8 is the current delivery; prior authoring studies are not selected by the player. Review decoded contacts and full-speed playback in all four landing cuts and both launch themes. Check all six content types, a sharp opening, arcing handoffs, the arrival hold/poster, and a visibly moving received video. The vertical story must keep the large laptop-arrival cue, no cropped background words and no opening text ghosting. Keep semantic theme equivalence, codec/duration/budget checks and the dev-only bundle boundary. Verify phone WebKit before play as well as playback, without a duplicate poster or an outer decorative backdrop, and verify the bottom-right play/pause control. Run local build/player gates and settle CI and Devin Review before merging.

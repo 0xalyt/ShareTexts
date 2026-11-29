@@ -1,0 +1,11 @@
+.sh-world { position:absolute; inset:0; perspective:2600px; transform-style:preserve-3d; }
+.sh-phone,.sh-receiver,.sh-flight { position:absolute; left:0; top:0; transform-style:preserve-3d; }
+.sh-receiver .sf-frame { overflow:hidden; }
+.sh-flight { overflow:hidden; border-radius:28px; box-shadow:0 35px 85px #15214560; }
+.sh-grid { display:grid; grid-template-columns:1fr 1fr; align-items:start; gap:24px; padding:24px; background:#f6f7fa; }
+.sf-dark .sh-grid { background:#17191d; }
+.sh-grid>div { overflow:hidden; border-radius:16px; }
+.sh-grid .sf-video-card { border-radius:16px; box-shadow:none; }
+.sh-stage .sf-frame>.ss-window__bar { background:#ffffff7a!important; }
+.sf-dark.sh-stage .sf-frame>.ss-window__bar { background:#252940d9!important; }
+.sf-dark.sh-stage .sf-frame .ss-window__url { background:#ffffffdf!important; }

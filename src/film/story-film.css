@@ -650,3 +650,13 @@
 
 .sf-compact .sf-work-window .sf-pixels {
   margin:auto}
+
+/* A 9:16 edit, not a crop: stacked pairing, portrait camera targets and
+   independently sized receipts preserve the story at phone launch size. */
+.sf-stage.sf-vertical { height:1920px; }
+.sf-vertical .sf-desktop { top:300px; }
+.sf-vertical .sf-wrong { top:70px; }
+.sf-vertical .sf-big-type { font-size:132px; }
+.sf-vertical .sf-ending-lockup>div { font-size:108px; }
+.sf-vertical .sf-thought { font-size:65px; }
+.sf-vertical .sf-photo-full>div { bottom:120px; font-size:66px; }

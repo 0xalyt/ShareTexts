@@ -11,19 +11,23 @@ import path from 'node:path';
 
 const theme = process.env.FILM_THEME === 'dark' ? 'dark' : 'light';
 const phone = process.env.FILM_FRAMING === 'phone';
-const family = `story-v7-${theme}${phone ? '-mobile' : ''}`;
+const edit = process.env.FILM_EDIT || 'landing';
+if (!['landing', 'vertical'].includes(edit)) throw Error('FILM_EDIT must be landing or vertical');
+const vertical = edit === 'vertical';
+const family = `${vertical ? 'launch-v8' : 'landing-v8'}-${theme}${!vertical && phone ? '-mobile' : ''}`;
 const out = path.resolve(`film/out/${family}`);
 // A preview must not overwrite the delivery family before design approval.
 const web = process.env.FILM_PREVIEW ? path.join(out, 'preview') : path.resolve('public/film');
 const mode = process.argv[2] || 'probe';
 if (!['probe', 'render'].includes(mode)) throw Error('Use probe or render');
-const duration = 30, fps = Number(process.env.FILM_FPS || 60);
+const duration = vertical ? 30 : 14, fps = Number(process.env.FILM_FPS || 60);
+const size = vertical ? '1080:1920' : phone ? '960:720' : '1440:810';
 if (![24, 30, 60].includes(fps)) throw Error('FILM_FPS must be 24, 30 or 60');
 // Optional incremental recapture for an explicitly bounded editorial change.
 // All other source frames must already exist; never silently encode holes.
 const range = process.env.FILM_RANGE?.split(':').map(Number) || [0, duration];
 if (range.length !== 2 || range.some(t => !Number.isFinite(t)) || range[0] < 0 || range[1] > duration || range[0] >= range[1]) throw Error('FILM_RANGE must be start:end seconds within 0:30');
-const probes = [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 24.4, 25.7, 27.3, 28.8, 29.8];
+const probes = vertical ? [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 24.4, 25.7, 27.3, 28.8, 29.8] : [0, .5, 1, 1.5, 2.8, 3.6, 4.3, 5.3, 6, 6.7, 7.7, 8.5, 9.2, 10.3, 11.3, 11.9, 12.5, 13, 13.9];
 // Bounded previews must never reuse frames captured at a different FPS.
 const frames = path.join(out, `frames-${fps}fps`);
 mkdirSync(out, { recursive: true });
@@ -71,6 +75,22 @@ const server = createServer((request, response) => {
   if (!existsSync(file)) file = path.join(path.resolve('public'), pathname);
   if (!existsSync(file) || !statSync(file).isFile()) { response.writeHead(404).end(); return; }
   response.setHeader('Content-Type', mime[path.extname(file)] || 'application/octet-stream');
+  // Chrome cannot seek received footage on a chunked, non-range response:
+  // seeked fires but currentTime snaps back to zero, baking a still into every
+  // frame. Serve exact byte ranges, as the real app's static server does.
+  const size = statSync(file).size;
+  response.setHeader('Accept-Ranges', 'bytes');
+  if (request.headers.range) {
+    const match = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range);
+    const start = match ? Number(match[1]) : NaN;
+    const end = match?.[2] ? Number(match[2]) : size - 1;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= size || end < start || end >= size) {
+      response.writeHead(416, { 'Content-Range': `bytes */${size}` }).end(); return;
+    }
+    response.writeHead(206, { 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    createReadStream(file, { start, end }).pipe(response); return;
+  }
+  response.setHeader('Content-Length', size);
   createReadStream(file).pipe(response);
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -78,10 +98,10 @@ const browser = await chromium.launch({ channel: 'chrome', args: ['--no-sandbox'
 try {
   // The editorial preview is captured at its actual inline delivery resolution;
   // the final master retains a full-resolution source for the optional export.
-  const page = await browser.newPage({ viewport: { width: phone ? 1440 : 1920, height: 1080 }, deviceScaleFactor: process.env.FILM_PREVIEW ? phone ? 2 / 3 : .75 : 1, colorScheme: theme });
+  const page = await browser.newPage({ viewport: { width: vertical ? 1080 : phone ? 1440 : 1920, height: vertical ? 1920 : 1080 }, deviceScaleFactor: vertical ? 1 : phone ? 2 / 3 : .75, colorScheme: theme });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${server.address().port}/film.html?mode=story&theme=${theme}${phone ? '&framing=phone' : ''}`, { waitUntil: 'networkidle' });
+  await page.goto(`http://127.0.0.1:${server.address().port}/film.html?mode=${vertical ? 'story' : 'landing'}&theme=${theme}${vertical ? '&framing=vertical' : phone ? '&framing=phone' : ''}`, { waitUntil: 'networkidle' });
   await page.waitForFunction(() => typeof window.__film === 'function');
   await page.evaluate(() => document.fonts.ready);
   const capture = async (t, file, directory = out) => {
@@ -90,13 +110,13 @@ try {
     await page.screenshot({ path: path.join(directory, file), type: 'jpeg', quality: 95, animations: 'disabled' });
   };
   for (const t of probes) await capture(t, `probe-${t}.jpg`);
-  await capture(0, 'poster-source.jpg');
-  ffmpeg(['-i', path.join(out, 'poster-source.jpg'), '-vf', `scale=${phone ? '960:720' : '1440:810'}`, '-q:v', '3', '-frames:v', '1', path.join(web, `sharetexts-${family}-poster.jpg`)]);
+  await capture(vertical ? 1 : 13, 'poster-source.jpg');
+  ffmpeg(['-i', path.join(out, 'poster-source.jpg'), '-vf', `scale=${size}`, '-q:v', '4', '-frames:v', '1', path.join(web, `sharetexts-${family}-poster.jpg`)]);
   if (statSync(path.join(web, `sharetexts-${family}-poster.jpg`)).size > 150_000) throw Error('Poster exceeds 150 KB budget');
   if (mode === 'render') {
     for (let i = 0; i < duration * fps; i++) {
       const file = `f${String(i).padStart(5, '0')}.jpg`;
-      if (i / fps >= range[0] && i / fps < range[1]) await capture(i === duration * fps - 1 ? 0 : i / fps, file, frames);
+      if (i / fps >= range[0] && i / fps < range[1]) await capture(i / fps, file, frames);
       else if (!existsSync(path.join(frames, file))) throw Error(`Incremental render missing ${file} at ${fps} fps; run a full render first`);
       if (i % fps === 0) console.log(`${family}: ${i / fps}/${duration}s`);
     }
@@ -109,12 +129,13 @@ if (mode === 'render') {
   const movie = path.join(web, `sharetexts-${family}.mp4`);
   // Two-pass ABR gives every mutually-exclusive cut the same hard budget.
   const pass = path.join(out, 'encode-pass');
-  const filter = ['-vf', `scale=${phone ? '960:720' : '1440:810'}:out_color_matrix=bt709:out_range=tv`];
-  ffmpeg([...input, ...filter, ...codec, '-b:v', '720k', '-pass', '1', '-passlogfile', pass, '-an', '-f', 'mp4', '/dev/null']);
-  ffmpeg([...input, ...filter, ...codec, '-b:v', '720k', '-pass', '2', '-passlogfile', pass, '-an', movie]);
-  if (statSync(movie).size >= 3_000_000) throw Error(`Inline movie exceeds budget: ${statSync(movie).size}`);
-  if (!phone) ffmpeg([...input, '-i', soundtrack(), ...codec, '-crf', '18', '-c:a', 'aac', '-b:a', '160k', '-t', String(duration), path.join(web, `sharetexts-${family}-full.mp4`)]);
-  ffmpeg(['-i', movie, '-vf', 'fps=1,scale=480:-1,tile=4x8', '-frames:v', '1', path.join(out, 'decoded-contact.jpg')]);
+  const filter = ['-vf', `scale=${size}:out_color_matrix=bt709:out_range=tv,setsar=1`];
+  const bitrate = vertical ? '2500k' : '1400k';
+  ffmpeg([...input, ...filter, ...codec, '-b:v', bitrate, '-pass', '1', '-passlogfile', pass, '-an', '-f', 'mp4', '/dev/null']);
+  ffmpeg([...input, ...filter, ...codec, '-b:v', bitrate, '-pass', '2', '-passlogfile', pass, '-an', movie]);
+  if (!vertical && statSync(movie).size >= 3_000_000) throw Error(`Inline movie exceeds budget: ${statSync(movie).size}`);
+  if (vertical) ffmpeg(['-i', movie, '-i', soundtrack(), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', String(duration), '-movflags', '+faststart', path.join(web, `sharetexts-${family}-full.mp4`)]);
+  ffmpeg(['-i', movie, '-vf', `fps=1,scale=${vertical ? 240 : 480}:-1,tile=4x${vertical ? 8 : 4}`, '-frames:v', '1', path.join(out, 'decoded-contact.jpg')]);
   console.log(`${movie}: ${statSync(movie).size} bytes`);
 }
 console.log(`${mode} complete: ${out}`);

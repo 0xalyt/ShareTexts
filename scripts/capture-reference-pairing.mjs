@@ -14,6 +14,7 @@ try {
     for (const name of ['My phone', 'My laptop']) {
       const context = await browser.newContext({ viewport: { width: 510, height: 630 }, deviceScaleFactor: 2, colorScheme: theme });
       await context.route('**/sharetext-signaling.alighttt.workers.dev/**', route => route.abort());
+      await context.routeWebSocket('**/sharetext-signaling.alighttt.workers.dev/**', socket => socket.close());
       await context.addInitScript(({ theme, name }) => {
         localStorage.setItem('sharetext.theme', theme);
         localStorage.setItem('sharetext.locale', 'en');

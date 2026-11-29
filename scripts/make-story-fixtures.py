@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 from urllib.parse import quote
 import json
+import zipfile
 import subprocess
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -85,6 +86,12 @@ def fixtures():
         if not document.exists():
             page.save(document, 'PDF', resolution=150)
     sources.append({'file': 'Weekend plans.pdf', 'source': 'Original ShareTexts editorial artwork; Allo OFL font'})
+    archive = folder / 'Weekend assets.zip'
+    if not archive.exists():
+        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
+            bundle.write(folder / 'Weekend plans.pdf', 'Weekend plans.pdf')
+            bundle.writestr('Read me.txt', 'The weekend plan. Photos, notes and an itinerary for the trip.\n')
+    sources.append({'file': archive.name, 'source': 'Original ShareTexts itinerary and notes'})
     movie = folder / 'Launch — NASA.mp4'
     nasa_id = 'Artemis I Launch 2022 CU tracking from Press Site_compressed'
     nasa_collection = f'https://images-assets.nasa.gov/video/{nasa_id}/collection.json'
