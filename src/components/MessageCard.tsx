@@ -403,6 +403,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const { retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, session, reactToMessage, deleteLocalMessage } = useSession();
   const isMe = msg.sender === 'me';
+  const peerName = (!isMe && msg.senderDeviceName) || session.partnerName;
   const a = msg.attachment;
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -686,7 +687,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   ) : (
                     /* Attribution beats a bare "Received": the message came
                         from a DEVICE — the name makes the bridge concrete. */
-                    <span className="font-medium max-w-full truncate">{session.partnerName ? t('msg.fromDevice', { name: session.partnerName }) : t('msg.received')}</span>
+                    <span className="font-medium max-w-full truncate">{peerName ? t('msg.fromDevice', { name: peerName }) : t('msg.received')}</span>
                   )}
                   {showMeta && (
                     <span className="whitespace-nowrap">
@@ -842,7 +843,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
                   <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} peerName={session.partnerName} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
                 </div>
               )}
             </div>
@@ -863,7 +864,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
                   <Play className="w-10 h-10 mb-3 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} peerName={session.partnerName} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
                 </div>
               )}
             </div>
@@ -915,8 +916,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                         // arrived FROM a named device, at real size, in real
                         // time — the completion moment answers "from where?"
                         // without opening any details panel.
-                        : session.partnerName
-                          ? t('xfer.receivedInFrom', { size: formatBytes(a.size), name: session.partnerName, time: formatElapsed(a.completedAt - a.startedAt) })
+                        : peerName
+                          ? t('xfer.receivedInFrom', { size: formatBytes(a.size), name: peerName, time: formatElapsed(a.completedAt - a.startedAt) })
                           : t('xfer.receivedIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })}
                     </span>
                   ) : isMe ? <DeliveryTick state={messageState(msg)} onBlue /> : msg.source === 'push' ? (
@@ -952,7 +953,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   {/* Media cards already show this status inside the image/
                       video placeholder — repeating it in the footer doubled
                       the words ("Restoring file…" twice on one card). */}
-                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, session.partnerName)}</span>}
+                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName)}</span>}
                 </span>
               )}
             </div>
