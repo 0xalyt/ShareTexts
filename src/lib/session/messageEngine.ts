@@ -860,8 +860,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       const ok = await schedulerRef.current.enqueue({
         opId: msgId + ':' + rid,
         recipientId: rid,
-        // Text = control lane (fast, tiny); files = bulk lane (bounded).
-        lane: file ? 'bulk' : 'control',
+        // This stage includes the recipient's consent wait, not just bytes.
+        // PeerManager takes the existing page-wide 3-file budget AFTER
+        // acceptance, so unanswered offers must not reserve a second budget.
+        lane: 'control',
         run: async () => {
           const pm = await getOrCreateLink(rid);
           if (generation !== runtimeGeneration.current) return;
@@ -1301,7 +1303,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const ok = await schedulerRef.current.enqueue({
       opId: messageId + ':' + recipientId,
       recipientId,
-      lane: file ? 'bulk' : 'control',
+      lane: 'control', // byte concurrency is bounded inside PeerManager, after consent
       run: async () => {
         const pm = await getOrCreateLink(recipientId);
         if (generation !== runtimeGeneration.current) return;

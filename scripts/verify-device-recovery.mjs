@@ -403,3 +403,28 @@ assert.deepEqual(session.messages.at(-1).recipientParticipantIds, ['tablet']);
 assert(tablet.frames.some(frame => frame.text === 'Only the surviving Tablet'));
 assert(!laptop.frames.some(frame => frame.text === 'Only the surviving Tablet'));
 console.log('PASS local queue acknowledgement, unavailable-destination retention and surviving-link broadcast');
+
+// sendFile waits for consent BEFORE taking its own page-wide byte budget.
+// The engine must not add an earlier bulk budget around that consent wait.
+session.messages = [];
+let answerWaitingRecipients;
+const unanswered = new Promise(resolve => { answerWaitingRecipients = resolve; });
+const audience = ['first', 'second', 'third', 'fourth'].map(id => peer(id));
+for (const recipient of audience.slice(0, 3)) {
+  const send = recipient.sendFile.bind(recipient);
+  recipient.sendFile = async (...args) => { await unanswered; await send(...args); };
+}
+const independent = useMessageEngine({
+  getRoomId: () => 'private-test', getMessages: () => session.messages,
+  getRenderMessages: () => session.messages, getPeer: () => audience[0],
+  getRecipients: () => audience.map(recipient => recipient.boundId), ensureLink: async () => true,
+  setSession: update => { session = update(session); }, sendSeenWhenVisible() {},
+});
+independent.setPcm({ get: id => audience.find(recipient => recipient.boundId === id) });
+const fanout = independent.sendMessage('', { ...attachment, id: crypto.randomUUID() }, file);
+for (let i = 0; i < 100 && audience[3].bytes.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
+assert.equal(audience[3].bytes.length, 1, 'a fourth recipient can finish while three others have not answered their file offers');
+assert(audience.slice(0, 3).every(recipient => recipient.bytes.length === 0));
+answerWaitingRecipients();
+await fanout;
+console.log('PASS unanswered file offers do not reserve bulk lanes ahead of other recipients');
