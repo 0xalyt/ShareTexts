@@ -772,10 +772,10 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
         )}
       </AnimatePresence>
 
-      {/* Discovery starts here: explain this device's visibility before
-          asking the person to change anything on their other device. */}
+      {/* Visibility is explained once, beside its switch below. Only show
+          search progress while this device is actually discoverable. */}
       <AnimatePresence>
-        {waiting && (
+        {waiting && !presenceHidden && (
           <MotionSurface
             key="nearby-searching"
             data-testid="nearby-searching"
@@ -786,18 +786,16 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
           >
             <span className="relative shrink-0 w-8 h-8 flex items-center justify-center" aria-hidden>
               <span className="absolute inset-0 rounded-full border border-ember/15 dark:border-azure-400/15" />
-              {!presenceHidden && !searchExpired && <>
+              {!searchExpired && <>
                 <span className="absolute inset-0 rounded-full border border-ember/35 dark:border-azure-400/35 st-radar-ping" />
                 <span className="absolute inset-0 rounded-full border border-ember/35 dark:border-azure-400/35 st-radar-ping [animation-delay:1.5s]" />
               </>}
-              {presenceHidden
-                ? <EyeOff className="relative w-3.5 h-3.5 text-apple-ink-muted dark:text-white/60" />
-                : <Search className="relative w-3.5 h-3.5 text-apple-ink dark:text-white" strokeWidth={2.4} />}
+              <Search className="relative w-3.5 h-3.5 text-apple-ink dark:text-white" strokeWidth={2.4} />
             </span>
             <span className="flex-1 flex flex-col min-w-0 leading-tight">
-              <span className="text-[13px] font-medium text-apple-ink dark:text-white">{presenceHidden ? t('nearby.hiddenTitle') : t('nearby.hint')}</span>
+              <span className="text-[13px] font-medium text-apple-ink dark:text-white">{t('nearby.hint')}</span>
               <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 flex items-center gap-1">
-                {presenceHidden ? t('nearby.hiddenHint') : searchExpired
+                {searchExpired
                   ? <><Wifi className="w-3 h-3 shrink-0" aria-hidden /> {t('nearby.searchingHint')}</>
                   : t('nearby.waitingOther')}
               </span>
@@ -827,7 +825,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
                 ? <EyeOff className="w-3.5 h-3.5" strokeWidth={2.2} />
                 : <Eye className="w-3.5 h-3.5" strokeWidth={2.2} />}
               active={!presenceHidden}
-              title={presenceHidden ? t('nearby.visibleTitle') : t('nearby.visibleFor', { time: countdown })}
+              title={presenceHidden ? t('nearby.hiddenTitle') : t('nearby.visibleFor', { time: countdown })}
               hint={presenceHidden ? t('nearby.hiddenHint') : t('nearby.visibleForHint')}
               ariaLabel={t('nearby.visibleTitle')}
               onClick={() => { setPresenceHiddenState(h => { setPresenceHidden(!h); return !h; }); }}

@@ -8,6 +8,7 @@ import type { HopCache } from '../lib/hop/flag';
 export function LinkedDevicesPickerSection({ cache, onOpen }: { cache: HopCache | null; onOpen(): void }) {
   const { t } = useI18n();
   const linked = Boolean(cache?.devices.length);
+  const deviceNames = cache?.devices.map(device => device.label?.trim()).filter(Boolean).join(' · ');
   return (
     <section className="mb-6" aria-labelledby="picker-mine-title" data-testid="picker-mine">
       <h3 id="picker-mine-title" className="mb-3 text-[15px] font-medium text-apple-ink dark:text-white">{t('hop.title')}</h3>
@@ -18,9 +19,9 @@ export function LinkedDevicesPickerSection({ cache, onOpen }: { cache: HopCache 
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-medium">{t(linked ? 'picker.sendMine' : 'hop.devices.add')}</span>
-          <span className="mt-1 block break-words text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">
-            {linked ? cache!.devices.map(device => device.label || t('hop.devices.unnamed')).join(' · ') : t('hop.row.hint')}
-          </span>
+          {(!linked || deviceNames) && <span className="mt-1 block break-words text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">
+            {linked ? deviceNames : t('hop.row.hint')}
+          </span>}
           {linked && <span className="mt-1 block text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('picker.allMine')}</span>}
         </span>
         {cache?.unread ? <span className="shrink-0 text-[13px] font-medium" data-testid="picker-unread">{t('hop.row.new', { count: cache.unread })}</span> : <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden />}
