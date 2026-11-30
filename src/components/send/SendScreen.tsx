@@ -8,6 +8,7 @@ import { useI18n } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { LogoTraceLoader } from '../LogoTraceLoader';
 import { MorphButton } from '../MorphButton';
+import { readSendSegment, rememberSendSegment, type SendSegment } from '../../lib/sendPreference';
 import './pairing.css';
 
 /**
@@ -31,8 +32,7 @@ import './pairing.css';
 
 export type SendError = { text: string; icon: 'offline' | 'server' | 'time' | 'info' };
 
-type Segment = 'code' | 'qr' | 'link';
-const SEGMENT_KEY = 'sharetext.sendSegment';
+type Segment = SendSegment;
 
 /** The join code, drawn — dots, rounded finders, the mark in the middle. */
 function QrPlate({ value, label }: { value: string; label: string }) {
@@ -96,21 +96,13 @@ export function SendScreen({
   }, []);
 
   const [segment, setSegment] = useState<Segment>(() => {
-    try {
-      const saved = sessionStorage.getItem(SEGMENT_KEY);
-      if (saved === 'code' || saved === 'qr' || saved === 'link') return saved;
-    } catch {
-      /* private mode */
-    }
+    const saved = readSendSegment();
+    if (saved) return saved;
     return window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 'qr' : 'code';
   });
   const choose = useCallback((next: Segment) => {
     setSegment(next);
-    try {
-      sessionStorage.setItem(SEGMENT_KEY, next);
-    } catch {
-      /* private mode */
-    }
+    rememberSendSegment(next);
   }, []);
 
   /* ── The code, and the truth about its window ─────────────────────────── */

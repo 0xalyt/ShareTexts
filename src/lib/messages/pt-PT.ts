@@ -15,6 +15,9 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'nearby.previewAria': "Ver {name}",
+  'nearby.retryHint': "Verifica o outro dispositivo e tenta de novo.",
+  'nearby.useCode': "Usar um código",
   'status.failed.source': 'O ficheiro original já não está disponível aqui. Volte a selecioná-lo para o enviar.',
   "banner.peerGone": "À espera de voltar a ligar. As mensagens ficam aqui.",
   "banner.deviceGone": "{name} desligou-se. As mensagens ficam aqui à espera que volte.",

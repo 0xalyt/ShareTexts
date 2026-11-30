@@ -3,6 +3,9 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const es: Dict = {
+  'nearby.previewAria': "Ver {name}",
+  'nearby.retryHint': "Revisa el otro dispositivo e inténtalo de nuevo.",
+  'nearby.useCode': "Usar un código",
   "tabs.all": "Todos los dispositivos",
   "xfer.sentTo": "Enviado a {name}",
   "xfer.sendingToDevice": "Enviando a {name}…",
