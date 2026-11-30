@@ -1138,6 +1138,12 @@ html[st-theme-vt] {
   content-visibility: auto;
   contain-intrinsic-size: auto 72px;
 }
+/* The live edge must have its real height before automatic follow measures
+   the destination. An estimated 72px tall message expands after scrolling
+   and otherwise leaves the reader above the newest content. */
+.room-scroll [data-latest-message] {
+  content-visibility: visible;
+}
 /* An open reaction palette crosses its row's paint box. Keep virtualization
    for the rest of the thread, but never clip or hide focus inside this row. */
 .room-scroll [class~="group/msg"]:has([data-slot="emoji-reaction"] [aria-expanded="true"]) {
