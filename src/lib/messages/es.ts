@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const es: Dict = {
+  "activity.complete": "Transferencia completada",
+  "activity.needsAttention": "Requiere atención",
+  "activity.view": "Ver transferencia: {name}",
+  "activity.dismiss": "Cerrar aviso de transferencia",
   'nearby.previewAria': "Ver {name}",
   'nearby.retryHint': "Revisa el otro dispositivo e inténtalo de nuevo.",
   'nearby.useCode': "Usar un código",

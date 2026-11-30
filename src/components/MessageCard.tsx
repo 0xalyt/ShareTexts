@@ -763,6 +763,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
   return (
     <motion.div
+      data-transfer-message={msg.id}
       initial={arrival && !reducedMotion ? { opacity: 0, y: arrival === 'first-file' ? 16 : 6, scale: arrival === 'first-file' ? .985 : 1 } : false}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ type: 'spring', ...SPRING.sheet }}

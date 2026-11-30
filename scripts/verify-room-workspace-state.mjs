@@ -58,15 +58,50 @@ try {
   console.log('PASS room-scoped signaling, including identical participant IDs and independent teardown');
 } finally { firstLink.destroy(); secondLink.destroy(); }
 
-const older = Object.create(CloudflareSocket.prototype);
-older.roomCids = { 'first-room': 'first-client' };
-older.saveRoomCids('first-room');
-const newer = Object.create(CloudflareSocket.prototype);
-newer.roomCids = { 'first-room': 'first-client', 'second-room': 'second-client' };
-newer.saveRoomCids('second-room');
-older.saveRoomCids('first-room');
-assert.equal(JSON.parse(localStorage.getItem('sharetext.roomCids'))['second-room'], 'second-client', 'a background reconnect must not erase another live room identity');
-console.log('PASS independent room identities survive background reconnects');
+// Device identity belongs to the room seat, not a persisted physical socket.
+const NativeWebSocket = globalThis.WebSocket;
+const dials = [];
+globalThis.WebSocket = class {
+  static OPEN = 1;
+  url;
+  readyState = 0;
+  frames = [];
+  constructor(url) {
+    this.url = new URL(url);
+    dials.push(this);
+    queueMicrotask(() => { this.readyState = 1; this.onopen?.(); });
+  }
+  send(frame) {
+    const request = JSON.parse(frame);
+    this.frames.push(request);
+    if (request.id) queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ type: 'ack', id: request.id, ok: true }) }));
+  }
+  close() { this.readyState = 3; queueMicrotask(() => this.onclose?.()); }
+};
+const older = new CloudflareSocket('http://localhost:8787');
+const newer = new CloudflareSocket('http://localhost:8787');
+const resume = (transport, roomId, pid) => new Promise(resolve => transport.emit('resume_room', { roomId, secret: 'room-secret', pid }, resolve));
+try {
+  assert.equal((await resume(older, 'first-room', 'first-device')).success, true);
+  assert.equal((await resume(newer, 'second-room', 'second-device')).success, true);
+  const [firstDial, secondDial] = dials;
+  firstDial.close();
+  await new Promise(setImmediate);
+  assert.equal((await resume(older, 'first-room', 'first-device')).success, true);
+  const replacement = dials.at(-1);
+  assert.notEqual(replacement.url.searchParams.get('cid'), firstDial.url.searchParams.get('cid'), 'a half-open old socket must not steal recovered relay traffic');
+  assert.ok(replacement.frames.some(frame => frame.event === 'resume_room' && frame.payload.pid === 'first-device'));
+  assert.equal(dials.length, 3, 'background reconnect must not redial the other room');
+  assert.equal(secondDial.readyState, 1, 'the other room keeps its own open connection');
+  await older.sendRelay({ roomId: 'first-room', data: 'first-room text' });
+  await newer.sendRelay({ roomId: 'second-room', data: 'second-room text' });
+  assert.equal(replacement.frames.at(-1).payload.data, 'first-room text');
+  assert.equal(secondDial.frames.at(-1).payload.data, 'second-room text');
+  console.log('PASS independent room identities and targeted connections survive background reconnects');
+} finally {
+  await older.sendClose(); await newer.sendClose();
+  globalThis.WebSocket = NativeWebSocket;
+}
 
 globalThis.window = { __stHomeDropFiles: ['foreground-file'], __stPendingIntentText: 'foreground text' };
 const draftGeneration = composerIntentGeneration();

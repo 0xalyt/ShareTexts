@@ -29,9 +29,12 @@ import { useMessageEngine } from './session/messageEngine';
 import { useTransferWakeLock } from './session/wakeLock';
 import { discardComposerIntent } from './composerIntent';
 import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
+import { advanceTransferActivity, isActiveTransfer } from './roomTransferActivity';
 
 interface SessionContextValue {
   session: SessionState;
+  transferActivity: ChatMessage[];
+  dismissTransferActivity: () => void;
   /** The saved room has not yet been accepted or rejected by the server. */
   isRestoringSession: boolean;
   /** Creates a room; resolves with the fresh credentials once the server
@@ -137,6 +140,19 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       recipients: []
     };
   });
+
+  // Session-owned: the room viewer remounts when desktop/mobile layout changes.
+  const activityRoom = useRef(session.roomId);
+  const knownTransferMessages = useRef(new Set(session.messages.map(message => message.id)));
+  const [transferActivity, setTransferActivity] = useState(() => session.messages.filter(isActiveTransfer));
+  useEffect(() => {
+    const changedRoom = activityRoom.current !== session.roomId;
+    const known = changedRoom ? new Set(session.messages.map(message => message.id)) : knownTransferMessages.current;
+    activityRoom.current = session.roomId;
+    knownTransferMessages.current = new Set(session.messages.map(message => message.id));
+    setTransferActivity(previous => advanceTransferActivity(changedRoom ? [] : previous, session.messages, known));
+  }, [session.roomId, session.messages]);
+  const dismissTransferActivity = useCallback(() => setTransferActivity([]), []);
 
   // Room-owned, so switching desktop/mobile layout cannot erase unread tabs.
   const [readMessageIds, setReadMessageIds] = useState(() => new Set(session.messages.map(message => message.id)));
@@ -1651,7 +1667,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [peers, recipients]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, isRestoringSession, createSession, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, createSession, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );
