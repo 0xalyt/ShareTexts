@@ -573,6 +573,7 @@ const ja: Dict = {
   'nearby.why4': '個人用ホットスポットを試してください：オンにして、もう一方のデバイスから接続します。',
   'nearby.why5': 'またはコード・QR・リンクで接続してください — 常に機能します。',
   'drop.send': 'ドロップで送信',
+  'home.scanPhone': 'スマートフォンでスキャン',
   'drop.hint': 'ルームが開き、ファイルが送信準備になります',
   'nearby.recentTitle': '最近のデバイス',
   'nearby.trusted': '信頼済みデバイス',

@@ -16,6 +16,8 @@
  */
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useSession } from '../lib/SessionContext';
+import { useLandingInvitation } from '../lib/useLandingInvitation';
+import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
 import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
@@ -165,7 +167,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { loadStoredSession } = useRoomRuntime();
   const { hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
-  const { session, isRestoringSession, createSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
+  const { session, isRestoringSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   // "Is the link actually usable right now?" — during a stall the room
@@ -333,6 +335,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // ⌘K command bar — shared open state between the global hotkey (inside
   // CommandBar) and the header chip (here).
   const [cmdOpen, setCmdOpen] = useState(false);
+  const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
   const qrDismissedForRoomRef = useRef<string | null>(null);
@@ -503,6 +506,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }, [panelMode, session.roomId, session.partnerConnecting]);
   /* --- panel mode sync --- */
   useEffect(() => {
+    if (landingInvitation.isPreview && !session.partnerConnected && !session.partnerConnecting) {
+      setPanelMode('idle');
+      return;
+    }
     if (session.roomId !== everConnectedRoomRef.current) {
       everConnectedRoomRef.current = session.roomId;
       everConnectedRef.current = false;
@@ -534,8 +541,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     else if (session.roomId && session.isCreator) setPanelMode('sending');
     else if (session.roomId && !session.isCreator) setPanelMode(p => (p === 'connecting' ? 'connecting' : 'receiving'));
     else if (session.pendingRoomId) setPanelMode('sending');
-    else if (!session.roomId) setPanelMode('idle');
-  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnected, session.partnerConnecting, session.connectionType]);
+    else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
+  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnected, session.partnerConnecting, session.connectionType, landingInvitation.isPreview]);
 
   /* --- tab status light (pill favicon + live title, room UI only) ---
      `connected` panel = the room UI is on screen. Landing, pairing and
@@ -661,7 +668,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     (window as Window & { __stRoomReady?: boolean }).__stRoomReady = false;
     const thisAttempt = ++createAbortRef.current;
     try {
-      await createSession();
+      await landingInvitation.send();
       if (thisAttempt === createAbortRef.current) {
         setRetryCount(0);
         (window as Window & { __stRoomReady?: boolean }).__stRoomReady = true;
@@ -685,19 +692,20 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       creatingRef.current = false;
       if (thisAttempt === createAbortRef.current) setIsCreating(false);
     }
-  }, [isCreating, createSession, t, friendlyConnectError, abandonSession]);
+  }, [isCreating, landingInvitation.send, t, friendlyConnectError, abandonSession]);
 
   // Fresh attempt hygiene: tapping Receive always lands on an UNLOCKED,
   // empty capsule — a previous attempt's in-flight or accepted state must
   // never carry over into the new one.
   const handleReceive = useCallback(() => {
+    landingInvitation.cancel();
     productEvent('product.first_interaction');
     clearAcceptBeat();
     setIsJoining(false);
     setPanelMode('receiving');
     setCreateError(null);
     setJoinError(null);
-  }, [clearAcceptBeat]);
+  }, [clearAcceptBeat, landingInvitation.cancel]);
 
   // Fallback-chip actions: "Show QR" / "Share link" create the room first
   // (if none exists), then surface the exact QR/link modal the normal send
@@ -713,32 +721,32 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     }, 120);
   };
   const handleSendThenQr = useCallback(async () => {
-    if (session.roomId) { setShowQROverlay(true); return; }
+    if (session.roomId && !landingInvitation.isPreview) { setShowQROverlay(true); return; }
     await handleSend();
     // createSession may still be in flight; open the overlay once the room
     // exists. Short poll instead of wiring a new state channel.
     waitForRoom(() => setShowQROverlay(true));
-  }, [session.roomId, handleSend]);
+  }, [session.roomId, landingInvitation.isPreview, handleSend]);
   const handleSendThenLink = useCallback(async () => {
-    if (session.roomId) { void copyLink(); return; }
+    if (session.roomId && !landingInvitation.isPreview) { void copyLink(); return; }
     await handleSend();
     waitForRoom(() => { void copyLink(); });
     // copyLink/shareUrl are declared later in the component — routing the
     // call through a ref keeps this callback dependency-clean.
-  }, [session.roomId, handleSend]);
+  }, [session.roomId, landingInvitation.isPreview, handleSend]);
 
   // Drop-to-send handlers live after handleSend so the dep array can reference
   // it. The drop parks the FileList on window, then creates the room; the
   // parked bytes are picked up on mount by ChatView (see __stHomeDropFiles).
   const homeDropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onHomeDragEnter = useCallback((e: React.DragEvent) => {
-    if (!e.dataTransfer?.types.includes('Files')) return;
+    if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     homeDropDepth.current += 1;
     setHomeDrop(true);
   }, []);
   const onHomeDragOver = useCallback((e: React.DragEvent) => {
-    if (!e.dataTransfer?.types.includes('Files')) return;
+    if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   }, []);
@@ -747,18 +755,20 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (homeDropDepth.current === 0) setHomeDrop(false);
   }, []);
   const onHomeDrop = useCallback((e: React.DragEvent) => {
-    if (!e.dataTransfer?.types.includes('Files')) return;
+    if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     homeDropDepth.current = 0;
     setHomeDrop(false);
     const files = e.dataTransfer?.files;
-    if (!files || files.length === 0) return;
+    const text = e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(line => line && !line.startsWith('#')) || '';
+    if ((!files || files.length === 0) && !text.trim()) return;
     // Park the FileList: createSession() must finish before ChatView mounts,
     // and a synthetic event's FileList dies with it.
     const parked: File[] = Array.from(files);
     if (homeDropTimer.current) clearTimeout(homeDropTimer.current);
     homeDropTimer.current = setTimeout(() => {
       (window as Window & { __stHomeDropFiles?: File[] }).__stHomeDropFiles = parked;
+      (window as Window & { __stPendingIntentText?: string }).__stPendingIntentText = parked.length ? undefined : text;
       void handleSend();
     }, 0);
   }, [handleSend]);
@@ -1408,6 +1418,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 >
                   {t('home.receive')}
                 </GlossyButton>
+                {landingInvitation.desktop && <LandingRoomQr url={landingInvitation.url} registered={landingInvitation.registered} tileRef={landingInvitation.tileRef} />}
               </div>
               {/* One linear story at every width, including reading order:
                   heading → sharing actions → film → secondary tools. */}
@@ -1856,12 +1867,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
           aria-hidden
-          className="absolute inset-0 z-50 flex items-center justify-center pointer-events-none bg-apple-canvas/95 dark:bg-night-900/95"
+          className="fixed inset-0 z-50 flex items-center justify-center pointer-events-none bg-apple-canvas/95 dark:bg-night-900/95"
         >
           <div className="flex flex-col items-center gap-3 px-10 py-8 rounded-[24px] border-2 border-dashed border-ember/50 dark:border-azure-400/50">
-            <UploadFolder />
             <p className="text-[17px] font-normal text-apple-ink dark:text-white">{t('drop.send')}</p>
-            <p className="text-[13px] font-normal text-apple-ink-muted dark:text-white/65">{t('drop.hint')}</p>
           </div>
         </motion.div>
       )}

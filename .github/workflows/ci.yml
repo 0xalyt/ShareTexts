@@ -145,6 +145,11 @@ jobs:
       - name: Landing handoff and audit regressions
         run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-handoff.mjs
 
+      - name: Landing room QR and drop intake
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-landing-qr.mjs
+
       - name: Browser E2E (create → join → transfer → reconnect → rejoin)
         id: browser_e2e
         # Handoff opens dozens of contexts on one loopback IP, exhausting the

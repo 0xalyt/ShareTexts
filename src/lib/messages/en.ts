@@ -667,6 +667,7 @@ const en = {
   'nearby.why4': 'Try a personal hotspot: turn one on, join it from the other device.',
   'nearby.why5': 'Or use a code, QR, or link instead.',
   'drop.send': 'Drop to send',
+  'home.scanPhone': 'Scan with your phone',
   'drop.hint': 'A room opens and your files are ready to go',
   'nearby.recentTitle': 'Recent devices',
   'nearby.trusted': 'Trusted device',

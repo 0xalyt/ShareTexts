@@ -16,6 +16,7 @@ export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
   "activity.complete": "Transferência concluída",
+  'home.scanPhone': 'Leia com o telemóvel',
   "activity.needsAttention": "Precisa de atenção",
   "activity.view": "Ver transferência: {name}",
   "activity.dismiss": "Fechar aviso de transferência",
