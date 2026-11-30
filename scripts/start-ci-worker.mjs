@@ -1,5 +1,5 @@
-import { spawn } from 'node:child_process';
-import { mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 mkdirSync('audit', { recursive: true });
@@ -8,19 +8,25 @@ const health = async () => {
   catch { return false; }
 };
 if (process.argv.includes('--restart')) {
-  const pid = Number(readFileSync('audit/worker.pid', 'utf8'));
-  try { process.kill(-pid, 'SIGTERM'); }
-  catch (error) {
-    if (error.code !== 'ESRCH') throw error;
+  // No pid file means this machine has not started one yet: nothing to stop.
+  const pid = existsSync('audit/worker.pid') ? Number(readFileSync('audit/worker.pid', 'utf8')) : 0;
+  if (pid && process.platform === 'win32') {
+    // Windows has no process groups to signal; taskkill /T takes the tree.
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+  } else if (pid) {
+    try { process.kill(-pid, 'SIGTERM'); }
+    catch (error) {
+      if (error.code !== 'ESRCH') throw error;
+    }
   }
   for (let i = 0; i < 30 && await health(); i++) await delay(1000);
   if (await health()) throw new Error('Previous CI Worker did not stop');
 }
 const log = openSync('audit/worker.log', 'a');
-const child = spawn('node_modules/.bin/wrangler', [
-  'dev', '--config', 'worker/wrangler.toml', '--local', '--ip', '127.0.0.1', '--port', '8787',
+const child = spawn(process.execPath, [
+  'node_modules/wrangler/bin/wrangler.js', 'dev', '--config', 'worker/wrangler.toml', '--local', '--ip', '127.0.0.1', '--port', '8787',
   '--var', 'ALLOWED_ORIGINS:http://localhost:3311',
-], { detached: true, stdio: ['ignore', log, log], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
+], { detached: true, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
 writeFileSync('audit/worker.pid', String(child.pid));
 child.unref();
 for (let i = 0; i < 60; i++) {
