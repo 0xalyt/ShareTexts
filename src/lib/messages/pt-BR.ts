@@ -865,6 +865,7 @@ const pt: Dict = {
   "nav.saved": "Itens salvos",
   "saved.title": "Itens salvos",
   "saved.emptyTitle": "Nada salvo ainda.",
+  "art.fileBoxLift": "Levantar as pastas do desenho",
   "saved.emptyBody": "Toque no marcador de uma mensagem para guardá-la aqui.",
   "saved.emptyCta": "Entendi",
   "saved.save": "Salvar item",

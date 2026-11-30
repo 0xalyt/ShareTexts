@@ -864,6 +864,7 @@ const ja: Dict = {
   "nav.saved": "保存した項目",
   "saved.title": "保存した項目",
   "saved.emptyTitle": "まだ何も保存されていません。",
+  "art.fileBoxLift": "イラストのフォルダを持ち上げる",
   "saved.emptyBody": "メッセージのブックマークをタップすると、ここに保存できます。",
   "saved.emptyCta": "わかりました",
   "saved.save": "項目を保存",

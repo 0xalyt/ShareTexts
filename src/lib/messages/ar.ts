@@ -864,6 +864,7 @@ const ar: Dict = {
   "nav.saved": "العناصر المحفوظة",
   "saved.title": "العناصر المحفوظة",
   "saved.emptyTitle": "لا شيء محفوظ بعد.",
+  "art.fileBoxLift": "ارفع المجلدات في الرسم",
   "saved.emptyBody": "اضغط على علامة الحفظ بجانب رسالة للاحتفاظ بها هنا.",
   "saved.emptyCta": "فهمت",
   "saved.save": "حفظ العنصر",

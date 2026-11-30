@@ -864,6 +864,7 @@ const hi: Dict = {
   "nav.saved": "सहेजी गई वस्तुएँ",
   "saved.title": "सहेजी गई वस्तुएँ",
   "saved.emptyTitle": "अभी कुछ भी सहेजा नहीं गया।",
+  "art.fileBoxLift": "चित्र में फ़ोल्डर उठाएँ",
   "saved.emptyBody": "मैसेज को यहाँ रखने के लिए उसके बुकमार्क पर टैप करें।",
   "saved.emptyCta": "समझ गया",
   "saved.save": "वस्तु सहेजें",

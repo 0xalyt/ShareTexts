@@ -864,6 +864,7 @@ const zh: Dict = {
   "nav.saved": "收藏项",
   "saved.title": "收藏项",
   "saved.emptyTitle": "还没有保存任何内容。",
+  "art.fileBoxLift": "提起插图中的文件夹",
   "saved.emptyBody": "点按消息上的书签，即可将它保存在这里。",
   "saved.emptyCta": "知道了",
   "saved.save": "收藏",

@@ -20,7 +20,7 @@
 /* Decorative, never an extra step before linking. Small and zoomed screens
    spend their space on the instructions and the two existing actions. */
 @media (max-height: 600px) {
-  .hop-desk {
+  .hop-surface .hop-desk {
     display: none;
   }
 }
