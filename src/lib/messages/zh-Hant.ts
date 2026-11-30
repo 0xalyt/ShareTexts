@@ -77,6 +77,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "chat.empty.dest": "傳送到 {name}",
   "chat.empty.body": "在下方寫筆記、貼上連結或加入檔案。",
   "chat.empty.title": "可以開始分享了",
+  "art.fileBoxLift": "提起插圖中的資料夾",
   "saved.emptyBody": "點按訊息上的書籤，即可將它保存在這裡。",
   "saved.emptyCta": "知道了",
   "details.relay": "透過伺服器連線。",

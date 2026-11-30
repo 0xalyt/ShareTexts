@@ -866,6 +866,7 @@ const de: Dict = {
   "nav.saved": "Gespeicherte Elemente",
   "saved.title": "Gespeicherte Elemente",
   "saved.emptyTitle": "Noch nichts gespeichert.",
+  "art.fileBoxLift": "Die Ordner in der Zeichnung anheben",
   "saved.emptyBody": "Tippe auf das Lesezeichen einer Nachricht, um sie hier zu behalten.",
   "saved.emptyCta": "Verstanden",
   "saved.save": "Element speichern",

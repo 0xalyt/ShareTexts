@@ -1,0 +1,27 @@
+.st-interactive-art {
+  display: block;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+button.st-interactive-art { cursor: pointer; }
+button.st-interactive-art:disabled { cursor: wait; }
+button.st-interactive-art:focus-visible {
+  outline: 2px solid var(--st-art-accent);
+  outline-offset: 6px;
+}
+
+.st-art-drawing { display: block; pointer-events: none; }
+.st-art-drawing svg { display: block; max-width: 100%; height: auto; }
+
+/* CSS guards the first frame too, before Motion reads the preference. */
+@media (prefers-reduced-motion: reduce) {
+  .st-art-drawing,
+  .st-art-drawing [data-art-moving] { transform: none !important; }
+}

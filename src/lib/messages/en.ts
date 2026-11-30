@@ -901,6 +901,7 @@ const en = {
   "nav.saved": "Saved items",
   "saved.title": "Saved items",
   "saved.emptyTitle": "Nothing saved yet.",
+  "art.fileBoxLift": "Lift the folders in the drawing",
   "saved.emptyBody": "Tap the bookmark on a message to keep it here.",
   "saved.emptyCta": "Got it",
   "saved.save": "Save item",
