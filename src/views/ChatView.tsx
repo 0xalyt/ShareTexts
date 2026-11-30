@@ -423,7 +423,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // the scroll position out from under them.
     if (!disconnected && atBottomRef.current) {
       scrollingToEndRef.current = !quietMotion;
-      messagesEndRef.current?.scrollIntoView({ behavior: quietMotion ? 'instant' : 'smooth', block: 'end' });
+      const el = scrollRef.current;
+      el?.scrollTo({ top: el.scrollHeight, behavior: quietMotion ? 'instant' : 'smooth' });
     }
   }, [messages, disconnected, quietMotion]);
   // Honest seen receipts: THIS component is the room viewer. Register on
