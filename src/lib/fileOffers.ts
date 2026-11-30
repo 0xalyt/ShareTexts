@@ -13,6 +13,9 @@ export interface PendingFileOffer extends FileOffer {
 }
 
 let offers: PendingFileOffer[] = [];
+// Metadata only: accommodate several full 20-file batches without allowing
+// unbounded peer-supplied thumbnails to accumulate while a dialog is open.
+export const MAX_PENDING_FILE_OFFERS = 128;
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(listener => listener());
 export const pendingFileOffers = () => offers;
@@ -20,7 +23,7 @@ export const subscribeFileOffers = (listener: () => void) => { listeners.add(lis
 
 export function addFileOffer(offer: PendingFileOffer) {
   if (offers.some(item => item.transferId === offer.transferId)) return;
-  if (offers.length >= 8) { offer.respond(false); return; }
+  if (offers.length >= MAX_PENDING_FILE_OFFERS) { offer.respond(false); return; }
   offers = [...offers, offer];
   notify();
 }

@@ -8,7 +8,7 @@ import type { ChunkEnvelope } from './protocol';
 import { setDataChannel } from './netStats';
 import type { RelayBinaryAssembler } from './relayBinary';
 import { currentDeviceKind } from './nearby';
-import { filePreview, safeFilePreview, type FileOffer } from './fileOffers';
+import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
 
 const loadRelayCodec = () => import('./relayBinary');
 
@@ -914,7 +914,7 @@ export class PeerManager {
         const transferId = inner.transferId;
         if (this.incomingFileOffers.has(transferId)) return;
         if (this.acceptedFileOffers.has(transferId)) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: true }); return; }
-        if (!this.onFileOffer || this.incomingFileOffers.size >= 8) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: false }); return; }
+        if (!this.onFileOffer || this.incomingFileOffers.size >= MAX_PENDING_FILE_OFFERS) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: false }); return; }
         const timer = setTimeout(() => respond(false), 120_000);
         const respond = (accepted: boolean) => {
           if (!this.incomingFileOffers.delete(transferId)) return;

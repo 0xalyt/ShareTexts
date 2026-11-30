@@ -524,7 +524,7 @@ try {
   proofSender.destroy(); proofReceiver.destroy();
   console.log('PASS encrypted completion proof: a withheld chunk blocks Sent until the actual receiver assembles the file');
   {
-  const { safeFilePreview } = await load('fileOffers');
+  const { safeFilePreview, addFileOffer, removeFileOffer, pendingFileOffers } = await load('fileOffers');
   assert.equal(safeFilePreview('https://example.com/photo.jpg'), undefined);
   assert.equal(safeFilePreview('data:image/svg+xml;base64,PHN2Zz4='), undefined);
   assert.equal(safeFilePreview('data:image/jpeg;base64,' + 'A'.repeat(32000)), undefined);
@@ -567,6 +567,16 @@ try {
   await guarded.handleIncomingData(guardedPacket);
   assert.equal(guardedComplete, true, 'only post-consent bytes can complete the registered file');
   guarded.destroy(); clearTransferState(guardedId);
+  const batchReceiver = new PeerManager('batch', 'secret', false, key);
+  batchReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+  batchReceiver.onFileOffer = (offer, respond) => addFileOffer({ ...offer, sender: 'Batch sender', respond });
+  batchReceiver.onFileOfferEnd = id => removeFileOffer(id);
+  for (let i = 0; i < 20; i++) batchReceiver.routeControl({ type: 'file_offer', transferId: crypto.randomUUID(), name: `batch-${i}.txt`, size: 3 });
+  assert.equal(pendingFileOffers().length, 20, 'a valid full composer batch must not silently decline its ninth file');
+  for (const offer of [...pendingFileOffers()]) offer.respond(false);
+  assert.equal(pendingFileOffers().length, 0);
+  assert.equal(batchReceiver.incomingFileOffers.size, 0);
+  batchReceiver.destroy();
   const declinedId = crypto.randomUUID();
   const declined = consentSender.sendFile(consentFile, declinedId).catch(error => error);
   await waitForOffer(declinedId);
