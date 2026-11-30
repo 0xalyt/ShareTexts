@@ -250,26 +250,23 @@ async function main() {
   }
   const b2HasHistory = b2Body.includes('Reply from Device B') || b2Body.includes('Hello from Device A');
   console.log(b2HasHistory ? 'STEP 8d OK: B\'s message history was restored' : 'STEP 8d WARN: B has no restored history');
-  const b2Ta = B2.locator('textarea').first();
-  if (await b2Ta.count()) {
-    await b2Ta.fill('Back after tab close');
+  const b2Ta = B2.getByTestId('composer');
+  try {
+    // Restoration can remount the input after the first visible frame.
+    // Let the action retry instead of failing an instantaneous count.
+    await b2Ta.fill('Back after tab close', { timeout: 25000 });
     await B2.getByRole('button', { name: 'Send', exact: true }).click();
-    try {
-      await visibleMessageRow(A, 'Back after tab close');
-      const sentRow = await visibleMessageRow(B2, 'Back after tab close');
-      // A receipt can precede a different recipient's failed leg. Observe
-      // the sender through the bounded link-open/fallback window as well.
-      const failed = await sentRow.getByText("Couldn't send", { exact: true })
-        .waitFor({ state: 'visible', timeout: 20000 }).then(() => true, () => false);
-      const status = (await sentRow.innerText()).replace(/\n/g, ' | ');
-      if (failed) throw new Error(`B reports ${status}`);
-      console.log('STEP 8e OK: message sent after rejoin reached A; B has no Couldn\'t send status | B:', status);
-    } catch (e) {
-      console.log('STEP 8e FAIL:', e.message);
-      failures++;
-    }
-  } else {
-    console.log('STEP 8e FAIL: B has no composer after rejoin');
+    await visibleMessageRow(A, 'Back after tab close');
+    const sentRow = await visibleMessageRow(B2, 'Back after tab close');
+    // A receipt can precede a different recipient's failed leg. Observe
+    // the sender through the bounded link-open/fallback window as well.
+    const failed = await sentRow.getByText("Couldn't send", { exact: true })
+      .waitFor({ state: 'visible', timeout: 20000 }).then(() => true, () => false);
+    const status = (await sentRow.innerText()).replace(/\n/g, ' | ');
+    if (failed) throw new Error(`B reports ${status}`);
+    console.log('STEP 8e OK: message sent after rejoin reached A; B has no Couldn\'t send status | B:', status);
+  } catch (e) {
+    console.log('STEP 8e FAIL:', e.message);
     failures++;
   }
 
