@@ -1218,7 +1218,9 @@ export class PeerManager {
     // stay in RAM (faster, no OPFS cleanup needed). This is what lets a phone
     // receive a multi-GB movie: the file never accumulates in memory.
     const useOpfs = totalBytes >= OPFS_THRESHOLD && canStreamToOpfs();
-    if (!existing || existing.total !== totalChunks || !!existing.opfs !== useOpfs) {
+    // An initializing disk writer has no opfs value yet; a quota fallback
+    // may stay in RAM. Repeated metadata must preserve either in-flight sink.
+    if (!existing || existing.total !== totalChunks) {
       let resolveReady!: () => void;
       const ready = new Promise<void>(r => { resolveReady = r; });
       const rec: PartialReceive = useOpfs

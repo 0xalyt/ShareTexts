@@ -611,6 +611,28 @@ try {
       assert.equal(removed, 1, 'cancellation must remove the unused disk staging file');
       diskReceiver.destroy();
     }
+    const writerReleases = [], writtenOffsets = [];
+    const writable = { close: async () => {}, write: async command => { writtenOffsets.push(command.position); } };
+    const pendingDiskHandle = { createWritable: () => new Promise(resolve => { writerReleases.push(() => resolve(writable)); }), remove: async () => {} };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => pendingDiskHandle }) } } });
+    const initializingReceiver = new PeerManager('initializing-disk', 'secret', false, key);
+    initializingReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    initializingReceiver.routeControl({ type: 'hello', features: ['file-offer-v1'] });
+    const initializingId = crypto.randomUUID();
+    initializingReceiver.onFileOffer = (_offer, respond) => respond(true);
+    initializingReceiver.expectBinaryTransfer(initializingId, 512);
+    initializingReceiver.routeControl({ type: 'file_offer', transferId: initializingId, name: 'large.bin', size: 67108864 });
+    const firstDiskChunk = initializingReceiver.handleIncomingData(await packet(initializingId, 0, new Uint8Array([7])));
+    while (!writerReleases.length) await new Promise(resolve => setImmediate(resolve));
+    initializingReceiver.expectBinaryTransfer(initializingId, 512); // checksum metadata repeats the same expectation
+    const secondDiskChunk = initializingReceiver.handleIncomingData(await packet(initializingId, 1, new Uint8Array([8])));
+    await new Promise(resolve => setImmediate(resolve));
+    for (const release of writerReleases) release();
+    await Promise.all([firstDiskChunk, secondDiskChunk]);
+    assert.equal(getPartialInfo(initializingId)?.received, 2, 'repeated metadata during disk initialization must not replace the sink and discard its first chunk');
+    assert.deepEqual(writtenOffsets.sort((a, b) => a - b), [0, 131072]);
+    assert.equal(writerReleases.length, 1, 'one file opens one disk writer even when checksum metadata repeats');
+    initializingReceiver.cancelTransfer(initializingId); initializingReceiver.destroy();
   } finally {
     if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
     else delete globalThis.navigator;
