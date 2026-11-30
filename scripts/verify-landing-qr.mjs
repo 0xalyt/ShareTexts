@@ -97,13 +97,18 @@ async function decode(page) {
 }
 try {
   const desktop = await device();
+  await desktop.addInitScript(() => sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000)));
   const rooms = [];
   const created = [];
+  const presence = [];
   desktop.on('websocket', socket => {
-    if (!new URL(socket.url()).searchParams.has('room')) return;
-    rooms.push(socket.url());
+    if (new URL(socket.url()).searchParams.has('room')) rooms.push(socket.url());
     socket.on('framesent', ({ payload }) => {
-      try { if (JSON.parse(String(payload)).event === 'create_room') created.push(socket.url()); } catch { /* binary frame */ }
+      try {
+        const { event } = JSON.parse(String(payload));
+        if (event === 'create_room') created.push(socket.url());
+        if (['presence_announce', 'presence_withdraw'].includes(event)) presence.push(event);
+      } catch { /* binary frame */ }
     });
   });
   await desktop.goto(base);
@@ -114,6 +119,7 @@ try {
   assert.match(url, new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/s/[0-9a-f]{8}$`));
   await registered(desktop);
   assert.equal(created.length, 1, 'one preview room registered');
+  assert.equal(presence.at(-1), 'presence_announce', 'a registered preview stays discoverable in Nearby');
   assert.equal(await desktop.evaluate(() => localStorage.getItem('sharetext.session.v1')), null, 'preview is not restored as an intentional room');
   await capture(desktop, '1440-light');
   const phone = await device({ width: 390, height: 844 });

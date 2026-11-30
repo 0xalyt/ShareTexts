@@ -144,8 +144,8 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');
-  const { session, createSession, joinWithLink } = useSession();
-  const idle = !session.roomId;
+  const { session, isLandingPreview, createSession, joinWithLink } = useSession();
+  const idle = !session.roomId || isLandingPreview;
 
   const [devices, setDevices] = useState<NearbyDevice[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
