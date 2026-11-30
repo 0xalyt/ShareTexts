@@ -5,6 +5,53 @@ import { useI18n } from '../lib/i18n';
 import { formatBytes } from '../lib/utils';
 import { pendingFileOffers, subscribeFileOffers } from '../lib/fileOffers';
 
+function OfferFileName({ name }: { name: string }) {
+  const label = useRef<HTMLParagraphElement>(null);
+  const [shown, setShown] = useState(name);
+  useLayoutEffect(() => {
+    const el = label.current;
+    if (!el) return;
+    const visual = name.replace(/\s/g, ' ');
+    const characters = typeof Intl.Segmenter === 'function'
+      ? Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(visual), part => part.segment)
+      : Array.from(visual);
+    const fit = () => {
+      if (!el.isConnected || !el.clientWidth) return;
+      // Measure real wrapping in the same font, without narrowing either line.
+      const probe = document.createElement('span');
+      probe.style.cssText = 'position:absolute;visibility:hidden;display:block;inset:0 0 auto;pointer-events:none';
+      probe.setAttribute('aria-hidden', 'true');
+      el.appendChild(probe);
+      const limit = Math.ceil(parseFloat(getComputedStyle(el).lineHeight) * 2);
+      const fits = (text: string) => { probe.textContent = text; return probe.offsetHeight <= limit; };
+      let result = visual;
+      if (!fits(visual)) {
+        result = '…';
+        let low = 1;
+        let high = characters.length - 1;
+        while (low <= high) {
+          const keep = Math.floor((low + high) / 2);
+          const start = Math.floor(keep * 0.65);
+          const candidate = `${characters.slice(0, start).join('')}…${characters.slice(-(keep - start)).join('')}`;
+          if (fits(candidate)) { result = candidate; low = keep + 1; }
+          else high = keep - 1;
+        }
+      }
+      probe.remove();
+      setShown(result);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(el);
+    void document.fonts.ready.then(fit);
+    return () => observer.disconnect();
+  }, [name]);
+  return <p ref={label} className="relative whitespace-break-spaces break-words text-center text-[15px] font-medium text-apple-ink dark:text-white" dir="auto" title={name} data-testid="incoming-file-name">
+    <span className="sr-only">{name}</span>
+    <span aria-hidden className="line-clamp-2">{shown}</span>
+  </p>;
+}
+
 /** The preview is offered before the sender starts sending the file. */
 export function IncomingFileOffer() {
   const { t } = useI18n();
@@ -13,7 +60,6 @@ export function IncomingFileOffer() {
   const decline = useRef<HTMLButtonElement>(null);
   const details = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
-  const name = Array.from((offer?.name ?? '').replace(/\s/g, ' '));
   useLayoutEffect(() => {
     const el = details.current;
     if (!el) return;
@@ -34,11 +80,7 @@ export function IncomingFileOffer() {
           <div className="my-4 flex min-h-24 items-center justify-center overflow-hidden rounded-[16px] bg-apple-parchment p-3 dark:bg-white/[0.06]">
             {offer.preview ? <img src={offer.preview} alt="" className="max-h-[min(24dvh,192px)] max-w-full rounded-[12px] object-contain" /> : <FileTypeIcon name={offer.name} mimeType={offer.mimeType} size={64} neutral />}
           </div>
-          <p className="flex items-end justify-center text-[15px] font-medium text-apple-ink dark:text-white" dir="auto" title={offer.name} data-testid="incoming-file-name">
-            <span className="sr-only">{offer.name}</span>
-            <span aria-hidden className="min-w-0 whitespace-break-spaces break-all text-start line-clamp-2">{name.slice(0, -16).join('')}</span>
-            <span aria-hidden className="shrink-0 whitespace-pre">{name.slice(-16).join('')}</span>
-          </p>
+          <OfferFileName name={offer.name} />
           <p className="mt-1 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(offer.size)}</p>
         </div>
         <div className="flex shrink-0 gap-3 pt-4">
