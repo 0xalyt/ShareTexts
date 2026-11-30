@@ -929,9 +929,8 @@ export class PeerManager {
           if (accepted) {
             this.acceptedFileOffers.add(transferId);
             if (this.acceptedFileOffers.size > 128) this.acceptedFileOffers.delete(this.acceptedFileOffers.values().next().value!);
-            const total = this.offeredBinaryTransfers.get(transferId);
-            this.offeredBinaryTransfers.delete(transferId);
-            if (total !== undefined) this.expectBinaryTransfer(transferId, total);
+            // Consent is not a byte slot. Leave queued metadata lightweight;
+            // its first chunk opens the sink when the sender actually starts.
           } else {
             this.offeredBinaryTransfers.delete(transferId);
           }
@@ -1198,12 +1197,19 @@ export class PeerManager {
 
   public expectBinaryTransfer(transferId: string, totalChunks: number) {
     if (completedReceives.has(transferId)) return;
-    if (this.peerFileOffers === true && !this.acceptedFileOffers.has(transferId)) {
-      // Metadata may beat its offer, but cannot open a memory/disk sink.
+    if (this.peerFileOffers === true) {
+      // Metadata/consent can lead actual bytes by many queued files. Only
+      // active bytes should consume the bounded set of receive sinks.
       this.offeredBinaryTransfers.set(transferId, totalChunks);
       if (this.offeredBinaryTransfers.size > 128) this.offeredBinaryTransfers.delete(this.offeredBinaryTransfers.keys().next().value!);
+      if (this.acceptedFileOffers.has(transferId) && orphanChunks.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
       return;
     }
+    this.registerBinaryTransfer(transferId, totalChunks);
+  }
+
+  private registerBinaryTransfer(transferId: string, totalChunks: number) {
+    this.offeredBinaryTransfers.delete(transferId);
     const existing = partialReceives.get(transferId);
     const totalBytes = totalChunks * CHUNK_SIZE;
     // Stream to disk for large files when the browser supports it; small files
@@ -1330,6 +1336,9 @@ export class PeerManager {
       if (completedReceives.has(transferId)) return;
       const sequence = view.getUint32(16, true);
       const payload = data.slice(20);
+
+      const total = this.offeredBinaryTransfers.get(transferId);
+      if (total !== undefined && sequence < total) this.registerBinaryTransfer(transferId, total);
 
       let transfer = partialReceives.get(transferId);
       if (!transfer) {

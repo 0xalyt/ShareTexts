@@ -573,9 +573,24 @@ try {
   batchReceiver.onFileOfferEnd = id => removeFileOffer(id);
   for (let i = 0; i < 20; i++) batchReceiver.routeControl({ type: 'file_offer', transferId: crypto.randomUUID(), name: `batch-${i}.txt`, size: 3 });
   assert.equal(pendingFileOffers().length, 20, 'a valid full composer batch must not silently decline its ninth file');
-  for (const offer of [...pendingFileOffers()]) offer.respond(false);
+  for (let i = 20; i < 40; i++) batchReceiver.routeControl({ type: 'file_offer', transferId: crypto.randomUUID(), name: `batch-${i}.txt`, size: 3 });
+  const acceptedBatch = [...pendingFileOffers()];
+  const completedBatch = [];
+  batchReceiver.onFileComplete = (id, blob) => { completedBatch.push({ id, blob }); };
+  batchReceiver.routeControl({ type: 'hello', features: ['file-offer-v1'] });
+  for (const offer of acceptedBatch) {
+    batchReceiver.expectBinaryTransfer(offer.transferId, 1);
+    offer.respond(true);
+  }
   assert.equal(pendingFileOffers().length, 0);
   assert.equal(batchReceiver.incomingFileOffers.size, 0);
+  assert(acceptedBatch.every(offer => getPartialInfo(offer.transferId) === null), 'accepting queued files must not allocate and evict sinks before their first bytes');
+  for (const offer of acceptedBatch) await batchReceiver.handleIncomingData(await packet(offer.transferId, 0, new Uint8Array([1, 2, 3])));
+  assert.equal(completedBatch.length, 40, 'every file in two accepted batches must finish, including the oldest');
+  for (const { id, blob } of completedBatch) {
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), new Uint8Array([1, 2, 3]));
+    clearTransferState(id);
+  }
   batchReceiver.destroy();
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   try {
