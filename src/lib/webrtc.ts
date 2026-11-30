@@ -920,7 +920,9 @@ export class PeerManager {
         if (typeof inner.transferId !== 'string' || inner.transferId.length > 64 || typeof inner.name !== 'string' || typeof inner.size !== 'number' || !Number.isSafeInteger(inner.size) || inner.size < 0) return;
         const transferId = inner.transferId;
         if (this.incomingFileOffers.has(transferId)) return;
-        if (this.acceptedFileOffers.has(transferId)) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: true }); return; }
+        // A fresh link may be recovering a lost final acknowledgement, not
+        // delivering another file. Keep the existing download intact.
+        if (this.acceptedFileOffers.has(transferId) || completedReceives.has(transferId)) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: true }); return; }
         if (!this.onFileOffer || this.incomingFileOffers.size >= MAX_PENDING_FILE_OFFERS) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: false }); return; }
         const timer = setTimeout(() => respond(false), 120_000);
         const respond = (accepted: boolean) => {
