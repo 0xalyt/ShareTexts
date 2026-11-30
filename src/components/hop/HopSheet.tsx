@@ -384,7 +384,7 @@ export function HopSheet({
           <div className="overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6" data-sheet-scroll>
             {heading(t('hop.intro.title'))}
             {body(t('hop.intro.body'))}
-            <DeskComputer className="hop-desk mx-auto mt-5" />
+            <DeskComputer className="hop-desk mx-auto mt-5" onActivate={showCode} label={t('hop.intro.show')} disabled={busy} />
             {alert}
             <div className="mt-5 flex flex-col gap-2">
               <TactileButton variant="primary" size="lg" className="w-full" onClick={showCode} loading={busy} data-testid="hop-show-code">{t('hop.intro.show')}</TactileButton>

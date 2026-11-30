@@ -4,7 +4,8 @@
  */
 
 import React, { useState, useEffect, lazy, Suspense } from 'react';
-import { SessionProvider, useSession } from './lib/SessionContext';
+import { useSession } from './lib/SessionContext';
+import { RoomWorkspaceProvider } from './lib/RoomWorkspace';
 import { I18nProvider, useI18n } from './lib/i18n';
 // Gravity UI icons aliased onto the names this file already uses.
 import { X as X, ArrowLeft, SquareArrowOutUpRight as DoorOpen } from 'lucide-react';
@@ -348,11 +349,11 @@ export default function App() {
     <CapabilityGate>
       <ErrorBoundary>
         <I18nProvider>
-          <SessionProvider>
+          <RoomWorkspaceProvider>
             <SkipLink />
             <OfflineBanner />
             <AppContent />
-          </SessionProvider>
+          </RoomWorkspaceProvider>
         </I18nProvider>
       </ErrorBoundary>
     </CapabilityGate>

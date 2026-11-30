@@ -7,6 +7,7 @@ import { useOverscroll } from '../lib/useOverscroll';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { motion, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
+import { RoomRail } from '../components/RoomRail';
 import { currentDeviceKind } from '../lib/nearby';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
@@ -1103,9 +1104,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 <ShieldCheck className="h-4 w-4 shrink-0 text-status-success" aria-hidden />
                 {t('details.aria')}
               </h2>
-              {/* The two devices — tap your name to rename; the other device
-                  sees the change immediately. */}
-              <div className="flex items-center gap-2">
+              {/* Membership is plural; a legacy partner label isn't a roster. */}
+              <div className="grid grid-cols-2 gap-2">
                 <div className="flex-1 flex flex-col items-center gap-1 rounded-[12px] bg-apple-parchment border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
                   <ThisDeviceIcon className="w-5 h-5 text-apple-ink dark:text-white" />
                   {editingName ? (
@@ -1135,17 +1135,21 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   )}
                   <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">{t('chat.you')}</span>
                 </div>
-                <ArrowRightLeft className="w-4 h-4 shrink-0 text-apple-ink-muted dark:text-white/25" />
-                <div className="flex-1 flex flex-col items-center gap-1 rounded-[12px] bg-status-success/5 dark:bg-status-success/5 border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
-                  <PartnerDeviceIcon className="w-5 h-5 text-status-success" />
+                {peers.filter(peer => !peer.isSelf).map(peer => {
+                  const Icon = deviceIconFor(peer.platform);
+                  const connected = peer.link === 'connected';
+                  return <div key={peer.id} data-testid="details-peer" data-connected={connected} className="flex flex-col items-center gap-1 rounded-[12px] bg-apple-parchment border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
+                  <Icon className={cn('w-5 h-5', connected ? 'text-status-success' : 'text-apple-ink-muted')} />
                   <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-full">
-                    {session.partnerName || t('chat.pairedDevice')}
+                    {peer.name || t('chat.pairedDevice')}
                   </span>
-                  <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">{t('chat.otherDevice')}</span>
-                </div>
+                  <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">{t(connected ? 'picker.ready' : peer.link === 'offline' ? 'picker.offline' : peer.link === 'failed' ? 'picker.failed' : peer.link === 'none' ? 'picker.idle' : 'picker.connecting')}</span>
+                </div>;
+                })}
               </div>
               <PairingMini secret={session.secret} createdAt={session.createdAt} className="mt-4" />
               <StayConnectedToggle className="mt-3" />
+              <RoomRail className="mt-4 border-t border-apple-divider/60 pt-4 lg:hidden" />
               <div className="mt-3 text-[13px] text-apple-ink-muted dark:text-white/60 leading-relaxed">
                 {session.connectionType === 'relay' ? t('details.relay') :
                   session.connectionType === 'local' ? t('details.local') :

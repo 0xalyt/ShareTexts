@@ -1,4 +1,4 @@
-import { getSocket } from './socket';
+import { getSocket, type SignalingSocket } from './socket';
 import { encryptText, decryptText, generateKey, encryptBinaryChunk, decryptBinaryChunk } from './crypto';
 import { uuidToBytes, bytesToUuid } from './binaryUtils';
 import { diag } from './diag';
@@ -251,6 +251,7 @@ export function getAckedPosition(transferId: string): number {
  * when a session resets so memory isn't held forever.
  */
 export function clearTransferState(transferId: string) {
+  orphanChunks.delete(transferId);
   completedReceives.delete(transferId);
   const p = partialReceives.get(transferId);
   // Only clean up disk sinks that never completed — a finished OPFS file's
@@ -357,7 +358,7 @@ interface LinkFrame {
   data?: string | ArrayBuffer;
   signal?: SignalData;
 }
-const signalRouter = {
+function makeSignalRouter(getTransport: () => SignalingSocket) { return {
   links: new Map<string, PeerManager>(),
   /** The answering side constructs its link BEFORE it knows the peer's id
    *  (the offer carries it). That unbound link is the fallback target for
@@ -371,7 +372,7 @@ const signalRouter = {
   ensure(): void {
     if (this.installed) return;
     this.installed = true;
-    const socket = getSocket();
+    const socket = getTransport();
     const targetFor = (from: string): PeerManager | undefined => {
       const bound = from ? this.links.get(from) : undefined;
       if (bound) return bound;
@@ -425,9 +426,13 @@ const signalRouter = {
   clear(): void {
     this.links.clear();
   },
-};
+}; }
+
+const signalRouter = makeSignalRouter(getSocket);
+const roomRouters = new WeakMap<() => SignalingSocket, ReturnType<typeof makeSignalRouter>>([[getSocket, signalRouter]]);
 
 export class PeerManager {
+  private readonly router: ReturnType<typeof makeSignalRouter>;
   private pc: RTCPeerConnection | null = null;
   /** Bulk channel: chat text + file chunks (the heavy pipe). */
   private dc: RTCDataChannel | null = null;
@@ -543,9 +548,12 @@ export class PeerManager {
 
   /** @param precomputedKey Optional pre-derived crypto key to skip the
    *  PBKDF2 derivation (~100ms saved on reconnect/refresh). */
-  constructor(roomId: string, secret: string, isInitiator: boolean, precomputedKey?: CryptoKey) {
+  constructor(roomId: string, secret: string, isInitiator: boolean, precomputedKey?: CryptoKey, private readonly getTransport = getSocket) {
     this.roomId = roomId;
     this.secret = secret;
+    let router = roomRouters.get(getTransport);
+    if (!router) { router = makeSignalRouter(getTransport); roomRouters.set(getTransport, router); }
+    this.router = router;
     // Register signaling listeners SYNCHRONOUSLY. The peer's offer can arrive
     // while crypto is still being derived; if we waited, we would miss it and
     // the two devices would hang on "Connecting..." forever.
@@ -591,7 +599,7 @@ export class PeerManager {
     // Bound late: initiateConnection can be the first moment the link learns
     // its participant id (the router entry must exist before any answer can
     // find its way back).
-    signalRouter.register(peerId, this);
+    this.router.register(peerId, this);
     diag('webrtc.initiate', true, `to ${(peerId || '').slice(0, 8)}`);
     this.startOfferCycle();
   }
@@ -673,7 +681,7 @@ export class PeerManager {
   public isReady(): boolean {
     if (this.destroyed) return false;
     return (this.dc?.readyState === 'open' && this.pc?.connectionState === 'connected')
-      || (this.isRelayFallback && getSocket().connected);
+      || (this.isRelayFallback && this.getTransport().connected);
   }
 
   private notifyDirectDisconnect() {
@@ -690,7 +698,7 @@ export class PeerManager {
       .then(offer => this.pc!.setLocalDescription(offer))
       .then(() => {
         if (this.destroyed || !this.pc?.localDescription) return;
-        getSocket().emit('signal', {
+        this.getTransport().emit('signal', {
           roomId: this.roomId,
           to: this.peerId,
           signal: { type: 'offer', sdp: this.pc.localDescription.sdp }
@@ -735,7 +743,7 @@ export class PeerManager {
     this.pc.onicecandidate = (event) => {
       if (this.destroyed || this.pc !== pc) return;
       if (event.candidate && this.peerId) {
-        getSocket().emit('signal', {
+        this.getTransport().emit('signal', {
           roomId: this.roomId,
           to: this.peerId,
           signal: { type: 'candidate', candidate: event.candidate.toJSON() }
@@ -1048,7 +1056,7 @@ export class PeerManager {
   public acceptSignal = async ({ from, signal }: { from: string; signal: SignalData }) => {
     if (this.destroyed) return;
     if (!this.peerId) this.peerId = from;
-    if (!signalRouter.has(from, this)) signalRouter.register(from, this);
+    if (!this.router.has(from, this)) this.router.register(from, this);
 
     if (!this.pc) {
       this.createPeerConnection();
@@ -1081,7 +1089,7 @@ export class PeerManager {
 
         const answer = await this.pc!.createAnswer();
         await this.pc!.setLocalDescription(answer);
-        getSocket().emit('signal', {
+        this.getTransport().emit('signal', {
           roomId: this.roomId,
           to: from,
           signal: { type: 'answer', sdp: this.pc!.localDescription!.sdp }
@@ -1120,7 +1128,7 @@ export class PeerManager {
   };
 
   private async sendRelay(data: string | ArrayBuffer, signal?: AbortSignal): Promise<void> {
-    const socket = getSocket();
+    const socket = this.getTransport();
     const payload = { roomId: this.roomId, to: this.peerId || undefined, data };
     try {
       if (socket.sendRelay) await socket.sendRelay(payload, signal);
@@ -1154,8 +1162,8 @@ export class PeerManager {
     // id. A link that does not know its peer yet (the answering side) parks
     // itself as the router's fallback so the FIRST offer finds a handler;
     // acceptSignal binds the id and promotes it to a full registration.
-    if (this.peerId) signalRouter.register(this.peerId, this);
-    else signalRouter.registerFallback(this);
+    if (this.peerId) this.router.register(this.peerId, this);
+    else this.router.registerFallback(this);
     this.armRelayFallback();
   }
 
@@ -2075,7 +2083,7 @@ export class PeerManager {
     // unregistered it sat in the fallback slot, and with two links alive the
     // second link's answer was misrouted into the first one's negotiation —
     // the fan-out hang.
-    signalRouter.register(participantId, this);
+    this.router.register(participantId, this);
   }
 
   /**
@@ -2135,7 +2143,7 @@ export class PeerManager {
     // Detach THIS link from the shared router only. Other links (multi-device
     // room) keep their dispatch entries; the socket listeners themselves are
     // installed once for the whole page.
-    if (this.peerId) signalRouter.unregister(this.peerId, this);
+    if (this.peerId) this.router.unregister(this.peerId, this);
   }
 
   /** Test/diagnostic hook — the multi-device signal router singleton. */

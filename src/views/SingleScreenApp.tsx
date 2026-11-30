@@ -62,6 +62,7 @@ import { InlineConfirm } from '../components/InlineConfirm';
    ~500 ms measure saw a 1024 px line with no rail, no rooms and no way out.
    A first-paint surface is not lazy-loadable, whatever it saves. */
 import { RoomRail } from '../components/RoomRail';
+import { useRoomList } from '../lib/useRoomList';
 import { PresenceDock } from '../components/PresenceDock';
 import { roomHasReadyRecipient } from '../lib/roomTabs';
 import type { PresenceEntry as PresenceEntryType } from '../components/PresenceDock';
@@ -74,7 +75,8 @@ import { CommandBarChip } from '../components/CommandBarChip';
 // The palette is 6 KB gzip that exists only after a keystroke or a click.
 const CommandBar = lazy(() => import('../components/CommandBar').then(m => ({ default: m.CommandBar })));
 import { signalingConfigIssue, prewarmSignaling } from '../lib/socket';
-import { loadStoredSession, storedRoomWasLinked } from '../lib/session/persistence';
+import { storedRoomWasLinked } from '../lib/session/persistence';
+import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/errors';
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
 import '../components/landing/landing-page.css';
@@ -162,6 +164,8 @@ function useIsDesktopLayout() {
 /*  Main component                                                    */
 /* ------------------------------------------------------------------ */
 export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initialSpaceSheet?: 'create' | 'join'; initialSpaceCode?: string } = {}) {
+  const { loadStoredSession } = useRoomRuntime();
+  const { hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
   const { session, isRestoringSession, createSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
@@ -397,6 +401,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           if (res.success) {
             diag('link.joined', true);
             setDeadLink(null);
+            if (window.location.pathname === `/s/${code}`) window.history.replaceState({}, '', '/');
           } else {
             diag('link.failed', false, res.reason ?? 'unknown');
             if (session.roomId === null) {
@@ -429,6 +434,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const code = m[1].toLowerCase();
     if (joinedShortCodeRef.current === code) return;
     joinedShortCodeRef.current = code;
+    const currentRoom = session.roomId ?? loadStoredSession()?.roomId;
+    if (currentRoom && shortCodeOf(currentRoom) === code) {
+      window.history.replaceState({}, '', '/');
+      return; // The room engine restores it; do not join it twice or lose history.
+    }
     // Link vs QR, never the code itself: the diagnostics ring is copyable and
     // must stay identifier-free.
     diag('link.opened', true, new URLSearchParams(window.location.search).has('c') ? 'qr' : 'link');
@@ -1595,7 +1605,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   breathe. */}
               {/* The room list heads the rail: this is the master pane, and
                   the first thing it says is where you are. */}
-              <RoomRail className="mb-5" />
               {/* Your device: name row (tap to rename) — the only identity
                   element here; the pair visual lives in the room header. */}
               {/* px-2.5 matches RoomRail's rows: the room name above and this
@@ -1866,6 +1875,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         className={`flex-1 flex flex-col px-6 lg:px-8 pb-6 min-h-0 overflow-y-auto overscroll-contain room-scroll focus:outline-none ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-7 lg:pt-10'}`}
       >
         {/* Room tools align with the thread instead of floating mid-pane. */}
+        {(session.roomId || hasMultiple) && <RoomRail className="mx-auto mb-5 w-full max-w-md 2xl:max-w-lg" />}
         <div className={panelMode === 'connected' ? "w-full" : isTaskScreen ? "w-full flex-1 flex flex-col min-h-0" : "w-full"}>
           {/* Hierarchy pushes (§18): Send/Receive slide in over Home; the
               room entry crossfades because it is a mode, not a level. */}
@@ -2129,6 +2139,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         id="main-content"
         className="relative z-10 flex flex-col"
       >
+        {hasMultiple && <RoomRail className="mx-auto w-full max-w-md px-6 py-4" />}
         {/* min-h-full (not h-full): the hero fills the first screen and the
             footer lives at the END of this scroll — below the fold, revealed
             by scrolling, never pinned over the hero (design owner: the footer
@@ -2258,6 +2269,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   id="main-content"
                   className={`flex-1 flex flex-col justify-start px-5 sm:px-6 pb-8 min-h-0 ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-8'}`}
                 >
+                  {hasMultiple && <RoomRail className="mb-5" />}
                   <ScreenStack screen={panelMode} mode={panelMode === 'connected' ? 'mode' : 'push'}>
                     {heroContent}
                   </ScreenStack>
