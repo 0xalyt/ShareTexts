@@ -73,6 +73,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const reducedMotion = useMotionPreference();
   const quietMotion = reducedMotion || document.documentElement.dataset.motionIntent === 'keyboard';
   const { t, lang } = useI18n();
+  const { transferActivity, dismissTransferActivity } = useSession();
   // Stable translator for effects: effects fire on session changes, not on
   // locale changes — routing through a ref means an announcement/toast that
   // lands later still speaks the CURRENT language.
@@ -1230,7 +1231,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </div>
         )}
       {/* Messages */}
-      <RoomTransferPill key={session.roomId} messages={session.messages} onReveal={(message) => {
+      <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         requestAnimationFrame(() => {
           const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])

@@ -1,24 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, CircleAlert, Pause, X } from 'lucide-react';
 import type { ChatMessage } from '../types';
 import { useI18n } from '../lib/i18n';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { DUR, EASE } from '../lib/motion/tokens';
-import { advanceTransferActivity, isActiveTransfer, transferActivitySummary } from '../lib/roomTransferActivity';
+import { transferActivitySummary } from '../lib/roomTransferActivity';
 
 /** Lives outside the feed: scrolling and switching device tabs cannot hide work.
  * Only state changes are announced; percent ticks stay outside the live region. */
-export const RoomTransferPill: React.FC<{ messages: ChatMessage[]; onReveal: (message: ChatMessage) => void }> = ({ messages, onReveal }) => {
+export const RoomTransferPill: React.FC<{ activity: ChatMessage[]; onDismiss: () => void; onReveal: (message: ChatMessage) => void }> = ({ activity, onDismiss, onReveal }) => {
   const { t } = useI18n();
   const reduced = useMotionPreference();
-  const known = useRef(new Set(messages.map(message => message.id)));
-  const [activity, setActivity] = useState(() => messages.filter(isActiveTransfer));
-  useEffect(() => {
-    const previousIds = known.current;
-    known.current = new Set(messages.map(message => message.id));
-    setActivity(previous => advanceTransferActivity(previous, messages, previousIds));
-  }, [messages]);
   const summary = transferActivitySummary(activity);
   const lead = summary.lead;
   const status = lead?.attachment?.status;
@@ -57,7 +50,7 @@ export const RoomTransferPill: React.FC<{ messages: ChatMessage[]; onReveal: (me
             </span>}
             <ChevronRight size={16} className="shrink-0 opacity-50 rtl:rotate-180" aria-hidden />
           </button>
-          {!summary.pending && <button type="button" data-testid="transfer-pill-dismiss" onClick={() => setActivity([])} aria-label={t('activity.dismiss')}
+          {!summary.pending && <button type="button" data-testid="transfer-pill-dismiss" onClick={onDismiss} aria-label={t('activity.dismiss')}
             className="press me-1 flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-white/10 dark:hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-current"><X size={16} aria-hidden /></button>}
         </div>
       </motion.div>}
