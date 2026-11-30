@@ -7,7 +7,7 @@ const bundle = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
-const { messageInDeviceTab: includes, roomDraftKey, RoomRoster, CloudflareSocket, withRecipientState, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, RoomRoster, CloudflareSocket, withRecipientState, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const helloReplies = [];
 const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });
@@ -130,6 +130,38 @@ assert.equal(liveManager.get('laptop'), healthyLaptop, 'an offline selection mus
 liveManager.destroy();
 assert.equal(new RoomRoster().canConnect('legacy'), true, 'legacy two-device servers without rosters still connect');
 console.log('PASS server presence wins over offline reselection, late relay opens and manual reconnect');
+
+const tabRoster = new RoomRoster();
+const tabMembers = [
+  { id: 'studio', name: 'Studio', platform: 'desktop', joinedAt: 1 },
+  { id: 'laptop', name: 'Laptop', platform: 'desktop', joinedAt: 2 },
+  { id: 'tablet', name: 'Tablet', platform: 'tablet', joinedAt: 3 },
+];
+tabRoster.reset('studio');
+tabRoster.applySnapshot({ seq: 1, participants: tabMembers });
+tabRoster.setLink('laptop', 'connected');
+tabRoster.setLink('tablet', 'connected');
+tabRoster.markOffline('tablet');
+const beforeGuest = tabRoster.entries();
+const guest = { id: 'guest', name: 'Guest', platform: 'phone', joinedAt: 4 };
+tabRoster.applySnapshot({ seq: 2, participants: [...tabMembers.slice(0, 2), guest] });
+tabRoster.setLink('tablet', 'connected');
+assert.notEqual(tabRoster.linkState('tablet'), 'connected', 'a late link callback cannot rearm a participant pruned from authoritative presence');
+assert.equal(tabRoster.canConnect('tablet'), false);
+assert.equal(tabRoster.get('tablet'), null, 'remembering a tab must not restore wire membership');
+const afterGuest = mergeDeviceTabPeers(beforeGuest, tabRoster.entries());
+assert.deepEqual(afterGuest.map(peer => peer.id), ['studio', 'laptop', 'tablet', 'guest'], 'new guests do not reorder or erase existing device tabs');
+assert.deepEqual(afterGuest.find(peer => peer.id === 'tablet'), beforeGuest.find(peer => peer.id === 'tablet'), 'the selected or unselected offline device keeps its name, platform and offline state');
+assert.equal(afterGuest.find(peer => peer.id === 'laptop').link, 'connected');
+tabRoster.applySnapshot({ seq: 3, participants: [...tabMembers.map(peer => peer.id === 'tablet' ? { ...peer, name: 'Renamed Tablet' } : peer), guest] });
+tabRoster.setLink('tablet', 'connected');
+const returnedTabs = mergeDeviceTabPeers(afterGuest, tabRoster.entries());
+assert.equal(returnedTabs.find(peer => peer.id === 'tablet').name, 'Renamed Tablet');
+assert.equal(returnedTabs.find(peer => peer.id === 'tablet').link, 'connected');
+assert.equal(returnedTabs.filter(peer => peer.id === 'tablet').length, 1, 'same-ID return updates the old tab rather than duplicating it');
+assert.equal(afterGuest.find(peer => peer.id === 'tablet').name, 'Tablet', 'merging a return must not mutate the previous UI snapshot');
+assert.deepEqual(mergeDeviceTabPeers([], [guest]).map(peer => peer.id), ['guest'], 'a new room starts with no previous room tabs');
+console.log('PASS shared device tab identity survives unrelated joins without restoring absent membership');
 
 const socket = new CloudflareSocket('http://localhost:8787');
 const requests = [];

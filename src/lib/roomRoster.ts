@@ -199,7 +199,7 @@ export class RoomRoster {
 
   setLink(participantId: string, state: LinkState): void {
     if (participantId === this.selfId) return;
-    if (this.departed.has(participantId)) return;
+    if (!this.canConnect(participantId)) return;
     if (this.links.get(participantId) === state) return;
     this.links.set(participantId, state);
     diag('roster.link', true, `${participantId.slice(0, 8)} → ${state}`);

@@ -3,7 +3,6 @@ import { ArrowUpDown, CircleSlash, Plus, Users } from 'lucide-react';
 import { useSession } from '../lib/SessionContext';
 import { useI18n } from '../lib/i18n';
 import { messageInDeviceTab } from '../lib/roomTabs';
-import type { PeerDevice } from '../types';
 import { Segmented } from './ui/Segmented';
 import './device-tabs.css';
 import { deviceIconFor } from './deviceIcons';
@@ -35,15 +34,7 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
     el.addEventListener('scroll', update, { passive: true });
     return () => { observer.disconnect(); el.removeEventListener('scroll', update); };
   }, [activeDeviceId]);
-  const current = useMemo(() => peers.filter(peer => !peer.isSelf), [peers]);
-  const lastSelected = useRef<{ roomId: string; peer: PeerDevice } | null>(null);
-  const selected = current.find(peer => peer.id === activeDeviceId);
-  if (selected && session.roomId) lastSelected.current = { roomId: session.roomId, peer: selected };
-  // Never silently change a departed device's composer into a broadcast.
-  // Keep that selected tab offline until the user chooses a destination.
-  const absent = activeDeviceId && !selected && lastSelected.current?.roomId === session.roomId
-    && lastSelected.current.peer.id === activeDeviceId ? lastSelected.current.peer : null;
-  const others: PeerDevice[] = absent ? [...current, { ...absent, link: 'offline' }] : current;
+  const others = useMemo(() => peers.filter(peer => !peer.isSelf), [peers]);
   useEffect(() => {
     const markVisible = () => {
       if (document.visibilityState !== 'visible') return;

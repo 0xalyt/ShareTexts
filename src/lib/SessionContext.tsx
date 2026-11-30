@@ -17,7 +17,7 @@ import { loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoo
 // Multi-device room: roster mirror (membership vs. per-device links) and the
 // per-peer connection manager. A participant's link state never mutates
 // another participant's row; the roster store is the single source of truth.
-import { roomRoster, participantIdFor, saveParticipantId, type RosterEntry } from './roomRoster';
+import { roomRoster, participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
 import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded } from './session/deviceIdentity';
 import { sha256Hex } from './session/fileIntegrity';
@@ -27,7 +27,7 @@ import { useSeenReceipts } from './session/seenReceipts';
 import { useMessageEngine } from './session/messageEngine';
 import { useTransferWakeLock } from './session/wakeLock';
 import { discardComposerIntent } from './composerIntent';
-import { messageInDeviceTab } from './roomTabs';
+import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
 
 interface SessionContextValue {
   session: SessionState;
@@ -84,7 +84,7 @@ interface SessionContextValue {
   /** Re-enter the last Stay Connected room from the landing page. Resolves
    *  false when no promise is remembered or the room is truly gone. */
   rejoinStayRoom: () => Promise<boolean>;
-  /** Multi-device room roster (this device included; isSelf marks it). */
+  /** Known room devices, including offline tabs; wire presence stays in RoomRoster. */
   peers: PeerDevice[];
   /** This device's stable participant id in the current room (or null). */
   selfParticipantId: string | null;
@@ -219,10 +219,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // picker, room header and composer summary. One subscription per provider
   // — components never poll.
   const [peers, setPeers] = useState<PeerDevice[]>([]);
+  const peerRoomRef = useRef<string | null>(null);
   useEffect(() => {
     const mirror = () => {
       const entries = roomRoster.entries();
-      setPeers(entries.map((e: RosterEntry) => ({ ...e })));
+      // A presence snapshot can prune a device without erasing its tab/name.
+      // The stable self participant id scopes this UI history to one room.
+      const sameRoom = peerRoomRef.current === roomRoster.selfParticipantId;
+      peerRoomRef.current = roomRoster.selfParticipantId;
+      setPeers(previous => mergeDeviceTabPeers(sameRoom ? previous : [], entries));
       if (entries.length > 2) {
         const connected = entries.some(entry => !entry.isSelf && entry.link === 'connected');
         const connecting = !connected && entries.some(entry => !entry.isSelf && ['connecting', 'reconnecting'].includes(entry.link));

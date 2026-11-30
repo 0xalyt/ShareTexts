@@ -1,4 +1,14 @@
-import type { ChatMessage } from '../types';
+import type { ChatMessage, PeerDevice } from '../types';
+
+/** Keep room navigation/history separate from authoritative wire presence. */
+export function mergeDeviceTabPeers(previous: readonly PeerDevice[], current: readonly PeerDevice[]): PeerDevice[] {
+  const known = new Map<string, PeerDevice>();
+  for (const peer of previous) known.set(peer.id, { ...peer, link: 'offline' });
+  for (const peer of current) known.set(peer.id, peer);
+  return [...known.values()].sort((a, b) => a.isSelf !== b.isSelf
+    ? a.isSelf ? -1 : 1
+    : a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
+}
 
 /** Known conversation peers; legacy records belong only to the classic peer. */
 export function messagePeerIds(message: ChatMessage, legacyPeerId?: string | null): readonly string[] {
