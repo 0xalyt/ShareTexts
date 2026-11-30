@@ -3,6 +3,22 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const de: Dict = {
+  "home.features.title": "Für alles, was du senden möchtest.",
+  "home.features.files.title": "Fotos, Dateien und alles andere.",
+  "home.features.files.body": "Sende die Originaldatei an dein anderes Gerät. Ohne E-Mail-Anhang oder Kabel.",
+  "home.features.text.title": "Der Link für deinen anderen Bildschirm.",
+  "home.features.text.body": "Kopiere Text oder füge einen Link ein. Öffne denselben Raum auf deinem anderen Gerät.",
+  "home.features.devices.title": "Deine Geräte, verbunden.",
+  "home.features.devices.body": "Vom Handy zum Computer, vom Tablet zum Laptop. Mit Code oder QR verbinden, ohne Konto.",
+  "home.rating.title": "Wie war das Teilen?",
+  "home.rating.body": "Deine Bewertung hilft uns, ShareTexts zu verbessern. Eine pro Browser, jederzeit änderbar.",
+  "home.rating.default": "Startanzeige, keine Nutzerbewertung.",
+  "home.rating.count": "{count} Browser-Bewertungen",
+  "home.rating.star": "Mit {count} von 5 bewerten",
+  "home.rating.saving": "Bewertung wird gespeichert…",
+  "home.rating.saved": "Danke. Deine Bewertung ist gespeichert.",
+  "home.rating.error": "Deine Bewertung wurde nicht gespeichert. Tippe zum Wiederholen auf einen Stern.",
+  "home.rating.choose": "Wähle einen Stern, um ShareTexts zu bewerten.",
   "activity.complete": "Übertragung abgeschlossen",
   "activity.needsAttention": "Aktion erforderlich",
   "activity.view": "Übertragung ansehen: {name}",

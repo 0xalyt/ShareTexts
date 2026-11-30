@@ -3,6 +3,22 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ja: Dict = {
+  "home.features.title": "送りたいものを、そのまま。",
+  "home.features.files.title": "写真も、ファイルも。",
+  "home.features.files.body": "元のファイルを別のデバイスへ。メールへの添付もケーブルも不要です。",
+  "home.features.text.title": "あちらの画面で開きたいリンク。",
+  "home.features.text.body": "テキストをコピーするかリンクを貼り付けて、別の画面で同じルームを開くだけ。",
+  "home.features.devices.title": "デバイスを、ひとつにつなぐ。",
+  "home.features.devices.body": "スマートフォンからパソコンへ。タブレットからノートPCへ。アカウントなしでコードやQRで接続。",
+  "home.rating.title": "共有はいかがでしたか？",
+  "home.rating.body": "評価はShareTextsの改善に役立ちます。ブラウザーごとに1件、いつでも変更できます。",
+  "home.rating.default": "初期表示です。レビューの評価ではありません。",
+  "home.rating.count": "ブラウザーからの評価 {count} 件",
+  "home.rating.star": "5点中{count}点で評価",
+  "home.rating.saving": "評価を保存しています…",
+  "home.rating.saved": "ありがとうございます。評価を保存しました。",
+  "home.rating.error": "評価を保存できませんでした。星を押して再試行してください。",
+  "home.rating.choose": "星を選んでShareTextsを評価してください。",
   "activity.complete": "転送完了",
   "activity.needsAttention": "確認が必要です",
   "activity.view": "転送を表示：{name}",

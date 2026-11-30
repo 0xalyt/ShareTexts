@@ -62,6 +62,7 @@ async function readTextCapped(request: Request, maxBytes: number): Promise<{ tex
  *  this window. */
 const STATS_CACHE_MS = 5_000;
 let statsCache: { at: number; payload: Record<string, unknown> } | null = null;
+let ratingsCache: { at: number; payload: unknown } | null = null;
 async function lobbySecret(env: Env): Promise<string | null> {
   if (env.LOBBY_SALT) return env.LOBBY_SALT;
   if (lobbySecretCache) return lobbySecretCache;
@@ -461,6 +462,20 @@ const routes = {
           ...cors,
         },
       });
+    }
+
+    if (path === '/ratings') {
+      if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method not allowed' }, 405, cors);
+      // Cached reads do not call either Durable Object. No migration or new
+      // binding: ratings use the existing Metrics object's durable storage.
+      if (request.method === 'GET' && ratingsCache && Date.now() - ratingsCache.at < 60_000) return json(ratingsCache.payload, 200, cors);
+      if (!(await rateLimited(env, request.method === 'POST' ? 'push' : 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again shortly.' }, 429, cors);
+      if (request.method === 'POST' && Number(request.headers.get('content-length')) > 128) return json({ error: 'bad request' }, 400, cors);
+      const response = await env.METRICS.get(env.METRICS.idFromName('metrics')).fetch(new Request('https://internal/ratings', request));
+      if (!response.ok) return new Response(response.body, { status: response.status, headers: { 'content-type': 'application/json', ...cors } });
+      const payload: unknown = await response.json();
+      ratingsCache = { at: Date.now(), payload };
+      return json(payload, 200, { ...cors, 'Cache-Control': 'no-store' });
     }
 
     if (path === '/metrics') {

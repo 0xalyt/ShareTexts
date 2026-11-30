@@ -15,6 +15,22 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  "home.features.title": "Para tudo o que precisa de enviar.",
+  "home.features.files.title": "Fotografias, ficheiros e muito mais.",
+  "home.features.files.body": "Envie o ficheiro original para o outro dispositivo. Sem anexos de email nem cabos.",
+  "home.features.text.title": "A ligação de que precisa no outro ecrã.",
+  "home.features.text.body": "Copie texto ou cole uma ligação. Abra a mesma sala no outro ecrã para aceder.",
+  "home.features.devices.title": "Os seus dispositivos, juntos.",
+  "home.features.devices.body": "Do telemóvel ao computador, do tablet ao portátil. Ligue com código ou QR, sem conta.",
+  "home.rating.title": "Como correu a partilha?",
+  "home.rating.body": "A sua avaliação ajuda a melhorar o ShareTexts. Uma por navegador; pode alterá-la quando quiser.",
+  "home.rating.default": "Valor inicial, não uma pontuação de avaliações.",
+  "home.rating.count": "{count} avaliações de navegadores",
+  "home.rating.star": "Avaliar com {count} em 5",
+  "home.rating.saving": "A guardar a avaliação…",
+  "home.rating.saved": "Obrigado. A sua avaliação foi guardada.",
+  "home.rating.error": "A sua avaliação não foi guardada. Toque numa estrela para tentar novamente.",
+  "home.rating.choose": "Escolha uma estrela para avaliar o ShareTexts.",
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",

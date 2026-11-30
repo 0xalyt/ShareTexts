@@ -15,6 +15,22 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  "home.features.title": "想傳什麼，就傳什麼。",
+  "home.features.files.title": "照片、檔案，還有更多。",
+  "home.features.files.body": "將原始檔案傳送到另一台裝置，不需郵件附件或傳輸線。",
+  "home.features.text.title": "另一個螢幕上需要的連結。",
+  "home.features.text.body": "複製文字或貼上連結，然後在另一個螢幕開啟同一房間即可取得。",
+  "home.features.devices.title": "讓你的裝置連在一起。",
+  "home.features.devices.body": "從手機到電腦，從平板到筆電。透過代碼或 QR 碼配對，不需帳號。",
+  "home.rating.title": "分享體驗如何？",
+  "home.rating.body": "你的評分能協助我們改善 ShareTexts。每個瀏覽器一則評分，隨時可修改。",
+  "home.rating.default": "初始顯示值，並非使用者評分。",
+  "home.rating.count": "來自瀏覽器的 {count} 則評分",
+  "home.rating.star": "評為 {count} 分，滿分 5 分",
+  "home.rating.saving": "正在儲存評分…",
+  "home.rating.saved": "謝謝，評分已儲存。",
+  "home.rating.error": "評分未儲存。請點選星星重試。",
+  "home.rating.choose": "選擇星星，為 ShareTexts 評分。",
   'install.body': "下次從主畫面直接開啟 ShareTexts。",
   'install.iosBody': "在 Safari 中點一下分享，再選擇「加入主畫面」和「新增」。",
   'install.manual': "加入主畫面",

@@ -3,6 +3,22 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ar: Dict = {
+  "home.features.title": "لكل ما تريد إرساله.",
+  "home.features.files.title": "صور وملفات وغير ذلك.",
+  "home.features.files.body": "أرسل الملف الأصلي إلى جهازك الآخر، دون مرفقات بريد أو كابل.",
+  "home.features.text.title": "الرابط الذي تحتاجه على الشاشة الأخرى.",
+  "home.features.text.body": "انسخ نصًا أو الصق رابطًا. افتح الغرفة نفسها على شاشتك الأخرى لاستلامه.",
+  "home.features.devices.title": "أجهزتك، معًا.",
+  "home.features.devices.body": "من الهاتف إلى الكمبيوتر، ومن الجهاز اللوحي إلى المحمول. اقترن برمز أو QR دون حساب.",
+  "home.rating.title": "كيف كانت المشاركة؟",
+  "home.rating.body": "يساعدنا تقييمك على تحسين ShareTexts. تقييم واحد لكل متصفح، ويمكن تغييره في أي وقت.",
+  "home.rating.default": "عرض أولي، وليس نتيجة تقييمات المستخدمين.",
+  "home.rating.count": "{count} تقييمات من المتصفحات",
+  "home.rating.star": "قيّم بـ {count} من 5",
+  "home.rating.saving": "جارٍ حفظ تقييمك…",
+  "home.rating.saved": "شكرًا. تم حفظ تقييمك.",
+  "home.rating.error": "لم يُحفظ تقييمك. اضغط على نجمة للمحاولة مجددًا.",
+  "home.rating.choose": "اختر نجمة لتقييم ShareTexts.",
   "activity.complete": "اكتمل النقل",
   "activity.needsAttention": "يحتاج إلى انتباه",
   "activity.view": "عرض النقل: {name}",

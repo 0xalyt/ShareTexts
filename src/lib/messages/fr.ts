@@ -3,6 +3,22 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const fr: Dict = {
+  "home.features.title": "Pour tout ce que vous devez envoyer.",
+  "home.features.files.title": "Photos, fichiers et le reste.",
+  "home.features.files.body": "Envoyez le fichier original à votre autre appareil. Sans pièce jointe ni câble.",
+  "home.features.text.title": "Le lien dont vous avez besoin là-bas.",
+  "home.features.text.body": "Copiez du texte ou collez un lien. Ouvrez le même salon sur votre autre écran pour le retrouver.",
+  "home.features.devices.title": "Vos appareils, ensemble.",
+  "home.features.devices.body": "Du téléphone à l’ordinateur, de la tablette au portable. Associez-les par code ou QR, sans compte.",
+  "home.rating.title": "Comment s’est passé le partage ?",
+  "home.rating.body": "Votre note nous aide à améliorer ShareTexts. Une note par navigateur, modifiable à tout moment.",
+  "home.rating.default": "Affichage initial, pas une note d’avis.",
+  "home.rating.count": "{count} notes de navigateurs",
+  "home.rating.star": "Noter {count} sur 5",
+  "home.rating.saving": "Enregistrement de votre note…",
+  "home.rating.saved": "Merci. Votre note est enregistrée.",
+  "home.rating.error": "Votre note n’a pas été enregistrée. Touchez une étoile pour réessayer.",
+  "home.rating.choose": "Choisissez une étoile pour noter ShareTexts.",
   "activity.complete": "Transfert terminé",
   "activity.needsAttention": "Action requise",
   "activity.view": "Voir le transfert : {name}",

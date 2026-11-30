@@ -3,6 +3,22 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const hi: Dict = {
+  "home.features.title": "जो भी भेजना हो।",
+  "home.features.files.title": "फ़ोटो, फ़ाइलें और भी बहुत कुछ।",
+  "home.features.files.body": "मूल फ़ाइल अपने दूसरे डिवाइस पर भेजें। ईमेल अटैचमेंट या केबल की ज़रूरत नहीं।",
+  "home.features.text.title": "वह लिंक जो दूसरी स्क्रीन पर चाहिए।",
+  "home.features.text.body": "टेक्स्ट कॉपी करें या लिंक पेस्ट करें। उसे पाने के लिए दूसरी स्क्रीन पर वही रूम खोलें।",
+  "home.features.devices.title": "आपके डिवाइस, एक साथ।",
+  "home.features.devices.body": "फ़ोन से कंप्यूटर, टैबलेट से लैपटॉप। बिना खाते के कोड या QR से जोड़ें।",
+  "home.rating.title": "शेयर करने का अनुभव कैसा रहा?",
+  "home.rating.body": "आपकी रेटिंग से ShareTexts बेहतर बनता है। हर ब्राउज़र से एक रेटिंग; इसे कभी भी बदलें।",
+  "home.rating.default": "शुरुआती प्रदर्शन, उपयोगकर्ताओं की रेटिंग नहीं।",
+  "home.rating.count": "ब्राउज़र से {count} रेटिंग",
+  "home.rating.star": "5 में से {count} रेटिंग दें",
+  "home.rating.saving": "आपकी रेटिंग सेव हो रही है…",
+  "home.rating.saved": "धन्यवाद। आपकी रेटिंग सेव हो गई।",
+  "home.rating.error": "आपकी रेटिंग सेव नहीं हुई। फिर कोशिश करने के लिए तारे पर टैप करें।",
+  "home.rating.choose": "ShareTexts को रेट करने के लिए तारा चुनें।",
   "activity.complete": "ट्रांसफ़र पूरा हुआ",
   "activity.needsAttention": "ध्यान देना ज़रूरी है",
   "activity.view": "ट्रांसफ़र देखें: {name}",

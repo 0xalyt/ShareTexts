@@ -85,7 +85,9 @@ import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchF
 import '../components/landing/landing-page.css';
 import { XProfileLink } from '../components/XProfileLink';
 import { ThreeThings, LandingFaq, BrowserCompatibility } from '../components/marketing/LandingSections';
-import { LandingActivity } from '../components/landing/LandingActivity';
+import { LandingFeatures } from '../components/landing/LandingFeatures';
+import { LandingFooter } from '../components/landing/LandingFooter';
+import { LandingRating } from '../components/landing/LandingRating';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
 import { ConfirmSheet } from '../components/ConfirmSheet';
@@ -102,7 +104,6 @@ import { rememberSendSegment } from '../lib/sendPreference';
 import { detectInApp } from '../lib/inAppBrowser';
 import { fmtNumber, fmtShortDate, localeOf } from '../lib/format';
 import { LanguageMenu } from '../components/LanguageMenu';
-import { InstallLink } from '../components/InstallLink';
 import { cn, shortCodeOf, sanitizeDeviceName, formatBytes } from '../lib/utils';
 import { AlloSymbol } from '../components/AlloSymbol';
 import { deviceIconFor } from '../components/deviceIcons';
@@ -1760,79 +1761,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     </AnimatePresence>
     </div>
   );
-  const footerNode = (
-    <footer data-testid="landing-footer" className="shrink-0 mt-4 border-t border-black/[0.06] px-6 pt-8 pb-[max(env(safe-area-inset-bottom),24px)] dark:border-white/[0.08] sm:pt-10 sm:pb-8 lg:px-8 2xl:px-12">
-      {/* The front door's footer (DESIGN.md §20d): text links only. No icon
-          row, no social buttons, no marketing band. Every link keeps a 44px
-          hit area even though the label is 13px — that is what closes B20.
-
-          Two things changed in this pass: the container is now the same
-          1200px / px-8 column as the header and the hero (it was px-6 of a
-          6xl box, so the brand sat ~80px left of everything above it), and
-          the link row is a real <nav> with a name that describes it — it
-          used to be labelled with the footer.language string, which told a
-          screen reader the wrong thing about the links inside it. */}
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-8">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between sm:gap-10">
-          <div className="flex min-w-0 flex-col gap-3">
-            <BrandLockup className="self-start" />
-            <p className="max-w-[34ch] text-[13px] font-normal leading-relaxed text-apple-ink-muted dark:text-white/65">
-              {t('footer.trust')}
-            </p>
-            {/* The one line that answers "will this work on MY things?"
-                without a support page. Same dot + wording as the long-form
-                footer, so the two footers describe one product. */}
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-normal text-apple-ink-muted dark:text-white/65">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-success" aria-hidden />
-              iPhone · Android · Windows · macOS · Linux
-            </p>
-          </div>
-          {/* A two-column phone grid gives translated labels room to wrap
-              without squeezing targets. Desktop links form a quiet group. */}
-          <nav aria-label={t('footer.read')} className="grid w-full grid-cols-2 gap-x-6 sm:flex sm:w-auto sm:max-w-[55%] sm:flex-wrap sm:justify-end sm:gap-x-6">
-            {[
-              { label: t('nav.docs'), href: '/docs' },
-              { label: t('nav.guides'), href: '/guides' },
-              { label: t('nav.about'), href: '/about' },
-              { label: t('nav.privacy'), href: '/privacy' },
-              { label: t('nav.terms'), href: '/terms' },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-apple-ink-muted decoration-[1px] underline-offset-[5px] transition-colors hover:text-apple-ink hover:underline dark:text-white/60 dark:hover:text-white"
-              >
-                <span className="min-w-0 break-words [hyphens:auto]">{item.label}</span>
-              </a>
-            ))}
-          </nav>
-        </div>
-        {/* Let the utility row wrap naturally; never compress its targets. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-black/[0.05] pt-4 dark:border-white/[0.06]">
-          <div className="flex flex-wrap items-center gap-x-5">
-            {/* The current language, named, opening the same sheet the header
-                uses — so a visitor never has to hunt for the switcher. */}
-            <span className="inline-flex min-h-[44px] items-center">
-              <LanguageMenu inline />
-            </span>
-            {/* The maker sits with the language control, not across the row
-                with the copyright: both are "who and how you read this
-                page", and the © line stays alone on the right instead of
-                balancing a face against a paragraph. */}
-            <XProfileLink />
-            {/* Only renders when the browser can truly install in one tap,
-                so it is a real option rather than a permanent teaser. */}
-            <InstallLink />
-          </div>
-          <span className="flex shrink-0 items-center gap-3">
-            <span className="text-[12px] font-medium leading-none text-apple-ink-muted dark:text-white/70">
-              © {new Date().getFullYear()} ShareTexts
-            </span>
-          </span>
-        </div>
-      </div>
-    </footer>
-  );
+  const footerNode = <LandingFooter onJoin={handleReceive} />;
 
   /* The compact footer for APP surfaces (desktop room left panel, pairing,
       mobile single-screen): one quiet line — brand · links · X. The grouped
@@ -2187,11 +2116,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 Keep the same source order as the phone, not a CSS reorder. */}
             <div className="w-full min-w-0">{idleHeroNode}</div>
           </div>
-          <LandingActivity />
-          <ThreeThings />
           <BrowserCompatibility />
+          <ThreeThings />
+          <LandingFeatures />
           {moreWaysNode}
           <LandingFaq />
+          <LandingRating />
           {/* No repeat CTA down here. The hero already owns Send / Receive,
               and a second pair at the foot of the page made the same two
               decisions twice — the thing people kept asking was which one
@@ -2309,11 +2239,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </ScreenStack>
                   {panelMode === 'idle' && (
                     <div className="w-full">
-                      <LandingActivity />
-                      <ThreeThings />
                       <BrowserCompatibility />
+                      <ThreeThings />
+                      <LandingFeatures />
                       {moreWaysNode}
                       <LandingFaq />
+                      <LandingRating />
                     </div>
                   )}
                 </div>

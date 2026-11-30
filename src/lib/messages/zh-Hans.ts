@@ -3,6 +3,22 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const zh: Dict = {
+  "home.features.title": "想发什么，就发什么。",
+  "home.features.files.title": "照片、文件，还有更多。",
+  "home.features.files.body": "将原始文件发送到另一台设备，无需邮件附件或数据线。",
+  "home.features.text.title": "另一块屏幕上需要的链接。",
+  "home.features.text.body": "复制文字或粘贴链接，然后在另一块屏幕打开同一房间即可获取。",
+  "home.features.devices.title": "让你的设备连接起来。",
+  "home.features.devices.body": "从手机到电脑，从平板到笔记本。通过代码或二维码配对，无需账户。",
+  "home.rating.title": "分享体验如何？",
+  "home.rating.body": "你的评分能帮助我们改进 ShareTexts。每个浏览器一条评分，随时可修改。",
+  "home.rating.default": "初始显示值，并非用户评分。",
+  "home.rating.count": "来自浏览器的 {count} 条评分",
+  "home.rating.star": "评为 {count} 分，满分 5 分",
+  "home.rating.saving": "正在保存评分…",
+  "home.rating.saved": "谢谢，评分已保存。",
+  "home.rating.error": "评分未保存。请点击星星重试。",
+  "home.rating.choose": "选择星星，为 ShareTexts 评分。",
   "activity.complete": "传输完成",
   "activity.needsAttention": "需要处理",
   "activity.view": "查看传输：{name}",
