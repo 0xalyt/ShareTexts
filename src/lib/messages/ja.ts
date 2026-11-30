@@ -984,6 +984,14 @@ const ja: Dict = {
   "hop.err.tooBig": "このファイルは {size} を超えています。大きなファイルは、両方のデバイスを開いて「送信」をお使いください。",
   "hop.err.storage": "このデバイスに空き容量がありません。",
   "hop.err.unknown": "うまくいきませんでした。もう一度お試しください。",
+  "hop.room.offer": "この 2 台をリンクしたままにしますか？",
+  "hop.room.hint": "次回からはコードなしで送れます。相手が閉じていてもかまいません。",
+  "hop.room.keep": "リンクを保つ",
+  "hop.room.notNow": "今はしない",
+  "hop.room.incoming": "{device} がこのデバイスとのリンク維持を求めています。",
+  "hop.room.accept": "リンクする",
+  "hop.room.sentTitle": "もう一方のデバイスを確認",
+  "hop.room.sentBody": "リンクを保つかどうか尋ねています。そちらで承認するか、このコードをスキャンしてください。",
 };
 
 export default ja;

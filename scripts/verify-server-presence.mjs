@@ -17,7 +17,7 @@ portPicker.listen(0, '127.0.0.1');
 await once(portPicker, 'listening');
 const port = portPicker.address().port;
 await new Promise(resolveClose => portPicker.close(resolveClose));
-const child = spawn(resolve(root, 'node_modules/.bin/tsx'), [resolve(root, 'server.ts')], {
+const child = spawn(process.execPath, [resolve(root, 'node_modules/tsx/dist/cli.mjs'), resolve(root, 'server.ts')], {
   cwd: scratch,
   env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
   stdio: ['ignore', 'pipe', 'pipe'],

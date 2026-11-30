@@ -68,3 +68,45 @@ export function readSharedText(search: string): string | null {
   const unique = parts.filter((p, i) => !parts.some((other, j) => j !== i && other.includes(p) && other !== p));
   return unique.length ? unique.join('\n') : null;
 }
+
+/* ── "keep these devices linked", offered inside a live room ───────────── */
+
+/** Fired with the offered link (a string) when the paired device sends one. */
+export const HOP_OFFER_EVENT = 'sharetext:hop-offer';
+
+let roomSender: ((link: string) => boolean) | null = null;
+
+/** The session engine registers how to reach the device in the current room. */
+export function setRoomHopSender(fn: ((link: string) => boolean) | null): void {
+  roomSender = fn;
+}
+
+/** Send a Hop link to the paired device. False when no room link is open. */
+export function sendHopOverRoom(link: string): boolean {
+  return roomSender ? roomSender(link) : false;
+}
+
+/** Ask the app shell to open My devices: to join `link`, or to offer one over the room. */
+export const HOP_OPEN_EVENT = 'sharetext:hop-open';
+export interface HopOpenDetail {
+  link?: string;
+  overRoom?: boolean;
+}
+export function openHopFromRoom(detail: HopOpenDetail): void {
+  window.dispatchEvent(new CustomEvent<HopOpenDetail>(HOP_OPEN_EVENT, { detail }));
+}
+
+const OFFER_SNOOZE_KEY = 'sharetext.hop.offerSnoozedAt';
+const OFFER_SNOOZE_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** "Not now" is an answer: the offer stays away for a month. */
+export function hopOfferSnoozed(): boolean {
+  try {
+    return Date.now() - Number(localStorage.getItem(OFFER_SNOOZE_KEY) || 0) < OFFER_SNOOZE_MS;
+  } catch {
+    return true;
+  }
+}
+export function snoozeHopOffer(): void {
+  try { localStorage.setItem(OFFER_SNOOZE_KEY, String(Date.now())); } catch { /* asked again next time */ }
+}

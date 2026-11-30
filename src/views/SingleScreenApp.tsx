@@ -114,7 +114,7 @@ import {
   Compass, ShieldCheck, FileText,
 } from 'lucide-react';
 import { Wifi, WifiOff, ServerOff, Infinity as InfinityIcon, Image as ImageIcon, Languages, MonitorSmartphone } from 'lucide-react';
-import { HOP_EVENT, parseHopLink, readHopCache, readSharedText, type HopLink } from '../lib/hop/flag';
+import { HOP_EVENT, HOP_OPEN_EVENT, parseHopLink, readHopCache, readSharedText, type HopLink, type HopOpenDetail } from '../lib/hop/flag';
 // Hop (linked devices) carries WebCrypto and IndexedDB code: it loads when a
 // person opens it or already has linked devices, never for a first visit.
 const HopSheet = lazy(() => import('../components/hop/HopSheet').then(m => ({ default: m.HopSheet })));
@@ -263,6 +263,20 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return () => window.removeEventListener(HOP_EVENT, sync);
   }, []);
   const openHop = useCallback(() => { setHopMounted(true); setHopSheet(true); }, []);
+  // A live room can ask for My devices: to accept a link the paired device
+  // offered, or to offer one across the room's own channel.
+  const [hopOverRoom, setHopOverRoom] = useState(false);
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<HopOpenDetail>).detail ?? {};
+      const link = detail.link ? parseHopLink(detail.link) : null;
+      if (link) setHopLink(link);
+      else if (detail.overRoom) setHopOverRoom(true);
+      openHop();
+    };
+    window.addEventListener(HOP_OPEN_EVENT, onOpen);
+    return () => window.removeEventListener(HOP_OPEN_EVENT, onOpen);
+  }, [openHop]);
   // One device on a phone (§18): the two-device scene needs ~520px to read;
   // below 640 it only ever clipped the laptop, so the phone stands alone.
   const [isNarrow, setIsNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 639px)').matches);
@@ -2396,7 +2410,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             onBack={() => { setHopSheet(false); setNearbySheet(true); }}
             incomingLink={hopLink}
             sharedText={hopShared}
-            onConsumed={() => { setHopLink(null); setHopShared(null); }}
+            overRoom={hopOverRoom}
+            onConsumed={() => { setHopLink(null); setHopShared(null); setHopOverRoom(false); }}
           />
         </Suspense>
       )}

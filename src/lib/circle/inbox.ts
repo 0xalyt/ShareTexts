@@ -418,9 +418,12 @@ export function startInbox(): () => void {
   window.addEventListener('focus', kick);
   document.addEventListener('visibilitychange', onVisible);
   navigator.serviceWorker?.addEventListener?.('message', onMessage);
+  // The background look is deliberately slow: every look costs the free
+  // server two requests, and focus, visibility, `online` and an open My
+  // devices sheet all look at once when it matters.
   const timer = setInterval(() => {
     if (navigator.onLine && document.visibilityState === 'visible') kick();
-  }, 30_000);
+  }, 120_000);
 
   kick();
 

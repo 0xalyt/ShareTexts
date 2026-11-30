@@ -42,6 +42,7 @@ import { withRecipientReceipt, withRecipientState } from '../recipientState';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
 import { addFileOffer, removeFileOffer } from '../fileOffers';
+import { HOP_OFFER_EVENT, setRoomHopSender } from '../hop/flag';
 /** Partial patch shape for one recipient's state row. */
 type RecipientTransferPatch = RecipientTransfer;
 
@@ -371,6 +372,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     pm.onTyping = (state) => {
       receiveTyping(state);
     };
+    pm.onHop = (link) => { window.dispatchEvent(new CustomEvent(HOP_OFFER_EVENT, { detail: link })); };
     pm.onMessage = (dataStr) => {
       try {
         const parsed = JSON.parse(dataStr);
@@ -1386,6 +1388,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     setSession(s => ({ ...s, messages: s.messages.filter(m => m.id !== messageId) }));
   };
 
+  setRoomHopSender((link) => {
+    const direct = getPeer();
+    if (!direct || direct.isDestroyed()) return false;
+    direct.sendHop(link);
+    return true;
+  });
   const onTyping = (_listener: (state: 'start' | 'stop') => void): (() => void) => () => {};
   const sendTyping = (state: 'start' | 'stop'): void => {
     const targets = getRecipients();

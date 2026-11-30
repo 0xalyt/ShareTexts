@@ -135,7 +135,7 @@ function originAllowed(request: Request, env: Env): boolean {
   return originPermitted(origin, allowedOrigins(env));
 }
 
-export default {
+const routes = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -440,6 +440,29 @@ export default {
       name: 'sharetext-signaling',
       endpoints: ['/health', '/ws', '/lookup', '/resolve-short', '/api/push', '/api/event', '/space-code/check', '/space/join-code', '/space/:id/*', '/space-ws'],
     }, 200, cors);
+  },
+};
+
+export default {
+  /**
+   * An uncaught error used to leave as Cloudflare's bare "error code: 1101"
+   * with no CORS headers. A browser reports that as a network failure, so the
+   * app told people to check their internet while the service was down. This
+   * answers in JSON the app can read, and says so when the free daily quota
+   * has run out.
+   */
+  async fetch(request: Request, env: Env): Promise<Response> {
+    try {
+      return await routes.fetch(request, env);
+    } catch (err) {
+      const over = /free tier|Exceeded allowed/i.test(String((err as Error)?.message ?? ''));
+      console.error('[worker] failed', over ? 'over capacity' : 'error');
+      return json(
+        { error: over ? 'OVER_CAPACITY' : 'FAILED' },
+        over ? 503 : 500,
+        corsHeaders(request.headers.get('Origin'), allowedOrigins(env)),
+      );
+    }
   },
 } satisfies ExportedHandler<Env>;
 

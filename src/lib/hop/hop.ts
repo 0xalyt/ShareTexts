@@ -50,7 +50,7 @@ interface SentRecord {
 }
 
 export type HopProblem =
-  | 'UNSUPPORTED' | 'OFFLINE' | 'EXPIRED' | 'USED' | 'MISMATCH' | 'ALREADY_LINKED' | 'FULL' | 'TOO_BIG' | 'STORAGE' | 'UNKNOWN';
+  | 'UNSUPPORTED' | 'OFFLINE' | 'UNREACHABLE' | 'EXPIRED' | 'USED' | 'MISMATCH' | 'ALREADY_LINKED' | 'FULL' | 'TOO_BIG' | 'STORAGE' | 'UNKNOWN';
 
 export class HopError extends Error {
   constructor(readonly problem: HopProblem) {
@@ -68,7 +68,9 @@ function problemOf(err: unknown): HopProblem {
   if (code === 'STORAGE') return 'STORAGE';
   if (code === 'TOO_BIG') return 'TOO_BIG';
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'OFFLINE';
-  if (err instanceof TypeError) return 'OFFLINE';
+  // The device is online and the mailbox still did not answer properly: that
+  // is the service, and saying "check your network" would blame the person.
+  if (err instanceof TypeError || /^HTTP_5|^FAILED$|^OVER_CAPACITY$/.test(code) || /Too many attempts/.test(code)) return 'UNREACHABLE';
   return 'UNKNOWN';
 }
 
@@ -231,7 +233,15 @@ export interface HopInvite {
   baseline: number;
 }
 
+let inviting: Promise<HopInvite> | null = null;
+
+/** Two callers at once share one invite; otherwise each would create a circle. */
 export function beginInvite(): Promise<HopInvite> {
+  if (!inviting) inviting = makeInvite().finally(() => { inviting = null; });
+  return inviting;
+}
+
+function makeInvite(): Promise<HopInvite> {
   return guarded(async () => {
     const { identity, client } = await ctx();
     let circleId = await myCircleId();

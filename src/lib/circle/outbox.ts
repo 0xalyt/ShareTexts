@@ -465,7 +465,10 @@ export function runOutbox(now = Date.now()): Promise<OutboxRun> {
  * only evidence an item arrived.
  */
 export async function syncDelivered(): Promise<number> {
-  const mine = (await allItems()).filter((i) => i.state === 'stored' || i.state === 'delivered');
+  // Only items still waiting for a receipt. This used to include delivered
+  // ones too, so any browser that had ever sent an item asked the mailbox
+  // every 15 seconds, for ever, about receipts it already had.
+  const mine = (await allItems()).filter((i) => i.state === 'stored');
   if (mine.length === 0) return 0;
   const byCircle = new Map<string, OutboxItem[]>();
   for (const item of mine) {

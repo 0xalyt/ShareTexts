@@ -1179,6 +1179,33 @@ async function runCorsPreflight() {
   check('preflight still rejects untrusted origins', denied.status === 403 && !denied.headers.has('access-control-allow-origin'));
 }
 
+// A Durable Object that throws (the free daily quota ran out, or anything
+// else) must still reach the browser as JSON with CORS headers. Without them
+// the browser reports a network failure and the app blames the person's
+// internet for an outage on our side.
+async function runUncaughtErrors() {
+  const origin = 'https://sharetexts.online';
+  const failing = message => ({
+    REGISTRY: { idFromName: name => name, get: () => ({ fetch: async () => { throw new Error(message); } }) },
+  });
+  const call = (env, ip) => worker.fetch(new Request('https://worker.test/circle/00000000-0000-4000-8000-000000000000/members', {
+    headers: { origin, 'cf-connecting-ip': ip },
+  }), env);
+  const silenced = console.error;
+  console.error = () => {};
+  try {
+    const over = await call(failing('Exceeded allowed volume of requests in Durable Objects free tier.'), '203.0.113.201');
+    check('quota exhaustion answers 503 OVER_CAPACITY', over.status === 503 && (await over.json()).error === 'OVER_CAPACITY');
+    check('quota exhaustion still carries CORS', over.headers.get('access-control-allow-origin') === origin);
+    const other = await call(failing('boom: internal detail'), '203.0.113.202');
+    const body = await other.text();
+    check('any other uncaught error answers 500 FAILED with CORS', other.status === 500 && JSON.parse(body).error === 'FAILED' && other.headers.get('access-control-allow-origin') === origin);
+    check('an uncaught error never echoes its message', !/boom|internal detail/.test(body));
+  } finally {
+    console.error = silenced;
+  }
+}
+
 async function runSpaceCors() {
   const registry = new Registry(new FakeCtx(), {});
   const spaces = new Map();
@@ -1357,6 +1384,7 @@ await runRegistry();
 await runRateLease();
 await runRateLeaseIsolates();
 await runMetrics();
+await runUncaughtErrors();
 await runSpace();
 await runSpaceHibernation();
 await runLobbyWithdrawal();

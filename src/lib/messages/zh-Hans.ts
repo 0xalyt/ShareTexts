@@ -984,6 +984,14 @@ const zh: Dict = {
   "hop.err.tooBig": "这个文件超过 {size}。大文件请在两台设备都打开时使用“发送”。",
   "hop.err.storage": "这台设备的空间不足。",
   "hop.err.unknown": "没有成功。请重试。",
+  "hop.room.offer": "让这两台设备保持关联吗？",
+  "hop.room.hint": "下次无需代码即可发送，即使另一台已关闭。",
+  "hop.room.keep": "保持关联",
+  "hop.room.notNow": "暂不",
+  "hop.room.incoming": "{device} 想与这台设备保持关联。",
+  "hop.room.accept": "关联",
+  "hop.room.sentTitle": "看看另一台设备",
+  "hop.room.sentBody": "它正在询问是否保持关联。请在那台设备上接受，或用它扫描这个二维码。",
 };
 
 export default zh;

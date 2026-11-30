@@ -250,3 +250,24 @@ running once against `/?audit=1` and acting on what it prints.
    arrival/errors, landmarks, the audit script above as the starting list.
 4. Reduce-motion parity audit, surface by surface: for each animation, ask
    "what does a user learn from this that the still state does not say?"
+
+## 9. The free server quota is shared with real visitors (added 21 Nov 2026)
+
+The deployed Worker runs on Cloudflare's free tier: 100,000 Durable Object
+requests a day, for everyone. On 21 Nov it ran out, and until midnight UTC
+nobody could create a room, pair, or use My devices on sharetexts.online.
+
+- **Gates run against a local Worker, never production.** `verify:browser`,
+  `verify:layout`, `verify:hop` and `smoke:local` pin
+  `VITE_CI_LOCAL_WORKER=1` and `http://localhost:8787` themselves, and
+  `scripts/start-ci-worker.mjs` starts that Worker (it works on Windows
+  too). `verify-hop.mjs` also refuses to talk to the production mailbox
+  unless `HOP_LIVE=1` is set on purpose.
+- If a browser gate hangs on its first step, look for more than one process
+  listening on 8787 (`netstat -ano | grep :8787`). Several Workers on one
+  port answer nobody. Kill them all by PID and start one.
+- Anything that asks the Worker on a timer, or on every page load, is a cost
+  every visitor pays. Check that `curl <worker>/stats` returns 200 before
+  blaming your own change for a pairing failure on the live site.
+- A Worker change reaches users only after `npm run worker:deploy`. The
+  site deploys from `main`; the Worker does not.
