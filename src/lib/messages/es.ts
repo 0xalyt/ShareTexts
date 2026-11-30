@@ -767,12 +767,13 @@ const es: Dict = {
 
   // ── instalar (PWA): se ofrece, no se impone ─────────────────────────
   'install.title': 'Ten ShareTexts a mano',
-  'install.body': 'Añádelo a tu dispositivo como una app: un toque desde la pantalla de inicio. Sin tienda, sin cuenta.',
+  'install.body': "Abre ShareTexts desde tu pantalla de inicio la próxima vez.",
   'install.cta': 'Instalar',
   'inapp.line': 'Algunas transferencias necesitan un navegador completo.',
   'inapp.cta': 'Abrir en tu navegador',
   'inapp.ios': 'Toca ⋯ y luego Abrir en Safari.',
-  'install.iosBody': 'Abre el menú Compartir y elige «Añadir a pantalla de inicio». Se abre como una app, con un toque.',
+  'install.iosBody': "En Safari, toca Compartir, luego «Añadir a pantalla de inicio» y «Añadir».",
+  'install.manual': "Añadir a pantalla de inicio",
   'install.later': 'Ahora no',
   'install.never': 'No volver a preguntar',
 

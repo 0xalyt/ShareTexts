@@ -766,12 +766,13 @@ const ja: Dict = {
 
   // ── install (PWA) ───────────────────────────────────────────────────
   'install.title': 'ShareTextsを手元に',
-  'install.body': 'アプリのように端末に追加できます。ホーム画面からワンタップ。ストアもアカウントも不要です。',
+  'install.body': "次回はホーム画面からShareTextsを開けます。",
   'install.cta': 'インストール',
   'inapp.line': '一部の転送にはブラウザが必要です。',
   'inapp.cta': 'ブラウザで開く',
   'inapp.ios': '⋯ をタップし、Safari で開くを選びます。',
-  'install.iosBody': '共有メニューを開き「ホーム画面に追加」を選びます。アプリのようにワンタップで開きます。',
+  'install.iosBody': "Safariで共有をタップし、「ホーム画面に追加」、「追加」の順に選びます。",
+  'install.manual': "ホーム画面に追加",
   'install.later': 'あとで',
   'install.never': '今後表示しない',
 
