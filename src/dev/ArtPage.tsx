@@ -6,6 +6,8 @@
  * `import.meta.env.DEV`.
  */
 import { SCENES, type SceneName } from '../components/art/Scenes';
+import { DeskComputer } from '../components/art/DeskComputer';
+import { FileBox } from '../components/art/FileBox';
 
 const NAMES: { key: SceneName; label: string; where: string }[] = [
   { key: 'waiting', label: 'Waiting', where: 'Send screen, before the other device joins' },
@@ -74,6 +76,19 @@ export function ArtPage() {
               </div>
             );
           })}
+        </div>
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <h2 className="text-[18px] font-medium text-apple-ink dark:text-white">Desk computer &amp; file box</h2>
+        <p className="text-[14px] text-apple-ink-muted dark:text-white/65">Original still drawings for My devices and Saved items. No controls or sample content.</p>
+        <div className="flex flex-wrap items-center justify-center gap-8 rounded-[16px] border border-apple-divider p-6 dark:border-white/10">
+          <DeskComputer />
+          <FileBox />
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-8 rounded-[16px] border border-apple-divider p-6 dark:border-white/10">
+          <DeskComputer size={104} />
+          <FileBox size={80} />
         </div>
       </section>
     </div>
