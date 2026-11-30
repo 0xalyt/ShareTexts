@@ -220,6 +220,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // /space/create and /space/join land here with the right sheet already
   // open — the code entry point IS the app, not a dead end.
   const [spaceSheet, setSpaceSheet] = useState<null | 'create' | 'join' | 'choose'>(initialSpaceSheet ?? null);
+  const [spaceFormsUsed, setSpaceFormsUsed] = useState(false);
+  const showSpaceForms = spaceSheet === 'create' || spaceSheet === 'join';
+  useEffect(() => { if (showSpaceForms) setSpaceFormsUsed(true); }, [showSpaceForms]);
   // Nearby moved into a sheet (§18): discovery keeps running underneath, the
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
@@ -2511,10 +2514,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           ))}
         </div>
       </OverlaySheet>
-      <Suspense fallback={null}>
+      {(showSpaceForms || spaceFormsUsed) && <Suspense fallback={null}>
         <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} />
         <SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} />
-      </Suspense>
+      </Suspense>}
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <ConfirmSheet
         open={confirmDisconnect}

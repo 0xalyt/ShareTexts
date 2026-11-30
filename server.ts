@@ -1799,6 +1799,10 @@ async function start() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), 'dist');
+    app.use(['/s', '/space', '/seo'], (_req, res, next) => {
+      res.setHeader('X-Robots-Tag', 'noindex');
+      next();
+    });
     // The guides hub at its canonical (extensionless) URL — served directly
     // so /guides never 301s into /guides/ (canonical mismatch) and never
     // falls through to the SPA shell.

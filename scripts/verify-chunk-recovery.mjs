@@ -96,13 +96,12 @@ const browser = await chromium.launch();
   });
 
   const navigations = [];
-  page.on('framenavigated', (frame) => {
-    if (frame === page.mainFrame()) navigations.push(frame.url());
+  const isMainDocument = request => request.isNavigationRequest() && request.frame() === page.mainFrame();
+  page.on('request', request => {
+    if (isMainDocument(request)) navigations.push(request.url());
   });
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 160)));
-  // Attached before the first navigation: the recovering fetch happens on the
-  // app's own idle prewarm, long before any later step could subscribe.
   let chunkOk = false;
   page.on('response', (res) => {
     if (res.url().endsWith(qrChunk) && res.status() === 200) chunkOk = true;
@@ -110,9 +109,11 @@ const browser = await chromium.launch();
 
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="home-send"]', { timeout: 15000 });
-  // The idle prewarm imports the lazy chunks ~1.2 s after first paint when
-  // requestIdleCallback is unavailable; give it room either way.
-  await page.waitForTimeout(5000);
+  await page.click('[data-testid="home-receive"]');
+  await page.waitForSelector('[data-testid="receive-screen"]', { timeout: 10000 });
+  const recovered = page.waitForRequest(isMainDocument, { timeout: 10000 }).catch(() => null);
+  await page.click('[data-testid="receive-scan"]');
+  await recovered;
 
   record('the guard enqueued the broken chunk', firstChunkStatus === 404, `hits=${chunkHits}`);
   record('exactly one automatic reload', navigations.length === 2, `navigations=${navigations.length} ${navigations.join(' → ')}`);
@@ -149,7 +150,7 @@ const browser = await chromium.launch();
   const page = await context.newPage();
   await page.goto(BASE + '/', { waitUntil: 'load' });
   const controlled = await page
-    .waitForFunction(() => navigator.serviceWorker?.controller != null || navigator.serviceWorker?.ready != null, null, { timeout: 20000 })
+    .waitForFunction(() => navigator.serviceWorker?.controller != null, null, { timeout: 20000 })
     .then(() => true)
     .catch(() => false);
   record('service worker registers on the production build', controlled);
@@ -171,6 +172,15 @@ const browser = await chromium.launch();
     return Array.isArray(list) && list.length > 0 && list.every((u) => u.startsWith('/assets/'));
   });
   record('dist/precache.json is served and lists asset URLs', manifestOk, `${precache.length} entries`);
+  const cacheMisses = await page.evaluate(async (assets) => {
+    const hits = await Promise.all(assets.map(url => caches.match(url)));
+    return assets.filter((_, i) => !hits[i]);
+  }, [...precache, '/fonts/allo-crisp-latin.woff2']);
+  record('entry, lazy dependencies and Latin font are cached on the first visit', cacheMisses.length === 0, cacheMisses.join(', '));
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const bootedOffline = await page.getByTestId('home-send').waitFor({ timeout: 10000 }).then(() => true, () => false);
+  record('landing boots offline after the first visit', bootedOffline);
   await context.close();
 }
 

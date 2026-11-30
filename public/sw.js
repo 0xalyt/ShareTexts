@@ -3,8 +3,7 @@
  * Strategy:
  *   - Precache the app shell on install (HTML, manifest, icons).
  *   - Navigations (the app is a single page at "/", including ?join= links):
- *     network-first so the HTML is always fresh, falling back to the cached
- *     shell when offline.
+ *     per-URL stale-while-revalidate with an offline shell fallback.
  *   - UNHASHED app files (manifest, favicons, icons, og image): network-first
  *     with a cache fallback. Cache-first here froze branding for returning
  *     visitors — a rebranded manifest/favicon never reached browsers that had
@@ -13,7 +12,7 @@
  *     the cache on first fetch. Cross-origin requests (the signaling
  *     Worker's /health, /lookup, /ws) are never intercepted.
  */
-const CACHE = 'sharetexts-v33';
+const CACHE = 'sharetexts-v34';
 const SHARE_CACHE = 'sharetexts-share-inbox-v1';
 
 async function receiveShare(request) {
@@ -54,6 +53,8 @@ const SHELL = [
   '/',
   '/index.html',
   '/typography.css',
+  '/fonts/allo-crisp-latin.woff2',
+  '/fonts/allo-symbols.woff2',
   '/manifest.json',
   '/favicon.ico',
   '/favicon.svg',
@@ -76,13 +77,13 @@ const SHELL = [
   '/demo/photo-4x3.jpg',
 ];
 
-// The build writes dist/precache.json from the Vite manifest: every dynamic
-// entry (Room, QR scanner, Settings, Space) with its hash. A deploy renames
+// The build writes dist/precache.json from the Vite manifest: the shell,
+// lazy entries (Room, QR scanner, Settings, Space) and their static imports. A deploy renames
 // those files, and a tab opened under the previous build would ask for a chunk
 // that no longer exists. Precaching them at install means the new worker can
 // answer that request from its own cache, and the carried-over cache below
 // covers the window before it activates.
-async function lazyChunks() {
+async function buildAssets() {
   try {
     const res = await fetch('/precache.json', { cache: 'no-store' });
     if (!res.ok) return [];
@@ -101,10 +102,10 @@ self.addEventListener('install', (event) => {
     // A shell with 23 of 24 files is an offline app; a rejected install is
     // no offline app at all.
     await Promise.allSettled(SHELL.map((url) => cache.add(url)));
-    const lazy = await lazyChunks();
-    if (lazy.length) {
+    const assets = await buildAssets();
+    if (assets.length) {
       // One failed chunk must not fail the whole install.
-      await Promise.allSettled(lazy.map((url) => cache.add(url)));
+      await Promise.allSettled(assets.map((url) => cache.add(url)));
     }
     // NO skipWaiting(): a new build must never take over a page that is
     // mid-transfer. With it, activation happened immediately and the page

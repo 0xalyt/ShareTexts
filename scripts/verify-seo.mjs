@@ -38,7 +38,7 @@ function ok(name, cond, detail = '') {
 async function get(path) {
   const res = await fetch(BASE + path, { redirect: 'manual' });
   const html = await res.text();
-  return { status: res.status, html };
+  return { status: res.status, html, robots: res.headers.get('x-robots-tag') };
 }
 
 const meta = (html, key) =>
@@ -131,6 +131,8 @@ async function faqHonestyCheck() {
   const faq = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]).find(n => n['@type'] === 'FAQPage');
   ok('FAQPage JSON-LD on /docs', !!faq);
   if (!faq) return;
+  ok('FAQ answers how to transfer files from a phone to a computer without an app', faq.mainEntity.some(q =>
+    q.name === 'How do I transfer files from my phone to my computer without an app?'));
   const strip = s => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   let matched = 0;
   for (const q of faq.mainEntity) {
@@ -146,7 +148,9 @@ async function browserChecks() {
   console.log('\n[BROWSER] JS-on hydration & rendering');
   const browser = await chromium.launch();
   const errors = [];
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const requests = new Set();
+  page.on('request', request => requests.add(new URL(request.url()).pathname));
   // When a production bundle is served on localhost it dials the REMOTE
   // worker (VITE_SIGNALING_URL baked at build time), which rejects localhost
   // origins with 403 on /stats and /api/event. That is documented env noise
@@ -157,15 +161,17 @@ async function browserChecks() {
   page.on('console', m => { if (m.type() === 'error' && !WORKER_NOISE.test(m.text()) && !/Failed to load resource.*403/.test(m.text())) errors.push(m.text()); });
 
   await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-  // The hero H1 types a rotating noun into "Share ___", and every word is
-  // decorative: its single accessible sentence is the sr-only line. The old
-  // assertion looked for "Move anything", copy the hero stopped using, so it
-  // failed on a page that was correct. Assert the heading the page really has:
-  // exactly one h1, and the accessible sentence names the product's job.
-  const homeH1s = await page.locator('h1').allTextContents();
-  const homeH1 = (homeH1s[0] || '').replace(/\s+/g, ' ').trim();
-  ok('home renders hero H1', homeH1s.length === 1 && /share anything/i.test(homeH1), `${homeH1s.length} h1(s): “${homeH1.slice(0, 60)}”`);
+  const homeH1s = await page.locator('h1').count();
+  const heroHeading = page.getByRole('heading', { level: 1, name: /send anything to your other device/i });
+  ok('home renders one H1 with an accessible device-sharing name', homeH1s === 1 && await heroHeading.count() === 1, `${homeH1s} h1(s)`);
   ok('home boots interactive (Send button)', await page.getByRole('button', { name: 'Send' }).first().isVisible().catch(() => false));
+  ok('cold English home requests only the Latin cut of the regular Allo font',
+    requests.has('/fonts/allo-crisp-latin.woff2') && !requests.has('/fonts/allo-crisp.woff2'));
+  const requestedSpace = () => [...requests].some(path => /^\/assets\/SpaceView-.*\.js$/.test(path));
+  ok('home does not request the Space UI before opening it', !requestedSpace());
+  await page.goto(BASE + '/space/join', { waitUntil: 'domcontentloaded' });
+  const spaceJoin = await page.getByTestId('space-join-code-input').waitFor({ timeout: 5000 }).then(() => true, () => false);
+  ok('direct Space join loads and renders the deferred form', spaceJoin && requestedSpace());
 
   await page.goto(BASE + '/docs', { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
@@ -216,11 +222,24 @@ async function sitemapAndRobots() {
   ok('sitemap has core routes', ['/','/docs','/about','/privacy','/terms'].every(p => locs.includes(ORIGIN + p)), locs.join(','));
   ok('sitemap URLs absolute', locs.every(u => u.startsWith('https://')));
   ok('no session routes in sitemap', locs.every(u => !/\/(s|space|room)\//.test(u)));
+  const mismatches = (await Promise.all(locs.map(async url => {
+    if (!url.startsWith(ORIGIN + '/')) return url;
+    const page = await get(url.slice(ORIGIN.length));
+    const canonical = page.html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+    return page.status === 200 && canonical === url ? null : url;
+  }))).filter(Boolean);
+  ok('every sitemap URL returns 200 with a matching canonical', mismatches.length === 0, mismatches.join(', '));
   const rb = await get('/robots.txt');
   ok('robots.txt 200', rb.status === 200);
   ok('robots allows /docs and /about', rb.html.includes('Allow: /docs') && rb.html.includes('Allow: /about'));
   ok('robots blocks session routes', ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/'].every(d => rb.html.includes(d)));
+  ok('no bot-specific group bypasses session restrictions', JSON.stringify(rb.html.match(/^User-agent: .+$/gm)) === JSON.stringify(['User-agent: *']));
   ok('robots declares sitemap', rb.html.includes('Sitemap: https://sharetexts.online/sitemap.xml'));
+  for (const path of ['/s/1234abcd', '/space/join', '/seo/docs.html']) {
+    const response = await get(path);
+    ok(`${path} returns noindex without changing its status`, response.status === 200 && response.robots === 'noindex');
+  }
+  ok('canonical docs has no noindex header', (await get('/docs')).robots === null);
 }
 
 // --- F21 new content: Temporary Spaces guide + llms.txt ---------------------
@@ -248,6 +267,7 @@ async function newContentChecks() {
   const lm = await get('/llms.txt');
   ok('llms.txt 200 & mentions Temporary Spaces', lm.status === 200 && lm.html.includes('Temporary Spaces'));
   ok('llms.txt links the guide', lm.html.includes('/guides/temporary-spaces.html'));
+  ok('llms.txt links the phone-to-computer guide', lm.html.includes('/guides/how-to-transfer-files-from-phone-to-computer.html'));
   const sm = await get('/sitemap.xml');
   ok('sitemap lists the guide', sm.html.includes('/guides/temporary-spaces.html'));
   const d = await get('/docs');
