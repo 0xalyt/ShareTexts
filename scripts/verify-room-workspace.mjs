@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { launchBrowser, gotoPage, readLiveCode, waitForChat } from './lib.mjs';
+import { TOTP } from 'otpauth';
+
+// Real local-Worker regression, not mocked signaling. Required before this
+// script: a production build configured for a private local Worker and server.
+const base = process.env.BASE_URL || process.env.URL || 'http://localhost:3371';
+assert.match(new URL(base).hostname, /^(localhost|127\.0\.0\.1)$/, 'never run these scenarios against production');
+const browser = await launchBrowser();
+const errors = [];
+const contexts = [];
+async function device(name, width = 1280) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: width === 320 ? 'dark' : 'light' });
+  contexts.push(context);
+  await context.addInitScript(name => localStorage.setItem('sharetext.deviceName', name), name);
+  const page = await context.newPage();
+  page.on('pageerror', error => errors.push(error.message));
+  await gotoPage(page, base, { waitUntil: 'domcontentloaded' });
+  return page;
+}
+async function codeFor(page, slot = '') {
+  const stored = await page.evaluate(slot => JSON.parse(localStorage.getItem('sharetext.session.v1' + (slot ? ':' + slot : ''))), slot);
+  return new TOTP({ algorithm: 'SHA1', digits: 6, period: 40, secret: stored.secret }).generate({ timestamp: Date.now() - (stored.createdAt || 0) });
+}
+async function join(page, code) {
+  await page.getByTestId('home-receive').click();
+  await page.getByTestId('join-code-input').locator('input').first().fill(code);
+  await waitForChat(page, 'joined device');
+}
+async function send(page, text) {
+  await page.getByTestId('composer').fill(text);
+  await page.getByTestId('send').click();
+}
+async function received(page, text) {
+  await page.getByText(text, { exact: true }).first().waitFor({ timeout: 20000 });
+}
+try {
+  const studio = await device('Studio');
+  const phone = await device('Phone', 320);
+  const laptop = await device('Laptop');
+  await studio.getByTestId('home-send').click();
+  await join(phone, await readLiveCode(studio));
+  await waitForChat(studio, 'room creator');
+  await join(laptop, await codeFor(studio));
+  await studio.waitForFunction(() => document.querySelectorAll('[data-testid="device-tabs"] [role="tab"][aria-label*="Ready"]').length === 2);
+  await studio.getByRole('tab', { name: 'All devices', exact: true }).click();
+  assert.equal(await studio.getByRole('tab', { name: 'All devices', exact: true }).getAttribute('aria-selected'), 'true');
+  // Phone and laptop may not need a direct link until one of them sends.
+  await send(studio, 'First room reaches both devices');
+  await received(phone, 'First room reaches both devices');
+  await received(laptop, 'First room reaches both devices');
+  if (process.env.CASE !== 'rooms') {
+    await phone.getByTestId('connection-details').click();
+    const sheet = phone.getByTestId('devices-sheet');
+    await sheet.waitFor();
+    assert.equal(await sheet.getByText('Studio', { exact: true }).count(), 1, 'details must name the first remote');
+    assert.equal(await sheet.getByText('Laptop', { exact: true }).count(), 1, 'details must name every connected remote, not only session.partnerName');
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    console.log('PASS 320px Connection details includes both remotes');
+  }
+  if (process.env.CASE !== 'details') {
+    const original = await studio.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')).roomId);
+    await studio.getByTestId('composer').fill('Unsent first-room draft');
+    await studio.getByTestId('rail-new-room').click();
+    await studio.waitForFunction(() => document.querySelectorAll('[data-testid="rail-room"]').length === 2, null, { timeout: 20000 });
+    assert.equal(await studio.getByTestId('rail-room').count(), 2, 'New room must add a second independently selectable room');
+    await readLiveCode(studio);
+    const slot = await studio.evaluate(() => JSON.parse(localStorage.getItem('sharetext.workspace.v1')).activeId);
+    const next = await studio.evaluate(slot => JSON.parse(localStorage.getItem('sharetext.session.v1:' + slot)).roomId, slot);
+    assert.notEqual(next, original, 'New room must have a genuinely distinct room id');
+    const tablet = await device('Tablet');
+    await join(tablet, await codeFor(studio, slot));
+    await waitForChat(studio, 'second room');
+    await send(studio, 'Second room only');
+    await received(tablet, 'Second room only');
+    assert.equal(await phone.getByText('Second room only', { exact: true }).count(), 0);
+    await send(phone, 'Original room still alive in the background');
+    await studio.getByTestId('rail-room').first().click();
+    await received(studio, 'Original room still alive in the background');
+    assert.equal(await studio.getByTestId('composer').inputValue(), 'Unsent first-room draft', 'switching rooms preserves the original draft');
+    assert.equal(await studio.getByText('Second room only', { exact: true }).count(), 0);
+    await studio.reload({ waitUntil: 'domcontentloaded' });
+    await studio.getByTestId('composer').waitFor({ timeout: 30000 });
+    assert.equal(await studio.getByTestId('rail-room').count(), 2, 'refresh restores both rooms');
+    await studio.getByTestId('rail-room').nth(1).click();
+    await received(studio, 'Second room only');
+    await send(tablet, 'Second room survives refresh');
+    await received(studio, 'Second room survives refresh');
+    console.log('PASS separate live rooms, background delivery, isolation, drafts and refresh');
+  }
+  assert.deepEqual(errors, [], 'no uncaught client errors');
+} finally {
+  await Promise.all(contexts.map(context => context.close()));
+  await browser.close();
+}

@@ -405,6 +405,7 @@ const en = {
   'rail.rooms': 'Rooms',
   'rail.title': 'Rooms',
   'rail.newRoom': 'New room',
+  'rail.newRoomError': "Couldn't start a room. Try again.",
   'chat.typing': 'typing…',
   'chat.typingName': '{name} is typing…',
   'chat.disconnected': 'Disconnected',

@@ -10,6 +10,10 @@ import { pruneReceivedFiles } from '../transferStore';
 export const STORAGE_KEY = 'sharetext.session.v1';
 export const DEVICE_NAME_KEY = 'sharetext.deviceName';
 
+function scopedKey(key: string, scope = 'default') {
+  return scope === 'default' ? key : `${key}:${scope}`;
+}
+
 export interface StoredSession {
   roomId: string;
   secret: string;
@@ -27,9 +31,9 @@ export interface StoredSession {
 
 // Rooms are persistent: credentials + recent messages live in localStorage so
 // a session can be rejoined even after the tab is closed.
-export function loadStoredSession(): StoredSession | null {
+export function loadStoredSession(scope = 'default'): StoredSession | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(scopedKey(STORAGE_KEY, scope));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed.roomId === 'string' && typeof parsed.secret === 'string') {
@@ -44,14 +48,15 @@ export function storedRoomWasLinked(s: StoredSession | null): boolean {
   return Boolean(s?.roomId && (s.partnerName || (s.messages?.length ?? 0) > 0));
 }
 
-export function saveStoredSession(s: StoredSession | null) {
+export function saveStoredSession(s: StoredSession | null, scope = 'default') {
   try {
-    const previous = loadStoredSession();
-    if (s) localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
-    else localStorage.removeItem(STORAGE_KEY);
+    const previous = loadStoredSession(scope);
+    const key = scopedKey(STORAGE_KEY, scope);
+    if (s) localStorage.setItem(key, JSON.stringify(s));
+    else localStorage.removeItem(key);
     if (previous?.roomId !== s?.roomId) removeUnreferencedReceivedFiles(previous?.roomId);
     if (s) {
-      const stay = loadLastStayRoom();
+      const stay = loadLastStayRoom(scope);
       const messages = [...(s.messages ?? []), ...(stay?.roomId === s.roomId ? stay.messages ?? [] : [])];
       void pruneReceivedFiles(s.roomId, messages.flatMap(m => m.attachment ? [m.attachment.id] : []));
     }
@@ -65,9 +70,9 @@ export function saveStoredSession(s: StoredSession | null) {
 // the only surviving copy of the room's history.
 export const LAST_STAY_KEY = 'sharetext.lastStayRoom.v1';
 export interface LastStayRoom { roomId: string; secret: string; messages?: ChatMessage[]; partnerName?: string | null; messageCount?: number; lastActiveAt?: number }
-export function loadLastStayRoom(): LastStayRoom | null {
+export function loadLastStayRoom(scope = 'default'): LastStayRoom | null {
   try {
-    const raw = localStorage.getItem(LAST_STAY_KEY);
+    const raw = localStorage.getItem(scopedKey(LAST_STAY_KEY, scope));
     if (raw) {
       const p = JSON.parse(raw);
       if (p && typeof p.roomId === 'string' && typeof p.secret === 'string') return p;
@@ -75,25 +80,32 @@ export function loadLastStayRoom(): LastStayRoom | null {
   } catch { /* ignore */ }
   return null;
 }
-export function saveLastStayRoom(v: LastStayRoom | null) {
+export function saveLastStayRoom(v: LastStayRoom | null, scope = 'default') {
   try {
-    const previous = loadLastStayRoom();
-    if (v) localStorage.setItem(LAST_STAY_KEY, JSON.stringify(v));
-    else localStorage.removeItem(LAST_STAY_KEY);
+    const previous = loadLastStayRoom(scope);
+    const key = scopedKey(LAST_STAY_KEY, scope);
+    if (v) localStorage.setItem(key, JSON.stringify(v));
+    else localStorage.removeItem(key);
     if (previous?.roomId !== v?.roomId) removeUnreferencedReceivedFiles(previous?.roomId);
   } catch { /* ignore */ }
 }
 
 function removeUnreferencedReceivedFiles(roomId: string | undefined) {
-  if (roomId && loadStoredSession()?.roomId !== roomId && loadLastStayRoom()?.roomId !== roomId) {
-    void pruneReceivedFiles(roomId);
+  if (!roomId) return;
+  // Every live room and Stay connected promise owns its receive bytes.
+  // Closing one room must never prune a different room's local history.
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i) ?? '';
+    if (![STORAGE_KEY, LAST_STAY_KEY].some(base => key === base || key.startsWith(`${base}:`))) continue;
+    try { if (JSON.parse(localStorage.getItem(key) || 'null')?.roomId === roomId) return; } catch { /* malformed old record */ }
   }
+  void pruneReceivedFiles(roomId);
 }
 /** Refresh ONLY the credential half of the last-stay record, preserving any
  *  message snapshot already saved for that room. */
-export function saveLastStayCredentials(roomId: string, secret: string) {
-  const prev = loadLastStayRoom();
-  saveLastStayRoom({ roomId, secret, messages: prev?.roomId === roomId ? prev.messages : undefined });
+export function saveLastStayCredentials(roomId: string, secret: string, scope = 'default') {
+  const prev = loadLastStayRoom(scope);
+  saveLastStayRoom({ roomId, secret, messages: prev?.roomId === roomId ? prev.messages : undefined }, scope);
 }
 
 /**

@@ -9,7 +9,7 @@ import { DUR, SPRING } from '../lib/motion/tokens';
 import { Zap, Eye, EyeOff, RefreshCw, Search, X, QrCode, Link as Link2 } from 'lucide-react';
 import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
-import { getSocket } from '../lib/socket';
+import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { nearbyPresence, isPresenceHidden, setPresenceHidden, visibleUntil, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
 import { getRecentDevices, recordRecentDevice, isTrustedToken, forgetRecentDevice, resolveLiveToken, lastSeenParts } from '../lib/pairing';
 import { useI18n } from '../lib/i18n';
@@ -136,6 +136,7 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
 }
 
 export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: string | null) => void; onPairingStart?: () => void }) {
+  const { getSocket } = useRoomRuntime();
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');

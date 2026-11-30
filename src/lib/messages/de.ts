@@ -320,6 +320,7 @@ const de: Dict = {
   'rail.rooms': 'Räume',
   'rail.title': 'Räume',
   'rail.newRoom': 'Neuer Raum',
+  'rail.newRoomError': 'Der Raum konnte nicht erstellt werden. Versuche es erneut.',
   'chat.typing': 'schreibt …',
   'chat.typingName': '{name} schreibt …',
   'chat.disconnected': 'Getrennt',

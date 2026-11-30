@@ -320,6 +320,7 @@ const hi: Dict = {
   'rail.rooms': 'कमरे',
   'rail.title': 'कमरे',
   'rail.newRoom': 'नया कमरा',
+  'rail.newRoomError': 'कमरा नहीं बन सका। फिर कोशिश करें।',
   'chat.typing': 'टाइप कर रहे हैं…',
   'chat.typingName': '{name} टाइप कर रहे हैं…',
   'chat.disconnected': 'डिस्कनेक्टेड',

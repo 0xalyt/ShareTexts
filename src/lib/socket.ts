@@ -13,6 +13,8 @@ export { devLog };
  * so SessionContext and the WebRTC layer never care which one is in use.
  */
 export interface SignalingSocket {
+  dispose?(): void;
+  disconnect?(): unknown;
   connected: boolean;
   /** Room commands open their own connection; they need no live socket first. */
   readonly connectsOnDemand?: boolean;
@@ -317,13 +319,18 @@ export async function probeSignalingHealth(): Promise<'ok' | 'down' | 'slow'> {
 let instance: SignalingSocket | null = null;
 
 export function getSocket(): SignalingSocket {
-  if (!instance) {
+  if (!instance) instance = createSignalingSocket();
+  return instance;
+}
+
+/** A room owns its transport. Creating another never re-seats an old one. */
+export function createSignalingSocket(): SignalingSocket {
     ensureEndpointSelected();
     // The probe races the first connection by design: if it finishes before
     // the socket is created, the redirect wins cleanly; if not, the baked
     // URL serves this session and the next boot redirects earlier.
     const endpoint = activeCfBase ?? url;
-    instance =
+    return (
       mode === 'cloudflare'
         ? new DeferredSocket(async () => {
             const { CloudflareSocket } = await cloudflareTransport!;
@@ -350,9 +357,7 @@ export function getSocket(): SignalingSocket {
             reconnectionAttempts: 60,
             reconnectionDelay: 2000,
             reconnectionDelayMax: 8000,
-          });
-  }
-  return instance;
+          }));
 }
 
 /**
@@ -389,7 +394,7 @@ export type ShortCodeResult =
   | { success: true; roomId: string; secret: string; createdAt?: number }
   | { success: false; reason: ShortCodeFailure };
 
-export async function resolveShortCode(code: string): Promise<ShortCodeResult> {
+export async function resolveShortCode(code: string, getTransport = getSocket): Promise<ShortCodeResult> {
   const normalized = code.toLowerCase().trim();
   if (mode === 'cloudflare' && url) {
     // Route through signalingHttpBase() so a boot-probe redirect is honored
@@ -416,7 +421,7 @@ export async function resolveShortCode(code: string): Promise<ShortCodeResult> {
     }
   }
   return new Promise((resolve) => {
-    const socket = getSocket();
+    const socket = getTransport();
     const timer = setTimeout(() => resolve({ success: false, reason: 'timeout' }), 10000);
     socket.emit('resolve_short_code', { code: normalized }, (res: any) => {
       clearTimeout(timer);
@@ -437,13 +442,14 @@ export async function resolveShortCode(code: string): Promise<ShortCodeResult> {
  */
 export async function refreshCode(
   roomId: string,
-  secret: string
+  secret: string,
+  getTransport = getSocket,
 ): Promise<{ success: boolean; createdAt?: number }> {
   if (mode === 'cloudflare') {
-    return getSocket().refreshCode?.(roomId, secret) ?? { success: false };
+    return getTransport().refreshCode?.(roomId, secret) ?? { success: false };
   }
   return new Promise((resolve) => {
-    const socket = getSocket();
+    const socket = getTransport();
     const timer = setTimeout(() => resolve({ success: false }), 8000);
     socket.emit('refresh_code', { roomId, secret }, (res: any) => {
       clearTimeout(timer);
