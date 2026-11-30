@@ -362,6 +362,7 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
 
 export interface MessageCardProps {
   msg: ChatMessage;
+  isLatest?: boolean;
   isGroupStart?: boolean;
   isGroupEnd?: boolean;
   /** Selection mode (bencho selection list) — owned by ChatView. */
@@ -380,7 +381,7 @@ export interface MessageCardProps {
   receipt?: React.ReactNode;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -538,6 +539,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
   if (!a) {
     return (
       <div
+        data-latest-message={isLatest || undefined}
         className={cn(
           "group/msg relative flex w-full items-center gap-2",
           // Row-reverse for own messages puts the selection ring OUTSIDE the
@@ -741,6 +743,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
   return (
     <div
       data-transfer-message={msg.id}
+      data-latest-message={isLatest || undefined}
       className={cn(
         "group/msg relative flex w-full items-center gap-2",
         isMe ? "flex-row-reverse justify-start" : "justify-start",

@@ -1268,6 +1268,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         )}
       {/* Messages */}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
+        // Explicit navigation replaces an unfinished automatic batch follow.
+        scrollingToEndRef.current = false;
+        atBottomRef.current = false;
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         requestAnimationFrame(() => {
           const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])
@@ -1353,6 +1356,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <React.Fragment key={msg.id}>
                       <MessageCard
                         msg={msg}
+                        isLatest={idx === messages.length - 1}
                         showMeta={showMeta}
                         showStateWord={isLastOwn}
                         isGroupStart={idx === 0 || messages[idx - 1].sender !== msg.sender}

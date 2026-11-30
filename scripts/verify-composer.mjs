@@ -223,23 +223,52 @@ try {
   await B.getByText('three.txt', { exact: true }).first().waitFor();
   out(await B.getByText('two.txt', { exact: true }).count() === 0, 'only the files still staged are delivered');
 
-  // A pointer batch can be taller than the viewport. Starting the next draft
-  // must settle its follow-scroll at the destination, not freeze halfway.
+  // A pointer batch can be taller than the viewport. Explicitly revealing a
+  // file must replace its automatic follow, including on the next keystroke.
   await A.emulateMedia({ reducedMotion: 'no-preference' });
   await A.setViewportSize({ width: 1280, height: 480 });
   const thread = A.locator('.room-scroll.h-full');
   await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   await composer.fill('Batch scroll handoff');
   await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 4 }, (_, i) => ({
-    name: `scroll-${i}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`scroll ${i}`),
+    name: `scroll-${i}.bin`, mimeType: 'application/octet-stream',
+    buffer: i === 0 ? Buffer.alloc(32 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
   })));
+  await send.click();
+  const reveal = A.getByTestId('transfer-pill-reveal');
+  const revealedName = (await reveal.getAttribute('aria-label')).replace(/^View transfer: /, '');
+  await reveal.click();
+  const centered = await A.waitForFunction(name => {
+    const el = document.querySelector('.room-scroll.h-full');
+    const row = Array.from(el.querySelectorAll('[data-transfer-message]')).find(row => row.textContent.includes(name));
+    if (!row) return false;
+    const r = row.getBoundingClientRect(), c = el.getBoundingClientRect();
+    return Math.abs((r.top + r.bottom - c.top - c.bottom) / 2) < 3
+      && el.scrollHeight - el.scrollTop - el.clientHeight > 200;
+  }, revealedName, { timeout: 5000 }).then(() => true, () => false);
+  out(centered, 'Show file reveals an older row during a tall outgoing batch');
+  await composer.pressSequentially('Keep the revealed file in view');
+  await A.waitForFunction(() => document.querySelector('[data-testid="room-transfer-pill"]')?.dataset.state === 'complete', null, { timeout: 30000 });
+  const revealedRow = A.locator('[data-transfer-message]').filter({ hasText: revealedName });
+  out(await revealedRow.evaluate(row => {
+    const el = row.closest('.room-scroll'), r = row.getBoundingClientRect(), c = el.getBoundingClientRect();
+    return r.bottom > c.top && r.top < c.bottom && el.scrollHeight - el.scrollTop - el.clientHeight > 200;
+  }), 'typing and later transfer progress preserve the explicitly revealed file');
+
+  // Without explicit navigation, typing settles a tall send at its destination.
+  await composer.fill(['Second metadata fixture', ...Array(18).fill('Tall outgoing scroll fixture')].join('\n'));
+  await settle();
+  await thread.evaluate(el => new Promise(resolve => {
+    el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
   await send.click();
   await composer.pressSequentially('Next draft');
   const followed = await A.waitForFunction(() => {
     const el = document.querySelector('.room-scroll.h-full');
     return el && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
   }, null, { timeout: 2500 }).then(() => true, () => false);
-  out(followed, 'typing after a pointer batch send keeps the newest outgoing files visible');
+  out(followed, 'typing after a tall pointer send keeps the newest outgoing content visible');
   await thread.hover();
   await A.mouse.wheel(0, -600);
   await A.waitForFunction(() => {
@@ -291,8 +320,6 @@ try {
   }
 
   // A later own message removes the first bubble's status word, not its time.
-  await composer.fill('Second metadata fixture');
-  await send.click();
   await B.locator('.st-verbatim').filter({ hasText: 'Second metadata fixture' }).waitFor();
   for (const width of [1280, 320]) {
     await A.setViewportSize({ width, height: 800 });
