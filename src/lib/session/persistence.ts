@@ -10,6 +10,21 @@ import { pruneReceivedFiles } from '../transferStore';
 export const STORAGE_KEY = 'sharetext.session.v1';
 export const DEVICE_NAME_KEY = 'sharetext.deviceName';
 
+/** The navigation index can be stale when another tab saves a new room. */
+export function storedRoomScopes(): string[] {
+  const scopes = new Set<string>();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i) ?? '';
+      for (const base of [STORAGE_KEY, LAST_STAY_KEY]) {
+        const scope = key === base ? 'default' : key.startsWith(`${base}:`) ? key.slice(base.length + 1) : '';
+        if (/^[\w-]{1,64}$/.test(scope)) scopes.add(scope);
+      }
+    }
+  } catch { /* unavailable storage */ }
+  return [...scopes];
+}
+
 function scopedKey(key: string, scope = 'default') {
   return scope === 'default' ? key : `${key}:${scope}`;
 }

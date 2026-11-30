@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SessionProvider, useSession } from './SessionContext';
 import { createRoomRuntime, RoomRuntimeContext, useRoomRuntime } from './session/RoomRuntime';
-import { loadLastStayRoom, loadStoredSession } from './session/persistence';
+import { loadLastStayRoom, loadStoredSession, storedRoomScopes } from './session/persistence';
 import { useI18n } from './i18n';
 import { shortCodeOf } from './utils';
 
@@ -20,6 +20,7 @@ function restoreWorkspace() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     const ids: string[] = Array.isArray(saved?.ids) ? [...new Set<string>(saved.ids.filter((id: unknown) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)))] : [];
+    for (const scope of storedRoomScopes()) if (!ids.includes(scope)) ids.push(scope);
     // Include pre-workspace credentials when a live-site user first upgrades.
     const roomIdFor = (id: string) => loadStoredSession(id)?.roomId ?? loadLastStayRoom(id)?.roomId;
     if (!ids.length) ids.push('default');

@@ -61,10 +61,15 @@ try {
   if (process.env.CASE !== 'details') {
     const original = await studio.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')).roomId);
     await studio.getByTestId('composer').fill('Unsent first-room draft');
+    if (process.env.CASE !== 'registry') {
+      await studio.setViewportSize({ width: 320, height: 740 });
+      await studio.getByTestId('connection-details').click();
+    }
     await studio.getByTestId('rail-new-room').click();
+    await readLiveCode(studio);
     await studio.waitForFunction(() => document.querySelectorAll('[data-testid="rail-room"]').length === 2, null, { timeout: 20000 });
     assert.equal(await studio.getByTestId('rail-room').count(), 2, 'New room must add a second independently selectable room');
-    await readLiveCode(studio);
+    await studio.setViewportSize({ width: 1440, height: 900 });
     const slot = await studio.evaluate(() => JSON.parse(localStorage.getItem('sharetext.workspace.v1')).activeId);
     const next = await studio.evaluate(slot => JSON.parse(localStorage.getItem('sharetext.session.v1:' + slot)).roomId, slot);
     assert.notEqual(next, original, 'New room must have a genuinely distinct room id');
@@ -79,6 +84,13 @@ try {
     await received(studio, 'Original room still alive in the background');
     assert.equal(await studio.getByTestId('composer').inputValue(), 'Unsent first-room draft', 'switching rooms preserves the original draft');
     assert.equal(await studio.getByText('Second room only', { exact: true }).count(), 0);
+    // An older tab can write its stale list after a newer room has been saved.
+    // Room credentials, not that navigation index, remain the source of truth.
+    await studio.evaluate(() => {
+      const key = 'sharetext.workspace.v1';
+      const workspace = JSON.parse(localStorage.getItem(key));
+      localStorage.setItem(key, JSON.stringify({ ids: [workspace.ids[0]], activeId: workspace.ids[0] }));
+    });
     await studio.reload({ waitUntil: 'domcontentloaded' });
     await studio.getByTestId('composer').waitFor({ timeout: 30000 });
     assert.equal(await studio.getByTestId('rail-room').count(), 2, 'refresh restores both rooms');
