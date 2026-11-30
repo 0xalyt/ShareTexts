@@ -8,6 +8,11 @@ const file = (id: string, status: Attachment['status'], progress = 0, size = 100
 });
 const old = file('old', 'complete', 1);
 assert.deepEqual(next([], [old], new Set(['old'])), [], 'Restored history must not announce completion');
+const restoring = { ...file('restored', 'restoring'), sender: 'partner' as const };
+const localRestore = next([], [restoring], new Set(['restored']));
+assert.deepEqual(localRestore, [], 'Reading saved bytes from disk is not a new transfer');
+assert.deepEqual(next(localRestore, [{ ...restoring, attachment: { ...restoring.attachment!, status: 'complete', progress: 1 } }], new Set(['restored'])), [], 'Finishing a local restore must not leave a completion receipt');
+assert.equal(next([], [{ ...restoring, attachment: { ...restoring.attachment!, status: 'receiving' } }], new Set(['restored'])).length, 1, 'An actual resend of a restored file is new transfer activity');
 const a = file('a', 'sending', 0.5, 900);
 const b = file('b', 'receiving', 0.5, 100);
 let activity = next([], [old, a, b], new Set(['old']));

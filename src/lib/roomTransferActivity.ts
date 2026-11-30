@@ -1,6 +1,7 @@
 import type { ChatMessage } from '../types';
 
-const active = new Set(['waiting', 'preparing', 'sending', 'receiving', 'interrupted', 'resuming', 'paused', 'restoring']);
+// 'restoring' reads saved bytes from disk; only a real resend is activity.
+const active = new Set(['waiting', 'preparing', 'sending', 'receiving', 'interrupted', 'resuming', 'paused']);
 export const isActiveTransfer = (message: ChatMessage) => !!message.attachment?.status && active.has(message.attachment.status);
 
 /** Keep one activity group through completion, without replaying restored history.
