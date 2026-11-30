@@ -165,6 +165,7 @@ try {
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   await b.keyboard.press('Escape');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).click();
+  await a.getByTestId('nearby-card-connect').click();
   await b.getByTestId('nearby-detect-primary').click();
   for (const page of [a, b]) {
     await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 10_000 });

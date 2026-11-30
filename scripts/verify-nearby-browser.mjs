@@ -2,7 +2,7 @@
  * Browser E2E for nearby device discovery, against a REAL server on :3010.
  * Driven entirely through the live UI — no protocol shims.
  *
- *   1. Two contexts open the landing page → both announce.
+ *   1. Two contexts opt in to visibility → both announce.
  *   2. Each sees the other's device row; searching row present (the old
  *      standalone hero hint line was removed in the de-clutter — the
  *      searching row now carries that instruction).
@@ -12,17 +12,27 @@
  *   6. Console/page errors are watched throughout.
  */
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 
 const URL = process.env.URL || 'http://localhost:3010';
+assert(['localhost', '127.0.0.1'].includes(new globalThis.URL(URL).hostname), 'Use a private local Worker');
 const results = [];
 const pageErrors = [];
 const out = (name, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const browser = await chromium.launch();
+async function visibleContext(width) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: 'block' });
+  await context.route(/workers\.dev/, route => route.abort());
+  await context.routeWebSocket(/workers\.dev/, route => route.close());
+  context.on('page', page => page.on('websocket', ws => assert(['localhost', '127.0.0.1'].includes(new globalThis.URL(ws.url()).hostname))));
+  await context.addInitScript(() => sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000)));
+  return context;
+}
 try {
-  const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  const ctxB = await browser.newContext({ viewport: { width: 900, height: 900 } });
+  const ctxA = await visibleContext(1280);
+  const ctxB = await visibleContext(900);
   const A = await ctxA.newPage();
   const B = await ctxB.newPage();
   for (const [tag, p] of [['A', A], ['B', B]]) {
@@ -45,8 +55,7 @@ try {
   out('Nearby row opens the Nearby sheet', openedA0);
   // The instruction lives as the searching row's title; the Wi-Fi hint and
   // the "waiting" subtitle appear after the grace / immediately respectively.
-  const hintText = await A.getByText('Open ShareTexts on the other device').count();
-  out('searching row visible with no peers', hintText >= 1);
+  out('searching row visible with no peers', await A.getByTestId('nearby-searching').isVisible());
   // Rows are pinned by their stable testid, NOT by copy: the row badge was
   // reworded from "Nearby" to "Available" in a later commit, which silently
   // broke every has-text("Nearby") selector in this gate.
@@ -71,15 +80,16 @@ try {
 
   /* ---- 2. invite → detection overlay on B (mutual confirmed flow) ---- */
   await rowOnA.first().click();
+  await A.getByTestId('nearby-card-connect').click();
   let sheetOnB = false;
-  try { await B.getByRole('dialog').waitFor({ timeout: 10000 }); sheetOnB = true; } catch {}
+  try { await B.getByTestId('nearby-detect-overlay').waitFor({ timeout: 10000 }); sheetOnB = true; } catch {}
   out('B receives the confirm overlay', sheetOnB);
-  const sheetText = sheetOnB ? (await B.getByRole('dialog').innerText()).replace(/\s+/g, ' ') : '';
+  const sheetText = sheetOnB ? (await B.getByTestId('nearby-detect-overlay').innerText()).replace(/\s+/g, ' ') : '';
   out('overlay names the inviting device', /wants to connect/i.test(sheetText), sheetText.slice(0, 90));
 
   /* ---- 3. B confirms Yes → both land in the normal room ---- */
   if (sheetOnB) {
-    await B.getByRole('button', { name: 'Yes', exact: true }).click();
+    await B.getByTestId('nearby-detect-primary').click();
     // B (invitee) created the room; A joins through the normal link path.
     const bInRoom = await B.waitForFunction(
       () => !!localStorage.getItem('sharetext.session.v1'), null, { timeout: 20000 }
@@ -92,19 +102,19 @@ try {
     out('A (inviter) joined with credentials', aInRoom);
 
     // The real connect experience: both reach the chat/composer surface.
-    const aChat = await A.locator('textarea').first().waitFor({ timeout: 25000 }).then(() => true).catch(() => false);
-    const bChat = await B.locator('textarea').first().waitFor({ timeout: 25000 }).then(() => true).catch(() => false);
+    const aChat = await A.getByTestId('composer').first().waitFor({ timeout: 25000 }).then(() => true).catch(() => false);
+    const bChat = await B.getByTestId('composer').first().waitFor({ timeout: 25000 }).then(() => true).catch(() => false);
     out('A reached the connected room UI', aChat);
     out('B reached the connected room UI', bChat);
 
     /* ---- 4. text transfers BOTH ways ---- */
-    await A.locator('textarea').first().fill('Nearby hello from A 🚀');
+    await A.getByTestId('composer').first().fill('Nearby hello from A 🚀');
     await A.getByRole('button', { name: 'Send', exact: true }).click();
     await sleep(2000);
     const bGot = (await B.locator('body').innerText()).includes('Nearby hello from A 🚀');
     out('B received A\'s text', bGot);
 
-    await B.locator('textarea').first().fill('Reply from B via nearby');
+    await B.getByTestId('composer').first().fill('Reply from B via nearby');
     await B.getByRole('button', { name: 'Send', exact: true }).click();
     await sleep(2000);
     const aGot = (await A.locator('body').innerText()).includes('Reply from B via nearby');
@@ -115,8 +125,10 @@ try {
      IMMEDIATELY — not leave it waiting out a timeout (reference evidence:
      LocalSend's sender sees "The recipient has rejected the request."
      at once; this path previously had ZERO coverage). ---- */
-  const ctxC = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  const ctxD = await browser.newContext({ viewport: { width: 900, height: 900 } });
+  await ctxA.close();
+  await ctxB.close();
+  const ctxC = await visibleContext(1280);
+  const ctxD = await visibleContext(900);
   const C = await ctxC.newPage();
   const D = await ctxD.newPage();
   for (const [tag, p] of [['C', C], ['D', D]]) {
@@ -127,11 +139,13 @@ try {
   await D.goto(URL, { waitUntil: 'domcontentloaded' });
   await C.waitForTimeout(1800);
   await openNearby(C);
+  await openNearby(D);
   let seenC = false;
   try { await C.getByTestId('nearby-device-row').first().waitFor({ timeout: 8000 }); seenC = true; } catch {}
   out('C sees D\'s device row (fresh pair)', seenC);
   if (seenC) {
     await C.getByTestId('nearby-device-row').first().click();
+    await C.getByTestId('nearby-card-connect').click();
     const sheetOnD = await D.getByTestId('nearby-detect-overlay').waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
     out('D receives the invite overlay', sheetOnD);
     if (sheetOnD) {
