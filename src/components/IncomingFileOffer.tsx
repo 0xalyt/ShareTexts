@@ -22,17 +22,26 @@ function OfferFileName({ name }: { name: string }) {
       probe.style.cssText = 'position:absolute;visibility:hidden;display:block;inset:0 0 auto;pointer-events:none';
       probe.setAttribute('aria-hidden', 'true');
       el.appendChild(probe);
-      const limit = Math.ceil(parseFloat(getComputedStyle(el).lineHeight) * 2);
-      const fits = (text: string) => { probe.textContent = text; return probe.offsetHeight <= limit; };
+      const lineHeight = parseFloat(getComputedStyle(el).lineHeight);
+      const fits = (text: string, lines = 2) => { probe.textContent = text; return probe.offsetHeight <= Math.ceil(lineHeight * lines); };
       let result = visual;
       if (!fits(visual)) {
-        result = '…';
         let low = 1;
         let high = characters.length - 1;
         while (low <= high) {
           const keep = Math.floor((low + high) / 2);
-          const start = Math.floor(keep * 0.65);
-          const candidate = `${characters.slice(0, start).join('')}…${characters.slice(-(keep - start)).join('')}`;
+          if (fits(characters.slice(0, keep).join(''), 1)) low = keep + 1;
+          else high = keep - 1;
+        }
+        // Put the cut inside line two, separate from the natural line break.
+        const start = Math.min(high + 2, characters.length - 2);
+        const head = characters.slice(0, start).join('');
+        result = `${head}…${characters.at(-1)}`;
+        low = 1;
+        high = characters.length - start - 1;
+        while (low <= high) {
+          const keep = Math.floor((low + high) / 2);
+          const candidate = `${head}…${characters.slice(-keep).join('')}`;
           if (fits(candidate)) { result = candidate; low = keep + 1; }
           else high = keep - 1;
         }
