@@ -42,6 +42,15 @@ try {
       await row.waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'discovery without acceptance must not join');
       await row.evaluate(el => el.click());
+      assert.equal(await row.getAttribute('aria-expanded'), 'true');
+      assert.equal(await b.getByTestId('nearby-detect-overlay').count(), 0, 'opening the image must not send an invitation');
+      await row.click();
+      assert.equal(await row.getAttribute('aria-expanded'), 'false');
+      // A landing invitation must surface its recovery even with Nearby shut.
+      await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+      const suggestion = a.getByTestId('nearby-suggest-connect');
+      await suggestion.waitFor({ state: 'visible' });
+      await suggestion.click();
       const incoming = b.getByTestId('nearby-detect-overlay');
       await incoming.waitFor({ state: 'visible' });
       await incoming.locator('..').click({ position: { x: 8, y: 8 }, button: 'right' });
@@ -51,13 +60,29 @@ try {
       await b.getByTestId('nearby-detect-decline').click();
       await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'declining must not join');
-      await a.getByTestId('nearby-failure-card').waitFor({ state: 'hidden', timeout: 15_000 });
-      // Pair from the landing suggestion this time. Its pending state must
-      // settle after acceptance too, not leak into the next incoming request.
+      await delay(12_500);
+      assert.equal(await a.getByTestId('nearby-fail-retry').isVisible(), true, 'recovery must not expire while the person reads it');
+      // A declined target needs explicit Retry, but must not prevent the
+      // auto-connect suggestion for a different device appearing later.
+      const newcomer = await browser.newContext({ reducedMotion, serviceWorkers: 'block' });
+      contexts.push(newcomer);
+      await newcomer.route(/workers\.dev/, route => route.abort());
+      await newcomer.routeWebSocket(/workers\.dev/, route => route.close());
+      await newcomer.addInitScript(({ run }) => {
+        localStorage.setItem('sharetext.deviceName', `New device ${run}`);
+        sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
+      }, { run });
+      const fresh = await newcomer.newPage();
+      fresh.on('websocket', ws => assert(['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname)));
+      await fresh.goto(base);
+      await fresh.getByTestId('home-nearby').click();
+      await a.getByTestId('nearby-device-row').filter({ hasText: `New device ${run}` }).waitFor({ state: 'visible' });
       await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
-      const suggestion = a.getByTestId('nearby-suggest-connect');
-      await suggestion.waitFor({ state: 'visible' });
-      await suggestion.click();
+      await a.getByTestId('nearby-suggest').filter({ hasText: `New device ${run}` }).waitFor({ state: 'visible', timeout: 8000 });
+      assert.equal(await b.getByTestId('nearby-detect-overlay').count(), 0, 'declined target must not be auto-invited again');
+      await newcomer.close();
+      await a.getByTestId('home-nearby').click();
+      await a.getByTestId('nearby-fail-retry').click();
       await b.getByTestId('nearby-detect-primary').click();
       for (const page of pages) {
         await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 25_000 });
@@ -102,6 +127,13 @@ try {
       await third.addInitScript(({ run }) => {
         localStorage.setItem('sharetext.deviceName', `Accept C ${run}`);
         sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
+        sessionStorage.setItem('sharetext.sendSegment', 'qr');
+        // Explicit recovery intent must also survive denied preference writes.
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+          if (key === 'sharetext.sendSegment') throw new DOMException('Full', 'QuotaExceededError');
+          return set.call(this, key, value);
+        };
       }, { run });
       const c = await third.newPage();
       c.on('pageerror', e => errors.push(e.message));
@@ -110,6 +142,7 @@ try {
       await c.getByTestId('home-nearby').click();
       const followup = c.getByTestId('nearby-device-row').filter({ hasText: `Accept A ${run}` });
       await followup.click();
+      await c.getByTestId('nearby-card-connect').click();
       const request = a.getByTestId('nearby-detect-overlay');
       await request.waitFor({ state: 'visible' });
       assert.match(await request.innerText(), new RegExp(`Accept C ${run}`));
@@ -117,6 +150,12 @@ try {
       assert.equal(await a.getByTestId('nearby-detect-decline').isEnabled(), true, 'next request can be declined after suggestion pairing');
       await a.getByTestId('nearby-detect-decline').click();
       await c.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
+      await c.getByTestId('nearby-fail-code').click();
+      await c.getByTestId('nearby-sheet').waitFor({ state: 'hidden' });
+      await c.getByTestId('send-screen').waitFor({ state: 'visible', timeout: 20_000 });
+      assert.equal(await c.getByRole('tab', { name: 'Code', exact: true }).getAttribute('aria-selected'), 'true', 'the code recovery action overrides the desktop QR preference');
+      await c.getByTestId('pairing-code').waitFor({ state: 'visible', timeout: 20_000 });
+      await c.waitForFunction(() => document.querySelector('[data-testid="pairing-code"]')?.textContent?.replace(/\D/g, '').length === 6);
       assert.deepEqual(errors, []);
       console.log(`PASS Nearby accept ${browser.browserType().name()} ${reducedMotion}: decline never joins; composers usable, two-way delivery, one inviter join; Settings Language focus in/back/select`);
     } finally {
