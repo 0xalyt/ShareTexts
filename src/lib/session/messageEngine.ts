@@ -1137,11 +1137,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         // A relay may return before missing-chunk/EOF proof times out, so
         // no later channel-open event would restart this interrupted send.
         // Renegotiate once on that live link; never retry cancel or loop.
-        if (!(error instanceof TransferInterruptedError)) throw error;
-        const recovered = getPeerForRecipient(rid);
-        diag('transfer.resend_recovery', true, `same-link=${recovered === pm}, old-ready=${pm.isReady()}, current-ready=${!!recovered?.isReady()}`);
-        if (!recovered?.isReady()) throw error;
-        await recovered.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
+        if (!(error instanceof TransferInterruptedError) || !pm.isReady()) throw error;
+        await pm.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
       }
       update('sent');
     } catch (e) {
