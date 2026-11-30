@@ -158,6 +158,34 @@ try {
   out(near(after.bottom, before.bottom, 1), 'the circle is still anchored after sending',
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
 
+  // Overflow on the inner attachment scroller must not clip its corner controls.
+  for (const width of [1280, 320]) {
+    await A.setViewportSize({ width, height: 800 });
+    await B.setViewportSize({ width, height: 800 });
+    await A.locator('input[type="file"]').last().setInputFiles({
+      name: 'corner-control.txt', mimeType: 'text/plain', buffer: Buffer.from('preview'),
+    });
+    const remove = A.getByTestId('staged-attachment').getByRole('button');
+    await remove.waitFor();
+    await settle();
+    const reachable = await remove.evaluate(button => {
+      const r = button.getBoundingClientRect();
+      return [[r.left + r.width / 2, r.top + 2], [r.right - 2, r.top + r.height / 2], [r.left + r.width / 2, r.bottom - 2]]
+        .every(([x, y]) => button.contains(document.elementFromPoint(x, y)));
+    });
+    out(reachable, `${width}px staged remove control is reachable at every edge`);
+    await remove.click();
+    await remove.waitFor({ state: 'detached' });
+    out(await A.getByTestId('staged-attachment').count() === 0, `${width}px remove clears only the staged file`);
+
+    const metadata = await B.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..').evaluate(bubble => {
+      const time = bubble.querySelector('[data-testid="msg-time"]');
+      const attribution = time?.parentElement?.parentElement?.firstElementChild;
+      return time && attribution ? { timeY: time.getBoundingClientRect().top, nameY: attribution.getBoundingClientRect().top } : null;
+    });
+    out(metadata && near(metadata.timeY, metadata.nameY, 2), `${width}px received attribution and time stay on one line`, JSON.stringify(metadata));
+  }
+
   const errors = sink.filter((l) => l.includes(' error: ') || l.includes('pageerror'));
   out(errors.length === 0, 'no console errors', errors.slice(0, 2).join(' | '));
 

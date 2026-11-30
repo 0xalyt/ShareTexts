@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { ArrowUpDown, CircleSlash, Plus, Users } from 'lucide-react';
+import { ArrowUpDown, ChevronLeft, ChevronRight, CircleSlash, Plus, Users } from 'lucide-react';
 import { useSession } from '../lib/SessionContext';
 import { useI18n } from '../lib/i18n';
 import { messageInDeviceTab } from '../lib/roomTabs';
@@ -22,6 +22,8 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
       const left = getComputedStyle(el).direction === 'rtl' ? max - offset : offset;
       el.style.setProperty('--tab-fade-left', `${Math.min(32, left)}px`);
       el.style.setProperty('--tab-fade-right', `${Math.min(32, max - left)}px`);
+      el.dataset.overflowLeft = String(left > 1);
+      el.dataset.overflowRight = String(max - left > 1);
     };
     const reveal = () => {
       el.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
@@ -60,9 +62,13 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
     </span> };
   })];
   return <div className="device-tabs-bar" data-testid="device-tabs-bar">
+    <div className="device-tabs-viewport">
     <div ref={scroll} className="device-tabs-scroll">
       <Segmented options={options} value={activeDeviceId ?? 'all'} onChange={id => selectDeviceTab(id === 'all' ? null : id)}
         label={t('tabs.label')} id="device-tabs" testId="device-tabs" panelId={() => 'device-thread'} className="device-tabs" />
+    </div>
+    <span className="device-tabs-cue device-tabs-cue-left" aria-hidden><ChevronLeft size={16} /></span>
+    <span className="device-tabs-cue device-tabs-cue-right" aria-hidden><ChevronRight size={16} /></span>
     </div>
     <button type="button" onClick={onAddDevice} className="device-tab-add press" aria-label={t('tabs.add')} title={t('tabs.add')} data-testid="add-device"><Plus size={18} aria-hidden /></button>
   </div>;

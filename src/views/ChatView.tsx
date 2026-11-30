@@ -1500,13 +1500,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: quietMotion ? 0 : DUR.short / 1000, ease: EASE.out }}
-                  className="px-3 pt-5 origin-bottom overflow-hidden"
+                  className="px-3 origin-bottom overflow-hidden"
                 >
-                  {/* pt-5 on the strip gives the corner-X room: the button
-                      hangs ~10px past the chip's top edge, and without this
-                      headroom the outer overflow-hidden clips it (screenshot
-                      audit: X buttons sliced in half on staged files). */}
-                  <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-1 -mx-1 px-1">
+                  {/* Headroom belongs INSIDE the scroller: overflow-x-auto
+                      also clips vertically, even with space outside it. */}
+                  <div className="flex gap-2 overflow-x-auto overscroll-x-contain pt-5 pb-1 -mx-1 pl-1 pr-5">
                     <AnimatePresence initial={false}>
                       {attachments.map((a, index) => (
                         <motion.div
@@ -1717,11 +1715,13 @@ function RemoveAttachmentButton({ onClick }: { onClick: () => void }) {
   return (
     <button
       type="button"
-      onPointerDown={onClick}
+      onClick={onClick}
       aria-label={t('attach.remove')}
-      className="absolute -top-2.5 -right-2.5 w-7 h-7 rounded-full bg-black/75 dark:bg-black/75 text-white border border-white/25 shadow-md flex items-center justify-center z-10 transition-transform active:scale-[0.97] hover:bg-black/90"
+      className="group absolute -top-4 -right-4 w-11 h-11 rounded-full flex items-center justify-center z-10 transition-transform active:scale-[0.97]"
     >
-      <X className="w-4 h-4" />
+      <span className="w-7 h-7 rounded-full bg-black/75 text-white border border-white/25 shadow-md flex items-center justify-center group-hover:bg-black/90">
+        <X className="w-4 h-4" aria-hidden />
+      </span>
     </button>
   );
 }

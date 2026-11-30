@@ -677,7 +677,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               </>
             ) : (
               <>
-                <span className="min-w-0 flex-1 text-[12px] font-medium flex flex-wrap items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
+                <span className="min-w-0 flex-1 text-[12px] font-medium flex items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
                   {isMe ? (
                     // One state word, one bubble: the newest own message carries
                     // the receipt; older ones stay silent unless they failed.
@@ -691,10 +691,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   ) : (
                     /* Attribution beats a bare "Received": the message came
                         from a DEVICE — the name makes the bridge concrete. */
-                    <span className="font-medium max-w-full truncate">{peerName ? t('msg.fromDevice', { name: peerName }) : t('msg.received')}</span>
+                    <span className="font-medium min-w-0 truncate" title={peerName ? t('msg.fromDevice', { name: peerName }) : undefined}>{peerName ? t('msg.fromDevice', { name: peerName }) : t('msg.received')}</span>
                   )}
                   {showMeta && (
-                    <span className="whitespace-nowrap">
+                    <span className="shrink-0 whitespace-nowrap">
                       {' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
                     </span>
                   )}
