@@ -359,7 +359,7 @@ for (const classic of [true, false]) for (const resendFirst of [true, false]) {
 }
 console.log('PASS automatic recovery and duplicate resend requests share one attempt');
 
-for (const classic of [true, false]) for (const failsAgain of [true, false]) {
+for (const classic of [true, false]) for (const failsAgain of [true, false]) for (const replaced of [true, false]) {
   primaryPeer = laptop;
   globalThis.__sendables.set(attachment.id, durableFile);
   const recoveryId = `late-ack-timeout-${classic}-${failsAgain}`;
@@ -369,9 +369,14 @@ for (const classic of [true, false]) for (const failsAgain of [true, false]) {
     transferIds: classic ? undefined : { laptop: attachment.id },
   } }];
   const resume = laptop.resumeTransfer;
-  laptop.isReady = () => true;
+  const returnedPeer = replaced ? peer('laptop') : laptop;
+  laptop.isReady = () => !replaced;
+  returnedPeer.isReady = () => true;
   let attempts = 0;
-  laptop.resumeTransfer = async () => { if (++attempts === 1 || failsAgain) throw new TransferInterruptedError(); };
+  laptop.resumeTransfer = returnedPeer.resumeTransfer = async () => {
+    primaryPeer = returnedPeer;
+    if (++attempts === 1 || failsAgain) throw new TransferInterruptedError();
+  };
   current = engine(classic, ['laptop']);
   laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: recoveryId }));
   await new Promise(setImmediate);
