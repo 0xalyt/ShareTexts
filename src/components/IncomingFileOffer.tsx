@@ -15,14 +15,14 @@ export function IncomingFileOffer() {
   return (
     <Sheet open={Boolean(offer)} onClose={() => offer?.respond(false)} label={t('offer.title')} maxWidth={400} z={100} testId="incoming-file-offer" dismissable={false} draggable={false} closeButton={false} scroll="none" panelClassName="px-5 sm:px-6 sm:pb-6">
       {offer && <div key={offer.transferId} className="flex min-h-0 flex-col text-center">
-        <div className="min-h-0 overflow-y-auto overscroll-contain">
-        <h2 className="text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('offer.title')}</h2>
-        <p className="mt-2 break-words text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('offer.from', { name: offer.sender })}</p>
-        <div className="my-4 flex min-h-24 items-center justify-center overflow-hidden rounded-[16px] bg-apple-parchment p-3 dark:bg-white/[0.06]">
-          {offer.preview ? <img src={offer.preview} alt="" className="max-h-[min(28dvh,192px)] max-w-full rounded-[12px] object-contain" /> : <FileTypeIcon name={offer.name} mimeType={offer.mimeType} size={64} neutral />}
-        </div>
-        <p className="break-words text-[15px] font-medium text-apple-ink dark:text-white" dir="auto" data-testid="incoming-file-name">{offer.name}</p>
-        <p className="mt-1 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(offer.size)}</p>
+        <div tabIndex={0} role="region" aria-label={t('offer.title')} data-testid="incoming-file-details" className="min-h-0 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus">
+          <h2 className="text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('offer.title')}</h2>
+          <p className="mt-2 break-words text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('offer.from', { name: offer.sender })}</p>
+          <div className="my-4 flex min-h-24 items-center justify-center overflow-hidden rounded-[16px] bg-apple-parchment p-3 dark:bg-white/[0.06]">
+            {offer.preview ? <img src={offer.preview} alt="" className="max-h-[min(28dvh,192px)] max-w-full rounded-[12px] object-contain" /> : <FileTypeIcon name={offer.name} mimeType={offer.mimeType} size={64} neutral />}
+          </div>
+          <p className="break-words text-[15px] font-medium text-apple-ink dark:text-white" dir="auto" data-testid="incoming-file-name">{offer.name}</p>
+          <p className="mt-1 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(offer.size)}</p>
         </div>
         <div className="flex shrink-0 gap-3 pt-4">
           <button ref={decline} type="button" data-testid="incoming-file-decline" onClick={() => offer.respond(false)} className="min-h-12 flex-1 rounded-full bg-apple-parchment px-4 text-[14px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dark:bg-white/[0.08] dark:text-white">{t('nearby.decline')}</button>
