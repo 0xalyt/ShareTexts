@@ -4,6 +4,10 @@
     "answer": "No. Open ShareTexts in a supported browser on each device."
   },
   {
+    "question": "How do I transfer files from my phone to my computer without an app?",
+    "answer": "Open ShareTexts in your browser on both devices. Choose Send on your phone and Receive on your computer, then enter the six-digit code on your computer or open the room link. Attach the file on your phone and keep both tabs open until it arrives. Download it on your computer."
+  },
+  {
     "question": "Do both devices need to stay open?",
     "answer": "For a live room, keep both tabs open until the transfer finishes. Temporary Spaces store content for later, and Hop keeps encrypted items for linked devices to collect."
   },
