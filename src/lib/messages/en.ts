@@ -1,4 +1,7 @@
 const en = {
+  'nearby.previewAria': "View {name}",
+  'nearby.retryHint': "Check the other device, then try again.",
+  'nearby.useCode': "Use a code instead",
   "tabs.all": "All devices",
   "xfer.sentTo": "Sent to {name}",
   "xfer.sendingToDevice": "Sending to {name}…",

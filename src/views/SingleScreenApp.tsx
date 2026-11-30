@@ -93,6 +93,7 @@ const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m =>
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { useI18n } from '../lib/i18n';
+import { rememberSendSegment } from '../lib/sendPreference';
 import { detectInApp } from '../lib/inAppBrowser';
 import { fmtNumber, fmtShortDate, localeOf } from '../lib/format';
 import { LanguageMenu } from '../components/LanguageMenu';
@@ -212,6 +213,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Nearby moved into a sheet (§18): discovery keeps running underneath, the
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
+  const openNearbySheet = useCallback(() => setNearbySheet(true), []);
   const closeNearbySheet = useCallback(() => setNearbySheet(false), []);
   // Hop: a `#hop=` link (a scanned code) or text from the OS share sheet
   // opens My devices on arrival. Both are read once and then removed from
@@ -2450,7 +2452,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('nearby.title')} maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} />
+          <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} />
         </Suspense>
       </OverlaySheet>
       {/* Temporary Space chooser — the two verbs and the recents that used to

@@ -6,7 +6,7 @@ import { useMotionPreference } from '../lib/useMotionPreference';
 import { DUR, SPRING } from '../lib/motion/tokens';
 // Gravity UI icons aliased onto the names this file already uses (the
 // slashed wifi glyph is the one Gravity has no equivalent for).
-import { Zap, Eye, EyeOff, RefreshCw, Search, X, QrCode, Link as Link2 } from 'lucide-react';
+import { Zap, Eye, EyeOff, Search, X, QrCode, Link as Link2 } from 'lucide-react';
 import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
@@ -21,10 +21,9 @@ import { hapticTick } from '../lib/haptics';
 import { StandardSwitch } from './StandardSwitch';
 import { productEvent } from '../lib/telemetry';
 import { cn } from '../lib/utils';
-import { DeviceLinkIllustration } from './DeviceLinkIllustration';
 
-/* ONE ghost-pill recipe (usability audit #2): Code / QR / Link fallbacks and
-   the failure card's QR escape all share this exact style — hover, active,
+/* ONE ghost-pill recipe (usability audit #2): Code / QR / Link fallbacks
+   share this exact style — hover, active,
    focus ring included — so secondary actions read as one family. */
 const pillGhost = cn(
   'flex items-center gap-1.5 px-3.5 py-2 rounded-full',
@@ -135,7 +134,12 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: string | null) => void; onPairingStart?: () => void }) {
+export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery }: {
+  onStatus?: (s: string | null) => void;
+  onPairingStart?: () => void;
+  onUseCode: () => void;
+  onRecovery: () => void;
+}) {
   const { getSocket } = useRoomRuntime();
   const { t } = useI18n();
   const reduced = useMotionPreference();
@@ -145,6 +149,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
 
   const [devices, setDevices] = useState<NearbyDevice[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [expandedDevice, setExpandedDevice] = useState<string | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [autoOn, setAutoOn] = useState<boolean>(() => isAutoConnectEnabled());
@@ -281,7 +286,11 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     // Trigger: auto-connect ON — or this device still holds a Stay Connected
     // room (a stay pair opening ShareTexts on both devices gets the SAME
     // confirmed overlay, with the ∞ badge riding next to the name).
-    if ((!autoOn && !session.lastStayRoom) || phase.kind !== 'idle' || overlayTarget || devices.length === 0) return;
+    if ((!autoOn && !session.lastStayRoom) || !['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
+    // An unresolved decline belongs to that device, not to all discovery.
+    // Other devices can still be offered; only explicit Retry may re-invite
+    // this target, even after its normal auto-connect cooldown has elapsed.
+    const candidates = devices.filter(d => phase.kind !== 'error' || d.id !== failedDevice?.id);
     // TRUSTED devices connect with ZERO taps when auto-connect is ON — that
     // is the entire product promise of the switch ("connect automatically").
     // The receiver's side already auto-accepts an invitation from a trusted
@@ -291,7 +300,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     // before; the first pair still gets the full confirmed overlay.
     if (autoOn) {
       const now = Date.now();
-      const trustedTarget = devices.find(d => isTrustedToken(d.id) && (autoCooldownRef.current.get(d.id) ?? 0) < now);
+      const trustedTarget = candidates.find(d => isTrustedToken(d.id) && (autoCooldownRef.current.get(d.id) ?? 0) < now);
       if (trustedTarget) {
         const self = nearbyPresence.getSelfToken();
         // Only the SMALLER presence token auto-invites. Two trusted devices
@@ -303,6 +312,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
         // crossing resolver in onInvitation below.
         if (!self || self < trustedTarget.id) {
           setPhase({ kind: 'inviting', device: trustedTarget });
+          setFailedDevice(null);
           productEvent('product.method_nearby');
           void nearbyPresence.invite(trustedTarget.id).then(delivered => {
             if (delivered) return true; // receiver auto-accepts; the invite result finishes the join
@@ -319,13 +329,13 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       }
     }
     const now = Date.now();
-    const target = devices.find(d => (autoCooldownRef.current.get(d.id) ?? 0) < now);
+    const target = candidates.find(d => (autoCooldownRef.current.get(d.id) ?? 0) < now);
     if (!target) return;
     // Inline, not modal. The row it points at is right there; the strip only
     // saves the person from having to work out which row to press.
     setSuggest((prev) => (prev?.id === target.id ? prev : target));
     productEvent('product.method_nearby');
-  }, [autoOn, session.lastStayRoom, phase.kind, overlayTarget, devices]);
+  }, [autoOn, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice]);
 
   // The device the overlay is about went away (tab closed, withdrew): the
   // overlay follows reality instead of pointing at a ghost.
@@ -348,7 +358,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
   // a request is on the table, the strip is about nothing.
   useEffect(() => {
     if (!suggest) return;
-    if (phase.kind === 'idle' && !overlayTarget) return;
+    if (['idle', 'error'].includes(phase.kind) && !overlayTarget) return;
     setSuggest(null);
   }, [phase.kind, overlayTarget, suggest]);
 
@@ -403,7 +413,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       const timer = setTimeout(() => { void answerInviteRef.current(true, inv); }, 0);
       return () => clearTimeout(timer);
     }
-    if (phaseRef.current.kind !== 'idle' || (overlayTarget && overlayTarget.id !== inv.from)) {
+    if (!['idle', 'error'].includes(phaseRef.current.kind) || (overlayTarget && overlayTarget.id !== inv.from)) {
       nearbyPresence.answerInvite(inv.from, false);
       return;
     }
@@ -422,12 +432,13 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
    *  side confirmed first) it accepts and creates the room; otherwise it
    *  sends OUR invite, and the other side's popup flips to incoming. */
   const handleOverlayConnect = useCallback(async (device: NearbyDevice) => {
-    if (phaseRef.current.kind !== 'idle') return;
+    if (!['idle', 'error'].includes(phaseRef.current.kind)) return;
     hapticTick();
     setOverlayBusy(true);
     const pending = pendingInviteRef.current;
     if (pending && pending.from === device.id) {
       pendingInviteRef.current = null;
+      setFailedDevice(null);
       await answerInviteRef.current(true, pending);
       setOverlayBusy(false);
       setOverlayTarget(null);
@@ -504,7 +515,8 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     setFailedDevice(null);
     const delivered = await nearbyPresence.invite(device.id);
     if (!delivered) {
-      // Named failure + the two honest ways out (retry / QR).
+      // Keep this named object open; recovery belongs at the action, not
+      // below visibility settings or in a disappearing toast.
       setFailedDevice(device);
       setPhase({ kind: 'error', text: t('nearby.failTitle', { name: device.name }) });
       return false;
@@ -540,6 +552,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
       setPhase({ kind: 'connecting', device });
     } catch {
       nearbyPresence.answerInvite(inv.from, false);
+      setFailedDevice({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
   }, [createSession, session.roomId, t]);
@@ -557,6 +570,7 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     setPhase(next);
     setOverlayBusy(false);
     setOverlayTarget(null);
+    if (next.kind === 'error') setFailedDevice(prev.device);
     if (next.kind === 'connecting' && result.roomId) {
       recordRecentDevice(prev.device.id, prev.device.name);
       nearbyPresence.stop(getSocket());
@@ -572,13 +586,13 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     }
   }, [phase.kind, session.partnerConnected, session.partnerConnecting]);
 
-  /* --- auto-clear transient states ---------------------------------------- */
+  // Recovery stays until the person acts. A timer must not take Retry away
+  // from someone reading the explanation or using a keyboard.
+  // A landing-strip invitation has the sheet closed; bring its recovery
+  // into view too, rather than stranding the sender in an invisible error.
   useEffect(() => {
-    if (phase.kind === 'error') {
-      const timer = setTimeout(() => { setPhase({ kind: 'idle' }); setFailedDevice(null); }, 12000);
-      return () => clearTimeout(timer);
-    }
-  }, [phase.kind]);
+    if (phase.kind === 'error') onRecovery();
+  }, [phase.kind, onRecovery]);
 
   /* --- derived ------------------------------------------------------------ */
   // A remembered device is "nearby" when its remembered name matches a live
@@ -591,6 +605,10 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
     .filter(r => r.liveToken === null)
     .slice(0, 4), [recents, devices]);
   const busyId = phase.kind === 'inviting' ? phase.device.id : null;
+  // A withdrawn device still needs a recovery surface. Retain its last
+  // portrait, but offer code rather than retrying a stale presence token.
+  const shownDevices = phase.kind === 'error' && failedDevice && !devices.some(d => d.id === failedDevice.id)
+    ? [failedDevice, ...devices] : devices;
   const waiting = devices.length === 0;
   // The Stay Connected promise rides with the device: when this device still
   // holds a stay room, the detection overlay says so with the ∞ badge.
@@ -673,19 +691,29 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
         </p>}
       </div>
 
-      {/* Three cards fit the wider sheet. Any partial last row shares its
-          width, so odd counts leave no hole or offscreen action. */}
-      {devices.length > 0 && (
+      {/* Portrait first, then an in-place connect step. Three fit across;
+          partial rows are centered, never hidden in a horizontal rail. */}
+      {shownDevices.length > 0 && (
         <section data-testid="nearby-devices" className="w-full">
-          <div className="flex flex-col gap-3 pb-2 sm:flex-row sm:flex-wrap">
-            {devices.map((device) => (
+          <div className="flex flex-col gap-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-center">
+            {shownDevices.map((device) => (
               <NearbyDeviceCard
                 key={device.id}
                 device={device}
                 trusted={isTrustedToken(device.id)}
                 busy={busyId === device.id}
-                disabled={phase.kind !== 'idle'}
+                disabled={phase.kind !== 'idle' && phase.kind !== 'error'}
+                expanded={expandedDevice === device.id}
+                error={phase.kind === 'error' && failedDevice?.id === device.id ? phase.text : undefined}
+                available={devices.some(d => d.id === device.id)}
+                onExpand={() => { hapticTick(); setExpandedDevice(current => current === device.id ? null : device.id); }}
                 onConnect={() => { void handleInvite(device); }}
+                onUseCode={() => {
+                  phaseRef.current = { kind: 'idle' };
+                  setPhase(phaseRef.current);
+                  setFailedDevice(null);
+                  onUseCode();
+                }}
               />
             ))}
           </div>
@@ -810,62 +838,6 @@ export function NearbyDevices({ onStatus, onPairingStart }: { onStatus?: (s: str
               ariaLabel={t('nearby.autoTitle')}
               onClick={() => { setAutoOn(v => { setAutoConnectEnabled(!v); return !v; }); }}
             />
-          </MotionSurface>
-        )}
-      </AnimatePresence>
-
-      {/* FAILURE — a name, the one fix that matters, and the two honest
-          ways out. Never a bare "Connection failed." */}
-      <AnimatePresence>
-        {phase.kind === 'error' && (
-          <MotionSurface
-            key={`error:${phase.text}`}
-            initial={{ opacity: 0, y: 6 }}
-            /* Actual error state stays readable; no repeated denial shake. */
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 4 }}
-            transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
-            role="alert"
-            data-testid="nearby-failure-card"
-            className="mt-2.5 w-full px-3.5 py-3 rounded-[12px] bg-status-danger/[0.06] dark:bg-status-danger/[0.08] border border-status-danger/25"
-          >
-            {/* The two-device composition in its error state: the link is
-                cut, ember-tinted, partner dimmed. It explains "the two of
-                you didn't connect" faster than any adjective — and the
-                small scale keeps it subordinate to the copy and actions. */}
-            <div className="flex items-center gap-3">
-              <div className="shrink-0 hidden sm:block -my-1" aria-hidden>
-                <DeviceLinkIllustration state="error" width={120} className="text-apple-ink-muted dark:text-white" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-[13px] font-normal text-status-danger">{phase.text}</p>
-                {failedDevice && (
-                  <>
-                    <p className="mt-1 text-[13px] font-normal text-apple-ink-muted dark:text-white/65 leading-snug">
-                      {t('nearby.failBody')}
-                    </p>
-                    <div className="mt-2.5 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        data-testid="nearby-fail-retry"
-                        onClick={() => { void handleInvite(failedDevice); }}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[13px] font-medium active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] min-h-[44px] min-w-[44px]"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" /> {t('nearby.failRetry')}
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="nearby-fail-qr"
-                        onClick={() => { (window as Window & { __stOpenSendQr?: () => void }).__stOpenSendQr?.(); }}
-                        className={pillGhost}
-                      >
-                        <QrCode className="w-3.5 h-3.5" /> {t('nearby.failUseQr')}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
           </MotionSurface>
         )}
       </AnimatePresence>
