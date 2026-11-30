@@ -1131,7 +1131,14 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       attachment: { ...msg.attachment, id: wireId, recipients: undefined, transferIds: undefined, status: 'sending', progress: 0 }
     };
     try {
-      await pm.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
+      try {
+        await pm.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
+      } catch (error) {
+        // A relay can return before EOF proof times out. One renegotiation
+        // fills the chunks missed during the outage; it never retries cancel.
+        if (!(error instanceof TransferInterruptedError) || !pm.isReady()) throw error;
+        await pm.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
+      }
       update('sent');
     } catch (e) {
       if (e instanceof TransferInterruptedError) {

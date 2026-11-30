@@ -25,7 +25,7 @@ const peer = id => ({
   sendFile: async function(file, id) { this.bytes.push({ file, id }); },
   resumeTransfer: async function(frame, file, id) { this.frames.push(JSON.parse(frame)); this.bytes.push({ file, id }); },
   sendFileHash() {}, sendReaction(...args) { this.reactions.push(args); },
-  isSendLoopActive: () => false, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
+  isSendLoopActive: () => false, isReady: () => false, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
   pauses: [], resumes: [],
   pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
   expected: [], expectBinaryTransfer(id, total) { this.expected.push({ id, total }); },
@@ -358,6 +358,29 @@ for (const classic of [true, false]) for (const resendFirst of [true, false]) {
   laptop.resumeTransfer = resume;
 }
 console.log('PASS automatic recovery and duplicate resend requests share one attempt');
+
+for (const classic of [true, false]) for (const failsAgain of [true, false]) {
+  primaryPeer = laptop;
+  globalThis.__sendables.set(attachment.id, durableFile);
+  const recoveryId = `late-ack-timeout-${classic}-${failsAgain}`;
+  session.messages = [{ ...message, id: recoveryId, recipientParticipantIds: ['laptop'], attachment: {
+    ...attachment, status: 'complete', progress: 1,
+    recipients: classic ? undefined : [{ recipientId: 'laptop', state: 'sent', progress: 1 }],
+    transferIds: classic ? undefined : { laptop: attachment.id },
+  } }];
+  const resume = laptop.resumeTransfer;
+  laptop.isReady = () => true;
+  let attempts = 0;
+  laptop.resumeTransfer = async () => { if (++attempts === 1 || failsAgain) throw new TransferInterruptedError(); };
+  current = engine(classic, ['laptop']);
+  laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: recoveryId }));
+  await new Promise(setImmediate);
+  assert.equal(attempts, 2, 'a timeout after the relay has already recovered must renegotiate missing chunks once');
+  assert.equal(session.messages[0].attachment.status, failsAgain ? classic ? 'interrupted' : 'failed' : 'complete');
+  laptop.isReady = () => false;
+  laptop.resumeTransfer = resume;
+}
+console.log('PASS late ACK timeout after relay recovery has one bounded resumed attempt');
 
 session.messages = [];
 const metadataPeer = peer('metadata-peer');
