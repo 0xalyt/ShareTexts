@@ -13,11 +13,11 @@ globalThis.localStorage = {
 };
 const bundle = await build({
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
-  stdin: { contents: `export * from './src/lib/session/persistence'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/webrtc'; export * from './src/lib/composerIntent';`, resolveDir: process.cwd() },
+  stdin: { contents: `export * from './src/lib/session/persistence'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/webrtc'; export * from './src/lib/composerIntent'; export * from './src/lib/roomRoster';`, resolveDir: process.cwd() },
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
-const { saveStoredSession, loadStoredSession, saveLastStayRoom, loadLastStayRoom, storedRoomScopes, CloudflareSocket, PeerManager, discardComposerIntent, composerIntentGeneration } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { saveStoredSession, loadStoredSession, saveLastStayRoom, loadLastStayRoom, storedRoomScopes, CloudflareSocket, PeerManager, discardComposerIntent, composerIntentGeneration, RoomRoster } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const first = { roomId: 'first-room', secret: 'first-secret', isCreator: true, messages: [{ id: 'first-message', text: 'Only first room' }] };
 const second = { roomId: 'second-room', secret: 'second-secret', isCreator: true, messages: [{ id: 'second-message', text: 'Only second room' }] };
 saveStoredSession(first);
@@ -77,3 +77,12 @@ discardComposerIntent('foreground-room');
 assert.equal(composerIntentGeneration(), draftGeneration + 1);
 assert.equal(window.__stPendingIntentText, undefined);
 console.log('PASS background closure preserves foreground draft and handoff intent');
+
+const roster = new RoomRoster();
+roster.reset('self');
+roster.upsert({ id: 'peer', name: 'Studio', platform: 'desktop', joinedAt: 1 }, { link: 'connected' });
+let mirrored = roster.entries();
+roster.subscribe(() => { mirrored = roster.entries(); });
+roster.reset(null);
+assert.deepEqual(mirrored, [], 'room closure must notify mounted background views, not leave a stale Connected rail row');
+console.log('PASS room closure clears subscribed device and rail state');

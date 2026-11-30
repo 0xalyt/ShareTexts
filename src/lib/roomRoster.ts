@@ -128,6 +128,7 @@ export class RoomRoster {
     this.departed.clear();
     this.seq = 0;
     this.selfId = selfId;
+    this.emit();
   }
 
   get selfParticipantId(): string | null {

@@ -117,9 +117,9 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
       const current = previous.rooms.find(room => room.id === id);
       if (!current || (current.roomId === update.roomId && current.label === update.label && current.connectedCount === update.connectedCount && current.messageCount === update.messageCount)) return previous;
       const rooms = previous.rooms.map(room => room.id === id ? { ...room, ...update } : room);
-      // Leaving one room doesn't strand the user on Home while another is live.
-      const next = current.roomId && !update.roomId && previous.activeId === id ? rooms.find(room => room.id !== id && room.roomId) : null;
-      return { rooms, activeId: next?.id ?? previous.activeId };
+      // Reports never override a deliberate selection. Ended/pairing views
+      // retain the rail, so returning to another room is always available.
+      return { ...previous, rooms };
     });
   }, []);
   const createRoom = useCallback(() => {

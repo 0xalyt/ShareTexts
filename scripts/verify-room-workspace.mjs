@@ -110,6 +110,29 @@ try {
     await send(laptop, 'Original room survives opening another link');
     await received(phone, 'Original room survives opening another link');
     assert.equal(await tablet.getByText('Original room survives opening another link', { exact: true }).count(), 0);
+    await studio.getByTestId('rail-room').first().click();
+    await studio.getByTestId('stay-connected-toggle').click();
+    await laptop.waitForFunction(() => document.querySelector('[data-testid="stay-connected-toggle"]')?.getAttribute('aria-checked') === 'true');
+    await studio.getByTestId('end-session').click();
+    await laptop.getByTestId('rail-room').nth(1).click();
+    await laptop.getByTestId('composer').fill('Fresh foreground edit while another room ends');
+    await studio.getByTestId('confirm-sheet').getByRole('button', { name: 'Disconnect', exact: true }).click();
+    await laptop.waitForFunction(() => localStorage.getItem('sharetext.session.v1') === null);
+    if (process.env.CASE !== 'expired-link') {
+      await laptop.getByTestId('rail-room').first().click();
+      await laptop.waitForFunction(() => document.querySelector('[data-testid="rail-room"]')?.getAttribute('aria-current') === 'true', null, { timeout: 5000 });
+      await laptop.getByTestId('rail-room').first().getByTitle('Disconnected', { exact: true }).waitFor();
+      await laptop.getByTestId('rail-room').nth(1).click();
+      assert.equal(await laptop.getByTestId('composer').inputValue(), 'Fresh foreground edit while another room ends', 'background closure and a rapid room round trip preserve the foreground draft');
+    }
+    // Only the old Stay connected promise remains: it cannot auto-resume.
+    // Opening the expired link must try joining and explain the closure.
+    await gotoPage(laptop, new URL(`/s/${original.slice(0, 8)}`, base).href, { waitUntil: 'domcontentloaded' });
+    await laptop.getByTestId('dead-link').waitFor({ timeout: 20000 });
+    assert.equal(await laptop.getByTestId('dead-link').getAttribute('data-kind'), 'dead');
+    await laptop.getByTestId('rail-room').nth(1).click();
+    await send(tablet, 'Other room survives remote closure and expired link');
+    await received(laptop, 'Other room survives remote closure and expired link');
     console.log('PASS separate live rooms, background delivery, isolation, drafts and refresh');
   }
   assert.deepEqual(errors, [], 'no uncaught client errors');
