@@ -99,8 +99,10 @@ export function forgetParticipantId(roomId: string): void {
 }
 
 export class RoomRoster {
+  private displayNames = new Map<string, { name: string; platform: string }>();
   private participants = new Map<string, RosterParticipant>();
   private links = new Map<string, LinkState>();
+  private departed = new Set<string>();
   private selfId: string | null = null;
   private seq = 0;
   private listeners = new Set<Listener>();
@@ -120,8 +122,10 @@ export class RoomRoster {
 
   /** Reset for a (new) room. `selfId` marks which participant is THIS device. */
   reset(selfId: string | null): void {
+    this.displayNames.clear();
     this.participants.clear();
     this.links.clear();
+    this.departed.clear();
     this.seq = 0;
     this.selfId = selfId;
   }
@@ -140,6 +144,7 @@ export class RoomRoster {
     for (const p of this.participants.values()) {
       out.push({
         ...p,
+        ...(this.displayNames.get(p.id) ?? {}),
         link: p.id === this.selfId ? 'connected' : (this.links.get(p.id) ?? 'none'),
         isSelf: p.id === this.selfId,
       });
@@ -160,6 +165,7 @@ export class RoomRoster {
     if (!p) return null;
     return {
       ...p,
+      ...(this.displayNames.get(p.id) ?? {}),
       link: p.id === this.selfId ? 'connected' : (this.links.get(p.id) ?? 'none'),
       isSelf: p.id === this.selfId,
     };
@@ -169,13 +175,31 @@ export class RoomRoster {
     return this.participants.size;
   }
 
+  /** Link hello names override generic signaling labels, including snapshots. */
+  setDisplayName(participantId: string, name: string, kind?: string): void {
+    const member = this.participants.get(participantId);
+    if (!member || !name) return;
+    const previous = this.displayNames.get(participantId);
+    const platform = kind && ['phone', 'tablet', 'desktop'].includes(kind) ? kind : previous?.platform ?? member.platform;
+    if (previous?.name === name && previous.platform === platform) return;
+    this.displayNames.set(participantId, { name, platform });
+    this.emit();
+  }
+
   linkState(participantId: string): LinkState {
     if (participantId === this.selfId) return 'connected';
     return this.links.get(participantId) ?? 'none';
   }
 
+  /** Signaling owns presence; a local relay becoming usable proves no peer
+   *  returned. Legacy servers without a roster keep their classic behavior. */
+  canConnect(participantId: string): boolean {
+    return !this.departed.has(participantId) && (this.seq === 0 || this.participants.has(participantId));
+  }
+
   setLink(participantId: string, state: LinkState): void {
     if (participantId === this.selfId) return;
+    if (!this.canConnect(participantId)) return;
     if (this.links.get(participantId) === state) return;
     this.links.set(participantId, state);
     diag('roster.link', true, `${participantId.slice(0, 8)} → ${state}`);
@@ -190,11 +214,13 @@ export class RoomRoster {
       devLog('roster stale snapshot dropped', snap.seq, '<', this.seq);
       return;
     }
+    const newer = snap.seq > this.seq;
     this.seq = snap.seq;
     const seen = new Set<string>();
     for (const p of snap.participants) {
       if (!p || typeof p.id !== 'string') continue;
       seen.add(p.id);
+      if (newer) this.departed.delete(p.id);
       const prev = this.participants.get(p.id);
       this.participants.set(p.id, {
         id: p.id,
@@ -210,7 +236,9 @@ export class RoomRoster {
     for (const id of [...this.participants.keys()]) {
       if (!seen.has(id)) {
         this.participants.delete(id);
+        this.displayNames.delete(id);
         this.links.delete(id);
+        this.departed.delete(id);
       }
     }
     this.emit();
@@ -219,6 +247,7 @@ export class RoomRoster {
   /** Single-participant delta from a peer_joined / peer_recovered event. */
   upsert(p: RosterParticipant, opts?: { link?: LinkState }): void {
     if (!p || typeof p.id !== 'string') return;
+    this.departed.delete(p.id);
     const prev = this.participants.get(p.id);
     this.participants.set(p.id, {
       id: p.id,
@@ -237,6 +266,7 @@ export class RoomRoster {
    *  in the room changes. */
   markOffline(participantId: string): void {
     if (!this.participants.has(participantId)) return;
+    this.departed.add(participantId);
     this.links.set(participantId, 'offline');
     this.emit();
   }
@@ -245,6 +275,8 @@ export class RoomRoster {
    *  path; this is for explicit prunes). */
   remove(participantId: string): void {
     if (this.participants.delete(participantId)) {
+      this.departed.delete(participantId);
+      this.displayNames.delete(participantId);
       this.links.delete(participantId);
       this.emit();
     }

@@ -21,6 +21,7 @@ export { PeerManager };
  */
 export class PeerConnectionManager {
   private links = new Map<string, PeerManager>();
+  private pending = new Map<string, Promise<PeerManager>>();
   private destroyed = false;
   /** Bounded warm-idle reaping: a link that has been idle (no open channel)
    *  this long is torn down. Chosen long enough that a backgrounded-but-
@@ -33,7 +34,11 @@ export class PeerConnectionManager {
    *  uses this to keep `partnerConnected` truthful without polling. */
   public onAnyLinkChange: ((participantId: string) => void) | null = null;
 
-  constructor(private roomId: string, private secret: string) {
+  constructor(
+    private roomId: string,
+    private secret: string,
+    private canConnect: (participantId: string) => boolean = () => true,
+  ) {
     // Lazy reap cadence: check every minute, act rarely.
     this.reapTimer = setInterval(() => this.reapIdle(), 60_000);
     if (typeof this.reapTimer === 'object' && 'unref' in this.reapTimer) {
@@ -49,6 +54,15 @@ export class PeerConnectionManager {
   /** The link for a participant, if one exists. */
   get(participantId: string): PeerManager | null {
     return this.links.get(participantId) ?? null;
+  }
+
+  /** Retry only an unavailable peer; never churn a healthy link or upload. */
+  retryLink(participantId: string): PeerManager | null {
+    if (!this.canConnect(participantId)) return null;
+    const pm = this.get(participantId);
+    if (!pm || pm.isDestroyed()) return null;
+    if (!pm.isReady()) pm.retryConnection();
+    return pm;
   }
 
   /** All live participant ids with links. */
@@ -67,18 +81,26 @@ export class PeerConnectionManager {
     },
     factory: () => Promise<PeerManager>
   ): Promise<PeerManager> {
+    if (!this.canConnect(participantId)) return Promise.reject(new Error('device is offline'));
     const existing = this.links.get(participantId);
     if (existing && !existing.isDestroyed()) return Promise.resolve(existing);
+    const inFlight = this.pending.get(participantId);
+    if (inFlight) return inFlight;
     if (existing) this.destroyLink(participantId);
-    return factory().then((pm) => {
-      if (this.destroyed) {
+    const creating = factory().then((pm) => {
+      if (this.destroyed || this.pending.get(participantId) !== creating) {
         pm.destroy();
         throw new Error('room link manager destroyed');
+      }
+      if (!this.canConnect(participantId)) {
+        pm.destroy();
+        throw new Error('device is offline');
       }
       this.links.set(participantId, pm);
       // Per-link lifecycle → the room-scoped hooks, scoped to THIS participant.
       const prevOpen = pm.onOpen;
       pm.onOpen = () => {
+        if (this.destroyed || this.links.get(participantId) !== pm || !this.canConnect(participantId)) return;
         prevOpen?.();
         hooks.onOpen?.();
         this.onAnyLinkChange?.(participantId);
@@ -98,12 +120,17 @@ export class PeerConnectionManager {
       pm.onNegotiating = hooks.onNegotiating;
       diag('room.link_ensure', true, `to ${participantId.slice(0, 8)} (links=${this.links.size})`);
       return pm;
+    }).finally(() => {
+      if (this.pending.get(participantId) === creating) this.pending.delete(participantId);
     });
+    this.pending.set(participantId, creating);
+    return creating;
   }
 
   /** Destroy one link. Other links are untouched — a peer's failure is
    *  isolated to its own link by construction. */
   destroyLink(participantId: string): void {
+    this.pending.delete(participantId);
     const pm = this.links.get(participantId);
     if (!pm) return;
     this.links.delete(participantId);
@@ -117,6 +144,7 @@ export class PeerConnectionManager {
 
   /** Destroy every link (room teardown). */
   destroyAll(): void {
+    this.pending.clear();
     for (const id of [...this.links.keys()]) this.destroyLink(id);
   }
 

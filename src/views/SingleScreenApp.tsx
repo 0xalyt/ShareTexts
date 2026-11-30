@@ -48,7 +48,8 @@ import { OverlaySheet } from '../components/OverlaySheet';
 import { TactileButton } from '../components/TactileButton';
 import { GlossyButton } from '../components/GlossyButton';
 import { SlideToConfirm } from '../components/SlideToConfirm';
-import { ShareMenu } from '../components/ShareMenu';
+// Only the opened QR overlay needs the share destinations, not first paint.
+const ShareMenu = lazy(() => import('../components/ShareMenu').then(m => ({ default: m.ShareMenu })));
 const SystemAlert = lazy(() => import('../components/SystemAlert').then(m => ({ default: m.SystemAlert })));
 /* type-only: the component itself is lazy above */
 type PresenceEntry = PresenceEntryType;
@@ -62,6 +63,7 @@ import { InlineConfirm } from '../components/InlineConfirm';
    A first-paint surface is not lazy-loadable, whatever it saves. */
 import { RoomRail } from '../components/RoomRail';
 import { PresenceDock } from '../components/PresenceDock';
+import { roomHasReadyRecipient } from '../lib/roomTabs';
 import type { PresenceEntry as PresenceEntryType } from '../components/PresenceDock';
 import { BookOpen } from 'lucide-react';
 /* The handshake drawing and the room's empty-state scene are decoration in
@@ -95,10 +97,12 @@ import { LanguageMenu } from '../components/LanguageMenu';
 import { InstallLink } from '../components/InstallLink';
 import { cn, shortCodeOf, sanitizeDeviceName, formatBytes } from '../lib/utils';
 import { AlloSymbol } from '../components/AlloSymbol';
+import { deviceIconFor } from '../components/deviceIcons';
+import { currentDeviceKind } from '../lib/nearby';
 // Allo supplies interface marks; Lucide supplies detailed pictograms.
 import {
   LogOut, QrCode, Link as Link2, Copy,
-  Smartphone, Monitor as Monitor, ArrowLeftRight as ArrowRightLeft,
+  ArrowLeftRight as ArrowRightLeft,
   Info, Pencil,
   RefreshCw as RotateCcw, Settings as SettingsIcon, Clock as Clock3,
   ChevronRight, File as FileIcon, Bookmark,
@@ -128,21 +132,6 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 /* ------------------------------------------------------------------ */
 /*  Tiny hooks                                                        */
 /* ------------------------------------------------------------------ */
-function useIsMobileDevice() {
-  const [mobile, setMobile] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return /Android|webOS|iPhone|iPad|iPod/i.test(navigator.userAgent) || (window.innerWidth < 1024 && 'ontouchstart' in window);
-  });
-  useEffect(() => {
-    const mq = window.matchMedia('(max-width: 1023px)');
-    const update = () => setMobile(mq.matches);
-    update();
-    mq.addEventListener('change', update);
-    return () => mq.removeEventListener('change', update);
-  }, []);
-  return mobile;
-}
-
 /**
  * True when the two-pane desktop layout is active. Desktop and mobile layout
  * branches both reference the same leftPanel/roomPanel elements; only mounting
@@ -1070,26 +1059,34 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   /* ---------------------------------------------------------------- */
   /*  LEFT / TOP PANEL                                                */
   /* ---------------------------------------------------------------- */
-  const isMobileDevice = useIsMobileDevice();
   // Which device am I? The connected state shows two physical devices, so the
   // "this device" tile must match reality — a phone on phones, a screen on
   // desktops — instead of always drawing a phone.
-  const ThisDeviceIcon = isMobileDevice ? Smartphone : Monitor;
-  const PartnerDeviceIcon = isMobileDevice ? Monitor : Smartphone;
-  // Presence dock data (rail): this device first — it is always here while
-  // the room is — then every other device with its OWN link state, so a
-  // multi-device room reads as a row of tiles instead of a sentence. The
+  const localPlatform = currentDeviceKind();
+  const isMobileDevice = localPlatform === 'phone';
+  const ThisDeviceIcon = deviceIconFor(localPlatform);
+  const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
+  const hasRoster = (session.peers?.length ?? 0) > 0;
+  const showRoomCount = hasRoster && peerRows.length !== 1;
+  // A relay route being available does not prove another device is reachable.
+  const roomHeaderState = roomHasReadyRecipient(session.peers ?? [], [], partnerLinkHealthy) ? 'connected'
+    : peerRows.some(peer => ['none', 'connecting', 'reconnecting'].includes(peer.link)) ? 'connecting'
+    : hasRoster || session.connectionType === 'disconnected' ? 'disconnected' : 'connecting';
+  const PartnerDeviceIcon = deviceIconFor(showRoomCount ? 'group' : peerRows[0]?.platform);
+  // Presence dock data (rail): other devices only; this device is named above.
+  // Each keeps its own link state, so a multi-device room reads as tiles. The
   // classic two-device room has no roster rows, so the connected partner
   // becomes the single peer tile.
-  const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
   const otherTiles: PresenceEntry[] = peerRows.length > 0
-    ? peerRows.map(p => ({
+    ? peerRows.map(p => {
+      const Icon = deviceIconFor(p.platform);
+      return ({
         id: p.id,
         label: p.name,
-        icon: /mobile|phone|ios|android/i.test(p.platform || '') ? <Smartphone className="w-4 h-4" /> : <Monitor className="w-4 h-4" />,
+        icon: <Icon className="w-4 h-4" />,
         state: p.link === 'connected' ? 'connected' : (p.link === 'connecting' || p.link === 'reconnecting') ? 'connecting' : 'offline',
-      }))
-    : (session.partnerName || session.partnerConnected)
+      }); })
+    : !hasRoster && (session.partnerName || session.partnerConnected)
       ? [{
           id: 'partner',
           label: session.partnerName ?? t('connect.otherDevice'),
@@ -1097,11 +1094,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           state: session.partnerConnected ? 'connected' as const : 'connecting' as const,
         }]
       : [];
-  const presenceEntries: PresenceEntry[] = [
-    { id: 'self', label: session.deviceName, icon: <ThisDeviceIcon className="w-4 h-4" />, state: 'connected', isSelf: true },
-    ...otherTiles,
-  ];
-  const roomRosterCount = presenceEntries.length;
+  const connected = otherTiles.filter(peer => peer.state === 'connected').length;
+  const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   // No ambient blobs: colored blur washes were template decor. The paper
   // canvas and the tile composition carry the screen now — quiet is the
   // luxury.
@@ -1668,8 +1662,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   each with its own link state. */}
               <PresenceDock
                 className="mb-4 px-1"
-                title={roomRosterCount === 1 ? t('room.oneDevice') : t('room.deviceCount', { count: roomRosterCount })}
-                entries={presenceEntries}
+                title={otherTiles.map(peer => peer.label).join(' · ')}
+                entries={otherTiles}
               />
 
               {/* Room controls — one grouped card, the rail's only action
@@ -1917,48 +1911,30 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-apple-ink-muted dark:text-white/65" />
               <span className={cn(
                 "relative flex items-center justify-center w-7 h-7 rounded-[8px] shrink-0 transition-colors",
-                session.connectionType === 'disconnected'
+                roomHeaderState === 'disconnected'
                   ? "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
-                  : session.connectionType === 'connecting'
+                  : roomHeaderState === 'connecting'
                     ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
                     : "bg-status-success/10 border border-status-success/20 text-status-success"
               )}>
-                {session.connectionType === 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-warning/20 st-halo-ring" />}
-                {session.connectionType !== 'disconnected' && session.connectionType !== 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
+                {roomHeaderState === 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-warning/20 st-halo-ring" />}
+                {roomHeaderState === 'connected' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
                 <PartnerDeviceIcon className="relative w-4 h-4" />
               </span>
               <span className="hidden md:flex flex-col leading-tight min-w-0">
                 {/* Room-aware header (F13): a 3+ device room leads with the
                     device COUNT — never "Connected to Windows PC" for a whole
                     room. The two-device room keeps the partner's name. */}
-                <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[130px]">
-                  {(session.peers?.filter(p => !p.isSelf).length ?? 0) > 1
-                    ? t('room.deviceCount', { count: String((session.peers?.length ?? 0)) })
-                    : (session.partnerName || t('chat.pairedDevice'))}
+                <span data-testid={showRoomCount ? 'room-device-count' : undefined} className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[200px]">
+                  {showRoomCount
+                    ? connectedLabel
+                    : (peerRows[0]?.name || session.partnerName || t('chat.pairedDevice'))}
                 </span>
-                {(session.peers?.filter(p => !p.isSelf).length ?? 0) > 1 ? (
-                  <span data-testid="room-device-count" className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
-                    {(() => {
-                      const list = session.peers?.filter(p => !p.isSelf) ?? [];
-                      const parts: string[] = [];
-                      const ready = list.filter(p => p.link === 'connected').length;
-                      const connecting = list.filter(p => p.link === 'connecting' || p.link === 'reconnecting').length;
-                      const offline = list.filter(p => p.link === 'offline').length;
-                      if (ready) parts.push(t('room.readyCount', { count: String(ready) }));
-                      if (connecting) parts.push(t('room.connectingCount', { count: String(connecting) }));
-                      if (offline) parts.push(t('room.offlineCount', { count: String(offline) }));
-                      // Members with no link yet are still IN the room — the
-                      // honest baseline is the roster, never an empty string.
-                      const idle = list.length - ready - connecting - offline;
-                      if (idle > 0 && parts.length === 0) parts.push(t('room.deviceCount', { count: String(list.length) }));
-                      return parts.join(' · ');
-                    })()}
-                  </span>
-                ) : (
-                <span key="conn-word" className={cn("text-[12px] font-medium", session.connectionType === 'disconnected' ? "text-status-warning-ink dark:text-status-warning-ink-dark" : session.connectionType === 'connecting' ? "text-status-warning-ink dark:text-status-warning-ink-dark" : "text-status-success-ink dark:text-status-success-ink-dark")}>
-                  {session.connectionType === 'disconnected'
+                {!showRoomCount && (
+                <span key="conn-word" className={cn("text-[12px] font-medium", roomHeaderState === 'connected' ? "text-status-success-ink dark:text-status-success-ink-dark" : "text-status-warning-ink dark:text-status-warning-ink-dark")}>
+                  {roomHeaderState === 'disconnected'
                     ? t('chat.offline')
-                    : session.connectionType === 'connecting'
+                    : roomHeaderState === 'connecting'
                       ? t('chat.reconnecting')
                       : session.connectionType === 'direct' || session.connectionType === 'local'
                         ? t('chat.directBadge')
@@ -1969,7 +1945,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 )}
               </span>
               <span className="md:hidden w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" aria-hidden>
-                <span className={cn("block w-1.5 h-1.5 rounded-full", session.connectionType === 'disconnected' || session.connectionType === 'connecting' ? "bg-status-warning" : "bg-status-success animate-pulse")} />
+                <span className={cn("block w-1.5 h-1.5 rounded-full", roomHeaderState === 'connected' ? "bg-status-success animate-pulse" : "bg-status-warning")} />
               </span>
               <StayBadge />
             </>
@@ -2376,7 +2352,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   {copiedLink ? <AlloSymbol name="check" size={16} className="text-status-success" /> : <Copy className="w-4 h-4 text-apple-ink-muted dark:text-white/60" />}
                   {copiedLink ? t('action.copied') : t('action.copy')}
                 </button>
-                <ShareMenu
+                <Suspense fallback={<div className="flex-1 h-11" aria-hidden />}><ShareMenu
                   className="flex-1"
                   url={shareUrlRef.current}
                   code={qrCode || null}
@@ -2384,7 +2360,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   pillTone="brand"
                   triggerLabel={t('action.share')}
                   testId="qr-share"
-                />
+                /></Suspense>
               </div>
               <button onClick={() => setShowQROverlay(false)} className="w-full mt-2 py-2.5 min-h-[44px] rounded-full text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors">{t('qr.close')}</button>
             </motion.div>

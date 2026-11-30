@@ -23,6 +23,7 @@
  *   BASE_URL=http://localhost:3010 node scripts/verify-room-paint.mjs
  */
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { launchBrowser, readLiveCode, showPairingCode } from './lib.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
@@ -79,12 +80,47 @@ const SAMPLER = () => {
 
 const browser = await launchBrowser();
 
-async function pairRoom() {
+// Model a software keyboard at the browser API boundary without resizing the
+// layout viewport; headless desktop browsers have no operating-system keyboard.
+const KEYBOARD_VIEWPORT = () => {
+  const vv = window.visualViewport;
+  const proto = Object.getPrototypeOf(vv);
+  const readHeight = Object.getOwnPropertyDescriptor(proto, 'height').get;
+  const readTop = Object.getOwnPropertyDescriptor(proto, 'offsetTop').get;
+  let height = null, top = null;
+  Object.defineProperty(vv, 'height', { get: () => height ?? readHeight.call(vv) });
+  Object.defineProperty(vv, 'offsetTop', { get: () => top ?? readTop.call(vv) });
+  window.__stKeyboard = (nextHeight, nextTop = 0) => {
+    height = nextHeight;
+    top = nextHeight == null ? null : nextTop;
+    vv.dispatchEvent(new Event('resize'));
+  };
+};
+
+const COMPOSER_BOUNDS = () => {
+  const rect = document.querySelector('textarea').getBoundingClientRect();
+  const pane = document.querySelector('.st-room').parentElement.getBoundingClientRect();
+  const vv = window.visualViewport;
+  return { top: rect.top, bottom: rect.bottom, height: rect.height,
+    edge: Math.min(innerHeight, pane.bottom, vv.offsetTop + vv.height) };
+};
+
+// Independent scenarios share one loopback IP and can exhaust 30 WS/min.
+// Reset only between scenarios, never during a pairing or recovery proof.
+function freshLocalQuota() {
+  if (process.env.VITE_CI_LOCAL_WORKER === '1') {
+    execFileSync(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], { stdio: 'inherit' });
+  }
+}
+
+async function pairRoom(extraDevice = false) {
+  freshLocalQuota();
   const ctxA = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const a = await ctxA.newPage();
   const b = await ctxB.newPage();
   await a.addInitScript(SAMPLER);
+  await a.addInitScript(KEYBOARD_VIEWPORT);
   await a.goto(BASE, { waitUntil: 'domcontentloaded' });
   await b.goto(BASE, { waitUntil: 'domcontentloaded' });
   await a.getByRole('button', { name: /^send$/i }).first().click();
@@ -93,11 +129,20 @@ async function pairRoom() {
   await b.getByTestId('join-code-input').locator('input').first().fill(code);
   await a.locator('textarea').first().waitFor({ timeout: 25000 });
   await b.locator('textarea').first().waitFor({ timeout: 25000 });
-  return { a, b, ctxA, ctxB };
+  let ctxC;
+  if (extraDevice) {
+    ctxC = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const c = await ctxC.newPage();
+    await c.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await c.getByRole('button', { name: /^receive$/i }).first().click();
+    await c.getByTestId('join-code-input').locator('input').first().fill(code);
+    await a.getByRole('tab', { name: /all devices/i }).waitFor({ timeout: 25000 });
+  }
+  return { a, b, ctxA, ctxB, ctxC };
 }
 
 for (const [w, h] of [[1024, 768], [1440, 900]]) {
-  const { a, ctxA, ctxB } = await pairRoom();
+  const { a, ctxA, ctxB, ctxC } = await pairRoom(true);
 
   // A message first, so the room has content the moment it is measured.
   const ta = a.locator('textarea').first();
@@ -108,6 +153,18 @@ for (const [w, h] of [[1024, 768], [1440, 900]]) {
   }, null, { timeout: 20000 });
   await ta.press('Enter');
   await a.waitForTimeout(1000);
+  for (let i = 0; i < 12; i++) {
+    await ta.fill(`Populated thread ${i + 1}. ` + 'A full room must keep the composer within reach. '.repeat(16));
+    await a.locator('[data-testid="send"]:enabled').waitFor();
+    await ta.press('Enter');
+    await a.waitForFunction(() => document.querySelector('textarea').value === '');
+  }
+
+  // A desktop window can shrink without opening a software keyboard. Enter
+  // the embedded layout tall first, so the visual viewport really shrinks.
+  await a.setViewportSize({ width: w, height: h + 500 });
+  await a.getByTestId('room-panel').waitFor();
+  await a.waitForTimeout(500);
 
   // The entry we measure is the one a person sees when the window is already
   // this wide — a resize, not a fresh load, so the layout is the desktop one.
@@ -125,6 +182,7 @@ for (const [w, h] of [[1024, 768], [1440, 900]]) {
     out(`${w}×${h} — the desktop room painted`, false, 'the room pane never appeared');
     await ctxA.close();
     await ctxB.close();
+    await ctxC.close();
     continue;
   }
   const at = frames[first];
@@ -138,13 +196,42 @@ for (const [w, h] of [[1024, 768], [1440, 900]]) {
   out(`${w}×${h} — the presence dock is in the first room frame`, at.dock, `dock at +${settle('dock')} frame(s)`);
   out(`${w}×${h} — the composer is in the first room frame`, at.composer, `composer at +${settle('composer')} frame(s)`);
 
+  const composerBounds = await a.evaluate(COMPOSER_BOUNDS);
+  out(`${w}×${h} — the whole composer fits after shrinking a desktop window`,
+    composerBounds.top >= 0 && composerBounds.height >= 44 && composerBounds.bottom <= composerBounds.edge + 1,
+    JSON.stringify(composerBounds));
+
   // Layout shift over the entry window only.
   const t0 = at.t;
   const cls = shifts.filter((s) => s.t >= t0 - 16 && s.t <= t0 + 1200).reduce((n, s) => n + s.v, 0);
   out(`${w}×${h} — room entry shifts less than 0.02`, cls <= 0.02, `CLS ${cls.toFixed(4)}`);
 
+  for (const offset of [0, 60]) {
+    await a.evaluate(({ height, offset }) => window.__stKeyboard(height, offset), { height: Math.floor(h * .55), offset });
+    await a.waitForTimeout(200);
+    const bounds = await a.evaluate(COMPOSER_BOUNDS);
+    out(`${w}×${h} — embedded composer stays above a software keyboard (pan ${offset}px)`,
+      bounds.height >= 44 && bounds.top >= offset && bounds.bottom <= bounds.edge + 1, JSON.stringify(bounds));
+  }
+  await a.evaluate(() => window.__stKeyboard(null));
+
+  if (w === 1440) {
+    await a.setViewportSize({ width: 390, height: 844 });
+    await a.waitForFunction(() => !document.querySelector('[data-testid="room-panel"]') && !!document.querySelector('textarea'));
+    for (const offset of [0, 60]) {
+      await a.evaluate(offset => window.__stKeyboard(460, offset), offset);
+      await a.waitForTimeout(200);
+      const bounds = await a.evaluate(COMPOSER_BOUNDS);
+      out(`phone composer follows the software keyboard without a blank gap (pan ${offset}px)`,
+        bounds.height >= 44 && bounds.top >= offset && bounds.bottom <= bounds.edge + 1 && bounds.edge - bounds.bottom <= 64,
+        JSON.stringify(bounds));
+    }
+    await a.evaluate(() => window.__stKeyboard(null));
+  }
+
   await ctxA.close();
   await ctxB.close();
+  await ctxC.close();
 }
 
 {
@@ -183,6 +270,7 @@ for (const [w, h] of [[1024, 768], [1440, 900]]) {
 }
 
 {
+  freshLocalQuota();
   const context = await browser.newContext();
   const older = await context.newPage();
   await older.goto(BASE, { waitUntil: 'domcontentloaded' });

@@ -14,10 +14,14 @@ export { devLog };
  */
 export interface SignalingSocket {
   connected: boolean;
+  /** Room commands open their own connection; they need no live socket first. */
+  readonly connectsOnDemand?: boolean;
   on(event: string, listener: (...args: any[]) => void): unknown;
   once(event: string, listener: (...args: any[]) => void): unknown;
   off(event: string, listener?: (...args: any[]) => void): unknown;
   emit(event: string, ...args: any[]): unknown;
+  /** Await real relay flush, not just a local WebSocket enqueue. */
+  sendRelay?(payload: { roomId: string; to?: string; data: string | ArrayBuffer }, signal?: AbortSignal): Promise<void>;
   /** Boot-probe redirect: point the live transport at the current worker.
    *  Only the Cloudflare transport implements it. */
   retarget?(endpoint: string): void;

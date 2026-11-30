@@ -7,6 +7,7 @@ import { productEvent } from './telemetry';
 import type { ChunkEnvelope } from './protocol';
 import { setDataChannel } from './netStats';
 import type { RelayBinaryAssembler } from './relayBinary';
+import { currentDeviceKind } from './nearby';
 
 const loadRelayCodec = () => import('./relayBinary');
 
@@ -194,11 +195,11 @@ interface PartialReceive {
   updatedAt: number;
 }
 const partialReceives = new Map<string, PartialReceive>();
-const completedReceives = new Set<string>();
+const completedReceives = new Map<string, number>();
 
-function rememberCompletedReceive(transferId: string) {
-  completedReceives.add(transferId);
-  if (completedReceives.size > 256) completedReceives.delete(completedReceives.values().next().value!);
+function rememberCompletedReceive(transferId: string, total: number) {
+  completedReceives.set(transferId, total);
+  if (completedReceives.size > 256) completedReceives.delete(completedReceives.keys().next().value!);
 }
 
 // Chunks can race ahead of their metadata: metadata is a chunk-envelope text
@@ -231,7 +232,7 @@ interface SendProgress {
   updatedAt: number;
 }
 const sendProgress = new Map<string, SendProgress>();
-const ackWaiters = new Map<string, (received: number) => void>();
+const ackWaiters = new Map<string, (received: number, requestId?: string, complete?: boolean) => void>();
 
 /** Whether a binary transfer is mid-flight on the sending side. */
 export function hasSendProgress(transferId: string): boolean {
@@ -445,6 +446,8 @@ export class PeerManager {
   private cryptoPromise: Promise<CryptoKey>;
   private destroyed = false;
   private peerRelayFragments: boolean | null = null;
+  private peerFileAcks: boolean | null = null;
+  private pendingAcks = new Set<string>();
   private relayCapabilityWaiters = new Set<() => void>();
   private relayAssembly: RelayBinaryAssembler | null = null;
   private retryTimer: ReturnType<typeof setInterval> | null = null;
@@ -479,7 +482,7 @@ export class PeerManager {
   /** Fired when the drop is CONFIRMED — the server told us the peer really
    *  left (grace elapsed / clean leave) and no calm window should apply. */
   public onDisconnectImmediate: (() => void) | null = null;
-  public onHello: ((name: string) => void) | null = null;
+  public onHello: ((name: string, platform?: string) => void) | null = null;
   /** The actual peer's hello name, not a server roster placeholder. */
   public remoteDisplayName: string | null = null;
   /** The peer's hello handshake (name + protocol capabilities) arrived.
@@ -565,10 +568,11 @@ export class PeerManager {
    */
   public retryConnection(): void {
     if (this.destroyed || !this.peerId) return;
-    if (this.dc && this.dc.readyState === 'open') return;
+    if (this.isReady()) return;
     if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
     diag('webrtc.retry_manual', true);
     this.teardownPeerConnection();
+    this.armRelayFallback();
     this.startOfferCycle();
   }
 
@@ -656,12 +660,23 @@ export class PeerManager {
   public onNegotiating?: () => void;
   public resolveRelayPeer?: () => string | null;
 
+  /** Reachability is the union of usable routes, not the ICE probe's state. */
+  public isReady(): boolean {
+    if (this.destroyed) return false;
+    return (this.dc?.readyState === 'open' && this.pc?.connectionState === 'connected')
+      || (this.isRelayFallback && getSocket().connected);
+  }
+
+  private notifyDirectDisconnect() {
+    if (!this.isReady()) this.onDisconnect?.();
+  }
+
   private sendOffer() {
     if (!this.pc || !this.peerId) return;
     // Real signal, not a timer: negotiation genuinely started (ICE is about
     // to run) — the UI moves from "Connecting…" to "Establishing secure
     // connection…" at this exact moment on both devices.
-    this.onNegotiating?.();
+    if (!this.isReady()) this.onNegotiating?.();
     this.pc.createOffer()
       .then(offer => this.pc!.setLocalDescription(offer))
       .then(() => {
@@ -739,7 +754,7 @@ export class PeerManager {
           // maps this code to copy that offers the code/QR/link fallback.
           this.lastFailureCode = 'ICE_FAILED';
         }
-        if (this.onDisconnect && st !== 'closed') this.onDisconnect();
+        if (st !== 'closed') this.notifyDirectDisconnect();
       }
     };
 
@@ -771,7 +786,7 @@ export class PeerManager {
       if (idle >= 10_000) {
         diag('webrtc.stall_disconnect', true, `idle ${idle}ms while disconnected`);
         this.stopDisconnectStallWatch();
-        if (this.onDisconnect) this.onDisconnect();
+        this.notifyDirectDisconnect();
         return;
       }
       this.disconnectStallTimer = setTimeout(check, Math.min(2000, 10_000 - idle + 250));
@@ -814,7 +829,7 @@ export class PeerManager {
       // If the PC didn't already record an ICE failure, a closed channel
       // before any open means the SCTP association died — classify it.
       if (!this.lastFailureCode && !this.isRelayFallback) this.lastFailureCode = 'DATA_CHANNEL_FAILED';
-      if (this.onDisconnect) this.onDisconnect();
+      this.notifyDirectDisconnect();
     };
   }
 
@@ -880,11 +895,12 @@ export class PeerManager {
         }
         return;
       case 'ack':
-        if (typeof inner.transferId === 'string' && typeof inner.received === 'number') {
+        if (typeof inner.transferId === 'string' && typeof inner.received === 'number' && Number.isSafeInteger(inner.received) && inner.received >= 0) {
           const p = sendProgress.get(inner.transferId);
+          if (p && inner.received > p.total) return;
           if (p) p.acked = Math.max(p.acked, inner.received);
           const waiter = ackWaiters.get(inner.transferId);
-          if (waiter) { ackWaiters.delete(inner.transferId); waiter(inner.received); }
+          waiter?.(inner.received, typeof inner.requestId === 'string' ? inner.requestId : undefined, inner.complete === true);
         }
         return;
       case 'pause':
@@ -899,12 +915,15 @@ export class PeerManager {
         // missing index is the safe resume point (RAM and OPFS paths alike).
         if (typeof inner.transferId !== 'string') return;
         const partial = partialReceives.get(inner.transferId);
-        const prefix = partial
+        const completed = completedReceives.get(inner.transferId);
+        const prefix = completed ?? (partial
           ? partial.opfs
             ? firstMissingBitmap(partial.opfs.bitmap)
             : partial.chunks ? firstMissing(partial.chunks) : 0
-          : 0;
-        void this.sendControl({ type: 'ack', transferId: inner.transferId, received: prefix });
+          : 0);
+        void this.sendControl({ type: 'ack', transferId: inner.transferId, received: prefix,
+          complete: completed !== undefined,
+          ...(typeof inner.requestId === 'string' && inner.requestId.length <= 64 ? { requestId: inner.requestId } : {}) });
         return;
       }
       case 'file_hash':
@@ -945,12 +964,15 @@ export class PeerManager {
         if (this.onDisconnectImmediate) this.onDisconnectImmediate();
         return;
       case 'hello':
-        if (this.peerRelayFragments === null) void this.sendHello();
+        // A refreshed page lost our hello, even if this surviving link still
+        // knows its capabilities. Reply once, never bounce replies forever.
+        if (this.peerRelayFragments === null || inner.requestReply === true) void this.sendHello(false);
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
+        this.peerFileAcks = Array.isArray(inner.features) && inner.features.includes('file-ack-v1');
         for (const done of this.relayCapabilityWaiters) done();
         if (typeof inner.name === 'string') {
           this.remoteDisplayName = inner.name;
-          this.onHello?.(inner.name);
+          this.onHello?.(inner.name, typeof inner.platform === 'string' && ['phone', 'tablet', 'desktop'].includes(inner.platform) ? inner.platform : undefined);
         }
         if (this.onPeerCapabilities) {
           // Capability negotiation: intersect our features with the peer's so
@@ -1001,7 +1023,7 @@ export class PeerManager {
       if (signal.type === 'offer') {
         diag('webrtc.offer_received', true, `from ${(from || '').slice(0, 8)}`);
         // The handshake is live on the receiving side too.
-        this.onNegotiating?.();
+        if (!this.isReady()) this.onNegotiating?.();
         // Handle SDP glare defensively (both sides offered) by rolling back
         // our local offer before accepting theirs.
         if (this.pc!.signalingState !== 'stable') {
@@ -1056,15 +1078,33 @@ export class PeerManager {
     void this.handleIncomingData(data);
   };
 
-  private async sendRelayBinary(packet: ArrayBuffer): Promise<void> {
-    const { relayBinaryFrames, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
+  private async sendRelay(data: string | ArrayBuffer, signal?: AbortSignal): Promise<void> {
+    const socket = getSocket();
+    const payload = { roomId: this.roomId, to: this.peerId || undefined, data };
+    try {
+      if (socket.sendRelay) await socket.sendRelay(payload, signal);
+      else socket.emit('relay_message', payload);
+    } catch {
+      throw signal?.aborted && !(signal.reason instanceof TransferInterruptedError)
+        ? new TransferCancelledError() : new TransferInterruptedError();
+    }
+  }
+
+  private async sendRelayBinary(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
+    const { relayBinaryFrames, relayFrameDelay, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
     if (packet.byteLength > RELAY_PACKET_LIMIT && this.peerRelayFragments === null) {
       void this.sendHello();
       await waitForRelayCapability(this.relayCapabilityWaiters);
     }
     if (this.destroyed) throw new TransferInterruptedError();
     const frames = this.peerRelayFragments ? relayBinaryFrames(packet) : [packet];
-    for (const data of frames) getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data });
+    for (const data of frames) {
+      const delay = relayFrameDelay();
+      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+      if (this.destroyed) throw new TransferInterruptedError();
+      if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+      await this.sendRelay(data, signal);
+    }
   }
 
   private setupSocketListeners() {
@@ -1075,7 +1115,11 @@ export class PeerManager {
     // acceptSignal binds the id and promotes it to a full registration.
     if (this.peerId) signalRouter.register(this.peerId, this);
     else signalRouter.registerFallback(this);
+    this.armRelayFallback();
+  }
 
+  private armRelayFallback() {
+    if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);
     // Fallback: if WebRTC never opens within the probe window, switch the
     // connection badge to relay. Only surface the partner as reachable if
     // a peer has actually joined (peerId set) — a creator waiting alone
@@ -1202,8 +1246,7 @@ export class PeerManager {
                 const inner = JSON.parse(decrypted);
                 // Legacy control packets route through the SAME table as the
                 // dedicated channel — one semantics, two transports.
-                if (inner && typeof inner.type === 'string' &&
-                    ['hello', 'cancel', 'ack', 'pause', 'resume', 'file_hash', 'receipt', 'seen', 'reaction', 'typing', 'queued_start'].includes(inner.type)) {
+                if (inner && typeof inner.type === 'string') {
                   this.routeControl(inner);
                   return;
                 }
@@ -1286,7 +1329,7 @@ export class PeerManager {
               // backing after a grace period so the browser's storage quota
               // isn't eaten by finished transfers.
               const file = await opfs.handle.getFile();
-              rememberCompletedReceive(transferId);
+              rememberCompletedReceive(transferId, transfer.total);
               transfer.updatedAt = Date.now();
               scheduleOpfsSweep(opfs);
               if (this.onFileComplete) this.onFileComplete(transferId, file);
@@ -1342,7 +1385,7 @@ export class PeerManager {
             }
             diag('transfer.received_complete', true, transferId.slice(0, 8));
             const blob = new Blob(transfer.chunks);
-            rememberCompletedReceive(transferId);
+            rememberCompletedReceive(transferId, transfer.total);
             partialReceives.delete(transferId);
             if (this.onFileComplete) {
               this.onFileComplete(transferId, blob);
@@ -1407,7 +1450,7 @@ export class PeerManager {
    * of guessing (the receiver simply never uses features the peer lacks).
    */
   public static readonly TRANSFER_PROTOCOL = 2;
-  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1'] as const;
+  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1'] as const;
 
   /**
    * Announce this device's name + capabilities (reads localStorage at send
@@ -1415,7 +1458,7 @@ export class PeerManager {
    * auto-disambiguation rename or a user edit — the peer updates its "who am
    * I talking to" label and learns which protocol features we share.
    */
-  public async sendHello() {
+  public async sendHello(requestReply = true) {
     try {
       const name = typeof window !== 'undefined'
         ? (window.localStorage.getItem('sharetext.deviceName') || undefined)
@@ -1424,7 +1467,9 @@ export class PeerManager {
       if (!this.peerId) return;
       const hello = JSON.stringify({
         type: 'hello',
+        requestReply,
         name: name || 'Device',
+        platform: currentDeviceKind(),
         protocolVersion: PeerManager.TRANSFER_PROTOCOL,
         features: PeerManager.FEATURES,
       });
@@ -1442,7 +1487,7 @@ export class PeerManager {
       if (this.dc && this.dc.readyState === 'open') {
         this.dc.send(serialized);
       } else {
-        getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data: serialized });
+        await this.sendRelay(serialized);
       }
     } catch { /* hello is best-effort */ }
   }
@@ -1482,7 +1527,7 @@ export class PeerManager {
       if (!sentViaDc) {
         this.isRelayFallback = true;
         if (this.onConnectionTypeChange) this.onConnectionTypeChange('relay');
-        getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data: serialized });
+        await this.sendRelay(serialized);
       }
     }
   }
@@ -1516,6 +1561,9 @@ export class PeerManager {
 
   /** Send a tiny encrypted control packet (hello/cancel) via channel or relay. */
   private async sendControl(payload: { type: string; [k: string]: unknown }) {
+    const ackKey = payload.type === 'ack' ? `${payload.transferId}:${payload.requestId ?? ''}` : null;
+    if (ackKey && this.pendingAcks.has(ackKey)) return;
+    if (ackKey) this.pendingAcks.add(ackKey);
     try {
       const key = await this.waitForCrypto();
       const encrypted = await encryptText(JSON.stringify(payload), key);
@@ -1538,9 +1586,10 @@ export class PeerManager {
       if (this.dc && this.dc.readyState === 'open') {
         this.dc.send(serialized);
       } else {
-        getSocket().emit('relay_message', { roomId: this.roomId, to: this.peerId, data: serialized });
+        await this.sendRelay(serialized);
       }
     } catch { /* cancel is best-effort */ }
+    finally { if (ackKey) this.pendingAcks.delete(ackKey); }
   }
 
   /**
@@ -1612,13 +1661,65 @@ export class PeerManager {
     void this.sendControl({ type: 'reaction', messageId, emoji, on: on ? 1 : 0 });
   }
 
+  private async supportsFileAcks(): Promise<boolean> {
+    if (this.peerFileAcks === null) {
+      const { waitForRelayCapability } = await loadRelayCodec();
+      void this.sendHello();
+      await waitForRelayCapability(this.relayCapabilityWaiters);
+    }
+    return this.peerFileAcks === true;
+  }
+
+  /** A fresh nonce excludes ACKs from older attempts. EOF proof requires a
+   * closed OPFS file / assembled Blob, not just a drained local send queue. */
+  private queryFileProgress(transferId: string, signal: AbortSignal, expectedTotal?: number): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const requestId = crypto.randomUUID();
+      let settled = false;
+      let querying = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const onAck = (received: number, replyId?: string, complete?: boolean) => {
+        if (replyId !== requestId) return;
+        if (expectedTotal === undefined || (complete && received === expectedTotal)) finish(received);
+      };
+      const onAbort = () => finish(undefined, signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError());
+      const finish = (received?: number, error?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer); clearInterval(poll);
+        signal.removeEventListener('abort', onAbort);
+        if (ackWaiters.get(transferId) === onAck) ackWaiters.delete(transferId);
+        if (error) reject(error); else resolve(received!);
+      };
+      const query = async () => {
+        if (settled || querying) return;
+        querying = true;
+        try {
+          await this.sendControl({ type: 'resume_query', transferId, requestId });
+          if (!settled && timer === undefined) {
+            timer = setTimeout(() => finish(undefined, new TransferInterruptedError()), expectedTotal === undefined ? 5000 : 30000);
+          }
+        } finally { querying = false; }
+      };
+      const poll = setInterval(() => { void query(); }, 1000);
+      ackWaiters.set(transferId, onAck);
+      if (signal.aborted) onAbort();
+      else { signal.addEventListener('abort', onAbort, { once: true }); void query(); }
+    });
+  }
+
   /**
    * Send a file, optionally resuming from a chunk index. The receiver stores
    * chunks by sequence and dedupes, so re-sending from a confirmed position
    * (rather than zero) is safe even if the peer already holds earlier chunks.
    */
-  public async sendFile(file: File, transferId: string, startIndex = 0) {
+  public async sendFile(file: File, transferId: string, startIndex = 0, controller = new AbortController()) {
+    this.transferControllers.set(transferId, controller);
+    const signal = controller.signal;
+    const cancellation = () => signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+    try {
     const key = await this.waitForCrypto();
+    if (signal.aborted) throw cancellation();
     if (this.destroyed) throw new TransferInterruptedError();
     if (!key) return;
     // Deterministic grid: the chunk size is FIXED (CHUNK_SIZE) and every
@@ -1627,12 +1728,8 @@ export class PeerManager {
     // this loop can change the grid mid-transfer, so byte offsets can never
     // skew, files can never be truncated, and resume positions stay stable.
     const numChunks = chunkCountForSize(file.size);
-    let start = Math.max(0, Math.min(startIndex, numChunks - 1));
+    let start = Math.max(0, Math.min(startIndex, numChunks));
     const transferIdBytes = uuidToBytes(transferId);
-    const controller = new AbortController();
-    this.transferControllers.set(transferId, controller);
-    const signal = controller.signal;
-    const cancellation = () => signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
     const prog: SendProgress = sendProgress.get(transferId) ?? { sentUpTo: 0, total: numChunks, acked: 0, updatedAt: Date.now() };
     prog.total = numChunks;
     prog.updatedAt = Date.now();
@@ -1739,7 +1836,7 @@ export class PeerManager {
           setCurrentTransport('relay');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('relay');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
-          await this.sendRelayBinary(entry.packet.buffer as ArrayBuffer);
+          await this.sendRelayBinary(entry.packet.buffer as ArrayBuffer, signal);
         }
 
         sendIdx++;
@@ -1773,6 +1870,8 @@ export class PeerManager {
           }
         }
       }
+      if (await this.supportsFileAcks()) await this.queryFileProgress(transferId, signal, numChunks);
+      if (signal.aborted) throw cancellation();
       diag('transfer.complete', true, file.name);
       finishTransferRecord(transferId, 'sent', file.size);
       productEvent('product.transfer_completed');
@@ -1780,7 +1879,9 @@ export class PeerManager {
     } finally {
       globalSendSlots.release();
       fileSendSlots.release();
-      this.transferControllers.delete(transferId);
+    }
+    } finally {
+      if (this.transferControllers.get(transferId) === controller) this.transferControllers.delete(transferId);
       this.pauseSends.delete(transferId);
       this.lastPace = null;
       if (!signal.aborted) sendProgress.delete(transferId);
@@ -1836,17 +1937,25 @@ export class PeerManager {
    * that confirmed position.
    */
   public async resumeTransfer(metadataJson: string, file: File, transferId: string) {
+    // Cancel/destroy must cover offset negotiation too, not just the byte loop.
+    const controller = new AbortController();
+    this.transferControllers.set(transferId, controller);
+    try {
     await this.send(metadataJson);
     const known = sendProgress.get(transferId)?.acked ?? 0;
-    const start = await new Promise<number>((resolve) => {
+    const start = await this.supportsFileAcks() ? await this.queryFileProgress(transferId, controller.signal) : await new Promise<number>((resolve) => {
       let settled = false;
       const finish = (n: number) => { if (!settled) { settled = true; ackWaiters.delete(transferId); resolve(n); } };
       const timer = setTimeout(() => finish(known), 2500);
       ackWaiters.set(transferId, (n) => { clearTimeout(timer); finish(n); });
       void this.sendControl({ type: 'resume_query', transferId });
     });
+    if (controller.signal.aborted) throw controller.signal.reason instanceof TransferInterruptedError ? controller.signal.reason : new TransferCancelledError();
     diag('transfer.resuming', true, `from chunk ${start}`);
-    await this.sendFile(file, transferId, start);
+    await this.sendFile(file, transferId, start, controller);
+    } finally {
+      if (this.transferControllers.get(transferId) === controller) this.transferControllers.delete(transferId);
+    }
   }
 
   /** True once destroy() ran. The room-level manager uses this to decide
@@ -1902,9 +2011,8 @@ export class PeerManager {
    */
   ensureOpen(timeoutMs = 12000): Promise<boolean> {
     if (this.destroyed) return Promise.resolve(false);
-    if (this.dc && this.dc.readyState === 'open') return Promise.resolve(true);
+    if (this.isReady()) return Promise.resolve(true);
     if (!this.peerId) return Promise.resolve(false);
-    if (this.isRelayFallback) return Promise.resolve(true);
     if (this.opening) return this.opening;
     this.opening = new Promise<boolean>((resolve) => {
       const prev = this.onOpen;

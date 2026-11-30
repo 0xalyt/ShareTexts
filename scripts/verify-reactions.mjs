@@ -59,6 +59,7 @@ try {
   out('no reaction chips before anyone reacts', noChipsYet);
 
   // --- B reacts to A's message ---
+  await pb.locator('[class~="group/msg"]').first().hover();
   await pb.locator('button[aria-label="React"]').first().click();
   await pb.locator('button[aria-label="React with ❤️"]').last().click();
   await pa.waitForFunction(() => !!document.querySelector('[data-testid^="reaction-chip-"]'), null, { timeout: 10000 }).catch(() => {});
@@ -75,6 +76,7 @@ try {
   out('arriving reaction counts as the OTHER device\'s', (aChipText || '').includes('1') && aPressed === 'false', `text=${aChipText} pressed=${aPressed}`);
 
   // --- A taps the same emoji: both sides now hold it, each lit for itself ---
+  await pa.locator('[class~="group/msg"]').first().hover();
   await pa.locator('button[aria-label="React"]').first().click();
   await pa.locator('button[aria-label="React with ❤️"]').last().click();
   await pb.waitForTimeout(1200);

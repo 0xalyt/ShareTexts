@@ -32,6 +32,7 @@ function uuid(): string {
 
 export class CloudflareSocket implements SignalingSocket {
   connected = false;
+  readonly connectsOnDemand: boolean = true;
 
   private listeners = new Map<string, Set<Handler>>();
   private pending = new Map<string, (res: any) => void>();
@@ -49,11 +50,16 @@ export class CloudflareSocket implements SignalingSocket {
   private roomCids: Record<string, string>;
 
   private ws: WebSocket | null = null;
+  private openingRoom: { roomId: string; promise: Promise<WebSocket> } | null = null;
   private currentRoom: string | null = null;
+  private confirmedRoom: string | null = null;
   private lastSecret: string | null = null;
+  private lastParticipantId: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
   private stopped = false;
+  private relayTail: Promise<void> = Promise.resolve();
+  private nextRelayTextAt = 0;
 
   constructor(endpoint: string, private onRepeatedLobbyFailure?: () => void, private bootProbe?: Promise<void>) {
     const normalized = endpoint.replace(/\/+$/, '').replace(/\/ws$/i, '');
@@ -79,12 +85,12 @@ export class CloudflareSocket implements SignalingSocket {
     // the socket died while the user was away and transparently resumes.
     if (typeof document !== 'undefined') {
       this._onVisibility = () => {
-        if (document.visibilityState === 'visible' && this.currentRoom && !this.stopped) {
+        if (document.visibilityState === 'visible' && this.canRecoverRoom()) {
           // Only reconnect if the WS is actually dead — a quick readyState
           // check avoids unnecessary re-opens during normal flow.
           if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
             devLog('CloudflareSocket: tab visible but WS closed — reconnecting');
-            void this.openRoom(this.currentRoom).catch(() => { /* scheduleReconnect handles failure */ });
+            void this.openRoom(this.currentRoom!).catch(() => { /* scheduleReconnect handles failure */ });
           }
         }
       };
@@ -184,7 +190,7 @@ export class CloudflareSocket implements SignalingSocket {
     } else if (event === 'signal') {
       void this.sendSignal(payload);
     } else if (event === 'relay_message') {
-      void this.sendRelay(payload);
+      void this.sendRelay(payload).catch(() => { /* legacy fire-and-forget API */ });
     } else if (event === 'close_room') {
       void this.sendClose();
     } else if (event === 'stay_connected_enable' || event === 'stay_connected_disable') {
@@ -204,7 +210,22 @@ export class CloudflareSocket implements SignalingSocket {
 
   // ---- room socket management --------------------------------------------
 
-  private async openRoom(roomId: string): Promise<WebSocket> {
+  private openRoom(roomId: string): Promise<WebSocket> {
+    if (this.ws?.readyState === WebSocket.OPEN && this.currentRoom === roomId) return Promise.resolve(this.ws);
+    if (this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
+    const promise = this.connectRoom(roomId);
+    const attempt = { roomId, promise };
+    this.openingRoom = attempt;
+    const release = () => { if (this.openingRoom === attempt) this.openingRoom = null; };
+    void promise.then(release, () => {
+      release();
+      // Retry an acknowledged live room, not a rejected first restoration.
+      if (this.currentRoom === roomId) this.scheduleReconnect();
+    });
+    return promise;
+  }
+
+  private async connectRoom(roomId: string): Promise<WebSocket> {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom === roomId) {
       return this.ws;
     }
@@ -264,12 +285,13 @@ export class CloudflareSocket implements SignalingSocket {
         this.emitLocal('connect');
         // Transport-level recovery: re-seat the session so the peer re-offers.
         if (this.lastSecret && this.currentRoom) {
-          this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret });
+          this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId, reconnect: true });
         }
         resolve(ws);
       };
       ws.onmessage = (ev) => { if (this.ws === ws) this.handleMessage(ev.data); };
       ws.onclose = () => {
+        if (opened && this.ws !== ws) return;
         if (this.ws === ws) this.binaryFrom = undefined;
         if (this.ws === ws) this.ws = null;
         this.connected = false;
@@ -321,12 +343,17 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
+  private canRecoverRoom(): boolean {
+    return !this.stopped && !!this.currentRoom && this.confirmedRoom === this.currentRoom;
+  }
+
   private scheduleReconnect() {
-    if (this.reconnectTimer || !this.currentRoom) return;
+    if (this.reconnectTimer || !this.canRecoverRoom()) return;
     const delay = Math.min(1000 * 2 ** this.reconnectAttempts, 10000);
     this.reconnectAttempts++;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
+      if (!this.canRecoverRoom()) return;
       void this.openRoom(this.currentRoom!).catch(() => this.scheduleReconnect());
     }, delay);
   }
@@ -348,6 +375,8 @@ export class CloudflareSocket implements SignalingSocket {
   }
 
   private async request(roomId: string, event: string, payload: unknown): Promise<any> {
+    const membership = ['create_room', 'join_with_code', 'join_with_link', 'resume_room'].includes(event);
+    if (membership) this.stopped = false;
     const ws = await this.openRoom(roomId);
     const id = `${Date.now().toString(36)}-${this.reqSeq++}`;
     return new Promise<any>((resolve) => {
@@ -357,6 +386,7 @@ export class CloudflareSocket implements SignalingSocket {
       }, WS_OPEN_TIMEOUT + 4000);
       this.pending.set(id, (res) => {
         clearTimeout(timer);
+        if (membership && this.currentRoom === roomId) this.confirmedRoom = res.success ? roomId : null;
         resolve(res);
       });
       ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
@@ -428,14 +458,14 @@ export class CloudflareSocket implements SignalingSocket {
       await this.settleProbe();
       const roomId = payload?.roomId || uuid();
       const res = await this.request(roomId, 'create_room', payload);
-      if (res.success) this.lastSecret = res.secret;
+      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
     }
   }
 
-  private async joinWithCode(payload: { code?: string } | undefined, cb?: (r: any) => void) {
+  private async joinWithCode(payload: { code?: string; pid?: string } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const code = payload?.code;
@@ -450,35 +480,36 @@ export class CloudflareSocket implements SignalingSocket {
       }
       const found = (await res.json()) as { roomId?: string };
       if (!found.roomId) return cb?.({ success: false, error: 'Invalid or expired code' });
-      const joined = await this.request(found.roomId, 'join_with_code', { code });
-      if (joined.success) this.lastSecret = joined.secret;
+      const joined = await this.request(found.roomId, 'join_with_code', { code, pid: payload?.pid });
+      if (joined.success) { this.lastSecret = joined.secret; this.lastParticipantId = joined.myParticipantId ?? payload?.pid ?? null; }
       cb?.(joined);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
     }
   }
 
-  private async joinWithLink(payload: { roomId?: string } | undefined, cb?: (r: any) => void) {
+  private async joinWithLink(payload: { roomId?: string; pid?: string } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const roomId = payload?.roomId;
       if (!roomId) return cb?.({ success: false, error: 'Invalid session' });
-      const res = await this.request(roomId, 'join_with_link', { roomId });
-      if (res.success) this.lastSecret = res.secret;
+      const res = await this.request(roomId, 'join_with_link', { roomId, pid: payload?.pid });
+      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
     }
   }
 
-  private async resumeRoom(payload: { roomId?: string; secret?: string; reconnect?: boolean } | undefined, cb?: (r: any) => void) {
+  private async resumeRoom(payload: { roomId?: string; secret?: string; pid?: string; reconnect?: boolean } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const roomId = payload?.roomId;
       const secret = payload?.secret;
       if (!roomId || !secret) return cb?.({ success: false, error: 'Session expired' });
       this.lastSecret = secret;
-      const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(payload?.reconnect === true ? { reconnect: true } : {}) });
+      this.lastParticipantId = payload?.pid ?? (roomId === this.currentRoom ? this.lastParticipantId : null);
+      const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(this.lastParticipantId ? { pid: this.lastParticipantId } : {}), ...(payload?.reconnect === true ? { reconnect: true } : {}) });
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -509,32 +540,82 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
-  private async sendRelay(payload: { roomId?: string; to?: string; data?: string | ArrayBuffer } | undefined) {
-    if (!payload?.roomId) return;
-    try {
+  sendRelay(payload: { roomId?: string; to?: string; data?: string | ArrayBuffer } | undefined, signal?: AbortSignal): Promise<void> {
+    if (!payload?.roomId) return Promise.resolve();
+    const roomId = payload.roomId;
+    const queued = this.relayTail.then(async () => {
+      if (signal?.aborted) throw signal.reason;
+      if (this.stopped || (this.currentRoom && this.currentRoom !== roomId)) throw new Error('Relay room changed');
       const ws = await this.openRoom(payload.roomId);
+      if (signal?.aborted) throw signal.reason;
+      if (ws.readyState !== 1) throw new Error('Relay disconnected');
       if (typeof payload.data === 'string') {
+        // The Worker permits 120 text frames/10s per connection. Share an
+        // 8/s lane across peers, leaving room for ICE and room commands.
+        const delay = this.nextRelayTextAt - performance.now();
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+        if (signal?.aborted) throw signal.reason;
+        if (ws.readyState !== 1) throw new Error('Relay disconnected');
+        this.nextRelayTextAt = performance.now() + 125;
         this.sendJson(ws, 'relay_message', { to: payload.to, data: payload.data });
       } else if (payload.data instanceof ArrayBuffer) {
         if (payload.to && this.binaryTargets) this.sendJson(ws, 'relay_binary_target', { to: payload.to });
         ws.send(payload.data);
       }
-    } catch {
-      /* relay is best-effort */
-    }
+      // Bound native memory and do not start EOF confirmation behind an
+      // entire file on a slow uplink. Keep target hint + binary atomic.
+      let buffered = ws.bufferedAmount;
+      let progressedAt = performance.now();
+      while (ws.bufferedAmount > 0) {
+        if (ws.readyState !== 1 || this.ws !== ws) throw new Error('Relay disconnected');
+        const now = performance.now();
+        if (ws.bufferedAmount < buffered) progressedAt = now;
+        else if (now - progressedAt >= 30000) {
+          this.closeWs();
+          this.connected = false;
+          this.emitLocal('disconnect', 'relay stalled');
+          if (!this.stopped) this.scheduleReconnect();
+          throw new Error('Relay stalled');
+        }
+        buffered = ws.bufferedAmount;
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    });
+    this.relayTail = queued.catch(() => {});
+    if (!signal) return queued;
+    // Cancellation releases the caller immediately, but NOT the FIFO lane:
+    // the skipped job must still stay behind any other recipient's flush.
+    return new Promise((resolve, reject) => {
+      const abort = () => reject(signal.reason);
+      if (signal.aborted) abort();
+      else signal.addEventListener('abort', abort, { once: true });
+      queued.then(() => { signal.removeEventListener('abort', abort); resolve(); },
+        error => { signal.removeEventListener('abort', abort); reject(error); });
+    });
   }
 
   private async sendClose() {
-    if (!this.currentRoom) return;
+    const roomId = this.currentRoom;
+    if (!roomId) return;
+    this.stopped = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     try {
-      const ws = await this.openRoom(this.currentRoom);
-      this.sendJson(ws, 'close_room', undefined);
-      this.stopped = true;
-      this.closeWs();
-      this.currentRoom = null;
-      this.lastSecret = null;
+      const ws = await this.openRoom(roomId);
+      if (this.stopped && this.currentRoom === roomId) this.sendJson(ws, 'close_room', undefined);
     } catch {
       /* nothing to close */
+    } finally {
+      // A later explicit join supersedes this asynchronous close attempt.
+      if (this.stopped && this.currentRoom === roomId) {
+        this.closeWs();
+        this.currentRoom = null;
+        this.confirmedRoom = null;
+        this.lastSecret = null;
+        this.lastParticipantId = null;
+      }
     }
   }
 

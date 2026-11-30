@@ -56,8 +56,10 @@ try {
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'));
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
   await gotoPage(pb, BASE + '/s/' + roomId.replace(/-/g, '').slice(0, 8), { waitUntil: 'domcontentloaded' });
-  for (const page of [pa, pb]) await page.getByTestId('composer').waitFor({ timeout: 60000 });
+  // The composer mounts before its saved draft is interactive.
+  for (const page of [pa, pb]) await page.locator('form[aria-busy="false"] [data-testid="composer"]').waitFor({ timeout: 60000 });
   await pa.getByTestId('composer').fill('Emoji rendering check');
+  await pa.locator('[data-testid="send"]:enabled').waitFor({ timeout: 30000 });
   await pa.keyboard.press('Enter');
   await pb.getByText('Emoji rendering check', { exact: true }).waitFor();
 
@@ -70,11 +72,13 @@ try {
       }, theme);
       // Both sides, before and after a chip changes the trigger's position.
       for (const page of [pa, pb]) {
+        await page.locator('[class~="group/msg"]').first().hover();
         await page.getByRole('button', { name: 'React', exact: true }).first().click();
         await verifyPalette(page);
         await page.keyboard.press('Escape');
         await page.locator('[data-reaction-palette]').waitFor({ state: 'detached' });
       }
+      await pb.locator('[class~="group/msg"]').first().hover();
       await pb.getByRole('button', { name: 'React', exact: true }).first().click();
       await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
       const chip = pa.locator('[data-testid^="reaction-chip-"]').first();

@@ -4,6 +4,17 @@ const SLICE = 60 * 1024;
 const MAX_PACKET = 132 * 1024;
 export const RELAY_PACKET_LIMIT = 126 * 1024;
 
+// The Worker allows 1200 binary frames per 10s. A 128 KiB encrypted chunk
+// needs THREE frames, not one. Share a 100-frames/s lane across all links
+// on this page; otherwise a healthy local relay silently drops chunk 400+.
+let nextRelayFrameAt = 0;
+export function relayFrameDelay(): number {
+  const now = performance.now();
+  const at = Math.max(now, nextRelayFrameAt);
+  nextRelayFrameAt = at + 10;
+  return at - now;
+}
+
 export function waitForRelayCapability(waiters: Set<() => void>): Promise<void> {
   return new Promise(resolve => {
     const done = () => { clearTimeout(timer); waiters.delete(done); resolve(); };

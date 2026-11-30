@@ -146,7 +146,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
       // picker beside the bubble, in its adjacent gutter, rather than
       // reserving 46px below a trigger that is invisible until hover.
       entries.length === 0
-        ? cn('absolute top-0 bottom-0 w-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
+        ? cn('absolute top-0 h-11 w-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
         : 'relative mt-1.5',
     )}>
       {entries.map(([emoji, r]) => (
@@ -181,8 +181,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
       ))}
       {/* The picker's trigger is a convenience, not part of the message: on a
           pointer device it fades in with the row instead of floating a pale
-          circle under every bubble; on touch (no hover) it stays visible,
-          because there is no other way to find it. */}
+          circle under every bubble. Touch uses the bubble's long-press menu. */}
       {!disabled && (
         <span className="message-reaction-trigger transition-opacity">
           <EmojiReaction
@@ -255,9 +254,10 @@ function shortFormat(mime?: string): string {
 
 /** In-flight byte progress: "1.2 MB of 4.1 MB", falling back to a percent. */
 function byteProgress(a: Attachment): string {
-  return a.size && a.progress
-    ? `${formatBytes(Math.floor(a.size * a.progress))} of ${formatBytes(a.size)}`
-    : `${Math.round((a.progress || 0) * 100)}%`;
+  const progress = Number.isFinite(a.progress) ? Math.max(0, Math.min(1, a.progress!)) : 0;
+  return a.size
+    ? `${formatBytes(Math.floor(a.size * progress))} of ${formatBytes(a.size)}`
+    : `${Math.round(progress * 100)}%`;
 }
 
 /**
@@ -279,9 +279,15 @@ function formatElapsed(ms: number): string {
   return `${m}m ${s % 60}s`;
 }
 
-function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t']): string {
+function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string): string {
+  if ((a.status === 'sending' || a.status === 'receiving') && peerName) {
+    return `${t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} · ${byteProgress(a)}`;
+  }
   switch (a.status) {
     case 'failed':
+      if (isMe && (a.note === 'source-unavailable' || a.recipients?.some(r => r.state === 'failed' && r.error === 'source-unavailable'))) {
+        return t('status.failed.source');
+      }
       return a.note === 'resend-unavailable'
         ? t('status.failed.resend')
         : a.note === 'checksum-mismatch'
@@ -309,8 +315,8 @@ const STATUS_TONE: Record<string, string> = {
   waiting: 'text-apple-ink-muted animate-pulse',
   restoring: 'text-apple-ink-muted animate-pulse',
   resuming: 'text-apple-blue',
-  sending: 'text-apple-ink-muted animate-pulse',
-  receiving: 'text-apple-ink-muted animate-pulse',
+  sending: 'text-apple-ink-muted',
+  receiving: 'text-apple-ink-muted',
 };
 
 /**
@@ -390,16 +396,21 @@ export interface MessageCardProps {
   /** DESIGN §19: the delivery state word belongs to the most recent own
    *  message only. Older ones speak only when something is wrong. */
   showStateWord?: boolean;
+  receipt?: React.ReactNode;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
   const { t, lang } = useI18n();
   const reducedMotion = useMotionPreference();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const { retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, session, reactToMessage, deleteLocalMessage } = useSession();
+  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
   const a = msg.attachment;
+  const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
+  const peerName = isMe
+    ? targetIds?.length === 1 ? peers.find(peer => peer.id === targetIds[0])?.name : !targetIds ? session.partnerName : null
+    : msg.senderDeviceName || peers.find(peer => peer.id === msg.senderParticipantId)?.name || (!msg.senderParticipantId ? session.partnerName : null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -580,7 +591,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           canDelete
         />
         {selectMode && <SelectionRing selected={selected} />}
-        <div data-reaction-anchor className={cn("relative flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
+        <div className={cn("flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
+        <div data-reaction-anchor className="relative min-w-0 max-w-full">
         <div className={cn(
           // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
           // an auto-width box, so a child that refuses to shrink (a 140-char
@@ -669,8 +681,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   {isMe ? (
                     // One state word, one bubble: the newest own message carries
                     // the receipt; older ones stay silent unless they failed.
-                    (showStateWord || isFailed(messageState(msg))) && (
-                      <DeliveryTick state={messageState(msg)} onBlue />
+                    (showStateWord || isFailed(messageState(msg, activeDeviceId))) && (
+                      <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue />
                     )
                   ) : msg.source === 'push' ? (
                     <span className="font-medium flex items-center gap-1">
@@ -679,7 +691,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   ) : (
                     /* Attribution beats a bare "Received": the message came
                         from a DEVICE — the name makes the bridge concrete. */
-                    <span className="font-medium max-w-full truncate">{session.partnerName ? t('msg.fromDevice', { name: session.partnerName }) : t('msg.received')}</span>
+                    <span className="font-medium max-w-full truncate">{peerName ? t('msg.fromDevice', { name: peerName }) : t('msg.received')}</span>
                   )}
                   {showMeta && (
                     <span className="whitespace-nowrap">
@@ -708,6 +720,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
         </div>
         <ReactionBar msg={msg} disabled={selectMode} />
         </div>
+        {receipt}
+        </div>
       </motion.div>
     );
   }
@@ -730,6 +744,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   // other device holds the file — "Sent" is truthful), partner files we
   // received become 'restoring' (re-requested from the peer on reconnect).
   const lost = a.status === 'complete' && !a.url;
+  const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
+  // The live byte readout already owns the total in these states.
+  const liveTransfer = a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming';
+  const sizeInStatus = a.size > 0 && liveTransfer;
   // Media cards render the live status INSIDE the image/video placeholder;
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
@@ -833,7 +851,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
                   <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
                 </div>
               )}
             </div>
@@ -854,7 +872,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
                   <Play className="w-10 h-10 mb-3 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
                 </div>
               )}
             </div>
@@ -862,17 +880,17 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           {/* File / Audio — plus active-content MIME (HTML/SVG/XML/JS) and
               restored attachments whose bytes died with the page: all render
               as the file row, never a broken or inline preview. */}
-          {(a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && !unsafePreview && decodeFailed)) && (
+          {fileRowVisible && (
             <div className="p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20">
               <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
-                <span className="text-[12px] font-medium text-apple-ink-muted">
+                {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
                   {formatBytes(a.size)}
                   {a.type === 'image' && decodeFailed && (
                     <span className="hidden sm:inline"> · File kept — no preview available</span>
                   )}
-                </span>
+                </span>}
               </div>
             </div>
           )}
@@ -895,22 +913,19 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
             <div className="min-w-0">
               {a.status === 'complete' ? (
                 <span className="text-[12px] font-medium flex items-center gap-1 flex-wrap break-words text-apple-ink-muted">
-                  {/* Honest completion story: "Sent · 2.0 GB in 18 s" — only
-                      when we hold both timestamps; otherwise the classic
-                      tick line. */}
+                  {/* File rows already name the size; media previews keep it
+                      here. Duration is shown only with both real timestamps. */}
                   {a.startedAt && a.completedAt && a.completedAt > a.startedAt ? (
                     <span className="font-medium flex items-center gap-1 text-status-success-ink dark:text-status-success-ink-dark">
                       <Check className="w-3 h-3" /> {isMe
-                        ? t('xfer.doneIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })
-                        // Receivers get the full story in one line: the object
-                        // arrived FROM a named device, at real size, in real
-                        // time — the completion moment answers "from where?"
-                        // without opening any details panel.
-                        : session.partnerName
-                          ? t('xfer.receivedInFrom', { size: formatBytes(a.size), name: session.partnerName, time: formatElapsed(a.completedAt - a.startedAt) })
-                          : t('xfer.receivedIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })}
+                        ? t(fileRowVisible ? 'xfer.doneInCompact' : 'xfer.doneIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })
+                        // Keep the real source and elapsed time here; only
+                        // media without a file header needs the size again.
+                        : peerName
+                          ? t(fileRowVisible ? 'xfer.receivedInFromCompact' : 'xfer.receivedInFrom', { size: formatBytes(a.size), name: peerName, time: formatElapsed(a.completedAt - a.startedAt) })
+                          : t(fileRowVisible ? 'xfer.receivedInCompact' : 'xfer.receivedIn', { size: formatBytes(a.size), time: formatElapsed(a.completedAt - a.startedAt) })}
                     </span>
-                  ) : isMe ? <DeliveryTick state={messageState(msg)} onBlue /> : msg.source === 'push' ? (
+                  ) : isMe ? <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue /> : msg.source === 'push' ? (
                     <span className="font-medium flex items-center gap-1"><Terminal className="w-3 h-3" /> {t('msg.fromPush')}</span>
                   ) : <span className="font-medium">{t('xfer.receivedShort')}</span>}
                   {/* "Verified" explains itself in place — the term carries the
@@ -926,7 +941,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   {/* Original-quality proof: size · exact pixel dimensions ·
                       exact format — read from the bytes that arrived. */}
                   <span className="hidden sm:inline">
-                    {' • '}{formatBytes(a.size)}
+                    {!fileRowVisible && !(a.startedAt && a.completedAt && a.completedAt > a.startedAt) && <>{' • '}{formatBytes(a.size)}</>}
                     {dimsTxt ? <span title={t('msg.verifiedTitle')}>{' • '}{dimsTxt}</span> : null}
                     {a.type === 'image' && fmtShort && !decodeFailed ? ` • ${fmtShort}` : ''}
                     {' • '}{fmtTime(lang, msg.timestamp)}
@@ -939,23 +954,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   </span>
                 </span>
               ) : (
-                <span className={cn("text-[12px] font-medium flex flex-wrap items-center gap-x-1.5", a.status === 'failed' ? "text-status-danger" : a.status === 'cancelled' || a.status === 'interrupted' ? "text-apple-ink-muted" : "text-apple-blue")}>
-                  {/* Who it's talking to, while bytes are moving. */}
-                  {(a.status === 'sending' || a.status === 'receiving') && session.partnerName && (
-                    <span className="text-apple-ink-muted dark:text-white/65 font-medium">
-                      {t(isMe ? 'xfer.to' : 'xfer.from', { name: session.partnerName })} ·
-                    </span>
-                  )}
+                <span className={cn("text-[12px] font-medium break-words", STATUS_TONE[a.status] || 'text-apple-ink-muted')}>
                   {/* Media cards already show this status inside the image/
                       video placeholder — repeating it in the footer doubled
                       the words ("Restoring file…" twice on one card). */}
-                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t)}</span>}
-                  {/* The number the eye hunts for while waiting: real byte
-                      progress, localized percent, mobile-inclusive (the
-                      LiveSpeed row hides it on phones). */}
-                  {(a.status === 'sending' || a.status === 'receiving') && typeof a.progress === 'number' && a.progress > 0 && (
-                    <span className="tnum">{t('xfer.pct', { n: Math.round(a.progress * 100) })}</span>
-                  )}
+                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName)}</span>}
                 </span>
               )}
             </div>
@@ -974,38 +977,39 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   </div>
                 </>
               )}
-              {(a.status === 'sending') && (
+              {(!a.recipients || a.recipients.length === 1) && (a.status === 'sending') && (
                 <ActionButton icon={<Pause />} label={t('action.pause')} onClick={() => pauseTransfer(msg.id)} onBlue={isMe} testId="pause-transfer" />
               )}
               {(a.status === 'paused') && (
                 <ActionButton icon={<Play />} label={t('action.resume')} onClick={() => resumeTransferById(msg.id)} onBlue={isMe} testId="resume-transfer" />
               )}
-              {(a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
-                <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
+              {(!a.recipients || a.recipients.length === 1) && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
+                <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { if (a.recipients?.length === 1) cancelRecipient(msg.id, a.recipients[0].recipientId); else void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
               )}
-              {(a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
+              {!a.recipients && !(isMe && a.note === 'source-unavailable') && (a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
                 <ActionButton icon={<RefreshCw />} label={t('action.retry')} onClick={() => { void retryTransfer(msg.id); }} onBlue={isMe} testId="retry" />
               )}
             </div>
           </div>
           {/* Progress bar + live rolling-window speed readout */}
           {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && (
-            <>
+            <div className="px-3 pb-3">
               <div
-                className="w-full st-bar st-bar-live"
+                className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10 text-ember"
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
-                aria-valuenow={Math.round((a.progress || 0) * 100)}
+                aria-valuenow={Math.round(Math.max(0, Math.min(1, a.progress || 0)) * 100)}
                 aria-label={a.name}
               >
-                <i style={{ width: '100%', transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})`, transformOrigin: 'left', transition: 'none' }} />
+                <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
               </div>
-              <LiveSpeed transferId={a.id} progressPct={a.progress || 0} />
-            </>
+              {liveTransfer && <LiveSpeed transferId={a.id} />}
+            </div>
           )}
         </div>
         <ReactionBar msg={msg} disabled={selectMode} />
+        {receipt}
         {viewerOpen && complete && (
           <ImageViewer src={a.url!} name={a.name} onClose={() => setViewerOpen(false)} trapRef={viewerTrap} />
         )}
@@ -1015,19 +1019,19 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
 };
 
 /** Placeholder status shown in the media area while an image/video arrives. */
-function ProgressState({ attachment: a, isMe }: { attachment: Attachment; isMe: boolean }) {
+function ProgressState({ attachment: a, isMe, peerName }: { attachment: Attachment; isMe: boolean; peerName?: string }) {
   const { t } = useI18n();
   if (a.status === 'complete') return null;
   return (
     <span className={cn("font-medium", STATUS_TONE[a.status] || 'text-apple-ink-muted')}>
-      {transferStatusText(a, isMe, t)}
+      {transferStatusText(a, isMe, t, peerName)}
     </span>
   );
 }
 
 /** Live speed readout under the progress bar — rolling-window throughput
  *  plus ETA, rendered only while bytes are actually moving. */
-function LiveSpeed({ transferId, progressPct }: { transferId: string; progressPct: number }) {
+function LiveSpeed({ transferId }: { transferId: string }) {
   const { transferSpeedFor } = useSession();
   const [, force] = useState(0);
   useEffect(() => {
@@ -1039,10 +1043,9 @@ function LiveSpeed({ transferId, progressPct }: { transferId: string; progressPc
   const txt = formatSpeed(speed.bytesPerSec);
   const eta = formatEta(speed.etaSec);
   return (
-    <div className="flex items-center gap-2 pt-1.5 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite">
-      <span className="font-medium text-apple-blue">{txt}</span>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite">
+      <span className="font-medium">{txt}</span>
       {eta && <span>· {eta}</span>}
-      <span className="hidden sm:inline">· {Math.round(progressPct * 100)}%</span>
     </div>
   );
 }

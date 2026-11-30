@@ -37,7 +37,6 @@ async function main() {
   // --- A creates; B and C join with the code (no ROOM_FULL rejection) -----
   await A.goto(URL, { waitUntil: 'networkidle' });
   await A.click('[data-testid="home-send"]');
-  await A.getByRole('group', { name: 'Pairing code' }).waitFor({ timeout: 15000 });
   const code = await readLiveCode(A);
   ok('A created a room and shows a pairing code', /^\d{6}$/.test(code), code);
 

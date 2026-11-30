@@ -6,8 +6,7 @@
  *  4. A sends again with B visible → Seen appears (live path still works).
  */
 import { launchBrowser, URL, sleep, readLiveCode, waitForChat } from './lib.mjs';
-
-import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 const browser = await launchBrowser();
 const ctxA = await browser.newContext({ viewport: { width: 1280, height: 850 } });
 const ctxB = await browser.newContext({ viewport: { width: 1280, height: 850 } });
@@ -45,10 +44,10 @@ await B.evaluate(() => {
 });
 await A.locator('textarea').first().fill('backgrounded message');
 await A.locator('textarea').first().press('Enter');
-await sleep(2500);
-let aBody = await A.locator('body').innerText();
-const deliveredNotSeen = aBody.includes('Delivered') && !aBody.includes('Seen');
-console.log('step1 (B backgrounded): Delivered-not-Seen =', deliveredNotSeen);
+await A.locator('[data-testid="msg-state"][data-state="delivered"]').waitFor({ timeout: 10000 });
+assert.equal(await A.locator('[data-testid="msg-state"][data-state="seen"]').count(), 0,
+  'background delivery must not claim Seen');
+console.log('PASS backgrounded receiver confirms Delivered, not Seen');
 
 // ---- 2. Bring B to front → Seen must appear ----
 await bgPage.close();
@@ -56,17 +55,17 @@ await B.evaluate(() => {
   delete document.visibilityState; // restore the real getter (own, configurable)
   document.dispatchEvent(new Event('visibilitychange'));
 });
-await sleep(2500);
-aBody = await A.locator('body').innerText();
-console.log('step2 (B visible again): Seen =', aBody.includes('Seen'));
+await A.locator('[data-testid="msg-state"][data-state="seen"]').waitFor({ timeout: 10000 });
+console.log('PASS opening the receiver confirms Seen');
 
 // ---- 3. Live send with B visible → Seen ----
 await A.locator('textarea').first().fill('live message');
 await A.locator('textarea').first().press('Enter');
-await sleep(2500);
-aBody = await A.locator('body').innerText();
-const seenCount = (aBody.match(/Seen/g) || []).length;
-console.log('step3 (live): Seen occurrences =', seenCount, '(need 2)');
+const liveBubble = A.locator('[data-reaction-anchor]').filter({ hasText: 'live message' });
+await liveBubble.locator('[data-testid="msg-state"][data-state="seen"]').waitFor({ timeout: 10000 });
+assert.equal(await A.locator('[data-testid="msg-state"]').count(), 1,
+  'the newest own message carries the receipt, not a repeated transcript of labels');
+console.log('PASS live Seen belongs to the newest message without duplicating older labels');
 
 console.log('page errors:', errors);
 await browser.close();

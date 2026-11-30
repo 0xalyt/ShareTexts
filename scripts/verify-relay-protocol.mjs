@@ -4,25 +4,28 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { EventEmitter } from 'node:events';
 import { gotoPage } from './lib.mjs';
 
 const directory = mkdtempSync(path.join(tmpdir(), 'sharetexts-relay-'));
 try {
-  const stub = 'export const getSocket=()=>({on(){},off(){},emit:(...args)=>globalThis.__relayFrames?.push(args)}); export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
+  const stub = 'export const getSocket=()=>globalThis.__relaySocket??({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const signalingConfigIssue=()=>null; export const probeSignalingHealth=async()=>"ok"; export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
   await build({
-    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts'],
+    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts', 'src/lib/deferredSocket.ts', 'src/lib/session/socketReady.ts'],
     bundle: true, platform: 'node', format: 'esm', outdir: directory,
     define: { 'import.meta.env': '{}' }, logLevel: 'silent',
     plugins: [{ name: 'browser-services', setup(builder) {
-      builder.onResolve({ filter: /^\.\/(socket|diag|devlog|transferMetrics|telemetry|netStats)$/ }, args => ({ path: args.path, namespace: 'stub' }));
+      builder.onResolve({ filter: /^\.{1,2}\/(socket|diag|devlog|transferMetrics|telemetry|netStats)$/ }, args => ({ path: args.path, namespace: 'stub' }));
       builder.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: stub }));
     } }],
   });
   writeFileSync(path.join(directory, 'package.json'), '{"type":"module"}');
   const load = name => import(pathToFileURL(path.join(directory, `${name}.js`)).href);
   const { CloudflareSocket } = await load('cloudflareSocket');
+  const { DeferredSocket } = await load('deferredSocket');
+  const { ensureSocketConnected } = await load('session/socketReady');
   const { PeerManager, clearTransferState, clearAllTransferState } = await load('webrtc');
-  const { generateKey, encryptBinaryChunk } = await load('crypto');
+  const { generateKey, encryptBinaryChunk, encryptText } = await load('crypto');
   const { uuidToBytes } = await load('binaryUtils');
   const { relayBinaryFrames, RelayBinaryAssembler } = await load('relayBinary');
   const transport = new CloudflareSocket('http://localhost:8787');
@@ -55,7 +58,7 @@ try {
   assert.equal(received.at(-2).from, 'next-sender');
   console.log('PASS relay labels: attributed, legacy raw, malformed, one-shot, reconnect reset, asynchronous Blob');
   const sent = [];
-  transport.openRoom = async () => ({ send: data => sent.push(data) });
+  transport.openRoom = async () => ({ readyState: 1, send: data => sent.push(data) });
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: 'enc:AAAA' });
   assert.equal(JSON.parse(sent[0]).payload.to, 'selected-peer');
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
@@ -74,12 +77,347 @@ try {
   assert.equal(sent.length, 5, 'target capability must reset on reconnect');
   console.log('PASS relay recipient: targeted text, adjacent binary target hint, unchanged legacy bytes');
 
+  const NativeWebSocket = globalThis.WebSocket;
+  const roomSockets = [];
+  let failedRoomDials = 0;
+  const RoomWebSocket = class {
+    static OPEN = 1;
+    readyState = 0;
+    bufferedAmount = 0;
+    frames = [];
+    constructor() {
+      roomSockets.push(this);
+      queueMicrotask(() => {
+        if (failedRoomDials > 0) { failedRoomDials--; this.readyState = 3; this.onclose?.(); }
+        else { this.readyState = 1; this.onopen?.(); }
+      });
+    }
+    send(frame) {
+      this.frames.push(frame);
+      if (typeof frame !== 'string') return;
+      const request = JSON.parse(frame);
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ type: 'ack', id: request.id, ok: true, secret: 'test-secret' }) }));
+    }
+    close() { this.readyState = 3; queueMicrotask(() => this.onclose?.()); }
+  };
+  globalThis.WebSocket = RoomWebSocket;
+  const reused = new CloudflareSocket('http://localhost:8787');
+  try {
+    const create = roomId => new Promise(resolve => reused.emit('create_room', { roomId }, resolve));
+    assert.equal((await create('first-room')).success, true);
+    await reused.sendClose();
+    assert.equal((await create('second-room')).success, true);
+    await assert.doesNotReject(reused.sendRelay({ roomId: 'second-room', data: 'new room text' }),
+      'explicitly opening another room must restore relay sends after an intentional close');
+    const secondRoom = roomSockets.at(-1);
+    assert.ok(secondRoom.frames.some(frame => JSON.parse(frame).payload?.data === 'new room text'));
+    secondRoom.close();
+    await new Promise(resolve => setTimeout(resolve, 1050));
+    assert.equal(roomSockets.length, 3, 'a new room also restores automatic reconnect after its own unexpected disconnect');
+    assert.ok(roomSockets.at(-1).frames.some(frame => {
+      const request = JSON.parse(frame);
+      return request.event === 'resume_room' && request.payload?.reconnect === true;
+    }), 'automatic socket replacement must request peer recovery even when the old Worker seat has not entered grace');
+    await reused.sendRelay({ roomId: 'second-room', data: raw });
+    assert.equal(roomSockets.at(-1).frames.at(-1), raw);
+  } finally {
+    await reused.sendClose();
+    globalThis.WebSocket = NativeWebSocket;
+  }
+  console.log('PASS room reuse: close, create another room, relay text/file and reconnect without page reload');
+
+  const NativeDocument = globalThis.document;
+  let restoreVisibility;
+  globalThis.document = { visibilityState: 'visible', addEventListener: (_event, callback) => { restoreVisibility = callback; }, removeEventListener() {} };
+  globalThis.WebSocket = RoomWebSocket;
+  const failedRestore = new CloudflareSocket('http://localhost:8787');
+  failedRestore.classifyFailure = async () => 'offline';
+  const restoredFacade = new DeferredSocket(async () => () => failedRestore);
+  globalThis.__relaySocket = restoredFacade;
+  try {
+    await new Promise(setImmediate);
+    await ensureSocketConnected(50);
+    const beforeRestore = roomSockets.length;
+    failedRoomDials = 1;
+    const result = await new Promise(resolve => failedRestore.emit('resume_room', { roomId: 'forgotten-room', secret: 'old-secret', pid: 'old-device' }, resolve));
+    assert.equal(result.success, false, 'the restore owner is told to clear its rejected stored session');
+    await new Promise(resolve => setTimeout(resolve, 1050));
+    assert.equal(roomSockets.length, beforeRestore + 1,
+      'a failed initial restore must not reclaim a phantom seat after the UI discarded its saved session');
+    restoreVisibility();
+    await new Promise(setImmediate);
+    assert.equal(roomSockets.length, beforeRestore + 1, 'returning to the tab must not resurrect an unconfirmed room');
+    await ensureSocketConnected(50);
+    const created = await new Promise(resolve => restoredFacade.emit('create_room', { roomId: 'deliberate-new-room' }, resolve));
+    assert.equal(created.success, true, 'a new user command must reconnect after the rejected initial restore');
+    restoredFacade.emit('close_room');
+    await new Promise(setImmediate);
+    await ensureSocketConnected(50);
+    const joined = await new Promise(resolve => restoredFacade.emit('join_with_link', { roomId: 'another-room', secret: 'another-secret' }, resolve));
+    assert.equal(joined.success, true, 'pairing must also work after intentionally leaving the previous room');
+  } finally {
+    restoredFacade.destroy();
+    delete globalThis.__relaySocket;
+    globalThis.document = NativeDocument;
+    globalThis.WebSocket = NativeWebSocket;
+  }
+  console.log('PASS failed initial restore: no phantom rejoin, but explicit create/join works through the real readiness gate and lazy facade');
+
+  const legacySocket = Object.assign(new EventEmitter(), { connected: false });
+  let finishLoading;
+  const legacyFacade = new DeferredSocket(() => new Promise(resolve => { finishLoading = () => resolve(() => legacySocket); }));
+  globalThis.__relaySocket = legacyFacade;
+  try {
+    let ready = false;
+    const waiting = ensureSocketConnected(1000).then(() => { ready = true; });
+    await new Promise(setImmediate);
+    assert.equal(ready, false, 'an unloaded transport must not claim command readiness');
+    finishLoading();
+    await new Promise(setImmediate);
+    assert.equal(ready, false, 'a non-lazy transport must still await its native connection');
+    legacySocket.connected = true;
+    legacySocket.emit('connect');
+    await waiting;
+  } finally {
+    legacyFacade.destroy();
+    delete globalThis.__relaySocket;
+  }
+  console.log('PASS readiness boundary: unloaded and non-lazy transports retain their real connection gate');
+
+  globalThis.WebSocket = RoomWebSocket;
+  const recovery = new CloudflareSocket('http://localhost:8787');
+  recovery.classifyFailure = async () => 'offline';
+  try {
+    await new Promise(resolve => recovery.emit('create_room', { roomId: 'dial-recovery' }, resolve));
+    const beforeFailure = roomSockets.length;
+    recovery.closeWs();
+    recovery.scheduleReconnect(); // The native-flush watchdog schedules this retry.
+    failedRoomDials = 1;
+    await assert.rejects(recovery.sendRelay({ roomId: 'dial-recovery', data: 'queued behind stalled frame' }), /offline/);
+    await new Promise(resolve => setTimeout(resolve, 2150)); // Second attempt uses the existing 2s backoff.
+    assert.equal(roomSockets.length, beforeFailure + 2,
+      'a queued relay dial that consumes the scheduled retry must restore automatic retry when its own handshake fails');
+    assert.equal(recovery.connected, true);
+    recovery.closeWs();
+    const beforeConcurrent = roomSockets.length;
+    await Promise.all([
+      recovery.sendSignal({ roomId: 'dial-recovery', signal: { candidate: 'one' } }),
+      recovery.sendSignal({ roomId: 'dial-recovery', signal: { candidate: 'two' } }),
+      recovery.sendRelay({ roomId: 'dial-recovery', data: 'after recovery' }),
+    ]);
+    assert.equal(roomSockets.length, beforeConcurrent + 1, 'concurrent recovery sends must share one native room dial');
+    recovery.closeWs();
+    const beforeClose = roomSockets.length;
+    failedRoomDials = 1;
+    await recovery.sendClose();
+    await new Promise(resolve => setTimeout(resolve, 1050));
+    assert.equal(roomSockets.length, beforeClose + 1, 'an intentional close that cannot dial must not reopen its abandoned room');
+    assert.equal(recovery.currentRoom, null, 'leaving forgets the room even while its transport is unavailable');
+  } finally {
+    await recovery.sendClose();
+    globalThis.WebSocket = NativeWebSocket;
+  }
+  console.log('PASS queued relay recovery: failed opportunistic dial cannot cancel automatic retry; concurrent sends share one dial');
+
+  const stalled = new CloudflareSocket('http://localhost:8787');
+  let stalledError;
+  let afterStallError;
+  let afterStallDelivered = false;
+  let disconnected = false;
+  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
+  const replacementWs = { readyState: 1, bufferedAmount: 0, send() { afterStallDelivered = true; }, close() {} };
+  stalled.currentRoom = 'stalled'; stalled.ws = stalledWs;
+  stalled.openRoom = async () => stalled.ws ?? (stalled.ws = replacementWs);
+  stalled.on('disconnect', () => { disconnected = true; });
+  let flushClock = 0;
+  const realNow = performance.now;
+  performance.now = () => flushClock;
+  try {
+    const stuckFlush = stalled.sendRelay({ roomId: 'stalled', data: raw }).catch(error => { stalledError = error; });
+    const followingFlush = stalled.sendRelay({ roomId: 'stalled', data: 'next recipient' }).catch(error => { afterStallError = error; });
+    await new Promise(resolve => setImmediate(resolve));
+    flushClock = 20000; stalledWs.bufferedAmount = 512;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    flushClock = 40000; stalledWs.bufferedAmount = 256;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.equal(stalledError, undefined, 'a slow but draining upload is not limited by a total flush deadline');
+    flushClock = 71000;
+    await new Promise(resolve => setTimeout(resolve, 15));
+    assert.ok(stalledError instanceof Error, 'a native socket making no progress for 30 seconds must release the relay queue');
+    await stuckFlush; await followingFlush;
+    assert.equal(disconnected, true, 'a wedged socket is retired so the room can reconnect');
+    assert.equal(stalledWs.readyState, 3);
+    assert.equal(afterStallError, undefined);
+    assert.equal(afterStallDelivered, true, 'another recipient can send through a replacement socket instead of hanging forever');
+  } finally {
+    stalled.destroy(); stalledWs.bufferedAmount = 0;
+    performance.now = realNow;
+  }
+  console.log('PASS relay stall recovery: progress extends flush, inactivity replaces socket and unblocks following recipients');
+
+  const pressure = new CloudflareSocket('http://localhost:8787');
+  const pressureFrames = [];
+  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1024; } };
+  pressure.currentRoom = 'pressure';
+  pressure.ws = pressureWs;
+  pressure.openRoom = async () => pressureWs;
+  let flushed = false;
+  const firstFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }).then(() => { flushed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(flushed, false, 'a relay frame is not flushed while the browser WebSocket still has queued bytes');
+  const queuedCancel = new AbortController();
+  const cancelledFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }, queuedCancel.signal).catch(error => error);
+  const lastFlush = pressure.sendRelay({ roomId: 'pressure', data: raw });
+  const cancelReason = new Error('cancel queued relay');
+  queuedCancel.abort(cancelReason);
+  assert.equal(await cancelledFlush, cancelReason, 'Cancel must reject immediately, even behind another slow recipient');
+  assert.equal(pressureFrames.length, 1, 'cancelling a queued recipient must not release a later frame past the still-buffered head');
+  pressureWs.bufferedAmount = 0;
+  await firstFlush;
+  await new Promise(resolve => setTimeout(resolve, 15));
+  assert.equal(pressureFrames.length, 2, 'the cancelled recipient must never put its bytes on the wire');
+  pressureWs.bufferedAmount = 0;
+  await lastFlush;
+
+  const pressureKey = await generateKey('pressure-secret');
+  const pressurePeer = new PeerManager('pressure', 'secret', false, pressureKey);
+  pressurePeer.peerFileAcks = true;
+  pressurePeer.peerRelayFragments = false;
+  const pressureControls = [];
+  pressurePeer.sendControl = async packet => { pressureControls.push(packet); };
+  globalThis.__relaySocket = pressure;
+  const pressureId = crypto.randomUUID();
+  const pressureSend = pressurePeer.sendFile(new File(['slow uplink'], 'slow.txt'), pressureId);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(pressureWs.bufferedAmount > 0);
+  assert.equal(pressureControls.some(packet => packet.type === 'resume_query'), false,
+    'the receiver-confirmation deadline must not start behind file bytes still queued on a slow WebSocket');
+  pressureWs.bufferedAmount = 0;
+  await new Promise(resolve => setTimeout(resolve, 25));
+  const pressureQuery = pressureControls.find(packet => packet.type === 'resume_query');
+  assert.ok(pressureQuery, 'EOF proof starts once the transport really drains');
+  pressurePeer.routeControl({ type: 'ack', transferId: pressureId, received: 1, complete: true, requestId: pressureQuery.requestId });
+  await pressureSend;
+  pressurePeer.destroy();
+  delete globalThis.__relaySocket;
+  console.log('PASS slow relay: native-buffer backpressure, immediate queued Cancel, FIFO isolation and receiver proof after drain');
+
+  globalThis.__relaySocket = pressure;
+  const interruptedPeer = new PeerManager('pressure', 'secret', false, pressureKey);
+  interruptedPeer.peerFileAcks = false;
+  interruptedPeer.peerRelayFragments = false;
+  interruptedPeer.sendControl = async () => {};
+  const droppedSend = interruptedPeer.sendFile(new File(['socket closes during native flush'], 'drop.txt'), crypto.randomUUID()).catch(error => error);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(pressureWs.bufferedAmount > 0, 'precondition: file frame is waiting on the native socket');
+  pressureWs.readyState = 3;
+  assert.equal((await droppedSend)?.name, 'TransferInterruptedError', 'a relay disconnect must remain automatically resumable, not become a permanent failure');
+  interruptedPeer.destroy();
+  pressureWs.readyState = 1; pressureWs.bufferedAmount = 0;
+
+  const cancelledPeer = new PeerManager('pressure', 'secret', false, pressureKey);
+  cancelledPeer.peerFileAcks = false;
+  cancelledPeer.peerRelayFragments = false;
+  cancelledPeer.sendControl = async () => {};
+  const cancelId = crypto.randomUUID();
+  const activeCancel = cancelledPeer.sendFile(new File(['cancel native flush'], 'cancel-native.txt'), cancelId).catch(error => error);
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(pressureWs.bufferedAmount > 0);
+  const beforeCancel = pressureFrames.length;
+  cancelledPeer.cancelTransfer(cancelId);
+  assert.equal((await activeCancel)?.name, 'TransferCancelledError', 'native AbortError must preserve the engine Cancelled state and saved-source cleanup');
+  const afterCancel = pressure.sendRelay({ roomId: 'pressure', data: raw });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pressureFrames.length, beforeCancel, 'an already-queued cancelled frame keeps its native FIFO place until it drains');
+  pressureWs.bufferedAmount = 0;
+  await new Promise(resolve => setTimeout(resolve, 15));
+  pressureWs.bufferedAmount = 0;
+  await afterCancel;
+  cancelledPeer.destroy();
+  delete globalThis.__relaySocket;
+  console.log('PASS native relay file outcomes: disconnect is Interrupted, active Cancel is Cancelled, later recipients keep FIFO isolation');
+
+  const clockPeer = new PeerManager('proof-clock', 'secret', false, pressureKey);
+  clockPeer.peerFileAcks = true;
+  clockPeer.dc = { readyState: 'open', bufferedAmount: 0, send() {}, close() {} };
+  let releaseQuery;
+  let heldQuery;
+  clockPeer.sendControl = async packet => {
+    if (packet.type === 'resume_query') {
+      heldQuery = packet;
+      await new Promise(resolve => { releaseQuery = resolve; });
+    }
+  };
+  const realTimeout = globalThis.setTimeout;
+  let proofDeadlines = 0;
+  globalThis.setTimeout = (fn, delay, ...args) => { if (delay === 30000) proofDeadlines++; return realTimeout(fn, delay, ...args); };
+  const clockId = crypto.randomUUID();
+  const clockSend = clockPeer.sendFile(new File(['proof request waiting for transport'], 'clock.txt'), clockId);
+  await new Promise(resolve => realTimeout(resolve, 25));
+  assert.ok(heldQuery);
+  assert.equal(proofDeadlines, 0, 'receiver deadline excludes time the confirmation request spends queued behind other relay traffic');
+  releaseQuery();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(proofDeadlines, 1, 'receiver response timeout starts only after the query actually flushes');
+  clockPeer.routeControl({ type: 'ack', transferId: clockId, received: 1, complete: true, requestId: heldQuery.requestId });
+  await clockSend;
+  clockPeer.destroy();
+  globalThis.setTimeout = realTimeout;
+
+  const batch = new CloudflareSocket('http://localhost:8787');
+  const textTimes = [];
+  const batchWs = { readyState: 1, bufferedAmount: 0, send(data) { textTimes.push(performance.now()); } };
+  batch.currentRoom = 'batch'; batch.ws = batchWs; batch.openRoom = async () => batchWs;
+  await Promise.all(Array.from({ length: 150 }, (_, i) => batch.sendRelay({ roomId: 'batch',
+    to: i % 2 ? 'tablet' : 'laptop', data: JSON.stringify({ type: i % 2 ? 'resume_query' : 'metadata', i }) })));
+  assert.equal(textTimes.length, 150, 'every metadata/control frame is flushed');
+  for (const begin of textTimes) assert.ok(textTimes.filter(time => time >= begin && time < begin + 10000).length <= 120,
+    'metadata and confirmation requests across recipients must share the Worker 120-text-frames/10s bucket');
+  globalThis.__relaySocket = batch;
+  const ackPeer = new PeerManager('batch', 'secret', false, pressureKey);
+  const beforeAcks = textTimes.length;
+  const ack = { type: 'ack', transferId: crypto.randomUUID(), received: 1, complete: true, requestId: 'same-proof-request' };
+  await Promise.all(Array.from({ length: 20 }, () => ackPeer.sendControl(ack)));
+  assert.equal(textTimes.length - beforeAcks, 1, 'duplicate proof polls must not amplify the receiver ACK queue under text backpressure');
+  ackPeer.destroy();
+  delete globalThis.__relaySocket;
+  console.log('PASS relay text budget: mixed metadata/confirmation fan-out, post-flush deadline and coalesced proof replies');
+
   const key = await generateKey('relay-regression-secret');
+  const cancelling = new PeerManager('cancel-recovery', 'secret', false, key);
+  let beganQuery;
+  const queried = new Promise(resolve => { beganQuery = resolve; });
+  cancelling.send = async () => {};
+  cancelling.sendControl = async packet => { if (packet.type === 'resume_query') beganQuery(); };
+  let startedBytes = 0;
+  cancelling.onLocalQueueStart = () => startedBytes++;
+  const cancelledId = crypto.randomUUID();
+  const recovered = cancelling.resumeTransfer('{}', new File(['retained bytes'], 'cancel.txt'), cancelledId);
+  const outcome = recovered.then(() => null, error => error);
+  await queried;
+  cancelling.cancelTransfer(cancelledId);
+  const cancelledError = await outcome;
+  assert.equal(cancelledError?.name, 'TransferCancelledError', 'Cancel during the resume query must reject recovery');
+  assert.equal(startedBytes, 0, 'a cancelled recovery must never start a new byte send loop');
+  cancelling.destroy();
+  console.log('PASS recovery cancellation: Cancel during offset negotiation prevents byte sends');
   const complete = [];
   let progress = 0;
   const peer = Object.assign(new PeerManager('relay-test', 'secret', false, key), {
     cryptoKey: key, onFileComplete: (id, blob) => complete.push({ id, blob }), onFileProgress: () => progress++,
   });
+  const controls = [], contents = [];
+  peer.sendControl = async frame => { controls.push(frame); };
+  peer.onMessage = frame => contents.push(frame);
+  const incomingText = async value => peer.handleIncomingData(JSON.stringify({ version: 1, type: 'chunk',
+    transferId: crypto.randomUUID(), sequence: 0, total: 1, payload: await encryptText(JSON.stringify(value), key) }));
+  for (const type of ['resume_query', 'bye', 'future_control']) await incomingText({ type, transferId: 'control-only' });
+  assert.equal(contents.length, 0, 'encrypted relay controls, including resume_query, must never reach the chat handler');
+  assert.ok(controls.some(frame => frame.type === 'ack' && frame.transferId === 'control-only'));
+  const typedJson = { id: crypto.randomUUID(), sender: 'partner', text: '{"type":"resume_query"}' };
+  await incomingText(typedJson);
+  assert.deepEqual(JSON.parse(contents.at(-1)), typedJson, 'actual user-authored JSON remains ordinary content');
+  console.log('PASS relay control demux: resume query, bye and unknown controls stay out of chat; user JSON is preserved');
   const fullPacket = new Uint8Array(131120);
   fullPacket.set(uuidToBytes(crypto.randomUUID()));
   for (let i = 20; i < fullPacket.length; i++) fullPacket[i] = i % 251;
@@ -122,6 +460,69 @@ try {
   assert.ok(globalThis.__relayFrames.every(([, frame]) => frame.data.byteLength <= 126 * 1024));
   delete globalThis.__relayFrames;
   console.log('PASS relay fragmentation: bounded frames, exact out-of-order reassembly, duplicates, empty/legacy, malformed bounds, reset, legacy capability fallback');
+  const otherSender = new PeerManager('relay-test', 'secret', false, key);
+  otherSender.peerRelayFragments = true;
+  peer.peerRelayFragments = true;
+  globalThis.__relayTimes = [];
+  await Promise.all([peer, otherSender].map(async sender => {
+    for (let i = 0; i < 250; i++) await sender.sendRelayBinary(fullPacket.buffer);
+  }));
+  const times = globalThis.__relayTimes;
+  delete globalThis.__relayTimes;
+  assert.equal(times.length, 1500, 'both recipients get every fragment of all 500 chunks');
+  for (const begin of times) assert.ok(times.filter(time => time >= begin && time < begin + 10000).length <= 1200,
+    'concurrent recipient relays must stay within the Worker 1200-binary-frames/10s bucket');
+  otherSender.destroy();
+  console.log('PASS relay pacing: concurrent recipients share the Worker frame budget, including all three fragments per chunk');
+  const confirmedSender = new PeerManager('confirmed-send', 'secret', false, key);
+  confirmedSender.routeControl({ type: 'hello', features: ['file-ack-v1'] });
+  confirmedSender.dc = { readyState: 'open', bufferedAmount: 0, send() {}, close() {} };
+  const confirmationQueries = [];
+  confirmedSender.sendControl = async frame => { confirmationQueries.push(frame); };
+  const confirmationId = crypto.randomUUID();
+  let sentSuccessfully = false;
+  const confirmedSend = confirmedSender.sendFile(new File(['bytes requiring confirmation'], 'confirmed.txt'), confirmationId)
+    .then(() => { sentSuccessfully = true; });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(sentSuccessfully, false, 'locally queued bytes must not resolve sendFile before receiver confirmation');
+  confirmedSender.routeControl({ type: 'ack', transferId: confirmationId, received: 1, complete: true, requestId: 'old-attempt' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sentSuccessfully, false, 'a delayed ACK from an old attempt is not completion proof for this send');
+  confirmedSender.routeControl({ type: 'ack', transferId: confirmationId, received: 1, complete: true,
+    requestId: confirmationQueries.at(-1).requestId });
+  await confirmedSend;
+  assert.equal(sentSuccessfully, true);
+  const cancelledConfirmationId = crypto.randomUUID();
+  const cancelledConfirmation = confirmedSender.sendFile(new File(['waiting for recipient'], 'cancel-confirmation.txt'), cancelledConfirmationId)
+    .then(() => null, error => error);
+  await new Promise(resolve => setTimeout(resolve, 30));
+  confirmedSender.cancelTransfer(cancelledConfirmationId);
+  assert.equal((await cancelledConfirmation)?.name, 'TransferCancelledError', 'Cancel still aborts confirmation waiting');
+  confirmedSender.destroy();
+  console.log('PASS completion truth: sendFile waits for receiver ACK and remains cancellable while confirming');
+  const proofSender = new PeerManager('proof-link', 'secret', false, key);
+  const proofReceiver = new PeerManager('proof-link', 'secret', false, key);
+  let heldPacket, actualBlob, proofSucceeded = false;
+  proofSender.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send(data) {
+    if (data instanceof ArrayBuffer) heldPacket = data;
+    else if (ArrayBuffer.isView(data)) heldPacket = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    else void proofReceiver.handleIncomingData(data);
+  } };
+  proofReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send(data) { void proofSender.handleIncomingData(data); } };
+  proofSender.routeControl({ type: 'hello', features: ['file-ack-v1'] });
+  proofReceiver.onFileComplete = (_id, blob) => { actualBlob = blob; };
+  const proofId = crypto.randomUUID();
+  proofReceiver.expectBinaryTransfer(proofId, 1);
+  const proofSend = proofSender.sendFile(new File(['receiver-confirmed bytes'], 'proof.txt'), proofId).then(() => { proofSucceeded = true; });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.ok(heldPacket, 'the source has queued every binary byte locally');
+  assert.equal(proofSucceeded, false, 'real encrypted receiver responses must not certify a missing chunk');
+  await proofReceiver.handleIncomingData(heldPacket);
+  await proofSend;
+  assert.equal(await actualBlob.text(), 'receiver-confirmed bytes');
+  assert.equal(proofSucceeded, true, 'the assembled receiver Blob unlocks sender completion');
+  proofSender.destroy(); proofReceiver.destroy();
+  console.log('PASS encrypted completion proof: a withheld chunk blocks Sent until the actual receiver assembles the file');
   async function packet(id, sequence, bytes) {
     const encrypted = await encryptBinaryChunk(bytes.buffer, key);
     const result = new Uint8Array(20 + encrypted.byteLength);
@@ -288,6 +689,24 @@ try {
     lifecycle.destroy(); assertQuiet();
 
     await startLifecycle();
+    timeouts.get(lifecycle.relayFallbackTimer).fn();
+    let negotiations = 0;
+    lifecycle.onNegotiating = () => { negotiations++; };
+    lifecycle.sendOffer();
+    await settle();
+    assert.equal(negotiations, 0, 'a direct upgrade probe must not downgrade a usable relay to Connecting');
+    const probing = lifecycle.getPc();
+    probing.connectionState = 'failed'; probing.onconnectionstatechange();
+    assert.equal(disconnects, 0, 'failed direct ICE must not disconnect a usable relay');
+    assert.equal(lifecycle.isReady(), true);
+    globalThis.__socketConnected = false;
+    assert.equal(lifecycle.isReady(), false, 'a disconnected relay socket is not ready');
+    probing.onconnectionstatechange();
+    assert.equal(disconnects, 1, 'loss of both routes still disconnects honestly');
+    delete globalThis.__socketConnected;
+    lifecycle.destroy();
+
+    await startLifecycle();
     const slow = lifecycle.getPc();
     slow.remoteDescription = { type: 'answer' };
     lifecycle.onConnectionTypeChange = type => assert.equal(type, 'relay');
@@ -298,6 +717,7 @@ try {
     await settle();
     assert.equal(lifecycle.isRelayFallback, true, 'five-second relay remains usable');
     const channel = lifecycle.getDataChannel();
+    slow.connectionState = 'connected';
     channel.readyState = 'open';
     channel.onopen();
     await settle();
@@ -305,15 +725,24 @@ try {
     await tick(7500);
     assert.equal(intervals.size, 0);
     assertQuiet();
-    channel.onclose();
+    channel.readyState = 'closed'; channel.onclose();
     assert.equal(disconnects, 1, 'a real active-channel close still disconnects');
     assert.equal(lifecycle.lastFailureCode, 'DATA_CHANNEL_FAILED');
+    const consumedFallback = lifecycle.relayFallbackTimer;
+    timeouts.delete(consumedFallback); // The original one-shot timer already fired.
+    lifecycle.retryConnection();
+    await settle();
+    assert.notEqual(lifecycle.relayFallbackTimer, consumedFallback, 'a user reconnect must get a fresh relay fallback window');
+    timeouts.get(lifecycle.relayFallbackTimer).fn();
+    await settle();
+    assert.equal(lifecycle.isReady(), true, 'manual reconnect must recover over signaling when direct ICE stays unavailable');
     lifecycle.destroy();
   } finally {
     lifecycle?.destroy();
     Object.assign(globalThis, { setInterval: originals.setInterval, clearInterval: originals.clearInterval, setTimeout: originals.setTimeout, clearTimeout: originals.clearTimeout, RTCPeerConnection: originals.pc });
     Date.now = originals.now;
     delete globalThis.__peerDiags;
+    delete globalThis.__socketConnected;
     connMachine.reset();
   }
   console.log('PASS ICE lifecycle: answered checking/connected waits, failure/20s ceiling retries, bounded unanswered/manual retries, stale teardown stays quiet, relay and late direct upgrade, genuine disconnect');
