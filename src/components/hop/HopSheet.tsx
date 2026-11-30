@@ -356,7 +356,10 @@ export function HopSheet({
   ) : null;
 
   const heading = (text: string) => (
-    <h2 id="hop-title" className="hop-heading pr-10 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{text}</h2>
+    <div className="flex items-center gap-2">
+      {onBack && <button type="button" onClick={onBack} data-testid="picker-back" aria-label={t('sharingPicker.title')} className="-ms-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-apple-ink-muted hover:bg-black/[0.04] dark:text-white/65 dark:hover:bg-white/[0.06]"><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /></button>}
+      <h2 id="hop-title" className="hop-heading pr-10 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{text}</h2>
+    </div>
   );
   const body = (text: string) => (
     <p className="hop-body mt-3 text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/60">{text}</p>
@@ -379,7 +382,6 @@ export function HopSheet({
     <>
     <Sheet open={open} onClose={onClose} labelledBy="hop-title" maxWidth={480} testId="hop-sheet" scroll="none">
       <div className="hop-surface flex min-h-0 flex-1 flex-col" data-hop-view={view} data-hop-quiet={quiet}>
-        {onBack && <div className="shrink-0 px-5 sm:px-6"><button type="button" onClick={onBack} data-testid="picker-back" className="mb-2 inline-flex min-h-11 items-center gap-2 rounded-[12px] pe-3 text-[13px] text-apple-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white/65"><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />{t('sharingPicker.title')}</button></div>}
         {view === 'intro' && (
           <div className="overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6" data-sheet-scroll>
             {heading(t('hop.intro.title'))}
