@@ -104,6 +104,11 @@ jobs:
       - name: Verify local signaling in built app
         run: BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-ci-worker.mjs
 
+      - name: Independent live rooms and complete device details
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-room-workspace.mjs
+
       - name: Nearby opt-in lifecycle
         run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
 

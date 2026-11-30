@@ -17,7 +17,7 @@ import { IconButton3D } from './IconButton3D';
 import { generateTOTP } from '../lib/totp';
 import { metricsSnapshot, clearTransferMetrics, type TransferRecord } from '../lib/transferMetrics';
 import { formatBytes } from '../lib/utils';
-import { connMachine } from '../lib/connectionState';
+import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { getNetStats, describeRoute } from '../lib/netStats';
 import { useScrollFade } from '../lib/useScrollFade';
 
@@ -459,6 +459,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
  * straight from getStats(). Samples at 1 Hz while open; zero cost closed.
  */
 function DiagnosticsPanel({ onBack }: { onBack: () => void }) {
+  const { connection: connMachine } = useRoomRuntime();
   const { t, lang } = useI18n();
   const bodyRef = useScrollFade<HTMLDivElement>();
   const { session } = useSession();

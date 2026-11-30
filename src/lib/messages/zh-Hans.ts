@@ -323,6 +323,7 @@ const zh: Dict = {
   'rail.rooms': '房间',
   'rail.title': '房间',
   'rail.newRoom': '新房间',
+  'rail.newRoomError': '无法创建房间，请重试。',
   'chat.typing': '正在输入…',
   'chat.typingName': '{name} 正在输入…',
   'chat.disconnected': '已断开',

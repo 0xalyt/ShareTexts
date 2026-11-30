@@ -262,6 +262,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.err.tooBig": "這個檔案超過 {size}。大型檔案請在兩台裝置都開啟時使用「傳送」。",
   "hop.err.storage": "這台裝置的空間不足。",
   "hop.err.unknown": "沒有成功。請重試。",
+  "rail.newRoomError": "無法建立房間。請再試一次。",
 };
 
 export default zhHant;

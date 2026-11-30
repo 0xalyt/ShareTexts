@@ -18,8 +18,7 @@ import { diag } from '../diag';
  * terminal, and the failure carries a code (OFFLINE / UNREACHABLE / TIMEOUT /
  * CONFIG) so the UI can say what actually happened.
  */
-export function ensureSocketConnected(timeoutMs = 16000): Promise<void> {
-  const socket = getSocket();
+export function ensureSocketConnected(timeoutMs = 16000, socket = getSocket()): Promise<void> {
   if (socket.connected || socket.connectsOnDemand) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
