@@ -189,10 +189,11 @@ try {
   // A pointer batch can be taller than the viewport. Starting the next draft
   // must settle its follow-scroll at the destination, not freeze halfway.
   await A.emulateMedia({ reducedMotion: 'no-preference' });
+  await A.setViewportSize({ width: 1280, height: 480 });
   const thread = A.locator('.room-scroll.h-full');
   await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   await composer.fill('Batch scroll handoff');
-  await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 12 }, (_, i) => ({
+  await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 4 }, (_, i) => ({
     name: `scroll-${i}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`scroll ${i}`),
   })));
   await send.click();
