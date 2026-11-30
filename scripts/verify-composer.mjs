@@ -142,7 +142,7 @@ try {
   }
 
   // ── a real click delivers (no force, no synthetic dispatch) ────────────
-  const TEXT = `composer gate ${Date.now()}`;
+  const TEXT = 'Hi!';
   await composer.fill(TEXT);
   await settle();
   const before = await box();
@@ -181,9 +181,11 @@ try {
     const metadata = await B.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..').evaluate(bubble => {
       const time = bubble.querySelector('[data-testid="msg-time"]');
       const attribution = time?.parentElement?.parentElement?.firstElementChild;
-      return time && attribution ? { timeY: time.getBoundingClientRect().top, nameY: attribution.getBoundingClientRect().top } : null;
+      return time && attribution ? { timeY: time.getBoundingClientRect().top, nameY: attribution.getBoundingClientRect().top,
+        nameClipped: attribution.scrollWidth > attribution.clientWidth } : null;
     });
     out(metadata && near(metadata.timeY, metadata.nameY, 2), `${width}px received attribution and time stay on one line`, JSON.stringify(metadata));
+    out(metadata && !metadata.nameClipped, `${width}px ordinary sender names remain readable even under a short message`);
   }
 
   const errors = sink.filter((l) => l.includes(' error: ') || l.includes('pageerror'));
