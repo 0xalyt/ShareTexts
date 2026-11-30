@@ -2279,6 +2279,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   id="main-content"
                   className={`flex-1 flex flex-col justify-start px-5 sm:px-6 pb-8 min-h-0 ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-8'}`}
                 >
+                  {hasMultiple && <RoomRail className="mb-5" />}
                   <ScreenStack screen={panelMode} mode={panelMode === 'connected' ? 'mode' : 'push'}>
                     {heroContent}
                   </ScreenStack>
