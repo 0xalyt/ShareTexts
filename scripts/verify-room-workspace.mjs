@@ -13,7 +13,7 @@ async function device(name, width = 1280) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: width === 320 ? 'dark' : 'light' });
   contexts.push(context);
   await context.addInitScript(name => localStorage.setItem('sharetext.deviceName', name), name);
-  if (name === 'Laptop') await context.addInitScript(() => {
+  if (name === 'Laptop' || name === 'Studio') await context.addInitScript(() => {
     // CI can paint the room before IndexedDB restores its composer. Delay
     // only real draft reads, not writes or signaling, to hold that boundary.
     const success = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess');
@@ -96,6 +96,8 @@ try {
     await send(phone, 'Original room still alive in the background');
     await studio.getByTestId('rail-room').first().click();
     await received(studio, 'Original room still alive in the background');
+    // The thread can paint before its saved composer finishes restoring.
+    await studio.locator('[data-testid="composer"]:enabled').waitFor({ timeout: 10000 });
     assert.equal(await studio.getByTestId('composer').inputValue(), 'Unsent first-room draft', 'switching rooms preserves the original draft');
     assert.equal(await studio.getByText('Second room only', { exact: true }).count(), 0);
     // An older tab can write its stale list after a newer room has been saved.
