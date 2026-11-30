@@ -63,6 +63,7 @@ const NativeWebSocket = globalThis.WebSocket;
 const dials = [];
 globalThis.WebSocket = class {
   static OPEN = 1;
+  url;
   readyState = 0;
   frames = [];
   constructor(url) {
