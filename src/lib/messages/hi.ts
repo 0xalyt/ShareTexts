@@ -766,12 +766,13 @@ const hi: Dict = {
 
   // ── install (PWA): offered, never pushed ────────────────────────────
   'install.title': 'ShareTexts पास रखें',
-  'install.body': 'इसे ऐप की तरह अपने डिवाइस पर जोड़ें — होम स्क्रीन से एक टैप। न स्टोर, न अकाउंट।',
+  'install.body': "अगली बार ShareTexts को अपनी होम स्क्रीन से खोलें।",
   'install.cta': 'इंस्टॉल करें',
   'inapp.line': 'कुछ ट्रांसफ़र के लिए पूरा ब्राउज़र चाहिए।',
   'inapp.cta': 'अपने ब्राउज़र में खोलें',
   'inapp.ios': '⋯ दबाएँ, फिर Safari में खोलें चुनें।',
-  'install.iosBody': 'शेयर मेन्यू खोलें और “Add to Home Screen” चुनें। यह ऐप की तरह, एक टैप में खुलता है।',
+  'install.iosBody': "Safari में शेयर दबाएँ, फिर “Add to Home Screen” और “Add” चुनें।",
+  'install.manual': "होम स्क्रीन पर जोड़ें",
   'install.later': 'अभी नहीं',
   'install.never': 'दोबारा न पूछें',
 

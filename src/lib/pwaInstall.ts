@@ -10,29 +10,32 @@
  *      the card; this file only answers "would it be reasonable?".
  *   2. BE HONEST ABOUT WHAT IT DOES. On Chromium we can hand the real
  *      beforeinstallprompt event to a real button. Where that event does not
- *      exist (iOS Safari, Firefox), we say the manual path in plain words
- *      instead of showing a button that cannot work.
- *   3. TAKE NO FOR AN ANSWER. "Not now" snoozes it for two weeks; anything
- *      resembling a refusal silences it permanently. Already-installed and
- *      standalone windows never see it at all.
+ *      exist, only iOS Safari gets its known manual path. Other browsers
+ *      never see a button that cannot work.
+ *   3. TAKE NO FOR AN ANSWER. Every dismissal silences it permanently.
+ *      Already-installed and standalone windows never see it at all.
  */
 
 import { completedItemCount } from './completedItems';
 
 const SEEN_KEY = 'sharetext.visits.v1';
 const MUTE_KEY = 'sharetext.install.mute.v1';
-const SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
+export const INSTALL_STATE_EVENT = 'sharetext:install-state';
 
 type BipEvent = Event & { prompt: () => Promise<void>; userChoice?: Promise<{ outcome: string }> };
 
 let deferred: BipEvent | null = null;
 let capturing = false;
+let muted = false;
+
+function notifyInstallState() {
+  window.dispatchEvent(new Event(INSTALL_STATE_EVENT));
+}
 
 export function initInstallCapture() {
   if (typeof window === 'undefined') return;
   if (capturing) return;
   capturing = true;
-  if (!('onbeforeinstallprompt' in window)) return;
   window.addEventListener('beforeinstallprompt', (e) => {
     // Chromium's own mini-infobar is the pushy version of this: suppress it
     // and keep the event for a button the user actually pressed.
@@ -45,13 +48,13 @@ export function initInstallCapture() {
   });
   window.addEventListener('appinstalled', () => {
     deferred = null;
-    try {
-      localStorage.setItem(MUTE_KEY, 'never');
-    } catch {
-      /* not fatal */
-    }
+    silenceInstall();
     try { window.dispatchEvent(new CustomEvent('sharetext:installed')); } catch { /* non-DOM */ }
   });
+  window.addEventListener('storage', (event) => {
+    if (event.key === MUTE_KEY) notifyInstallState();
+  });
+  window.matchMedia?.('(display-mode: standalone)').addEventListener?.('change', notifyInstallState);
 }
 
 function readNum(key: string): number {
@@ -88,19 +91,22 @@ export function hasInstallPrompt(): boolean {
   return deferred !== null;
 }
 
-/** True on iOS/iPadOS — where the install path exists but is manual. */
+/** Safari on iOS/iPadOS, not an embedded browser with a different menu. */
 export function isManualInstallPlatform(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent;
   // iPadOS 13+ reports itself as a Mac; the touch point count gives it away.
-  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  const ios = /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  return ios && /Version\/[\d.]+.*Safari\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 }
 
 export function isSnoozedOrMuted(): boolean {
+  if (muted) return true;
   try {
     if (localStorage.getItem(MUTE_KEY) === 'never') return true;
     const at = Number(localStorage.getItem(MUTE_KEY));
-    return Number.isFinite(at) && at > 0 && Date.now() - at < SNOOZE_MS;
+    // Honor earlier "Not now" answers too; a refusal no longer expires.
+    return Number.isFinite(at) && at > 0;
   } catch {
     return false;
   }
@@ -118,12 +124,14 @@ export function shouldOfferInstall(_used = false): boolean {
   return completedItemCount() >= 2;
 }
 
-export function silenceInstall(forever: boolean) {
+export function silenceInstall(_forever = true) {
+  muted = true;
   try {
-    localStorage.setItem(MUTE_KEY, forever ? 'never' : String(Date.now()));
+    localStorage.setItem(MUTE_KEY, 'never');
   } catch {
     /* not fatal */
   }
+  notifyInstallState();
 }
 
 /** Fire the browser's own prompt. Returns whether it was shown. */
@@ -131,12 +139,13 @@ export async function promptInstall(): Promise<boolean> {
   if (!deferred) return false;
   const event = deferred;
   deferred = null;
+  notifyInstallState();
   try {
     await event.prompt();
-    const choice = await event.userChoice;
+    await event.userChoice;
     // Whatever they chose, they have now answered: do not ask again.
-    silenceInstall(true);
-    return choice?.outcome === 'accepted' || true;
+    silenceInstall();
+    return true;
   } catch {
     return false;
   }

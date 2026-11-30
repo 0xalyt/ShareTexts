@@ -15,6 +15,9 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
+  'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
+  'install.manual': "Adicionar ao ecrã principal",
   "activity.complete": "Transferência concluída",
   "activity.needsAttention": "Precisa de atenção",
   "activity.view": "Ver transferência: {name}",
