@@ -24,8 +24,7 @@ let compatibleIceServers: RTCIceServer[] | undefined;
  * ICE servers: Google STUN for direct NAT traversal, plus a free public TURN
  * relay (openrelay.metered.ca) so restrictive networks (symmetric NAT, hotel
  * Wi-Fi, some mobile carriers) can still connect when STUN alone can't. The
- * relay is used only as a last resort — data still flows end-to-end encrypted
- * regardless of path.
+ * relay is used only as a last resort — transfer data is encrypted in transit.
  *
  * Self-host a TURN server (e.g. coturn) and point VITE_ICE_SERVERS at it as
  * JSON: [{"urls":"turn:turn.example.com:3478","username":"u","credential":"p"}]
@@ -40,7 +39,6 @@ function iceServers(): RTCIceServer[] {
   } catch { /* fall back to defaults */ }
   return [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
     {
       urls: [
         'turn:openrelay.metered.ca:80',

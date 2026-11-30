@@ -77,7 +77,6 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
         setSnapshot(snap);
         seqRef.current = Math.max(seqRef.current, ...snap.items.map(i => i.seq), 0);
         upsertSorted([...snap.items]);
-        setConn('live');
         productEvent('product.space_joined');
         disposeLive = connectSpaceLive(spaceId, authToken, snap.name, {
           onStatus: (s) => { if (!disposed) setConn(s); },
@@ -112,7 +111,10 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
               }
               case 'space_closed': {
                 setConn('closed');
-                disposeLive?.();
+                break;
+              }
+              case 'space_auth_failed': {
+                setConn('error');
                 break;
               }
               default:
@@ -132,7 +134,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
       disposed = true;
       disposeLive?.();
     };
-  }, [spaceId, token, upsertSorted]);
+  }, [spaceId, authToken, upsertSorted]);
 
   // ── local countdown tick (1 Hz) ───────────────────────────────────────
   useEffect(() => {

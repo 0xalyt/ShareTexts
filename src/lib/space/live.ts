@@ -5,7 +5,7 @@
  * The namespace is deliberately separate from room signaling: no shared
  * event names, no interference with the WebRTC control channel. Events:
  *   space_sync (snapshot on join) · item_added · item_deleted ·
- *   members_changed · space_closed · space_auth_failed (→ re-join).
+ *   members_changed · space_closed · space_auth_failed (one re-join).
  */
 
 import { io, Socket } from 'socket.io-client';
@@ -28,9 +28,35 @@ export function connectSpaceLive(
   let socket: Socket | null = null;
   let ws: WebSocket | null = null;
   let rejoinTimer: ReturnType<typeof setTimeout> | null = null;
-  let closedByServer = false;
+  let ended = false;
+  let rejoined = false;
 
-  const emitEvent = (e: SpaceLiveEvent) => { if (!disposed) handlers.onEvent(e); };
+  const emitEvent = (e: SpaceLiveEvent) => { if (!disposed && !ended) handlers.onEvent(e); };
+  const finish = (event: Extract<SpaceLiveEvent, { event: 'space_closed' | 'space_auth_failed' }>) => {
+    if (disposed || ended) return;
+    ended = true;
+    if (rejoinTimer) clearTimeout(rejoinTimer);
+    handlers.onEvent(event);
+    socket?.disconnect();
+    try { ws?.close(1000, 'bye'); } catch { /* noop */ }
+  };
+  const unauthorized = () => finish({ event: 'space_auth_failed', payload: {} });
+  const onFrame = (event: SpaceLiveEvent, rejoin: () => void) => {
+    if (disposed || ended) return;
+    if (event.event === 'space_closed') { finish(event); return; }
+    if (event.event === 'space_auth_failed') {
+      if (rejoined) { unauthorized(); return; }
+      rejoined = true;
+      handlers.onStatus('connecting');
+      rejoin();
+      return;
+    }
+    if (event.event === 'space_sync') {
+      rejoined = false;
+      handlers.onStatus('live');
+    }
+    emitEvent(event);
+  };
 
   const joinPayload = () => ({ spaceId, token, name, deviceKey: spaceDeviceKey() });
 
@@ -41,40 +67,47 @@ export function connectSpaceLive(
       .replace(/\/+$/, '');
     let retry = 0;
     const dial = () => {
-      if (disposed || closedByServer) return;
+      if (disposed || ended) return;
       handlers.onStatus('connecting');
+      let current: WebSocket;
       try {
-        ws = new WebSocket(`${base}/space-ws?space=${encodeURIComponent(spaceId)}`);
+        current = new WebSocket(`${base}/space-ws?space=${encodeURIComponent(spaceId)}`);
+        ws = current;
       } catch {
         scheduleRetry();
         return;
       }
-      ws.onopen = () => {
-        retry = 0;
-        ws!.send(JSON.stringify({ v: 1, event: 'join_space', payload: joinPayload() }));
-        handlers.onStatus('live');
+      const join = () => {
+        try { current.send(JSON.stringify({ v: 1, event: 'join_space', payload: joinPayload() })); }
+        catch { current.close(); }
       };
-      ws.onmessage = (ev) => {
+      current.onopen = () => {
+        if (disposed || ended) return;
+        rejoined = false;
+        join();
+      };
+      current.onmessage = (ev) => {
         try {
           const frame = JSON.parse(String(ev.data)) as { type?: string; event?: string; payload?: unknown };
           if (frame.type === 'event' && frame.event) {
-            if (frame.event === 'space_auth_failed') { rejoin(); return; }
-            emitEvent({ event: frame.event, payload: (frame.payload ?? {}) } as SpaceLiveEvent);
+            if (frame.event === 'space_sync') retry = 0;
+            onFrame({ event: frame.event, payload: (frame.payload ?? {}) } as SpaceLiveEvent, join);
           }
         } catch { /* ignore malformed frames */ }
       };
-      ws.onclose = () => { if (!disposed && !closedByServer) scheduleRetry(); };
-      ws.onerror = () => { try { ws?.close(); } catch { /* noop */ } };
+      current.onclose = (event) => {
+        if (disposed || ended) return;
+        if (event.code === 4001) unauthorized();
+        else if (event.reason === 'space_closed') finish({ event: 'space_closed', payload: { reason: event.reason, expiresAt: Date.now() } });
+        else scheduleRetry();
+      };
+      current.onerror = () => { try { current.close(); } catch { /* noop */ } };
     };
     const scheduleRetry = () => {
-      if (disposed || closedByServer) return;
+      if (disposed || ended) return;
       retry = Math.min(retry + 1, 6);
       handlers.onStatus('offline');
       rejoinTimer = setTimeout(dial, Math.min(1500 * Math.pow(2, retry - 1), 15_000));
-    };
-    const rejoin = () => {
-      // Hibernation wake or transient auth loss — re-send the join frame.
-      try { ws?.send(JSON.stringify({ v: 1, event: 'join_space', payload: joinPayload() })); } catch { /* noop */ }
     };
     dial();
     return () => {
@@ -96,33 +129,23 @@ export function connectSpaceLive(
   });
 
   socket.on('connect', () => {
-    handlers.onStatus('live');
-    socket!.emit('join_space', joinPayload(), (res: { ok: boolean } | undefined) => {
-      if (res && !res.ok) {
-        // Wrong/expired token: surface honestly, don't spin.
-        emitEvent({ event: 'space_auth_failed', payload: {} });
-      }
-    });
+    rejoined = false;
+    handlers.onStatus('connecting');
+    socket!.emit('join_space', joinPayload());
   });
-  socket.on('disconnect', () => { if (!closedByServer) handlers.onStatus('offline'); });
-  socket.on('reconnect_attempt', () => handlers.onStatus('connecting'));
+  socket.on('disconnect', () => {
+    if (rejoinTimer) clearTimeout(rejoinTimer);
+    if (!disposed && !ended) handlers.onStatus('offline');
+  });
+  socket.io.on('reconnect_attempt', () => handlers.onStatus('connecting'));
   socket.io.on('reconnect_failed', () => handlers.onStatus('offline'));
   socket.on('space_event', (frame: { event: string; payload: unknown }) => {
     if (!frame || typeof frame.event !== 'string') return;
-    if (frame.event === 'space_closed') closedByServer = true;
-    if (frame.event === 'space_auth_failed') {
-      // One clean re-join attempt after a server restart wiped state.
-      if (rejoinTimer) clearTimeout(rejoinTimer);
+    onFrame({ event: frame.event, payload: (frame.payload ?? {}) } as SpaceLiveEvent, () => {
       rejoinTimer = setTimeout(() => {
-        if (!disposed && socket?.connected) {
-          socket.emit('join_space', joinPayload(), (res: { ok: boolean } | undefined) => {
-            if (res && !res.ok) emitEvent({ event: 'space_auth_failed', payload: {} });
-          });
-        }
+        if (!disposed && !ended && socket?.connected) socket.emit('join_space', joinPayload());
       }, 2000);
-      return;
-    }
-    emitEvent({ event: frame.event, payload: (frame.payload ?? {}) } as SpaceLiveEvent);
+    });
   });
 
   return () => {

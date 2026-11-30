@@ -200,7 +200,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }, [panelMode, session.secret]);
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
-    return { id: q.get('share_id'), error: q.has('share_error') };
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    return { id: fragment.get('share_id') ?? q.get('share_id'), error: fragment.has('share_error') || q.has('share_error') };
   });
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   // Settings — one overlay for theme / language / stay connected / reconnect.
