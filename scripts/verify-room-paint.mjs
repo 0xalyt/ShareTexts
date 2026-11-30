@@ -23,6 +23,7 @@
  *   BASE_URL=http://localhost:3010 node scripts/verify-room-paint.mjs
  */
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { launchBrowser, readLiveCode, showPairingCode } from './lib.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
@@ -104,7 +105,16 @@ const COMPOSER_BOUNDS = () => {
     edge: Math.min(innerHeight, pane.bottom, vv.offsetTop + vv.height) };
 };
 
+// Independent scenarios share one loopback IP and can exhaust 30 WS/min.
+// Reset only between scenarios, never during a pairing or recovery proof.
+function freshLocalQuota() {
+  if (process.env.VITE_CI_LOCAL_WORKER === '1') {
+    execFileSync(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], { stdio: 'inherit' });
+  }
+}
+
 async function pairRoom(extraDevice = false) {
+  freshLocalQuota();
   const ctxA = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const a = await ctxA.newPage();
@@ -260,6 +270,7 @@ for (const [w, h] of [[1024, 768], [1440, 900]]) {
 }
 
 {
+  freshLocalQuota();
   const context = await browser.newContext();
   const older = await context.newPage();
   await older.goto(BASE, { waitUntil: 'domcontentloaded' });

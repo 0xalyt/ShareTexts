@@ -1278,6 +1278,12 @@ html.dark .st-horizon {
   background: radial-gradient(120% 68% at 50% 118%, rgba(251, 146, 67, 0.20), rgba(255, 194, 92, 0.08) 42%, transparent 72%);
 }
 
+/* The room owns an in-flow network notice; never float a second copy over
+   its header, tabs or composer. Non-room routes keep the global fallback. */
+body:has(.st-room) .st-offline-floating {
+  display: none;
+}
+
 /* Disconnect toast entrance: settle down from 8px above, no bounce. */
 @keyframes toast-in {
   from { opacity: 0; transform: translate(-50%, -8px); }

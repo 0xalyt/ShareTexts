@@ -10,6 +10,7 @@ import { deviceIconFor } from '../components/deviceIcons';
 import { currentDeviceKind } from '../lib/nearby';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
+import { OfflineBanner } from '../components/AnnouncementBar';
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
 import {
@@ -1169,6 +1170,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         </OverlaySheet>
       </div>
       </>)} {/* Connected toast — the "alert" when the other device arrives. */}
+      <OfflineBanner inline />
       <DeviceTabs onAddDevice={() => setInviteOpen(true)} />
       <OverlaySheet open={inviteOpen} onClose={() => setInviteOpen(false)} label={t('tabs.add')} maxWidth={420} testId="add-device-sheet">
         <h2 className="text-[20px] font-medium tracking-[-0.02em] pr-9 text-apple-ink dark:text-white">{t('tabs.add')}</h2>
