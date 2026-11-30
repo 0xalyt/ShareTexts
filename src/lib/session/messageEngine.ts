@@ -1131,15 +1131,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       attachment: { ...msg.attachment, id: wireId, recipients: undefined, transferIds: undefined, status: 'sending', progress: 0 }
     };
     try {
-      try {
-        await pm.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
-      } catch (error) {
-        // A relay may return before missing-chunk/EOF proof times out, so
-        // no later channel-open event would restart this interrupted send.
-        // Renegotiate once on that live link; never retry cancel or loop.
-        if (!(error instanceof TransferInterruptedError) || !pm.isReady()) throw error;
-        await pm.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
-      }
+      await pm.resumeTransfer(JSON.stringify(partnerMsg), file, wireId);
       update('sent');
     } catch (e) {
       if (e instanceof TransferInterruptedError) {
