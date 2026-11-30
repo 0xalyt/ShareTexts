@@ -1270,7 +1270,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         // Explicit navigation replaces an unfinished automatic batch follow.
         scrollingToEndRef.current = false;
-        atBottomRef.current = false;
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         requestAnimationFrame(() => {
           const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])

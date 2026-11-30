@@ -180,6 +180,24 @@ try {
   out(near(after.bottom, before.bottom, 1), 'the circle is still anchored after sending',
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
 
+  // Revealing an already-visible file must not manufacture a reading position.
+  await A.locator('input[type="file"]').last().setInputFiles({
+    name: 'noop-reveal.txt', mimeType: 'text/plain', buffer: Buffer.from('Already in view'),
+  });
+  await send.click();
+  await B.getByText('noop-reveal.txt', { exact: true }).first().waitFor();
+  const shortThread = A.locator('.room-scroll.h-full');
+  out(await shortThread.evaluate(el => el.scrollHeight <= el.clientHeight), 'no-op reveal starts with a thread that fits');
+  await A.getByTestId('transfer-pill-reveal').click();
+  await B.getByTestId('composer').fill(['After a no-op reveal', ...Array(25).fill('A taller arrival still follows')].join('\n'));
+  await B.getByTestId('send').click();
+  await A.locator('.st-verbatim').filter({ hasText: 'After a no-op reveal' }).waitFor();
+  const followedAfterReveal = await A.waitForFunction(() => {
+    const el = document.querySelector('.room-scroll.h-full');
+    return el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+  }, null, { timeout: 2500 }).then(() => true, () => false);
+  out(followedAfterReveal, 'a no-op Show file preserves follow for the next overflowing arrival');
+
   // Convertibles can change their primary pointer without reloading a room.
   const pointer = await ctxA.newCDPSession(A);
   await pointer.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
