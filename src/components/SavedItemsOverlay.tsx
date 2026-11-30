@@ -172,7 +172,7 @@ function KindThumb({ item }: { item: SavedItem }) {
   }
   if (item.kind === 'link') {
     return (
-      <span className="shrink-0 w-12 h-12 rounded-[12px] bg-apple-blue/10 dark:bg-azure-400/10 text-apple-blue dark:text-azure-400 flex items-center justify-center" aria-hidden>
+      <span className="shrink-0 w-12 h-12 rounded-[12px] bg-interaction text-apple-ink flex items-center justify-center" aria-hidden>
         <Link2 className="w-5 h-5" />
       </span>
     );

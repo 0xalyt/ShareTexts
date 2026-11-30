@@ -19,7 +19,9 @@ import { cn } from '../lib/utils';
  */
 export function RoomRail({ className = '' }: { className?: string }) {
   const { t } = useI18n();
-  const { session } = useSession();
+  const { session, peers } = useSession();
+  const connected = peers.filter(peer => !peer.isSelf && peer.link === 'connected').length;
+  const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   const { rooms } = useRoomList(session);
 
   return (
@@ -37,18 +39,18 @@ export function RoomRail({ className = '' }: { className?: string }) {
               aria-current={room.active ? 'true' : undefined}
               className={cn(
                 'flex items-center gap-2.5 rounded-[12px] px-2.5 py-2',
-                room.active ? 'bg-ember/[0.07] dark:bg-azure-400/10' : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]',
+                room.active ? 'bg-interaction' : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]',
               )}
             >
               {/* A 36 px leading slot, like the device row below it, so both
                   names start at the same x. The glyph stays 16 px; the slot is
                   what lines the column up. */}
               <span className="shrink-0 w-9 h-9 flex items-center justify-center">
-                <MessageSquare className="h-4 w-4 text-ember dark:text-azure-400" aria-hidden />
+                <MessageSquare className="h-4 w-4 text-apple-ink" aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium text-apple-ink dark:text-white">
-                  {room.label || t('chat.pairedDevice')}
+                  {room.active ? connectedLabel : room.label || t('chat.pairedDevice')}
                 </span>
               </span>
               <span

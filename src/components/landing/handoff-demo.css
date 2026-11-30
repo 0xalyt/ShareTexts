@@ -73,7 +73,7 @@
 .dark .handoff-play:hover { background: rgb(255 255 255 / .06); }
 .handoff-play:active, .handoff-film-link:active { transform: scale(.97); }
 .handoff-play svg { width: 13px; height: 13px; }
-.handoff-demo button:focus-visible, .handoff-film-link:focus-visible { outline: 2px solid var(--color-ember); outline-offset: 2px; border-radius: 8px; }
+.handoff-demo button:focus-visible, .handoff-film-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 8px; }
 .handoff-film-link { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: fit-content; margin-inline-start: auto; font-size: 12px; min-height: 44px; color: var(--color-apple-ink-muted); }
 .handoff-film-link svg { width: 12px; height: 12px; }
 .handoff-stage [data-shown] { transition: opacity 200ms ease, transform 240ms cubic-bezier(.23,1,.32,1); }

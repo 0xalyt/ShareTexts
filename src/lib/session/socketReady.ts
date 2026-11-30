@@ -1,6 +1,5 @@
 /**
- * Socket-readiness gating and human join-failure copy. Extracted verbatim
- * from SessionContext (Round 03); semantics unchanged.
+ * Room-command readiness and human join-failure copy.
  */
 
 import { getSocket, signalingConfigIssue, probeSignalingHealth } from '../socket';
@@ -8,7 +7,9 @@ import { ConnectError, describeConnectFailure } from '../errors';
 import { diag } from '../diag';
 
 /**
- * Wait until the shared socket is connected, or fail with a CLASSIFIED error.
+ * Wait until the transport can accept a room command, or fail with a classified error.
+ * Lazy transports open their room socket inside that command; a failed old
+ * handshake must not prevent the user's next create/join from trying again.
  *
  * The socket.io transport already retries with bounded exponential backoff
  * (reconnectionAttempts: 60, delay 2–8s, polling fallback), so a single
@@ -19,7 +20,7 @@ import { diag } from '../diag';
  */
 export function ensureSocketConnected(timeoutMs = 16000): Promise<void> {
   const socket = getSocket();
-  if (socket.connected) return Promise.resolve();
+  if (socket.connected || socket.connectsOnDemand) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       cleanup();

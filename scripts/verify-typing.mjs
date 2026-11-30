@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-/** Real two-device typing lifecycle. Run through verify-browser.mjs typing. */
+/** Real two-/three-device typing lifecycle. Run through verify-browser.mjs typing. */
 import assert from 'node:assert/strict';
+import { TOTP } from 'otpauth';
 import { launchBrowser, gotoPage, readLiveCode } from './lib.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3311';
@@ -9,9 +10,10 @@ assert(local(BASE), 'Typing checks must use a private local app');
 const browser = await launchBrowser();
 const BUBBLE = '[data-testid="typing-bubble"]';
 const contexts = [];
-async function device() {
+async function device(name) {
   const context = await browser.newContext({ viewport: { width: 320, height: 720 } });
   contexts.push(context);
+  await context.addInitScript(name => localStorage.setItem('sharetext.deviceName', name), name);
   // Block all external traffic, including alternate production Workers.
   await context.route('**/*', route => local(route.request().url()) ? route.continue() : route.abort());
   await context.routeWebSocket(/.*/, socket => {
@@ -29,8 +31,8 @@ async function absent(page) {
   await page.locator(BUBBLE).waitFor({ state: 'detached', timeout: 2000 });
 }
 try {
-  const a = await device();
-  const b = await device();
+  const a = await device('Studio');
+  const b = await device('Laptop');
   await a.getByRole('button', { name: /^send$/i }).first().click();
   const code = await readLiveCode(a);
   await b.getByRole('button', { name: /^receive$/i }).first().click();
@@ -56,7 +58,7 @@ try {
     Object.defineProperty(visualViewport, 'height', { configurable: true, value: 360 });
     visualViewport.dispatchEvent(new Event('resize'));
   });
-  await b.waitForFunction(() => document.querySelector('.st-room').style.height === '360px');
+  await b.waitForFunction(() => document.querySelector('.st-room').getBoundingClientRect().bottom <= visualViewport.offsetTop + visualViewport.height + 1);
   const bubble = await b.locator(BUBBLE).boundingBox();
   const feed = await b.locator('.room-scroll').boundingBox();
   assert(bubble.y >= feed.y && bubble.y + bubble.height <= feed.y + feed.height,
@@ -123,6 +125,60 @@ try {
   assert.equal(await b.locator(BUBBLE).count(), 0);
   assert.equal(await b.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   console.log('PASS typing preference OFF emits no indicator; 320px has no overflow');
+
+  await ta.fill('');
+  await a.evaluate(() => localStorage.setItem('sharetext.typingIndicator', 'on'));
+  const c = await device('Tablet');
+  // Read the room's persisted credential only to generate its current code;
+  // join through the normal form, without injecting peers or typing state.
+  const { secret, createdAt } = await a.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
+  const totp = new TOTP({ algorithm: 'SHA1', digits: 6, period: 40, secret });
+  await c.getByTestId('home-receive').click();
+  await c.getByTestId('join-code-input').locator('input').first().fill(totp.generate({ timestamp: Date.now() - (createdAt || 0) }));
+  const tc = c.getByTestId('composer');
+  await tc.waitFor({ timeout: 25000 });
+  const tab = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}, `) });
+  const ready = (page, name) => page.getByRole('tab', { name: new RegExp(`^${name}, Ready`) }).waitFor({ timeout: 25000 });
+  await tab(c, 'Studio').click();
+  await ready(c, 'Studio');
+  await tab(a, 'Laptop').click();
+  await ready(a, 'Laptop');
+  await tc.fill('A private thought for Studio');
+  await a.waitForTimeout(500);
+  assert.equal(await a.locator(BUBBLE).count(), 0, 'Another device must not leak typing into the focused Laptop thread');
+  await tab(a, 'Tablet').click();
+  await ready(a, 'Tablet');
+  await visible(a);
+  assert.match(await a.locator(BUBBLE).innerText(), /Tablet.*typing/i);
+  assert.equal(await a.getByTestId('msg-time').count(), 0, 'Named typing must appear in an empty focused thread');
+  console.log('PASS named empty-thread typing is scoped to its device tab');
+
+  await a.getByRole('tab', { name: 'All devices', exact: true }).click();
+  await tab(b, 'Studio').click();
+  await ready(b, 'Studio');
+  await tc.fill('Tablet is still drafting');
+  await b.getByTestId('composer').fill('Laptop is also drafting');
+  await a.waitForFunction(() => {
+    const label = document.querySelector('[data-testid="typing-bubble"]')?.textContent || '';
+    return /Laptop.*typing/i.test(label) && /Tablet.*typing/i.test(label);
+  }, null, { timeout: 3500 });
+  assert.equal(await a.locator(BUBBLE).count(), 1, 'All devices uses one row, naming both live senders');
+  assert.equal(await a.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await b.getByTestId('composer').fill('');
+  await tc.fill('');
+  await absent(a);
+  console.log('PASS All devices names simultaneous typers in one non-overflowing row');
+
+  await tab(b, 'Tablet').click();
+  await ready(b, 'Tablet');
+  await c.getByRole('tab', { name: 'All devices', exact: true }).click();
+  await b.getByTestId('composer').fill('This draft is only for Tablet');
+  await visible(c);
+  assert.match(await c.locator(BUBBLE).innerText(), /Laptop.*typing/i);
+  assert.equal(await a.locator(BUBBLE).count(), 0, 'Focused outgoing typing must not broadcast to Studio');
+  await b.getByTestId('composer').fill('');
+  await absent(c);
+  console.log('PASS outgoing typing stays with the selected recipient');
 } finally {
   await Promise.all(contexts.map(context => context.close()));
   await browser.close();

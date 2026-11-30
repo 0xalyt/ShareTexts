@@ -18,6 +18,8 @@ export interface StoredSession {
   createdAt?: number;
   deviceName?: string;
   partnerName?: string | null;
+  /** Same-room display hints only; membership and availability come from the server/links. */
+  peerLabels?: { id: string; name: string; platform: string }[];
   messages?: ChatMessage[];
   /** Room's Stay Connected state, persisted so a refresh restores the badge. */
   stayConnected?: boolean;

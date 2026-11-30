@@ -2,20 +2,22 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import '../components/ui/task-surfaces.css';
 import { DUR, EASE, SPRING, STAGGER_STEP } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
-import { SceneRoomEnded } from '../components/art/Scenes';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { motion, AnimatePresence } from 'motion/react';
+import { deviceIconFor } from '../components/deviceIcons';
+import { currentDeviceKind } from '../lib/nearby';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
+import { OfflineBanner } from '../components/AnnouncementBar';
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
 import {
   X as X, Plus, Copy, Check, Play, CircleAlert as AlertCircle,
-  ChevronDown, ArrowUp, ShieldCheck, Smartphone, Monitor as Monitor, MonitorSmartphone, Tablet, Users, Pencil,
+  ChevronDown, ArrowUp, ShieldCheck, Pencil,
   ArrowLeftRight as ArrowRightLeft, Info,
-  RefreshCw, Link as Link2, FileText,
+  RefreshCw, Link as Link2, FileText, Download,
 } from 'lucide-react';
 import { ClipboardPaste } from 'lucide-react';
 import { FileTypeIcon } from '../components/FileTypeIcon';
@@ -37,7 +39,11 @@ import { SettingsOverlay } from '../components/SettingsOverlay';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
-import { saveDraft, loadDraft, clearDraft, ComposerDraft } from '../lib/draftStore';
+import { clearDraft } from '../lib/draftStore';
+import { useRoomDraft } from '../lib/useRoomDraft';
+import { messageInDeviceTab, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
+import { DeviceTabs } from '../components/DeviceTabs';
+import { DevicePicker, RecipientSummary } from '../components/DevicePicker';
 import { composerIntentGeneration } from '../lib/composerIntent';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { hasOpenLayer } from '../lib/layers';
@@ -53,7 +59,6 @@ const modKey = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? n
 /** A coarse pointer means a phone keyboard: Return makes a new line there and
  *  the orange circle sends (DESIGN §19). Desktop keeps Enter-to-send. */
 const isTouchDevice = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
-import { DevicePicker, RecipientSummary } from '../components/DevicePicker';
 import { hapticArrive } from '../lib/haptics';
 import { RecipientStrip } from '../components/RecipientStrip';
 
@@ -72,29 +77,29 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // lands later still speaks the CURRENT language.
   const tRef = useRef(t);
   tRef.current = t;
-  const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient , sendTyping } = useSession();
+  const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab } = useSession();
+  const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
+  const activeDevice = peers.find(peer => peer.id === activeDeviceId);
+  const draftKey = roomDraftKey(session.roomId, activeDeviceId);
+  const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   // Multi-device room state (calm defaults): the picker opens on demand; the
   // rest of the room doesn't change just because the roster grew.
-  const [pickerOpen, setPickerOpen] = useState(false);
   // The scroll pane itself, so the pull gesture can attach native listeners.
   const [pullEl, setPullEl] = useState<HTMLDivElement | null>(null);
   const others = useMemo(() => peers.filter(p => !p.isSelf), [peers]);
+  const connected = others.filter(peer => peer.link === 'connected').length;
+  const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   const isMultiRoom = others.length > 1;
+  const showRoomCount = peers.length > 0 && others.length !== 1;
   // A phone on phones, a screen on desktops — the "who am I talking to" chips
   // in the standalone header must match the device the user is actually on.
-  const isMobileDevice = (() => {
-    if (typeof navigator === 'undefined') return false;
-    return /Android|webOS|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  })();
-  const ThisDeviceIcon = isMobileDevice ? Smartphone : Monitor;
+  const ThisDeviceIcon = deviceIconFor(currentDeviceKind());
   // The other device reports its own platform. It is not necessarily the
   // opposite of this one (two computers and two phones are ordinary rooms).
   const partnerPlatform = others[0]?.platform;
-  const PartnerDeviceIcon = isMultiRoom ? Users
-    : partnerPlatform === 'phone' ? Smartphone
-    : partnerPlatform === 'tablet' ? Tablet
-    : partnerPlatform === 'desktop' ? Monitor
-    : MonitorSmartphone;
+  const PartnerDeviceIcon = deviceIconFor(showRoomCount ? 'group' : partnerPlatform);
   // Rename-this-device lives inside the connection details popover in
   // standalone mode (the paired screen owns it on desktop instead).
   const [editingName, setEditingName] = useState(false);
@@ -115,7 +120,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     if (clean) setDeviceName(clean);
     setEditingName(false);
   };
-  const [inputText, setInputText] = useState('');
   useEffect(() => {
     const pasteShortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'v' || hasOpenLayer()) return;
@@ -126,42 +130,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     window.addEventListener('keydown', pasteShortcut);
     return () => window.removeEventListener('keydown', pasteShortcut);
   }, []);
-  // Multiple staged attachments per send (up to 20) — each file becomes its
-  // own transfer bubble on send, but they're picked together in one message.
-  const [attachments, setAttachments] = useState<(Attachment & { file: File })[]>([]);
-  const [pendingShares, setPendingShares] = useState<NonNullable<ComposerDraft['pendingShares']>>([]);
-  // ---- Draft persistence: text + attachments survive an accidental refresh.
-  // Restore on mount, save (debounced) on every change, clear on send. The
-  // draft is keyed by room, so switching rooms never mixes composers. A
-  // ready flag prevents the empty initial state from overwriting the stored
-  // draft before the async restore lands.
-  const [draftReady, setDraftReady] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    void loadDraft(session.roomId).then((d) => {
-      if (cancelled) return;
-      // Restore first. Pickup below adds a share's text AND files together,
-      // only once the full batch fits beside this saved draft.
-      if (!d) { setDraftReady(true); return; }
-      setInputText(d.text);
-      setAttachments(d.attachments.filter(a => a.file && a.file.size > 0));
-      setPendingShares(d.pendingShares ?? []);
-      setDraftReady(true);
-    });
-    return () => { cancelled = true; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.roomId]);
-  useEffect(() => {
-    if (!draftReady || !session.roomId) return;
-    const generation = composerIntentGeneration();
-    const t = setTimeout(() => {
-      // Teardown can precede this effect's cleanup during an exit animation.
-      if (generation !== composerIntentGeneration()) return;
-      const draft: ComposerDraft = { text: inputText, attachments, pendingShares, updatedAt: Date.now() };
-      void saveDraft(session.roomId, draft);
-    }, 250);
-    return () => clearTimeout(t);
-  }, [inputText, attachments, pendingShares, session.roomId, draftReady]);
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showConnectionDetails, setShowConnectionDetails] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -194,8 +162,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   };
   // Escape leaves selection mode (after closing menus — same handler below).
   useEffect(() => {
-    if (selectMode && session.messages.length === 0) exitSelectMode();
-  }, [selectMode, session.messages.length]);
+    if (selectMode && messages.length === 0) exitSelectMode();
+  }, [selectMode, messages.length]);
   // One-time notice when the auto-disambiguation renamed this device. On
   // desktop the pairing summary shows it; on mobile (fullscreen room, no
   // summary) the details sheet is the honest place to explain the rename.
@@ -236,7 +204,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // "Other device connected" toast — the alert both sides get when the
   // room opens, so the creator sees the joiner arrive even when the
   // handshake was too fast to catch on the pairing screen.
-  const initialMessageIds = useRef(new Set(session.messages.map(m => m.id)));
+  const initialMessageIds = useRef(new Set(messages.map(m => m.id)));
   const arrivalIds = useRef(new Set<string>());
   const [arrivalPulse, setArrivalPulse] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -252,7 +220,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   useOverscroll(scrollRef);
   const atBottomRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  const prevCountRef = useRef(session.messages.length);
+  const prevCountRef = useRef(messages.length);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
@@ -273,7 +241,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   useEffect(() => {
     return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [previewUrls]);
-  const disconnected = !session.partnerConnected && session.connectionType === 'disconnected';
+  const destinationReady = roomHasReadyRecipient(peers, activeDeviceId ? [activeDeviceId] : recipients, session.partnerConnected);
+  const disconnected = activeDeviceId || peers.length > 0
+    ? !destinationReady
+    : !session.partnerConnected && session.connectionType === 'disconnected';
+  const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : others.length === 1 ? others[0].name : peers.length === 0 ? session.partnerName : undefined;
   // Truthful attribution for the disconnect banner: when THIS device loses
   // its network, the honest sentence is "your device is offline" — not the
   // false claim that the peer left. navigator.onLine + live events, so the
@@ -296,7 +268,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // while every seat is live), so the seat counts decide the dot and its
   // colour — never "4 ready" painted in the warning tone.
   const headerReadyCount = others.filter(p => p.link === 'connected').length;
-  const headerHealthy = others.length > 1 ? headerReadyCount === others.length : partnerLinkHealthy;
+  const headerHealthy = !disconnected && (others.length > 1 ? headerReadyCount === others.length : partnerLinkHealthy);
   // The session's start, as people say it: "07:24 PM" today, else "Sep 19,
   // 07:24 PM" — shaped by the APP language via format.ts (B16). Computed
   // once per room — createdAt never changes mid-room, lang can.
@@ -321,8 +293,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // writes the expiry into session state, so the UI has one source of truth
   // and no listener to lose; the tick makes the TTL visible without a frame.
   const [typingTick, setTypingTick] = useState(0);
-  const peerTypingUntil = session.peerTypingUntil ?? 0;
-  const peerTyping = peerTypingUntil > Date.now();
+  const typingPeers = others.filter(peer =>
+    (!activeDeviceId || peer.id === activeDeviceId) && (session.peerTypingById?.[peer.id] ?? 0) > now);
+  const peerTyping = typingPeers.length > 0;
+  const peerTypingLabel = isMultiRoom
+    ? typingPeers.map(peer => t('chat.typingName', { name: peer.name })).join(' · ')
+    : undefined;
   const typingSender = useRef<ReturnType<typeof createTypingSender> | null>(null);
   if (!typingSender.current) {
     typingSender.current = createTypingSender((state) => {
@@ -347,12 +323,20 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     const timer = setInterval(() => setTypingTick((n) => n + 1), TYPING_TIMING.ttl / 2);
     return () => clearInterval(timer);
   }, []);
+  useEffect(() => {
+    typingSender.current?.stop();
+    setSelection(new Set());
+    setSelectMode(false);
+    setErrorMsg(null);
+    setComposerTouched(false);
+    setShowAttachmentMenu(false);
+  }, [activeDeviceId]);
   const lastOwnId = useMemo(() => {
-    for (let i = session.messages.length - 1; i >= 0; i--) {
-      if (session.messages[i].sender === 'me') return session.messages[i].id;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].sender === 'me') return messages[i].id;
     }
     return null;
-  }, [session.messages]);
+  }, [messages]);
   const yesterdayKey = dateKeyOf(now - 86_400_000);
   // Keep the composer exactly as tall as its content (1 line = 44px), growing
   // smoothly up to 30vh. Without this the textarea sits at its default
@@ -371,29 +355,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       : 44;
     el.style.height = Math.max(44, next) + 'px';
   }, [inputText]);
-  // Keyboard-safe height: when the on-screen keyboard opens, the visual
-  // viewport shrinks while 100dvh doesn't. Track it so the composer stays
-  // pinned above the keyboard (the primary mobile input surface).
-  //
-  // The visible area is `vv.height - vv.offsetTop` — offsetTop is the space
-  // ABOVE the visual viewport (e.g. collapsed browser chrome), and counting
-  // it in the container height is what produced the "huge gap" between the
-  // composer and the keyboard on some devices. Focus/blur are also tracked:
-  // Android fires a resize when the keyboard opens but can fire blur before
-  // the viewport restores, leaving a stale shrunken height behind.
-  const [visualHeight, setVisualHeight] = useState<number | null>(null);
+  // A keyboard can cover part of 100dvh without resizing the layout viewport.
+  // Track the visible bottom in layout coordinates, including viewport panning;
+  // subtract the covered area from this pane, which already excludes its header.
+  const [visibleBottom, setVisibleBottom] = useState<number | null>(null);
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    // Baseline: the tallest visual viewport we've seen is the keyboard-closed
-    // height. Detecting "shrunk" against a running max (not innerHeight) is
-    // robust on Android, where innerHeight also shrinks with the keyboard.
-    let maxHeight = vv.height;
-    const update = () => {
-      maxHeight = Math.max(maxHeight, vv.height);
-      const shrank = vv.height < maxHeight - 120; // keyboard open
-      setVisualHeight(shrank ? Math.max(0, vv.height - vv.offsetTop) : null);
-    };
+    const update = () => setVisibleBottom(Math.max(0, vv.offsetTop + vv.height));
     update();
     vv.addEventListener('resize', update);
     vv.addEventListener('scroll', update);
@@ -419,10 +388,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   };
   useEffect(() => {
     const prev = prevCountRef.current;
-    const count = session.messages.length;
+    const count = messages.length;
     prevCountRef.current = count;
     if (count <= prev) return;
-    const last = session.messages[count - 1];
+    const last = messages[count - 1];
     if (last?.sender === 'partner') {
       // The one receive moment that earns a pulse: something arrived.
       if (!last.attachment) { hapticArrive(); setArrivalPulse(last.id); }
@@ -435,7 +404,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     if (!disconnected && atBottomRef.current) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [session.messages, disconnected]);
+  }, [messages, disconnected]);
   // Honest seen receipts: THIS component is the room viewer. Register on
   // mount; claim seen whenever the message list changes while mounted — the
   // context side double-checks visibility, so a backgrounded tab never lies.
@@ -445,23 +414,23 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   }, [registerRoomViewer]);
   useEffect(() => {
     claimSeen();
-  }, [claimSeen, session.messages.length]);
+  }, [claimSeen, messages, activeDeviceId]);
   useEffect(() => {
-    const arrivals = session.messages.filter(message => message.sender === 'partner'
+    const arrivals = messages.filter(message => message.sender === 'partner'
       && message.attachment?.status === 'complete'
       && !initialMessageIds.current.has(message.id) && !arrivalIds.current.has(message.id));
     if (!arrivals.length) return;
     arrivals.forEach(message => arrivalIds.current.add(message.id));
     hapticArrive();
     setArrivalPulse(arrivals[arrivals.length - 1].id);
-  }, [session.messages]);
+  }, [messages]);
   // Announce every new inbound item once, with its actual sender's name.
   // Arrival feedback above owns the haptic so a completion never ticks twice.
-  const announcedStatuses = useRef(new Map(session.messages.map(message => [message.id, message.attachment?.status ?? 'text'])));
+  const announcedStatuses = useRef(new Map(messages.map(message => [message.id, message.attachment?.status ?? 'text'])));
   useEffect(() => {
     const tr = tRef.current;
     const arrivals: string[] = [];
-    for (const message of session.messages) {
+    for (const message of messages) {
       if (message.sender === 'me') continue;
       const status = message.attachment?.status ?? 'text';
       if (announcedStatuses.current.get(message.id) === status) continue;
@@ -476,7 +445,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       else if (status === 'text') arrivals.push(name ? tr('chat.messageFrom', { name }) : tr('chat.messageReceived'));
     }
     if (arrivals.length) setAnnouncement(arrivals.join(' '));
-  }, [session.messages]);
+  }, [messages]);
   // "Connected" toast — fire ONCE per room, the moment the channel first
   // opens (room entry), never again for the life of the room. The old
   // condition re-ran on every message/connection-type blip, so the toast
@@ -843,39 +812,34 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const sendingRef = useRef(false);
   const handleSend = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (sendingRef.current) return;
+    if (sendingRef.current || !draftReady) return;
     if (!inputText.trim() && attachments.length === 0) return;
-    if (disconnected) {
-      // The send button is already disabled here, but Enter reaches this
-      // handler, and returning silently made a fast typist believe the message
-      // had gone: no bubble, no error, and the text still sitting in the box.
-      // Say the true thing and keep the draft — nothing is cleared below.
-      setErrorMsg(t('room.waiting'));
+    if (!destinationReady) {
+      // The named notice explains this destination; keep the draft without
+      // adding a second, urgent-looking connection warning on Enter.
       return;
     }
-    // Multi-device: any chosen recipient routes the send through the fan-out
-    // scheduler (messageEngine.sendToRecipients — 1 selected → targeted; none
-    // → every other live device). Clearing the selection afterwards is
-    // deliberate — the next send starts unaddressed, never silent broadcast.
-    const fanout = session.recipients && session.recipients.length >= 1;
     sendingRef.current = true;
     try {
+    let queued = false;
+    const onQueued = () => { queued = true; };
     if (attachments.length > 0) {
       // Each staged file goes as its own transfer (its own bubble + progress
       // + resume), so 20 files become 20 reliable transfers — not one giant
       // multi-blob message that would restart from zero on any hiccup.
       attachments.forEach((a, i) => {
         const { file, ...attachmentMeta } = a;
-        sendMessage(inputText, attachmentMeta, file, i);
+        void sendMessage(inputText, attachmentMeta, file, i, onQueued);
       });
     } else {
-      sendMessage(inputText);
+      void sendMessage(inputText, undefined, undefined, 0, onQueued);
     }
+    if (!queued) return;
     typingSender.current?.stop();
     setInputText('');
     setAttachments([]);
-    if (fanout) clearRecipients();
-    void clearDraft(session.roomId);
+    // A device tab stays addressed until the user chooses another tab.
+    if (draftKey) void clearDraft(draftKey);
     // Dismiss the on-screen keyboard after sending — on TOUCH only. A
     // desktop click on the send button used to blur the textarea too,
     // killing the type → click → type flow.
@@ -903,7 +867,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Copy the selected messages verbatim, in chronological order. Uses the
   // same execCommand fallback as per-message copy.
   const copySelected = async () => {
-    const texts = session.messages.filter(m => selection.has(m.id)).map(m => m.text).filter(x => x.trim());
+    const texts = messages.filter(m => selection.has(m.id)).map(m => m.text).filter(x => x.trim());
     if (texts.length === 0) return;
     try {
       await navigator.clipboard.writeText(texts.join('\n\n'));
@@ -983,7 +947,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     <div
       data-app-state="connected"
       className={cn("st-room relative flex flex-col bg-apple-canvas dark:bg-night-950 font-sans", panelMode === "embedded" ? "h-full" : "h-dvh")}
-      style={visualHeight ? { height: `${visualHeight}px` } : undefined}
+      style={visibleBottom == null ? undefined : { maxHeight: `max(0px, calc(100% - max(0px, 100dvh - ${visibleBottom}px)))` }}
       // The WHOLE room is the drop surface: header, messages, composer —
       // release anywhere. The messages list keeps its own handlers too;
       // the outer ones catch everything they miss (bubbling makes both
@@ -1019,7 +983,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               identity, and two truncated names + icons cannot share 375px
               with the header controls (they collided before). Your own name
               lives one tap away in the details sheet; sm+ shows the pair. */}
-          <span className="hidden sm:shrink-0 sm:flex sm:items-center sm:justify-center w-8 h-8 rounded-[12px] bg-ember/10 border border-ember/20 text-ember">
+          <span className="hidden sm:shrink-0 sm:flex sm:items-center sm:justify-center w-8 h-8 rounded-[12px] bg-interaction border border-apple-divider text-apple-ink">
             <ThisDeviceIcon className="w-4 h-4" />
           </span>
           <span className="hidden sm:flex flex-col items-start min-w-0 leading-tight">
@@ -1055,25 +1019,26 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             <PartnerDeviceIcon className="relative w-4 h-4" />
             {arrivalPulse && !quietMotion && <span key={arrivalPulse} aria-hidden className="st-peer-arrival absolute inset-0 rounded-[12px] bg-ember/20" />}
           </span>
-          {/* One line of truth: who is on the other side, and one word about
-              the link. This bar used to stack three 12px lines — readiness
-              counts above a state line — inside 56px, so a room with a stale
-              seat read "4 devices / 1 connecting / Connected": three
-              statements, two of them contradicting each other, in space for
-              one. The count still exists, but as the same single suffix. */}
+          {/* Count reachable OTHER devices, never this device as a ready seat.
+              Each device's name and individual status already live in its tab. */}
           <span className="flex flex-1 items-center gap-1.5 min-w-0">
             <motion.span
+              data-testid={showRoomCount ? 'room-device-count' : undefined}
               key={session.partnerName || 'paired'}
               initial={session.partnerName ? { opacity: 0, y: 3 } : false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              className="text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 max-w-[calc(100%_-_1rem)] sm:max-w-[190px]"
+              className={cn(
+                'text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 sm:max-w-[190px]',
+                // Only a single peer has a status dot beside its name.
+                showRoomCount ? 'max-w-full' : 'max-w-[calc(100%_-_1rem)]'
+              )}
             >
-              {others.length > 1
-                ? t('room.deviceCount', { count: String(others.length + 1) })
-                : (session.partnerName || t('chat.pairedDevice'))}
+              {showRoomCount
+                ? <><span className="sm:hidden">{t('room.connectedCompact', { count: connected })}</span><span className="hidden sm:inline">{connectedLabel}</span></>
+                : (others[0]?.name || session.partnerName || t('chat.pairedDevice'))}
             </motion.span>
-            <span
+            {!showRoomCount && <><span
               aria-hidden
               className={cn(
                 'shrink-0 w-1 h-1 rounded-full',
@@ -1091,25 +1056,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   : 'text-status-warning-ink dark:text-status-warning-ink-dark'
               )}
             >
-              {others.length > 1
-                ? (() => {
-                    const ready = others.filter(p => p.link === 'connected').length;
-                    const connecting = others.filter(p => p.link === 'connecting' || p.link === 'reconnecting').length;
-                    const offline = others.filter(p => p.link === 'offline').length;
-                    const parts: string[] = [];
-                    if (ready) parts.push(t('room.readyCount', { count: String(ready) }));
-                    if (connecting) parts.push(t('room.connectingCount', { count: String(connecting) }));
-                    if (offline) parts.push(t('room.offlineCount', { count: String(offline) }));
-                    return parts.join(' · ');
-                  })()
-                : disconnected
+              {disconnected
                   ? t('chat.disconnected')
                   : session.connectionType === 'connecting'
                     ? t('chat.reconnecting')
                     : session.connectionType === 'direct' || session.connectionType === 'local'
                       ? t('chat.directBadge')
                       : t('common.connected')}
-            </span>
+            </span></>}
           </span>
         </button>
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -1152,8 +1106,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {/* The two devices — tap your name to rename; the other device
                   sees the change immediately. */}
               <div className="flex items-center gap-2">
-                <div className="flex-1 flex flex-col items-center gap-1 rounded-[12px] bg-ember/5 dark:bg-azure-400/5 border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
-                  <ThisDeviceIcon className="w-5 h-5 text-ember dark:text-azure-400" />
+                <div className="flex-1 flex flex-col items-center gap-1 rounded-[12px] bg-apple-parchment border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
+                  <ThisDeviceIcon className="w-5 h-5 text-apple-ink dark:text-white" />
                   {editingName ? (
                     <input
                       autoFocus
@@ -1166,7 +1120,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                       }}
                       aria-label={t('pair.renameField')}
                       maxLength={32}
-                      className="w-full min-h-[44px] text-center text-[16px] sm:text-[12px] font-medium text-apple-ink dark:text-white bg-transparent border-b border-ember/50 dark:border-azure-400/50 outline-none"
+                      className="w-full min-h-[44px] text-center text-[16px] sm:text-[12px] font-medium text-apple-ink dark:text-white bg-transparent border-b border-focus/50 outline-none"
                     />
                   ) : (
                     <button
@@ -1211,8 +1165,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {/* One-time auto-rename explanation (mobile joiners never see
                   the desktop summary) — dismissible. */}
               {nameNoticeOpen && (
-                <div role="status" className="mt-3 flex items-start gap-2 p-2.5 rounded-[12px] bg-ember/8 dark:bg-azure-400/10 border border-ember/15 dark:border-azure-400/15 text-[12px] text-apple-ink-muted dark:text-white/60 leading-snug">
-                  <Info className="w-3.5 h-3.5 text-ember dark:text-azure-400 shrink-0 mt-px" />
+                <div role="status" className="mt-3 flex items-start gap-2 p-2.5 rounded-[12px] bg-apple-parchment border border-apple-divider text-[12px] text-apple-ink-muted dark:text-white/60 leading-snug">
+                  <Info className="w-3.5 h-3.5 text-apple-ink dark:text-white shrink-0 mt-px" />
                   <span className="flex-1">{t('pair.autoRename', { name: session.deviceName })}</span>
                   <button
                     onPointerDown={() => setNameNoticeOpen(false)}
@@ -1228,22 +1182,21 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         </OverlaySheet>
       </div>
       </>)} {/* Connected toast — the "alert" when the other device arrives. */}
-      {/* Disconnect banner */}
-      <AnimatePresence>
+      <OfflineBanner inline />
+      <DeviceTabs onAddDevice={() => setInviteOpen(true)} />
+      <OverlaySheet open={inviteOpen} onClose={() => setInviteOpen(false)} label={t('tabs.add')} maxWidth={420} testId="add-device-sheet">
+        <h2 className="text-[20px] font-medium tracking-[-0.02em] pr-9 text-apple-ink dark:text-white">{t('tabs.add')}</h2>
+        <p className="mt-2 text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>
+        {session.secret && <PairingMini secret={session.secret} createdAt={session.createdAt} className="mt-6" />}
+      </OverlaySheet>
+      {/* One quiet, scoped notice; an offline tab does not close the room. */}
         {disconnected && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            role="status"
-            className="overflow-hidden bg-status-warning/10 border-b border-status-warning/20"
-          >
-            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-2 text-[13px] font-medium text-status-warning-ink dark:text-status-warning-ink-dark">
-              <span className="flex items-center gap-2 min-w-0">
-                <span className="w-2 h-2 rounded-full bg-status-warning animate-pulse shrink-0" />
-                {/* min-w-0 lets the sentence wrap on narrow screens instead
-                    of pushing the code chip out of the row. */}
-                <span className="min-w-0">{!deviceOnline ? t('banner.deviceOffline') : t('banner.peerGone')}</span>
+          <div>
+            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-3 text-[13px] text-apple-ink-muted dark:text-white/65">
+              <span id="room-offline-notice" role="status" className="min-w-0 break-words">
+                {!deviceOnline ? t('banner.deviceOffline') : disconnectedDeviceName
+                  ? t('banner.deviceGone', { name: disconnectedDeviceName })
+                  : t('banner.peerGone')}
               </span>
               {/* The code is the room's lifeline while waiting: shrink the
                   sentence first, never let the digits wrap — a code broken
@@ -1252,7 +1205,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 <span
                   data-testid="banner-rejoin-code"
                   title={t('details.rejoinNote')}
-                  className="hidden sm:flex shrink-0 items-center gap-1.5 font-sans tnum text-[13px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-status-warning/15 rounded-full px-2.5 py-1"
+                  className="hidden sm:flex shrink-0 items-center gap-1.5 font-sans tnum text-[13px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2.5 py-1"
                 >
                   <LiveRejoinCode secret={session.secret} createdAt={session.createdAt} />
                 </span>
@@ -1261,7 +1214,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 data-testid="reconnect"
                 onPointerDown={startReconnectFeedback}
                 disabled={reconnecting}
-                className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-status-warning/15 hover:bg-status-warning/25 disabled:opacity-60 transition-colors active:scale-[0.97] shrink-0 flex items-center gap-1.5"
+                className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] disabled:opacity-60 transition-colors active:scale-[0.96] shrink-0 flex items-center gap-1.5"
               >
                 {/* In-flight acknowledgment: the arrow spins while the
                     handshake runs and the label says so — a tap always
@@ -1273,9 +1226,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 {reconnecting ? t('pair.reconnecting') : t('banner.reconnect')}
               </button>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
       {/* Messages */}
       <div className="relative flex-1 min-h-0">
       <div
@@ -1299,6 +1251,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             instead of hanging from the top of the pane with a dead plane
             underneath. min-height (not a fixed height) is what keeps the
             first message reachable once the thread overflows. */}
+        <div className="contents"
+          role="tabpanel"
+          id="device-thread"
+          key={activeDeviceId ?? 'all'}
+          aria-labelledby={activeDeviceId ? `device-tabs-tab-${activeDeviceId}` : 'device-tabs-tab-all'}
+        >
         <div
           className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}
           role="log"
@@ -1306,36 +1264,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           aria-relevant="additions"
           aria-label={t('chat.threadAria')}
         >
-          {session.messages.length === 0 ? (
-            // Empty room: the room's first real surface, and the one every
-            // session sees. It used to be a 168px drawing centred in a 400px
-            // void with three pill chips underneath — the empty-state template
-            // every generated app ships, identical in every room. Now it is a
-            // handover: a smaller drawing, the destination stated as a
-            // sentence, and three quiet text actions that read as things to do
-            // rather than buttons bolted to the middle of nothing.
-            // The arrival toast floats at top-[76px]; while it is up, the
-            // first line of the thread steps down instead of being cut in
-            // half by it. One 40px shift, once per room, then back.
-            <div
-              className={cn(
-                'flex-1 flex flex-col justify-center min-h-0 py-6 transition-[padding] duration-300 ease-out',
-              )}
-            >
-              {disconnected ? (
-                <div className="flex flex-col items-start max-w-[420px]">
-                  <SceneRoomEnded size={112} className="text-apple-ink dark:text-white" />
-                  <p className="text-[18px] font-normal tracking-[-0.01em] text-apple-ink dark:text-white mt-4">
-                    {t('chat.peerOffline.title')}
-                  </p>
-                  <p className="text-[13px] text-apple-ink-muted dark:text-white/60 max-w-[300px] leading-relaxed mt-1.5">
-                    {t('chat.peerOffline.body')}
-                  </p>
-                </div>
-              ) : (
-                <div data-testid="room-empty" className="flex-1" />
-              )}
-            </div>
+          {messages.length === 0 ? (
+            <div data-testid="room-empty" className="flex-1" />
           ) : (
             <>
               {/* Pushes a short thread to the bottom of the pane. It collapses
@@ -1343,10 +1273,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   it can never clip the first message. */}
               <div aria-hidden className="grow" />
               <AnimatePresence initial={false}>
-                {roomMessageGroups(session.messages, isMultiRoom).map(group => {
+                {roomMessageGroups(messages, isMultiRoom).map(group => {
                   const { msg: first, idx: firstIndex } = group[0];
                   const sepKey = dateKeyOf(first.timestamp);
-                  const showSep = firstIndex === 0 || dateKeyOf(session.messages[firstIndex - 1].timestamp) !== sepKey;
+                  const showSep = firstIndex === 0 || dateKeyOf(messages[firstIndex - 1].timestamp) !== sepKey;
                   const sepLabel = sepKey === todayKey ? t('time.today') : sepKey === yesterdayKey ? t('time.yesterday') : fmtDayHeading(lang, first.timestamp);
                   return (
                   <React.Fragment key={first.id}>
@@ -1359,7 +1289,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     )}
                   <RoomFileGroup messages={group.map(item => item.msg)}>
                   {group.map(({ msg, idx }) => {
-                  const prev = idx > 0 ? session.messages[idx - 1] : undefined;
+                  const prev = idx > 0 ? messages[idx - 1] : undefined;
                   // §19 grouping: a run of messages from one sender is one
                   // block. A five-minute silence breaks the block even when
                   // the sender has not changed, because the time has.
@@ -1371,30 +1301,27 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                       <MessageCard
                         msg={msg}
                         arrival={msg.sender === 'partner' && msg.attachment && !initialMessageIds.current.has(msg.id)
-                          ? session.messages.find(m => m.sender === 'partner' && m.attachment)?.id === msg.id ? 'first-file' : 'file'
+                          ? messages.find(m => m.sender === 'partner' && m.attachment)?.id === msg.id ? 'first-file' : 'file'
                           : undefined}
                         showMeta={showMeta}
                         showStateWord={isLastOwn}
-                        isGroupStart={idx === 0 || session.messages[idx - 1].sender !== msg.sender}
-                        isGroupEnd={idx === session.messages.length - 1 || session.messages[idx + 1].sender !== msg.sender}
+                        isGroupStart={idx === 0 || messages[idx - 1].sender !== msg.sender}
+                        isGroupEnd={idx === messages.length - 1 || messages[idx + 1].sender !== msg.sender}
                         selectMode={selectMode}
                         selected={selection.has(msg.id)}
                         onToggleSelect={() => toggleSelected(msg.id)}
                         onLongPressStart={enterSelectMode}
-                      />
-                      {/* Sender-side fan-out truth: ONE logical share renders
-                          once, with a per-recipient summary beneath it (partial
-                          success, per-device retry/cancel). Receivers never see
-                          this — their cards stay the clean 1-to-1 shape. */}
-                      {msg.sender === 'me' && (msg.attachment?.recipients || msg.textRecipients) && (
+                        receipt={msg.sender === 'me' && (msg.attachment?.recipients || msg.textRecipients) ? (
                         <RecipientStrip
                           message={msg}
                           recipients={(msg.attachment?.recipients ?? msg.textRecipients)!}
                           nameOf={(id) => peers.find(p => p.id === id)?.name ?? t('picker.unknownDevice')}
                           onRetry={(mid, rid) => { void retryRecipient(mid, rid); }}
                           onCancel={cancelRecipient}
+                          focusedDeviceId={activeDeviceId}
                         />
-                      )}
+                        ) : undefined}
+                      />
                     </React.Fragment>
                   );
                 })}
@@ -1405,10 +1332,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               </AnimatePresence>
             </>
           )}
-          {/* A stable slot keeps messages still and works before the first
-              message too. The live log announces the label, not the dots. */}
+          {/* Reserve the same row before and after the first message. */}
           <div className="min-h-10 shrink-0 flex items-center pt-2" data-testid="typing-slot">
-            {peerTyping && <TypingGhostBubble align="left" />}
+            {peerTyping && <TypingGhostBubble align="left" label={peerTypingLabel} />}
           </div>
           <AnimatePresence>
             {showJump && (
@@ -1425,6 +1351,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             )}
           </AnimatePresence>
           <div ref={messagesEndRef} />
+        </div>
         </div>
       </div>
         {/* Selection-mode floating bar (bencho selection list): count, copy,
@@ -1464,10 +1391,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           )}
         </AnimatePresence>
         {dragOver && (
-          <div className="absolute inset-0 z-20 m-2 rounded-[24px] border-2 border-dashed border-ember dark:border-azure-400 bg-ember/10 dark:bg-azure-400/10 pointer-events-none flex items-center justify-center">
-            <div className="flex flex-col items-center gap-2 px-8 py-6 bg-white dark:bg-surface-dark rounded-[24px] border border-ember/20 dark:border-azure-400/20">
-              <div className="w-12 h-12 rounded-full bg-ember/10 dark:bg-azure-400/10 flex items-center justify-center">
-                <ArrowUp className="w-5 h-5 text-ember dark:text-azure-400" />
+          <div className="absolute inset-0 z-20 m-2 rounded-[24px] border-2 border-dashed border-ember dark:border-azure-400 bg-interaction pointer-events-none flex items-center justify-center">
+            <div className="flex flex-col items-center gap-2 px-8 py-6 bg-white dark:bg-surface-dark rounded-[24px] border border-apple-divider dark:border-white/10">
+              <div className="w-12 h-12 rounded-full bg-interaction flex items-center justify-center">
+                <ArrowUp className="w-5 h-5 text-apple-ink dark:text-white" />
               </div>
               <span className="text-[16px] font-medium text-apple-ink dark:text-white">{t('chat.drop.title')}</span>
               <span className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('chat.drop.subtitle')}</span>
@@ -1479,11 +1406,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           edge (breathing room + safe area) instead of gluing to it, where
           thumbs and browser chrome crowd it. */}
       <div className="p-3 sm:p-5 bg-white/85 dark:bg-night-900/92 border-t border-black/[0.06] dark:border-white/[0.04] shadow-[0_-12px_28px_-20px_rgba(31,27,21,0.45)] dark:shadow-[0_-12px_30px_-18px_rgba(0,0,0,0.75)] z-10 pb-[max(env(safe-area-inset-bottom),10px)] sm:pb-5 relative">
-        <form onSubmit={handleSend} className="max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col gap-2">
+        <form onSubmit={handleSend} inert={!draftReady || undefined} aria-busy={!draftReady} className="max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col gap-2">
           {/* Multi-device recipient row — visible the moment the room has
               more than one other device. The user always knows WHERE content
               will go BEFORE pressing send; one-recipient rooms never see it. */}
-          {others.length >= 2 && (
+          {!activeDeviceId && others.length >= 2 && (
             <div className="relative" data-testid="recipient-row">
               <RecipientSummary
                 peers={peers}
@@ -1528,7 +1455,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           {inputText.length >= 1024 && (
             <div className="hidden sm:flex items-center justify-end gap-1.5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65 px-1" aria-live="polite">
               {isLargeInput && (
-                <span className="text-ember dark:text-azure-400 font-medium">{t('composer.largePayload')}</span>
+                <span className="text-apple-ink dark:text-white font-medium">{t('composer.largePayload')}</span>
               )}
               <span className={cn('tnum', isLargeInput && 'font-medium')}>{formatBytes(inputBytes)}</span>
             </div>
@@ -1559,12 +1486,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 ~100ms to as much as 2000ms (measured, verify-quality). The
                 rim, specular and graded fill cost a single paint and read
                 the same at this size; the blur stays on static chrome. */}
-            <motion.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:ring-2 focus-within:ring-ember transition-shadow">
+            <motion.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2 transition-shadow">
             <ShortcutHints />
 
             {/* Multi-attachment preview strip — up to 20 files, each with a
                 circular remove button that's always visible and tappable. */}
-            <AnimatePresence>
+            <AnimatePresence key={draftKey}>
               {attachments.length > 0 && (
                 <motion.div
                   initial={quietMotion ? false : { opacity: 0 }}
@@ -1642,9 +1569,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
                   className="overflow-hidden"
                 >
-                  <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-apple-blue/[0.07] dark:bg-apple-blue/[0.12] border border-apple-blue/15">
-                    <Link2 className="w-3.5 h-3.5 text-apple-blue shrink-0" />
-                    <span className="text-[12px] font-medium text-apple-blue truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
+                  <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-interaction border border-apple-divider dark:border-white/10">
+                    <Link2 className="w-3.5 h-3.5 text-apple-ink shrink-0" />
+                    <span className="text-[12px] font-medium text-apple-ink truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
                     <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65 truncate flex-1 min-w-0" dir="ltr">{composerLinkUrl}</span>
                   </div>
                 </motion.div>
@@ -1682,7 +1609,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                           aria-label={label}
                           data-testid={`format-${kind}`}
                           onClick={() => applyFormatting(kind)}
-                          className="w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-ember dark:hover:text-azure-400 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+                          className="w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                         >
                           {glyph}
                         </button>
@@ -1729,15 +1656,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 },
                 // The destination is the only hint a quiet two-device room
                 // needs. Multi-device rooms keep a neutral short invitation.
-                placeholder: !isMultiRoom && session.partnerName
-                  ? t('composer.to', { name: session.partnerName })
+                placeholder: activeDevice || (!isMultiRoom && session.partnerName)
+                  ? t('composer.to', { name: activeDevice?.name ?? session.partnerName })
                   : t('composer.placeholderShort'),
                 'aria-label': t('composer.aria'),
+                'aria-describedby': disconnected ? 'room-offline-notice' : undefined,
                 'aria-keyshortcuts': 'Enter Control+V Meta+V',
                 title: t('composer.title'),
               }}
               onSend={handleSend}
-              sendDisabled={(!inputText.trim() && attachments.length === 0) || (!session.partnerConnected && !(recipients.length > 0) && !isMultiRoom)}
+              sendDisabled={!draftReady || !destinationReady || (!inputText.trim() && attachments.length === 0)}
               sendLabel={t('composer.send')}
               sendTestId="send"
             />

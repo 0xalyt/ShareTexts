@@ -143,11 +143,16 @@ const MAX_DEVICES = 24;
 const KINDS = new Set(['phone', 'tablet', 'desktop']);
 
 /** Coarse device kind from the user agent — display hint only. */
-export function detectDeviceKind(ua: string): 'phone' | 'tablet' | 'desktop' {
+export function detectDeviceKind(ua: string, touchPoints = 0): 'phone' | 'tablet' | 'desktop' {
+  if (/Macintosh/i.test(ua) && touchPoints > 1) return 'tablet'; // iPadOS desktop user agent
   if (/iPad|Tablet/i.test(ua)) return 'tablet';
   if (/Android.*Mobile|iPhone|iPod|Windows Phone/i.test(ua)) return 'phone';
   if (/Android/i.test(ua)) return 'tablet';
   return 'desktop';
+}
+
+export function currentDeviceKind(): 'phone' | 'tablet' | 'desktop' {
+  return typeof navigator === 'undefined' ? 'desktop' : detectDeviceKind(navigator.userAgent, navigator.maxTouchPoints);
 }
 
 /** Short browser label from the user agent — display hint only. */
@@ -468,7 +473,7 @@ export class NearbyPresence {
           deviceId: getOrCreateDeviceId(),
           name: this.name,
           // Display hints for the detection overlay — servers validate+strip.
-          kind: detectDeviceKind(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
+          kind: currentDeviceKind(),
           browser: detectBrowser(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
           model: detectDeviceModel(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
         }, (res: { success?: boolean; ok?: boolean; token?: string; error?: string; code?: string }) => {

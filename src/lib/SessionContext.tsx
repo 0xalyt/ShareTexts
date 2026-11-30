@@ -10,13 +10,14 @@ import { connMachine, mapToConnState } from './connectionState';
 import { startNetStats, stopNetStats } from './netStats';
 import { nearbyPresence } from './nearby';
 import { productEvent } from './telemetry';
+import { sanitizeDeviceName } from './utils';
 import { recordConnection, recordPartnerSeen } from './pairing';
 // Round 03 decomposition: focused session modules (behavior moved verbatim).
 import { loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials, sanitizeStoredMessages, type StoredSession } from './session/persistence';
 // Multi-device room: roster mirror (membership vs. per-device links) and the
 // per-peer connection manager. A participant's link state never mutates
 // another participant's row; the roster store is the single source of truth.
-import { roomRoster, participantIdFor, saveParticipantId, type RosterEntry } from './roomRoster';
+import { roomRoster, participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
 import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded } from './session/deviceIdentity';
 import { sha256Hex } from './session/fileIntegrity';
@@ -26,6 +27,7 @@ import { useSeenReceipts } from './session/seenReceipts';
 import { useMessageEngine } from './session/messageEngine';
 import { useTransferWakeLock } from './session/wakeLock';
 import { discardComposerIntent } from './composerIntent';
+import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
 
 interface SessionContextValue {
   session: SessionState;
@@ -42,7 +44,7 @@ interface SessionContextValue {
     /** 'not_found' = the room is gone; anything else = we could not ask. */
     reason?: 'not_found' | 'unreachable' | 'timeout' | 'config';
   }>;
-  sendMessage: (text: string, attachment?: import('../types').Attachment, file?: File) => void;
+  sendMessage: (text: string, attachment?: import('../types').Attachment, file?: File, batchIndex?: number, onQueued?: () => void) => Promise<void>;
   updateMessageAttachment: (messageId: string, updates: Partial<ChatMessage['attachment']>) => void;
   retryTransfer: (messageId: string) => Promise<void>;
   retryText: (messageId: string) => Promise<void>;
@@ -82,12 +84,16 @@ interface SessionContextValue {
   /** Re-enter the last Stay Connected room from the landing page. Resolves
    *  false when no promise is remembered or the room is truly gone. */
   rejoinStayRoom: () => Promise<boolean>;
-  /** Multi-device room roster (this device included; isSelf marks it). */
+  /** Known room devices, including offline tabs; wire presence stays in RoomRoster. */
   peers: PeerDevice[];
   /** This device's stable participant id in the current room (or null). */
   selfParticipantId: string | null;
   /** Recipients for the NEXT send (participant ids). */
   recipients: string[];
+  activeDeviceId: string | null;
+  readMessageIds: ReadonlySet<string>;
+  markDeviceMessagesRead: (messageIds: string[]) => void;
+  selectDeviceTab: (participantId: string | null) => void;
   toggleRecipient: (participantId: string) => void;
   selectAllRecipients: () => void;
   clearRecipients: () => void;
@@ -106,6 +112,8 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
+  const activeDeviceRef = useRef<string | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState(() => !!loadStoredSession()?.roomId);
   const [session, setSession] = useState<SessionState>(() => {
     const stored = loadStoredSession();
@@ -126,6 +134,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       recipients: []
     };
   });
+
+  // Room-owned, so switching desktop/mobile layout cannot erase unread tabs.
+  const [readMessageIds, setReadMessageIds] = useState(() => new Set(session.messages.map(message => message.id)));
+  const markDeviceMessagesRead = useCallback((messageIds: string[]) => {
+    setReadMessageIds(previous => messageIds.some(id => !previous.has(id)) ? new Set([...previous, ...messageIds]) : previous);
+  }, []);
 
   // One-time identity bootstrap (in session/deviceIdentity.ts).
   useEffect(() => {
@@ -176,8 +190,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   sessionRef.current = session;
   const { chatMountedRef, registerRoomViewer, claimSeen, catchUpSeenOnOpen, sendSeenWhenVisible } =
     useSeenReceipts(
-      useCallback(() => messagesRef.current, []),
-      useCallback(() => peerManagerRef.current, []),
+      useCallback(() => messagesRef.current.filter(message => messageInDeviceTab(message, activeDeviceRef.current)), []),
+      useCallback((participantId?: string) => participantId
+        ? pcmRef.current?.get(participantId) ?? (peerManagerRef.current?.boundId === participantId ? peerManagerRef.current : null)
+        : peerManagerRef.current, []),
     );
   // Message/transfer engine (session/messageEngine.ts): ingestion, dedupe,
   // progress/completion, checksums, push reassembly, send/retry/cancel.
@@ -190,7 +206,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     getRenderMessages: () => sessionRef.current.messages,
     getPeer: () => peerManagerRef.current,
     sendSeenWhenVisible,
-    getRecipients: () => recipientsRef.current,
+    getRecipients: () => activeDeviceRef.current ? [activeDeviceRef.current] : recipientsRef.current,
     // Routed through a ref: ensureLink is defined below (it closes over the
     // room manager refs), and useMessageEngine must not capture a TDZ binding.
     ensureLink: (pid: string) => ensureLinkRef.current(pid),
@@ -203,9 +219,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // picker, room header and composer summary. One subscription per provider
   // — components never poll.
   const [peers, setPeers] = useState<PeerDevice[]>([]);
+  const peerRoomRef = useRef<string | null>(null);
   useEffect(() => {
     const mirror = () => {
-      setPeers(roomRoster.entries().map((e: RosterEntry) => ({ ...e })));
+      const entries = roomRoster.entries();
+      // A presence snapshot can prune a device without erasing its tab/name.
+      // The stable self participant id scopes this UI history to one room.
+      const sameRoom = peerRoomRef.current === roomRoster.selfParticipantId;
+      peerRoomRef.current = roomRoster.selfParticipantId;
+      setPeers(previous => mergeDeviceTabPeers(sameRoom ? previous : [], entries));
+      if (entries.length > 2) {
+        const connected = entries.some(entry => !entry.isSelf && entry.link === 'connected');
+        const connecting = !connected && entries.some(entry => !entry.isSelf && ['connecting', 'reconnecting'].includes(entry.link));
+        setSession(s => s.partnerConnected === connected && s.partnerConnecting === connecting ? s : { ...s, partnerConnected: connected, partnerConnecting: connecting });
+      }
     };
     mirror();
     return roomRoster.subscribe(mirror);
@@ -219,8 +246,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const pcm = pcmRef.current;
     if (!pcm) return;
     pcm.onAnyLinkChange = () => {
-      const liveIds = new Set(roomRoster.otherEntries().filter(e => e.link !== 'offline').map(e => e.id));
-      const anyOpen = pcm.linked().some(id => liveIds.has(id));
+      const anyOpen = roomRoster.otherEntries().some(entry => entry.link === 'connected');
       setSession(s => (s.partnerConnected === anyOpen ? s : { ...s, partnerConnected: anyOpen }));
     };
     return () => { if (pcmRef.current) pcmRef.current.onAnyLinkChange = null; };
@@ -243,6 +269,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       {
         onOpen: () => {
           roomRoster.setLink(participantId, 'connected');
+          setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false }));
           lastFailureCodeRef.current = null;
           // Recovery inside the grace window — cancel the calm timer.
           if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
@@ -265,8 +292,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         },
       },
       async () => {
+        // A classic pair may grow into a room. Adopt its existing link;
+        // creating another would replace the router for the same device.
+        const classic = peerManagerRef.current;
+        if (classic?.boundId === participantId && !classic.isDestroyed()) return classic;
         const pm = await createPeerManager(s.roomId!, s.secret!, true);
         pm.attach(participantId);
+        pm.onConnectionTypeChange = type => setSession(current => current.roomId === s.roomId ? { ...current, connectionType: type } : current);
         wirePeerHandlers(pm);
         return pm;
       },
@@ -314,6 +346,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         createdAt: session.createdAt,
         deviceName: session.deviceName,
         partnerName: session.partnerName,
+        peerLabels: roomRoster.otherEntries().map(({ id, name, platform }) => ({ id, name, platform })),
         stayConnected: session.stayConnected,
         messages: sanitizeStoredMessages(session.messages.slice(-100))
       };
@@ -359,7 +392,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('beforeunload', flush);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [session.roomId, session.secret, session.isCreator, session.deviceName, session.partnerName, session.messages, session.stayConnected]);
+  }, [session.roomId, session.secret, session.isCreator, session.deviceName, session.partnerName, session.messages, session.stayConnected, peers]);
 
   // ---- Connection state machine mirror: feed the coarse lifecycle truth
   // from the fine-grained session state at every render. Explicit hops
@@ -430,7 +463,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           // senior at any time: the senior's parked link answers. Without it
           // the offer would find no handler and both devices would sit on
           // "Connecting…".
-          roomRoster.setLink(peerId, 'connecting');
+          if (roomRoster.linkState(peerId) !== 'connected') roomRoster.setLink(peerId, 'connecting');
           void ensureLinkFor(peerId).then(pm => {
             if (!pm) roomRoster.setLink(peerId, 'none'); // honest per-link failure
           }).catch(() => {
@@ -484,7 +517,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
               if (sessionRef.current.roomId !== s.roomId) return; // room changed
               if (roomRoster.entries().some(e => e.id === peerId && e.link === 'offline')) return; // confirmed gone
               const pm = await ensureLinkFor(peerId).catch(() => null);
-              if (pm && await pm.ensureOpen(8000).catch(() => false)) return; // link is back
+              if (pm && await pm.ensureOpen(8000).catch(() => false)) {
+                roomRoster.setLink(peerId, 'connected');
+                void pm.sendHello();
+                return;
+              }
               await new Promise(r => setTimeout(r, 2500));
             }
             roomRoster.setLink(peerId, 'none');
@@ -628,14 +665,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       catchUpSeenOnOpen(pm.sendSeen.bind(pm));
     };
 
-    // The peer confirmed one of our messages is on their screen.
-    pm.onSeen = (messageId) => {
-      setSession(s => ({
-        ...s,
-        messages: s.messages.map(m => m.id === messageId ? { ...m, seen: true } : m)
-      }));
-    };
-
     pm.onHello = (name) => {
       setSession(s => ({ ...s, partnerName: name || null }));
       // The real display name just landed — this is when the distinct-
@@ -683,6 +712,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // (peer_disconnected) or the grace elapses without recovery.
     const DISCONNECT_CALM_MS = 60_000;
     pm.onDisconnect = () => {
+      if (roomRoster.size > 2 && pm.boundId) {
+        roomRoster.setLink(pm.boundId, 'reconnecting');
+        return; // one device must not interrupt the room's other transfers
+      }
       // Relay-transport drops ARE the connection — no WebRTC channel to
       // lose, so treat them as immediately disconnected.
       if (session.connectionType === 'relay') {
@@ -735,6 +768,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // The server CONFIRMED the other device really left (grace elapsed or a
     // clean leave) — skip the calm window and show the true state now.
     pm.onDisconnectImmediate = () => {
+      if (roomRoster.size > 2 && pm.boundId) {
+        roomRoster.setLink(pm.boundId, 'offline');
+        return;
+      }
       if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
       connMachine.to('RECONNECTING');
       stopNetStats();
@@ -806,8 +843,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         if (res.roster && Array.isArray(res.roster.participants)) {
           roomRoster.applySnapshot(res.roster as never);
         }
+        if (Array.isArray(stored.peerLabels)) for (const label of stored.peerLabels) {
+          if (label && typeof label.id === 'string' && typeof label.name === 'string') {
+            roomRoster.setDisplayName(label.id, sanitizeDeviceName(label.name), typeof label.platform === 'string' ? label.platform : undefined);
+          }
+        }
         pcmRef.current?.destroy();
-        pcmRef.current = new PeerConnectionManager(stored.roomId, stored.secret);
+        pcmRef.current = new PeerConnectionManager(stored.roomId, stored.secret, id => roomRoster.canConnect(id));
         setPcm(pcmRef.current); // fan-out legs route through per-recipient links
         setSession(s => ({
           ...s,
@@ -925,7 +967,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
               roomRoster.applySnapshot(res.roster as never);
             }
             pcmRef.current?.destroy();
-            pcmRef.current = new PeerConnectionManager(res.roomId, res.secret);
+            pcmRef.current = new PeerConnectionManager(res.roomId, res.secret, id => roomRoster.canConnect(id));
             setPcm(pcmRef.current); // fan-out legs route through per-recipient links
             setRecipients([]); // a new room starts unaddressed — never carry a stale selection
             saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
@@ -1154,7 +1196,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       roomRoster.applySnapshot(roster as never);
     }
     pcmRef.current?.destroy();
-    pcmRef.current = new PeerConnectionManager(roomId, secret);
+    pcmRef.current = new PeerConnectionManager(roomId, secret, id => roomRoster.canConnect(id));
     setPcm(pcmRef.current); // fan-out legs route through per-recipient links
     saveStoredSession({ roomId, secret, isCreator: false, createdAt, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
     connMachine.to('PAIRING');
@@ -1211,7 +1253,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // updates live. sendHello reads localStorage, so the rename lands in the
     // same packet. Best-effort: if we're disconnected the relay drops it and
     // the next connect announces anyway.
-    void peerManagerRef.current?.sendHello().catch(() => { /* best-effort */ });
+    const links = new Set([peerManagerRef.current, ...(pcmRef.current?.linked().map(id => pcmRef.current?.get(id)) ?? [])]);
+    for (const peer of links) void peer?.sendHello().catch(() => { /* best-effort */ });
   };
 
   // Ask the server to put us back in the room and make the other peer
@@ -1222,6 +1265,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     try {
       await ensureSocketConnected();
     } catch {
+      return;
+    }
+    const selected = activeDeviceRef.current;
+    if (selected || roomRoster.size > 2) {
+      const targets = selected ? [selected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
+      await Promise.all(targets.map(async id => {
+        try {
+          await ensureLinkFor(id);
+          const pm = pcmRef.current?.retryLink(id);
+          roomRoster.setLink(id, pm?.isReady() ? 'connected' : 'reconnecting');
+        } catch { roomRoster.setLink(id, 'failed'); }
+      }));
       return;
     }
     if (peerManagerRef.current) peerManagerRef.current.destroy();
@@ -1548,6 +1603,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const clearRecipients = useCallback(() => setRecipients([]), []);
 
+  const selectDeviceTab = (participantId: string | null) => {
+    messageEngine.sendTyping('stop');
+    activeDeviceRef.current = participantId;
+    setActiveDeviceId(participantId);
+    const next = participantId ? [participantId] : [];
+    recipientsRef.current = next;
+    setRecipients(next);
+    if (participantId) void ensureLinkFor(participantId);
+  };
+  useEffect(() => {
+    activeDeviceRef.current = null;
+    setActiveDeviceId(null);
+    setReadMessageIds(new Set(sessionRef.current.messages.map(message => message.id)));
+    recipientsRef.current = [];
+    setRecipients([]);
+  }, [session.roomId]);
+
   const ensureLinkRef = useRef<(participantId: string) => Promise<boolean>>(async () => false);
   const ensureLink = useCallback((participantId: string): Promise<boolean> => {
     return ensureLinkFor(participantId).then(pm => {
@@ -1564,7 +1636,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [peers, recipients]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, isRestoringSession, createSession, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, isRestoringSession, createSession, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

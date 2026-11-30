@@ -114,11 +114,11 @@ try {
     && gap.gaps.every(g => g <= 12), JSON.stringify(gap && gap.gaps));
 
   // 4. Hero heading + the shipped <title> (product decision: the landing tab
-  //    and every share card read "AirDrop for everyone — ShareTexts"; other
+  //    and every share card read "ShareTexts: Share between devices"; other
   //    routes keep their own task titles via seo-routes / Docs / Legal).
   const meta = await page.evaluate(() => ({ h1: document.querySelector('h1')?.innerText, title: document.title }));
   out('hero-heading-restored', /Move anything/i.test(meta.h1 || ''), meta.h1);
-  out('site-title-airdrop-for-everyone', /^AirDrop for everyone — ShareTexts$/.test(meta.title), meta.title);
+  out('site-title-device-sharing', /^ShareTexts: Share between devices$/.test(meta.title), meta.title);
 
   out('no-page-errors', errors.length === 0, errors.join(' | ').slice(0, 200));
 } catch (e) {

@@ -21,16 +21,22 @@ export interface PeerDevice {
  *  globally "failed" because one device dropped. */
 export interface RecipientTransfer {
   recipientId: string; // stable participant id
-  state: 'pending' | 'waiting' | 'sending' | 'sent' | 'failed' | 'cancelled';
+  state: 'pending' | 'waiting' | 'sending' | 'paused' | 'sent' | 'failed' | 'cancelled';
   progress?: number; // 0..1 real byte progress
   startedAt?: number;
   completedAt?: number;
   error?: string;
   retryable?: boolean;
+  /** Explicit receipts from this device, separate from local send progress. */
+  delivered?: boolean;
+  seen?: boolean;
 }
 
 export interface Attachment {
   id: string; // unique transfer id
+  /** Explicit retry revision. Resume/checksum metadata keeps the revision so
+   *  a late packet cannot revive a cancelled attempt. Missing = first try. */
+  attempt?: number;
   type: 'image' | 'file' | 'video' | 'audio'; // maps onto protocol ObjectType (see lib/protocol.ts)
   name: string;
   size: number;
@@ -55,8 +61,10 @@ export interface Attachment {
    *  longer holds the bytes (e.g. it also reloaded) — the user must ask the
    *  sender to send it again.
    *  'checksum-mismatch' = the bytes arrived but don't match the original
-   *  (corruption mid-flight) — retry restarts the transfer from zero. */
-  note?: 'resend-unavailable' | 'checksum-mismatch';
+   *  (corruption mid-flight) — retry restarts the transfer from zero.
+   *  'source-unavailable' = this sender no longer has the original file and
+   *  must choose it again before sending a new copy. */
+  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable';
   /** Multi-recipient fan-out (sender side): one sub-transfer per recipient,
    *  each with its OWN real state. `transferIds` maps participant id → the
    *  fresh wire transfer id that recipient receives (fresh per recipient so
@@ -71,6 +79,10 @@ export interface ChatMessage {
   sender: 'me' | 'partner';
   /** Local roster attribution, never trusted from the incoming payload. */
   senderDeviceName?: string;
+  /** Bound locally to the link that delivered it; never trusted from payloads. */
+  senderParticipantId?: string;
+  /** Local destination snapshot for the classic two-device send path. */
+  recipientParticipantIds?: string[];
   /** 'push' = arrived via the agent push API (script/AI agent), not typed on
    *  the partner device. Renders like an incoming message with a small
    *  "From your push link" tag instead of the partner's name. */
@@ -82,8 +94,8 @@ export interface ChatMessage {
    *  say "Couldn't send" honestly and offer Retry (attachments use
    *  attachment.status instead). */
   delivery?: 'failed';
-  /** Multi-recipient TEXT delivery: per-recipient receipt states (sender
-   *  side only). `delivered`/`seen` stay the single-recipient story. */
+  /** Multi-recipient TEXT delivery and receipts (sender side only).
+   *  `delivered`/`seen` summarize all addressed copies. */
   textRecipients?: RecipientTransfer[];
   /** True only after the OTHER device confirms (via encrypted receipt) that
    *  this message actually arrived. Set by the sender; never guessed. */
@@ -110,6 +122,7 @@ export interface SessionState {
   /** OD-4: when the peer's typing state expires (ms since epoch). 0 = not
    *  typing. Ephemeral: never persisted, never logged, cleared by its own TTL. */
   peerTypingUntil?: number;
+  peerTypingById?: Record<string, number>;
   /** True from the moment a peer joins until the data channel actually opens —
    *  lets the creator's pairing screen react the instant the joiner arrives. */
   partnerConnecting: boolean;

@@ -11,7 +11,7 @@ import { cn } from '../lib/utils';
 // joins a room, the dock simply grows a tile instead of the copy having to
 // change.
 //
-// States are shown, never announced: a connected tile wears a solid ember
+// States are shown, never announced: a connected tile wears a solid green
 // dot, a connecting tile a soft hollow one, offline goes flat. No spinners
 // in a dock — a dock that animates is a dock you can't stop looking at.
 // ---------------------------------------------------------------------------
@@ -37,8 +37,8 @@ export interface PresenceDockProps {
 }
 
 const STATE_DOT: Record<PresenceEntry['state'], string> = {
-  connected: 'bg-ember',
-  connecting: 'bg-ember/35 ring-2 ring-ember/25',
+  connected: 'bg-status-success',
+  connecting: 'bg-status-warning/35 ring-2 ring-status-warning/25',
   offline: 'bg-apple-ink-muted/40 dark:bg-white/25',
 };
 
@@ -55,7 +55,7 @@ export function PresenceDock({ entries, title, subtitle, className }: PresenceDo
               'relative flex items-center justify-center w-11 h-11 rounded-[12px] border',
               'bg-white dark:bg-apple-tile-2 border-apple-divider dark:border-white/10',
               'text-apple-ink-muted dark:text-white/70',
-              entry.isSelf && 'text-ember dark:text-azure-400 border-ember/25 dark:border-azure-400/25',
+              entry.isSelf && 'text-apple-ink border-apple-ink-muted/40 dark:border-white/40',
               i > 0 && '-ml-2.5'
             )}
             style={{ zIndex: entries.length - i }}

@@ -8,5 +8,5 @@ export function discardComposerIntent(roomId?: string | null) {
   delete w.__stHomeDropFiles;
   delete w.__stPendingIntentText;
   // A deliberate exit also discards the room-owned queue saved for refresh.
-  if (roomId) void import('./draftStore').then(m => m.clearDraft(roomId)).catch(() => {});
+  if (roomId) void import('./draftStore').then(m => m.clearRoomDrafts(roomId)).catch(() => {});
 }

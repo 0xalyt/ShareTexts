@@ -23,7 +23,9 @@ try {
     maxBinaryBytes = Math.max(maxBinaryBytes, payload.byteLength);
   };
   for (let i = 0; i < count; i++) {
-    const context = await diagnostics.newContext({ serviceWorkers: 'block', acceptDownloads: true });
+    // This tests multi-client transport, not three concurrent landing decoders.
+    // Handoff covers autoplay; reduced motion keeps this fixture focused.
+    const context = await diagnostics.newContext({ serviceWorkers: 'block', acceptDownloads: true, reducedMotion: 'reduce' });
     await context.route(/workers\.dev/, route => route.abort());
     await context.routeWebSocket(/workers\.dev/, route => route.close());
     if (process.env.WORKER_URL) {

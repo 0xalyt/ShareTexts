@@ -16,10 +16,7 @@ const CHIP = '[data-testid^="reaction-chip-"]';
 const results = [];
 const out = (name, ok, extra = '') => { results.push(ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); };
 
-// The chip's emoji is now Apple artwork (<img>), and an image's alt/label is
-// an attribute — it never appears in textContent. So read the count from
-// textContent and the emoji identity from the button's aria-label, which
-// still names the reaction ("React with ❤️" / "Remove ❤️ reaction").
+// Read the count and accessible reaction identity independently of rendering.
 const chipText = async (page) => page.evaluate(() => {
   const chip = document.querySelector('[data-testid^="reaction-chip-"]');
   if (!chip) return null;
@@ -62,6 +59,7 @@ try {
   out('no reaction chips before anyone reacts', noChipsYet);
 
   // --- B reacts to A's message ---
+  await pb.locator('[class~="group/msg"]').first().hover();
   await pb.locator('button[aria-label="React"]').first().click();
   await pb.locator('button[aria-label="React with ❤️"]').last().click();
   await pa.waitForFunction(() => !!document.querySelector('[data-testid^="reaction-chip-"]'), null, { timeout: 10000 }).catch(() => {});
@@ -78,6 +76,7 @@ try {
   out('arriving reaction counts as the OTHER device\'s', (aChipText || '').includes('1') && aPressed === 'false', `text=${aChipText} pressed=${aPressed}`);
 
   // --- A taps the same emoji: both sides now hold it, each lit for itself ---
+  await pa.locator('[class~="group/msg"]').first().hover();
   await pa.locator('button[aria-label="React"]').first().click();
   await pa.locator('button[aria-label="React with ❤️"]').last().click();
   await pb.waitForTimeout(1200);

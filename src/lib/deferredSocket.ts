@@ -34,6 +34,7 @@ export class DeferredSocket implements DeferredTransport {
   }
 
   get connected(): boolean { return !this.destroyed && (this.transport?.connected ?? false); }
+  get connectsOnDemand(): boolean { return !this.destroyed && this.transport?.connectsOnDemand === true; }
 
   on(event: string, listener: Handler): this {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
@@ -70,6 +71,13 @@ export class DeferredSocket implements DeferredTransport {
   retarget(endpoint: string): void {
     this.endpoint = endpoint;
     this.transport?.retarget?.(endpoint);
+  }
+
+  async sendRelay(payload: { roomId: string; to?: string; data: string | ArrayBuffer }, signal?: AbortSignal): Promise<void> {
+    await this.ready;
+    if (this.destroyed || this.failure || !this.transport) throw this.failure ?? new Error('Relay unavailable');
+    if (this.transport.sendRelay) await this.transport.sendRelay(payload, signal);
+    else this.transport.emit('relay_message', payload);
   }
 
   async refreshCode(roomId: string, secret: string): Promise<{ success: boolean; createdAt?: number }> {

@@ -573,7 +573,10 @@ function liveParticipants(room: Room): ParticipantInfo[] {
  *  beyond the room-scoped participant id). */
 function rosterList(room: Room) {
   return [...room.participants.values()]
-    .sort((a, b) => a.joinedAt - b.joinedAt)
+    // Keep remembered identities server-side, not in live presence after
+    // disconnect grace. A new member must not revive an absent device.
+    .filter(p => room.activePeers.has(p.socketId))
+    .sort((a, b) => a.joinedAt - b.joinedAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
     .map(p => ({ id: p.id, name: p.name, platform: p.platform, joinedAt: p.joinedAt }));
 }
 
@@ -609,6 +612,9 @@ function seatParticipant(
   const byRoom = socketParticipants.get(socketId) ?? new Map<string, string>();
   byRoom.set(room.id, info.id);
   socketParticipants.set(socketId, byRoom);
+  // Every successful seat/reclaim announces authoritative presence. A return
+  // must outrank snapshots in which the other devices remember it offline.
+  room.rosterSeq++;
   if (existing) {
     cancelGrace(existing.socketId);
     if (existing.socketId !== socketId) {
@@ -1296,7 +1302,7 @@ io.on('connection', (socket) => {
       // existing members need the delta. Returning members (reclaimed) get a
       // snapshot-shaped delta so the initiator tiebreak (joinedAt) is
       // deterministic on every device.
-      const rosterDelta = { type: 'event' as const, event: 'peer_joined', payload: { peerId: selfId, participant: { id: selfId, name: 'Device', platform: platformLabel, joinedAt: matchedRoom.participants.get(selfId)!.joinedAt }, roster: { participants: rosterList(matchedRoom), seq: matchedRoom.rosterSeq }, initiatorId: ([...matchedRoom.participants.values()].sort((a, b) => a.joinedAt - b.joinedAt || (a.id < b.id ? -1 : 1))[0] || null)?.id ?? null } };
+      const rosterDelta = { type: 'event' as const, event: 'peer_joined', payload: { peerId: selfId, participant: { id: selfId, name: 'Device', platform: platformLabel, joinedAt: matchedRoom.participants.get(selfId)!.joinedAt }, roster: { participants: rosterList(matchedRoom), seq: matchedRoom.rosterSeq }, initiatorId: rosterList(matchedRoom)[0]?.id ?? null } };
       socket.to(matchedRoom.id).emit('peer_joined', rosterDelta.payload);
       count('joins.succeeded');
       cb({ success: true, roomId: matchedRoom.id, secret: matchedRoom.secret, createdAt: matchedRoom.codeAnchor, participantId: selfId, myParticipantId: selfId, roster: { participants: rosterList(matchedRoom), seq: matchedRoom.rosterSeq } });
@@ -1341,12 +1347,11 @@ io.on('connection', (socket) => {
     // carries the current roster + initiator pick so every device computes
     // the same WebRTC initiator without extra chatter.
     const joinedAt = room.participants.get(selfId)!.joinedAt;
-    const seniority = [...room.participants.values()].sort((a, b) => a.joinedAt - b.joinedAt || (a.id < b.id ? -1 : 1));
     socket.to(roomId).emit('peer_joined', {
       peerId: selfId,
       participant: { id: selfId, name: 'Device', platform: platformLabel, joinedAt },
       roster: { participants: rosterList(room), seq: room.rosterSeq },
-      initiatorId: seniority[0]?.id ?? null,
+      initiatorId: rosterList(room)[0]?.id ?? null,
     });
     count('joins.succeeded');
     cb({ success: true, roomId, secret: room.secret, createdAt: room.codeAnchor, stayConnected: !!room.stayConnected, participantId: selfId, myParticipantId: selfId, roster: { participants: rosterList(room), seq: room.rosterSeq } });
@@ -1436,12 +1441,11 @@ io.on('connection', (socket) => {
       room.rosterSeq++;
       socket.to(roomId).emit('peer_recovered', { peerId: selfId, roster: { participants: rosterList(room), seq: room.rosterSeq } });
     } else if (result === 'seated') {
-      const seniority = [...room.participants.values()].sort((a, b) => a.joinedAt - b.joinedAt || (a.id < b.id ? -1 : 1));
       socket.to(roomId).emit('peer_joined', {
         peerId: selfId,
         participant: { id: selfId, name: 'Device', platform: platformLabel, joinedAt: room.participants.get(selfId)!.joinedAt },
         roster: { participants: rosterList(room), seq: room.rosterSeq },
-        initiatorId: seniority[0]?.id ?? null,
+        initiatorId: rosterList(room)[0]?.id ?? null,
       });
     }
     cb({ success: true, roomId, secret: room.secret, createdAt: room.codeAnchor, stayConnected: !!room.stayConnected, participantId: selfId, myParticipantId: selfId, roster: { participants: rosterList(room), seq: room.rosterSeq } });
@@ -1781,8 +1785,11 @@ async function start() {
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-iphone.html'));
     });
-    app.get('/airdrop-alternative', (_req, res) => {
-      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'airdrop-alternative.html'));
+    // Keep previously shared guide links working without old branding.
+    app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));
+    app.get('/guides/compare-airdrop.html', (_req, res) => res.redirect(301, '/guides/compare-device-sharing.html'));
+    app.get('/browser-sharing', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'browser-sharing.html'));
     });
     // Dev parity note: /docs, /privacy and /terms fall through to Vite and
     // render the React views, exactly like production after hydration. The
@@ -1805,8 +1812,11 @@ async function start() {
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(distPath, 'guides', 'android-to-iphone.html'));
     });
-    app.get('/airdrop-alternative', (_req, res) => {
-      res.sendFile(path.join(distPath, 'guides', 'airdrop-alternative.html'));
+    // Keep previously shared guide links working without old branding.
+    app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));
+    app.get('/guides/compare-airdrop.html', (_req, res) => res.redirect(301, '/guides/compare-device-sharing.html'));
+    app.get('/browser-sharing', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'browser-sharing.html'));
     });
     // Hashed build assets are immutable — cache them hard; everything else
     // (html, manifest, icons, guides, og images) revalidates cheaply.

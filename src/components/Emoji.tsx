@@ -1,18 +1,14 @@
 "use client";
 
 // ---------------------------------------------------------------------------
-// Emoji — renders one reaction as Apple artwork (default) or as the native
-// character (VITE_EMOJI_SET=native), per DESIGN.md §7. One component, so the
+// Emoji — renders one reaction with the device's Unicode emoji font. One component, so the
 // picker, the burst particles and the message chips can never disagree.
 //
-// Apple mode: <img> inside a role="img" span with an aria-label; width and
-// height are ALWAYS set (no layout shift), decoding="async", never draggable.
-// On image error it falls back to the native character — a reaction never
-// disappears (§7). Native mode: the character only, no request at all.
+// Fixed dimensions preserve layout across device fonts, with no image requests.
 // ---------------------------------------------------------------------------
 
-import React, { memo, useState } from 'react';
-import { EMOJI_SET, emojiChar, emojiSrc, reactionById, reactionByChar } from '../lib/emoji';
+import { memo } from 'react';
+import { emojiChar, reactionById, reactionByChar } from '../lib/emoji';
 
 export interface EmojiProps {
   /** Reaction id (preferred) or native character key. */
@@ -26,43 +22,28 @@ export interface EmojiProps {
 }
 
 export const Emoji = memo(function Emoji({ id, char, size = 20, className }: EmojiProps) {
-  const [failed, setFailed] = useState(false);
   const key = id ?? char ?? '';
   const entry = id ? reactionById(id) : reactionByChar(char ?? '');
   const native = emojiChar(key);
 
-  const useApple = EMOJI_SET === 'apple' && !failed && (entry ? emojiSrc(entry.id) !== undefined : false);
-
-  if (!useApple) {
-    return (
-      <span
-        role="img"
-        aria-label={entry?.label ?? native}
-        className={className}
-        style={{ fontSize: Math.round(size * 0.86), lineHeight: 1, width: size, height: size, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-      >
-        {native}
-      </span>
-    );
-  }
-
   return (
     <span
       role="img"
-      aria-label={entry!.label}
+      aria-label={entry?.label ?? native}
       className={className}
-      style={{ width: size, height: size, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
+      style={{
+        fontFamily: '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", emoji, sans-serif',
+        fontSize: Math.round(size * 0.86),
+        lineHeight: 1,
+        width: size,
+        height: size,
+        flexShrink: 0,
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
     >
-      <img
-        src={emojiSrc(entry!.id)}
-        width={size}
-        height={size}
-        alt={native}
-        draggable={false}
-        decoding="async"
-        onError={() => setFailed(true)}
-        style={{ width: size, height: size, maxWidth: 'none', display: 'block' }}
-      />
+      {native}
     </span>
   );
 });

@@ -40,12 +40,12 @@ export interface SeenReceipts {
   catchUpSeenOnOpen(sendSeen: (messageId: string) => void): void;
   /** Confirm SEEN for a completed file card once the page is visible
    *  (deferring via visibilitychange when it is not). */
-  sendSeenWhenVisible(sendSeen: () => void): void;
+  sendSeenWhenVisible(sendSeen: () => void, messageId?: string): void;
 }
 
 export function useSeenReceipts(
   getMessages: () => ChatMessage[],
-  getPeer: () => SeenSender | null,
+  getPeer: (participantId?: string) => SeenSender | null,
 ): SeenReceipts {
   const chatMountedRef = useRef(false);
   const seenSentRef = useRef<Set<string>>(new Set());
@@ -53,11 +53,11 @@ export function useSeenReceipts(
   const claimSeenImpl = useCallback(() => {
     if (!chatMountedRef.current) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-    const pm = getPeer();
-    if (!pm) return;
     let sent = false;
     for (const m of getMessages()) {
-      if (m.sender === 'partner' && !m.seen && !m.attachment && !seenSentRef.current.has(m.id)) {
+      if (m.sender === 'partner' && !m.seen && (!m.attachment || m.attachment.status === 'complete') && !seenSentRef.current.has(m.id)) {
+        const pm = getPeer(m.senderParticipantId);
+        if (!pm) continue;
         seenSentRef.current.add(m.id);
         pm.sendSeen(m.id);
         sent = true;
@@ -81,25 +81,33 @@ export function useSeenReceipts(
     if (!chatMountedRef.current) return;
     for (const m of getMessages()) {
       if (m.sender === 'partner' && !m.seen && !m.attachment && seenSentRef.current.has(m.id) === false) {
+        const peer = getPeer(m.senderParticipantId);
+        if (m.senderParticipantId && !peer) continue;
         seenSentRef.current.add(m.id);
-        sendSeen(m.id);
+        if (peer) peer.sendSeen(m.id);
+        else sendSeen(m.id);
       }
     }
-  }, [getMessages]);
+  }, [getMessages, getPeer]);
 
-  const sendSeenWhenVisible = useCallback((sendSeen: () => void) => {
-    if (document.visibilityState === 'visible') {
+  const sendSeenWhenVisible = useCallback((sendSeen: () => void, messageId?: string) => {
+    const sendIfShown = () => {
+      if (!chatMountedRef.current || (messageId && !getMessages().some(message => message.id === messageId))) return;
+      if (messageId) seenSentRef.current.add(messageId);
       sendSeen();
+    };
+    if (document.visibilityState === 'visible') {
+      sendIfShown();
     } else {
       const onVis = () => {
         if (document.visibilityState === 'visible') {
           document.removeEventListener('visibilitychange', onVis);
-          sendSeen();
+          sendIfShown();
         }
       };
       document.addEventListener('visibilitychange', onVis);
     }
-  }, []);
+  }, [getMessages]);
 
   // While a viewer is registered, re-claim seen when the tab becomes visible
   // again (backgrounded tabs must not silently mark messages read).

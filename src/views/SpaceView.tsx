@@ -561,7 +561,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
             name="space-duration"
             value={duration}
             onChange={e => setDuration(Number(e.target.value))}
-            className="mt-2 w-full min-h-[48px] rounded-[12px] border border-apple-divider bg-white px-3 text-[16px] text-apple-ink dark:border-white/10 dark:bg-surface-dark dark:text-white focus-visible:outline-2 focus-visible:outline-ember"
+            className="mt-2 w-full min-h-[48px] rounded-[12px] border border-apple-divider bg-white px-3 text-[16px] text-apple-ink dark:border-white/10 dark:bg-surface-dark dark:text-white focus-visible:outline-2 focus-visible:outline-focus"
           >
             {DURATIONS.map(d => (
               <option key={d.ms} value={d.ms}>
@@ -1194,7 +1194,7 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
             aria-label={t('space.composerPlaceholder')}
             aria-describedby={isEmpty ? 'space-empty-hint' : undefined}
             placeholder={t('space.composerPlaceholder')}
-            className="flex-1 min-w-0 min-h-[44px] resize-none max-h-32 overflow-x-hidden rounded-[24px] border border-apple-divider dark:border-white/[0.1] bg-white dark:bg-white/[0.05] px-4 py-2.5 text-[16px] leading-[24px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted/60 dark:placeholder:text-white/30 outline-none focus:border-ember/40 focus:ring-2 focus:ring-ember/25 placeholder-shown:whitespace-nowrap placeholder-shown:text-ellipsis placeholder-shown:overflow-hidden"
+            className="flex-1 min-w-0 min-h-[44px] resize-none max-h-32 overflow-x-hidden rounded-[24px] border border-apple-divider dark:border-white/[0.1] bg-white dark:bg-white/[0.05] px-4 py-2.5 text-[16px] leading-[24px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted/60 dark:placeholder:text-white/30 outline-none focus:border-focus focus:ring-2 focus:ring-focus/25 placeholder-shown:whitespace-nowrap placeholder-shown:text-ellipsis placeholder-shown:overflow-hidden"
             data-testid="space-composer"
           />
           {/* Composer share is a convenience duplicate of the header share —

@@ -3,6 +3,7 @@ import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
 import { FaqSection, type QA } from './FaqSection';
 import { WebsiteHandoff } from '../landing/BrowserCompatibility';
+import { DeviceTabsPreview } from './DeviceTabsPreview';
 export { BrowserCompatibility } from '../landing/BrowserCompatibility';
 
 // Decorative below-fold artwork must not weigh down the first-use entry.
@@ -54,6 +55,7 @@ export function ThreeThings() {
           </li>
         ))}
       </ol>
+      <DeviceTabsPreview />
       <p className="landing-privacy-line">{t('home.privacyLine')} <a href="/privacy">{t('nav.privacy')}</a></p>
     </section>
   );
