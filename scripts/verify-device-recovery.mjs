@@ -48,6 +48,27 @@ const engine = (classic = false, recipientIds = ['tablet']) => {
 const file = new File(['only for tablet'], 'private.txt', { type: 'text/plain' });
 const attachment = { id: crypto.randomUUID(), type: 'file', name: file.name, size: file.size, mimeType: file.type };
 let current = engine();
+// A cached rolling estimate is not evidence that bytes are still moving.
+const realNow = Date.now;
+let clock = realNow();
+try {
+  Date.now = () => clock;
+  tablet.onFileProgress('speed-freshness', 100, 10000);
+  clock += 500;
+  tablet.onFileProgress('speed-freshness', 200, 10000);
+  assert.ok(current.transferSpeedFor('speed-freshness')?.bytesPerSec > 0);
+  clock += 2500;
+  tablet.onFileProgress('speed-freshness', 201, 10000);
+  clock += 1000;
+  assert.ok(current.transferSpeedFor('speed-freshness')?.bytesPerSec > 0, 'real bytes keep the reading live even below the React progress throttle');
+  clock += 4000;
+  assert.equal(current.transferSpeedFor('speed-freshness'), null, 'a stopped transfer must not keep claiming its cached live speed or ETA');
+  tablet.onFileProgress('speed-freshness', 202, 10000);
+  assert.equal(current.transferSpeedFor('speed-freshness')?.bytesPerSec, 0, 'resuming after an idle gap must not revive the old rate or ETA');
+  clock += 500;
+  tablet.onFileProgress('speed-freshness', 302, 10000);
+  assert.ok(current.transferSpeedFor('speed-freshness')?.bytesPerSec > 0, 'a fresh moving window restores live telemetry');
+} finally { Date.now = realNow; }
 let queued = 0;
 const initialSend = current.sendMessage('private', attachment, file, 0, () => { queued++; });
 assert.equal(queued, 1, 'the composer must get synchronous acceptance when its local message exists, not wait for the file transfer');

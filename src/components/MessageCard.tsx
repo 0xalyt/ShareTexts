@@ -746,7 +746,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   const lost = a.status === 'complete' && !a.url;
   const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
   // The live byte readout already owns the total in these states.
-  const sizeInStatus = a.size > 0 && (a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming');
+  const liveTransfer = a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming';
+  const sizeInStatus = a.size > 0 && liveTransfer;
   // Media cards render the live status INSIDE the image/video placeholder;
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
@@ -1003,7 +1004,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               >
                 <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
               </div>
-              <LiveSpeed transferId={a.id} />
+              {liveTransfer && <LiveSpeed transferId={a.id} />}
             </div>
           )}
         </div>

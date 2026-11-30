@@ -146,9 +146,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // Last-published progress per transfer, for throttling onFileProgress.
   const progressRef = useRef<Map<string, number>>(new Map());
   /** Rolling speed readings per transfer, consumed by MessageCard rows. */
-  const lastSpeedReadings = useRef<Map<string, { bytesPerSec: number; etaSec: number | null }>>(new Map());
+  const lastSpeedReadings = useRef<Map<string, { bytesPerSec: number; etaSec: number | null; progressAt: number }>>(new Map());
   /** Fixed chunk grid of the wire protocol (mirrors webrtc.ts CHUNK_SIZE). */
   const CHUNK_BYTES = 128 * 1024;
+  const SPEED_IDLE_MS = 3000;
   // In-memory File references for failed transfers, so "Retry" can resend
   // the actual bytes. Files aren't serializable (JSON.stringify drops them),
   // so they can't live on the message; this map is keyed by message id and
@@ -458,6 +459,16 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
     pm.onFileProgress = (transferId, progress, total) => {
       const pct = progress / total;
+      const now = Date.now();
+      const previousSpeed = lastSpeedReadings.current.get(transferId);
+      if (previousSpeed && now - previousSpeed.progressAt >= SPEED_IDLE_MS) {
+        // A resumed stream needs a fresh window, not its pre-interruption ETA.
+        dropSpeedTracker(transferId);
+        progressRef.current.delete(transferId);
+      } else if (previousSpeed) {
+        // Track real bytes even when the UI's 1% render throttle skips them.
+        previousSpeed.progressAt = now;
+      }
       // Throttle to ~1% steps: every chunk otherwise triggers a full React
       // re-render + scrollIntoView, which drags large transfers to a crawl.
       const last = progressRef.current.get(transferId) ?? -1;
@@ -467,7 +478,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // progress in CHUNKS (chunk grid is fixed), so bytes = chunks × chunk size.
       const totalBytes = total * CHUNK_BYTES;
       const reading = speedTrackerFor(transferId, totalBytes).update(progress * CHUNK_BYTES);
-      lastSpeedReadings.current.set(transferId, reading);
+      lastSpeedReadings.current.set(transferId, { ...reading, progressAt: now });
       // Durable resume floor (receiver side): every ~1% we persist the
       // contiguous progress, so a crash/refresh can answer a sender's
       // resume_query honestly even across a browser restart.
@@ -1210,7 +1221,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   /** Live rolling-window speed for an in-flight transfer (MessageCard). */
   const transferSpeedFor = useCallback((transferId: string) => {
-    return lastSpeedReadings.current.get(transferId) ?? null;
+    const reading = lastSpeedReadings.current.get(transferId);
+    return reading && Date.now() - reading.progressAt < SPEED_IDLE_MS ? reading : null;
   }, []);
 
   const clearRuntimeState = useCallback(() => {
