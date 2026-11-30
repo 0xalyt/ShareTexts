@@ -65,7 +65,7 @@ const stateOf = (page, text) => page.getByTestId('hop-out').evaluateAll(
 
 async function openLanding(page) {
   await gotoPage(page, BASE, { waitUntil: 'domcontentloaded', timeout: SLOW });
-  await page.getByTestId('home-hop').waitFor({ timeout: SLOW });
+  await page.getByTestId('home-nearby').waitFor({ timeout: SLOW });
 }
 /* What is on the clipboard now. Chromium reads it with the permission granted
    below; Firefox and WebKit refuse a script's readText(), so there it is what
@@ -112,8 +112,9 @@ try {
 
   /* ── link ─────────────────────────────────────────────────────────────── */
   await openLanding(A);
-  ok((await A.getByTestId('home-hop').textContent()).includes('Link once'), 'an unlinked device is told what linking is for');
-  await A.getByTestId('home-hop').click();
+  await A.getByTestId('home-nearby').click();
+  ok((await A.getByTestId('picker-my-devices').textContent()).includes('Link once'), 'an unlinked device is told what linking is for');
+  await A.getByTestId('picker-my-devices').click();
   const privacy = A.locator('.hop-privacy summary');
   await privacy.waitFor();
   await A.getByTestId('hop-scan').focus();
@@ -186,7 +187,8 @@ try {
   const tOpen = Date.now();
   await openLanding(B);
   ok(await until(async () => (await B.getByTestId('home-hop-new').count()) > 0, 40_000), 'reopening shows what arrived, on the landing, before any tap', `${Date.now() - tOpen} ms after the page opened`);
-  await B.getByTestId('home-hop').click();
+  await B.getByTestId('home-nearby').click();
+  await B.getByTestId('picker-my-devices').click();
   ok(await until(async () => (await texts(B, 'hop-in')).includes(T2), 20_000), 'the text sent while it was closed is there');
   await until(async () => (await texts(B, 'hop-in')).includes(L2), 20_000);
   const order = await texts(B, 'hop-in');
@@ -242,9 +244,10 @@ try {
 
   /* ── it survives a reload, and unlink is local ────────────────────────── */
   await B.reload({ waitUntil: 'domcontentloaded', timeout: SLOW });
-  await B.getByTestId('home-hop').waitFor({ timeout: SLOW });
-  ok(!(await B.getByTestId('home-hop').textContent()).includes('Link once'), 'the link is still there after a reload');
-  await B.getByTestId('home-hop').click();
+  await B.getByTestId('home-nearby').waitFor({ timeout: SLOW });
+  await B.getByTestId('home-nearby').click();
+  ok(!(await B.getByTestId('picker-my-devices').textContent()).includes('Link once'), 'the link is still there after a reload');
+  await B.getByTestId('picker-my-devices').click();
   ok(await until(async () => (await texts(B, 'hop-in')).includes(T1), 20_000), 'and so is what was received');
   await B.setViewportSize({ width: 640, height: 380 });
   const unsent = 'A draft to keep\nwith several lines\nwhile checking devices\nand the unlink controls.';

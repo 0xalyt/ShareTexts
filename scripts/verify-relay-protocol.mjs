@@ -11,7 +11,7 @@ const directory = mkdtempSync(path.join(tmpdir(), 'sharetexts-relay-'));
 try {
   const stub = 'export const getSocket=()=>globalThis.__relaySocket??({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const signalingConfigIssue=()=>null; export const probeSignalingHealth=async()=>"ok"; export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
   await build({
-    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts', 'src/lib/deferredSocket.ts', 'src/lib/session/socketReady.ts'],
+    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts', 'src/lib/deferredSocket.ts', 'src/lib/session/socketReady.ts', 'src/lib/fileOffers.ts'],
     bundle: true, platform: 'node', format: 'esm', outdir: directory,
     define: { 'import.meta.env': '{}' }, logLevel: 'silent',
     plugins: [{ name: 'browser-services', setup(builder) {
@@ -523,6 +523,61 @@ try {
   assert.equal(proofSucceeded, true, 'the assembled receiver Blob unlocks sender completion');
   proofSender.destroy(); proofReceiver.destroy();
   console.log('PASS encrypted completion proof: a withheld chunk blocks Sent until the actual receiver assembles the file');
+  {
+  const { safeFilePreview } = await load('fileOffers');
+  assert.equal(safeFilePreview('https://example.com/photo.jpg'), undefined);
+  assert.equal(safeFilePreview('data:image/svg+xml;base64,PHN2Zz4='), undefined);
+  assert.equal(safeFilePreview('data:image/jpeg;base64,' + 'A'.repeat(32000)), undefined);
+  assert.equal(safeFilePreview('data:image/jpeg;base64,YQ=='), 'data:image/jpeg;base64,YQ==');
+  const consentSender = new PeerManager('consent', 'secret', false, key);
+  const consentReceiver = new PeerManager('consent', 'secret', false, key);
+  let binaryPackets = 0, pendingOffer, respondToOffer, receivedConsentFile;
+  const endedOffers = [];
+  consentSender.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send(data) {
+    if (typeof data !== 'string') binaryPackets++;
+    void consentReceiver.handleIncomingData(data);
+  } };
+  consentReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send(data) { void consentSender.handleIncomingData(data); } };
+  consentReceiver.onFileOffer = (offer, respond) => { pendingOffer = offer; respondToOffer = respond; };
+  consentReceiver.onFileOfferEnd = (id, accepted) => endedOffers.push([id, accepted]);
+  consentReceiver.onFileComplete = (_id, blob) => { receivedConsentFile = blob; };
+  consentSender.routeControl({ type: 'hello', features: ['file-ack-v1', 'file-offer-v1'] });
+  consentReceiver.routeControl({ type: 'hello', features: ['file-ack-v1', 'file-offer-v1'] });
+  const waitForOffer = async id => {
+    const deadline = Date.now() + 3000;
+    while (pendingOffer?.transferId !== id && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(pendingOffer?.transferId, id);
+  };
+  const consentFile = new File(['consent before bytes'], 'design.txt', { type: 'text/plain' });
+  const declinedId = crypto.randomUUID();
+  const declined = consentSender.sendFile(consentFile, declinedId).catch(error => error);
+  await waitForOffer(declinedId);
+  assert.equal(pendingOffer.name, 'design.txt');
+  assert.equal(pendingOffer.size, consentFile.size);
+  assert.equal(binaryPackets, 0, 'only metadata and a small safe preview may precede consent');
+  respondToOffer(false);
+  assert.equal((await declined).name, 'TransferCancelledError');
+  assert.equal(binaryPackets, 0, 'declining sends no file chunks');
+  assert.deepEqual(endedOffers.at(-1), [declinedId, false]);
+  const acceptedId = crypto.randomUUID();
+  consentReceiver.expectBinaryTransfer(acceptedId, 1);
+  const accepted = consentSender.sendFile(consentFile, acceptedId);
+  await waitForOffer(acceptedId);
+  respondToOffer(true);
+  await accepted;
+  assert.equal(binaryPackets, 1);
+  assert.equal(await receivedConsentFile.text(), 'consent before bytes');
+  const cancelledId = crypto.randomUUID();
+  const cancelledOffer = consentSender.sendFile(consentFile, cancelledId).catch(error => error);
+  await waitForOffer(cancelledId);
+  consentSender.cancelTransfer(cancelledId);
+  assert.equal((await cancelledOffer).name, 'TransferCancelledError');
+  for (let i = 0; i < 100 && consentReceiver.incomingFileOffers.size; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(consentReceiver.incomingFileOffers.size, 0, 'sender cancellation dismisses the pending preview');
+  assert.equal(binaryPackets, 1);
+  consentSender.destroy(); consentReceiver.destroy();
+  console.log('PASS file consent: preview validation, zero bytes before accept/on decline, byte-identical accepted file, pending cancellation; legacy completion covered above');
+  }
   async function packet(id, sequence, bytes) {
     const encrypted = await encryptBinaryChunk(bytes.buffer, key);
     const result = new Uint8Array(20 + encrypted.byteLength);

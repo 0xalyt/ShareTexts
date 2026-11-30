@@ -134,11 +134,12 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery }: {
+export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
   onStatus?: (s: string | null) => void;
   onPairingStart?: () => void;
   onUseCode: () => void;
   onRecovery: () => void;
+  pickerHeader?: React.ReactNode;
 }) {
   const { t } = useI18n();
   const reduced = useMotionPreference();
@@ -683,8 +684,11 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     <div className="w-full">
       {host ? createPortal(suggestStrip, host) : suggestStrip}
 
+      {pickerHeader}
       <div className="mb-4 pr-9">
-        <h2 className="text-[20px] font-medium leading-tight tracking-[-0.02em] text-apple-ink dark:text-white">{t('nearby.sectionTitle')}</h2>
+        {pickerHeader
+          ? <h3 className="text-[15px] font-medium text-apple-ink dark:text-white">{t('picker.nearby')}</h3>
+          : <h2 className="text-[20px] font-medium leading-tight tracking-[-0.02em] text-apple-ink dark:text-white">{t('nearby.sectionTitle')}</h2>}
         {devices.length > 0 && <p className="mt-1 text-[13px] text-apple-ink-muted dark:text-white/65">
           {devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })}
         </p>}

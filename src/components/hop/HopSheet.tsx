@@ -10,7 +10,7 @@
  */
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { DeskComputer } from '../art/DeskComputer';
-import { Copy, Download, FileText, RotateCcw, Undo2 } from 'lucide-react';
+import { ArrowLeft, Copy, Download, FileText, RotateCcw, Undo2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Emoji } from '../Emoji';
@@ -75,6 +75,7 @@ export function HopSheet({
   incomingLink,
   sharedText,
   onConsumed,
+  onBack,
 }: {
   open: boolean;
   onClose(): void;
@@ -84,6 +85,7 @@ export function HopSheet({
   sharedText?: string | null;
   /** Called once the link or shared text has been taken, so it is not replayed. */
   onConsumed?(): void;
+  onBack?(): void;
 }) {
   const { t, lang } = useI18n();
   const reduced = useMotionPreference();
@@ -377,6 +379,7 @@ export function HopSheet({
     <>
     <Sheet open={open} onClose={onClose} labelledBy="hop-title" maxWidth={480} testId="hop-sheet" scroll="none">
       <div className="hop-surface flex min-h-0 flex-1 flex-col" data-hop-view={view} data-hop-quiet={quiet}>
+        {onBack && <div className="shrink-0 px-5 sm:px-6"><button type="button" onClick={onBack} data-testid="picker-back" className="mb-2 inline-flex min-h-11 items-center gap-2 rounded-[12px] pe-3 text-[13px] text-apple-ink-muted focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white/65"><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden />{t('sharingPicker.title')}</button></div>}
         {view === 'intro' && (
           <div className="overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6" data-sheet-scroll>
             {heading(t('hop.intro.title'))}

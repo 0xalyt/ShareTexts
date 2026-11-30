@@ -330,6 +330,7 @@ async function main() {
   await sleep(600);
   await A.getByRole('button', { name: /send/i }).first().click();
   let completeFiles = 0;
+  for (let i = 0; i < paths10.length; i++) await B2.getByTestId('incoming-file-accept').click({ timeout: 20000 });
   for (const name of ['queue-one.txt', 'queue-two.txt', 'queue-three.txt']) {
     try {
       const row = await visibleMessageRow(B2, name);
