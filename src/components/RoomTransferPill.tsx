@@ -17,7 +17,7 @@ export const RoomTransferPill: React.FC<{ activity: ChatMessage[]; onDismiss: ()
   const status = lead?.attachment?.status;
   const label = summary.complete ? t('activity.complete')
     : summary.problem ? t(status === 'paused' ? 'status.paused' : status === 'cancelled' ? 'status.cancelled' : 'activity.needsAttention')
-    : activity.length > 1 ? t('xfer.multi', { n: summary.pending })
+    : summary.pending > 1 ? t('xfer.multi', { n: summary.pending })
     : t(status === 'preparing' ? 'status.preparing' : status === 'waiting' ? 'status.waiting' : status === 'restoring' ? 'status.restoring'
       : lead?.sender === 'me' ? 'status.sendingShort' : 'status.receivingShort', { pct: '' });
   const Icon = summary.complete ? Check : summary.problem ? status === 'paused' ? Pause : CircleAlert
@@ -43,7 +43,7 @@ export const RoomTransferPill: React.FC<{ activity: ChatMessage[]; onDismiss: ()
               <span className="block truncate text-[13px] font-medium">{label}</span>
               <span className="block truncate text-[12px] opacity-70">{activity.length > 1 ? t('batch.files', { count: activity.length }) : lead.attachment!.name}</span>
             </span>
-            {!summary.complete && !summary.problem && <span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent} className="flex shrink-0 items-baseline font-medium tabular-nums text-[13px]">
+            {summary.pending > 0 && <span role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.percent} className="flex shrink-0 items-baseline font-medium tabular-nums text-[13px]">
               <span aria-hidden className="relative inline-block h-[1.2em] w-[2ch] overflow-hidden text-end">
                 <AnimatePresence initial={false} mode="popLayout"><motion.span key={summary.percent} initial={{ y: reduced ? 0 : '65%', opacity: reduced ? 1 : 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: reduced ? 0 : '-65%', opacity: 0 }} transition={transition} className="block">{summary.percent}</motion.span></AnimatePresence>
               </span><span aria-hidden>%</span>

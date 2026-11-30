@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { I18nProvider } from '../src/lib/i18n';
+import { RoomTransferPill } from '../src/components/RoomTransferPill';
 import type { Attachment, ChatMessage } from '../src/types';
 import { advanceTransferActivity as next, transferActivitySummary as summary } from '../src/lib/roomTransferActivity';
 
@@ -47,4 +51,11 @@ assert.equal(summary([fanout, file('small', 'complete', 1)]).percent, 62, 'Fan-o
 assert.deepEqual(next([], [old, a], new Set(['old', 'a'])), [a], 'In-flight work is visible on mount');
 assert.deepEqual(next([], [old], new Set(['old'])), [], 'Dismissed receipts stay dismissed');
 assert.deepEqual(next([a], [], new Set(['a'])), [], 'Removing a message removes its activity');
+const renderPill = (activity: ChatMessage[]) => renderToStaticMarkup(createElement(I18nProvider, {
+  children: createElement(RoomTransferPill, { activity, onDismiss: () => {}, onReveal: () => {} }),
+}));
+const mixedMarkup = renderPill([a, file('cancelled', 'cancelled')]);
+assert.match(mixedMarkup, /role="progressbar"/, 'Cancelling a sibling must not hide continuing progress');
+assert.match(mixedMarkup, /aria-valuenow="45"/, 'Continuing progress remains accessible during partial failure');
+assert.doesNotMatch(renderPill([a, finishedB]), /1 transfers in progress/, 'One remaining transfer must not use a plural label');
 console.log('PASS transfer activity: lifecycle, batches, fan-out, interruptions, invalid progress, restored history');
