@@ -17,7 +17,7 @@ const bundle = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
-const { saveStoredSession, loadStoredSession, saveLastStayRoom, loadLastStayRoom, CloudflareSocket, PeerManager, discardComposerIntent, composerIntentGeneration } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { saveStoredSession, loadStoredSession, saveLastStayRoom, loadLastStayRoom, storedRoomScopes, CloudflareSocket, PeerManager, discardComposerIntent, composerIntentGeneration } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const first = { roomId: 'first-room', secret: 'first-secret', isCreator: true, messages: [{ id: 'first-message', text: 'Only first room' }] };
 const second = { roomId: 'second-room', secret: 'second-secret', isCreator: true, messages: [{ id: 'second-message', text: 'Only second room' }] };
 saveStoredSession(first);
@@ -34,6 +34,7 @@ saveStoredSession(second, 'second-slot');
 saveStoredSession(null);
 assert.equal(loadStoredSession('second-slot')?.roomId, 'second-room', 'closing the original room must leave the second restorable');
 console.log('PASS independent room history, restore credentials and Stay connected promises');
+assert.deepEqual(storedRoomScopes().sort(), ['default', 'second-slot'], 'saved rooms remain discoverable without a navigation index, including Stay connected-only credentials');
 
 function socket() {
   const listeners = new Map();

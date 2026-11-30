@@ -201,6 +201,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.err.mismatch": "A associação foi interrompida porque os dois dispositivos não coincidiram. Nada foi partilhado. Tente de novo com um código novo.",
   "hop.err.already": "Este dispositivo já está associado. Para adicionar o outro, mostre um código aqui e leia-o a partir de lá.",
   "hop.err.tooBig": "Esse ficheiro ultrapassa {size}. Para ficheiros grandes use Enviar, com os dois dispositivos abertos.",
+  "rail.newRoomError": "Não foi possível iniciar uma sala. Tente de novo.",
 };
 
 export default ptPT;
