@@ -238,7 +238,9 @@ async function main() {
   observe('B2', B2);
   B2.on('pageerror', e => logs.push(`[B2:ERROR] ${e.message}`));
   await gotoPage(B2, URL, { waitUntil: 'domcontentloaded' });
-  await sleep(6000);
+  // Restoration can outlast six seconds (observed in WebKit CI).
+  // Require the restored UI within a bounded window, not a fixed sleep.
+  await B2.getByTestId('composer').waitFor({ state: 'visible', timeout: 25000 });
   const b2Body = await B2.locator('body').innerText();
   const b2Composer = await B2.getByTestId('composer').count();
   if (b2Composer > 0 || b2Body.includes('Hello from Device A')) {

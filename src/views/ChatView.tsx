@@ -293,8 +293,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // writes the expiry into session state, so the UI has one source of truth
   // and no listener to lose; the tick makes the TTL visible without a frame.
   const [typingTick, setTypingTick] = useState(0);
-  const peerTypingUntil = activeDeviceId ? session.peerTypingById?.[activeDeviceId] ?? 0 : Math.max(session.peerTypingUntil ?? 0, ...Object.values<number>(session.peerTypingById ?? {}));
-  const peerTyping = peerTypingUntil > Date.now();
+  const typingPeers = others.filter(peer =>
+    (!activeDeviceId || peer.id === activeDeviceId) && (session.peerTypingById?.[peer.id] ?? 0) > now);
+  const peerTyping = typingPeers.length > 0;
+  const peerTypingLabel = isMultiRoom
+    ? typingPeers.map(peer => t('chat.typingName', { name: peer.name })).join(' · ')
+    : undefined;
   const typingSender = useRef<ReturnType<typeof createTypingSender> | null>(null);
   if (!typingSender.current) {
     typingSender.current = createTypingSender((state) => {
@@ -302,6 +306,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       sendTyping(state);
     });
   }
+  useEffect(() => {
+    const stopWhenHidden = () => {
+      if (document.visibilityState === 'hidden') typingSender.current?.stop();
+    };
+    document.addEventListener('visibilitychange', stopWhenHidden);
+    return () => {
+      document.removeEventListener('visibilitychange', stopWhenHidden);
+      typingSender.current?.stop();
+    };
+  }, []);
   useEffect(() => {
     // A tick, not a listener: session state carries the expiry, and this only
     // re-renders often enough for the TTL to become visible when a `stop`
@@ -1044,8 +1058,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             >
               {disconnected
                   ? t('chat.disconnected')
-                  : peerTyping
-                    ? (activeDevice?.name || session.partnerName ? t('chat.typingName', { name: activeDevice?.name || session.partnerName }) : t('chat.typing'))
                   : session.connectionType === 'connecting'
                     ? t('chat.reconnecting')
                     : session.connectionType === 'direct' || session.connectionType === 'local'
@@ -1245,8 +1257,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           key={activeDeviceId ?? 'all'}
           aria-labelledby={activeDeviceId ? `device-tabs-tab-${activeDeviceId}` : 'device-tabs-tab-all'}
         >
+        <div className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}>
         <div
-          className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}
+          className="flex flex-1 flex-col"
           role="log"
           aria-live="polite"
           aria-relevant="additions"
@@ -1317,10 +1330,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   </React.Fragment>
                 );
                 })}
-                <AnimatePresence>{peerTyping && <TypingGhostBubble align="left" />}</AnimatePresence>
               </AnimatePresence>
             </>
           )}
+        </div>
+          {/* Typing changes in place; keep its live status outside the additions-only message log. */}
+          <div className="min-h-10 shrink-0 flex items-center pt-2" data-testid="typing-slot" role="status" aria-live="polite" aria-atomic="true" aria-relevant="additions text">
+            {peerTyping && <TypingGhostBubble align="left" label={peerTypingLabel} />}
+          </div>
           <AnimatePresence>
             {showJump && (
               <motion.button
@@ -1613,7 +1630,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               input={{
                 'data-testid': 'composer',
                 value: inputText,
-                onChange: (e) => { setComposerTouched(true); setInputText(e.target.value); typingSender.current?.pulse(); },
+                onChange: (e) => {
+                  const value = e.target.value;
+                  setComposerTouched(true);
+                  setInputText(value);
+                  if (value.trim()) typingSender.current?.pulse();
+                  else typingSender.current?.stop();
+                },
                 onBlur: () => typingSender.current?.stop(),
                 onPaste: (e) => { setComposerTouched(true); handlePaste(e); },
                 onKeyDown: (e) => {
