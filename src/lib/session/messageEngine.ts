@@ -720,6 +720,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // resuming (and double-sending) it.
       const queuedButDead = a.status === 'waiting' && !getPeer()?.isSendLoopActive(a.id);
       if (m.sender === 'me' && (a.status === 'interrupted' || a.status === 'resuming' || (a.status === 'sending' && hasSendProgress(a.id)) || crashedMidSend || queuedButDead)) {
+        const opId = m.id + ':' + pm.boundId;
+        if (activeRecipientOps.current.has(opId) || pm.isSendLoopActive(a.id)) continue;
+        activeRecipientOps.current.add(opId);
+        try {
         const file = await sourceFor(m);
         if (!file) continue; // no bytes anywhere — nothing safe to re-send
         pendingFilesRef.current.set(m.id, file);
@@ -741,6 +745,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             updateMessageAttachment(m.id, { status: 'failed' });
           }
         }
+        } finally { activeRecipientOps.current.delete(opId); }
       } else if (m.sender === 'partner' && (a.status === 'interrupted' || a.status === 'receiving')) {
         // The peer is back and will re-send; surface it as plain receiving.
         updateMessageAttachment(m.id, { status: 'receiving' });
@@ -1100,13 +1105,19 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const msg = getMessages().find(m => m.id === messageId);
     if (!msg?.attachment || msg.sender !== 'me' || !pm.boundId
       || !messagePeerIds(msg, getPeer()?.boundId).includes(pm.boundId)) return;
+    const rid = pm.boundId;
+    const wireId = msg.attachment.transferIds?.[rid] || msg.attachment.id;
+    // Automatic recovery and repeated requests must not compete for the
+    // same transfer's controller and acknowledgement waiter.
+    const opId = messageId + ':' + rid;
+    if (activeRecipientOps.current.has(opId) || pm.isSendLoopActive(wireId)) return;
+    activeRecipientOps.current.add(opId);
+    try {
     const file = await sourceFor(msg);
     if (!file) {
       try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
       return;
     }
-    const rid = pm.boundId;
-    const wireId = rid && msg.attachment.transferIds?.[rid] || msg.attachment.id;
     const update = (state: 'sending' | 'sent' | 'interrupted') => {
       if (msg.attachment?.recipients && rid) {
         setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, rid, { state: state === 'interrupted' ? 'failed' : state, error: state === 'interrupted' ? 'interrupted' : undefined, retryable: state === 'interrupted', progress: state === 'sent' ? 1 : 0, completedAt: state === 'sending' ? undefined : Date.now() }) : m) }));
@@ -1129,6 +1140,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* noop */ }
       }
     }
+    } finally { activeRecipientOps.current.delete(opId); }
   };
 
   const retryTransfer = async (messageId: string) => {

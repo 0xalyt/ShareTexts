@@ -330,6 +330,35 @@ for (const classic of [true, false]) {
 }
 console.log('PASS interrupted classic and focused resends resume on reconnect');
 
+for (const classic of [true, false]) for (const resendFirst of [true, false]) {
+  primaryPeer = laptop;
+  laptop.bytes = [];
+  globalThis.__sendables.set(attachment.id, durableFile);
+  const recoveryId = `concurrent-resend-${classic}-${resendFirst}`;
+  session.messages = [{ ...message, id: recoveryId, recipientParticipantIds: ['laptop'], attachment: {
+    ...attachment, status: 'interrupted', progress: .25,
+    recipients: classic ? undefined : [{ recipientId: 'laptop', state: 'failed', error: 'interrupted', progress: .25 }],
+    transferIds: classic ? undefined : { laptop: attachment.id },
+  } }];
+  const resume = laptop.resumeTransfer;
+  let finish;
+  const inFlight = new Promise(resolve => { finish = resolve; });
+  laptop.resumeTransfer = async (metadata, file, id) => { laptop.bytes.push({ id, file, resumed: true }); await inFlight; };
+  current = engine(classic, ['laptop']);
+  const request = () => laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: recoveryId }));
+  if (resendFirst) request();
+  await current.handleChannelOpen(laptop);
+  if (!resendFirst) request();
+  request();
+  await new Promise(setImmediate);
+  assert.equal(laptop.bytes.length, 1, 'automatic recovery and resend requests must share one in-flight attempt per recipient');
+  finish();
+  await new Promise(setImmediate);
+  assert.equal(session.messages[0].attachment.status, 'complete');
+  laptop.resumeTransfer = resume;
+}
+console.log('PASS automatic recovery and duplicate resend requests share one attempt');
+
 session.messages = [];
 const metadataPeer = peer('metadata-peer');
 primaryPeer = metadataPeer;
