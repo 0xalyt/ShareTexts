@@ -14,6 +14,9 @@ For sharing over hours or days with more than one other person, ShareTexts has *
 
 ## Common questions
 
+### How do I transfer files from my phone to my computer without an app?
+Open ShareTexts in your browser on both devices. Choose Send on your phone and Receive on your computer, then enter the six-digit code on your computer or open the room link. Attach the file on your phone and keep both tabs open until it arrives. Download it on your computer.
+
 ### Why can't I see my other device in the Nearby list?
 Your other device appears in the Nearby list only when you turn Nearby on, on that device, for 10 minutes at a time, and only to devices on the same network. If it doesn't appear, connect with a 6-digit code, QR code, or link instead — these work over any connection.
 
@@ -28,6 +31,9 @@ A Temporary Space is a shared shelf that stores text and links server-side for 6
 
 ## Pages
 
+- [Transfer files from a phone to a computer](https://sharetexts.online/guides/how-to-transfer-files-from-phone-to-computer.html): browser-to-browser transfer steps.
+- [iPhone to Windows](https://sharetexts.online/iphone-to-windows): share files and photos without installing an app.
+- [Android to iPhone](https://sharetexts.online/android-to-iphone): transfer files between mobile browsers.
 - [About ShareTexts](https://sharetexts.online/about): what ShareTexts is, what it transfers, supported devices.
 - [Temporary Spaces](https://sharetexts.online/guides/temporary-spaces.html): the shared-shelf feature — create, 8-character code, join, expiry.
 - [Docs](https://sharetexts.online/docs): full documentation — pairing, transfers, privacy, developer API.
@@ -39,7 +45,7 @@ A Temporary Space is a shared shelf that stores text and links server-side for 6
 
 - Free, no sign-up; runs in any modern browser with WebRTC (Chrome, Safari, Firefox, Edge).
 - Works across platforms: iPhone ↔ Windows, Android ↔ Mac, iPhone ↔ Android, any combination.
-- Transfer types: text, links, photos, videos, audio, documents, any file. Files up to 1 TB stream to disk; quality and bytes are never altered. Links render as rich preview cards (server-side Open Graph fetch, SSRF-guarded).
+- Live rooms send text, links, photos, videos, audio, and other files. Practical file limits depend on the browser, available storage, and connection. Hop accepts files up to 25 MB; Temporary Spaces are for text and links.
 - Encrypted in transit via WebRTC (DTLS) with an additional AES-GCM layer; the service issues the room secret, so this is not zero knowledge. Temporary Spaces store content server-side.
 - Nearby discovery shows a device only when you turn Nearby on, for 10 minutes at a time, and only to devices on the same network; it is never a global user list.
 - Stay Connected keeps a room alive until you disconnect it yourself; rejoining is one tap from the landing page, and refreshes/network drops recover automatically.

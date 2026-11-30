@@ -23,15 +23,23 @@ assert {axis.axisTag for axis in text["fvar"].axes} == {"opsz", "wght"}
 text.flavor = "woff2"
 text.save(FONTS / "allo-crisp.woff2")
 
+options = subset.Options()
+options.name_IDs = ["*"]
+options.name_legacy = True
+options.name_languages = ["*"]
+
+latin = TTFont(FONTS / "allo-crisp.woff2", recalcTimestamp=False)
+cutter = subset.Subsetter(options=options)
+cutter.populate(unicodes=[*range(0x20, 0x100), *range(0x2000, 0x2070)])
+cutter.subset(latin)
+assert set(latin.getBestCmap()) == characters.intersection(cutter.unicodes_requested)
+latin.save(FONTS / "allo-crisp-latin.woff2")
+
 # Controls all use this one drawing: 500 weight, 20 px optical size, no
 # roundness. Static, eight-glyph cut; OFL/copyright metadata is retained.
 symbols = instantiateVariableFont(
     TTFont(SOURCE, recalcTimestamp=False), {"ROND": 0, "opsz": 20, "wght": 500}, inplace=True
 )
-options = subset.Options()
-options.name_IDs = ["*"]
-options.name_legacy = True
-options.name_languages = ["*"]
 cutter = subset.Subsetter(options=options)
 cutter.populate(text="✓✕⌕+←→❯⋯")
 cutter.subset(symbols)
@@ -41,5 +49,5 @@ assert "fvar" not in symbols, "Symbols should be a static cut"
 symbols.flavor = "woff2"
 symbols.save(FONTS / "allo-symbols.woff2")
 
-for filename in ("AlloVariable.woff2", "allo-crisp.woff2", "allo-symbols.woff2"):
+for filename in ("AlloVariable.woff2", "allo-crisp.woff2", "allo-crisp-latin.woff2", "allo-symbols.woff2"):
     print(f"{filename}: {(FONTS / filename).stat().st_size:,} bytes")
