@@ -1212,7 +1212,7 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
             onClick={submitText}
             disabled={!composer.trim()}
             aria-label={t('space.addText')}
-            className="shrink-0 w-11 h-11 rounded-full bg-ember text-white flex items-center justify-center disabled:opacity-40 active:scale-[0.97] transition-transform"
+            className="shrink-0 w-11 h-11 rounded-full bg-ember text-white flex items-center justify-center disabled:bg-apple-hairline! dark:disabled:bg-white/15! disabled:shadow-none disabled:text-apple-ink-muted/60! dark:disabled:text-white/30! disabled:border-transparent! active:scale-[0.97] transition-transform"
             data-testid="space-send"
           >
             <ArrowUp className="w-5 h-5" strokeWidth={2.4} />
