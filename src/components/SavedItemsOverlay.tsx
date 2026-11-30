@@ -418,7 +418,11 @@ function SavedRow({
 
 /* ------------------------------- overlay --------------------------------- */
 
-export function SavedItemsOverlay({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SavedItemsOverlay({ open, onClose, returnFocusTo }: {
+  open: boolean;
+  onClose: () => void;
+  returnFocusTo?: () => HTMLElement | null;
+}) {
   const { t }: I18nApi = useI18n();
   const snapshot = useSavedSnapshot();
 
@@ -578,6 +582,7 @@ export function SavedItemsOverlay({ open, onClose }: { open: boolean; onClose: (
       <Sheet
         open={open}
         onClose={onClose}
+        returnFocusTo={returnFocusTo}
         labelledBy="saved-title"
         maxWidth={460}
         z={92}
