@@ -977,6 +977,14 @@ const es: Dict = {
   "hop.err.tooBig": "Ese archivo supera {size}. Para archivos grandes usa Enviar, con los dos dispositivos abiertos.",
   "hop.err.storage": "Este dispositivo no tiene espacio para eso.",
   "hop.err.unknown": "No ha funcionado. Inténtalo de nuevo.",
+  "hop.room.offer": "¿Mantener vinculados estos dos dispositivos?",
+  "hop.room.hint": "La próxima vez podrás enviar sin código, aunque el otro esté cerrado.",
+  "hop.room.keep": "Mantener vinculados",
+  "hop.room.notNow": "Ahora no",
+  "hop.room.incoming": "{device} quiere seguir vinculado con este dispositivo.",
+  "hop.room.accept": "Vincular",
+  "hop.room.sentTitle": "Mira tu otro dispositivo",
+  "hop.room.sentBody": "Te pregunta si quieres mantener el vínculo. Acepta allí o escanea este código con él.",
 };
 
 export default es;

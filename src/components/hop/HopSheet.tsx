@@ -27,7 +27,7 @@ import { hapticSuccess, hapticTap } from '../../lib/haptics';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { DUR, EASE } from '../../lib/motion/tokens';
 import './HopSheet.css';
-import { HOP_EVENT, parseHopLink, readHopCache, type HopDevice, type HopLink } from '../../lib/hop/flag';
+import { HOP_EVENT, parseHopLink, readHopCache, sendHopOverRoom, type HopDevice, type HopLink } from '../../lib/hop/flag';
 import {
   HOP_MAX_BYTES, HopError, approve, autoCopiedId, autoCopy, beginInvite, fileOf, findJoiner, joinLink, markAllSeen,
   retry, sendFile, sendText, setAutoCopy, startHop, subscribe, syncNow, timeline, unlink, withdraw,
@@ -42,6 +42,7 @@ type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 const PROBLEM_KEY: Record<HopProblem, DictKey> = {
   UNSUPPORTED: 'hop.err.unsupported',
   OFFLINE: 'hop.err.offline',
+  UNREACHABLE: 'err.unreachable',
   EXPIRED: 'hop.err.expired',
   USED: 'hop.err.used',
   MISMATCH: 'hop.err.mismatch',
@@ -74,10 +75,13 @@ export function HopSheet({
   onClose,
   incomingLink,
   sharedText,
+  overRoom,
   onConsumed,
 }: {
   open: boolean;
   onClose(): void;
+  /** Opened from a live room: make a link and send it across the room itself. */
+  overRoom?: boolean;
   /** A `#hop=` link this page was opened with: join straight away. */
   incomingLink?: HopLink | null;
   /** Text handed over by the OS share sheet: waits in the composer. */
@@ -110,6 +114,8 @@ export function HopSheet({
   const joinAttempt = useRef(0);
   const activeAt = useRef(Date.now());
   const takenLink = useRef<HopLink | null>(null);
+  const [sentOverRoom, setSentOverRoom] = useState(false);
+  const askedOverRoom = useRef(false);
 
   const fail = useCallback((err: unknown) => setProblem(problemOf(err)), []);
 
@@ -182,15 +188,33 @@ export function HopSheet({
   }, [open]);
 
   /* ── inviting: this device shows the code ────────────────────────────── */
-  const showCode = useCallback(() => {
+  const showCode = useCallback((viaRoom = false) => {
     setProblem(null);
     setBusy(true);
     setJoiner(null);
+    setSentOverRoom(false);
     beginInvite()
-      .then((inv) => { setInvite(inv); setNow(Date.now()); setView('invite'); })
+      .then((inv) => {
+        // The room's channel carries the link when there is one; the code on
+        // screen is still there for a device that missed it.
+        setSentOverRoom(viaRoom && sendHopOverRoom(inv.link));
+        setInvite(inv);
+        setNow(Date.now());
+        setView('invite');
+      })
       .catch(fail)
       .finally(() => setBusy(false));
   }, [fail]);
+
+  useEffect(() => {
+    if (!overRoom) { askedOverRoom.current = false; return; }
+    // One request, one invite: an effect that runs twice must not make two.
+    if (!open || askedOverRoom.current) return;
+    askedOverRoom.current = true;
+    onConsumed?.();
+    showCode(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, overRoom]);
 
   const expired = invite ? now >= invite.expiresAt : false;
   useEffect(() => {
@@ -256,7 +280,7 @@ export function HopSheet({
     const tick = () => {
       if (document.visibilityState === 'visible' && navigator.onLine) void syncNow();
       const idle = Date.now() - activeAt.current;
-      timer = window.setTimeout(tick, idle < 60_000 ? 2500 : idle < 300_000 ? 8000 : 20_000);
+      timer = window.setTimeout(tick, idle < 30_000 ? 2500 : idle < 180_000 ? 10_000 : 60_000);
     };
     timer = window.setTimeout(tick, 2500);
     return () => { off(); window.clearTimeout(timer); };
@@ -381,10 +405,10 @@ export function HopSheet({
           <div className="overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6" data-sheet-scroll>
             {heading(t('hop.intro.title'))}
             {body(t('hop.intro.body'))}
-            <DeskComputer className="hop-desk mx-auto mt-5" onActivate={showCode} label={t('hop.intro.show')} disabled={busy} />
+            <DeskComputer className="hop-desk mx-auto mt-5" onActivate={() => showCode()} label={t('hop.intro.show')} disabled={busy} />
             {alert}
             <div className="mt-5 flex flex-col gap-2">
-              <TactileButton variant="primary" size="lg" className="w-full" onClick={showCode} loading={busy} data-testid="hop-show-code">{t('hop.intro.show')}</TactileButton>
+              <TactileButton variant="primary" size="lg" className="w-full" onClick={() => showCode()} loading={busy} data-testid="hop-show-code">{t('hop.intro.show')}</TactileButton>
               <TactileButton variant="ghost" size="lg" className="w-full" onClick={() => { setProblem(null); setView('scan'); }} data-testid="hop-scan">{t('hop.intro.scan')}</TactileButton>
             </div>
             <details className="hop-privacy mt-6 border-t border-apple-divider/70 pt-2 text-[13px] text-apple-ink-muted dark:border-white/10 dark:text-white/60">
@@ -397,8 +421,8 @@ export function HopSheet({
         {view === 'invite' && invite && (
           <div className="overflow-y-auto overscroll-contain px-5 pb-5 text-center sm:px-6 sm:pb-6" data-sheet-scroll>
             <div className="text-start">
-              {heading(t('hop.invite.title'))}
-              {body(t('hop.invite.body'))}
+              {heading(sentOverRoom ? t('hop.room.sentTitle') : t('hop.invite.title'))}
+              {body(sentOverRoom ? t('hop.room.sentBody') : t('hop.invite.body'))}
             </div>
             <div className={cn('mx-auto mt-8 w-fit rounded-[24px] border border-apple-divider/70 bg-white p-4', expired && 'opacity-30')} data-testid="hop-qr" data-hop-link={invite.link}>
               <QrArt value={invite.link} size={232} label={t('hop.invite.title')} />
@@ -412,7 +436,7 @@ export function HopSheet({
             {alert}
             <div className="mt-5 flex flex-col gap-3">
               {expired ? (
-                <TactileButton variant="primary" size="lg" className="w-full" onClick={showCode} loading={busy}>{t('hop.invite.again')}</TactileButton>
+                <TactileButton variant="primary" size="lg" className="w-full" onClick={() => showCode()} loading={busy}>{t('hop.invite.again')}</TactileButton>
               ) : (
                 <TactileButton variant="secondary" size="lg" className="w-full" onClick={copyLink} data-testid="hop-copy-link">
                   {linkCopied ? t('action.copied') : t('hop.invite.copy')}
@@ -469,7 +493,7 @@ export function HopSheet({
                 />
               </Suspense>
             </div>
-            <TactileButton variant="secondary" size="lg" className="mt-4 w-full" onClick={showCode} loading={busy}>{t('hop.intro.show')}</TactileButton>
+            <TactileButton variant="secondary" size="lg" className="mt-4 w-full" onClick={() => showCode()} loading={busy}>{t('hop.intro.show')}</TactileButton>
             <TactileButton variant="ghost" size="lg" className="mt-2 w-full" onClick={() => setView(devices.length ? 'home' : 'intro')}>{t('action.cancel')}</TactileButton>
           </div>
         )}
@@ -488,7 +512,7 @@ export function HopSheet({
               <div className="-mx-2 mt-1 flex flex-wrap items-center justify-between gap-x-4">
                 <button
                   type="button"
-                  onClick={showCode}
+                  onClick={() => showCode()}
                   disabled={busy}
                   data-testid="hop-add"
                   className="hop-action inline-flex min-h-[44px] items-center gap-2 rounded-[12px] px-2 text-[13px] font-medium text-ember-ink hover:bg-black/[0.04] dark:text-ember dark:hover:bg-white/[0.06]"

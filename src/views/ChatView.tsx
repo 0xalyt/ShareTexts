@@ -64,6 +64,7 @@ const modKey = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? n
  *  the orange circle sends (DESIGN §19). Desktop keeps Enter-to-send. */
 const isTouchDevice = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 import { hapticArrive } from '../lib/haptics';
+import { HopRoomOffer } from '../components/hop/HopRoomOffer';
 import { RecipientStrip } from '../components/RecipientStrip';
 
 /** Text carried in from the landing intent field (SingleScreenApp parks it
@@ -1266,6 +1267,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             </div>
           </div>
         )}
+      <HopRoomOffer ready={partnerLinkHealthy && session.messages.length > 0} partnerName={session.partnerName} />
       {/* Messages */}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);

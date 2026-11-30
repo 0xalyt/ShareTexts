@@ -474,6 +474,7 @@ export class PeerManager {
   public onMessage: ((data: string) => void) | null = null;
   /** OD-4 typing: an ephemeral control frame, never content, never stored. */
   public onTyping: ((state: 'start' | 'stop') => void) | null = null;
+  public onHop: ((link: string) => void) | null = null;
   public onFileProgress: ((transferId: string, progress: number, total: number) => void) | null = null;
   public onFileComplete: ((transferId: string, blob: Blob) => void) | null = null;
   public onCancel: ((transferId: string) => void) | null = null;
@@ -955,6 +956,10 @@ export class PeerManager {
         return;
       case 'typing':
         if (inner.state === 'start' || inner.state === 'stop') this.onTyping?.(inner.state);
+        return;
+      case 'hop':
+        // An offer to stay linked. Nothing happens until the person accepts.
+        if (typeof inner.link === 'string' && inner.link.length <= 400) this.onHop?.(inner.link);
         return;
       case 'reaction':
         if (typeof inner.messageId === 'string' && typeof inner.emoji === 'string'
@@ -1661,6 +1666,12 @@ export class PeerManager {
   public sendTyping(state: 'start' | 'stop') {
     if (state !== 'start' && state !== 'stop') return;
     void this.sendControl({ type: 'typing', state });
+  }
+
+  /** Offer the paired device a Hop link ("keep these devices linked"). Older
+   *  clients ignore the frame, exactly as they ignore any unknown type. */
+  public sendHop(link: string) {
+    void this.sendControl({ type: 'hop', link });
   }
 
   public sendReaction(messageId: string, emoji: string, on: boolean) {

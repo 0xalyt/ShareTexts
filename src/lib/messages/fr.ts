@@ -977,6 +977,14 @@ const fr: Dict = {
   "hop.err.tooBig": "Ce fichier dépasse {size}. Pour les gros fichiers, utilisez Envoyer, avec les deux appareils ouverts.",
   "hop.err.storage": "Cet appareil n’a plus de place pour cela.",
   "hop.err.unknown": "Cela n’a pas fonctionné. Réessayez.",
+  "hop.room.offer": "Garder ces deux appareils associés ?",
+  "hop.room.hint": "La prochaine fois, vous enverrez sans code, même si l’autre est fermé.",
+  "hop.room.keep": "Garder associés",
+  "hop.room.notNow": "Pas maintenant",
+  "hop.room.incoming": "{device} souhaite rester associé à cet appareil.",
+  "hop.room.accept": "Associer",
+  "hop.room.sentTitle": "Regardez votre autre appareil",
+  "hop.room.sentBody": "Il demande s’il faut rester associé. Acceptez là-bas, ou scannez ce code avec lui.",
 };
 
 export default fr;

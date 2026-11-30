@@ -210,6 +210,14 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.err.already": "Este dispositivo já está associado. Para adicionar o outro, mostre um código aqui e leia-o a partir de lá.",
   "hop.err.tooBig": "Esse ficheiro ultrapassa {size}. Para ficheiros grandes use Enviar, com os dois dispositivos abertos.",
   "rail.newRoomError": "Não foi possível iniciar uma sala. Tente de novo.",
+  "hop.room.offer": "Manter estes dois dispositivos associados?",
+  "hop.room.hint": "Da próxima vez envia sem código, mesmo com o outro fechado.",
+  "hop.room.keep": "Manter associados",
+  "hop.room.notNow": "Agora não",
+  "hop.room.incoming": "{device} quer continuar associado a este dispositivo.",
+  "hop.room.accept": "Associar",
+  "hop.room.sentTitle": "Olhe para o seu outro dispositivo",
+  "hop.room.sentBody": "Ele pergunta se deve continuar associado. Aceite lá ou leia este código com ele.",
 };
 
 export default ptPT;

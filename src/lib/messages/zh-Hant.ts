@@ -271,6 +271,14 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.err.storage": "這台裝置的空間不足。",
   "hop.err.unknown": "沒有成功。請重試。",
   "rail.newRoomError": "無法建立房間。請再試一次。",
+  "hop.room.offer": "讓這兩台裝置保持連結嗎？",
+  "hop.room.hint": "下次不需要代碼就能傳送，即使另一台已關閉。",
+  "hop.room.keep": "保持連結",
+  "hop.room.notNow": "暫時不要",
+  "hop.room.incoming": "{device} 想與這台裝置保持連結。",
+  "hop.room.accept": "連結",
+  "hop.room.sentTitle": "看看另一台裝置",
+  "hop.room.sentBody": "它正在詢問是否保持連結。請在那台裝置上接受，或用它掃描這個 QR 碼。",
 };
 
 export default zhHant;

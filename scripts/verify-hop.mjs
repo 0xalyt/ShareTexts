@@ -13,6 +13,7 @@
 import { PNG } from 'pngjs';
 import jsQR from 'jsqr';
 import { launchBrowser, resolveEngine, gotoPage } from './lib.mjs';
+import { pairDevices, sendMessage, waitForText } from './lib/flow.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const SLOW = 240_000; // a cold dev server compiles the whole graph on first load
@@ -33,7 +34,19 @@ let offline = false;
    "internal error"; they are the test's doing, not the product's. */
 const cutByTest = [];
 let cutting = false;
+// Every run costs the mailbox a few hundred requests, and the deployed Worker
+// lives on a free daily quota that real people share. So this gate runs
+// against a local Worker (`npm run worker:dev`, with the dev server started
+// under VITE_SIGNALING_URL=http://localhost:8787) unless HOP_LIVE=1 says the
+// production mailbox is really what is being checked.
+let usedProduction = false;
 const watch = (page, name) => {
+  page.on('request', (r) => {
+    if (process.env.HOP_LIVE === '1' || usedProduction || !/\.workers\.dev\/circle\//.test(r.url())) return;
+    usedProduction = true;
+    console.log('FAIL  this run is talking to the production mailbox — start a local Worker, or set HOP_LIVE=1 on purpose');
+    process.exit(1);
+  });
   page.on('console', (m) => {
     if (m.type() !== 'error') return;
     const path = (m.location()?.url ?? '').replace(/^https?:\/\/[^/]+/, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>');
@@ -279,6 +292,37 @@ try {
   await confirmation.getByRole('button', { name: 'Unlink this device', exact: true }).click();
   ok(await until(async () => (await view(B)) === 'intro'), 'unlinking returns this device to the start');
   ok(await B.evaluate(() => localStorage.getItem('sharetext.hop.v1') === null), 'and leaves no link behind on it');
+
+  /* ── "keep these devices linked", offered inside a live room ──────────── */
+  const ctxC = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'en' });
+  const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en' });
+  for (const c of [ctxC, ctxD]) { c.setDefaultTimeout(60_000); c.setDefaultNavigationTimeout(SLOW); }
+  const C = await ctxC.newPage();
+  const D = await ctxD.newPage();
+  watch(C, 'C');
+  watch(D, 'D');
+  await pairDevices(C, D, BASE);
+  ok((await C.getByTestId('hop-room-offer').count()) === 0, 'a room that has carried nothing does not ask to be kept');
+  const R1 = `room first ${Date.now()}`;
+  await sendMessage(C, R1);
+  await waitForText(D, R1, 20_000);
+  ok(await until(async () => (await C.getByTestId('hop-room-offer').count()) === 1, 10_000), 'after the first item arrives, the room offers to keep the devices linked');
+  await C.getByTestId('hop-room-keep').click();
+  ok(await until(async () => (await D.getByTestId('hop-room-incoming').count()) === 1, 30_000), 'the other device is asked, over the room, without scanning anything');
+  ok((await view(D)) === null, 'and nothing links until that device agrees');
+  await D.getByTestId('hop-room-accept').click();
+  await D.getByTestId('hop-emoji').waitFor({ timeout: 40_000 });
+  await C.getByTestId('hop-emoji').waitFor({ timeout: 40_000 });
+  ok((await emojiOf(C)) === (await emojiOf(D)), 'the four emoji still have to match', `${await emojiOf(C)}`);
+  await C.getByTestId('hop-match').click();
+  ok(await until(async () => (await view(C)) === 'home' && (await view(D)) === 'home', 40_000), 'both devices end up linked');
+  const R2 = `after the room ${Date.now()}`;
+  await send(C, R2);
+  ok(await until(async () => (await texts(D, 'hop-in')).includes(R2), 40_000), 'and the link carries an item with no room involved');
+  await C.keyboard.press('Escape');
+  ok(await until(async () => (await C.getByTestId('hop-room-offer').count()) === 0, 5_000), 'linked devices are not asked again');
+  ok(await C.getByTestId('composer').first().isVisible(), 'the room is still there underneath');
+  for (const l of sink.filter((x) => /^\[[CD]\]/.test(x) && /status of 40[13]/.test(x))) sink.splice(sink.indexOf(l), 1);
 
   // A device whose clock is more than a minute off is told the time by a 401
   // and retries; the browser logs that response and nothing can silence it.

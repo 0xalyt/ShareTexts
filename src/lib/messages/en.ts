@@ -1012,6 +1012,14 @@ const en = {
   "hop.err.tooBig": "That file is over {size}. For big files use Send, with both devices open.",
   "hop.err.storage": "This device is out of space for that.",
   "hop.err.unknown": "That did not work. Try again.",
+  "hop.room.offer": "Keep these two devices linked?",
+  "hop.room.hint": "Next time you can send without a code, even if the other one is closed.",
+  "hop.room.keep": "Keep linked",
+  "hop.room.notNow": "Not now",
+  "hop.room.incoming": "{device} wants to stay linked with this device.",
+  "hop.room.accept": "Link",
+  "hop.room.sentTitle": "Check your other device",
+  "hop.room.sentBody": "It is asking whether to stay linked. Accept there, or scan this code with it.",
 };
 
 export default en;

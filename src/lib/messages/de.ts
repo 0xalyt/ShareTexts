@@ -977,6 +977,14 @@ const de: Dict = {
   "hop.err.tooBig": "Diese Datei ist größer als {size}. Nutze für große Dateien „Senden“, wenn beide Geräte geöffnet sind.",
   "hop.err.storage": "Auf diesem Gerät ist dafür kein Platz mehr.",
   "hop.err.unknown": "Das hat nicht geklappt. Versuche es erneut.",
+  "hop.room.offer": "Diese beiden Geräte verbunden lassen?",
+  "hop.room.hint": "Beim nächsten Mal sendest du ohne Code, auch wenn das andere geschlossen ist.",
+  "hop.room.keep": "Verbunden lassen",
+  "hop.room.notNow": "Nicht jetzt",
+  "hop.room.incoming": "{device} möchte mit diesem Gerät verbunden bleiben.",
+  "hop.room.accept": "Verbinden",
+  "hop.room.sentTitle": "Sieh auf dein anderes Gerät",
+  "hop.room.sentBody": "Es fragt, ob die Geräte verbunden bleiben sollen. Bestätige dort oder scanne diesen Code damit.",
 };
 
 export default de;

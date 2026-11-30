@@ -97,7 +97,10 @@ export function takeBootStats(): { users?: number; roomsCreated?: number } | nul
 async function selectBestCloudflareBase(): Promise<void> {
   if (mode !== 'cloudflare' || !url) return;
   const bakedBase = url.replace(/\/+$/, '').replace(/\/ws$/i, '');
-  const candidates = [bakedBase, ...CF_FALLBACKS.filter(f => f !== bakedBase)];
+  // A build pointed at a local worker belongs to a developer or a gate. It
+  // must never fall back to the production worker, or spend its daily quota.
+  const local = /^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(bakedBase);
+  const candidates = local ? [bakedBase] : [bakedBase, ...CF_FALLBACKS.filter(f => f !== bakedBase)];
   // NB: map(base => probeWorker(base)) — passing probeWorker directly would
   // feed the array INDEX into the timeoutMs parameter (0ms, 1ms), aborting
   // every probe before the request even leaves the page.
