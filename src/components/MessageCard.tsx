@@ -740,6 +740,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
   return (
     <div
+      data-transfer-message={msg.id}
       className={cn(
         "group/msg relative flex w-full items-center gap-2",
         isMe ? "flex-row-reverse justify-start" : "justify-start",

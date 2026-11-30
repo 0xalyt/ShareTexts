@@ -39,6 +39,9 @@ jobs:
       - name: Rich-text selection and toggle regression
         run: npm run verify:richtext
 
+      - name: Persistent transfer activity lifecycle
+        run: npm run verify:transfer-activity
+
       - name: Typecheck worker
         run: npm run worker:typecheck
 

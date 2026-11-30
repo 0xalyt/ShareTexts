@@ -237,6 +237,28 @@ out('focus returns to the control that opened it',
   focusAfter.testId === 'header-more',
   `${focusAfter.tag} testid=${focusAfter.testId} label=${focusAfter.name}`);
 
+// More disappears when Saved opens. Its row cannot be a return target once
+// detached: closing the library must return to the persistent More control.
+for (const reducedMotion of ['no-preference', 'reduce']) {
+  await home.emulateMedia({ reducedMotion });
+  await homeTrigger.focus();
+  await home.keyboard.press('Enter');
+  await settleSheet(home, 'more-sheet');
+  await home.getByTestId('more-saved').focus();
+  await home.keyboard.press('Enter');
+  await settleSheet(home, 'saved-overlay');
+  await gone(home, 'more-sheet');
+  await home.keyboard.press('Escape');
+  await gone(home, 'saved-overlay');
+  await home.waitForFunction(
+    () => document.activeElement?.getAttribute('data-testid') === 'header-more',
+    null, { timeout: 3000 },
+  ).catch(() => {});
+  out(`More → Saved → Escape returns focus (${reducedMotion})`,
+    await homeTrigger.evaluate((el) => document.activeElement === el));
+}
+await home.emulateMedia({ reducedMotion: 'no-preference' });
+
 // ── the scrim is a second door out ─────────────────────────────────────────
 // Escape is the keyboard's exit; the dimmer behind the panel is everyone
 // else's. Both must work on a dismissable sheet.

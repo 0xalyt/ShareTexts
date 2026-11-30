@@ -15,6 +15,10 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  "activity.complete": "Transferência concluída",
+  "activity.needsAttention": "Precisa de atenção",
+  "activity.view": "Ver transferência: {name}",
+  "activity.dismiss": "Fechar aviso de transferência",
   'nearby.previewAria': "Ver {name}",
   'nearby.retryHint': "Verifica o outro dispositivo e tenta de novo.",
   'nearby.useCode': "Usar um código",

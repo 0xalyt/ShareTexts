@@ -35,6 +35,7 @@ import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
 import { Attachment } from '../types';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
+import { RoomTransferPill } from '../components/RoomTransferPill';
 import { roomMessageGroups, dateKeyOf } from '../lib/roomMessageGroups';
 import { TypingGhostBubble } from '../components/TypingIndicator';
 import { createTypingSender, typingIndicatorEnabled, TYPING_TIMING } from '../lib/typing';
@@ -76,6 +77,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const pointerIntent = usePointerMotionIntent();
   const quietMotion = reducedMotion || !pointerIntent;
   const { t, lang } = useI18n();
+  const { transferActivity, dismissTransferActivity } = useSession();
   // Stable translator for effects: effects fire on session changes, not on
   // locale changes — routing through a ref means an announcement/toast that
   // lands later still speaks the CURRENT language.
@@ -1265,6 +1267,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </div>
         )}
       {/* Messages */}
+      <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
+        if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
+        requestAnimationFrame(() => {
+          const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])
+            .find(element => element.dataset.transferMessage === message.id);
+          card?.scrollIntoView({ block: 'center', behavior: quietMotion ? 'instant' : 'smooth' });
+        });
+      }} />
       <div className="relative flex-1 min-h-0">
       <div
         ref={(el) => {
