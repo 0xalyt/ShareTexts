@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { motion, useMotionValue, useReducedMotion, useSpring } from 'motion/react';
+import { motion, useMotionValue, useSpring } from 'motion/react';
 import { SPRING } from '../../lib/motion/tokens';
+import { useMotionPreference } from '../../lib/useMotionPreference';
 import './interactive-art.css';
 
 /** Keep the hit target still while the drawing follows the person. Motion
@@ -14,7 +15,7 @@ export function ArtInteraction({ size, className = '', label, onActivate, select
   disabled?: boolean;
   children: (state: { engaged: boolean; down: boolean; reduce: boolean }) => ReactNode;
 }) {
-  const reduce = !!useReducedMotion();
+  const reduce = useMotionPreference();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [down, setDown] = useState(false);
