@@ -162,7 +162,7 @@ function useIsDesktopLayout() {
 /*  Main component                                                    */
 /* ------------------------------------------------------------------ */
 export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initialSpaceSheet?: 'create' | 'join'; initialSpaceCode?: string } = {}) {
-  const { loadStoredSession, loadLastStayRoom } = useRoomRuntime();
+  const { loadStoredSession } = useRoomRuntime();
   const { hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
   const { session, isRestoringSession, createSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
@@ -432,7 +432,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const code = m[1].toLowerCase();
     if (joinedShortCodeRef.current === code) return;
     joinedShortCodeRef.current = code;
-    const currentRoom = session.roomId ?? loadStoredSession()?.roomId ?? loadLastStayRoom()?.roomId;
+    const currentRoom = session.roomId ?? loadStoredSession()?.roomId;
     if (currentRoom && shortCodeOf(currentRoom) === code) {
       window.history.replaceState({}, '', '/');
       return; // The room engine restores it; do not join it twice or lose history.
