@@ -17,6 +17,14 @@
   max-width: 42ch;
 }
 
+/* Decorative, never an extra step before linking. Small and zoomed screens
+   spend their space on the instructions and the two existing actions. */
+@media (max-height: 600px) {
+  .hop-desk {
+    display: none;
+  }
+}
+
 .hop-surface .st-btn {
   font-size: 14px;
   font-weight: 500;
