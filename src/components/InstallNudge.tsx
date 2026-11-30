@@ -68,6 +68,7 @@ export function InstallNudge() {
         !card.current?.contains(document.activeElement) && !card.current?.matches(':hover')) {
         // Ignoring the card isn't a refusal. Never time out a focused action.
         finished = true;
+        showing = false;
         setVisible(false);
         return;
       }
