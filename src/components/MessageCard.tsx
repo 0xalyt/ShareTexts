@@ -406,6 +406,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
+  const showDelivery = isMe && (showStateWord || isFailed(messageState(msg, activeDeviceId)));
   const a = msg.attachment;
   const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
   const peerName = isMe
@@ -591,7 +592,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           canDelete
         />
         {selectMode && <SelectionRing selected={selected} />}
-        <div className={cn("flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
+      {/* Reserve 44px for the reaction control and a 4px gap on phones. */}
+      <div className={cn("flex flex-col min-w-0", isMe ? "items-end max-w-[82%]" : "items-start max-w-[calc(100%_-_3rem)] sm:max-w-[82%]")}>
         <div data-reaction-anchor className="relative min-w-0 max-w-full">
         <div className={cn(
           // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
@@ -681,7 +683,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   {isMe ? (
                     // One state word, one bubble: the newest own message carries
                     // the receipt; older ones stay silent unless they failed.
-                    (showStateWord || isFailed(messageState(msg, activeDeviceId))) && (
+                    showDelivery && (
                       <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue />
                     )
                   ) : msg.source === 'push' ? (
@@ -702,7 +704,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   )}
                   {showMeta && (
                     <span className="shrink-0 whitespace-nowrap">
-                      {' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
+                      {(!isMe || showDelivery) && ' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
                     </span>
                   )}
                 </span>

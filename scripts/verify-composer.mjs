@@ -196,6 +196,17 @@ try {
     out(reactionReachable, `${width}px adjacent reaction trigger remains reachable`);
   }
 
+  // A later own message removes the first bubble's status word, not its time.
+  await composer.fill('Second metadata fixture');
+  await send.click();
+  await B.locator('.st-verbatim').filter({ hasText: 'Second metadata fixture' }).waitFor();
+  for (const width of [1280, 320]) {
+    await A.setViewportSize({ width, height: 800 });
+    const firstTime = A.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..').getByTestId('msg-time');
+    const stamp = await firstTime.locator('..').innerText();
+    out(!stamp.trimStart().startsWith('•'), `${width}px an older sent timestamp has no orphan separator`, stamp);
+  }
+
   const errors = sink.filter((l) => l.includes(' error: ') || l.includes('pageerror'));
   out(errors.length === 0, 'no console errors', errors.slice(0, 2).join(' | '));
 
