@@ -71,7 +71,7 @@ export function ArtInteraction({ size, className = '', label, onActivate, select
   );
   const props = { ...events, className: `st-interactive-art ${className}`, style: { width: size, maxWidth: '100%' } };
   return onActivate ? (
-    <button {...props} type="button" aria-label={label} aria-pressed={selected} disabled={disabled}
+    <button {...props} type="button" data-no-press aria-label={label} aria-pressed={selected} disabled={disabled}
       aria-busy={disabled || undefined} onClick={onActivate}>
       {drawing}
     </button>
