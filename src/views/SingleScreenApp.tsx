@@ -407,10 +407,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       setPanelMode('connecting');
       return joinWithShortCode(code)
         .then((res) => {
+          if (window.location.pathname === `/s/${code}`) window.history.replaceState({}, '', '/');
           if (res.success) {
             diag('link.joined', true);
             setDeadLink(null);
-            if (window.location.pathname === `/s/${code}`) window.history.replaceState({}, '', '/');
           } else {
             diag('link.failed', false, res.reason ?? 'unknown');
             if (session.roomId === null) {
@@ -423,6 +423,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           return res;
         })
         .catch(() => {
+          if (window.location.pathname === `/s/${code}`) window.history.replaceState({}, '', '/');
           diag('link.failed', false, 'exception');
           if (session.roomId === null) { setPanelMode('idle'); setDeadLink('unreachable'); }
           return { success: false as const, reason: 'unreachable' as const };
@@ -1356,9 +1357,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     type="button"
                     data-testid="dead-link-action"
                     onClick={() => {
-                      const m = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i);
+                      const code = joinedShortCodeRef.current;
                       setDeadLink(null);
-                      if (deadLink === 'unreachable' && m) void attemptLinkJoin(m[1].toLowerCase());
+                      if (deadLink === 'unreachable' && code) void attemptLinkJoin(code);
                       else handleReceive();
                     }}
                     className="press ms-auto shrink-0 min-h-[44px] min-w-[44px] text-[13px] font-medium text-ember-ink dark:text-azure-400 underline decoration-ember-ink/30 dark:decoration-azure-400/30 underline-offset-2 motion-reduce:transition-none"

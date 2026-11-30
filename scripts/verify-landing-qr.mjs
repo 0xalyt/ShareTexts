@@ -308,6 +308,15 @@ try {
   await capture(mobile, '390-phone');
   console.log('PASS phone landing has no room QR');
   await closeScenario(mobile);
+  const expired = await device();
+  const expiredTraffic = roomTraffic(expired);
+  await expired.goto(`${base}/s/deadbeef`);
+  await expired.getByTestId('dead-link-action').waitFor({ timeout: 20000 });
+  assert.equal(new URL(expired.url()).pathname, '/', 'an expired short link returns to the landing URL');
+  await registered(expired);
+  assert.equal(expiredTraffic.filter(frame => frame.event === 'create_room').length, 1, 'the fallback landing registers its visible QR');
+  console.log('PASS expired short-link fallback has a registered landing QR');
+  await closeScenario(expired);
   const tablet = await device({ width: 1024, height: 768 });
   await tablet.emulateMedia({ reducedMotion: 'reduce' });
   await tablet.goto(base);
