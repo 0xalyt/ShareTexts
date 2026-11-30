@@ -3,6 +3,7 @@ import { SessionProvider, useSession } from './SessionContext';
 import { createRoomRuntime, RoomRuntimeContext, useRoomRuntime } from './session/RoomRuntime';
 import { loadLastStayRoom, loadStoredSession } from './session/persistence';
 import { useI18n } from './i18n';
+import { shortCodeOf } from './utils';
 
 const STORAGE_KEY = 'sharetext.workspace.v1';
 interface WorkspaceRoom {
@@ -19,8 +20,24 @@ function restoreWorkspace() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     const ids: string[] = Array.isArray(saved?.ids) ? [...new Set<string>(saved.ids.filter((id: unknown) => typeof id === 'string' && /^[\w-]{1,64}$/.test(id)))] : [];
-    const rooms = ids.filter(id => loadStoredSession(id) || loadLastStayRoom(id)).map(emptyRoom);
-    if (rooms.length) return { rooms, activeId: rooms.some(room => room.id === saved.activeId) ? saved.activeId as string : rooms[0].id };
+    // Include pre-workspace credentials when a live-site user first upgrades.
+    const roomIdFor = (id: string) => loadStoredSession(id)?.roomId ?? loadLastStayRoom(id)?.roomId;
+    if (!ids.length) ids.push('default');
+    const rooms = ids.filter(roomIdFor).map(emptyRoom);
+    if (!rooms.length) rooms.push(emptyRoom('default'));
+    let activeId = rooms.some(room => room.id === saved?.activeId) ? saved.activeId as string : rooms[0].id;
+    const code = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i)?.[1].toLowerCase();
+    if (code) {
+      const existing = rooms.find(room => { const roomId = roomIdFor(room.id); return roomId && shortCodeOf(roomId) === code; });
+      if (existing) activeId = existing.id;
+      else if (rooms.some(room => roomIdFor(room.id))) {
+        // A link joins an empty slot; it never evicts an existing live room.
+        const room = emptyRoom(crypto.randomUUID());
+        rooms.push(room);
+        activeId = room.id;
+      }
+    }
+    return { rooms, activeId };
   } catch { /* old or unavailable storage */ }
   return { rooms: [emptyRoom('default')], activeId: 'default' };
 }
@@ -73,7 +90,9 @@ function RoomView({ id, fresh, active, children }: { id: string; fresh?: boolean
 }
 
 const RoomSlot = React.memo(function RoomSlot({ room, active, children }: { room: WorkspaceRoom; active: boolean; children: ReactNode }) {
-  const runtime = useMemo(() => createRoomRuntime(room.id), [room.id]);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const runtime = useMemo(() => createRoomRuntime(room.id, () => activeRef.current), [room.id]);
   return <RoomRuntimeContext.Provider value={runtime}>
     <SessionProvider><RoomView id={room.id} fresh={room.fresh} active={active}>{children}</RoomView></SessionProvider>
   </RoomRuntimeContext.Provider>;
@@ -84,10 +103,12 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const pending = useRef(false);
   const [createError, setCreateError] = useState(false);
+  const roomIds = state.rooms.map(room => room.id).join(',');
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ids: state.rooms.map(room => room.id), activeId: state.activeId })); } catch { /* private mode */ }
-  }, [state]);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ids: roomIds.split(','), activeId: state.activeId })); } catch { /* private mode */ }
+  }, [roomIds, state.activeId]);
   const selectRoom = useCallback((id: string) => {
+    if (window.location.pathname.startsWith('/s/')) window.history.replaceState({}, '', '/');
     setState(previous => previous.rooms.some(room => room.id === id) ? { ...previous, activeId: id } : previous);
   }, []);
   const report = useCallback<Workspace['report']>((id, update) => {
@@ -102,6 +123,7 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
   const createRoom = useCallback(() => {
     if (pending.current) return;
+    if (window.location.pathname.startsWith('/s/')) window.history.replaceState({}, '', '/');
     pending.current = true;
     const id = crypto.randomUUID();
     setCreatingId(id);

@@ -86,6 +86,18 @@ try {
     await received(studio, 'Second room only');
     await send(tablet, 'Second room survives refresh');
     await received(studio, 'Second room survives refresh');
+    // A share link is another way into a room, not permission to replace one.
+    await gotoPage(laptop, new URL(`/s/${next.slice(0, 8)}`, base).href, { waitUntil: 'domcontentloaded' });
+    await waitForChat(laptop, 'existing device opening a second-room link');
+    assert.equal(await laptop.getByTestId('rail-room').count(), 2, 'a share link must keep the original room open');
+    const linkedSlot = await laptop.evaluate(() => JSON.parse(localStorage.getItem('sharetext.workspace.v1')).activeId);
+    assert.equal(await laptop.evaluate(slot => JSON.parse(localStorage.getItem('sharetext.session.v1:' + slot)).roomId, linkedSlot), next);
+    assert.equal(await laptop.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')).roomId), original);
+    await laptop.getByTestId('rail-room').first().click();
+    await laptop.getByRole('tab', { name: 'All devices', exact: true }).click();
+    await send(laptop, 'Original room survives opening another link');
+    await received(phone, 'Original room survives opening another link');
+    assert.equal(await tablet.getByText('Original room survives opening another link', { exact: true }).count(), 0);
     console.log('PASS separate live rooms, background delivery, isolation, drafts and refresh');
   }
   assert.deepEqual(errors, [], 'no uncaught client errors');

@@ -5,10 +5,11 @@ import { RoomRoster, roomRoster } from '../roomRoster';
 import * as persistence from './persistence';
 
 /** Mutable room services must outlive its view, but never belong to another room. */
-export function createRoomRuntime(id: string) {
+export function createRoomRuntime(id: string, isActive = () => true) {
   let socket: SignalingSocket | undefined;
   return {
     id,
+    isActive,
     getSocket: id === 'default' ? getSocket : () => socket ??= createSignalingSocket(),
     roster: id === 'default' ? roomRoster : new RoomRoster(),
     connection: id === 'default' ? connMachine : new ConnectionMachine(),

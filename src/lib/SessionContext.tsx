@@ -113,7 +113,7 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const { getSocket, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials } = useRoomRuntime();
+  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials } = useRoomRuntime();
   const ensureSocketConnected = (timeout?: number) => waitForSocket(timeout, getSocket());
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const activeDeviceRef = useRef<string | null>(null);
@@ -1486,7 +1486,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
     // 6. Clear the URL bar (remove /s/<code> or ?join= params)
     try {
-      if (window.location.pathname !== '/' && window.location.pathname !== '/docs') {
+      if (isActive() && window.location.pathname !== '/' && window.location.pathname !== '/docs') {
         window.history.replaceState({}, document.title, '/');
       }
     } catch { /* noop */ }

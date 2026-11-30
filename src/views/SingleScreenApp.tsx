@@ -161,7 +161,7 @@ function useIsDesktopLayout() {
 /*  Main component                                                    */
 /* ------------------------------------------------------------------ */
 export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initialSpaceSheet?: 'create' | 'join'; initialSpaceCode?: string } = {}) {
-  const { loadStoredSession } = useRoomRuntime();
+  const { loadStoredSession, loadLastStayRoom } = useRoomRuntime();
   const { hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
   const { session, isRestoringSession, createSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
@@ -397,6 +397,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           if (res.success) {
             diag('link.joined', true);
             setDeadLink(null);
+            if (window.location.pathname === `/s/${code}`) window.history.replaceState({}, '', '/');
           } else {
             diag('link.failed', false, res.reason ?? 'unknown');
             if (session.roomId === null) {
@@ -429,6 +430,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const code = m[1].toLowerCase();
     if (joinedShortCodeRef.current === code) return;
     joinedShortCodeRef.current = code;
+    const currentRoom = session.roomId ?? loadStoredSession()?.roomId ?? loadLastStayRoom()?.roomId;
+    if (currentRoom && shortCodeOf(currentRoom) === code) {
+      window.history.replaceState({}, '', '/');
+      return; // The room engine restores it; do not join it twice or lose history.
+    }
     // Link vs QR, never the code itself: the diagnostics ring is copyable and
     // must stay identifier-free.
     diag('link.opened', true, new URLSearchParams(window.location.search).has('c') ? 'qr' : 'link');
