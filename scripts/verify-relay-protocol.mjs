@@ -577,6 +577,29 @@ try {
   assert.equal(pendingFileOffers().length, 0);
   assert.equal(batchReceiver.incomingFileOffers.size, 0);
   batchReceiver.destroy();
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    for (const remotelyCancelled of [false, true]) {
+      let releaseOpen, closed = 0, removed = 0;
+      const diskHandle = { createWritable: () => new Promise(resolve => { releaseOpen = () => resolve({ close: async () => { closed++; } }); }), remove: async () => { removed++; } };
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => diskHandle }) } } });
+      const diskReceiver = new PeerManager('disk', 'secret', false, key);
+      diskReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+      const diskId = crypto.randomUUID();
+      diskReceiver.expectBinaryTransfer(diskId, 512);
+      while (!releaseOpen) await new Promise(resolve => setImmediate(resolve));
+      if (remotelyCancelled) diskReceiver.routeControl({ type: 'cancel', transferId: diskId });
+      else diskReceiver.cancelTransfer(diskId);
+      releaseOpen();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(closed, 1, 'cancellation must close even a disk writer whose asynchronous open completes late');
+      assert.equal(removed, 1, 'cancellation must remove the unused disk staging file');
+      diskReceiver.destroy();
+    }
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, 'navigator', navigatorDescriptor);
+    else delete globalThis.navigator;
+  }
   const declinedId = crypto.randomUUID();
   const declined = consentSender.sendFile(consentFile, declinedId).catch(error => error);
   await waitForOffer(declinedId);

@@ -255,7 +255,7 @@ export function clearTransferState(transferId: string) {
   const p = partialReceives.get(transferId);
   // Only clean up disk sinks that never completed — a finished OPFS file's
   // blob URL may still be live for the user to download.
-  if (p?.opfs && p.received < p.total) void closeOpfsSink(p.opfs);
+  if (p && p.received < p.total) void p.ready.then(() => closeOpfsSink(p.opfs));
   partialReceives.delete(transferId);
   sendProgress.delete(transferId);
   ackWaiters.delete(transferId);
@@ -265,7 +265,7 @@ export function clearTransferState(transferId: string) {
 export function clearAllTransferState() {
   diag('transfer.state_cleared', true, `${partialReceives.size} partials, ${sendProgress.size} sends`);
   for (const p of partialReceives.values()) {
-    if (p.opfs && p.received < p.total) void closeOpfsSink(p.opfs);
+    if (p.received < p.total) void p.ready.then(() => closeOpfsSink(p.opfs));
   }
   partialReceives.clear();
   completedReceives.clear();
@@ -900,8 +900,7 @@ export class PeerManager {
           this.offeredBinaryTransfers.delete(inner.transferId);
           this.acceptedFileOffers.delete(inner.transferId);
           diag('transfer.cancelled', true, inner.transferId.slice(0, 8));
-          partialReceives.delete(inner.transferId);
-          sendProgress.delete(inner.transferId);
+          clearTransferState(inner.transferId);
           this.transferControllers.get(inner.transferId)?.abort();
           if (this.onCancel) this.onCancel(inner.transferId);
         }
@@ -1348,6 +1347,7 @@ export class PeerManager {
       }
       if (sequence < 0 || sequence >= transfer.total) return;
       await transfer.ready;
+      if (partialReceives.get(transferId) !== transfer) return;
 
       // Disk-backed path: mark the bitmap and stream the decrypted chunk to
       // the OPFS file at its byte offset. Out-of-order arrival is fine —
@@ -1607,8 +1607,7 @@ export class PeerManager {
     this.offeredBinaryTransfers.delete(transferId);
     this.acceptedFileOffers.delete(transferId);
     this.transferControllers.get(transferId)?.abort();
-    partialReceives.delete(transferId);
-    sendProgress.delete(transferId);
+    clearTransferState(transferId);
     this.incomingTextTransfers.delete(transferId);
     void this.sendControl({ type: 'cancel', transferId });
   }
