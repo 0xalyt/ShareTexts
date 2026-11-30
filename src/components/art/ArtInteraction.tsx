@@ -31,7 +31,9 @@ export function ArtInteraction({ size, className = '', label, onActivate, select
   }, [reduce, rotateX, rotateY, tiltX, tiltY]);
 
   const pointerEnter = (event: PointerEvent<HTMLElement>) => {
-    if (event.pointerType === 'touch' || !matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    // Trust the actual source: a tablet with a trackpad may still advertise
+    // touch as its primary pointer. Touch itself must never latch a preview.
+    if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return;
     bounds.current = event.currentTarget.getBoundingClientRect();
     setHovered(true);
   };
