@@ -1268,10 +1268,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         )}
       {/* Messages */}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
-        // Explicit navigation replaces an unfinished automatic batch follow.
-        scrollingToEndRef.current = false;
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         requestAnimationFrame(() => {
+          // The newly selected thread can start its own follow while mounting.
+          // Explicit navigation wins after that handoff, even if it won't move.
+          scrollingToEndRef.current = false;
           const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])
             .find(element => element.dataset.transferMessage === message.id);
           card?.scrollIntoView({ block: 'center', behavior: quietMotion ? 'instant' : 'smooth' });
