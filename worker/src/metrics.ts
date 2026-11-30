@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { json, type Env } from './types';
+import { ratings } from './ratings';
 
 const BUCKET_MS = 60 * 60 * 1000; // hourly buckets
 const KEEP_BUCKETS = 48;          // 48 hours of history
@@ -25,44 +26,8 @@ const LIFETIME_ROOMS_KEY = 'lifetime:rooms.created';
 export class Metrics extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname === '/ratings') {
-      if (request.method === 'GET') {
-        const tally = await this.ctx.storage.get<{ sum: number; count: number }>('ratings:total') ?? { sum: 0, count: 0 };
-        return json({ count: tally.count, average: tally.count ? tally.sum / tally.count : null });
-      }
-      if (request.method !== 'POST') return json({ error: 'method not allowed' }, 405);
-      // A random browser token, not an account, IP or room identifier.
-      // Replacing a vote never adds another person to the displayed total.
-      let body: { id?: unknown; stars?: unknown };
-      try {
-        const reader = request.body?.getReader();
-        if (!reader) return json({ error: 'bad request' }, 400);
-        const chunks: Uint8Array[] = [];
-        let length = 0;
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          length += value.byteLength;
-          if (length > 128) { await reader.cancel(); return json({ error: 'bad request' }, 400); }
-          chunks.push(value);
-        }
-        const bytes = new Uint8Array(length);
-        let offset = 0;
-        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-        body = JSON.parse(new TextDecoder().decode(bytes));
-      } catch { return json({ error: 'bad request' }, 400); }
-      if (!body || typeof body.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)
-        || typeof body.stars !== 'number' || !Number.isInteger(body.stars) || body.stars < 1 || body.stars > 5) return json({ error: 'bad request' }, 400);
-      const { id, stars } = body as { id: string; stars: number };
-      const result = await this.ctx.storage.transaction(async storage => {
-        const key = 'ratings:vote:' + id.toLowerCase();
-        const previous = await storage.get<number>(key);
-        const tally = await storage.get<{ sum: number; count: number }>('ratings:total') ?? { sum: 0, count: 0 };
-        const next = { sum: tally.sum - (previous ?? 0) + stars, count: tally.count + (previous === undefined ? 1 : 0) };
-        await storage.put({ [key]: stars, 'ratings:total': next });
-        return { count: next.count, average: next.sum / next.count };
-      });
-      return json(result);
+    if (url.pathname === '/ratings' || url.pathname.startsWith('/ratings/avatar/')) {
+      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES);
     }
     if (url.pathname === '/event' && request.method === 'POST') {
       return this.event(request);

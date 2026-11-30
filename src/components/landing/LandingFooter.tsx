@@ -18,7 +18,7 @@ export function LandingFooter({ onJoin }: { onJoin: () => void }) {
       <div className="landing-footer-top">
         <div className="landing-footer-brand"><BrandLockup /><p>{t('home.subtitle')}</p></div>
         {GROUPS.map(group => <nav key={group.title} aria-label={t(group.title)}>
-          <h2>{t(group.title)}</h2><ul>{group.links.map(([key, href]) => <li key={key}>{key === 'footer.withCode' ? <button type="button" onClick={onJoin}>{t(key)}</button> : <a href={href}>{t(key)}</a>}</li>)}</ul>
+          <h3>{t(group.title)}</h3><ul>{group.links.map(([key, href]) => <li key={key}>{key === 'footer.withCode' ? <button type="button" onClick={onJoin}>{t(key)}</button> : <a href={href}>{t(key)}</a>}</li>)}</ul>
         </nav>)}
       </div>
       <div className="landing-footer-wordmark" aria-hidden="true">ShareTexts</div>

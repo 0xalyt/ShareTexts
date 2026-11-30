@@ -464,6 +464,14 @@ const routes = {
       });
     }
 
+    if (path.startsWith('/ratings/avatar/')) {
+      if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
+      if (!(await rateLimited(env, 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again shortly.' }, 429, cors);
+      const response = await env.METRICS.get(env.METRICS.idFromName('metrics')).fetch(new Request('https://internal' + path));
+      const out = new Response(response.body, response);
+      for (const [key, value] of Object.entries(cors)) out.headers.set(key, value);
+      return out;
+    }
     if (path === '/ratings') {
       if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method not allowed' }, 405, cors);
       // Cached reads do not call either Durable Object. No migration or new

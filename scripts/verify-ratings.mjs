@@ -29,18 +29,53 @@ try {
   const post = body => metrics.fetch(new Request('https://internal/ratings', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();
-  assert.deepEqual(await read(), { count: 0, average: null });
-  assert.deepEqual(await (await post({ id: first, stars: 5 })).json(), { count: 1, average: 5 });
-  assert.deepEqual(await (await post({ id: first, stars: 2 })).json(), { count: 1, average: 2 });
-  assert.deepEqual(await (await post({ id: second, stars: 4 })).json(), { count: 2, average: 3 });
-  assert.deepEqual(await (await post({ id: first.toUpperCase(), stars: 4 })).json(), { count: 2, average: 4 });
+  assert.deepEqual(await read(), { count: 0, average: null, raters: [] });
+  assert.deepEqual(await (await post({ id: first, stars: 5 })).json(), { count: 1, average: 5, raters: [] });
+  assert.deepEqual(await (await post({ id: first, stars: 2 })).json(), { count: 1, average: 2, raters: [] });
+  assert.deepEqual(await (await post({ id: second, stars: 4 })).json(), { count: 2, average: 3, raters: [] });
+  assert.deepEqual(await (await post({ id: first.toUpperCase(), stars: 4 })).json(), { count: 2, average: 4, raters: [] });
   await Promise.all(Array.from({ length: 10 }, () => post({ id: crypto.randomUUID(), stars: 4 })));
   metrics = new Metrics(ctx, {});
-  assert.deepEqual(await read(), { count: 12, average: 4 });
+  assert.deepEqual(await read(), { count: 12, average: 4, raters: [] });
   for (const body of ['{', 'null', [], { id: first, stars: 0 }, { id: first, stars: 6 }, { id: first, stars: 3.5 }, { id: first, stars: '5' }, { id: '<script>', stars: 5 }, { id: first, stars: 5, extra: 'x'.repeat(200) }]) {
     assert.equal((await post(body)).status, 400, JSON.stringify(body));
   }
-  assert.deepEqual(await read(), { count: 12, average: 4 }, 'Rejected votes do not affect aggregate');
+  assert.deepEqual(await read(), { count: 12, average: 4, raters: [] }, 'Rejected votes do not affect aggregate');
+  assert.deepEqual(await (await post({ id: first, stars: 4, handle: 'Alice' })).json(), { count: 12, average: 4, raters: ['alice'] });
+  assert.deepEqual(await (await post({ id: first, stars: 4, handle: 'bob' })).json(), { count: 12, average: 4, raters: ['bob'] });
+  for (const handle of ['https://evil.test', '<script>', 'x'.repeat(16), '@alice', 42, null]) assert.equal((await post({ id: first, stars: 4, handle })).status, 400);
+  assert.equal(JSON.stringify(await read()).includes(first), false, 'Public snapshots must never expose browser identity tokens');
+  metrics = new Metrics(ctx, { RATING_BLOCKED_HANDLES: 'BOB, @abuse' });
+  assert.deepEqual((await read()).raters, [], 'Blocklist hides already submitted identities');
+  assert.equal((await post({ id: first, stars: 4, handle: 'abuse' })).status, 400);
+  const avatar = handle => metrics.fetch(new Request('https://internal/ratings/avatar/' + handle));
+  assert.equal((await avatar('bob')).status, 404);
+  assert.equal((await avatar('https://evil.test')).status, 404);
+  metrics = new Metrics(ctx, {});
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(url, 'https://unavatar.io/x/bob?fallback=false');
+      assert.equal(options.redirect, 'error');
+      return new Response(new Uint8Array([255, 216, 255]), { headers: { 'content-type': 'image/jpeg' } });
+    };
+    const photo = await avatar('bob');
+    assert.equal(photo.status, 200);
+    assert.equal(photo.headers.get('x-content-type-options'), 'nosniff');
+    globalThis.fetch = async () => new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } });
+    assert.equal((await avatar('bob')).status, 404, 'Never proxy executable/vector payloads');
+    globalThis.fetch = async () => new Response(new Uint8Array(65537), { headers: { 'content-type': 'image/jpeg' } });
+    assert.equal((await avatar('bob')).status, 404, 'Avatar byte budget is enforced');
+    globalThis.fetch = async () => { throw new Error('upstream offline'); };
+    assert.equal((await avatar('bob')).status, 404, 'Photo failures must not break ratings');
+  } finally { globalThis.fetch = originalFetch; }
+  await post({ id: first, stars: 4, handle: '' });
+  assert.deepEqual((await read()).raters, [], 'Clearing a handle removes the public identity');
+  await post({ id: first, stars: 4, handle: 'same' });
+  await post({ id: second, stars: 4, handle: 'same' });
+  assert.deepEqual((await read()).raters, ['same'], 'Repeated public handles are shown once');
+  for (let i = 0; i < 14; i++) await post({ id: crypto.randomUUID(), stars: 4, handle: 'person' + i });
+  assert.equal((await read()).raters.length, 12, 'Public avatar row storage stays bounded');
   assert.equal((await metrics.fetch(new Request('https://internal/ratings', { method: 'DELETE' }))).status, 405);
-  console.log('[verify-ratings] real handler: empty, new/replaced votes, case normalization, concurrency, restart and malformed/oversized bodies passed');
+  console.log('[verify-ratings] numeric votes, concurrency, persistence, public opt-in/removal, moderation, bounded safe avatar proxy and rejected payloads passed');
 } finally { await rm(dir, { recursive: true, force: true }); }

@@ -1,23 +1,25 @@
-import { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Star } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import { signalingHttpBase, endpointSelectionSettled } from '../../lib/socket';
 import { XProfileLink } from '../XProfileLink';
 
-type Total = { average: number | null; count: number };
+type Vote = { id: string; stars: number; handle?: string };
+type Total = { average: number | null; count: number; raters?: string[] };
+const HANDLE = /^[a-z0-9_]{1,15}$/i;
 const KEY = 'sharetexts.public-rating.v1';
-function savedVote(): { id: string; stars: number } | null {
+function savedVote(): Vote | null {
   try {
     const vote = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return vote && typeof vote.id === 'string' && Number.isInteger(vote.stars) && vote.stars >= 1 && vote.stars <= 5 ? vote : null;
+    return vote && typeof vote.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(vote.id) && Number.isInteger(vote.stars) && vote.stars >= 1 && vote.stars <= 5 ? { id: vote.id, stars: vote.stars, handle: typeof vote.handle === 'string' && HANDLE.test(vote.handle) ? vote.handle : '' } : null;
   } catch { return null; }
 }
 function validTotal(value: unknown): value is Total {
   if (!value || typeof value !== 'object') return false;
-  const { count, average } = value as Total;
-  return Number.isSafeInteger(count) && count >= 0 && (count === 0 ? average === null : typeof average === 'number' && average >= 1 && average <= 5);
+  const { count, average, raters } = value as Total;
+  return Number.isSafeInteger(count) && count >= 0 && (count === 0 ? average === null : typeof average === 'number' && average >= 1 && average <= 5) && (raters === undefined || (Array.isArray(raters) && raters.length <= 12 && raters.every(handle => typeof handle === 'string' && HANDLE.test(handle))));
 }
-async function requestTotal(signal: AbortSignal, vote?: { id: string; stars: number }): Promise<Total> {
+async function requestTotal(signal: AbortSignal, vote?: Vote): Promise<Total> {
   await endpointSelectionSettled();
   const base = signalingHttpBase();
   if (!base) throw new Error('unavailable');
@@ -31,11 +33,40 @@ async function requestTotal(signal: AbortSignal, vote?: { id: string; stars: num
   return total;
 }
 
+function RaterAvatar({ handle }: { handle: string; key?: React.Key }) {
+  const [source, setSource] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl = '';
+    const timeout = window.setTimeout(() => controller.abort(), 8000);
+    void (async () => {
+      try {
+        const response = await fetch(signalingHttpBase() + '/ratings/avatar/' + handle, { signal: controller.signal, referrerPolicy: 'no-referrer' });
+        if (!response.ok) return;
+        const photo = await response.blob();
+        if (controller.signal.aborted || !['image/jpeg', 'image/png', 'image/webp'].includes(photo.type) || photo.size > 65536) return;
+        objectUrl = URL.createObjectURL(photo);
+        setSource(objectUrl);
+      } catch { /* Unavailable photos become initials, never fake people. */ }
+      finally { window.clearTimeout(timeout); }
+    })();
+    return () => { controller.abort(); window.clearTimeout(timeout); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [handle]);
+  return <a className="landing-rater" href={'https://x.com/' + handle} target="_blank" rel="noopener noreferrer" aria-label={'@' + handle + ' — X'} title={'@' + handle}>
+    {source ? <img src={source} width="44" height="44" alt="" onError={() => setSource('')} /> : <span aria-hidden="true">{handle.slice(0, 2).toUpperCase()}</span>}
+  </a>;
+}
+
 export function LandingRating() {
   const { t, lang } = useI18n();
   const section = useRef<HTMLElement>(null);
-  const id = useRef(savedVote()?.id ?? crypto.randomUUID());
-  const [mine, setMine] = useState(savedVote()?.stars ?? 0);
+  const [initial] = useState(() => savedVote());
+  const [token] = useState(() => initial?.id ?? crypto.randomUUID());
+  const id = useRef(token);
+  const [mine, setMine] = useState(initial?.stars ?? 0);
+  const [handle, setHandle] = useState(initial?.handle ?? '');
+  const [invalidHandle, setInvalidHandle] = useState(false);
+  const handleInput = useRef<HTMLInputElement>(null);
   const [total, setTotal] = useState<Total | null>(null);
   const [hover, setHover] = useState(0);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -72,13 +103,16 @@ export function LandingRating() {
     // that read across visitors; there is no per-frame or background traffic.
     const timer = window.setInterval(() => void refresh(), 60_000);
     document.addEventListener('visibilitychange', refresh);
-    const sync = (event: StorageEvent) => { if (event.key === KEY) { setMine(savedVote()?.stars ?? 0); void refresh(); } };
+    const sync = (event: StorageEvent) => { if (event.key === KEY) { const vote = savedVote(); if (vote) id.current = vote.id; setMine(vote?.stars ?? 0); setHandle(vote?.handle ?? ''); void refresh(); } };
     window.addEventListener('storage', sync);
     return () => { controller?.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('storage', sync); };
   }, [visible]);
 
   const rate = async (stars: number) => {
     if (submitting.current) return;
+    const publicHandle = handle.trim().replace(/^@/, '').toLowerCase();
+    if (publicHandle && !HANDLE.test(publicHandle)) { setInvalidHandle(true); handleInput.current?.focus(); return; }
+    setInvalidHandle(false);
     submitting.current = true;
     revision.current++;
     setStatus('saving');
@@ -86,7 +120,7 @@ export function LandingRating() {
     submitController.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 8000);
     try {
-      const vote = { id: id.current, stars };
+      const vote = { id: id.current, stars, handle: publicHandle };
       const next = await requestTotal(controller.signal, vote);
       setTotal(next); setMine(stars); setStatus('saved');
       try { localStorage.setItem(KEY, JSON.stringify(vote)); } catch { /* in-memory token remains stable this visit */ }
@@ -96,18 +130,23 @@ export function LandingRating() {
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   return <section ref={section} className="landing-rating" aria-labelledby="rating-title" data-testid="landing-rating">
     <div className="landing-rating-intro">
-      {/* Only our maker's verified, existing X portrait. Random X users must
-          not become pretend customers or endorsements. */}
-      <XProfileLink size={48} testId="rating-maker" />
+      <div className="landing-raters">
+        <XProfileLink size={44} testId="rating-maker" />
+        {[...new Set<string>(total?.raters ?? [])].filter(rater => rater !== '0xalyt').map(rater => <RaterAvatar key={rater} handle={rater} />)}
+      </div>
       <h2 id="rating-title" className="st-h2">{t('home.rating.title')}</h2>
       <p>{t('home.rating.body')}</p>
     </div>
     <div className="landing-rating-controls">
       <p className="landing-rating-score"><bdi>{total?.count ? number.format(total.average!) : number.format(3.5) + '+'}</bdi><small>/ 5</small></p>
       <p className="landing-rating-status">{total?.count ? t('home.rating.count', { count: new Intl.NumberFormat(lang).format(total.count) }) : t('home.rating.default')}</p>
+      <label className="landing-rating-label" htmlFor="rating-handle">{t('home.rating.handle')}</label>
+      <input ref={handleInput} id="rating-handle" className="landing-rating-input" value={handle} onChange={event => { setHandle(event.target.value); setInvalidHandle(false); }} autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={16} placeholder="@" aria-invalid={invalidHandle} aria-describedby="rating-handle-help" disabled={status === 'saving'} />
+      <p id="rating-handle-help" className="landing-rating-help">{t(invalidHandle ? 'home.rating.invalidHandle' : 'home.rating.public')}</p>
       <div className="landing-stars" role="group" aria-label={t('home.rating.title')} onMouseLeave={() => setHover(0)}>
         {[1, 2, 3, 4, 5].map(stars => <button key={stars} type="button" aria-label={t('home.rating.star', { count: stars })} aria-pressed={mine === stars} disabled={status === 'saving'} data-filled={stars <= (hover || mine)} onMouseEnter={() => setHover(stars)} onFocus={() => setHover(stars)} onBlur={() => setHover(0)} onClick={() => void rate(stars)}><Star aria-hidden="true" /></button>)}
       </div>
+      {mine > 0 && <button className="landing-rating-update" type="button" onClick={() => void rate(mine)} disabled={status === 'saving'}>{t('home.rating.update')}</button>}
       <p className="landing-rating-status" role="status">{t(status === 'saving' ? 'home.rating.saving' : status === 'saved' ? 'home.rating.saved' : status === 'error' ? 'home.rating.error' : 'home.rating.choose')}</p>
     </div>
   </section>;
