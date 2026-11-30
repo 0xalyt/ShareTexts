@@ -145,7 +145,7 @@ export function InstallNudge() {
                   if (!shown) silenceInstall();
                   setVisible(false);
                 }}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-ember-ink px-4 text-[12px] font-medium text-white transition-colors hover:bg-ember-ink/90"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-apple-ink px-4 text-[12px] font-medium text-white transition-colors hover:bg-apple-ink/90 dark:bg-white dark:text-night-900 dark:hover:bg-white/90"
               >
                 <Download className="h-4 w-4" aria-hidden />
                 {t('install.cta')}
