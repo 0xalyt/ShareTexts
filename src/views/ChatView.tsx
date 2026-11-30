@@ -222,6 +222,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // message and the list answers with resistance instead of hitting a wall.
   useOverscroll(scrollRef);
   const atBottomRef = useRef(true);
+  // Following is an intent: a tall batch is temporarily far from the bottom
+  // while its programmatic scroll is still travelling there.
+  const scrollingToEndRef = useRef(false);
   const [showJump, setShowJump] = useState(false);
   const prevCountRef = useRef(messages.length);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -385,14 +388,23 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const onMessagesScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (scrollingToEndRef.current) {
+      if (remaining > 1) return;
+      scrollingToEndRef.current = false;
+    }
+    const nearBottom = remaining < 120;
     atBottomRef.current = nearBottom;
     if (nearBottom) setShowJump(false);
   };
   useEffect(() => {
-    // Stop an in-flight scroll as soon as keyboard/reduced motion takes over.
+    // Settle an automatic follow at its destination, never halfway through a
+    // sent batch. A reader's own scroll stays exactly where they left it.
     const el = scrollRef.current;
-    if (quietMotion && el) el.scrollTo({ top: el.scrollTop, behavior: 'instant' });
+    if (quietMotion && el) {
+      el.scrollTo({ top: scrollingToEndRef.current ? el.scrollHeight : el.scrollTop, behavior: 'instant' });
+      scrollingToEndRef.current = false;
+    }
   }, [quietMotion]);
   useEffect(() => {
     const prev = prevCountRef.current;
@@ -410,6 +422,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // — never yank
     // the scroll position out from under them.
     if (!disconnected && atBottomRef.current) {
+      scrollingToEndRef.current = !quietMotion;
       messagesEndRef.current?.scrollIntoView({ behavior: quietMotion ? 'instant' : 'smooth', block: 'end' });
     }
   }, [messages, disconnected, quietMotion]);
@@ -1245,6 +1258,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           if (el && el !== pullEl) setPullEl(el);
         }}
         onScroll={onMessagesScroll}
+        onWheel={() => { scrollingToEndRef.current = false; }}
+        onTouchStart={() => { scrollingToEndRef.current = false; }}
+        onPointerDown={() => { scrollingToEndRef.current = false; }}
+        onKeyDown={event => {
+          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) scrollingToEndRef.current = false;
+        }}
         className="room-scroll h-full overflow-y-auto p-4 sm:p-6 relative"
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}

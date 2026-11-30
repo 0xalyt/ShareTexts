@@ -186,6 +186,34 @@ try {
   await B.getByText('three.txt', { exact: true }).first().waitFor();
   out(await B.getByText('two.txt', { exact: true }).count() === 0, 'only the files still staged are delivered');
 
+  // A pointer batch can be taller than the viewport. Starting the next draft
+  // must settle its follow-scroll at the destination, not freeze halfway.
+  await A.emulateMedia({ reducedMotion: 'no-preference' });
+  const thread = A.locator('.room-scroll.h-full');
+  await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await composer.fill('Batch scroll handoff');
+  await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 12 }, (_, i) => ({
+    name: `scroll-${i}.txt`, mimeType: 'text/plain', buffer: Buffer.from(`scroll ${i}`),
+  })));
+  await send.click();
+  await composer.pressSequentially('Next draft');
+  const followed = await A.waitForFunction(() => {
+    const el = document.querySelector('.room-scroll.h-full');
+    return el && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+  }, null, { timeout: 2500 }).then(() => true, () => false);
+  out(followed, 'typing after a pointer batch send keeps the newest outgoing files visible');
+  await thread.hover();
+  await A.mouse.wheel(0, -600);
+  await A.waitForFunction(() => {
+    const el = document.querySelector('.room-scroll.h-full');
+    return el && el.scrollHeight - el.scrollTop - el.clientHeight > 250;
+  });
+  await composer.click();
+  await composer.pressSequentially(' while reading');
+  out(await thread.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight > 250),
+    'starting a draft while reading older files does not pull the reader to the bottom');
+  await composer.fill('');
+
   // Overflow on the inner attachment scroller must not clip its corner controls.
   for (const width of [1280, 320]) {
     await A.setViewportSize({ width, height: 800 });
