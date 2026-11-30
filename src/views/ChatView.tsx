@@ -91,13 +91,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const connected = others.filter(peer => peer.link === 'connected').length;
   const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   const isMultiRoom = others.length > 1;
+  const showRoomCount = peers.length > 0 && others.length !== 1;
   // A phone on phones, a screen on desktops — the "who am I talking to" chips
   // in the standalone header must match the device the user is actually on.
   const ThisDeviceIcon = deviceIconFor(currentDeviceKind());
   // The other device reports its own platform. It is not necessarily the
   // opposite of this one (two computers and two phones are ordinary rooms).
   const partnerPlatform = others[0]?.platform;
-  const PartnerDeviceIcon = deviceIconFor(isMultiRoom ? 'group' : partnerPlatform);
+  const PartnerDeviceIcon = deviceIconFor(showRoomCount ? 'group' : partnerPlatform);
   // Rename-this-device lives inside the connection details popover in
   // standalone mode (the paired screen owns it on desktop instead).
   const [editingName, setEditingName] = useState(false);
@@ -240,10 +241,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [previewUrls]);
   const destinationReady = roomHasReadyRecipient(peers, activeDeviceId ? [activeDeviceId] : recipients, session.partnerConnected);
-  const disconnected = activeDeviceId || others.length > 0
+  const disconnected = activeDeviceId || peers.length > 0
     ? !destinationReady
     : !session.partnerConnected && session.connectionType === 'disconnected';
-  const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : !isMultiRoom ? session.partnerName : undefined;
+  const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : others.length === 1 ? others[0].name : peers.length === 0 ? session.partnerName : undefined;
   // Truthful attribution for the disconnect banner: when THIS device loses
   // its network, the honest sentence is "your device is offline" — not the
   // false claim that the peer left. navigator.onLine + live events, so the
@@ -266,7 +267,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // while every seat is live), so the seat counts decide the dot and its
   // colour — never "4 ready" painted in the warning tone.
   const headerReadyCount = others.filter(p => p.link === 'connected').length;
-  const headerHealthy = others.length > 1 ? headerReadyCount === others.length : partnerLinkHealthy;
+  const headerHealthy = !disconnected && (others.length > 1 ? headerReadyCount === others.length : partnerLinkHealthy);
   // The session's start, as people say it: "07:24 PM" today, else "Sep 19,
   // 07:24 PM" — shaped by the APP language via format.ts (B16). Computed
   // once per room — createdAt never changes mid-room, lang can.
@@ -1007,7 +1008,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               Each device's name and individual status already live in its tab. */}
           <span className="flex flex-1 items-center gap-1.5 min-w-0">
             <motion.span
-              data-testid={isMultiRoom ? 'room-device-count' : undefined}
+              data-testid={showRoomCount ? 'room-device-count' : undefined}
               key={session.partnerName || 'paired'}
               initial={session.partnerName ? { opacity: 0, y: 3 } : false}
               animate={{ opacity: 1, y: 0 }}
@@ -1015,14 +1016,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               className={cn(
                 'text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 sm:max-w-[190px]',
                 // Only a single peer has a status dot beside its name.
-                isMultiRoom ? 'max-w-full' : 'max-w-[calc(100%_-_1rem)]'
+                showRoomCount ? 'max-w-full' : 'max-w-[calc(100%_-_1rem)]'
               )}
             >
-              {others.length > 1
+              {showRoomCount
                 ? <><span className="sm:hidden">{t('room.connectedCompact', { count: connected })}</span><span className="hidden sm:inline">{connectedLabel}</span></>
-                : (session.partnerName || t('chat.pairedDevice'))}
+                : (others[0]?.name || session.partnerName || t('chat.pairedDevice'))}
             </motion.span>
-            {others.length <= 1 && <><span
+            {!showRoomCount && <><span
               aria-hidden
               className={cn(
                 'shrink-0 w-1 h-1 rounded-full',

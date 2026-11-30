@@ -63,6 +63,7 @@ import { InlineConfirm } from '../components/InlineConfirm';
    A first-paint surface is not lazy-loadable, whatever it saves. */
 import { RoomRail } from '../components/RoomRail';
 import { PresenceDock } from '../components/PresenceDock';
+import { roomHasReadyRecipient } from '../lib/roomTabs';
 import type { PresenceEntry as PresenceEntryType } from '../components/PresenceDock';
 import { BookOpen } from 'lucide-react';
 /* The handshake drawing and the room's empty-state scene are decoration in
@@ -1065,7 +1066,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const isMobileDevice = localPlatform === 'phone';
   const ThisDeviceIcon = deviceIconFor(localPlatform);
   const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
-  const PartnerDeviceIcon = deviceIconFor(peerRows.length > 1 ? 'group' : peerRows[0]?.platform);
+  const hasRoster = (session.peers?.length ?? 0) > 0;
+  const showRoomCount = hasRoster && peerRows.length !== 1;
+  // A relay route being available does not prove another device is reachable.
+  const roomHeaderState = roomHasReadyRecipient(session.peers ?? [], [], partnerLinkHealthy) ? 'connected'
+    : peerRows.some(peer => ['none', 'connecting', 'reconnecting'].includes(peer.link)) ? 'connecting'
+    : hasRoster || session.connectionType === 'disconnected' ? 'disconnected' : 'connecting';
+  const PartnerDeviceIcon = deviceIconFor(showRoomCount ? 'group' : peerRows[0]?.platform);
   // Presence dock data (rail): other devices only; this device is named above.
   // Each keeps its own link state, so a multi-device room reads as tiles. The
   // classic two-device room has no roster rows, so the connected partner
@@ -1079,7 +1086,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         icon: <Icon className="w-4 h-4" />,
         state: p.link === 'connected' ? 'connected' : (p.link === 'connecting' || p.link === 'reconnecting') ? 'connecting' : 'offline',
       }); })
-    : (session.partnerName || session.partnerConnected)
+    : !hasRoster && (session.partnerName || session.partnerConnected)
       ? [{
           id: 'partner',
           label: session.partnerName ?? t('connect.otherDevice'),
@@ -1904,30 +1911,30 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-apple-ink-muted dark:text-white/65" />
               <span className={cn(
                 "relative flex items-center justify-center w-7 h-7 rounded-[8px] shrink-0 transition-colors",
-                session.connectionType === 'disconnected'
+                roomHeaderState === 'disconnected'
                   ? "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
-                  : session.connectionType === 'connecting'
+                  : roomHeaderState === 'connecting'
                     ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
                     : "bg-status-success/10 border border-status-success/20 text-status-success"
               )}>
-                {session.connectionType === 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-warning/20 st-halo-ring" />}
-                {session.connectionType !== 'disconnected' && session.connectionType !== 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
+                {roomHeaderState === 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-warning/20 st-halo-ring" />}
+                {roomHeaderState === 'connected' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
                 <PartnerDeviceIcon className="relative w-4 h-4" />
               </span>
               <span className="hidden md:flex flex-col leading-tight min-w-0">
                 {/* Room-aware header (F13): a 3+ device room leads with the
                     device COUNT — never "Connected to Windows PC" for a whole
                     room. The two-device room keeps the partner's name. */}
-                <span data-testid={peerRows.length > 1 ? 'room-device-count' : undefined} className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[200px]">
-                  {(session.peers?.filter(p => !p.isSelf).length ?? 0) > 1
+                <span data-testid={showRoomCount ? 'room-device-count' : undefined} className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[200px]">
+                  {showRoomCount
                     ? connectedLabel
-                    : (session.partnerName || t('chat.pairedDevice'))}
+                    : (peerRows[0]?.name || session.partnerName || t('chat.pairedDevice'))}
                 </span>
-                {(session.peers?.filter(p => !p.isSelf).length ?? 0) <= 1 && (
-                <span key="conn-word" className={cn("text-[12px] font-medium", session.connectionType === 'disconnected' ? "text-status-warning-ink dark:text-status-warning-ink-dark" : session.connectionType === 'connecting' ? "text-status-warning-ink dark:text-status-warning-ink-dark" : "text-status-success-ink dark:text-status-success-ink-dark")}>
-                  {session.connectionType === 'disconnected'
+                {!showRoomCount && (
+                <span key="conn-word" className={cn("text-[12px] font-medium", roomHeaderState === 'connected' ? "text-status-success-ink dark:text-status-success-ink-dark" : "text-status-warning-ink dark:text-status-warning-ink-dark")}>
+                  {roomHeaderState === 'disconnected'
                     ? t('chat.offline')
-                    : session.connectionType === 'connecting'
+                    : roomHeaderState === 'connecting'
                       ? t('chat.reconnecting')
                       : session.connectionType === 'direct' || session.connectionType === 'local'
                         ? t('chat.directBadge')
@@ -1938,7 +1945,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 )}
               </span>
               <span className="md:hidden w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" aria-hidden>
-                <span className={cn("block w-1.5 h-1.5 rounded-full", session.connectionType === 'disconnected' || session.connectionType === 'connecting' ? "bg-status-warning" : "bg-status-success animate-pulse")} />
+                <span className={cn("block w-1.5 h-1.5 rounded-full", roomHeaderState === 'connected' ? "bg-status-success animate-pulse" : "bg-status-warning")} />
               </span>
               <StayBadge />
             </>

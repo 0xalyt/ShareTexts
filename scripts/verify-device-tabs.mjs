@@ -168,6 +168,7 @@ assert.equal(roomHasReadyRecipient(afterGuest, ['tablet'], true), false, 'anothe
 assert.equal(roomHasReadyRecipient(afterGuest, ['laptop'], false), true);
 const allOffline = afterGuest.map(peer => peer.isSelf ? peer : { ...peer, link: 'offline' });
 assert.equal(roomHasReadyRecipient(allOffline, [], true), false, 'known offline peers beat the stale legacy connected flag; self never counts as a recipient');
+assert.equal(roomHasReadyRecipient(afterGuest.filter(peer => peer.isSelf), [], true), false, 'a self-only authoritative restore cannot inherit a stale legacy Ready flag or relay badge');
 assert.equal(roomHasReadyRecipient(afterGuest.map(peer => ({ ...peer, link: 'connecting' })), [], true), false);
 assert.equal(roomHasReadyRecipient([], [], true), true, 'classic servers without a roster retain their ready-link fallback');
 assert.equal(roomHasReadyRecipient([], [], false), false);
