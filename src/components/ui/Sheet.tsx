@@ -243,6 +243,14 @@ export function Sheet({
     if (bd) bd.style.opacity = '';
   }, [open]);
 
+  // Fixed sheets have no expanded drag state to preserve after a resize.
+  useEffect(() => {
+    if (!open || draggable) return;
+    const resize = () => paint(0, restMax());
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [open, draggable, paint]);
+
   useEffect(() => {
     if (!open) return;
     lockBodyScroll();
