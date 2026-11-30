@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import '../components/ui/task-surfaces.css';
-import { DUR, EASE, SPRING, STAGGER_STEP } from '../lib/motion/tokens';
+import { DUR, EASE } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
+import { usePointerMotionIntent } from '../lib/motionIntent';
+import { MotionSurface } from '../components/ui/MotionSurface';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
 import { PullToRefresh } from '../components/PullToRefresh';
@@ -70,7 +72,8 @@ import { ShortcutHints } from '../components/ShortcutHints';
 
 export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 'standalone'; intakeError?: string } = {}) {
   const reducedMotion = useMotionPreference();
-  const quietMotion = reducedMotion || document.documentElement.dataset.motionIntent === 'keyboard';
+  const pointerIntent = usePointerMotionIntent();
+  const quietMotion = reducedMotion || !pointerIntent;
   const { t, lang } = useI18n();
   // Stable translator for effects: effects fire on session changes, not on
   // locale changes — routing through a ref means an announcement/toast that
@@ -387,6 +390,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     if (nearBottom) setShowJump(false);
   };
   useEffect(() => {
+    // Stop an in-flight scroll as soon as keyboard/reduced motion takes over.
+    const el = scrollRef.current;
+    if (quietMotion && el) el.scrollTo({ top: el.scrollTop, behavior: 'instant' });
+  }, [quietMotion]);
+  useEffect(() => {
     const prev = prevCountRef.current;
     const count = messages.length;
     prevCountRef.current = count;
@@ -402,9 +410,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // — never yank
     // the scroll position out from under them.
     if (!disconnected && atBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      messagesEndRef.current?.scrollIntoView({ behavior: quietMotion ? 'instant' : 'smooth', block: 'end' });
     }
-  }, [messages, disconnected]);
+  }, [messages, disconnected, quietMotion]);
   // Honest seen receipts: THIS component is the room viewer. Register on
   // mount; claim seen whenever the message list changes while mounted — the
   // context side double-checks visibility, so a backgrounded tab never lies.
@@ -845,6 +853,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // killing the type → click → type flow.
     const isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
     if (isTouch) textareaRef.current?.blur();
+    else textareaRef.current?.focus({ preventScroll: true });
     } finally {
       // The messages are queued (real transfer state lives in the bubbles);
       // the composer itself is free — the guard only blocks same-tick
@@ -1301,9 +1310,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <React.Fragment key={msg.id}>
                       <MessageCard
                         msg={msg}
-                        arrival={msg.sender === 'partner' && msg.attachment && !initialMessageIds.current.has(msg.id)
-                          ? messages.find(m => m.sender === 'partner' && m.attachment)?.id === msg.id ? 'first-file' : 'file'
-                          : undefined}
                         showMeta={showMeta}
                         showStateWord={isLastOwn}
                         isGroupStart={idx === 0 || messages[idx - 1].sender !== msg.sender}
@@ -1495,26 +1501,26 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 circular remove button that's always visible and tappable. */}
             <AnimatePresence key={draftKey}>
               {attachments.length > 0 && (
-                <motion.div
-                  initial={quietMotion ? false : { opacity: 0 }}
+                <MotionSurface
+                  initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: quietMotion ? 0 : DUR.short / 1000, ease: EASE.out }}
+                  exit={{ opacity: 0, transition: { duration: 0 } }}
+                  transition={{ duration: DUR.short / 1000, ease: EASE.out }}
+                  data-testid="composer-attachments"
                   className="px-3 origin-bottom overflow-hidden"
                 >
                   {/* Headroom belongs INSIDE the scroller: overflow-x-auto
                       also clips vertically, even with space outside it. */}
-                  <div className="flex gap-2 overflow-x-auto overscroll-x-contain pt-5 pb-1 -mx-1 pl-1 pr-5">
-                    <AnimatePresence initial={false}>
-                      {attachments.map((a, index) => (
-                        <motion.div
+                  <div className="relative flex gap-2 overflow-x-auto overscroll-x-contain pt-5 pb-1 -mx-1 pl-1 pr-5">
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {attachments.map(a => (
+                        <MotionSurface
                           key={a.id}
                           layout={quietMotion ? false : 'position'}
-                          initial={quietMotion ? false : { opacity: 0, y: 8, scale: .96 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: quietMotion ? 0 : 8, scale: quietMotion ? 1 : .96, transition: quietMotion ? { duration: 0 } : { type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 }, delay: 0 } }}
-                          transition={quietMotion ? { duration: 0 } : { type: 'spring', ...SPRING.snap, delay: Math.min(index, 3) * STAGGER_STEP / 1000, opacity: { duration: DUR.short / 1000, ease: EASE.out } }}
-                          style={{ transformOrigin: 'left bottom' }}
+                          initial={false}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: quietMotion ? 0 : DUR.micro / 1000, ease: EASE.out }}
                           data-testid="staged-attachment"
                           className="relative shrink-0"
                         >
@@ -1538,15 +1544,18 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                               <span className="text-[9px] text-apple-ink-muted">{formatBytes(a.size)}</span>
                             </div>
                           )}
-                          <RemoveAttachmentButton onClick={() => setAttachments(prev => prev.filter(x => x.id !== a.id))} />
-                        </motion.div>
+                          <RemoveAttachmentButton onClick={() => {
+                            setAttachments(prev => prev.filter(x => x.id !== a.id));
+                            if (!pointerIntent) plusButtonRef.current?.focus({ preventScroll: true });
+                          }} />
+                        </MotionSurface>
                       ))}
                     </AnimatePresence>
                   </div>
                   <p className="text-[12px] font-normal text-apple-ink-muted mt-1">
                     {t('attach.count', { count: attachments.length, max: MAX_ATTACHMENTS })}
                   </p>
-                </motion.div>
+                </MotionSurface>
               )}
             </AnimatePresence>
             {/* One centerline: the pill row is items-center and the textarea's
@@ -1562,11 +1571,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 carry unanswered until the other screen lit up. */}
             <AnimatePresence>
               {composerLinkUrl && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                <MotionSurface
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0 } }}
+                  transition={{ duration: DUR.micro / 1000, ease: EASE.out }}
+                  data-testid="composer-link"
                   className="overflow-hidden"
                 >
                   <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-interaction border border-apple-divider dark:border-white/10">
@@ -1574,7 +1584,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <span className="text-[12px] font-medium text-apple-ink truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
                     <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65 truncate flex-1 min-w-0" dir="ltr">{composerLinkUrl}</span>
                   </div>
-                </motion.div>
+                </MotionSurface>
               )}
             </AnimatePresence>
             {/* Formatting row: it arrives when there is something to format
@@ -1584,11 +1594,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 laptop screen shows, because it IS this editor. */}
             <AnimatePresence>
               {showFormat && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                <MotionSurface
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0 } }}
+                  transition={{ duration: DUR.micro / 1000, ease: EASE.out }}
                   className="overflow-hidden"
                 >
                   <div
@@ -1616,7 +1626,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                       </Tooltip>
                     ))}
                   </div>
-                </motion.div>
+                </MotionSurface>
               )}
             </AnimatePresence>
             {/* items-end, not items-center: the input grows UPWARD, so the

@@ -147,6 +147,10 @@ try {
   await settle();
   const before = await box();
   await send.click({ timeout: 5000 });
+  out(await composer.evaluate(el => el === document.activeElement), 'desktop pointer send returns focus to the ready composer');
+  await composer.pressSequentially('Ready for the next message');
+  out(await composer.inputValue() === 'Ready for the next message', 'typing can continue immediately after a pointer send');
+  await composer.fill('');
   const t0 = Date.now();
   let delivered = false;
   while (Date.now() - t0 < 10000 && !delivered) {
@@ -157,6 +161,30 @@ try {
   const after = await settle();
   out(near(after.bottom, before.bottom, 1), 'the circle is still anchored after sending',
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
+
+  // Accepted sends release their accessories in the same handoff, not after
+  // an exit queue. Every staged item starts visible in its one parent reveal.
+  await composer.fill('https://example.com/batch-handoff');
+  await A.locator('input[type="file"]').last().setInputFiles(['one', 'two', 'three'].map(name => ({
+    name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(name),
+  })));
+  const previews = A.getByTestId('staged-attachment');
+  await previews.first().waitFor();
+  const resting = await previews.evaluateAll(items => items.every(item => {
+    const style = getComputedStyle(item);
+    return style.opacity === '1' && style.transform === 'none';
+  }));
+  out(resting, 'all staged previews are ready together, without per-file travel or delay');
+  await previews.nth(1).getByRole('button').click();
+  await previews.filter({ hasText: 'two.txt' }).waitFor({ state: 'detached' });
+  out(await previews.count() === 2, 'removing the middle preview keeps both other files');
+  await send.click();
+  await A.getByTestId('composer-attachments').waitFor({ state: 'detached' });
+  await A.getByTestId('composer-link').waitFor({ state: 'detached' });
+  out(await composer.inputValue() === '', 'queued batch clears the draft and its accessories together');
+  await B.getByText('one.txt', { exact: true }).first().waitFor();
+  await B.getByText('three.txt', { exact: true }).first().waitFor();
+  out(await B.getByText('two.txt', { exact: true }).count() === 0, 'only the files still staged are delivered');
 
   // Overflow on the inner attachment scroller must not clip its corner controls.
   for (const width of [1280, 320]) {
