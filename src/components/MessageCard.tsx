@@ -591,9 +591,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           canDelete
         />
         {selectMode && <SelectionRing selected={selected} />}
-        {/* Narrow received bubbles need room for attribution AND the 44px utilities.
-            Keep an opposite-side gutter without needlessly shortening a normal name. */}
-        <div className={cn("flex flex-col min-w-0", isMe ? "items-end max-w-[82%]" : "items-start max-w-[calc(100%_-_1rem)] sm:max-w-[82%]")}>
+        <div className={cn("flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
         <div data-reaction-anchor className="relative min-w-0 max-w-full">
         <div className={cn(
           // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
@@ -662,7 +660,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               its negative margin equals half the box minus the icon, so the
               ICON's right edge lands exactly on the text edge above — the
               old -6px left the icon floating ~7px inside the bubble. */}
-          <div className="mt-1 flex items-center justify-end gap-1.5">
+          <div className="mt-1 flex items-center justify-end gap-1 sm:gap-1.5">
             {msg.delivery === 'failed' ? (
               <>
                 <span className="text-[12px] font-medium flex items-center gap-1 text-status-danger">
@@ -693,7 +691,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   ) : (
                     /* Attribution beats a bare "Received": the message came
                         from a DEVICE — the name makes the bridge concrete. */
-                    <span className="font-medium min-w-0 truncate" title={peerName ? t('msg.fromDevice', { name: peerName }) : undefined}>{peerName ? t('msg.fromDevice', { name: peerName }) : t('msg.received')}</span>
+                    <span className="font-medium min-w-0 truncate" title={peerName ? t('msg.fromDevice', { name: peerName }) : undefined}>
+                      {/* The name alone identifies the sender on a phone, without
+                          sacrificing timestamp space or the adjacent reaction gutter. */}
+                      {peerName ? <>
+                        <span className="sm:hidden">{peerName}</span>
+                        <span className="hidden sm:inline">{t('msg.fromDevice', { name: peerName })}</span>
+                      </> : t('msg.received')}
+                    </span>
                   )}
                   {showMeta && (
                     <span className="shrink-0 whitespace-nowrap">

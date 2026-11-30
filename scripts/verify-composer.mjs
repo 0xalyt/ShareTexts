@@ -182,10 +182,18 @@ try {
       const time = bubble.querySelector('[data-testid="msg-time"]');
       const attribution = time?.parentElement?.parentElement?.firstElementChild;
       return time && attribution ? { timeY: time.getBoundingClientRect().top, nameY: attribution.getBoundingClientRect().top,
-        nameClipped: attribution.scrollWidth > attribution.clientWidth } : null;
+        nameClipped: attribution.scrollWidth > attribution.clientWidth,
+        name: attribution.innerText, nameWidth: attribution.clientWidth, fullNameWidth: attribution.scrollWidth } : null;
     });
     out(metadata && near(metadata.timeY, metadata.nameY, 2), `${width}px received attribution and time stay on one line`, JSON.stringify(metadata));
     out(metadata && !metadata.nameClipped, `${width}px ordinary sender names remain readable even under a short message`);
+    const receivedBubble = B.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..');
+    await receivedBubble.hover();
+    const reactionReachable = await receivedBubble.locator('..').locator('.message-reaction-trigger button').evaluate(button => {
+      const r = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    out(reactionReachable, `${width}px adjacent reaction trigger remains reachable`);
   }
 
   const errors = sink.filter((l) => l.includes(' error: ') || l.includes('pageerror'));
