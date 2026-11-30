@@ -25,6 +25,7 @@ const ok = (cond, label, detail = '') => {
   return cond;
 };
 const sink = [];
+const iceHints = [];
 /* Page assets (the landing film behind the sheet) that could not load while
    the test had the network off. Not Hop, and not something a person sees. */
 const offlineAssets = [];
@@ -51,6 +52,12 @@ const watch = (page, name) => {
     if (m.type() !== 'error') return;
     const path = (m.location()?.url ?? '').replace(/^https?:\/\/[^/]+/, '').replace(/[0-9a-f]{8}-[0-9a-f-]{27}/gi, '<id>');
     const line = `[${name}] ${m.text()} ${path}`;
+    // Firefox calls this native configuration hint an error, even for a
+    // closed peer with no offer. It is not an application exception.
+    if (ENGINE === 'firefox' && /^(?:\[JavaScript Error: ")?WebRTC: Using five or more STUN\/TURN servers slows down discovery/.test(m.text())) {
+      iceHints.push(line);
+      return;
+    }
     if (offline && /^Failed to load resource/.test(m.text()) && path.startsWith('/') && !path.startsWith('/circle/')) offlineAssets.push(line);
     // A reply from the server ("status of 500") is never the cut; only a request that got no answer.
     if (cutting && name === 'A' && /^Failed to load resource/.test(m.text()) && !/status of \d/.test(m.text()) && path.startsWith('/circle/')) cutByTest.push(line);
@@ -299,7 +306,12 @@ try {
   /* ── "keep these devices linked", offered inside a live room ──────────── */
   const ctxC = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'en' });
   const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en' });
-  for (const c of [ctxC, ctxD]) { c.setDefaultTimeout(60_000); c.setDefaultNavigationTimeout(SLOW); }
+  for (const c of [ctxC, ctxD]) {
+    c.setDefaultTimeout(60_000);
+    c.setDefaultNavigationTimeout(SLOW);
+    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
+    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+  }
   const C = await ctxC.newPage();
   const D = await ctxD.newPage();
   watch(C, 'C');
@@ -342,6 +354,7 @@ try {
   ok(cut.length <= 3, 'going offline breaks only the few requests already in flight', `${cut.length}`);
   const others = sink.filter((l) => !clock.includes(l) && !waiting.includes(l) && !cut.includes(l) && !offlineAssets.includes(l));
   console.log(`note  ${waiting.length} "not linked yet" answer(s) while B waited for approval`);
+  if (iceHints.length) console.log(`note  ${iceHints.length} native Firefox ICE server-count performance hint(s)`);
   for (const name of ['A', 'B']) {
     const n = clock.filter((l) => l.startsWith(`[${name}]`)).length;
     ok(n <= 1, `device ${name} needed at most one clock correction`, `${n}`);
