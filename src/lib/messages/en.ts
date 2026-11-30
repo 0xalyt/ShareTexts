@@ -60,6 +60,7 @@ const en = {
   'film.summary': "In ShareTexts, a photo, text and a link, a PDF, a ZIP file and a video move from a phone to a laptop.",
   'film.play': "Play film",
   'film.pause': "Pause film",
+  'film.sound': "Film sound",
   'film.watch': "Watch the film",
   // ── app shell / end screens ────────────────────────────────────────
   'app.skip': 'Skip to main content',

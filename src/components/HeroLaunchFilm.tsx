@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { heroFilmAssets, heroFilmDarkAssets, heroFilmPhoneMedia } from '../lib/heroFilmAssets';
@@ -24,7 +24,7 @@ const subscribeFraming = (notify: () => void) => {
 
 // The landing swaps its mobile/desktop trees. Keep only playback intent and
 // position in their common parent, so a layout change cannot restart a film.
-export type HeroFilmPlayback = { phase: number; choice: 'auto' | 'play' | 'pause'; loaded: boolean };
+export type HeroFilmPlayback = { phase: number; choice: 'auto' | 'play' | 'pause'; loaded: boolean; sound?: boolean };
 
 /** Pre-rendered film; no media request until visible. Motion/data preferences
  * require explicit play. Visibility pauses preserve the visitor's choice. */
@@ -45,6 +45,7 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
   const [saveData, setSaveData] = useState(() => Boolean(connection()?.saveData));
   const [choice, setChoice] = useState(() => playback.current.choice);
   const [loaded, setLoaded] = useState(() => playback.current.loaded);
+  const [sound, setSound] = useState(() => Boolean(playback.current.sound));
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const permitted = choice === 'play' || (choice === 'auto' && !reduced && !saveData);
@@ -76,7 +77,8 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
   useLayoutEffect(() => {
     playback.current.choice = choice;
     playback.current.loaded = loaded;
-  }, [choice, loaded, playback]);
+    playback.current.sound = sound;
+  }, [choice, loaded, sound, playback]);
   useLayoutEffect(() => {
     const previous = video.current;
     // One resize can swap the cut and then the entire landing tree. An
@@ -100,6 +102,13 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
       if (loaded) void video.current?.play().catch(() => setPlaying(false));
     }
   };
+  const toggleSound = () => {
+    const el = video.current;
+    if (!el) return;
+    // Unmute in the actual gesture so Safari does not treat it as audible autoplay.
+    el.muted = sound;
+    setSound(!sound);
+  };
 
   return (
     <figure ref={root} className={cn('hero-film', className)} data-testid="hero-demo" data-state="film" aria-label={t('film.title')}>
@@ -107,7 +116,7 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
           decoded. Reuse that artwork behind the transparent pending video. */}
       <div className="hero-film-picture" style={{ backgroundImage: `url("${POSTER}")` }}>
         <video key={MOVIE} ref={video} src={loaded ? MOVIE : undefined} poster={POSTER}
-          muted loop playsInline preload={loaded ? 'metadata' : 'none'} {...dimensions}
+          muted={!sound} loop playsInline preload={loaded ? 'metadata' : 'none'} {...dimensions}
           aria-label={t('film.title')} aria-describedby={summaryId}
           onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)}
           onLoadedMetadata={event => {
@@ -118,8 +127,11 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
           }}
           onError={() => { setFailed(true); setPlaying(false); }} />
         {failed && <img className="hero-film-fallback" src={POSTER} alt="" {...dimensions} />}
-        {!failed && <button className="hero-film-play" type="button" onClick={toggle} aria-label={t(playing ? 'film.pause' : 'film.play')} title={t(playing ? 'film.pause' : 'film.play')}>
+        {!failed && <button className="hero-film-play" type="button" data-no-press onClick={toggle} aria-label={t(playing ? 'film.pause' : 'film.play')} title={t(playing ? 'film.pause' : 'film.play')}>
           {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+        </button>}
+        {!failed && <button className="hero-film-sound" type="button" data-no-press onClick={toggleSound} aria-pressed={sound} aria-label={t('film.sound')} title={t('film.sound')}>
+          {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
         </button>}
       </div>
       <figcaption id={summaryId} className="sr-only">

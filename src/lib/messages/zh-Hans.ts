@@ -64,6 +64,7 @@ const zh: Dict = {
   'film.summary': "在 ShareTexts 中，照片、文字、链接、PDF、ZIP 文件和视频从手机传到笔记本电脑。",
   'film.play': "播放短片",
   'film.pause': "暂停短片",
+  'film.sound': "短片声音",
   'film.watch': "观看短片",
   'home.browsers': '支持现代浏览器',
   'home.titleSuffix': '在你的设备之间。',

@@ -35,6 +35,17 @@ export async function verifyHeroPoster(browser, base) {
       });
       const prefix = `audit/tmp/hero-poster-${resolveEngine().name}-${width}-${theme}`;
       const before = PNG.sync.read(await picture.screenshot({ path: `${prefix}-before.png` }));
+      const video = picture.locator('video');
+      const sound = picture.getByRole('button', { name: 'Film sound' });
+      assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+      assert.equal(await video.evaluate(el => el.muted), true);
+      await sound.focus();
+      await sound.press('Space');
+      assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await video.getAttribute('src'), null, 'Sound alone must not load the reduced-motion film');
+      await sound.press('Space');
+      assert.equal(await video.evaluate(el => el.muted), true);
+      await sound.blur();
       const requested = page.waitForRequest(request => /\/film\/[^/]+\.mp4$/.test(request.url()));
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await requested;
@@ -56,6 +67,12 @@ export async function verifyHeroPoster(browser, base) {
       release();
       await page.waitForFunction(() => document.querySelector('.hero-film-picture video').currentTime > .2);
       console.log(`PASS ${width}/${theme}: real poster stays visible until movie data arrives`);
+      await sound.click();
+      assert.equal(await sound.getAttribute('aria-pressed'), 'true');
+      assert.equal(await video.evaluate(el => el.muted || el.paused), false);
+      await sound.click();
+      assert.equal(await video.evaluate(el => el.muted && !el.paused), true);
+      console.log(`PASS ${width}/${theme}: sound is opt-in and independent of playback`);
     } finally {
       release();
       await context.close();

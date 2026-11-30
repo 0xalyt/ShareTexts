@@ -127,6 +127,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'film.summary': "Uma fotografia, texto e uma ligação, um PDF, um ficheiro ZIP e um vídeo passam do telemóvel para o portátil no ShareTexts.",
   'film.play': "Reproduzir filme",
   'film.pause': "Pausar filme",
+  'film.sound': "Som do filme",
   'film.watch': "Ver o filme",
   // mouth: the home screen
   "home.subheading": "Sem aplicação nem conta.",

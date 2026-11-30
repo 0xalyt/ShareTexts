@@ -64,6 +64,7 @@ const ja: Dict = {
   'film.summary': "ShareTextsで、写真、テキストとリンク、PDF、ZIPファイル、動画がスマートフォンからノートパソコンへ送られます。",
   'film.play': "動画を再生",
   'film.pause': "動画を一時停止",
+  'film.sound': "動画の音声",
   'film.watch': "動画を見る",
   'home.browsers': 'いつものブラウザで',
   'home.titleSuffix': 'デバイス間で。',
