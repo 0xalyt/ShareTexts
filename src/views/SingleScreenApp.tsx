@@ -91,6 +91,7 @@ const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m =>
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { useI18n } from '../lib/i18n';
+import { rememberSendSegment } from '../lib/sendPreference';
 import { detectInApp } from '../lib/inAppBrowser';
 import { fmtNumber, fmtShortDate, localeOf } from '../lib/format';
 import { LanguageMenu } from '../components/LanguageMenu';
@@ -2439,7 +2440,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('nearby.title')} maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); void handleSend(); }} />
+          <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} />
         </Suspense>
       </OverlaySheet>
       {/* Temporary Space chooser — the two verbs and the recents that used to

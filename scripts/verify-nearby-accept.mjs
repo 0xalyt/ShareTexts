@@ -127,6 +127,13 @@ try {
       await third.addInitScript(({ run }) => {
         localStorage.setItem('sharetext.deviceName', `Accept C ${run}`);
         sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
+        sessionStorage.setItem('sharetext.sendSegment', 'qr');
+        // Explicit recovery intent must also survive denied preference writes.
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function(key, value) {
+          if (key === 'sharetext.sendSegment') throw new DOMException('Full', 'QuotaExceededError');
+          return set.call(this, key, value);
+        };
       }, { run });
       const c = await third.newPage();
       c.on('pageerror', e => errors.push(e.message));
@@ -146,8 +153,9 @@ try {
       await c.getByTestId('nearby-fail-code').click();
       await c.getByTestId('nearby-sheet').waitFor({ state: 'hidden' });
       await c.getByTestId('send-screen').waitFor({ state: 'visible', timeout: 20_000 });
-      console.log(`Nearby code recovery opens: ${await c.locator('[role="tab"][aria-selected="true"]').allTextContents()}`);
+      assert.equal(await c.getByRole('tab', { name: 'Code', exact: true }).getAttribute('aria-selected'), 'true', 'the code recovery action overrides the desktop QR preference');
       await c.getByTestId('pairing-code').waitFor({ state: 'visible', timeout: 20_000 });
+      await c.waitForFunction(() => document.querySelector('[data-testid="pairing-code"]')?.textContent?.replace(/\D/g, '').length === 6);
       assert.deepEqual(errors, []);
       console.log(`PASS Nearby accept ${browser.browserType().name()} ${reducedMotion}: decline never joins; composers usable, two-way delivery, one inviter join; Settings Language focus in/back/select`);
     } finally {
