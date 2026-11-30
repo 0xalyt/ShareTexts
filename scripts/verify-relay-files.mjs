@@ -89,6 +89,7 @@ try {
   await sender.getByText(files[2].name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   for (const [index, receiver] of receivers.entries()) {
+    for (const file of files) await receiver.getByTestId('incoming-file-accept').click({ timeout: 30000 });
     for (const file of files) {
       const row = receiver.locator('[class~="group/msg"]').filter({ has: receiver.getByText(file.name, { exact: true }) });
       await row.getByText('Verified', { exact: true }).waitFor({ timeout: 30000 });
@@ -112,6 +113,7 @@ try {
     await sender.locator('input[multiple]:not([accept])').setInputFiles([selectedFile]);
     await sender.getByText(selectedFile.name, { exact: true }).waitFor();
     await sender.getByRole('button', { name: 'Send', exact: true }).click();
+    await receivers[0].getByTestId('incoming-file-accept').click({ timeout: 30000 });
     const row = receivers[0].locator('[class~="group/msg"]').filter({ has: receivers[0].getByText(selectedFile.name, { exact: true }) });
     await row.getByText('Verified', { exact: true }).waitFor({ timeout: 30000 });
     const downloading = receivers[0].waitForEvent('download');

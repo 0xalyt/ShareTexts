@@ -7,7 +7,7 @@ const bundle = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
-const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, roomHasReadyRecipient, RoomRoster, CloudflareSocket, withRecipientState, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, roomHasReadyRecipient, RoomRoster, CloudflareSocket, withRecipientState, partialFileDelivery, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const helloReplies = [];
 const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });
@@ -42,12 +42,18 @@ assert.notEqual(outgoingFile.attachment.status, 'complete', 'one completed leg i
 outgoingFile = withRecipientState(outgoingFile, 'laptop', { state: 'failed', completedAt: 30 });
 assert.equal(outgoingFile.attachment.status, 'failed');
 assert.equal(outgoingFile.attachment.recipients[0].state, 'sent', 'one failed peer must not reset a successful leg');
+assert.deepEqual(partialFileDelivery(outgoingFile.attachment.recipients), { sent: 1, total: 2 }, 'one failed leg must not hide the successful copy');
+const splitDecision = withRecipientState(outgoingFile, 'laptop', { state: 'cancelled' });
+assert.deepEqual(partialFileDelivery(splitDecision.attachment.recipients), { sent: 1, total: 2 }, 'declining one copy must not label the whole send cancelled');
 outgoingFile = withRecipientState(outgoingFile, 'laptop', { state: 'waiting', progress: 0, startedAt: 40 });
 assert.equal(outgoingFile.attachment.status, 'waiting');
+assert.equal(partialFileDelivery(outgoingFile.attachment.recipients), undefined, 'a pending decision is not a final partial result');
 outgoingFile = withRecipientState(outgoingFile, 'laptop', { state: 'sent', progress: 1, completedAt: 50 });
 assert.equal(outgoingFile.attachment.status, 'complete', 'sender must leave Preparing after delivery');
 assert.equal(outgoingFile.attachment.progress, 1);
 assert.equal(outgoingFile.attachment.completedAt, 50);
+assert.equal(partialFileDelivery(outgoingFile.attachment.recipients), undefined, 'all-success retains the normal completion status');
+assert.equal(partialFileDelivery([{ recipientId: 'phone', state: 'cancelled' }, { recipientId: 'laptop', state: 'cancelled' }]), undefined, 'all-declined must not claim delivery');
 console.log('PASS independent transfer progress, partial failure, retry and aggregate completion');
 const incoming = { id: 'received', sender: 'partner', senderParticipantId: 'phone' };
 assert.equal(includes(incoming, 'phone'), true);

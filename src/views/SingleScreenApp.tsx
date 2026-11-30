@@ -92,6 +92,8 @@ const SettingsOverlay = lazy(() => import('../components/SettingsOverlay').then(
 const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
+const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
+const IncomingFileOffer = lazy(() => import('../components/IncomingFileOffer').then(m => ({ default: m.IncomingFileOffer })));
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { useI18n } from '../lib/i18n';
@@ -1304,31 +1306,17 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   buttons and a recents rail in the hero. */}
               <div className="landing-utilities flex w-full flex-col" data-testid="home-rows">
                 <RecentDevicesRow onOpen={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }} />
-                {/* My devices comes first: for anyone who has linked a device
-                    it is the shortest path on the page. */}
                 <ListRow
-                  title={t('hop.title')}
-                  subtitle={hop?.devices.length
+                  title={t('sharingPicker.title')}
+                  subtitle={nearbyStatus || (hop?.devices.length
                     ? hop.devices.map(d => d.label || t('hop.devices.unnamed')).join(', ')
-                    : t('hop.row.hint')}
+                    : t('picker.hint'))}
                   trailing={hop?.unread ? (
                     <span className="rounded-full bg-ember/12 px-2 py-0.5 text-[12px] font-semibold text-ember-ink dark:text-ember" data-testid="home-hop-new">
                       {t('hop.row.new', { count: hop.unread })}
                     </span>
                   ) : undefined}
                   leading={<MonitorSmartphone className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
-                  onClick={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
-                  testId="home-hop"
-                />
-                <ListRow
-                  title={t('nearby.title')}
-                  subtitle={nearbyStatus || undefined}
-                  leading={(
-                    <span className="relative flex h-3.5 w-3.5 items-center justify-center" aria-hidden>
-                      <span className="st-halo-ring absolute inset-0 rounded-full bg-status-success/35" />
-                      <span className="relative h-1.5 w-1.5 rounded-full bg-status-success" />
-                    </span>
-                  )}
                   onClick={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
                   testId="home-nearby"
                 />
@@ -2415,6 +2403,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         )}
       </AnimatePresence>
       {/* Settings — theme, language, saved items, stay connected, reconnection. */}
+      <Suspense fallback={null}><IncomingFileOffer /></Suspense>
       <Suspense fallback={null}>
       <SettingsOverlay
         open={showSettings}
@@ -2428,6 +2417,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           <HopSheet
             open={hopSheet}
             onClose={() => setHopSheet(false)}
+            onBack={() => { setHopSheet(false); setNearbySheet(true); }}
             incomingLink={hopLink}
             sharedText={hopShared}
             overRoom={hopOverRoom}
@@ -2484,9 +2474,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           unmounting it when the list closes would stop presence, auto-connect
           and the AirDrop-style detect popup (which portals out on its own and
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
-      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('nearby.title')} maxWidth={660} testId="nearby-sheet" keepMounted>
+      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} />
+          <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
+            <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
+            <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(); }} />
+          </>} />
         </Suspense>
       </OverlaySheet>
       {/* Temporary Space chooser — the two verbs and the recents that used to

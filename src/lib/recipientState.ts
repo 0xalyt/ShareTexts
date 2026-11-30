@@ -1,5 +1,12 @@
 import type { ChatMessage, RecipientTransfer } from '../types';
 
+/** A finished broadcast can have successful copies without whole-share success. */
+export function partialFileDelivery(recipients?: RecipientTransfer[]): { sent: number; total: number } | undefined {
+  if (!recipients?.length || recipients.some(recipient => !['sent', 'failed', 'cancelled'].includes(recipient.state))) return;
+  const sent = recipients.filter(recipient => recipient.state === 'sent').length;
+  if (sent > 0 && sent < recipients.length) return { sent, total: recipients.length };
+}
+
 /** A bound peer may confirm only its own copy. Never infer that its neighbours
  * read the broadcast, or turn a file receipt into transfer completion proof. */
 export function withRecipientReceipt(message: ChatMessage, participantId: string | undefined, seen: boolean): ChatMessage {

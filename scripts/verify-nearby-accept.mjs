@@ -88,6 +88,9 @@ try {
         await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 25_000 });
         const composer = page.getByTestId('composer').first();
         await composer.waitFor({ state: 'visible', timeout: 25_000 });
+        // Draft hydration intentionally keeps the new form inert. Visibility
+        // alone can beat that IndexedDB read, especially with reduced motion.
+        await page.waitForFunction(() => document.querySelector('[data-testid="composer"]')?.closest('form')?.getAttribute('aria-busy') === 'false', null, { timeout: 5000 });
         assert.equal(await composer.evaluate(el => el.closest('[inert]') === null), true, 'accepted room composer must be released by discovery');
       }
       for (const [from, to, text] of [[a, b, 'Nearby A to B'], [b, a, 'Nearby B to A']]) {
