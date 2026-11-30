@@ -452,6 +452,7 @@ export class PeerManager {
   private outgoingFileOffers = new Map<string, (accepted: boolean) => void>();
   private incomingFileOffers = new Map<string, (accepted: boolean) => void>();
   private acceptedFileOffers = new Set<string>();
+  private offeredBinaryTransfers = new Map<string, number>();
   public onFileOffer: ((offer: FileOffer, respond: (accepted: boolean) => void) => void) | null = null;
   public onFileOfferEnd: ((transferId: string, accepted: boolean) => void) | null = null;
   public onFileOfferWait: ((transferId: string) => void) | null = null;
@@ -896,6 +897,8 @@ export class PeerManager {
       case 'cancel':
         if (typeof inner.transferId === 'string') {
           this.incomingFileOffers.get(inner.transferId)?.(false);
+          this.offeredBinaryTransfers.delete(inner.transferId);
+          this.acceptedFileOffers.delete(inner.transferId);
           diag('transfer.cancelled', true, inner.transferId.slice(0, 8));
           partialReceives.delete(inner.transferId);
           sendProgress.delete(inner.transferId);
@@ -919,6 +922,11 @@ export class PeerManager {
           if (accepted) {
             this.acceptedFileOffers.add(transferId);
             if (this.acceptedFileOffers.size > 128) this.acceptedFileOffers.delete(this.acceptedFileOffers.values().next().value!);
+            const total = this.offeredBinaryTransfers.get(transferId);
+            this.offeredBinaryTransfers.delete(transferId);
+            if (total !== undefined) this.expectBinaryTransfer(transferId, total);
+          } else {
+            this.offeredBinaryTransfers.delete(transferId);
           }
           this.onFileOfferEnd?.(transferId, accepted);
           void this.sendControl({ type: 'file_offer_result', transferId, accepted });
@@ -1002,7 +1010,7 @@ export class PeerManager {
         if (this.peerRelayFragments === null || inner.requestReply === true) void this.sendHello(false);
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
         this.peerFileAcks = Array.isArray(inner.features) && inner.features.includes('file-ack-v1');
-        this.peerFileOffers = Array.isArray(inner.features) && inner.features.includes('file-offer-v1');
+        this.peerFileOffers = this.peerFileOffers === true || (Array.isArray(inner.features) && inner.features.includes('file-offer-v1'));
         for (const done of this.relayCapabilityWaiters) done();
         if (typeof inner.name === 'string') {
           this.remoteDisplayName = inner.name;
@@ -1183,6 +1191,12 @@ export class PeerManager {
 
   public expectBinaryTransfer(transferId: string, totalChunks: number) {
     if (completedReceives.has(transferId)) return;
+    if (this.peerFileOffers === true && !this.acceptedFileOffers.has(transferId)) {
+      // Metadata may beat its offer, but cannot open a memory/disk sink.
+      this.offeredBinaryTransfers.set(transferId, totalChunks);
+      if (this.offeredBinaryTransfers.size > 128) this.offeredBinaryTransfers.delete(this.offeredBinaryTransfers.keys().next().value!);
+      return;
+    }
     const existing = partialReceives.get(transferId);
     const totalBytes = totalChunks * CHUNK_SIZE;
     // Stream to disk for large files when the browser supports it; small files
@@ -1303,6 +1317,9 @@ export class PeerManager {
       const view = new DataView(data);
       const transferIdBytes = new Uint8Array(data, 0, 16);
       const transferId = bytesToUuid(transferIdBytes);
+      // Enforce consent here, not just in a cooperative sender's byte loop.
+      // Drop early chunks rather than buffering and replaying them on Accept.
+      if (this.peerFileOffers === true && !this.acceptedFileOffers.has(transferId)) return;
       if (completedReceives.has(transferId)) return;
       const sequence = view.getUint32(16, true);
       const payload = data.slice(20);
@@ -1587,6 +1604,8 @@ export class PeerManager {
    */
   public cancelTransfer(transferId: string) {
     this.incomingFileOffers.get(transferId)?.(false);
+    this.offeredBinaryTransfers.delete(transferId);
+    this.acceptedFileOffers.delete(transferId);
     this.transferControllers.get(transferId)?.abort();
     partialReceives.delete(transferId);
     sendProgress.delete(transferId);
@@ -2108,6 +2127,7 @@ export class PeerManager {
     this.transferControllers.clear();
     for (const respond of this.incomingFileOffers.values()) respond(false);
     this.acceptedFileOffers.clear();
+    this.offeredBinaryTransfers.clear();
     if (this.retryTimer) clearInterval(this.retryTimer);
     if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);
     this.teardownPeerConnection();
