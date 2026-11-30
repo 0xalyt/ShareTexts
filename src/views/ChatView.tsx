@@ -60,7 +60,7 @@ const SavedItemsOverlay = React.lazy(() => import('../components/SavedItemsOverl
 const modKey = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? '⌘' : 'Ctrl';
 /** A coarse pointer means a phone keyboard: Return makes a new line there and
  *  the orange circle sends (DESIGN §19). Desktop keeps Enter-to-send. */
-const isTouchDevice = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+const isTouchDevice = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 import { hapticArrive } from '../lib/haptics';
 import { RecipientStrip } from '../components/RecipientStrip';
 
@@ -875,7 +875,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // Dismiss the on-screen keyboard after sending — on TOUCH only. A
     // desktop click on the send button used to blur the textarea too,
     // killing the type → click → type flow.
-    if (isTouchDevice) textareaRef.current?.blur();
+    if (isTouchDevice()) textareaRef.current?.blur();
     else textareaRef.current?.focus({ preventScroll: true });
     } finally {
       // The messages are queued (real transfer state lives in the bubbles);
@@ -1704,7 +1704,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   // Never send while an IME composition is active (Hindi,
                   // Chinese, Japanese, Korean…): Enter there commits the
                   // candidate, it doesn't submit the message.
-                  if (e.key === 'Enter' && !e.shiftKey && !isTouchDevice && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                  if (e.key === 'Enter' && !e.shiftKey && !isTouchDevice() && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                     e.preventDefault();
                     handleSend(e);
                   }

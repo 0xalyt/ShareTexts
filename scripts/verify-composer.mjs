@@ -180,6 +180,25 @@ try {
   out(near(after.bottom, before.bottom, 1), 'the circle is still anchored after sending',
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
 
+  // Convertibles can change their primary pointer without reloading a room.
+  const pointer = await ctxA.newCDPSession(A);
+  await pointer.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  out(await A.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the mounted room switches to a coarse pointer');
+  await composer.fill('Convertible tablet send');
+  await send.click();
+  out(await composer.evaluate(el => el !== document.activeElement), 'Send dismisses the editor after switching to tablet mode');
+  await B.getByText('Convertible tablet send', { exact: true }).first().waitFor();
+  await composer.fill('Tablet Enter makes a newline');
+  await composer.press('Enter');
+  out((await composer.inputValue()).endsWith('\n'), 'Enter follows the new coarse pointer instead of sending');
+  await composer.fill('');
+  await pointer.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await composer.fill('Convertible keyboard send');
+  await composer.press('Enter');
+  await B.getByText('Convertible keyboard send', { exact: true }).first().waitFor();
+  out(await composer.inputValue() === '' && await composer.evaluate(el => el === document.activeElement), 'switching back restores Enter-to-send and editor focus');
+  await pointer.detach();
+
   // Accepted sends release their accessories in the same handoff, not after
   // an exit queue. Every staged item starts visible in its one parent reveal.
   await composer.fill('https://example.com/batch-handoff');
