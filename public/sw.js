@@ -2,18 +2,16 @@
  *
  * Strategy:
  *   - Precache the app shell on install (HTML, manifest, icons).
- *   - Navigations (the app is a single page at "/", including ?join= links):
- *     network-first so the HTML is always fresh, falling back to the cached
- *     shell when offline.
+ *   - Public pages: stale-while-revalidate; invitation URLs fall back to the
+ *     offline shell without being stored as cache keys.
  *   - UNHASHED app files (manifest, favicons, icons, og image): network-first
  *     with a cache fallback. Cache-first here froze branding for returning
  *     visitors — a rebranded manifest/favicon never reached browsers that had
  *     an older copy, and no cache-key bump can be trusted to ship every time.
- *   - Other same-origin GETs (content-hashed assets): cache-first, filling
- *     the cache on first fetch. Cross-origin requests (the signaling
- *     Worker's /health, /lookup, /ws) are never intercepted.
+ *   - Content-hashed assets: cache-first. API and cross-origin requests
+ *     are never intercepted.
  */
-const CACHE = 'sharetexts-v33';
+const CACHE = 'sharetexts-v34';
 const SHARE_CACHE = 'sharetexts-share-inbox-v1';
 
 async function receiveShare(request) {
@@ -42,12 +40,12 @@ async function receiveShare(request) {
     const writes = await Promise.allSettled(files.map((f, i) => cache.put(base + i, new Response(f))));
     if (writes.some(result => result.status === 'rejected')) throw new Error('Share storage unavailable');
     await cache.put(base + 'meta', new Response(JSON.stringify({ at: Date.now(), text, files: files.map(f => ({ name: f.name, type: f.type })) }), { headers: { 'content-type': 'application/json' } }));
-    return Response.redirect(self.location.origin + '/?share_id=' + id, 303);
+    return Response.redirect(self.location.origin + '/#share_id=' + id, 303);
   } catch {
     try {
       if (cache) await Promise.all((await cache.keys()).filter(r => r.url.startsWith(base)).map(r => cache.delete(r)));
     } catch { /* Storage failure must still reach the recovery message. */ }
-    return Response.redirect(self.location.origin + '/?share_error=1', 303);
+    return Response.redirect(self.location.origin + '/#share_error=1', 303);
   }
 }
 const SHELL = [
@@ -87,7 +85,7 @@ async function lazyChunks() {
     const res = await fetch('/precache.json', { cache: 'no-store' });
     if (!res.ok) return [];
     const list = await res.json();
-    return Array.isArray(list) ? list.filter((u) => typeof u === 'string' && u.startsWith('/')) : [];
+    return Array.isArray(list) ? list.filter((u) => typeof u === 'string' && u.startsWith('/assets/')) : [];
   } catch {
     return []; // a missing manifest must never block the offline shell
   }
@@ -119,18 +117,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    const stale = (await caches.keys()).filter((k) => k !== CACHE && k !== SHARE_CACHE);
+    const stale = (await caches.keys()).filter(k => k !== CACHE && /^sharetexts-v\d+$/.test(k));
     for (const key of stale) {
       const old = await caches.open(key);
       // Carry the previous build's hashed assets forward before dropping its
       // cache: a page that is still open under that build asks for exactly
       // those URLs, and the server no longer has them.
       for (const request of await old.keys()) {
-        const pathname = new URL(request.url).pathname;
-        if (!pathname.startsWith('/assets/')) continue;
+        const url = new URL(request.url);
+        if (url.origin !== self.location.origin || url.search || !url.pathname.startsWith('/assets/')) continue;
         if (await cache.match(request)) continue;
         const response = await old.match(request);
-        if (response) await cache.put(request, response);
+        if (response && canCache(response)) await cache.put(request, response);
       }
       await caches.delete(key);
     }
@@ -140,14 +138,13 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method === 'POST' && new URL(request.url).origin === self.location.origin && new URL(request.url).pathname === '/share-target') {
-    event.respondWith(receiveShare(request).catch(() => Response.redirect(self.location.origin + '/?share_error=1', 303)));
-    return;
-  }
-  if (request.method !== 'GET') return;
-
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (request.method === 'POST' && url.pathname === '/share-target') {
+    event.respondWith(receiveShare(request).catch(() => Response.redirect(self.location.origin + '/#share_error=1', 303)));
+    return;
+  }
+  if (request.method !== 'GET' || request.headers.has('authorization')) return;
 
   // A cached 200 response cannot satisfy a byte-range request. WebKit seeks
   // through MP4s this way; let HTTP handle media and ranges (including when a
@@ -156,67 +153,47 @@ self.addEventListener('fetch', (event) => {
       request.destination === 'audio' || (url.pathname.startsWith('/film/') && url.pathname.endsWith('.mp4'))) return;
 
   if (request.mode === 'navigate') {
-    // PER-URL STALE-WHILE-REVALIDATE: cache each navigated URL under its OWN
-    // key and answer from that key. (The previous handler cached every page
-    // under '/' — the first public route visited poisoned all others, and the
-    // new prerendered route shells (/docs, /privacy, /terms) would never have
-    // been served.) The cached copy still paints instantly; fresh HTML is
-    // fetched in the background and cached for the next visit.
-    event.respondWith(
-      caches.match(request).then((cached) => {
-        const network = fetch(request)
-          .then((response) => {
-            if (response && response.ok) {
-              const copy = response.clone();
-              caches.open(CACHE).then((cache) => cache.put(request, copy));
-            }
-            return response;
-          })
-          .catch(() => cached || caches.match('/index.html'));
-        // Cached copy answers immediately when present; offline falls back
-        // to it too. No cache (first ever visit) waits for the network.
-        return cached || network;
-      })
-    );
+    const publicPage = /^\/(?:index\.html|about|docs|privacy|terms|changelog|browser-sharing|iphone-to-windows|android-to-iphone|guides(?:\/[\w-]+\.html)?)?\/?$/.test(url.pathname);
+    const privateRoute = /^\/(?:s\/[0-9a-f]{8}|space\/(?:[0-9a-f-]{36}|create|join))\/?$/i.test(url.pathname);
+    if (!publicPage && !privateRoute) return;
+    const cache = caches.open(CACHE).catch(() => undefined);
+    const cacheable = publicPage && !url.search;
+    const cached = cacheable ? cache.then(c => c?.match(request)).catch(() => undefined) : Promise.resolve(undefined);
+    const network = fetch(request).then(response => {
+      if (cacheable && response.headers.get('content-type')?.startsWith('text/html') && canCache(response)) {
+        const copy = response.clone();
+        return cache.then(c => c?.put(request, copy)).catch(() => {}).then(() => response);
+      }
+      return response;
+    }).catch(async () => (await cached) || (await cache.then(c => c?.match('/index.html')).catch(() => undefined)) || Response.error());
+    event.waitUntil(network.then(() => {}));
+    event.respondWith(cached.then(response => response || network));
     return;
   }
 
   // Unhashed shell files must track the server: a branding/icon update has
   // to reach every visitor on their next load, online or not.
   const unhashed = SHELL.includes(url.pathname) && url.pathname !== '/';
+  if (url.search || (!unhashed && !url.pathname.startsWith('/assets/') && !/^\/fonts\/[\w-]+\.woff2$/.test(url.pathname))) return;
+  const cache = caches.open(CACHE);
+  const cached = () => cache.then(c => c.match(request)).catch(() => undefined);
+  const network = () => fetch(request).then(response => {
+    if (!canCache(response)) return response;
+    const copy = response.clone();
+    return cache.then(c => c.put(request, copy)).catch(() => {}).then(() => response);
+  });
   if (unhashed) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => caches.match(request).then((cached) => cached || Response.error()))
-    );
+    event.respondWith(network().catch(async () => (await cached()) || Response.error()));
     return;
   }
 
-  // Hashed assets: cache-first, but a miss must not leave a dead page. A
-  // failed fetch falls back to any copy another build left behind, then to
-  // the network error (the app's reload guard takes over from there).
-  event.respondWith(
-    caches.match(request).then(
-      (cached) =>
-        cached ||
-        fetch(request).then((response) => {
-          // Only cache same-origin, successful, non-opaque responses.
-          if (response && response.status === 200 && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-    )
-  );
+  event.respondWith(cached().then(response => response || network()));
 });
+
+function canCache(response) {
+  return response.status === 200 && response.type === 'basic' && !response.redirected &&
+    !/\b(?:private|no-store)\b/i.test(response.headers.get('cache-control') || '');
+}
 
 // ── Temporary Space reminders (F14) ────────────────────────────────────────
 // One push per space per device. The server sends a generic payload:
