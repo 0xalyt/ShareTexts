@@ -235,6 +235,20 @@ async function main() {
   console.log('STEP 8b: B\'s tab closed — reopening to test rejoin…');
   await sleep(2500);
   const B2 = await ctxB.newPage();
+  // IndexedDB can finish after the first visible room frame. Keep that
+  // interval long enough to exercise the real editor readiness boundary.
+  await B2.addInitScript(() => {
+    const success = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess');
+    Object.defineProperty(IDBRequest.prototype, 'onsuccess', {
+      ...success,
+      set(callback) {
+        const draftRead = this.source instanceof IDBObjectStore && this.source.name === 'drafts';
+        success.set.call(this, draftRead && typeof callback === 'function'
+          ? function (event) { setTimeout(() => callback.call(this, event), 500); }
+          : callback);
+      },
+    });
+  });
   observe('B2', B2);
   B2.on('pageerror', e => logs.push(`[B2:ERROR] ${e.message}`));
   await gotoPage(B2, URL, { waitUntil: 'domcontentloaded' });

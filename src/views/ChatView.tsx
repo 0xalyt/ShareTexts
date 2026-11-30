@@ -1628,6 +1628,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               input={{
                 'data-testid': 'composer',
                 value: inputText,
+                // Match native editability to the asynchronous draft gate.
+                disabled: !draftReady,
                 onChange: (e) => {
                   const value = e.target.value;
                   setComposerTouched(true);
