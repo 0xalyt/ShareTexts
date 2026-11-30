@@ -9,6 +9,7 @@
  * under it, never a colour or a motion alone.
  */
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { DeskComputer } from '../art/DeskComputer';
 import { Copy, Download, FileText, RotateCcw, Undo2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
@@ -380,8 +381,9 @@ export function HopSheet({
           <div className="overflow-y-auto overscroll-contain px-5 pb-5 sm:px-6 sm:pb-6" data-sheet-scroll>
             {heading(t('hop.intro.title'))}
             {body(t('hop.intro.body'))}
+            <DeskComputer className="hop-desk mx-auto mt-5" />
             {alert}
-            <div className="mt-8 flex flex-col gap-2">
+            <div className="mt-5 flex flex-col gap-2">
               <TactileButton variant="primary" size="lg" className="w-full" onClick={showCode} loading={busy} data-testid="hop-show-code">{t('hop.intro.show')}</TactileButton>
               <TactileButton variant="ghost" size="lg" className="w-full" onClick={() => { setProblem(null); setView('scan'); }} data-testid="hop-scan">{t('hop.intro.scan')}</TactileButton>
             </div>

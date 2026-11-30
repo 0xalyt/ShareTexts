@@ -30,7 +30,7 @@ import { useFocusTrap } from '../lib/useFocusTrap';
 import { DUR } from '../lib/motion/tokens';
 import { Sheet } from './ui/Sheet';
 import { StatePanel, StateSkeletonRow } from './ui/StatePanel';
-import { SceneSaved } from './art/Scenes';
+import { FileBox } from './art/FileBox';
 import { cn, formatBytes } from '../lib/utils';
 import { FileTypeIcon } from './FileTypeIcon';
 import { ConfirmSheet } from './ConfirmSheet';
@@ -518,7 +518,7 @@ export function SavedItemsOverlay({ open, onClose }: { open: boolean; onClose: (
     if (items.length === 0) {
       return (
         <div className="flex min-h-[240px] flex-col items-center justify-center gap-5 px-6 py-8 text-center text-apple-ink dark:text-white" data-testid="saved-empty">
-          <SceneSaved size={112} />
+          <FileBox />
           <p className="max-w-[28ch] break-words text-pretty text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('saved.emptyBody')}</p>
         </div>
       );
