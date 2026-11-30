@@ -2,7 +2,7 @@
  * TypingIndicator — the peer is typing, said quietly.
  *
  * The dots only change opacity while typing is live. The label remains
- * readable with motion off and is announced by the room's live log.
+ * readable with motion off and is announced by the room's live status.
  * ChatView reserves this row even when idle so the thread never jumps.
  */
 import React from 'react';

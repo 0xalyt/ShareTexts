@@ -151,6 +151,10 @@ try {
   await visible(a);
   assert.match(await a.locator(BUBBLE).innerText(), /Tablet.*typing/i);
   assert.equal(await a.getByTestId('msg-time').count(), 0, 'Named typing must appear in an empty focused thread');
+  assert.match(await a.getByTestId('typing-slot').ariaSnapshot(), /status:/,
+    'Typing must have a persistent live status so additional senders are announced');
+  assert.match(await a.getByTestId('typing-slot').getAttribute('aria-relevant'), /\btext\b/,
+    'The live typing status must announce text updates, not just newly added rows');
   console.log('PASS named empty-thread typing is scoped to its device tab');
 
   await a.getByRole('tab', { name: 'All devices', exact: true }).click();

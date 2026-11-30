@@ -1257,8 +1257,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           key={activeDeviceId ?? 'all'}
           aria-labelledby={activeDeviceId ? `device-tabs-tab-${activeDeviceId}` : 'device-tabs-tab-all'}
         >
+        <div className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}>
         <div
-          className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}
+          className="flex flex-1 flex-col"
           role="log"
           aria-live="polite"
           aria-relevant="additions"
@@ -1332,8 +1333,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               </AnimatePresence>
             </>
           )}
-          {/* Reserve the same row before and after the first message. */}
-          <div className="min-h-10 shrink-0 flex items-center pt-2" data-testid="typing-slot">
+        </div>
+          {/* Typing changes in place; keep its live status outside the additions-only message log. */}
+          <div className="min-h-10 shrink-0 flex items-center pt-2" data-testid="typing-slot" role="status" aria-live="polite" aria-atomic="true" aria-relevant="additions text">
             {peerTyping && <TypingGhostBubble align="left" label={peerTypingLabel} />}
           </div>
           <AnimatePresence>
