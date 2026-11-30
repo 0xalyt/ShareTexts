@@ -13,6 +13,20 @@ async function device(name, width = 1280) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: width === 320 ? 'dark' : 'light' });
   contexts.push(context);
   await context.addInitScript(name => localStorage.setItem('sharetext.deviceName', name), name);
+  if (name === 'Laptop') await context.addInitScript(() => {
+    // CI can paint the room before IndexedDB restores its composer. Delay
+    // only real draft reads, not writes or signaling, to hold that boundary.
+    const success = Object.getOwnPropertyDescriptor(IDBRequest.prototype, 'onsuccess');
+    Object.defineProperty(IDBRequest.prototype, 'onsuccess', {
+      ...success,
+      set(callback) {
+        const draftRead = this.source instanceof IDBObjectStore && this.source.name === 'drafts' && this.source.transaction.mode === 'readonly';
+        success.set.call(this, draftRead && typeof callback === 'function'
+          ? function (event) { setTimeout(() => callback.call(this, event), 350); }
+          : callback);
+      },
+    });
+  });
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
   await gotoPage(page, base, { waitUntil: 'domcontentloaded' });
@@ -123,6 +137,9 @@ try {
       await laptop.waitForFunction(() => document.querySelector('[data-testid="rail-room"]')?.getAttribute('aria-current') === 'true', null, { timeout: 5000 });
       await laptop.getByTestId('rail-room').first().getByTitle('Disconnected', { exact: true }).waitFor();
       await laptop.getByTestId('rail-room').nth(1).click();
+      // A painted editor is still disabled while its saved draft is loading.
+      // Assert immediately at readiness, not against that interim blank.
+      await laptop.locator('[data-testid="composer"]:enabled').waitFor({ timeout: 10000 });
       assert.equal(await laptop.getByTestId('composer').inputValue(), 'Fresh foreground edit while another room ends', 'background closure and a rapid room round trip preserve the foreground draft');
     }
     // Only the old Stay connected promise remains: it cannot auto-resume.
