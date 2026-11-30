@@ -40,7 +40,7 @@ import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
 import { clearDraft } from '../lib/draftStore';
 import { useRoomDraft } from '../lib/useRoomDraft';
-import { messageInDeviceTab, roomDraftKey } from '../lib/roomTabs';
+import { messageInDeviceTab, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
 import { DeviceTabs } from '../components/DeviceTabs';
 import { DevicePicker, RecipientSummary } from '../components/DevicePicker';
 import { composerIntentGeneration } from '../lib/composerIntent';
@@ -239,7 +239,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   useEffect(() => {
     return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [previewUrls]);
-  const disconnected = activeDeviceId ? activeDevice?.link !== 'connected' : !session.partnerConnected && session.connectionType === 'disconnected';
+  const destinationReady = roomHasReadyRecipient(peers, activeDeviceId ? [activeDeviceId] : recipients, session.partnerConnected);
+  const disconnected = activeDeviceId || others.length > 0
+    ? !destinationReady
+    : !session.partnerConnected && session.connectionType === 'disconnected';
   const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : !isMultiRoom ? session.partnerName : undefined;
   // Truthful attribution for the disconnect banner: when THIS device loses
   // its network, the honest sentence is "your device is offline" — not the
@@ -795,29 +798,27 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     e?.preventDefault();
     if (sendingRef.current || !draftReady) return;
     if (!inputText.trim() && attachments.length === 0) return;
-    if (disconnected) {
+    if (!destinationReady) {
       // The named notice explains this destination; keep the draft without
       // adding a second, urgent-looking connection warning on Enter.
       return;
     }
-    // Multi-device: any chosen recipient routes the send through the fan-out
-    // scheduler (messageEngine.sendToRecipients — 1 selected → targeted; none
-    // → every other live device). Clearing the selection afterwards is
-    // deliberate — the next send starts unaddressed, never silent broadcast.
-    const fanout = session.recipients && session.recipients.length >= 1;
     sendingRef.current = true;
     try {
+    let queued = false;
+    const onQueued = () => { queued = true; };
     if (attachments.length > 0) {
       // Each staged file goes as its own transfer (its own bubble + progress
       // + resume), so 20 files become 20 reliable transfers — not one giant
       // multi-blob message that would restart from zero on any hiccup.
       attachments.forEach((a, i) => {
         const { file, ...attachmentMeta } = a;
-        sendMessage(inputText, attachmentMeta, file, i);
+        void sendMessage(inputText, attachmentMeta, file, i, onQueued);
       });
     } else {
-      sendMessage(inputText);
+      void sendMessage(inputText, undefined, undefined, 0, onQueued);
     }
+    if (!queued) return;
     typingSender.current?.stop();
     setInputText('');
     setAttachments([]);
@@ -1640,7 +1641,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 title: t('composer.title'),
               }}
               onSend={handleSend}
-              sendDisabled={!draftReady || disconnected || (!inputText.trim() && attachments.length === 0) || (!session.partnerConnected && !(recipients.length > 0) && !isMultiRoom)}
+              sendDisabled={!draftReady || !destinationReady || (!inputText.trim() && attachments.length === 0)}
               sendLabel={t('composer.send')}
               sendTestId="send"
             />

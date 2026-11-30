@@ -750,6 +750,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     attachment: ChatMessage['attachment'],
     file: File | undefined,
     recipientIds: string[],
+    onQueued?: () => void,
   ): Promise<void> => {
     const generation = runtimeGeneration.current;
     const msgId = crypto.randomUUID();
@@ -785,6 +786,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     }
     for (const rid of recipientIds) activeRecipientOps.current.add(msgId + ':' + rid);
     setSession(s => ({ ...s, messages: [...s.messages, msg] }));
+    onQueued?.();
     if (file && attachment) {
       updateMessageAttachment(msgId, { url: URL.createObjectURL(file) });
       await saveSendable(attachment.id, file);
@@ -890,7 +892,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     return getPcmRef.current?.get(rid) ?? null;
   };
 
-  const sendMessage = async (rawText: string, attachment?: ChatMessage['attachment'], file?: File, batchIndex = 0) => {
+  // A synchronous queue acknowledgement releases the draft, not the later
+  // transfer promise. A missing destination never acknowledges a no-op.
+  const sendMessage = async (rawText: string, attachment?: ChatMessage['attachment'], file?: File, batchIndex = 0, onQueued?: () => void) => {
     const pm = getPeer();
     // Multi-recipient path: any targeted leg in a 3+ device room goes through
     // the fan-out scheduler (1 selected → targeted; none → every other live
@@ -902,13 +906,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // deferred classic link.
     const rids = getRecipients().filter(id => id !== roomRoster.selfParticipantId);
     const multiRoom = roomRoster.size > 2;
-    if (multiRoom && rids.length === 0) {
+    if ((multiRoom || !pm || pm.isDestroyed()) && rids.length === 0) {
       for (const e of roomRoster.otherEntries()) {
         if (e.link !== 'offline') rids.push(e.id);
       }
     }
     if (rids.length >= 1) {
-      await sendToRecipients(normalizePastedText(rawText), attachment, file, rids);
+      await sendToRecipients(normalizePastedText(rawText), attachment, file, rids, onQueued);
       return;
     }
     if (!pm) return;
@@ -950,6 +954,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       ...s,
       messages: [...s.messages, msg]
     }));
+    onQueued?.();
 
     if (file && attachment) {
       const localUrl = URL.createObjectURL(file);

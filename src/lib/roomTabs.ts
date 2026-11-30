@@ -1,5 +1,13 @@
 import type { ChatMessage, PeerDevice } from '../types';
 
+/** Known link state wins over the legacy room-wide connected flag. */
+export function roomHasReadyRecipient(peers: readonly PeerDevice[], recipients: readonly string[], classicConnected: boolean): boolean {
+  const others = peers.filter(peer => !peer.isSelf);
+  return others.length > 0
+    ? others.some(peer => peer.link === 'connected' && (recipients.length === 0 || recipients.includes(peer.id)))
+    : recipients.length === 0 && classicConnected;
+}
+
 /** Keep room navigation/history separate from authoritative wire presence. */
 export function mergeDeviceTabPeers(previous: readonly PeerDevice[], current: readonly PeerDevice[]): PeerDevice[] {
   const known = new Map<string, PeerDevice>();

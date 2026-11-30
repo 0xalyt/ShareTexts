@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 // Exercise the real engine with synchronous React refs and an in-memory
 // IndexedDB boundary. No browser, signaling service, or real sockets.
 const bundle = await build({
-  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc'; export { messageState } from './src/lib/itemState';", resolveDir: process.cwd() },
+  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc'; export { messageState } from './src/lib/itemState'; export { roomRoster } from './src/lib/roomRoster';", resolveDir: process.cwd() },
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
   bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
@@ -16,7 +16,7 @@ const bundle = await build({
       : 'export const saveSendable=async(id,file)=>{await globalThis.__writeGate;globalThis.__sendables.set(id,file)}; export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
   } }],
 });
-const { useMessageEngine, TransferInterruptedError, messageState } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { useMessageEngine, TransferInterruptedError, messageState, roomRoster } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 globalThis.__sendables = new Map();
 const peer = id => ({
   boundId: id, frames: [], bytes: [], reactions: [],
@@ -48,7 +48,10 @@ const engine = (classic = false, recipientIds = ['tablet']) => {
 const file = new File(['only for tablet'], 'private.txt', { type: 'text/plain' });
 const attachment = { id: crypto.randomUUID(), type: 'file', name: file.name, size: file.size, mimeType: file.type };
 let current = engine();
-await current.sendMessage('private', attachment, file);
+let queued = 0;
+const initialSend = current.sendMessage('private', attachment, file, 0, () => { queued++; });
+assert.equal(queued, 1, 'the composer must get synchronous acceptance when its local message exists, not wait for the file transfer');
+await initialSend;
 const message = session.messages.at(-1);
 current = engine();
 current.reactToMessage(message.id, 'x');
@@ -356,3 +359,26 @@ await current.sendMessage('Classic receipt');
 laptop.onSeen(session.messages[0].id);
 assert.equal(messageState(session.messages[0]), 'seen', 'classic peer wiring retains Seen after sharing its handler');
 console.log('PASS classic Seen uses the shared peer handler');
+
+primaryPeer = null;
+const beforeUnavailable = session.messages.length;
+queued = 0;
+await engine(true).sendMessage('Keep this in the composer', undefined, undefined, 0, () => { queued++; });
+assert.equal(queued, 0, 'a missing destination never acknowledges a send or releases the draft');
+assert.equal(session.messages.length, beforeUnavailable);
+
+roomRoster.reset('studio');
+roomRoster.applySnapshot({ seq: 1, participants: [
+  { id: 'studio', name: 'Studio', platform: 'desktop', joinedAt: 1 },
+  { id: 'tablet', name: 'Tablet', platform: 'tablet', joinedAt: 2 },
+] });
+roomRoster.setLink('tablet', 'connected');
+current = engine(true); // The old classic peer left; Tablet's independent link remains.
+queued = 0;
+const survivingSend = current.sendMessage('Only the surviving Tablet', undefined, undefined, 0, () => { queued++; });
+assert.equal(queued, 1, 'All devices must use the surviving room link after shrinking to two seats');
+await survivingSend;
+assert.deepEqual(session.messages.at(-1).recipientParticipantIds, ['tablet']);
+assert(tablet.frames.some(frame => frame.text === 'Only the surviving Tablet'));
+assert(!laptop.frames.some(frame => frame.text === 'Only the surviving Tablet'));
+console.log('PASS local queue acknowledgement, unavailable-destination retention and surviving-link broadcast');

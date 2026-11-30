@@ -44,7 +44,7 @@ interface SessionContextValue {
     /** 'not_found' = the room is gone; anything else = we could not ask. */
     reason?: 'not_found' | 'unreachable' | 'timeout' | 'config';
   }>;
-  sendMessage: (text: string, attachment?: import('../types').Attachment, file?: File) => void;
+  sendMessage: (text: string, attachment?: import('../types').Attachment, file?: File, batchIndex?: number, onQueued?: () => void) => Promise<void>;
   updateMessageAttachment: (messageId: string, updates: Partial<ChatMessage['attachment']>) => void;
   retryTransfer: (messageId: string) => Promise<void>;
   retryText: (messageId: string) => Promise<void>;

@@ -7,7 +7,7 @@ const bundle = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
-const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, RoomRoster, CloudflareSocket, withRecipientState, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, roomHasReadyRecipient, RoomRoster, CloudflareSocket, withRecipientState, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const helloReplies = [];
 const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });
@@ -162,6 +162,17 @@ assert.equal(returnedTabs.filter(peer => peer.id === 'tablet').length, 1, 'same-
 assert.equal(afterGuest.find(peer => peer.id === 'tablet').name, 'Tablet', 'merging a return must not mutate the previous UI snapshot');
 assert.deepEqual(mergeDeviceTabPeers([], [guest]).map(peer => peer.id), ['guest'], 'a new room starts with no previous room tabs');
 console.log('PASS shared device tab identity survives unrelated joins without restoring absent membership');
+
+assert.equal(roomHasReadyRecipient(afterGuest, [], true), true, 'All devices can use connected Laptop while Tablet is offline');
+assert.equal(roomHasReadyRecipient(afterGuest, ['tablet'], true), false, 'another healthy link cannot enable an offline destination');
+assert.equal(roomHasReadyRecipient(afterGuest, ['laptop'], false), true);
+const allOffline = afterGuest.map(peer => peer.isSelf ? peer : { ...peer, link: 'offline' });
+assert.equal(roomHasReadyRecipient(allOffline, [], true), false, 'known offline peers beat the stale legacy connected flag; self never counts as a recipient');
+assert.equal(roomHasReadyRecipient(afterGuest.map(peer => ({ ...peer, link: 'connecting' })), [], true), false);
+assert.equal(roomHasReadyRecipient([], [], true), true, 'classic servers without a roster retain their ready-link fallback');
+assert.equal(roomHasReadyRecipient([], [], false), false);
+assert.equal(roomHasReadyRecipient([], ['tablet'], true), false, 'missing explicit recipients never become broadcast');
+console.log('PASS one readiness predicate for offline, partial, focused and legacy destinations');
 
 const socket = new CloudflareSocket('http://localhost:8787');
 const requests = [];
