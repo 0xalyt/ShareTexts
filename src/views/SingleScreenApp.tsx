@@ -1265,9 +1265,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 <RecentDevicesRow onOpen={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }} />
                 <ListRow
                   title={t('sharingPicker.title')}
-                  subtitle={hop?.devices.length
+                  subtitle={nearbyStatus || (hop?.devices.length
                     ? hop.devices.map(d => d.label || t('hop.devices.unnamed')).join(', ')
-                    : t('picker.hint')}
+                    : t('picker.hint'))}
                   trailing={hop?.unread ? (
                     <span className="rounded-full bg-ember/12 px-2 py-0.5 text-[12px] font-semibold text-ember-ink dark:text-ember" data-testid="home-hop-new">
                       {t('hop.row.new', { count: hop.unread })}
