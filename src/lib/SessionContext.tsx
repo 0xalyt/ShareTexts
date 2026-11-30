@@ -1,27 +1,28 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types';
 import { makeInvitation, waitForInvitation } from './invitation';
-import { getSocket, devLog, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
+import { devLog, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
 import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
-import { PeerManager, clearAllTransferState, getPartialInfo } from './webrtc';
+import { PeerManager, clearTransferState, getPartialInfo } from './webrtc';
 import { humanizeError, ConnectError, describeConnectFailure } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
-import { connMachine, mapToConnState } from './connectionState';
+import { mapToConnState } from './connectionState';
 import { startNetStats, stopNetStats } from './netStats';
 import { nearbyPresence } from './nearby';
 import { productEvent } from './telemetry';
 import { sanitizeDeviceName } from './utils';
 import { recordConnection, recordPartnerSeen } from './pairing';
 // Round 03 decomposition: focused session modules (behavior moved verbatim).
-import { loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials, sanitizeStoredMessages, type StoredSession } from './session/persistence';
+import { sanitizeStoredMessages, type StoredSession } from './session/persistence';
+import { useRoomRuntime } from './session/RoomRuntime';
 // Multi-device room: roster mirror (membership vs. per-device links) and the
 // per-peer connection manager. A participant's link state never mutates
 // another participant's row; the roster store is the single source of truth.
-import { roomRoster, participantIdFor, saveParticipantId } from './roomRoster';
+import { participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
 import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded } from './session/deviceIdentity';
 import { sha256Hex } from './session/fileIntegrity';
-import { ensureSocketConnected, humanJoinError, friendlyJoinCopy } from './session/socketReady';
+import { ensureSocketConnected as waitForSocket, humanJoinError, friendlyJoinCopy } from './session/socketReady';
 import { useCryptoKeyCache } from './session/cryptoCache';
 import { useSeenReceipts } from './session/seenReceipts';
 import { useMessageEngine } from './session/messageEngine';
@@ -115,6 +116,8 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
+  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials } = useRoomRuntime();
+  const ensureSocketConnected = (timeout?: number) => waitForSocket(timeout, getSocket());
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const activeDeviceRef = useRef<string | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState(() => !!loadStoredSession()?.roomId);
@@ -191,7 +194,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   /** Client-side disconnect grace timer — keeps the UI calm for the same 60s
    *  the server holds the peer's seat. Cleared by recovery or a confirmed leave. */
   const disconnectCalmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { getCryptoKey, createPeerManager } = useCryptoKeyCache();
+  const { getCryptoKey, createPeerManager } = useCryptoKeyCache(getSocket);
   // True while the user deliberately leaves the pairing screen: the room
   // close we emit comes back as room_closed, which must NOT show the
   // "Session ended" screen — it was an intentional exit to the landing page.
@@ -216,6 +219,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // Deps are fresh closures per render — the same closure semantics the
   // original render-scoped functions had.
   const messageEngine = useMessageEngine({
+    roster: roomRoster,
     getRoomId: () => sessionRef.current.roomId,
     setSession,
     getMessages: () => messagesRef.current,
@@ -1166,7 +1170,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     productEvent('product.method_link'); // /s/<code> short links resolve here
     await ensureSocketConnected();
     diag('link.join_sent', true);
-    let res = await waitForInvitation(() => resolveShortCode(code), result => generation === creationGeneration.current && 'reason' in result && result.reason === 'not_found');
+    let res = await waitForInvitation(() => resolveShortCode(code, getSocket), result => generation === creationGeneration.current && 'reason' in result && result.reason === 'not_found');
     if (generation !== creationGeneration.current) return { success: false };
     // A phone that just woke up has no route yet. One retry turns "we could not
     // ask" into a room, instead of telling the person their link is dead when
@@ -1174,7 +1178,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if ('reason' in res && res.reason !== 'not_found' && res.reason !== 'config') {
       await new Promise((r) => setTimeout(r, 1200));
       diag('link.retry', true, res.reason);
-      res = await resolveShortCode(code);
+      res = await resolveShortCode(code, getSocket);
     }
     if ('reason' in res) {
       diag('link.failed', false, res.reason);
@@ -1403,7 +1407,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return;
     }
-    const res = await refreshCodeRPC(roomId, secret);
+    const res = await refreshCodeRPC(roomId, secret, getSocket);
     diag('room.code_refresh', !!res.success, res.success ? 'ok' : 'no-op');
     if (res.success && typeof res.createdAt === 'number') {
       setSession(s => ({ ...s, createdAt: res.createdAt }));
@@ -1447,7 +1451,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const resetSession = (reason?: string) => {
     creationGeneration.current++;
     // Room-owned waiting shares must not survive Disconnect/room closure.
-    discardComposerIntent(sessionRef.current.roomId);
+    discardComposerIntent(sessionRef.current.roomId, isActive());
     // 1. Mark abandoned (must happen before room_closed echo can fire)
     if (reason) abandonedRef.current = false;
     resetRoomsBumpLatch(); // room gone — a new pairing may bump again
@@ -1465,9 +1469,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       peerManagerRef.current = null;
     }
     // 3. Clear in-flight state (owned by the message engine)
+    pcmRef.current?.destroy();
+    pcmRef.current = null;
+    setPcm(null);
+    roomRoster.reset(null);
+    selfPidRef.current = null;
     clearRuntimeState();
     // 4. Clear transfer state and revoke object URLs
-    clearAllTransferState();
+    for (const message of messagesRef.current) {
+      if (!message.attachment) continue;
+      clearTransferState(message.attachment.id);
+      for (const transferId of Object.values(message.attachment.transferIds ?? {})) {
+        if (typeof transferId === 'string') clearTransferState(transferId);
+      }
+    }
     for (const m of messagesRef.current) {
       if (m.attachment?.url) {
         try { URL.revokeObjectURL(m.attachment.url); } catch { /* noop */ }
@@ -1487,7 +1502,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
     // 6. Clear the URL bar (remove /s/<code> or ?join= params)
     try {
-      if (window.location.pathname !== '/' && window.location.pathname !== '/docs') {
+      if (isActive() && window.location.pathname !== '/' && window.location.pathname !== '/docs') {
         window.history.replaceState({}, document.title, '/');
       }
     } catch { /* noop */ }

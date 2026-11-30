@@ -22,7 +22,6 @@ import { SessionState, ChatMessage } from '../../types';
 import { TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState } from '../webrtc';
 import type { PeerManager } from '../webrtc';
 import { diag } from '../diag';
-import { connMachine } from '../connectionState';
 import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
 import { beginTransferRecord, finishTransferRecord } from '../transferMetrics';
 import { productEvent } from '../telemetry';
@@ -38,7 +37,7 @@ import { ReceivedFileIntegrity } from './receivedFileIntegrity';
 // never opens dozens of encryption pipelines at once (and text keeps its
 // own fast lane).
 import { TransferScheduler } from '../transferScheduler';
-import { roomRoster } from '../roomRoster';
+import { roomRoster as defaultRoster, type RoomRoster } from '../roomRoster';
 import { withRecipientReceipt, withRecipientState } from '../recipientState';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
@@ -46,6 +45,7 @@ import type { RecipientTransfer } from '../../types';
 type RecipientTransferPatch = RecipientTransfer;
 
 export interface MessageEngineDeps {
+  roster?: RoomRoster;
   getRoomId: () => string | null;
   setSession: Dispatch<SetStateAction<SessionState>>;
   /** Live mirror of session.messages (fresh at all times). */
@@ -124,6 +124,7 @@ export interface MessageEngine {
   setPcm(pcm: { get(participantId: string): PeerManager | null } | null): void;
 }
 export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
+  const roomRoster = deps.roster ?? defaultRoster;
   const { setSession, getMessages, getRenderMessages, getPeer, sendSeenWhenVisible } = deps;
   const getRecipients = deps.getRecipients ?? (() => []);
   const ensureLink = deps.ensureLink ?? (async () => false);
