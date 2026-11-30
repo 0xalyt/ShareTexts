@@ -406,6 +406,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
+  const showDelivery = isMe && (showStateWord || isFailed(messageState(msg, activeDeviceId)));
   const a = msg.attachment;
   const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
   const peerName = isMe
@@ -591,7 +592,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           canDelete
         />
         {selectMode && <SelectionRing selected={selected} />}
-        <div className={cn("flex flex-col min-w-0 max-w-[82%]", isMe ? "items-end" : "items-start")}>
+      {/* Reserve 44px for the reaction control and a 4px gap on phones. */}
+      <div className={cn("flex flex-col min-w-0", isMe ? "items-end max-w-[82%]" : "items-start max-w-[calc(100%_-_3rem)] sm:max-w-[82%]")}>
         <div data-reaction-anchor className="relative min-w-0 max-w-full">
         <div className={cn(
           // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
@@ -660,7 +662,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               its negative margin equals half the box minus the icon, so the
               ICON's right edge lands exactly on the text edge above — the
               old -6px left the icon floating ~7px inside the bubble. */}
-          <div className="mt-1 flex items-center justify-end gap-1.5">
+          <div className="mt-1 flex items-center justify-end gap-1 sm:gap-1.5">
             {msg.delivery === 'failed' ? (
               <>
                 <span className="text-[12px] font-medium flex items-center gap-1 text-status-danger">
@@ -677,11 +679,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
               </>
             ) : (
               <>
-                <span className="min-w-0 flex-1 text-[12px] font-medium flex flex-wrap items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
+                <span className="min-w-0 flex-1 text-[12px] font-medium flex items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
                   {isMe ? (
                     // One state word, one bubble: the newest own message carries
                     // the receipt; older ones stay silent unless they failed.
-                    (showStateWord || isFailed(messageState(msg, activeDeviceId))) && (
+                    showDelivery && (
                       <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue />
                     )
                   ) : msg.source === 'push' ? (
@@ -691,11 +693,18 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                   ) : (
                     /* Attribution beats a bare "Received": the message came
                         from a DEVICE — the name makes the bridge concrete. */
-                    <span className="font-medium max-w-full truncate">{peerName ? t('msg.fromDevice', { name: peerName }) : t('msg.received')}</span>
+                    <span className="font-medium min-w-0 truncate" title={peerName ? t('msg.fromDevice', { name: peerName }) : undefined}>
+                      {/* The name alone identifies the sender on a phone, without
+                          sacrificing timestamp space or the adjacent reaction gutter. */}
+                      {peerName ? <>
+                        <span className="sm:hidden">{peerName}</span>
+                        <span className="hidden sm:inline">{t('msg.fromDevice', { name: peerName })}</span>
+                      </> : t('msg.received')}
+                    </span>
                   )}
                   {showMeta && (
-                    <span className="whitespace-nowrap">
-                      {' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
+                    <span className="shrink-0 whitespace-nowrap">
+                      {(!isMe || showDelivery) && ' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
                     </span>
                   )}
                 </span>

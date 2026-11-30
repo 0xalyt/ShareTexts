@@ -301,7 +301,7 @@ export function RecipientSummary({
       >
         <Users className="h-3.5 w-3.5 opacity-70" aria-hidden="true" />
         {selected.length === 0
-          ? t('composer.toDevices')
+          ? t('composer.toOne', { name: t('tabs.all') })
           : selected.length === 1
             ? t('composer.toOne', { name: nameOf(selected[0]) })
             : t('composer.toMany', { count: String(selected.length) })}

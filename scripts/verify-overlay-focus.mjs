@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Nested overlay keyboard regression. No room, Worker, or network mocks. */
 import assert from 'node:assert/strict';
-import { launchBrowser, resolveEngine } from './lib.mjs';
+import { gotoPage, launchBrowser, resolveEngine } from './lib.mjs';
 
 const browser = await launchBrowser();
 try {
@@ -11,7 +11,7 @@ try {
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.goto(process.env.BASE_URL || process.env.URL || 'http://localhost:3010', { waitUntil: 'domcontentloaded' });
+      await gotoPage(page, process.env.BASE_URL || process.env.URL || 'http://localhost:3010', { waitUntil: 'domcontentloaded' });
       const more = page.getByTestId('more-sheet');
       const language = page.getByTestId('language-sheet');
       const trigger = page.getByTestId('more-language').getByRole('button');
