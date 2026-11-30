@@ -15,7 +15,7 @@ export interface IconButton3DProps {
   /** Accessible name — always required (these are glyph-only controls). */
   label: string;
   children: React.ReactNode;
-  onClick?: () => void;
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
   href?: string;
   /** Brand tint for a control that is currently active. */
   active?: boolean;

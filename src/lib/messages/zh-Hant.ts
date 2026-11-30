@@ -15,6 +15,10 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  "activity.complete": "傳輸完成",
+  "activity.needsAttention": "需要處理",
+  "activity.view": "查看傳輸：{name}",
+  "activity.dismiss": "關閉傳輸提示",
   'nearby.previewAria': "查看{name}",
   'nearby.retryHint': "請檢查另一台裝置，然後重試。",
   'nearby.useCode': "改用連線碼",

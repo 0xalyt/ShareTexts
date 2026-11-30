@@ -1,4 +1,8 @@
 const en = {
+  "activity.complete": "Transfer complete",
+  "activity.needsAttention": "Needs attention",
+  "activity.view": "View transfer: {name}",
+  "activity.dismiss": "Dismiss transfer update",
   'nearby.previewAria': "View {name}",
   'nearby.retryHint': "Check the other device, then try again.",
   'nearby.useCode': "Use a code instead",

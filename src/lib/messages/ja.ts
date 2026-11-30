@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ja: Dict = {
+  "activity.complete": "転送完了",
+  "activity.needsAttention": "確認が必要です",
+  "activity.view": "転送を表示：{name}",
+  "activity.dismiss": "転送のお知らせを閉じる",
   'nearby.previewAria': "{name}を見る",
   'nearby.retryHint': "相手のデバイスを確認して、もう一度お試しください。",
   'nearby.useCode': "代わりにコードを使う",

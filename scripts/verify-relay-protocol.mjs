@@ -85,7 +85,8 @@ try {
     readyState = 0;
     bufferedAmount = 0;
     frames = [];
-    constructor() {
+    constructor(url) {
+      this.url = url;
       roomSockets.push(this);
       queueMicrotask(() => {
         if (failedRoomDials > 0) { failedRoomDials--; this.readyState = 3; this.onclose?.(); }
@@ -103,7 +104,7 @@ try {
   globalThis.WebSocket = RoomWebSocket;
   const reused = new CloudflareSocket('http://localhost:8787');
   try {
-    const create = roomId => new Promise(resolve => reused.emit('create_room', { roomId }, resolve));
+    const create = roomId => new Promise(resolve => reused.emit('create_room', { roomId, pid: 'same-logical-device' }, resolve));
     assert.equal((await create('first-room')).success, true);
     await reused.sendClose();
     assert.equal((await create('second-room')).success, true);
@@ -114,9 +115,11 @@ try {
     secondRoom.close();
     await new Promise(resolve => setTimeout(resolve, 1050));
     assert.equal(roomSockets.length, 3, 'a new room also restores automatic reconnect after its own unexpected disconnect');
+    assert.notEqual(new URL(roomSockets.at(-1).url).searchParams.get('cid'), new URL(secondRoom.url).searchParams.get('cid'),
+      'a replacement WebSocket needs a fresh physical connection ID so a half-open old socket cannot receive its relays');
     assert.ok(roomSockets.at(-1).frames.some(frame => {
       const request = JSON.parse(frame);
-      return request.event === 'resume_room' && request.payload?.reconnect === true;
+      return request.event === 'resume_room' && request.payload?.reconnect === true && request.payload?.pid === 'same-logical-device';
     }), 'automatic socket replacement must request peer recovery even when the old Worker seat has not entered grace');
     await reused.sendRelay({ roomId: 'second-room', data: raw });
     assert.equal(roomSockets.at(-1).frames.at(-1), raw);

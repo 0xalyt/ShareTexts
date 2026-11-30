@@ -209,6 +209,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [showSaved, setShowSaved] = useState(false);
   // Phone header's overflow sheet (§18: three controls, the rest behind More).
   const [showMore, setShowMore] = useState(false);
+  const moreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const savedReturnFocusRef = useRef<HTMLElement | null>(null);
+  const openSaved = useCallback((returnFocusTo: HTMLElement | null = null) => {
+    // More unmounts during this handoff, so its Saved row cannot receive
+    // focus on return. Direct openers keep the sheet's normal focus capture.
+    savedReturnFocusRef.current = returnFocusTo;
+    setShowSaved(true);
+  }, []);
   // /space/create and /space/join land here with the right sheet already
   // open — the code entry point IS the app, not a dead end.
   const [spaceSheet, setSpaceSheet] = useState<null | 'create' | 'join' | 'choose'>(initialSpaceSheet ?? null);
@@ -1167,7 +1175,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {panelMode === 'idle' ? (
             <nav className="landing-nav hidden items-center sm:flex" aria-label={t('nav.more')}>
               <a href="/docs" className="landing-nav-link">{t('nav.docs')}</a>
-              <button type="button" className="landing-nav-link" aria-label={savedNavLabel} onClick={() => setShowSaved(true)} data-testid="open-saved">
+              <button type="button" className="landing-nav-link" aria-label={savedNavLabel} onClick={() => openSaved()} data-testid="open-saved">
                 {t('nav.saved')}{savedCount > 0 && <bdi className="tnum">{fmtNumber(lang, savedCount)}</bdi>}
               </button>
               <LanguageMenu />
@@ -1192,7 +1200,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               {panelMode !== 'connected' && (
                 <IconButton3D
                   label={savedNavLabel}
-                  onClick={() => setShowSaved(true)}
+                  onClick={() => openSaved()}
                   testId="open-saved"
                   className="relative"
                 >
@@ -1220,7 +1228,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 (a white pill beside a bare glyph) made the theme toggle look
                 like an afterthought floating at the edge of the bar. */}
             <GlassCapsule label={t('nav.more')}>
-              <IconButton3D label={t('nav.more')} onClick={() => setShowMore(true)} testId="header-more" ariaExpanded={showMore} ariaHaspopup="dialog">
+              <IconButton3D label={t('nav.more')} onClick={(event) => { moreTriggerRef.current = event.currentTarget; setShowMore(true); }} testId="header-more" ariaExpanded={showMore} ariaHaspopup="dialog">
                 {/* 16px, not 18: three dots are already optically wide, so at
                     the same nominal size they read heavier than a round glyph
                     beside them and made the capsule look full. The tap target
@@ -2376,7 +2384,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         open={showSettings}
         editDeviceName={settingsEditName}
         onClose={() => { setShowSettings(false); setSettingsEditName(false); }}
-        onOpenSaved={() => { setSettingsEditName(false); setShowSaved(true); }}
+        onOpenSaved={() => { setSettingsEditName(false); openSaved(); }}
       />
       </Suspense>
       {hopMounted && (
@@ -2393,7 +2401,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       )}
       {/* The ONE Saved Items library — landing header and settings both open it. */}
       <Suspense fallback={null}>
-        <SavedItemsOverlay open={showSaved} onClose={() => setShowSaved(false)} />
+        <SavedItemsOverlay open={showSaved} onClose={() => setShowSaved(false)} returnFocusTo={() => savedReturnFocusRef.current} />
       </Suspense>
       {/* More — the phone header's overflow (§18). A sheet on phones, and the
           same rows on a desktop popover-sized sheet; every destination the
@@ -2412,7 +2420,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {/* Mine → learn → legal, split by quiet hairlines instead of one
               undifferentiated stack of eight. The split needs no words, so
               it survives every one of the nine locales unchanged. */}
-          <ListRow title={t('nav.saved')} leading={<Bookmark className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => { setShowMore(false); setShowSaved(true); }} testId="more-saved" />
+          <ListRow title={t('nav.saved')} leading={<Bookmark className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => { setShowMore(false); openSaved(moreTriggerRef.current); }} testId="more-saved" />
           <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={() => { setShowMore(false); setCmdOpen(true); }} testId="more-search" />
           {/* aria-current marks where you already are, so the menu answers
               "which page is this?" without a visual badge. */}

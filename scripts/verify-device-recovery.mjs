@@ -25,7 +25,7 @@ const peer = id => ({
   sendFile: async function(file, id) { this.bytes.push({ file, id }); },
   resumeTransfer: async function(frame, file, id) { this.frames.push(JSON.parse(frame)); this.bytes.push({ file, id }); },
   sendFileHash() {}, sendReaction(...args) { this.reactions.push(args); },
-  isSendLoopActive: () => false, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
+  isSendLoopActive: () => false, isReady: () => false, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
   pauses: [], resumes: [],
   pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
   expected: [], expectBinaryTransfer(id, total) { this.expected.push({ id, total }); },
@@ -284,6 +284,103 @@ for (const frame of [classicRetryFrame, focusedRetryFrame]) {
   assert.equal(session.messages[0].attachment.status, 'cancelled', 'a late checksum from the same attempt must not revive it');
 }
 console.log('PASS classic/focused Retry restores receiver cancellation without duplicate bubbles or stale-attempt revival');
+
+// Local restoration is silent, but an actual peer resend of those bytes is
+// a receive even when the sender reuses the saved transfer id and attempt.
+const restoredMessage = { id: 'restored-receive', sender: 'partner', text: '', timestamp: 0,
+  attachment: { ...attachment, status: 'restoring', progress: 0, attempt: 0 } };
+session.messages = [restoredMessage];
+current = engine(true);
+assert.equal(session.messages[0].attachment.status, 'restoring');
+const resendMetadata = { ...restoredMessage, attachment: { ...restoredMessage.attachment, status: 'sending' } };
+laptop.onMessage(JSON.stringify(resendMetadata));
+assert.equal(session.messages[0].attachment.status, 'receiving', 'same-id resend metadata must distinguish live receipt from a local disk restore');
+laptop.onFileProgress(attachment.id, 1, 4);
+assert.equal(session.messages[0].attachment.progress, .25);
+session.messages = [{ ...session.messages[0], attachment: { ...session.messages[0].attachment, status: 'complete', progress: 1 } }];
+laptop.onMessage(JSON.stringify(resendMetadata));
+assert.equal(session.messages[0].attachment.status, 'complete', 'late same-attempt metadata must not reopen a completed receive');
+console.log('PASS restored same-id resend becomes receiving without reopening completed history');
+
+for (const classic of [true, false]) {
+  primaryPeer = laptop;
+  laptop.bytes = [];
+  laptop.isSendLoopActive = () => false;
+  globalThis.__sendables.set(attachment.id, durableFile);
+  const recoveryId = `resend-interruption-${classic}`;
+  session.messages = [{ ...message, id: recoveryId, recipientParticipantIds: ['laptop'], attachment: {
+    ...attachment, status: 'complete', progress: 1,
+    recipients: classic ? undefined : [{ recipientId: 'laptop', state: 'sent', progress: 1 }],
+    transferIds: classic ? undefined : { laptop: attachment.id },
+  } }];
+  const resume = laptop.resumeTransfer;
+  laptop.resumeTransfer = async () => { throw new TransferInterruptedError(); };
+  current = engine(classic, ['laptop']);
+  laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: recoveryId }));
+  await new Promise(setImmediate);
+  const interrupted = session.messages[0].attachment;
+  if (classic) assert.equal(interrupted.status, 'interrupted', 'an interrupted classic resend must stay automatically resumable');
+  else assert.equal(interrupted.recipients[0].error, 'interrupted', 'an interrupted focused resend must keep its recoverable reason');
+  laptop.resumeTransfer = resume;
+  current = engine(classic, ['laptop']);
+  await current.handleChannelOpen(laptop);
+  await new Promise(setImmediate);
+  assert.equal(laptop.bytes.length, 1, 'reopening the sender link must resume an interrupted resend');
+  assert.equal(session.messages[0].attachment.status, 'complete');
+}
+console.log('PASS interrupted classic and focused resends resume on reconnect');
+
+for (const classic of [true, false]) for (const resendFirst of [true, false]) {
+  primaryPeer = laptop;
+  laptop.bytes = [];
+  globalThis.__sendables.set(attachment.id, durableFile);
+  const recoveryId = `concurrent-resend-${classic}-${resendFirst}`;
+  session.messages = [{ ...message, id: recoveryId, recipientParticipantIds: ['laptop'], attachment: {
+    ...attachment, status: 'interrupted', progress: .25,
+    recipients: classic ? undefined : [{ recipientId: 'laptop', state: 'failed', error: 'interrupted', progress: .25 }],
+    transferIds: classic ? undefined : { laptop: attachment.id },
+  } }];
+  const resume = laptop.resumeTransfer;
+  let finish;
+  const inFlight = new Promise(resolve => { finish = resolve; });
+  laptop.resumeTransfer = async (metadata, file, id) => { laptop.bytes.push({ id, file, resumed: true }); await inFlight; };
+  current = engine(classic, ['laptop']);
+  const request = () => laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: recoveryId }));
+  if (resendFirst) request();
+  await current.handleChannelOpen(laptop);
+  if (!resendFirst) request();
+  request();
+  await new Promise(setImmediate);
+  assert.equal(laptop.bytes.length, 1, 'automatic recovery and resend requests must share one in-flight attempt per recipient');
+  finish();
+  await new Promise(setImmediate);
+  assert.equal(session.messages[0].attachment.status, 'complete');
+  laptop.resumeTransfer = resume;
+}
+console.log('PASS automatic recovery and duplicate resend requests share one attempt');
+
+for (const classic of [true, false]) for (const failsAgain of [true, false]) {
+  primaryPeer = laptop;
+  globalThis.__sendables.set(attachment.id, durableFile);
+  const recoveryId = `late-ack-timeout-${classic}-${failsAgain}`;
+  session.messages = [{ ...message, id: recoveryId, recipientParticipantIds: ['laptop'], attachment: {
+    ...attachment, status: 'complete', progress: 1,
+    recipients: classic ? undefined : [{ recipientId: 'laptop', state: 'sent', progress: 1 }],
+    transferIds: classic ? undefined : { laptop: attachment.id },
+  } }];
+  const resume = laptop.resumeTransfer;
+  laptop.isReady = () => true;
+  let attempts = 0;
+  laptop.resumeTransfer = async () => { if (++attempts === 1 || failsAgain) throw new TransferInterruptedError(); };
+  current = engine(classic, ['laptop']);
+  laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: recoveryId }));
+  await new Promise(setImmediate);
+  assert.equal(attempts, 2, 'a timeout after the relay has already recovered must renegotiate missing chunks once');
+  assert.equal(session.messages[0].attachment.status, failsAgain ? classic ? 'interrupted' : 'failed' : 'complete');
+  laptop.isReady = () => false;
+  laptop.resumeTransfer = resume;
+}
+console.log('PASS late ACK timeout after relay recovery has one bounded resumed attempt');
 
 session.messages = [];
 const metadataPeer = peer('metadata-peer');

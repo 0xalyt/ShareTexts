@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const zh: Dict = {
+  "activity.complete": "传输完成",
+  "activity.needsAttention": "需要处理",
+  "activity.view": "查看传输：{name}",
+  "activity.dismiss": "关闭传输提示",
   'nearby.previewAria': "查看{name}",
   'nearby.retryHint': "请检查另一台设备，然后重试。",
   'nearby.useCode': "改用连接码",
