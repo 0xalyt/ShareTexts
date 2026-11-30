@@ -6,6 +6,7 @@
 import { useRef } from 'react';
 import { PeerManager } from '../webrtc';
 import { generateKey } from '../crypto';
+import { getSocket, type SignalingSocket } from '../socket';
 
 export interface CryptoKeyCache {
   /** Get or derive the crypto key for a room secret. The key is cached so
@@ -15,7 +16,7 @@ export interface CryptoKeyCache {
   createPeerManager(roomId: string, secret: string, isInitiator: boolean): Promise<PeerManager>;
 }
 
-export function useCryptoKeyCache(): CryptoKeyCache {
+export function useCryptoKeyCache(getTransport: () => SignalingSocket = getSocket): CryptoKeyCache {
   // Pre-computed crypto key: derived once per session secret, shared across
   // PeerManager instances (saves ~100ms PBKDF2 on reconnect/refresh).
   const cryptoKeyRef = useRef<Map<string, CryptoKey>>(new Map());
@@ -35,7 +36,7 @@ export function useCryptoKeyCache(): CryptoKeyCache {
 
   const createPeerManager = async (roomId: string, secret: string, isInitiator: boolean): Promise<PeerManager> => {
     const key = await getCryptoKey(secret);
-    return new PeerManager(roomId, secret, isInitiator, key);
+    return new PeerManager(roomId, secret, isInitiator, key, getTransport);
   };
 
   return { getCryptoKey, createPeerManager };

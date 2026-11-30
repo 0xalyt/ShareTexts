@@ -140,10 +140,11 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
-  private saveRoomCids() {
+  private saveRoomCids(roomId: string) {
     try {
-      // Keep only the 4 most recent rooms so storage can't grow unbounded.
-      const entries = Object.entries(this.roomCids).slice(-4);
+      // Other live transports may have saved identities since this one loaded.
+      this.roomCids = { ...this.loadRoomCids(), [roomId]: this.roomCids[roomId] };
+      const entries = Object.entries(this.roomCids).slice(-64);
       this.roomCids = Object.fromEntries(entries);
       localStorage.setItem('sharetext.roomCids', JSON.stringify(this.roomCids));
     } catch { /* private mode / quota — identity falls back to per-socket */ }
@@ -247,7 +248,7 @@ export class CloudflareSocket implements SignalingSocket {
       // + peer_recovered instead of evict-and-rejoin).
       const cid = this.roomCids[roomId] ?? this.cid;
       this.roomCids[roomId] = cid;
-      this.saveRoomCids();
+      this.saveRoomCids(roomId);
       const ws = new WebSocket(`${this.wsBase}?room=${roomId}&cid=${cid}`);
       // Binary frames are encrypted relay chunks — deliver them as ArrayBuffer,
       // not the default Blob, so the transfer layer can decrypt them. (Browsers

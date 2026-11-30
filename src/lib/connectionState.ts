@@ -76,7 +76,7 @@ export function canTransition(from: ConnState, to: ConnState): boolean {
 /** Bounded history kept for the diagnostics surface. */
 const HISTORY_MAX = 16;
 
-class ConnectionMachine {
+export class ConnectionMachine {
   private state: ConnState = 'IDLE';
   private history: ConnTransition[] = [];
   private stateSince = Date.now();

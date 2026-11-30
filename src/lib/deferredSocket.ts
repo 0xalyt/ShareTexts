@@ -90,6 +90,8 @@ export class DeferredSocket implements DeferredTransport {
     }
   }
 
+  dispose(): void { this.destroy(); }
+
   destroy(): void {
     this.destroyed = true;
     this.transport?.destroy?.();

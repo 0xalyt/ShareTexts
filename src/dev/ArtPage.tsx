@@ -81,7 +81,7 @@ export function ArtPage() {
 
       <section className="flex flex-col gap-4">
         <h2 className="text-[18px] font-medium text-apple-ink dark:text-white">Desk computer &amp; file box</h2>
-        <p className="text-[14px] text-apple-ink-muted dark:text-white/65">Original still drawings for My devices and Saved items. No controls or sample content.</p>
+        <p className="text-[14px] text-apple-ink-muted dark:text-white/65">Original drawings for My devices and Saved items. Move over the desk; hover, tap or focus the box to lift its blank dividers.</p>
         <div className="flex flex-wrap items-center justify-center gap-8 rounded-[16px] border border-apple-divider p-6 dark:border-white/10">
           <DeskComputer />
           <FileBox />
