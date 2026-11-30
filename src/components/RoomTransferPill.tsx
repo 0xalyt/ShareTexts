@@ -16,7 +16,7 @@ export const RoomTransferPill: React.FC<{ activity: ChatMessage[]; onDismiss: ()
   const lead = summary.lead;
   const status = lead?.attachment?.status;
   const label = summary.complete ? t('activity.complete')
-    : summary.problem ? t(status === 'paused' ? 'status.paused' : status === 'cancelled' ? 'status.cancelled' : 'activity.needsAttention')
+    : summary.problem ? t(activity.length > 1 && summary.pending > 0 ? 'activity.needsAttention' : status === 'paused' ? 'status.paused' : status === 'cancelled' ? 'status.cancelled' : 'activity.needsAttention')
     : summary.pending > 1 ? t('xfer.multi', { n: summary.pending })
     : t(status === 'preparing' ? 'status.preparing' : status === 'waiting' ? 'status.waiting' : status === 'restoring' ? 'status.restoring'
       : lead?.sender === 'me' ? 'status.sendingShort' : 'status.receivingShort', { pct: '' });

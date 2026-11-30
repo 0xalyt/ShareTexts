@@ -55,6 +55,7 @@ const renderPill = (activity: ChatMessage[]) => renderToStaticMarkup(createEleme
   children: createElement(RoomTransferPill, { activity, onDismiss: () => {}, onReveal: () => {} }),
 }));
 const mixedMarkup = renderPill([a, file('cancelled', 'cancelled')]);
+assert.match(mixedMarkup, /Needs attention/, 'Partial cancellation must not label the entire moving batch Cancelled');
 assert.match(mixedMarkup, /role="progressbar"/, 'Cancelling a sibling must not hide continuing progress');
 assert.match(mixedMarkup, /aria-valuenow="45"/, 'Continuing progress remains accessible during partial failure');
 assert.doesNotMatch(renderPill([a, finishedB]), /1 transfers in progress/, 'One remaining transfer must not use a plural label');
