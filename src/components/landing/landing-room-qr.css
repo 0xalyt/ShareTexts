@@ -1,0 +1,12 @@
+.landing-room-qr { display: none; }
+@media (min-width: 1024px) and (pointer: fine) {
+  .landing-intro .landing-actions { max-width: 704px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 224px; align-items: center; }
+  .landing-room-qr { display: flex; align-items: center; gap: 12px; padding-inline-start: 20px; margin-inline-start: 8px; border-inline-start: 1px solid var(--color-apple-divider); color: var(--color-apple-ink-muted); font-size: 13px; line-height: 1.4; text-align: start; }
+  .landing-room-qr > span:last-child { max-width: 88px; text-wrap: balance; }
+  .landing-room-qr-placeholder { display: block; width: 88px; height: 88px; flex-shrink: 0; }
+  .landing-room-qr-art { flex-shrink: 0; animation: landing-qr-ready 200ms var(--ease-out) both; }
+  @keyframes landing-qr-ready { from { opacity: 0; } to { opacity: 1; } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-room-qr-art { animation: none; }
+}

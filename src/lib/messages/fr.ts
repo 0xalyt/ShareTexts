@@ -574,6 +574,7 @@ const fr: Dict = {
   'nearby.why4': 'Essayez un partage de connexion : activez-le et rejoignez-le depuis l’autre appareil.',
   'nearby.why5': 'Ou connectez-vous par code, QR ou lien — ça fonctionne toujours.',
   'drop.send': 'Déposez pour envoyer',
+  'home.scanPhone': 'Scannez avec votre téléphone',
   'drop.hint': 'Une salle s’ouvre et vos fichiers sont prêts',
   'nearby.recentTitle': 'Appareils récents',
   'nearby.trusted': 'Appareil de confiance',

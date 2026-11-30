@@ -573,6 +573,7 @@ const zh: Dict = {
   'nearby.why4': '试试个人热点：开启热点，让另一台设备连上来。',
   'nearby.why5': '或改用配对码、二维码或链接连接——这总是有效。',
   'drop.send': '松开即发送',
+  'home.scanPhone': '用手机扫描',
   'drop.hint': '房间将打开，文件自动就绪',
   'nearby.recentTitle': '最近的设备',
   'nearby.trusted': '受信任的设备',

@@ -574,6 +574,7 @@ const pt: Dict = {
   'nearby.why4': 'Tente um ponto de acesso pessoal: ative-o e conecte o outro dispositivo.',
   'nearby.why5': 'Ou conecte com código, QR ou link — isso sempre funciona.',
   'drop.send': 'Solte para enviar',
+  'home.scanPhone': 'Escaneie com seu celular',
   'drop.hint': 'Uma sala abre e seus arquivos ficam prontos',
   'nearby.recentTitle': 'Dispositivos recentes',
   'nearby.trusted': 'Dispositivo confiável',

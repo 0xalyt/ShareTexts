@@ -72,9 +72,16 @@ export function WebsiteHandoff() {
   const qrTrigger = useRef<HTMLButtonElement>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 768px)').matches);
+  const [heroQr, setHeroQr] = useState(() => window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches);
   const qrVisible = desktop || qrOpen;
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const address = window.location.origin;
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px) and (pointer: fine)');
+    const update = () => setHeroQr(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   useEffect(() => {
     const media = window.matchMedia('(min-width: 768px)');
     const sync = () => setDesktop(media.matches);
@@ -112,13 +119,13 @@ export function WebsiteHandoff() {
             {copyState === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
             <span>{t(copyState === 'copied' ? 'space.copied' : 'space.copyLink')}</span>
           </button>
-          <button ref={qrTrigger} type="button" className="landing-quiet-button landing-qr-trigger" data-testid="landing-website-qr" aria-expanded={qrVisible} aria-controls={qrId} onClick={() => setQrOpen(value => !value)}>
+          {!heroQr && <button ref={qrTrigger} type="button" className="landing-quiet-button landing-qr-trigger" data-testid="landing-website-qr" aria-expanded={qrVisible} aria-controls={qrId} onClick={() => setQrOpen(value => !value)}>
             <QrCode aria-hidden="true" /><span>{t(qrOpen ? 'home.browser.hideQr' : 'home.browser.qr')}</span>
-          </button>
+          </button>}
         </div>
         <p role="status" className="landing-browser-feedback">{copyState === 'copied' ? t('command.textCopied') : copyState === 'error' ? t('home.browser.copyFailed') : ''}</p>
-        <div id={qrId} hidden={!qrVisible} className="landing-browser-qr">
-          {qrVisible && <>
+        <div id={qrId} hidden={!qrVisible || heroQr} className="landing-browser-qr">
+          {qrVisible && !heroQr && <>
             <Suspense fallback={<span className="landing-qr-loading">{t('common.loading')}</span>}>
               <WebsiteQr value={address} size={144} logo={false} label={t('home.browser.qrHint')} />
             </Suspense>

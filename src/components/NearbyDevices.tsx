@@ -144,8 +144,9 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');
-  const { session, createSession, joinWithLink } = useSession();
-  const idle = !session.roomId;
+  const { session, isLandingPreview, createSession, joinWithLink, abandonSession } = useSession();
+  const inRoom = !!session.roomId && !isLandingPreview;
+  const idle = !inRoom;
 
   const [devices, setDevices] = useState<NearbyDevice[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -372,7 +373,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     // device already connected (the race when BOTH sides tap Yes at once, or
     // a redelivered invite from a churned socket) must NOT pop an overlay on
     // top of an active room — and must not be accepted.
-    if (session.roomId) {
+    if (inRoom) {
       nearbyPresence.answerInvite(inv.from, false);
       return;
     }
@@ -425,7 +426,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     setOverlayMode('incoming');
     setOverlayTarget({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
     productEvent('product.method_nearby');
-  }), [phase.kind, overlayTarget, session.roomId]);
+  }), [phase.kind, overlayTarget, inRoom]);
 
   /* --- overlay actions ----------------------------------------------------- */
   /** "Yes" — the commit step. With a real invitation pending (the other
@@ -537,13 +538,14 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
       nearbyPresence.answerInvite(inv.from, false);
       return;
     }
-    if (session.roomId || phaseRef.current.kind === 'connecting') return;
+    if (inRoom || phaseRef.current.kind === 'connecting') return;
     const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
     phaseRef.current = { kind: 'connecting', device };
     try {
       // The invitee creates the room (it holds the secret), then hands the
       // inviter the credentials through the server relay. The inviter runs
       // the ordinary join_with_link — the standard, already-secure path.
+      if (isLandingPreview) abandonSession();
       const { roomId, secret } = await createSession();
       // Memory: remember who we just paired with (both sides learn the other
       // — the inviter learns on the invite-result below).
@@ -555,7 +557,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
       setFailedDevice({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
-  }, [createSession, session.roomId, t]);
+  }, [abandonSession, createSession, inRoom, isLandingPreview, t]);
   const answerInviteRef = useRef(answerInvite);
   answerInviteRef.current = answerInvite;
 

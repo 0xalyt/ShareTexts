@@ -19,6 +19,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'install.iosBody': "在 Safari 中點一下分享，再選擇「加入主畫面」和「新增」。",
   'install.manual': "加入主畫面",
   "activity.complete": "傳輸完成",
+  'home.scanPhone': '用手機掃描',
   "activity.needsAttention": "需要處理",
   "activity.view": "查看傳輸：{name}",
   "activity.dismiss": "關閉傳輸提示",

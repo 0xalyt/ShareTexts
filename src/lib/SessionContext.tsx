@@ -39,7 +39,9 @@ interface SessionContextValue {
   isRestoringSession: boolean;
   /** Creates a room; resolves with the fresh credentials once the server
    *  acknowledges (callers that don't need them may ignore the value). */
-  createSession: () => Promise<{ roomId: string; secret: string }>;
+  createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean) => Promise<{ roomId: string; secret: string }>;
+  isLandingPreview: boolean;
+  promoteLandingPreview: () => void;
   joinWithCode: (code: string) => Promise<{ success: boolean; error?: string }>;
   joinWithLink: (roomId: string) => Promise<{ success: boolean; error?: string }>;
   joinWithShortCode: (code: string) => Promise<{
@@ -118,6 +120,12 @@ export function useSession() {
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials } = useRoomRuntime();
   const ensureSocketConnected = (timeout?: number) => waitForSocket(timeout, getSocket());
+  const [isLandingPreview, setIsLandingPreview] = useState(false);
+  const landingPreviewRef = useRef(false);
+  const promoteLandingPreview = () => {
+    landingPreviewRef.current = false;
+    setIsLandingPreview(false);
+  };
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const activeDeviceRef = useRef<string | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState(() => !!loadStoredSession()?.roomId);
@@ -358,7 +366,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (!pending) return;
       pending = false;
       const session = sessionRef.current;
-      if (!session.roomId || !session.secret) return;
+      if (!session.roomId || !session.secret || landingPreviewRef.current) return;
       const payload: StoredSession = {
         roomId: session.roomId,
         secret: session.secret,
@@ -412,7 +420,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('beforeunload', flush);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [session.roomId, session.secret, session.isCreator, session.deviceName, session.partnerName, session.messages, session.stayConnected, peers]);
+  }, [session.roomId, session.secret, session.isCreator, session.deviceName, session.partnerName, session.messages, session.stayConnected, peers, isLandingPreview]);
 
   // ---- Connection state machine mirror: feed the coarse lifecycle truth
   // from the fine-grained session state at every render. Explicit hops
@@ -586,12 +594,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    socket.on('room_closed', ({ reason }) => {
+    socket.on('room_closed', ({ reason, roomId }: { reason?: string; roomId?: string }) => {
+      const closedRoomId = roomId || sessionRef.current.roomId;
+      if (!closedRoomId || closedRoomId !== sessionRef.current.roomId) return;
       // The server CONFIRMED this room is destroyed. A stored re-entry
       // credential for it is now dead weight — the landing card would offer
       // a rejoin that can only fail. Keep the record ONLY for Stay Connected
       // rooms, whose rooms survive empty by design (the promise).
-      if (!sessionRef.current.stayConnected) saveLastStayRoom(null);
+      if (!sessionRef.current.stayConnected && loadLastStayRoom()?.roomId === closedRoomId) saveLastStayRoom(null);
       if (abandonedRef.current) {
         abandonedRef.current = false;
         resetSession();
@@ -990,7 +1000,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             pcmRef.current = new PeerConnectionManager(res.roomId, res.secret, id => roomRoster.canConnect(id));
             setPcm(pcmRef.current); // fan-out legs route through per-recipient links
             setRecipients([]); // a new room starts unaddressed — never carry a stale selection
-            saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
+            if (!landingPreviewRef.current) saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
             connMachine.to('PAIRING');
             setSession({
               roomId: res.roomId,
@@ -1026,10 +1036,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // RequestId for the diag timeline, set by createSession before attempts.
   const createDiagRequestRef = { current: '' } as { current: string };
 
-  const createSession = async (): Promise<{ roomId: string; secret: string }> => {
+  const createSession = async (invitation = makeInvitation(), preview = false): Promise<{ roomId: string; secret: string }> => {
     abandonedRef.current = false;
+    landingPreviewRef.current = preview;
+    setIsLandingPreview(preview);
     const generation = ++creationGeneration.current;
-    const invitation = makeInvitation();
     // Publish only the invitation, not membership. Effects must not resume a
     // room that hasn't been registered yet. Older servers may replace it.
     setSession(s => ({ ...s, pendingRoomId: invitation.roomId, secret: invitation.secret, createdAt: invitation.createdAt, isCreator: true }));
@@ -1073,6 +1084,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     throw lastError instanceof Error ? lastError : new ConnectError('UNKNOWN');
   };
   const joinWithCode = async (code: string) => {
+    if (landingPreviewRef.current) abandonSession();
     const generation = creationGeneration.current;
     productEvent('product.first_interaction');
     productEvent('product.method_code');
@@ -1133,6 +1145,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 };
 
   const joinWithLink = async (roomId: string) => {
+    if (landingPreviewRef.current) abandonSession();
     productEvent('product.first_interaction');
     productEvent('product.method_link');
     const linkOnce = () => new Promise<{ success: boolean; error?: string }>((resolve) => {
@@ -1166,6 +1179,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    * and tells the other peer to connect — same flow as any other join.
    */
   const joinWithShortCode = async (code: string) => {
+    if (landingPreviewRef.current) abandonSession();
     const generation = creationGeneration.current;
     productEvent('product.method_link'); // /s/<code> short links resolve here
     await ensureSocketConnected();
@@ -1442,13 +1456,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // to this socket; suppress it so the user lands on the landing page.
     abandonedRef.current = true;
     resetRoomsBumpLatch(); // a fresh pairing may count again on this page
-    if (session.roomId) {
-      getSocket().emit('close_room', { roomId: session.roomId });
+    const roomId = sessionRef.current.roomId || sessionRef.current.pendingRoomId;
+    if (roomId) {
+      getSocket().emit('close_room', { roomId });
     }
     resetSession();
   };
 
   const resetSession = (reason?: string) => {
+    landingPreviewRef.current = false;
+    setIsLandingPreview(false);
     creationGeneration.current++;
     // Room-owned waiting shares must not survive Disconnect/room closure.
     discardComposerIntent(sessionRef.current.roomId, isActive());
@@ -1540,6 +1557,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    * local history, and re-establishes WebRTC exactly like requestReconnect.
    */
   const rejoinStayRoom = async (): Promise<boolean> => {
+    if (landingPreviewRef.current) abandonSession();
     const stay = session.lastStayRoom || loadLastStayRoom();
     if (!stay) return false;
     try {
@@ -1667,7 +1685,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [peers, recipients]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, createSession, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

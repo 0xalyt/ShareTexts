@@ -574,6 +574,7 @@ const de: Dict = {
   'nearby.why4': 'Nutze einen persönlichen Hotspot: aktiviere ihn und verbinde das andere Gerät damit.',
   'nearby.why5': 'Oder verbinde per Code, QR oder Link – das funktioniert immer.',
   'drop.send': 'Zum Senden ablegen',
+  'home.scanPhone': 'Mit dem Handy scannen',
   'drop.hint': 'Ein Raum öffnet sich, deine Dateien sind bereit',
   'nearby.recentTitle': 'Letzte Geräte',
   'nearby.trusted': 'Vertrautes Gerät',
