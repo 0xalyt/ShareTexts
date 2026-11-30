@@ -2,7 +2,7 @@
 // must replace follow intent created when the longer All thread mounts.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { pairDevices, joinRoom } from './lib/flow.mjs';
+import { acceptIncomingFile, pairDevices, joinRoom } from './lib/flow.mjs';
 
 const base = process.env.URL || 'http://localhost:3311';
 assert.match(new URL(base).hostname, /^(localhost|127\.0\.0\.1)$/);
@@ -31,7 +31,7 @@ try {
     name: 'cross-tab-reveal.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep this file visible'),
   });
   await A.getByTestId('send').click();
-  await B.getByText('cross-tab-reveal.txt', { exact: true }).first().waitFor();
+  await acceptIncomingFile(B, 'cross-tab-reveal.txt');
   await composer.fill(['After the file', ...Array(26).fill('A taller thread below the requested file')].join('\n'));
   await A.getByTestId('send').click();
   await B.locator('.st-verbatim').filter({ hasText: 'After the file' }).waitFor();

@@ -61,6 +61,18 @@ export async function sendMessage(page, text) {
   await page.getByTestId(IDS.send).first().click();
 }
 
+/** Consent belongs to the receiver; don't mistake its offer for a delivered card. */
+export async function acceptIncomingFile(page, name) {
+  await page.waitForFunction(name =>
+    document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') === name,
+  name, { timeout: 15000 });
+  await page.getByTestId('incoming-file-accept').click();
+  await page.waitForFunction(name =>
+    document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') !== name,
+  name);
+  await page.locator('[data-transfer-message]').filter({ hasText: name }).waitFor();
+}
+
 /** Full pair: returns { code, msToPairing, msToConnected }. */
 export async function pairDevices(pageA, pageB, base) {
   const t0 = Date.now();

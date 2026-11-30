@@ -17,7 +17,7 @@
 //
 // Usage: node scripts/verify-composer.mjs [--base http://localhost:3000]
 import { chromium } from 'playwright';
-import { pairDevices, watchConsole } from './lib/flow.mjs';
+import { acceptIncomingFile, pairDevices, watchConsole } from './lib/flow.mjs';
 
 const argv = process.argv.slice(2);
 const arg = (flag, def) => {
@@ -185,7 +185,7 @@ try {
     name: 'noop-reveal.txt', mimeType: 'text/plain', buffer: Buffer.from('Already in view'),
   });
   await send.click();
-  await B.getByText('noop-reveal.txt', { exact: true }).first().waitFor();
+  await acceptIncomingFile(B, 'noop-reveal.txt');
   const shortThread = A.locator('.room-scroll.h-full');
   out(await shortThread.evaluate(el => el.scrollHeight <= el.clientHeight), 'no-op reveal starts with a thread that fits');
   await A.getByTestId('transfer-pill-reveal').click();
@@ -237,8 +237,8 @@ try {
   await A.getByTestId('composer-attachments').waitFor({ state: 'detached' });
   await A.getByTestId('composer-link').waitFor({ state: 'detached' });
   out(await composer.inputValue() === '', 'queued batch clears the draft and its accessories together');
-  await B.getByText('one.txt', { exact: true }).first().waitFor();
-  await B.getByText('three.txt', { exact: true }).first().waitFor();
+  await acceptIncomingFile(B, 'one.txt');
+  await acceptIncomingFile(B, 'three.txt');
   out(await B.getByText('two.txt', { exact: true }).count() === 0, 'only the files still staged are delivered');
 
   // A pointer batch can be taller than the viewport. Explicitly revealing a
@@ -266,6 +266,7 @@ try {
   }, revealedName, { timeout: 5000 }).then(() => true, () => false);
   out(centered, 'Show file reveals an older row during a tall outgoing batch');
   await composer.pressSequentially('Keep the revealed file in view');
+  for (let i = 0; i < 4; i++) await acceptIncomingFile(B, `scroll-${i}.bin`);
   await A.waitForFunction(() => document.querySelector('[data-testid="room-transfer-pill"]')?.dataset.state === 'complete', null, { timeout: 30000 });
   const revealedRow = A.locator('[data-transfer-message]').filter({ hasText: revealedName });
   out(await revealedRow.evaluate(row => {
