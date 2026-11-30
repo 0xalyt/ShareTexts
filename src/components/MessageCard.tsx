@@ -803,7 +803,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isGroupStart = tr
                 <button
                   type="button"
                   onClick={() => { if (!selectMode) setViewerOpen(true); }}
-                  className="block w-full cursor-zoom-in group relative"
+                  // Bytes can finish before the browser has image dimensions.
+                  // Keep the transfer's preview slot until onLoad supplies them.
+                  className={cn("block w-full cursor-zoom-in group relative", !imgMeta && "aspect-video")}
                   aria-label={`View ${a.name}`}
                 >
                   {/* Rendered from the received original bytes in place
