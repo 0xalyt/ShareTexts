@@ -13,7 +13,7 @@ export function IncomingFileOffer() {
   const decline = useRef<HTMLButtonElement>(null);
   const details = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
-  const name = Array.from(offer?.name ?? '');
+  const name = Array.from((offer?.name ?? '').replace(/\s/g, ' '));
   useLayoutEffect(() => {
     const el = details.current;
     if (!el) return;
@@ -36,8 +36,8 @@ export function IncomingFileOffer() {
           </div>
           <p className="flex items-end justify-center text-[15px] font-medium text-apple-ink dark:text-white" dir="auto" title={offer.name} data-testid="incoming-file-name">
             <span className="sr-only">{offer.name}</span>
-            <span aria-hidden className="min-w-0 break-all text-start line-clamp-2">{name.slice(0, -16).join('')}</span>
-            <span aria-hidden className="shrink-0 whitespace-nowrap">{name.slice(-16).join('')}</span>
+            <span aria-hidden className="min-w-0 whitespace-break-spaces break-all text-start line-clamp-2">{name.slice(0, -16).join('')}</span>
+            <span aria-hidden className="shrink-0 whitespace-pre">{name.slice(-16).join('')}</span>
           </p>
           <p className="mt-1 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(offer.size)}</p>
         </div>
