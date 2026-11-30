@@ -32,6 +32,7 @@ import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
 import { Attachment } from '../types';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
+import { RoomTransferPill } from '../components/RoomTransferPill';
 import { roomMessageGroups, dateKeyOf } from '../lib/roomMessageGroups';
 import { TypingGhostBubble } from '../components/TypingIndicator';
 import { createTypingSender, typingIndicatorEnabled, TYPING_TIMING } from '../lib/typing';
@@ -1229,6 +1230,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </div>
         )}
       {/* Messages */}
+      <RoomTransferPill key={session.roomId} messages={session.messages} onReveal={(message) => {
+        if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
+        requestAnimationFrame(() => {
+          const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])
+            .find(element => element.dataset.transferMessage === message.id);
+          card?.scrollIntoView({ block: 'center', behavior: quietMotion ? 'instant' : 'smooth' });
+        });
+      }} />
       <div className="relative flex-1 min-h-0">
       <div
         ref={(el) => {

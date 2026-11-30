@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const zh: Dict = {
+  "activity.complete": "传输完成",
+  "activity.needsAttention": "需要处理",
+  "activity.view": "查看传输：{name}",
+  "activity.dismiss": "关闭传输提示",
   "tabs.all": "所有设备",
   "xfer.sentTo": "已发送到 {name}",
   "xfer.sendingToDevice": "正在发送到 {name}…",

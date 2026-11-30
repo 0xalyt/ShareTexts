@@ -1,4 +1,8 @@
 const en = {
+  "activity.complete": "Transfer complete",
+  "activity.needsAttention": "Needs attention",
+  "activity.view": "View transfer: {name}",
+  "activity.dismiss": "Dismiss transfer update",
   "tabs.all": "All devices",
   "xfer.sentTo": "Sent to {name}",
   "xfer.sendingToDevice": "Sending to {name}…",

@@ -15,6 +15,10 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  "activity.complete": "Transferência concluída",
+  "activity.needsAttention": "Precisa de atenção",
+  "activity.view": "Ver transferência: {name}",
+  "activity.dismiss": "Fechar aviso de transferência",
   'status.failed.source': 'O ficheiro original já não está disponível aqui. Volte a selecioná-lo para o enviar.',
   "banner.peerGone": "À espera de voltar a ligar. As mensagens ficam aqui.",
   "banner.deviceGone": "{name} desligou-se. As mensagens ficam aqui à espera que volte.",

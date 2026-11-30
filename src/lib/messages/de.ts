@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const de: Dict = {
+  "activity.complete": "Übertragung abgeschlossen",
+  "activity.needsAttention": "Aktion erforderlich",
+  "activity.view": "Übertragung ansehen: {name}",
+  "activity.dismiss": "Übertragungsinfo schließen",
   "tabs.all": "Alle Geräte",
   "xfer.sentTo": "An {name} gesendet",
   "xfer.sendingToDevice": "Wird an {name} gesendet…",
