@@ -403,7 +403,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
                 messages: s.messages.map(m => {
                   if (m.id !== parsed.id || !m.attachment) return m;
                   if (attempt < (m.attachment.attempt ?? 0)) return m;
-                  const restarted = parsed.attachment.id !== m.attachment.id
+                  // A disk restore becomes a live receive once peer metadata
+                  // arrives, including resends that reuse the same attempt.
+                  const restarted = m.attachment.status === 'restoring'
+                    || parsed.attachment.id !== m.attachment.id
                     || (attempt > (m.attachment.attempt ?? 0) && m.attachment.status !== 'complete');
                   return {
                     ...m,

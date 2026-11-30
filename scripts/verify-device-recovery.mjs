@@ -285,6 +285,23 @@ for (const frame of [classicRetryFrame, focusedRetryFrame]) {
 }
 console.log('PASS classic/focused Retry restores receiver cancellation without duplicate bubbles or stale-attempt revival');
 
+// Local restoration is silent, but an actual peer resend of those bytes is
+// a receive even when the sender reuses the saved transfer id and attempt.
+const restoredMessage = { id: 'restored-receive', sender: 'partner', text: '', timestamp: 0,
+  attachment: { ...attachment, status: 'restoring', progress: 0, attempt: 0 } };
+session.messages = [restoredMessage];
+current = engine(true);
+assert.equal(session.messages[0].attachment.status, 'restoring');
+const resendMetadata = { ...restoredMessage, attachment: { ...restoredMessage.attachment, status: 'sending' } };
+laptop.onMessage(JSON.stringify(resendMetadata));
+assert.equal(session.messages[0].attachment.status, 'receiving', 'same-id resend metadata must distinguish live receipt from a local disk restore');
+laptop.onFileProgress(attachment.id, 1, 4);
+assert.equal(session.messages[0].attachment.progress, .25);
+session.messages = [{ ...session.messages[0], attachment: { ...session.messages[0].attachment, status: 'complete', progress: 1 } }];
+laptop.onMessage(JSON.stringify(resendMetadata));
+assert.equal(session.messages[0].attachment.status, 'complete', 'late same-attempt metadata must not reopen a completed receive');
+console.log('PASS restored same-id resend becomes receiving without reopening completed history');
+
 session.messages = [];
 const metadataPeer = peer('metadata-peer');
 primaryPeer = metadataPeer;
