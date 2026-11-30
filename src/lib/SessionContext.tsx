@@ -594,12 +594,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
-    socket.on('room_closed', ({ reason }) => {
+    socket.on('room_closed', ({ reason, roomId }: { reason?: string; roomId?: string }) => {
+      const closedRoomId = roomId || sessionRef.current.roomId;
+      if (!closedRoomId || closedRoomId !== sessionRef.current.roomId) return;
       // The server CONFIRMED this room is destroyed. A stored re-entry
       // credential for it is now dead weight — the landing card would offer
       // a rejoin that can only fail. Keep the record ONLY for Stay Connected
       // rooms, whose rooms survive empty by design (the promise).
-      if (!sessionRef.current.stayConnected) saveLastStayRoom(null);
+      if (!sessionRef.current.stayConnected && loadLastStayRoom()?.roomId === closedRoomId) saveLastStayRoom(null);
       if (abandonedRef.current) {
         abandonedRef.current = false;
         resetSession();

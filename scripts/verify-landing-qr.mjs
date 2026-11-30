@@ -205,6 +205,33 @@ try {
   console.log('PASS link drop uses the registered preview; empty drops do nothing');
   await closeScenario(link);
 
+  const keeper = await device();
+  const savedStay = { roomId: '11111111-1111-4111-8111-111111111111', secret: 'previous-room-secret', messages: [{ id: 'saved-note', text: 'Previous room history', sender: 'self', timestamp: Date.now() }] };
+  await keeper.addInitScript(stay => localStorage.setItem('sharetext.lastStayRoom.v1', JSON.stringify(stay)), savedStay);
+  let echoClose;
+  let echoes = 0;
+  keeper.on('websocket', ws => ws.on('framereceived', ({ payload }) => {
+    try { if (JSON.parse(String(payload)).event === 'room_closed') echoes++; } catch { /* binary frame */ }
+  }));
+  await keeper.context().routeWebSocket(url => url.searchParams.has('room'), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      server.send(raw);
+      if (JSON.parse(String(raw)).event === 'close_room') echoClose = () => socket.send(JSON.stringify({ type: 'event', event: 'room_closed', payload: { reason: 'manual_close' } }));
+    });
+  });
+  await keeper.goto(base);
+  await registered(keeper);
+  await keeper.getByTestId('home-receive').click();
+  await keeper.getByTestId('receive-screen').waitFor();
+  await waitForCount(() => echoClose ? 1 : 0, 1);
+  echoClose();
+  await waitForCount(() => echoes, 1);
+  assert.deepEqual(await keeper.evaluate(() => JSON.parse(localStorage.getItem('sharetext.lastStayRoom.v1'))), savedStay, 'preview close echo preserves the previous stay room and its history');
+  assert.ok(await keeper.getByTestId('receive-screen').isVisible(), 'preview close echo does not reset Receive');
+  console.log('PASS preview close echo preserves the previous stay room and history');
+  await closeScenario(keeper);
+
   const lifecycle = await device();
   const traffic = roomTraffic(lifecycle);
   await lifecycle.addInitScript(() => Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' }));
