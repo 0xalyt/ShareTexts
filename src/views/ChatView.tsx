@@ -214,6 +214,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Composer textarea — auto-grows as the user types (rows=1 + height sync),
   // capped at 30vh so long messages scroll instead of eating the screen.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const closeFormatting = useCallback(() => {
+    setShowFormat(false);
+    textareaRef.current?.focus({ preventScroll: true });
+  }, []);
   // Messages scroll container — tracks whether the reader is at the bottom so
   // an incoming message can offer a "jump to newest" pill instead of yanking
   // the scroll position (the small thing chat apps get right).
@@ -515,6 +519,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           // A sheet owned by a sibling view is open; this view's state cannot
           // see it, the DOM can (src/lib/layers.ts).
           hasOpenLayer();
+        if (!hadLayer && showFormat) {
+          e.preventDefault();
+          closeFormatting();
+          return;
+        }
         setShowAttachmentMenu(false);
         setShowConnectionDetails(false);
         setShowSettings(false);
@@ -529,7 +538,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // exitSelectMode is deliberately omitted: it's recreated every render but
     // only calls stable setters, so any render's copy behaves identically —
     // including it would resubscribe this listener on every keystroke.
-  }, [selectMode, confirmDisconnect, showSettings, showAttachmentMenu, showConnectionDetails]);
+  }, [selectMode, confirmDisconnect, showSettings, showAttachmentMenu, showConnectionDetails, showFormat, closeFormatting]);
 
   /* --- mobile back button = Esc -------------------------------
      While seated in a room, the Android back gesture/gesture-bar pops a
@@ -860,13 +869,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     typingSender.current?.stop();
     setInputText('');
     setAttachments([]);
+    setShowFormat(false);
     // A device tab stays addressed until the user chooses another tab.
     if (draftKey) void clearDraft(draftKey);
     // Dismiss the on-screen keyboard after sending — on TOUCH only. A
     // desktop click on the send button used to blur the textarea too,
     // killing the type → click → type flow.
-    const isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
-    if (isTouch) textareaRef.current?.blur();
+    if (isTouchDevice) textareaRef.current?.blur();
     else textareaRef.current?.focus({ preventScroll: true });
     } finally {
       // The messages are queued (real transfer state lives in the bubbles);
@@ -1434,7 +1443,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           edge (breathing room + safe area) instead of gluing to it, where
           thumbs and browser chrome crowd it. */}
       <div className="p-3 sm:p-5 bg-white/85 dark:bg-night-900/92 border-t border-black/[0.06] dark:border-white/[0.04] shadow-[0_-12px_28px_-20px_rgba(31,27,21,0.45)] dark:shadow-[0_-12px_30px_-18px_rgba(0,0,0,0.75)] z-10 pb-[max(env(safe-area-inset-bottom),10px)] sm:pb-5 relative">
-        <form onSubmit={handleSend} inert={!draftReady || undefined} aria-busy={!draftReady} className="max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col gap-2">
+        <form onSubmit={handleSend} onKeyDown={event => {
+          if (event.key === 'Escape' && showFormat && !showAttachmentMenu) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeFormatting();
+          }
+        }} inert={!draftReady || undefined} aria-busy={!draftReady} className="max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col gap-2">
           {/* Multi-device recipient row — visible the moment the room has
               more than one other device. The user always knows WHERE content
               will go BEFORE pressing send; one-recipient rooms never see it. */}
@@ -1607,8 +1622,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </MotionSurface>
               )}
             </AnimatePresence>
-            {/* Formatting row: it arrives when there is something to format
-                and leaves with the text, so the composer stays a single quiet
+            {/* Formatting is opt-in and leaves with a send or dismissal,
+                so the composer stays a single quiet
                 pill for the common case (type, send). Four 44px keys, each
                 with its own accessible name; the same four glyphs the demo's
                 laptop screen shows, because it IS this editor. */}
@@ -1645,6 +1660,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                         </button>
                       </Tooltip>
                     ))}
+                    <button
+                      type="button"
+                      aria-label={t('common.close')}
+                      onClick={closeFormatting}
+                      className="ml-auto w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
                   </div>
                 </MotionSurface>
               )}

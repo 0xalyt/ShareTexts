@@ -144,9 +144,27 @@ try {
   // ── a real click delivers (no force, no synthetic dispatch) ────────────
   const TEXT = 'Hi!';
   await composer.fill(TEXT);
+  const formatting = A.getByTestId('composer-format');
+  const openFormatting = async () => {
+    await A.getByTestId('add-attachment').click();
+    await A.getByRole('menuitem', { name: 'Formatting', exact: true }).click();
+    await formatting.waitFor();
+  };
+  await openFormatting();
+  await composer.press('Escape');
+  await formatting.waitFor({ state: 'detached' });
+  out(await A.getByRole('dialog').count() === 0 && await composer.inputValue() === TEXT,
+    'Escape dismisses formatting without disconnecting or losing the draft');
+  await openFormatting();
+  await formatting.getByRole('button', { name: 'Close', exact: true }).click();
+  await formatting.waitFor({ state: 'detached' });
+  out(await composer.evaluate(el => el === document.activeElement), 'visible formatting close returns focus to the composer');
+  await openFormatting();
   await settle();
   const before = await box();
   await send.click({ timeout: 5000 });
+  await formatting.waitFor({ state: 'detached' });
+  out(await formatting.count() === 0, 'an accepted send clears formatting with the draft');
   out(await composer.evaluate(el => el === document.activeElement), 'desktop pointer send returns focus to the ready composer');
   await composer.pressSequentially('Ready for the next message');
   out(await composer.inputValue() === 'Ready for the next message', 'typing can continue immediately after a pointer send');
