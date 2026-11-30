@@ -302,6 +302,34 @@ laptop.onMessage(JSON.stringify(resendMetadata));
 assert.equal(session.messages[0].attachment.status, 'complete', 'late same-attempt metadata must not reopen a completed receive');
 console.log('PASS restored same-id resend becomes receiving without reopening completed history');
 
+for (const classic of [true, false]) {
+  primaryPeer = laptop;
+  laptop.bytes = [];
+  laptop.isSendLoopActive = () => false;
+  globalThis.__sendables.set(attachment.id, durableFile);
+  const recoveryId = `resend-interruption-${classic}`;
+  session.messages = [{ ...message, id: recoveryId, recipientParticipantIds: ['laptop'], attachment: {
+    ...attachment, status: 'complete', progress: 1,
+    recipients: classic ? undefined : [{ recipientId: 'laptop', state: 'sent', progress: 1 }],
+    transferIds: classic ? undefined : { laptop: attachment.id },
+  } }];
+  const resume = laptop.resumeTransfer;
+  laptop.resumeTransfer = async () => { throw new TransferInterruptedError(); };
+  current = engine(classic, ['laptop']);
+  laptop.onMessage(JSON.stringify({ kind: 'resend_request', id: recoveryId }));
+  await new Promise(setImmediate);
+  const interrupted = session.messages[0].attachment;
+  if (classic) assert.equal(interrupted.status, 'interrupted', 'an interrupted classic resend must stay automatically resumable');
+  else assert.equal(interrupted.recipients[0].error, 'interrupted', 'an interrupted focused resend must keep its recoverable reason');
+  laptop.resumeTransfer = resume;
+  current = engine(classic, ['laptop']);
+  await current.handleChannelOpen(laptop);
+  await new Promise(setImmediate);
+  assert.equal(laptop.bytes.length, 1, 'reopening the sender link must resume an interrupted resend');
+  assert.equal(session.messages[0].attachment.status, 'complete');
+}
+console.log('PASS interrupted classic and focused resends resume on reconnect');
+
 session.messages = [];
 const metadataPeer = peer('metadata-peer');
 primaryPeer = metadataPeer;

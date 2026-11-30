@@ -1107,10 +1107,11 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     }
     const rid = pm.boundId;
     const wireId = rid && msg.attachment.transferIds?.[rid] || msg.attachment.id;
-    const update = (state: 'sending' | 'sent' | 'failed') => {
+    const update = (state: 'sending' | 'sent' | 'interrupted') => {
       if (msg.attachment?.recipients && rid) {
-        setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, rid, { state, progress: state === 'sent' ? 1 : 0, completedAt: state === 'sending' ? undefined : Date.now() }) : m) }));
-      } else updateMessageAttachment(messageId, { status: state === 'sent' ? 'complete' : state, progress: state === 'sent' ? 1 : 0, completedAt: state === 'sent' ? Date.now() : undefined });
+        setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, rid, { state: state === 'interrupted' ? 'failed' : state, error: state === 'interrupted' ? 'interrupted' : undefined, retryable: state === 'interrupted', progress: state === 'sent' ? 1 : 0, completedAt: state === 'sending' ? undefined : Date.now() }) : m) }));
+      } else if (state === 'interrupted') markTransferInterrupted(messageId);
+      else updateMessageAttachment(messageId, { status: state === 'sent' ? 'complete' : state, progress: state === 'sent' ? 1 : 0, completedAt: state === 'sent' ? Date.now() : undefined });
     };
     update('sending');
     const partnerMsg: ChatMessage = {
@@ -1123,7 +1124,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       update('sent');
     } catch (e) {
       if (e instanceof TransferInterruptedError) {
-        update('failed');
+        update('interrupted');
       } else if (!(e instanceof TransferCancelledError)) {
         try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* noop */ }
       }
