@@ -1,7 +1,9 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import '../components/ui/task-surfaces.css';
-import { DUR, EASE, SPRING, STAGGER_STEP } from '../lib/motion/tokens';
+import { DUR, EASE } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
+import { usePointerMotionIntent } from '../lib/motionIntent';
+import { MotionSurface } from '../components/ui/MotionSurface';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
 import { PullToRefresh } from '../components/PullToRefresh';
@@ -60,7 +62,7 @@ const SavedItemsOverlay = React.lazy(() => import('../components/SavedItemsOverl
 const modKey = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? '⌘' : 'Ctrl';
 /** A coarse pointer means a phone keyboard: Return makes a new line there and
  *  the orange circle sends (DESIGN §19). Desktop keeps Enter-to-send. */
-const isTouchDevice = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+const isTouchDevice = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 import { hapticArrive } from '../lib/haptics';
 import { RecipientStrip } from '../components/RecipientStrip';
 
@@ -72,7 +74,8 @@ import { ShortcutHints } from '../components/ShortcutHints';
 
 export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 'standalone'; intakeError?: string } = {}) {
   const reducedMotion = useMotionPreference();
-  const quietMotion = reducedMotion || document.documentElement.dataset.motionIntent === 'keyboard';
+  const pointerIntent = usePointerMotionIntent();
+  const quietMotion = reducedMotion || !pointerIntent;
   const { t, lang } = useI18n();
   const { transferActivity, dismissTransferActivity } = useSession();
   // Stable translator for effects: effects fire on session changes, not on
@@ -214,6 +217,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Composer textarea — auto-grows as the user types (rows=1 + height sync),
   // capped at 30vh so long messages scroll instead of eating the screen.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const closeFormatting = useCallback(() => {
+    setShowFormat(false);
+    textareaRef.current?.focus({ preventScroll: true });
+  }, []);
   // Messages scroll container — tracks whether the reader is at the bottom so
   // an incoming message can offer a "jump to newest" pill instead of yanking
   // the scroll position (the small thing chat apps get right).
@@ -222,6 +229,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // message and the list answers with resistance instead of hitting a wall.
   useOverscroll(scrollRef);
   const atBottomRef = useRef(true);
+  // Following is an intent: a tall batch is temporarily far from the bottom
+  // while its programmatic scroll is still travelling there.
+  const scrollingToEndRef = useRef(false);
   const [showJump, setShowJump] = useState(false);
   const prevCountRef = useRef(messages.length);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -385,10 +395,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const onMessagesScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (scrollingToEndRef.current) {
+      if (remaining > 1) return;
+      scrollingToEndRef.current = false;
+    }
+    const nearBottom = remaining < 120;
     atBottomRef.current = nearBottom;
     if (nearBottom) setShowJump(false);
   };
+  useEffect(() => {
+    // Settle an automatic follow at its destination, never halfway through a
+    // sent batch. A reader's own scroll stays exactly where they left it.
+    const el = scrollRef.current;
+    if (quietMotion && el) {
+      el.scrollTo({ top: scrollingToEndRef.current ? el.scrollHeight : el.scrollTop, behavior: 'instant' });
+      scrollingToEndRef.current = false;
+    }
+  }, [quietMotion]);
   useEffect(() => {
     const prev = prevCountRef.current;
     const count = messages.length;
@@ -405,9 +429,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // — never yank
     // the scroll position out from under them.
     if (!disconnected && atBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      scrollingToEndRef.current = !quietMotion;
+      const el = scrollRef.current;
+      el?.scrollTo({ top: el.scrollHeight, behavior: quietMotion ? 'instant' : 'smooth' });
     }
-  }, [messages, disconnected]);
+  }, [messages, disconnected, quietMotion]);
   // Honest seen receipts: THIS component is the room viewer. Register on
   // mount; claim seen whenever the message list changes while mounted — the
   // context side double-checks visibility, so a backgrounded tab never lies.
@@ -496,6 +522,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           // A sheet owned by a sibling view is open; this view's state cannot
           // see it, the DOM can (src/lib/layers.ts).
           hasOpenLayer();
+        if (!hadLayer && showFormat) {
+          e.preventDefault();
+          closeFormatting();
+          return;
+        }
         setShowAttachmentMenu(false);
         setShowConnectionDetails(false);
         setShowSettings(false);
@@ -510,7 +541,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // exitSelectMode is deliberately omitted: it's recreated every render but
     // only calls stable setters, so any render's copy behaves identically —
     // including it would resubscribe this listener on every keystroke.
-  }, [selectMode, confirmDisconnect, showSettings, showAttachmentMenu, showConnectionDetails]);
+  }, [selectMode, confirmDisconnect, showSettings, showAttachmentMenu, showConnectionDetails, showFormat, closeFormatting]);
 
   /* --- mobile back button = Esc -------------------------------
      While seated in a room, the Android back gesture/gesture-bar pops a
@@ -841,13 +872,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     typingSender.current?.stop();
     setInputText('');
     setAttachments([]);
+    setShowFormat(false);
     // A device tab stays addressed until the user chooses another tab.
     if (draftKey) void clearDraft(draftKey);
     // Dismiss the on-screen keyboard after sending — on TOUCH only. A
     // desktop click on the send button used to blur the textarea too,
     // killing the type → click → type flow.
-    const isTouch = window.matchMedia('(hover: none), (pointer: coarse)').matches;
-    if (isTouch) textareaRef.current?.blur();
+    if (isTouchDevice()) textareaRef.current?.blur();
+    else textareaRef.current?.focus({ preventScroll: true });
     } finally {
       // The messages are queued (real transfer state lives in the bubbles);
       // the composer itself is free — the guard only blocks same-tick
@@ -1238,6 +1270,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         requestAnimationFrame(() => {
+          // The newly selected thread can start its own follow while mounting.
+          // Explicit navigation wins after that handoff, even if it won't move.
+          scrollingToEndRef.current = false;
           const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])
             .find(element => element.dataset.transferMessage === message.id);
           card?.scrollIntoView({ block: 'center', behavior: quietMotion ? 'instant' : 'smooth' });
@@ -1250,6 +1285,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           if (el && el !== pullEl) setPullEl(el);
         }}
         onScroll={onMessagesScroll}
+        onWheel={() => { scrollingToEndRef.current = false; }}
+        onTouchStart={() => { scrollingToEndRef.current = false; }}
+        onPointerDown={() => { scrollingToEndRef.current = false; }}
+        onKeyDown={event => {
+          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) scrollingToEndRef.current = false;
+        }}
         className="room-scroll h-full overflow-y-auto p-4 sm:p-6 relative"
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
@@ -1315,9 +1356,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <React.Fragment key={msg.id}>
                       <MessageCard
                         msg={msg}
-                        arrival={msg.sender === 'partner' && msg.attachment && !initialMessageIds.current.has(msg.id)
-                          ? messages.find(m => m.sender === 'partner' && m.attachment)?.id === msg.id ? 'first-file' : 'file'
-                          : undefined}
+                        isLatest={idx === messages.length - 1}
                         showMeta={showMeta}
                         showStateWord={isLastOwn}
                         isGroupStart={idx === 0 || messages[idx - 1].sender !== msg.sender}
@@ -1422,7 +1461,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           edge (breathing room + safe area) instead of gluing to it, where
           thumbs and browser chrome crowd it. */}
       <div className="p-3 sm:p-5 bg-white/85 dark:bg-night-900/92 border-t border-black/[0.06] dark:border-white/[0.04] shadow-[0_-12px_28px_-20px_rgba(31,27,21,0.45)] dark:shadow-[0_-12px_30px_-18px_rgba(0,0,0,0.75)] z-10 pb-[max(env(safe-area-inset-bottom),10px)] sm:pb-5 relative">
-        <form onSubmit={handleSend} inert={!draftReady || undefined} aria-busy={!draftReady} className="max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col gap-2">
+        <form onSubmit={handleSend} onKeyDown={event => {
+          if (event.key === 'Escape' && showFormat && !showAttachmentMenu) {
+            event.preventDefault();
+            event.stopPropagation();
+            closeFormatting();
+          }
+        }} inert={!draftReady || undefined} aria-busy={!draftReady} className="max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col gap-2">
           {/* Multi-device recipient row — visible the moment the room has
               more than one other device. The user always knows WHERE content
               will go BEFORE pressing send; one-recipient rooms never see it. */}
@@ -1509,26 +1554,26 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 circular remove button that's always visible and tappable. */}
             <AnimatePresence key={draftKey}>
               {attachments.length > 0 && (
-                <motion.div
-                  initial={quietMotion ? false : { opacity: 0 }}
+                <MotionSurface
+                  initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: quietMotion ? 0 : DUR.short / 1000, ease: EASE.out }}
+                  exit={{ opacity: 0, transition: { duration: 0 } }}
+                  transition={{ duration: DUR.short / 1000, ease: EASE.out }}
+                  data-testid="composer-attachments"
                   className="px-3 origin-bottom overflow-hidden"
                 >
                   {/* Headroom belongs INSIDE the scroller: overflow-x-auto
                       also clips vertically, even with space outside it. */}
-                  <div className="flex gap-2 overflow-x-auto overscroll-x-contain pt-5 pb-1 -mx-1 pl-1 pr-5">
-                    <AnimatePresence initial={false}>
-                      {attachments.map((a, index) => (
-                        <motion.div
+                  <div className="relative flex gap-2 overflow-x-auto overscroll-x-contain pt-5 pb-1 -mx-1 pl-1 pr-5">
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {attachments.map(a => (
+                        <MotionSurface
                           key={a.id}
                           layout={quietMotion ? false : 'position'}
-                          initial={quietMotion ? false : { opacity: 0, y: 8, scale: .96 }}
-                          animate={{ opacity: 1, y: 0, scale: 1 }}
-                          exit={{ opacity: 0, y: quietMotion ? 0 : 8, scale: quietMotion ? 1 : .96, transition: quietMotion ? { duration: 0 } : { type: 'spring', ...SPRING.snap, opacity: { duration: DUR.micro / 1000 }, delay: 0 } }}
-                          transition={quietMotion ? { duration: 0 } : { type: 'spring', ...SPRING.snap, delay: Math.min(index, 3) * STAGGER_STEP / 1000, opacity: { duration: DUR.short / 1000, ease: EASE.out } }}
-                          style={{ transformOrigin: 'left bottom' }}
+                          initial={false}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: quietMotion ? 0 : DUR.micro / 1000, ease: EASE.out }}
                           data-testid="staged-attachment"
                           className="relative shrink-0"
                         >
@@ -1552,15 +1597,18 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                               <span className="text-[9px] text-apple-ink-muted">{formatBytes(a.size)}</span>
                             </div>
                           )}
-                          <RemoveAttachmentButton onClick={() => setAttachments(prev => prev.filter(x => x.id !== a.id))} />
-                        </motion.div>
+                          <RemoveAttachmentButton onClick={() => {
+                            setAttachments(prev => prev.filter(x => x.id !== a.id));
+                            if (!pointerIntent) plusButtonRef.current?.focus({ preventScroll: true });
+                          }} />
+                        </MotionSurface>
                       ))}
                     </AnimatePresence>
                   </div>
                   <p className="text-[12px] font-normal text-apple-ink-muted mt-1">
                     {t('attach.count', { count: attachments.length, max: MAX_ATTACHMENTS })}
                   </p>
-                </motion.div>
+                </MotionSurface>
               )}
             </AnimatePresence>
             {/* One centerline: the pill row is items-center and the textarea's
@@ -1576,11 +1624,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 carry unanswered until the other screen lit up. */}
             <AnimatePresence>
               {composerLinkUrl && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+                <MotionSurface
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0 } }}
+                  transition={{ duration: DUR.micro / 1000, ease: EASE.out }}
+                  data-testid="composer-link"
                   className="overflow-hidden"
                 >
                   <div aria-hidden="true" className="flex items-center gap-2 mx-3 mt-2.5 mb-1 rounded-[12px] px-2.5 py-1.5 bg-interaction border border-apple-divider dark:border-white/10">
@@ -1588,21 +1637,21 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <span className="text-[12px] font-medium text-apple-ink truncate">{(() => { try { return new URL(composerLinkUrl).host; } catch { return composerLinkUrl; } })()}</span>
                     <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65 truncate flex-1 min-w-0" dir="ltr">{composerLinkUrl}</span>
                   </div>
-                </motion.div>
+                </MotionSurface>
               )}
             </AnimatePresence>
-            {/* Formatting row: it arrives when there is something to format
-                and leaves with the text, so the composer stays a single quiet
+            {/* Formatting is opt-in and leaves with a send or dismissal,
+                so the composer stays a single quiet
                 pill for the common case (type, send). Four 44px keys, each
                 with its own accessible name; the same four glyphs the demo's
                 laptop screen shows, because it IS this editor. */}
             <AnimatePresence>
               {showFormat && (
-                <motion.div
-                  initial={{ height: 0, opacity: 0 }}
-                  animate={{ height: 'auto', opacity: 1 }}
-                  exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                <MotionSurface
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0, transition: { duration: 0 } }}
+                  transition={{ duration: DUR.micro / 1000, ease: EASE.out }}
                   className="overflow-hidden"
                 >
                   <div
@@ -1629,8 +1678,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                         </button>
                       </Tooltip>
                     ))}
+                    <button
+                      type="button"
+                      aria-label={t('common.close')}
+                      onClick={closeFormatting}
+                      className="ml-auto w-11 h-11 rounded-[12px] flex items-center justify-center text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
                   </div>
-                </motion.div>
+                </MotionSurface>
               )}
             </AnimatePresence>
             {/* items-end, not items-center: the input grows UPWARD, so the
@@ -1665,7 +1722,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   // Never send while an IME composition is active (Hindi,
                   // Chinese, Japanese, Korean…): Enter there commits the
                   // candidate, it doesn't submit the message.
-                  if (e.key === 'Enter' && !e.shiftKey && !isTouchDevice && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
+                  if (e.key === 'Enter' && !e.shiftKey && !isTouchDevice() && !e.nativeEvent.isComposing && e.nativeEvent.keyCode !== 229) {
                     e.preventDefault();
                     handleSend(e);
                   }

@@ -15,6 +15,9 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  'install.body': "下次從主畫面直接開啟 ShareTexts。",
+  'install.iosBody': "在 Safari 中點一下分享，再選擇「加入主畫面」和「新增」。",
+  'install.manual': "加入主畫面",
   "activity.complete": "傳輸完成",
   "activity.needsAttention": "需要處理",
   "activity.view": "查看傳輸：{name}",

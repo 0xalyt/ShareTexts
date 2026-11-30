@@ -144,9 +144,31 @@ try {
   // ── a real click delivers (no force, no synthetic dispatch) ────────────
   const TEXT = 'Hi!';
   await composer.fill(TEXT);
+  const formatting = A.getByTestId('composer-format');
+  const openFormatting = async () => {
+    await A.getByTestId('add-attachment').click();
+    await A.getByRole('menuitem', { name: 'Formatting', exact: true }).click();
+    await formatting.waitFor();
+  };
+  await openFormatting();
+  await composer.press('Escape');
+  await formatting.waitFor({ state: 'detached' });
+  out(await A.getByRole('dialog').count() === 0 && await composer.inputValue() === TEXT,
+    'Escape dismisses formatting without disconnecting or losing the draft');
+  await openFormatting();
+  await formatting.getByRole('button', { name: 'Close', exact: true }).click();
+  await formatting.waitFor({ state: 'detached' });
+  out(await composer.evaluate(el => el === document.activeElement), 'visible formatting close returns focus to the composer');
+  await openFormatting();
   await settle();
   const before = await box();
   await send.click({ timeout: 5000 });
+  await formatting.waitFor({ state: 'detached' });
+  out(await formatting.count() === 0, 'an accepted send clears formatting with the draft');
+  out(await composer.evaluate(el => el === document.activeElement), 'desktop pointer send returns focus to the ready composer');
+  await composer.pressSequentially('Ready for the next message');
+  out(await composer.inputValue() === 'Ready for the next message', 'typing can continue immediately after a pointer send');
+  await composer.fill('');
   const t0 = Date.now();
   let delivered = false;
   while (Date.now() - t0 < 10000 && !delivered) {
@@ -157,6 +179,125 @@ try {
   const after = await settle();
   out(near(after.bottom, before.bottom, 1), 'the circle is still anchored after sending',
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
+
+  // Revealing an already-visible file must not manufacture a reading position.
+  await A.locator('input[type="file"]').last().setInputFiles({
+    name: 'noop-reveal.txt', mimeType: 'text/plain', buffer: Buffer.from('Already in view'),
+  });
+  await send.click();
+  await B.getByText('noop-reveal.txt', { exact: true }).first().waitFor();
+  const shortThread = A.locator('.room-scroll.h-full');
+  out(await shortThread.evaluate(el => el.scrollHeight <= el.clientHeight), 'no-op reveal starts with a thread that fits');
+  await A.getByTestId('transfer-pill-reveal').click();
+  await B.getByTestId('composer').fill(['After a no-op reveal', ...Array(25).fill('A taller arrival still follows')].join('\n'));
+  await B.getByTestId('send').click();
+  await A.locator('.st-verbatim').filter({ hasText: 'After a no-op reveal' }).waitFor();
+  const followedAfterReveal = await A.waitForFunction(() => {
+    const el = document.querySelector('.room-scroll.h-full');
+    return el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+  }, null, { timeout: 2500 }).then(() => true, () => false);
+  out(followedAfterReveal, 'a no-op Show file preserves follow for the next overflowing arrival');
+
+  // Convertibles can change their primary pointer without reloading a room.
+  const pointer = await ctxA.newCDPSession(A);
+  await pointer.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  out(await A.evaluate(() => matchMedia('(pointer: coarse)').matches), 'the mounted room switches to a coarse pointer');
+  await composer.fill('Convertible tablet send');
+  await send.click();
+  out(await composer.evaluate(el => el !== document.activeElement), 'Send dismisses the editor after switching to tablet mode');
+  await B.getByText('Convertible tablet send', { exact: true }).first().waitFor();
+  await composer.fill('Tablet Enter makes a newline');
+  await composer.press('Enter');
+  out((await composer.inputValue()).endsWith('\n'), 'Enter follows the new coarse pointer instead of sending');
+  await composer.fill('');
+  await pointer.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await composer.fill('Convertible keyboard send');
+  await composer.press('Enter');
+  await B.getByText('Convertible keyboard send', { exact: true }).first().waitFor();
+  out(await composer.inputValue() === '' && await composer.evaluate(el => el === document.activeElement), 'switching back restores Enter-to-send and editor focus');
+  await pointer.detach();
+
+  // Accepted sends release their accessories in the same handoff, not after
+  // an exit queue. Every staged item starts visible in its one parent reveal.
+  await composer.fill('https://example.com/batch-handoff');
+  await A.locator('input[type="file"]').last().setInputFiles(['one', 'two', 'three'].map(name => ({
+    name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(name),
+  })));
+  const previews = A.getByTestId('staged-attachment');
+  await previews.first().waitFor();
+  const resting = await previews.evaluateAll(items => items.every(item => {
+    const style = getComputedStyle(item);
+    return style.opacity === '1' && style.transform === 'none';
+  }));
+  out(resting, 'all staged previews are ready together, without per-file travel or delay');
+  await previews.nth(1).getByRole('button').click();
+  await previews.filter({ hasText: 'two.txt' }).waitFor({ state: 'detached' });
+  out(await previews.count() === 2, 'removing the middle preview keeps both other files');
+  await send.click();
+  await A.getByTestId('composer-attachments').waitFor({ state: 'detached' });
+  await A.getByTestId('composer-link').waitFor({ state: 'detached' });
+  out(await composer.inputValue() === '', 'queued batch clears the draft and its accessories together');
+  await B.getByText('one.txt', { exact: true }).first().waitFor();
+  await B.getByText('three.txt', { exact: true }).first().waitFor();
+  out(await B.getByText('two.txt', { exact: true }).count() === 0, 'only the files still staged are delivered');
+
+  // A pointer batch can be taller than the viewport. Explicitly revealing a
+  // file must replace its automatic follow, including on the next keystroke.
+  await A.emulateMedia({ reducedMotion: 'no-preference' });
+  await A.setViewportSize({ width: 1280, height: 480 });
+  const thread = A.locator('.room-scroll.h-full');
+  await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
+  await composer.fill('Batch scroll handoff');
+  await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 4 }, (_, i) => ({
+    name: `scroll-${i}.bin`, mimeType: 'application/octet-stream',
+    buffer: i === 0 ? Buffer.alloc(32 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
+  })));
+  await send.click();
+  const reveal = A.getByTestId('transfer-pill-reveal');
+  const revealedName = (await reveal.getAttribute('aria-label')).replace(/^View transfer: /, '');
+  await reveal.click();
+  const centered = await A.waitForFunction(name => {
+    const el = document.querySelector('.room-scroll.h-full');
+    const row = Array.from(el.querySelectorAll('[data-transfer-message]')).find(row => row.textContent.includes(name));
+    if (!row) return false;
+    const r = row.getBoundingClientRect(), c = el.getBoundingClientRect();
+    return Math.abs((r.top + r.bottom - c.top - c.bottom) / 2) < 3
+      && el.scrollHeight - el.scrollTop - el.clientHeight > 200;
+  }, revealedName, { timeout: 5000 }).then(() => true, () => false);
+  out(centered, 'Show file reveals an older row during a tall outgoing batch');
+  await composer.pressSequentially('Keep the revealed file in view');
+  await A.waitForFunction(() => document.querySelector('[data-testid="room-transfer-pill"]')?.dataset.state === 'complete', null, { timeout: 30000 });
+  const revealedRow = A.locator('[data-transfer-message]').filter({ hasText: revealedName });
+  out(await revealedRow.evaluate(row => {
+    const el = row.closest('.room-scroll'), r = row.getBoundingClientRect(), c = el.getBoundingClientRect();
+    return r.bottom > c.top && r.top < c.bottom && el.scrollHeight - el.scrollTop - el.clientHeight > 200;
+  }), 'typing and later transfer progress preserve the explicitly revealed file');
+
+  // Without explicit navigation, typing settles a tall send at its destination.
+  await composer.fill(['Second metadata fixture', ...Array(18).fill('Tall outgoing scroll fixture')].join('\n'));
+  await settle();
+  await thread.evaluate(el => new Promise(resolve => {
+    el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
+  await send.click();
+  await composer.pressSequentially('Next draft');
+  const followed = await A.waitForFunction(() => {
+    const el = document.querySelector('.room-scroll.h-full');
+    return el && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
+  }, null, { timeout: 2500 }).then(() => true, () => false);
+  out(followed, 'typing after a tall pointer send keeps the newest outgoing content visible');
+  await thread.hover();
+  await A.mouse.wheel(0, -600);
+  await A.waitForFunction(() => {
+    const el = document.querySelector('.room-scroll.h-full');
+    return el && el.scrollHeight - el.scrollTop - el.clientHeight > 250;
+  });
+  await composer.click();
+  await composer.pressSequentially(' while reading');
+  out(await thread.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight > 250),
+    'starting a draft while reading older files does not pull the reader to the bottom');
+  await composer.fill('');
 
   // Overflow on the inner attachment scroller must not clip its corner controls.
   for (const width of [1280, 320]) {
@@ -197,8 +338,6 @@ try {
   }
 
   // A later own message removes the first bubble's status word, not its time.
-  await composer.fill('Second metadata fixture');
-  await send.click();
   await B.locator('.st-verbatim').filter({ hasText: 'Second metadata fixture' }).waitFor();
   for (const width of [1280, 320]) {
     await A.setViewportSize({ width, height: 800 });

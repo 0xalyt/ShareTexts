@@ -6,11 +6,10 @@
  * The card owns nothing about the transport: it renders `ChatMessage` state
  * and calls back into SessionContext for retry/cancel/send actions.
  */
-import { EASE, SPRING } from '../lib/motion/tokens';
+import { EASE } from '../lib/motion/tokens';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
-import { useMotionPreference } from '../lib/useMotionPreference';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useSession } from '../lib/SessionContext';
 import { formatSpeed, formatEta } from '../lib/speedEngine';
@@ -334,14 +333,9 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
   if (state === 'seen') {
     return (
       <span data-testid="msg-state" data-state="seen" className="flex items-center gap-1 text-apple-blue">
-        <motion.span
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.2, ease: EASE.out }}
-          className="flex"
-        >
+        <span className="flex">
           <CheckCheck className="w-3.5 h-3.5" />
-        </motion.span>
+        </span>
         {/* The tick carries the state in colour; the word stays quiet ink.
             A 12px label in full signal-green beside 16px message text made
             the receipt shout louder than the thing it confirms. */}
@@ -352,30 +346,18 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
   if (state === 'delivered') {
     return (
       <span data-testid="msg-state" data-state="delivered" className="flex items-center gap-1 text-status-success-ink dark:text-status-success-ink-dark">
-        {/* The check pops in when the peer's receipt arrives — a tiny
-            confirmation that lands, not just a static icon. */}
-        <motion.span
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.2, ease: EASE.out }}
-          className="flex"
-        >
+        <span className="flex">
           <CheckCheck className="w-3.5 h-3.5" />
-        </motion.span>
+        </span>
         <span className="font-medium text-apple-ink-muted dark:text-white/65">{label}</span>
       </span>
     );
   }
   return (
     <span data-testid="msg-state" data-state="sent" className="flex items-center gap-1 text-apple-ink-muted dark:text-white/65">
-      <motion.span
-        initial={{ scale: 0.9, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ duration: 0.2, ease: EASE.out }}
-        className="flex"
-      >
+      <span className="flex">
         <Check className="w-3.5 h-3.5" />
-      </motion.span>
+      </span>
       <span className="font-medium">{label}</span>
     </span>
   );
@@ -383,7 +365,7 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
 
 export interface MessageCardProps {
   msg: ChatMessage;
-  arrival?: 'first-file' | 'file';
+  isLatest?: boolean;
   isGroupStart?: boolean;
   isGroupEnd?: boolean;
   /** Selection mode (bencho selection list) — owned by ChatView. */
@@ -402,9 +384,8 @@ export interface MessageCardProps {
   receipt?: React.ReactNode;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
   const { t, lang } = useI18n();
-  const reducedMotion = useMotionPreference();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
@@ -560,10 +541,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   // with tighter spacing and softer corners, like a chat thread.
   if (!a) {
     return (
-      <motion.div
-        initial={false}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.9 }}
+      <div
+        data-latest-message={isLatest || undefined}
         className={cn(
           "group/msg relative flex w-full items-center gap-2",
           // Row-reverse for own messages puts the selection ring OUTSIDE the
@@ -734,7 +713,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
         </div>
         {receipt}
         </div>
-      </motion.div>
+      </div>
     );
   }
   // Attachment message — image/video/file card.
@@ -765,11 +744,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
   const mediaPlaceholderVisible = !complete
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
   return (
-    <motion.div
+    <div
       data-transfer-message={msg.id}
-      initial={arrival && !reducedMotion ? { opacity: 0, y: arrival === 'first-file' ? 16 : 6, scale: arrival === 'first-file' ? .985 : 1 } : false}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ type: 'spring', ...SPRING.sheet }}
+      data-latest-message={isLatest || undefined}
       className={cn(
         "group/msg relative flex w-full items-center gap-2",
         isMe ? "flex-row-reverse justify-start" : "justify-start",
@@ -833,19 +810,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                 <button
                   type="button"
                   onClick={() => { if (!selectMode) setViewerOpen(true); }}
-                  className="block w-full cursor-zoom-in group relative"
+                  // Bytes can finish before the browser has image dimensions.
+                  // Keep the transfer's preview slot until onLoad supplies them.
+                  className={cn("block w-full cursor-zoom-in group relative", !imgMeta && "aspect-video")}
                   aria-label={`View ${a.name}`}
                 >
-                  {/* Soft reveal on arrival — the completed photo settles in
-                      instead of popping. Rendered from the received original
-                      bytes (object-contain, never cropped or stretched).
+                  {/* Rendered from the received original bytes in place
+                      (object-contain, never cropped or stretched).
                       Draggable out of the browser: drag it into a folder,
                       chat, or editor — the drop target gets the real file. */}
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.22, ease: 'easeOut' }}
-                  >
+                  <div>
                     <DraggableImage
                       src={a.url}
                       name={a.name}
@@ -856,7 +830,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
                       }}
                       onError={() => setDecodeFailed(true)}
                     />
-                  </motion.div>
+                  </div>
                   <span className="absolute bottom-2.5 right-2.5 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-black/60 text-white text-[12px] font-medium opacity-90 group-hover:opacity-100 transition-opacity pointer-events-none">
                     <ZoomIn className="w-3.5 h-3.5" /> View
                   </span>
@@ -1027,7 +1001,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, arrival, isGroupS
           <ImageViewer src={a.url!} name={a.name} onClose={() => setViewerOpen(false)} trapRef={viewerTrap} />
         )}
       </div>
-    </motion.div>
+    </div>
   );
 };
 

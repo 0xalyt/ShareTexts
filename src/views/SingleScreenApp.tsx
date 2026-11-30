@@ -2182,6 +2182,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   /* ---------------------------------------------------------------- */
   return (
     <div
+      data-install-idle={panelMode === 'idle' && !homeDrop ? 'true' : 'false'}
       className={cn(
         'bg-apple-canvas dark:bg-night-900',
         // ONE frame for every mode. The shell is always exactly the viewport
