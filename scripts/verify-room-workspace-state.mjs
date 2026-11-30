@@ -13,11 +13,11 @@ globalThis.localStorage = {
 };
 const bundle = await build({
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
-  stdin: { contents: `export * from './src/lib/session/persistence'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/webrtc';`, resolveDir: process.cwd() },
+  stdin: { contents: `export * from './src/lib/session/persistence'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/webrtc'; export * from './src/lib/composerIntent';`, resolveDir: process.cwd() },
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
-const { saveStoredSession, loadStoredSession, saveLastStayRoom, loadLastStayRoom, CloudflareSocket, PeerManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { saveStoredSession, loadStoredSession, saveLastStayRoom, loadLastStayRoom, CloudflareSocket, PeerManager, discardComposerIntent, composerIntentGeneration } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const first = { roomId: 'first-room', secret: 'first-secret', isCreator: true, messages: [{ id: 'first-message', text: 'Only first room' }] };
 const second = { roomId: 'second-room', secret: 'second-secret', isCreator: true, messages: [{ id: 'second-message', text: 'Only second room' }] };
 saveStoredSession(first);
@@ -66,3 +66,13 @@ newer.saveRoomCids('second-room');
 older.saveRoomCids('first-room');
 assert.equal(JSON.parse(localStorage.getItem('sharetext.roomCids'))['second-room'], 'second-client', 'a background reconnect must not erase another live room identity');
 console.log('PASS independent room identities survive background reconnects');
+
+globalThis.window = { __stHomeDropFiles: ['foreground-file'], __stPendingIntentText: 'foreground text' };
+const draftGeneration = composerIntentGeneration();
+discardComposerIntent('background-room', false);
+assert.equal(composerIntentGeneration(), draftGeneration, 'background teardown must not invalidate the foreground final draft flush');
+assert.equal(window.__stPendingIntentText, 'foreground text', 'background teardown must not clear a foreground handoff');
+discardComposerIntent('foreground-room');
+assert.equal(composerIntentGeneration(), draftGeneration + 1);
+assert.equal(window.__stPendingIntentText, undefined);
+console.log('PASS background closure preserves foreground draft and handoff intent');

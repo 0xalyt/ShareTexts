@@ -1435,7 +1435,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const resetSession = (reason?: string) => {
     creationGeneration.current++;
     // Room-owned waiting shares must not survive Disconnect/room closure.
-    discardComposerIntent(sessionRef.current.roomId);
+    discardComposerIntent(sessionRef.current.roomId, isActive());
     // 1. Mark abandoned (must happen before room_closed echo can fire)
     if (reason) abandonedRef.current = false;
     resetRoomsBumpLatch(); // room gone — a new pairing may bump again
