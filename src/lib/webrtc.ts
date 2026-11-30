@@ -1802,7 +1802,9 @@ export class PeerManager {
     // skew, files can never be truncated, and resume positions stay stable.
     const numChunks = chunkCountForSize(file.size);
     let start = Math.max(0, Math.min(startIndex, numChunks));
-    if (start === 0) await this.requestFileAcceptance(file, transferId, signal);
+    // A surviving receiver auto-confirms its accepted offer; a fresh link
+    // must ask again even when resuming from a nonzero chunk offset.
+    await this.requestFileAcceptance(file, transferId, signal);
     const transferIdBytes = uuidToBytes(transferId);
     const prog: SendProgress = sendProgress.get(transferId) ?? { sentUpTo: 0, total: numChunks, acked: 0, updatedAt: Date.now() };
     prog.total = numChunks;

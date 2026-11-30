@@ -610,6 +610,12 @@ try {
   assert.equal((await declined).name, 'TransferCancelledError');
   assert.equal(binaryPackets, 0, 'declining sends no file chunks');
   assert.deepEqual(endedOffers.at(-1), [declinedId, false]);
+  const resumeOfferId = crypto.randomUUID();
+  const resumedOffer = consentSender.sendFile(new File(['x'.repeat(128 * 1024 + 1)], 'resume.txt'), resumeOfferId, 1).catch(error => error);
+  await waitForOffer(resumeOfferId);
+  assert.equal(binaryPackets, 0, 'resuming at a nonzero offset still needs consent on a fresh link');
+  consentSender.cancelTransfer(resumeOfferId);
+  assert.equal((await resumedOffer).name, 'TransferCancelledError');
   const acceptedId = crypto.randomUUID();
   consentReceiver.expectBinaryTransfer(acceptedId, 1);
   const accepted = consentSender.sendFile(consentFile, acceptedId);
