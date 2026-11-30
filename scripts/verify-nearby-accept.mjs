@@ -62,6 +62,26 @@ try {
       assert.deepEqual(joins, [0, 0], 'declining must not join');
       await delay(12_500);
       assert.equal(await a.getByTestId('nearby-fail-retry').isVisible(), true, 'recovery must not expire while the person reads it');
+      // A declined target needs explicit Retry, but must not prevent the
+      // auto-connect suggestion for a different device appearing later.
+      const newcomer = await browser.newContext({ reducedMotion, serviceWorkers: 'block' });
+      contexts.push(newcomer);
+      await newcomer.route(/workers\.dev/, route => route.abort());
+      await newcomer.routeWebSocket(/workers\.dev/, route => route.close());
+      await newcomer.addInitScript(({ run }) => {
+        localStorage.setItem('sharetext.deviceName', `New device ${run}`);
+        sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
+      }, { run });
+      const fresh = await newcomer.newPage();
+      fresh.on('websocket', ws => assert(['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname)));
+      await fresh.goto(base);
+      await fresh.getByTestId('home-nearby').click();
+      await a.getByTestId('nearby-device-row').filter({ hasText: `New device ${run}` }).waitFor({ state: 'visible' });
+      await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+      await a.getByTestId('nearby-suggest').filter({ hasText: `New device ${run}` }).waitFor({ state: 'visible', timeout: 8000 });
+      assert.equal(await b.getByTestId('nearby-detect-overlay').count(), 0, 'declined target must not be auto-invited again');
+      await newcomer.close();
+      await a.getByTestId('home-nearby').click();
       await a.getByTestId('nearby-fail-retry').click();
       await b.getByTestId('nearby-detect-primary').click();
       for (const page of pages) {
@@ -125,6 +145,8 @@ try {
       await c.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       await c.getByTestId('nearby-fail-code').click();
       await c.getByTestId('nearby-sheet').waitFor({ state: 'hidden' });
+      await c.getByTestId('send-screen').waitFor({ state: 'visible', timeout: 20_000 });
+      console.log(`Nearby code recovery opens: ${await c.locator('[role="tab"][aria-selected="true"]').allTextContents()}`);
       await c.getByTestId('pairing-code').waitFor({ state: 'visible', timeout: 20_000 });
       assert.deepEqual(errors, []);
       console.log(`PASS Nearby accept ${browser.browserType().name()} ${reducedMotion}: decline never joins; composers usable, two-way delivery, one inviter join; Settings Language focus in/back/select`);

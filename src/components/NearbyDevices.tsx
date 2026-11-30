@@ -285,7 +285,11 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     // Trigger: auto-connect ON — or this device still holds a Stay Connected
     // room (a stay pair opening ShareTexts on both devices gets the SAME
     // confirmed overlay, with the ∞ badge riding next to the name).
-    if ((!autoOn && !session.lastStayRoom) || phase.kind !== 'idle' || overlayTarget || devices.length === 0) return;
+    if ((!autoOn && !session.lastStayRoom) || !['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
+    // An unresolved decline belongs to that device, not to all discovery.
+    // Other devices can still be offered; only explicit Retry may re-invite
+    // this target, even after its normal auto-connect cooldown has elapsed.
+    const candidates = devices.filter(d => phase.kind !== 'error' || d.id !== failedDevice?.id);
     // TRUSTED devices connect with ZERO taps when auto-connect is ON — that
     // is the entire product promise of the switch ("connect automatically").
     // The receiver's side already auto-accepts an invitation from a trusted
@@ -295,7 +299,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     // before; the first pair still gets the full confirmed overlay.
     if (autoOn) {
       const now = Date.now();
-      const trustedTarget = devices.find(d => isTrustedToken(d.id) && (autoCooldownRef.current.get(d.id) ?? 0) < now);
+      const trustedTarget = candidates.find(d => isTrustedToken(d.id) && (autoCooldownRef.current.get(d.id) ?? 0) < now);
       if (trustedTarget) {
         const self = nearbyPresence.getSelfToken();
         // Only the SMALLER presence token auto-invites. Two trusted devices
@@ -307,6 +311,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
         // crossing resolver in onInvitation below.
         if (!self || self < trustedTarget.id) {
           setPhase({ kind: 'inviting', device: trustedTarget });
+          setFailedDevice(null);
           productEvent('product.method_nearby');
           void nearbyPresence.invite(trustedTarget.id).then(delivered => {
             if (delivered) return true; // receiver auto-accepts; the invite result finishes the join
@@ -323,13 +328,13 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
       }
     }
     const now = Date.now();
-    const target = devices.find(d => (autoCooldownRef.current.get(d.id) ?? 0) < now);
+    const target = candidates.find(d => (autoCooldownRef.current.get(d.id) ?? 0) < now);
     if (!target) return;
     // Inline, not modal. The row it points at is right there; the strip only
     // saves the person from having to work out which row to press.
     setSuggest((prev) => (prev?.id === target.id ? prev : target));
     productEvent('product.method_nearby');
-  }, [autoOn, session.lastStayRoom, phase.kind, overlayTarget, devices]);
+  }, [autoOn, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice]);
 
   // The device the overlay is about went away (tab closed, withdrew): the
   // overlay follows reality instead of pointing at a ghost.
@@ -352,7 +357,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
   // a request is on the table, the strip is about nothing.
   useEffect(() => {
     if (!suggest) return;
-    if (phase.kind === 'idle' && !overlayTarget) return;
+    if (['idle', 'error'].includes(phase.kind) && !overlayTarget) return;
     setSuggest(null);
   }, [phase.kind, overlayTarget, suggest]);
 
