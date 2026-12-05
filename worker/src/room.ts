@@ -299,6 +299,11 @@ async function countMany(env: Env, counts: Record<string, number>) {
  *  flow (plus on close, alarm and destroy) instead of one Metrics request per
  *  relay frame. */
 const METRICS_FLUSH_MS = 10_000;
+
+/** How often a live room re-reports its seated count to the Stats DO from
+ *  the alarm handler. Three of these fit inside the stats zombie window, so
+ *  one lost report never reads as death — but three in a row honestly are. */
+const PRESENCE_REFRESH_MS = 10 * 60 * 1000;
 const BUFFERED_METRICS = new Set(['relay.text_messages', 'relay.binary_messages', 'abuse.frames_dropped']);
 
 /** Most frames held for one absent participant before the oldest start
@@ -853,8 +858,11 @@ export class Room extends DurableObject<Env> {
       log('room expired', r.roomId.slice(0, 8));
     } else {
       // Activity happened since the alarm was armed — extend; also cover the
-      // next grace deadline if one is pending.
-      const next = [now + ROOM_TTL, ...Object.values(r.grace ?? {})]
+      // next grace deadline if one is pending. The presence refresh rides
+      // the same alarm: a quietly-seated room reports nothing for hours
+      // otherwise, and the stats sweep would read its silence as death.
+      await reportPresence(this.env, r.roomId, (await this.livePeers()).length);
+      const next = [now + ROOM_TTL, now + PRESENCE_REFRESH_MS, ...Object.values(r.grace ?? {})]
         .filter((t) => t > now)
         .reduce((a, b) => Math.min(a, b), Infinity);
       if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);

@@ -1385,6 +1385,52 @@ async function runRatings() {
     JSON.stringify({ live: capabilities.live, bytesPerCircle: capabilities.bytesPerCircle }));
 }
 
+async function runStatsHonesty() {
+  const ctx = new FakeCtx();
+  const stats = new Stats(ctx, {});
+  const event = (roomId, count) => stats.fetch(new Request('https://x/event', {
+    method: 'POST',
+    body: JSON.stringify({ roomId, count }),
+  }));
+  const users = async () => (await (await stats.fetch(new Request('https://x/stats'))).json()).users;
+
+  await event('room-a', 3);
+  await event('room-b', 2);
+  check('stats sums seated rooms honestly', (await users()) === 5, String(await users()));
+  await event('room-a', 0);
+  check('stats a zero report seats the room at nothing', (await users()) === 2, String(await users()));
+
+  const entry = await ctx.storage.get('room:room-b');
+  check('stats entries carry the re-report clock',
+    typeof entry === 'object' && typeof entry.at === 'number' && entry.count === 2,
+    JSON.stringify(entry));
+
+  // A zombie: the report is fresh-stamped, then time passes beyond the
+  // zombie window and the sweep must reap it while the living survive.
+  await ctx.storage.put('room:zombie', { count: 4, at: Date.now() - 31 * 60 * 1000 });
+  await ctx.storage.put('users', 6); // as if the zombie's count had landed
+  await stats.alarm();
+  check('stats sweep reaps entries silent for three windows', !(await ctx.storage.get('room:zombie')));
+  check('stats sweep recomputes users from the living', (await users()) === 2, String(await users()));
+  check('stats sweep keeps the fresh entry', !!(await ctx.storage.get('room:room-b')));
+
+  // Legacy numeric entries — written before the clock existed — must decay
+  // out rather than frozen-count forever.
+  await ctx.storage.put('room:legacy', 5);
+  await ctx.storage.put('users', 7);
+  await stats.alarm();
+  check('stats legacy entries decay within one window', !(await ctx.storage.get('room:legacy')) && (await users()) === 2,
+    'users=' + (await users()));
+
+  // The refresh contract: a room re-reporting inside the window never dies.
+  const before = Date.now();
+  await event('room-b', 2);
+  const renewed = await ctx.storage.get('room:room-b');
+  check('stats re-report renews the clock', renewed.at >= before, JSON.stringify(renewed));
+  await stats.alarm();
+  check('stats refreshed rooms survive every sweep', !!(await ctx.storage.get('room:room-b')));
+}
+
 async function runLobbyWithdrawal() {
   const ctx = new FakeCtx();
   const lobby = new Lobby(ctx, {});
@@ -1541,6 +1587,7 @@ await runUncaughtErrors();
 await runSpace();
 await runSpaceHibernation();
 await runRatings();
+await runStatsHonesty();
 await runLobbyWithdrawal();
 await runLobbySaltRouting();
 await runLobbyDiscovery();

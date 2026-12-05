@@ -101,6 +101,11 @@ export class FakeStorage {
     this.alarm = null;
     return Promise.resolve();
   }
+  // Real DO storage serializes transactions against each other; the harness
+  // is single-threaded, so running the body inline is the faithful shim.
+  async transaction(fn: () => Promise<void>): Promise<void> {
+    await fn();
+  }
 }
 
 export class FakeCtx {

@@ -17,6 +17,13 @@ import { json, type Env } from './types';
 /** How long the Metrics lifetime rooms counter is reused for /stats. */
 const ROOMS_CREATED_TTL_MS = 30_000;
 
+/** Rooms re-report presence every alarm wake (see room.ts); an entry that
+ *  stops refreshing for three whole windows belongs to a room whose final
+ *  zero-report died on the wire — a zombie. The sweep reaps it, because a
+ *  live count that only ever grows is a lie in the friendly direction. */
+const PRESENCE_ZOMBIE_MS = 30 * 60 * 1000;
+const SWEEP_MS = 15 * 60 * 1000;
+
 export class Stats extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
@@ -100,6 +107,25 @@ export class Stats extends DurableObject<Env> {
     return json({ average: Math.round((sum / count) * 100) / 100, count });
   }
 
+  /** Reap zombie room entries and recompute the total from what survives.
+   *  Legacy numeric entries carry no timestamp: they read as ancient and
+   *  decay out within one window — correct, since live rooms re-report. */
+  async alarm(): Promise<void> {
+    const entries = await this.ctx.storage.list<number | { count: number; at: number }>({ prefix: 'room:' });
+    const cutoff = Date.now() - PRESENCE_ZOMBIE_MS;
+    let users = 0;
+    const doomed: string[] = [];
+    for (const [key, entry] of entries) {
+      const count = typeof entry === 'number' ? entry : entry?.count ?? 0;
+      const at = typeof entry === 'number' ? 0 : entry?.at ?? 0;
+      if (at < cutoff) doomed.push(key);
+      else users += count;
+    }
+    for (const key of doomed) await this.ctx.storage.delete(key);
+    await this.ctx.storage.put('users', users);
+    await this.ctx.storage.setAlarm(Date.now() + SWEEP_MS);
+  }
+
   private async event(request: Request): Promise<Response> {
     let body: { roomId?: unknown; count?: unknown };
     try {
@@ -111,17 +137,28 @@ export class Stats extends DurableObject<Env> {
       return json({ error: 'bad request' }, 400);
     }
     const key = 'room:' + body.roomId;
-    const prev = (await this.ctx.storage.get<number>(key)) ?? 0;
-    let users = (await this.ctx.storage.get<number>('users')) ?? 0;
-    if (body.count === 0) {
-      if (prev > 0) {
-        await this.ctx.storage.delete(key);
-        await this.ctx.storage.put('users', Math.max(0, users - prev));
+    const count = body.count as number;
+    // Read-modify-write inside a storage transaction: without it, two rooms
+    // reporting in the same instant interleave at the storage awaits and one
+    // delta silently overwrites the other — a leak no zero-report can heal.
+    const alarm = await this.ctx.storage.getAlarm();
+    if (!alarm) await this.ctx.storage.setAlarm(Date.now() + SWEEP_MS);
+    await this.ctx.storage.transaction(async () => {
+      const entry = await this.ctx.storage.get<number | { count: number; at: number }>(key);
+      const prev = typeof entry === 'number' ? entry : entry?.count ?? 0;
+      const users = (await this.ctx.storage.get<number>('users')) ?? 0;
+      if (count === 0) {
+        if (prev > 0) {
+          await this.ctx.storage.delete(key);
+          await this.ctx.storage.put('users', Math.max(0, users - prev));
+        }
+      } else if (count !== prev || typeof entry === 'number' || !entry) {
+        // The timestamp is the zombie cure's clock: rooms re-report every
+        // alarm wake, and the sweep reaps entries that stop refreshing.
+        await this.ctx.storage.put(key, { count, at: Date.now() });
+        await this.ctx.storage.put('users', Math.max(0, users - prev + count));
       }
-    } else if (body.count !== prev) {
-      await this.ctx.storage.put(key, body.count);
-      await this.ctx.storage.put('users', Math.max(0, users - prev + body.count));
-    }
+    });
     return json({ ok: true });
   }
 }
