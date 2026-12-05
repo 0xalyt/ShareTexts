@@ -356,6 +356,10 @@ interface LinkFrame {
   from?: string;
   data?: string | ArrayBuffer;
   signal?: SignalData;
+  /** Room-scoped relay sequence, stamped by the server. Present on every
+   *  frame once the room runs the gapless relay; absent only from a server
+   *  that predates it. */
+  s?: number;
 }
 function makeSignalRouter(getTransport: () => SignalingSocket) { return {
   links: new Map<string, PeerManager>(),
@@ -368,6 +372,10 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
    *  misroute a stranger's frame into it once several links live. */
   fallback: null as PeerManager | null,
   installed: false,
+  /** Rolling window of relay sequence numbers already delivered — the
+   *  dedupe memory for the gapless relay (see the relay_message handler). */
+  seenSeqs: new Set<number>(),
+  seqOrder: [] as number[],
   ensure(): void {
     if (this.installed) return;
     this.installed = true;
@@ -389,6 +397,22 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
       if (target && msg.signal) target.acceptSignal({ from, signal: msg.signal });
     });
     socket.on('relay_message', (msg: LinkFrame) => {
+      // Gapless-relay dedupe. A frame can legitimately arrive TWICE: it was
+      // delivered live just as the socket dropped (the server then stored it
+      // for the reconnect flush), or a resume flush raced a live re-send.
+      // The server's sequence number is the dedupe key; a small rolling
+      // window of recently seen numbers is enough, because duplicates only
+      // ever span the moments around one reconnection. Frames from a server
+      // that predates sequencing carry no `s` and flow exactly as before.
+      if (typeof msg?.s === 'number') {
+        if (this.seenSeqs.has(msg.s)) return;
+        this.seenSeqs.add(msg.s);
+        this.seqOrder.push(msg.s);
+        if (this.seqOrder.length > 1024) {
+          const drop = this.seqOrder.splice(0, this.seqOrder.length - 1024);
+          for (const n of drop) this.seenSeqs.delete(n);
+        }
+      }
       const from = typeof msg?.from === 'string' ? msg.from : '';
       const target = !from && msg.data instanceof ArrayBuffer
         ? this.classicBinaryTarget()

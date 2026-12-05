@@ -826,6 +826,112 @@ async function runPush() {
   creator.close();
 }
 
+async function runGaplessRelay() {
+  // ── the gapless relay: nothing sent while a device is away is lost ──────
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+
+    // 1. live frames carry monotonic sequence numbers and store nothing.
+    for (const data of ['enc:QQ==', 'enc:Qg==', 'enc:Qw==']) {
+      await creator.send('relay_message', { data });
+    }
+    const liveFrames = joiner.inbox.filter(m => m.event === 'relay_message');
+    check('live relay frames carry sequence numbers', liveFrames.length >= 3 && liveFrames.every(m => typeof m.payload?.s === 'number'));
+    const seqs = liveFrames.map(m => m.payload.s);
+    check('live sequences are monotonic', seqs.every((v, i) => i === 0 || v > seqs[i - 1]), seqs.join(','));
+    const storedWhileLive = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:'));
+    check('nothing is stored while every socket is live', storedWhileLive.length === 0, `${storedWhileLive.length} keys`);
+
+    // 2. the joiner drops away; frames sent meanwhile wait for its return.
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    for (const data of ['enc:RA==', 'enc:Rg==', 'enc:Rw==']) {
+      await creator.send('relay_message', { data });
+    }
+    const heldKeys = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
+    check('frames for an away device are held', heldKeys.length === 3, `${heldKeys.length} held`);
+
+    const returning = await connect(room, roomId);
+    const resumed = await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    check('returning device resumes', resumed.success === true);
+    const flushed = returning.inbox.filter(m => m.event === 'relay_message');
+    check('held frames arrive on return', flushed.length === 3, `${flushed.length} arrived`);
+    check('held frames arrive in order', flushed.length === 3 && flushed.every((m, i) => i === 0 || m.payload.s > flushed[i - 1].payload.s), flushed.map(m => m.payload?.s).join(','));
+    check('held frames arrive with their payloads intact', ['enc:RA==', 'enc:Rg==', 'enc:Rw=='].every(d => flushed.some(m => m.payload?.data === d)));
+    const afterFlush = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
+    check('the hold is empty after delivery', afterFlush.length === 0);
+
+    // 3. frames delivered live are NOT re-delivered after a resume (no dupes).
+    const beforeLive = returning.inbox.filter(m => m.event === 'relay_message').length;
+    await creator.send('relay_message', { data: 'enc:TA==' });
+    check('live frame arrives once', returning.inbox.filter(m => m.event === 'relay_message' && m.payload?.data === 'enc:TA==').length === 1);
+    returning.client.close();
+    await room.webSocketClose(returning.server);
+    const again = await connect(room, roomId);
+    await again.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    const redelivered = again.inbox.filter(m => m.event === 'relay_message' && m.payload?.data === 'enc:TA==');
+    check('a frame already received live is never repeated', redelivered.length === 0);
+    check('nothing new was held for a clean close', [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:')).length === 0);
+
+    // 4. targeted frames wait for their addressee, not for everyone.
+    again.client.close();
+    await room.webSocketClose(again.server);
+    await creator.send('relay_message', { to: 'joiner-device', data: 'enc:UA==' });
+    check('targeted frame held for its away addressee', [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:')).length === 1);
+    const returning2 = await connect(room, roomId);
+    await returning2.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    check('targeted frame reaches its addressee on return', returning2.inbox.some(m => m.event === 'relay_message' && m.payload?.data === 'enc:UA=='));
+
+    creator.close();
+    returning2.close();
+  }
+
+  // 5. the cap: more than 200 held frames drops the oldest — and the
+  //    surviving sequence numbers make the hole visible instead of silent.
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    // 205 frames in a tight loop would trip the per-connection abuse bucket
+    // (60 text frames / 10s) — which is correct behavior for a real flood.
+    // Simulating 200ms between frames keeps the test inside the legitimate
+    // rate a human conversation produces.
+    const realNow = Date.now;
+    let fakeNow = realNow();
+    Date.now = () => fakeNow;
+    try {
+      for (let i = 0; i < 205; i++) {
+        fakeNow += 200;
+        await creator.send('relay_message', { data: 'enc:' + Buffer.from([i & 0xff]).toString('base64') });
+      }
+    } finally {
+      Date.now = realNow;
+    }
+    const held = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
+    check('the hold caps at 200 frames', held.length === 200, `${held.length} held`);
+    const returning = await connect(room, roomId);
+    await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    const flushed = returning.inbox.filter(m => m.event === 'relay_message').map(m => m.payload.s).sort((a, b) => a - b);
+    check('exactly the newest 200 frames survive', flushed.length === 200, `${flushed.length}`);
+    check('the dropped oldest frames leave a visible hole (first surviving seq = 6)', flushed[0] === 6, `first=${flushed[0]}`);
+    check('the surviving frames are contiguous after the hole', flushed.every((v, i) => i === 0 || v === flushed[i - 1] + 1));
+    creator.close();
+    returning.close();
+  }
+}
+
 async function runRegistry() {
   const ctx = new FakeCtx();
   const reg = new Registry(ctx, {});
@@ -1426,6 +1532,7 @@ await runDisconnectedState();
 await runGraceHeartbeat();
 await runGraceReclaim();
 await runConnectionReclaims();
+await runGaplessRelay();
 await runRegistry();
 await runRateLease();
 await runRateLeaseIsolates();

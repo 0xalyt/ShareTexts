@@ -134,6 +134,15 @@ interface RoomState {
    *  a random third device cannot close the promise room. Snapshot on
    *  enable; survives hibernation because it lives on RoomState. */
   stayMembers?: string[];
+  /** Monotonic relay sequence — stamped on every relayed text frame. The
+   *  payload is client-side ciphertext, so a sequence number teaches the
+   *  server nothing it does not already see (frame count and timing); what
+   *  it buys the DEVICES is the end of silent loss: a frame relayed while a
+   *  socket is down is stored for that participant and delivered on return,
+   *  and any hole in the numbers is visible to the receiver instead of a
+   *  message vanishing without a trace. Persisted with the room so a
+   *  hibernation wake can never re-issue a number the room already used. */
+  relaySeq?: number;
 }
 
 interface ConnMeta {
@@ -291,6 +300,11 @@ async function countMany(env: Env, counts: Record<string, number>) {
  *  relay frame. */
 const METRICS_FLUSH_MS = 10_000;
 const BUFFERED_METRICS = new Set(['relay.text_messages', 'relay.binary_messages', 'abuse.frames_dropped']);
+
+/** Most frames held for one absent participant before the oldest start
+ *  dropping. 200 texts or control frames is a long afternoon apart; beyond
+ *  that the room's 5h idle death is the real horizon anyway. */
+const GAP_CAP_PER_PID = 200;
 
 /**
  * Report this room's current seated-peer count to the Stats DO (best-effort,
@@ -991,7 +1005,11 @@ export class Room extends DurableObject<Env> {
       await this.touch();
       await this.recomputeState();
       if (!sameSeat || payload?.reconnect === true) await this.notifyOthers(cid, 'peer_recovered', { peerId: known.pid, roster: this.rosterSnapshot(r) });
-      return this.ackOk(cid, id, { roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, stayConnected: !!r.stayConnected, participantId: known.pid, myParticipantId: known.pid, roster: this.rosterSnapshot(r) });
+      this.ackOk(cid, id, { roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, stayConnected: !!r.stayConnected, participantId: known.pid, myParticipantId: known.pid, roster: this.rosterSnapshot(r) });
+      // What was sent while this device was away arrives now, in order — the
+      // ack went first on the same socket, so the client is seated and ready.
+      await this.flushGapFrames(known.pid, cid);
+      return;
     }
     // Re-entry into a room with both seats empty: the caller already proved
     // possession of the 128-bit room secret (checked above) — the secret IS
@@ -1052,6 +1070,7 @@ export class Room extends DurableObject<Env> {
       myParticipantId: self?.pid,
       roster: this.rosterSnapshot(r),
     });
+    if (self) await this.flushGapFrames(self.pid, cid);
   }
 
   /**
@@ -1102,13 +1121,86 @@ export class Room extends DurableObject<Env> {
     await this.metric('relay.text_messages');
     const self = this.participantOf(cid);
     const r = this.room!;
-    const targetPid = this.targetPid(r, payload?.to);
-    if (payload?.to !== undefined && !targetPid) return;
-    if (targetPid) {
-      this.sendToPid(r, targetPid, { type: 'event', event: 'relay_message', payload: { from: self?.pid ?? cid, data } });
-    } else {
-      await this.notifyOthers(cid, 'relay_message', { from: self?.pid ?? cid, data });
+    // Targeting resolves by roster identity alone — NOT by socket liveness.
+    // (targetPid() requires an open socket, which is right for signaling and
+    // binary: those are useless offline. A relayed text addressed to a device
+    // whose screen is dark is exactly what the store-and-forward below is
+    // for; requiring liveness here would silently drop it.)
+    let targetPid: string | null = null;
+    if (typeof payload?.to === 'string' && payload.to && payload.to !== 'all') {
+      targetPid = r.participants.find((p) => p.pid === payload.to)?.pid
+        ?? r.participants.find((p) => p.cid === payload.to)?.pid
+        ?? null;
+      if (!targetPid) return; // addressed to a device the room no longer holds
     }
+
+    // ── gapless relay ─────────────────────────────────────────────────────
+    // Every frame gets the room's next sequence number. Each entitled
+    // receiver either gets it live (socket open) or gets it STORED — never
+    // neither. A device whose screen locked in the middle of a conversation
+    // finds the missing frames waiting when it returns, in order, exactly
+    // once. Storage only happens when a socket is closed, so the common
+    // case — everyone live — pays nothing but the counter.
+    r.relaySeq = (r.relaySeq ?? 0) + 1;
+    const seq = r.relaySeq;
+    await this.ctx.storage.put('room', r);
+    const from = self?.pid ?? cid;
+
+    const targets = new Set<string>();
+    if (targetPid) {
+      targets.add(targetPid);
+    } else {
+      for (const p of r.participants) if (p.pid !== from) targets.add(p.pid);
+      // The Stay Connected promise reaches beyond the seats: a member whose
+      // seat is entirely gone still owns what was sent while they were away.
+      for (const pid of r.stayMembers ?? []) if (pid !== from) targets.add(pid);
+    }
+
+    for (const pid of targets) {
+      const seat = r.participants.find((p) => p.pid === pid);
+      const ws = seat ? this.openSocket(seat.cid) : null;
+      if (ws) {
+        ws.send(JSON.stringify({ type: 'event', event: 'relay_message', payload: { from, data, s: seq } }));
+      } else {
+        await this.storeGapFrame(pid, seq, from, data);
+      }
+    }
+  }
+
+  /**
+   * Hold a relayed frame for a participant whose socket is closed. Capped per
+   * receiver: past the cap the OLDEST frames are dropped — the sequence
+   * numbers make that hole visible to the receiver, so even the overflow
+   * story is honest. Keys are zero-padded so storage.list returns them in
+   * delivery order.
+   */
+  private async storeGapFrame(pid: string, seq: number, from: string, data: string): Promise<void> {
+    const key = `gap:${pid}:${String(seq).padStart(12, '0')}`;
+    await this.ctx.storage.put(key, { s: seq, from, data });
+    const held = await this.ctx.storage.list({ prefix: `gap:${pid}:` });
+    if (held.size <= GAP_CAP_PER_PID) return;
+    // list() is ordered by key, so the first keys past the floor are the
+    // oldest frames: exactly the ones a capped mailbox drops.
+    const excess = [...held.keys()].slice(0, held.size - GAP_CAP_PER_PID);
+    await this.ctx.storage.delete(excess);
+  }
+
+  /**
+   * Deliver everything held for a returning participant, oldest first, then
+   * erase it. Sent on the member's own socket right after the join/resume
+   * ack — FIFO ordering on one socket means the frames arrive exactly where
+   * the live stream would have put them. The client dedupes by sequence,
+   * so a frame that raced the close is never shown twice.
+   */
+  private async flushGapFrames(pid: string, cid: string): Promise<void> {
+    const held = await this.ctx.storage.list<{ s: number; from: string; data: string }>({ prefix: `gap:${pid}:` });
+    if (held.size === 0) return;
+    const ws = this.openSocket(cid);
+    if (!ws) return; // left again before the flush — keep the frames for next time
+    for (const frame of held.values()) {
+      ws.send(JSON.stringify({ type: 'event', event: 'relay_message', payload: { from: frame.from, data: frame.data, s: frame.s } }));
+    }
+    await this.ctx.storage.delete([...held.keys()]);
   }
 
   private async markTransferring() {
