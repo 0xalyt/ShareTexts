@@ -158,6 +158,13 @@ try {
   const resume = await A.page.evaluate(async (circleId) => {
     const outbox = await import('/src/lib/circle/outbox.ts');
 
+    // Quiesce first: the live line can fire automatic passes, and a manual
+    // runOutbox() SHARES any pass already in flight — one that started before
+    // the enqueue does not even contain the big item, which makes every
+    // assertion downstream meaningless. Joining the in-flight pass here means
+    // the pass below is the item's first.
+    await outbox.runOutbox();
+
     // Two and a half megabytes: three sealed chunks.
     const blob = new Blob([new Uint8Array(2_500_000)]);
     const item = await outbox.enqueue({ circleId, kind: 'file', blob, name: 'big.bin', mime: 'application/octet-stream' });
