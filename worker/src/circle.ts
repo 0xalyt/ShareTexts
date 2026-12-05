@@ -51,6 +51,10 @@ interface MemberRecord {
   deviceId: string;
   signPub: string;
   ecdhPub: string;
+  /** ML-KEM-768 public key when the device is hybrid-capable; absent for
+   *  classical-only devices. The server carries it blindly — it never needs
+   *  to understand it, only to relay it to the inviter. */
+  kemPub?: string;
   joinedAt: number;
   invitedBy?: string;
 }
@@ -184,9 +188,12 @@ export class Circle extends DurableObject<Env> {
       // ── Creation: the first device establishes the circle ──────────────
       if (path === '/create' && method === 'POST') {
         if (existing) return json({ error: 'EXISTS' }, 409);
-        const body = this.parse<{ deviceId: string; signPub: string; ecdhPub: string }>(rawBody);
+        const body = this.parse<{ deviceId: string; signPub: string; ecdhPub: string; kemPub?: string }>(rawBody);
         if (!body || !DEVICE_RE.test(body.deviceId || '')) return json({ error: 'BAD_DEVICE' }, 400);
         if (!capped(body.signPub, L.keyChars) || !capped(body.ecdhPub, L.keyChars)) {
+          return json({ error: 'BAD_KEYS' }, 400);
+        }
+        if (body.kemPub !== undefined && !capped(body.kemPub, L.kemChars)) {
           return json({ error: 'BAD_KEYS' }, 400);
         }
         const meta: CircleMeta = { circleId, createdAt: Date.now(), epoch: 1, logSeq: 0, items: 0, bytes: 0 };
@@ -194,6 +201,7 @@ export class Circle extends DurableObject<Env> {
           deviceId: body.deviceId,
           signPub: body.signPub,
           ecdhPub: body.ecdhPub,
+          ...(typeof body.kemPub === 'string' && body.kemPub ? { kemPub: body.kemPub } : {}),
           joinedAt: meta.createdAt,
         };
         await this.ctx.storage.put('meta', meta);
@@ -229,7 +237,7 @@ export class Circle extends DurableObject<Env> {
       if (path === '/pending' && method === 'GET') {
         const pending = await this.ctx.storage.list<MemberRecord>({ prefix: 'pending:' });
         return json({ pending: [...pending.values()].map((m) => ({
-          deviceId: m.deviceId, signPub: m.signPub, ecdhPub: m.ecdhPub, joinedAt: m.joinedAt,
+          deviceId: m.deviceId, signPub: m.signPub, ecdhPub: m.ecdhPub, kemPub: m.kemPub, joinedAt: m.joinedAt,
         })) });
       }
       if (path === '/approve' && method === 'POST') return await this.handleApprove(rawBody, deviceId, existing);
@@ -298,11 +306,14 @@ export class Circle extends DurableObject<Env> {
 
   private async handleJoin(request: Request, url: URL, meta: CircleMeta, rawBody: Uint8Array): Promise<Response> {
     const body = this.parse<{
-      inviteId: string; code: string; deviceId: string; signPub: string; ecdhPub: string;
+      inviteId: string; code: string; deviceId: string; signPub: string; ecdhPub: string; kemPub?: string;
     }>(rawBody);
     if (!body) return json({ error: 'BAD_BODY' }, 400);
     if (!DEVICE_RE.test(body.deviceId || '')) return json({ error: 'BAD_DEVICE' }, 400);
     if (!capped(body.signPub, L.keyChars) || !capped(body.ecdhPub, L.keyChars)) {
+      return json({ error: 'BAD_KEYS' }, 400);
+    }
+    if (body.kemPub !== undefined && !capped(body.kemPub, L.kemChars)) {
       return json({ error: 'BAD_KEYS' }, 400);
     }
 
@@ -344,6 +355,7 @@ export class Circle extends DurableObject<Env> {
       deviceId: body.deviceId,
       signPub: body.signPub,
       ecdhPub: body.ecdhPub,
+      ...(typeof body.kemPub === 'string' && body.kemPub ? { kemPub: body.kemPub } : {}),
       joinedAt: now,
       invitedBy: resolved.inviteId,
     };
@@ -373,7 +385,7 @@ export class Circle extends DurableObject<Env> {
       circleId: meta.circleId,
       epoch: meta.epoch,
       members: [...members.values()].map((m) => ({
-        deviceId: m.deviceId, signPub: m.signPub, ecdhPub: m.ecdhPub, joinedAt: m.joinedAt,
+        deviceId: m.deviceId, signPub: m.signPub, ecdhPub: m.ecdhPub, kemPub: m.kemPub, joinedAt: m.joinedAt,
       })),
       wraps: [...wraps.values()],
     });

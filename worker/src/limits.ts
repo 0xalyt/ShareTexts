@@ -34,6 +34,9 @@ export const CIRCLE_LIMITS = {
   socketsPerDevice: 4,
   /** Public keys and signatures, as serialized text. */
   keyChars: 512,
+  /** ML-KEM-768 public keys are 1184 bytes — about 1579 base64url chars.
+   *  Post-quantum keys are simply bigger; the cap fits them exactly. */
+  kemChars: 1664,
   /** One wrapped circle key, as serialized text. */
   wrapChars: 4096,
   /** How often an idle mailbox sweeps nonces, invites and pending joiners. */

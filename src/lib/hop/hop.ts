@@ -369,7 +369,7 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
         const inviter = state.members.find((m) => m.deviceId === wrap.wrappedBy);
         // The key must come from the device whose screen was scanned.
         if (!inviter || !sameKey(inviter.ecdhPub, inviterSpki)) throw new HopError('MISMATCH');
-        const raw = await unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId).catch(() => {
+        const raw = await unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId, identity.kemPriv).catch(() => {
           throw new HopError('MISMATCH');
         });
         const key = await importCircleKey(raw);

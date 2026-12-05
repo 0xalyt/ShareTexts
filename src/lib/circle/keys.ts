@@ -25,6 +25,12 @@ export interface DeviceIdentity {
   sign: CryptoKey;
   dh: CryptoKey;
   label: string;
+  /** ML-KEM-768 halves for the hybrid wrap. Bytes because WebCrypto does not
+   *  know ML-KEM: they cannot be non-extractable the way the P-256 keys are,
+   *  and the file header in pqc.ts says so plainly. Older identities lack
+   *  them until the lazy upgrade below runs. */
+  kemPub?: string;
+  kemPriv?: Uint8Array;
 }
 
 interface StoredIdentity {
@@ -35,6 +41,8 @@ interface StoredIdentity {
   sign: CryptoKey;
   dh: CryptoKey;
   label: string;
+  kemPub?: string;
+  kemPriv?: Uint8Array;
   createdAt: number;
 }
 
@@ -173,6 +181,22 @@ export function ensureDeviceIdentity(): Promise<DeviceIdentity> {
 async function loadOrCreateIdentity(): Promise<DeviceIdentity> {
   const existing = await readRecord();
   if (existing) {
+    // The lazy post-quantum upgrade: identities minted before the hybrid
+    // existed gain their KEM keypair on the first load after it ships, so the
+    // next circle they join is hybrid-wrapped without anyone re-pairing.
+    if (!existing.kemPub || !existing.kemPriv) {
+      try {
+        const { kemKeygen } = await import('./pqc');
+        const { b64u } = await import('./seal');
+        const pair = await kemKeygen();
+        existing.kemPub = b64u(pair.publicKey);
+        existing.kemPriv = pair.secretKey;
+        await writeRecord(existing);
+      } catch {
+        // A browser that cannot run the KEM stays classical; the wrap
+        // negotiation already knows how to say so honestly.
+      }
+    }
     return {
       deviceId: existing.deviceId,
       signPub: existing.signPub,
@@ -180,12 +204,25 @@ async function loadOrCreateIdentity(): Promise<DeviceIdentity> {
       sign: existing.sign,
       dh: existing.dh,
       label: existing.label,
+      kemPub: existing.kemPub,
+      kemPriv: existing.kemPriv,
     };
   }
 
   const pairs = await generateDeviceKeys();
   const signPub = await exportPublicSpki(pairs.sign.publicKey);
   const dhPub = await exportPublicSpki(pairs.dh.publicKey);
+  let kemPub: string | undefined;
+  let kemPriv: Uint8Array | undefined;
+  try {
+    const { kemKeygen } = await import('./pqc');
+    const { b64u } = await import('./seal');
+    const pair = await kemKeygen();
+    kemPub = b64u(pair.publicKey);
+    kemPriv = pair.secretKey;
+  } catch {
+    // Classical-only device; the negotiation handles it.
+  }
   const record: StoredIdentity = {
     id: RECORD_ID,
     deviceId: await deviceIdFromSignPub(signPub),
@@ -194,6 +231,8 @@ async function loadOrCreateIdentity(): Promise<DeviceIdentity> {
     sign: pairs.sign.privateKey,
     dh: pairs.dh.privateKey,
     label: defaultLabel(),
+    kemPub,
+    kemPriv,
     createdAt: Date.now(),
   };
   await writeRecord(record);
@@ -204,6 +243,8 @@ async function loadOrCreateIdentity(): Promise<DeviceIdentity> {
     sign: record.sign,
     dh: record.dh,
     label: record.label,
+    kemPub,
+    kemPriv,
   };
 }
 

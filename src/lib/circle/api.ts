@@ -19,6 +19,9 @@ export interface CircleIdentity {
   signPub: string;
   dhPub: string;
   sign: CryptoKey;
+  /** ML-KEM-768 public key, base64url — published when present so inviters
+   *  can wrap hybrid post-quantum. */
+  kemPub?: string;
 }
 
 export class CircleApiError extends Error {
@@ -32,6 +35,10 @@ export interface CircleMember {
   deviceId: string;
   signPub: string;
   ecdhPub: string;
+  /** ML-KEM-768 public key, base64url — present when the device is hybrid
+   *  post-quantum capable. Absent means classical-only, and the inviter
+   *  wraps accordingly. */
+  kemPub?: string;
   joinedAt: number;
 }
 
@@ -185,6 +192,7 @@ export class CircleClient {
         deviceId: this.identity.deviceId,
         signPub: this.identity.signPub,
         ecdhPub: this.identity.dhPub,
+        ...(this.identity.kemPub ? { kemPub: this.identity.kemPub } : {}),
       }),
       credentials: 'omit',
     }).then(async (res) => {
@@ -211,6 +219,7 @@ export class CircleClient {
       deviceId: this.identity.deviceId,
       signPub: this.identity.signPub,
       ecdhPub: this.identity.dhPub,
+      ...(this.identity.kemPub ? { kemPub: this.identity.kemPub } : {}),
     });
     const raw = new TextEncoder().encode(body);
     // Nothing is preserved from the join: on a STALE clock this repeats with

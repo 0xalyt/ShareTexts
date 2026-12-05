@@ -19,6 +19,7 @@ const enc = new TextEncoder();
 export const AAD_SEP = '|';
 export const INFO_ITEM = 'st/item/v1';
 export const INFO_WRAP = 'st/wrap/v1';
+export const INFO_WRAP_V2 = 'st/wrap/v2';
 export const INFO_SAS = 'st/sas/v1';
 
 /* ── encoding ──────────────────────────────────────────────────────────── */
@@ -261,6 +262,74 @@ export async function unwrapCircleKeyRaw(
 ): Promise<Uint8Array> {
   const theirDhPub = await importDhPublic(theirDhPubSpki);
   const wrapKey = await wrapKeyFor(myDhPriv, theirDhPub, circleId);
+  const raw = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: wrapped.iv },
+    wrapKey,
+    wrapped.ct,
+  );
+  return new Uint8Array(raw);
+}
+
+/* ── hybrid post-quantum wrapping (v2) ─────────────────────────────────── */
+
+export interface WrappedKeyV2 extends WrappedKey {
+  kemCt: Uint8Array;
+}
+
+/**
+ * Hybrid wrap key: classical ECDH-P-256 AND ML-KEM-768 feed one HKDF, so the
+ * result is at least as strong as the stronger primitive. Harvest-now-
+ * decrypt-later against the classical half alone yields nothing: without the
+ * KEM shared secret the input keying material is incomplete.
+ */
+async function hybridWrapKeyFor(
+  myDhPriv: CryptoKey,
+  theirDhPub: CryptoKey,
+  kemShared: Uint8Array,
+  circleId: string,
+): Promise<CryptoKey> {
+  const classical = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: theirDhPub }, myDhPriv, 256));
+  const ikm = new Uint8Array(classical.length + kemShared.length);
+  ikm.set(classical, 0);
+  ikm.set(kemShared, classical.length);
+  const key = await deriveAesKey(ikm, enc.encode(circleId), INFO_WRAP_V2);
+  classical.fill(0);
+  ikm.fill(0);
+  kemShared.fill(0);
+  return key;
+}
+
+/** Wrap K for a device that published an ML-KEM public key. The KEM
+ *  ciphertext travels with the wrap — the recipient decapsulates it with the
+ *  private half that never leaves their device. */
+export async function wrapCircleKeyV2(
+  myDhPriv: CryptoKey,
+  theirDhPubSpki: string,
+  theirKemPub: Uint8Array,
+  circleKeyRaw: Uint8Array,
+  circleId: string,
+  iv: Uint8Array = randomBytes(12),
+): Promise<WrappedKeyV2> {
+  const { kemEncapsulate } = await import('./pqc');
+  const { cipherText, sharedSecret } = await kemEncapsulate(theirKemPub);
+  const theirDhPub = await importDhPublic(theirDhPubSpki);
+  const wrapKey = await hybridWrapKeyFor(myDhPriv, theirDhPub, sharedSecret, circleId);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, wrapKey, circleKeyRaw);
+  return { iv, ct: new Uint8Array(ct), kemCt: cipherText };
+}
+
+/** The joiner's side of the hybrid: decapsulate, re-derive, unwrap. */
+export async function unwrapCircleKeyRawV2(
+  myDhPriv: CryptoKey,
+  myKemPriv: Uint8Array,
+  theirDhPubSpki: string,
+  wrapped: WrappedKeyV2,
+  circleId: string,
+): Promise<Uint8Array> {
+  const { kemDecapsulate } = await import('./pqc');
+  const sharedSecret = await kemDecapsulate(wrapped.kemCt, myKemPriv);
+  const theirDhPub = await importDhPublic(theirDhPubSpki);
+  const wrapKey = await hybridWrapKeyFor(myDhPriv, theirDhPub, sharedSecret, circleId);
   const raw = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: wrapped.iv },
     wrapKey,

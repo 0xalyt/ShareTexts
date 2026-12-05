@@ -17,7 +17,7 @@
  */
 import {
   b64u, fromB64u, importCircleKey, randomBytes, shortAuthString, wrapCircleKey, unwrapCircleKey,
-  unwrapCircleKeyRaw, type WrappedKey,
+  unwrapCircleKeyRaw, wrapCircleKeyV2, unwrapCircleKeyRawV2, type WrappedKey, type WrappedKeyV2,
 } from './seal';
 import { CircleClient, inviteIdFor, newJoinSecret, type CircleMember } from './api';
 
@@ -82,12 +82,22 @@ export async function pendingJoiner(client: CircleClient, circleId: string): Pro
   return pending[0] ?? null;
 }
 
-export function serializeWrap(wrap: WrappedKey): string {
+export function serializeWrap(wrap: WrappedKey | WrappedKeyV2): string {
+  if ('kemCt' in wrap) return `v2.${b64u(wrap.kemCt)}.${b64u(wrap.iv)}.${b64u(wrap.ct)}`;
   return `${b64u(wrap.iv)}.${b64u(wrap.ct)}`;
 }
 
-export function parseWrap(serialized: string): WrappedKey {
-  const [iv, ct] = serialized.split('.');
+/** Parse either wrap vintage. `v2:`-prefixed four-segment strings are the
+ *  hybrid post-quantum format; two-segment strings are classical v1. The
+ *  version is explicit in the bytes so a parser never has to guess. */
+export function parseWrap(serialized: string): WrappedKey | WrappedKeyV2 {
+  const parts = serialized.split('.');
+  if (parts[0] === 'v2') {
+    const [, kemCt, iv, ct] = parts;
+    if (!kemCt || !iv || !ct) throw new Error('BAD_WRAP');
+    return { kemCt: fromB64u(kemCt), iv: fromB64u(iv), ct: fromB64u(ct) };
+  }
+  const [iv, ct] = parts;
   if (!iv || !ct) throw new Error('BAD_WRAP');
   return { iv: fromB64u(iv), ct: fromB64u(ct) };
 }
@@ -104,7 +114,12 @@ export async function approveJoiner(args: {
   now?: number;
 }): Promise<{ wrapped: string; sig: string; epoch: number }> {
   const { client, material, joiner, myDh } = args;
-  const wrap = await wrapCircleKey(myDh, joiner.ecdhPub, material.keyRaw, material.circleId);
+  // Hybrid post-quantum when the joiner published a KEM key, classical when
+  // they did not — an old client must still be able to join, and the wrap
+  // format itself records which vintage protects it.
+  const wrap = joiner.kemPub
+    ? await wrapCircleKeyV2(myDh, joiner.ecdhPub, fromB64u(joiner.kemPub), material.keyRaw, material.circleId)
+    : await wrapCircleKey(myDh, joiner.ecdhPub, material.keyRaw, material.circleId);
   const wrapped = serializeWrap(wrap);
 
   const statement = JSON.stringify({
@@ -131,13 +146,19 @@ export function unwrapFromInviter(
  * them, so it can seal its own copy under its wrap key (OD-10). The caller
  * MUST zero the buffer; `store.saveCircle({ keyRaw })` does.
  */
-export function unwrapRawFromInviter(
+export async function unwrapRawFromInviter(
   myDh: CryptoKey,
   inviterDhPub: string,
   wrapped: string,
   circleId: string,
+  myKemPriv?: Uint8Array,
 ): Promise<Uint8Array> {
-  return unwrapCircleKeyRaw(myDh, inviterDhPub, parseWrap(wrapped), circleId);
+  const parsed = parseWrap(wrapped);
+  if ('kemCt' in parsed) {
+    if (!myKemPriv) throw new Error('NO_KEM_KEY');
+    return unwrapCircleKeyRawV2(myDh, myKemPriv, inviterDhPub, parsed, circleId);
+  }
+  return unwrapCircleKeyRaw(myDh, inviterDhPub, parsed, circleId);
 }
 
 /** Plain sentences for every failure the pairing flow can produce. */

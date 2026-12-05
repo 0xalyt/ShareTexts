@@ -156,6 +156,77 @@ try {
 } catch (err) { badId = err.code || err.message; }
 check('the server rejects a malformed invite id', badId === 'BAD_INVITE', badId);
 
+// ── hybrid post-quantum pairing (v2) ──────────────────────────────────────
+// The same four moves, with both sides carrying ML-KEM-768 keys. The wrap on
+// the wire must be the v2 format, it must unwrap to the same K only with the
+// right KEM private half, and a classical device must still join the very
+// same circle — the negotiation is per-device, never a flag day.
+const { ml_kem768 } = await import('@noble/post-quantum/ml-kem.js');
+
+async function hybridDevice() {
+  const d = await device();
+  const pair = ml_kem768.keygen();
+  return { ...d, kemPub: Buffer.from(pair.publicKey).toString('base64url'), kemPriv: pair.secretKey };
+}
+
+const E = await hybridDevice();
+const clientE = new A_.CircleClient(BASE, E);
+const invite2 = await P.startInvite(clientA, material.circleId);
+const joinedE = await P.joinWithInvite(clientE, {
+  circleId: material.circleId, inviteId: invite2.inviteId, code: invite2.code,
+});
+check('hybrid device becomes pending', /^[0-9a-f]{64}$/.test(joinedE.transcript));
+
+const pendingE = await P.pendingJoiner(clientA, material.circleId);
+check('the inviter sees the KEM key on the pending record',
+  typeof pendingE?.kemPub === 'string' && pendingE.kemPub.length > 1000,
+  (pendingE?.kemPub ?? '').length + ' chars');
+
+const approvalE = await P.approveJoiner({
+  client: clientA, material, joiner: pendingE, myDh: A.dh,
+});
+check('a hybrid joiner is wrapped in the v2 format', approvalE.wrapped.startsWith('v2.'),
+  approvalE.wrapped.slice(0, 12));
+
+const rawE = await P.unwrapRawFromInviter(E.dh, A.dhPub, approvalE.wrapped, material.circleId, E.kemPriv);
+check('the hybrid wrap unwraps to K with the right KEM key', rawE.length === 32);
+
+// Same K proof: derive item keys on both sides and open each other's ciphertext.
+const keyE = await SEAL.importCircleKey(rawE);
+const itemKeyE = await SEAL.deriveItemKey(keyE, 'item-pqc');
+const itemKeyA2 = await SEAL.deriveItemKey(material.key, 'item-pqc');
+const iv2 = new Uint8Array(12);
+const sealed2 = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv2 }, itemKeyA2, enc.encode('post-quantum hello'));
+const clear2 = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv2 }, itemKeyE, sealed2));
+check('hybrid-joined device reads what the inviter sealed', clear2 === 'post-quantum hello');
+
+// The wrong KEM private key must fail loudly, never produce wrong plaintext.
+const evilPair = ml_kem768.keygen();
+let hybridTamper = '';
+try {
+  await P.unwrapRawFromInviter(E.dh, A.dhPub, approvalE.wrapped, material.circleId, evilPair.secretKey);
+} catch (err) { hybridTamper = err?.name === 'OperationError' ? 'OperationError' : (err.code || err.message || 'thrown'); }
+check('the wrong KEM key cannot open the hybrid wrap', hybridTamper !== '', hybridTamper || 'no error');
+
+// Without the KEM key at all the unwrap must refuse, not silently downgrade.
+let noKem = '';
+try {
+  await P.unwrapRawFromInviter(E.dh, A.dhPub, approvalE.wrapped, material.circleId);
+} catch (err) { noKem = err.code || err.message; }
+check('a v2 wrap without a KEM key fails closed', noKem === 'NO_KEM_KEY', noKem);
+
+// The classical path still works in the same circle: C joins without kem keys.
+const invite3 = await P.startInvite(clientA, material.circleId);
+await P.joinWithInvite(await (async () => {
+  const d = await device();
+  return new A_.CircleClient(BASE, d);
+})(), { circleId: material.circleId, inviteId: invite3.inviteId, code: invite3.code });
+const pendingC = await P.pendingJoiner(clientA, material.circleId);
+const approvalC = await P.approveJoiner({ client: clientA, material, joiner: pendingC, myDh: A.dh });
+check('a classical joiner still gets a v1 wrap in the same circle',
+  !approvalC.wrapped.startsWith('v2.') && approvalC.wrapped.split('.').length === 2,
+  approvalC.wrapped.slice(0, 12));
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed}/${passed + failed} checks passed`);
 process.exit(failed === 0 ? 0 : 1);
