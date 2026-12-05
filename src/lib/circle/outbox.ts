@@ -707,7 +707,10 @@ export async function cancelItem(itemId: string): Promise<void> {
 /** Ask Chromium to wake us when the network returns, even with the tab shut. */
 async function registerSync(): Promise<void> {
   try {
-    const reg = await navigator.serviceWorker?.ready;
+    // getRegistration(), never .ready — ready pends forever where no worker
+    // is active (every dev session, every test browser), and this nudge is
+    // not worth one hanging promise per queued item.
+    const reg = await navigator.serviceWorker?.getRegistration();
     const sync = (reg as unknown as { sync?: { register(tag: string): Promise<void> } } | undefined)?.sync;
     if (sync) await sync.register('circle-outbox');
   } catch {

@@ -365,7 +365,10 @@ export function HopSheet({
   }, [invite]);
 
   const doUnlink = useCallback(() => {
-    void unlink().then(() => {
+    // unlink() is built to finish whatever the network does — but if it
+    // ever throws, the person still said yes twice: what must never happen
+    // is the sheet silently staying exactly where it was.
+    void unlink().catch(() => {}).finally(() => {
       setEntries([]);
       setDevices([]);
       setConfirmUnlink(false);

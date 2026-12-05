@@ -252,8 +252,22 @@ try {
   for await (const chunk of stream) got.push(chunk);
   ok(download.suggestedFilename() === 'hop-report.bin' && Buffer.concat(got).equals(bytes), 'the saved file is the same bytes under the same name');
 
-  await A.getByTestId('hop-file').setInputFiles({ name: 'too-big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(26 * 1024 * 1024) });
-  ok(await until(async () => /over 25 MB/.test((await A.getByTestId('hop-problem').textContent()) ?? ''), 10_000), 'an oversized file is refused in words, with the way that does work');
+  // The streaming pipeline moved the wall to 190 MiB (the protocol's own
+  // arithmetic: 200 chunks x ~1 MiB minus the header). The refusal must be
+  // exercised ABOVE that — a ~200 MB buffer is past playwright's 50 MB
+  // in-memory cap, so the file lives on disk and goes in by path.
+  const tooBigPath = 'scripts/tmp-too-big.bin';
+  {
+    const { writeFileSync, unlinkSync } = await import('node:fs');
+    writeFileSync(tooBigPath, Buffer.alloc(191 * 1024 * 1024, 1));
+    await A.getByTestId('hop-file').setInputFiles(tooBigPath);
+    const refused = await until(async () => /over 190 MB/.test((await A.getByTestId('hop-problem').textContent()) ?? ''), 10_000);
+    ok(refused, 'an oversized file is refused in words, with the way that does work');
+    try { unlinkSync(tooBigPath); } catch { /* ignore */ }
+    // The refused file must not squat in the composer: reselecting nothing
+    // leaves the input empty for the rest of the gate.
+    await A.getByTestId('hop-file').setInputFiles([]);
+  }
 
   /* ── text handed over by the OS share sheet ───────────────────────────── */
   const S = `shared from another app ${Date.now()}`;
@@ -272,8 +286,15 @@ try {
   await B.setViewportSize({ width: 640, height: 380 });
   const unsent = 'A draft to keep\nwith several lines\nwhile checking devices\nand the unlink controls.';
   await B.getByTestId('hop-input').fill(unsent);
-  await B.getByTestId('hop-file').setInputFiles({ name: 'too-big.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(26 * 1024 * 1024) });
-  ok(await until(async () => /over 25 MB/.test((await B.getByTestId('hop-problem').textContent()) ?? ''), 10_000), 'the attachment error is available in the short-screen timeline');
+  {
+    const { writeFileSync, unlinkSync } = await import('node:fs');
+    writeFileSync(tooBigPath, Buffer.alloc(191 * 1024 * 1024, 1));
+    await B.getByTestId('hop-file').setInputFiles(tooBigPath);
+    const refusedSmall = await until(async () => /over 190 MB/.test((await B.getByTestId('hop-problem').textContent()) ?? ''), 10_000);
+    ok(refusedSmall, 'the attachment error is available in the short-screen timeline');
+    try { unlinkSync(tooBigPath); } catch { /* ignore */ }
+    await B.getByTestId('hop-file').setInputFiles([]);
+  }
   for (const [selector, name] of [['.hop-composer > button', 'Add file'], ['[data-testid="hop-send"]', 'Send']]) {
     const reachable = await B.locator(selector).evaluate((el) => {
       const r = el.getBoundingClientRect();

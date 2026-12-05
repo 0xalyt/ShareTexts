@@ -417,7 +417,15 @@ export async function unlink(): Promise<void> {
   // with no keys in it.
   try {
     const { client } = await ctx();
-    await Promise.allSettled([disablePush(client, circleId), client.leave(circleId)]);
+    // The farewell needs this device's keys, so it must go first — but it
+    // travels over a network that owes this device nothing: a hanging
+    // request must not imprison the local half. Bounded, best-effort, and
+    // the local removal below completes either way; the server-side shell
+    // expires on its own clock.
+    await Promise.race([
+      Promise.allSettled([disablePush(client, circleId), client.leave(circleId)]),
+      new Promise((resolve) => setTimeout(resolve, 6000)),
+    ]);
   } catch { /* offline unlink: local removal is the truth the user asked for */ }
   for (const item of await outboxItems(circleId)) {
     // A delivered item may already be off the mailbox (tidy); asking the

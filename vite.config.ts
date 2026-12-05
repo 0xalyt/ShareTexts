@@ -69,6 +69,10 @@ const precacheManifest = () => ({
   },
 });
 
+// The Freebuff mirror copies the repo into <root>/.freebuff recursively.
+// Chokidar compares unix-style absolute paths, so anchor the ignore there.
+const freebuffMirror = path.resolve(__dirname, '.freebuff').replace(/\\/g, '/');
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -130,7 +134,11 @@ export default defineConfig(() => {
           // levels deep. Without the exclusion the watcher scan is hundreds
           // of thousands of files: vite prints ready and then answers
           // nothing for minutes on a contended machine.
-          '**/.freebuff/**',
+          // Anchored absolutely at THIS root — a bare '**/.freebuff/**' also
+          // matches every file when the checkout itself lives inside such a
+          // mirror (this one does), which silently disables ALL invalidation:
+          // vite then serves stale transforms forever and edits never reload.
+          `${freebuffMirror}/**`,
           '**/audit/**',
         ],
       },

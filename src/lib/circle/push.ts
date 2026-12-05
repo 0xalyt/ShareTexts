@@ -53,7 +53,14 @@ export async function enablePush(
   if ((await pushSupport()) !== 'yes') return pushSupport();
   const permission = await Notification.requestPermission().catch(() => 'denied');
   if (permission !== 'granted') return 'no-permission';
-  const registration = await navigator.serviceWorker.ready.catch(() => null);
+  // navigator.serviceWorker.ready PENDS FOREVER where no worker is active —
+  // every dev session, every test browser, every failed registration. A
+  // bounded race keeps the production behavior (a just-registered worker
+  // still gets its subscription) without ever imprisoning the caller.
+  const registration = await Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+  ]).catch(() => null);
   if (!registration?.pushManager) return 'no-sw';
   let subscription: PushSubscription | null = null;
   try {
@@ -82,7 +89,9 @@ export async function enablePush(
 export async function disablePush(client: CircleClient, circleId: string): Promise<void> {
   await client.deletePush(circleId).catch(() => {});
   try {
-    const registration = await navigator.serviceWorker?.ready;
+    // getRegistration(), never .ready: ready pends forever where no worker
+    // is active, and an unlink must not hang on a browser that has none.
+    const registration = await navigator.serviceWorker?.getRegistration();
     const subscription = await registration?.pushManager?.getSubscription();
     await subscription?.unsubscribe().catch(() => {});
   } catch {
@@ -93,7 +102,7 @@ export async function disablePush(client: CircleClient, circleId: string): Promi
 /** True when this browser currently holds a push subscription. */
 export async function pushActive(): Promise<boolean> {
   try {
-    const registration = await navigator.serviceWorker?.ready;
+    const registration = await navigator.serviceWorker?.getRegistration();
     return !!(await registration?.pushManager?.getSubscription());
   } catch {
     return false;
