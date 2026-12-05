@@ -38,6 +38,14 @@ export class FakeWebSocket {
   }
 }
 
+export class FakeWebSocketRequestResponsePair {
+  constructor(public request: string, public response: string) {}
+}
+
+if (typeof (globalThis as any).WebSocketRequestResponsePair === 'undefined') {
+  (globalThis as any).WebSocketRequestResponsePair = FakeWebSocketRequestResponsePair;
+}
+
 export class FakeWebSocketPair {
   client: FakeWebSocket;
   server: FakeWebSocket;
@@ -65,19 +73,22 @@ export class FakeStorage {
     this.map.set(key, value);
     return Promise.resolve();
   }
-  delete(key: string): Promise<void> {
-    this.map.delete(key);
+  delete(key: string | string[]): Promise<void> {
+    for (const k of Array.isArray(key) ? key : [key]) this.map.delete(k);
     return Promise.resolve();
   }
   deleteAll(): Promise<void> {
     this.map.clear();
     return Promise.resolve();
   }
-  list<T = unknown>(opts?: { prefix?: string }): Promise<Map<string, T>> {
+  list<T = unknown>(opts?: { prefix?: string; limit?: number; startAfter?: string }): Promise<Map<string, T>> {
     const prefix = opts?.prefix ?? '';
-    return Promise.resolve(
-      new Map([...this.map.entries()].filter(([k]) => k.startsWith(prefix)) as [string, T][])
-    );
+    // Real DO storage returns keys in sorted order — pagination depends on it.
+    const rows = [...this.map.entries()]
+      .filter(([k]) => k.startsWith(prefix) && (opts?.startAfter === undefined || k > opts.startAfter))
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const limited = typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
+    return Promise.resolve(new Map(limited as [string, T][]));
   }
   getAlarm(): Promise<number | null> {
     return Promise.resolve(this.alarm);
@@ -86,12 +97,33 @@ export class FakeStorage {
     this.alarm = t;
     return Promise.resolve();
   }
+  deleteAlarm(): Promise<void> {
+    this.alarm = null;
+    return Promise.resolve();
+  }
 }
 
 export class FakeCtx {
   storage = new FakeStorage();
   sockets: FakeWebSocket[] = [];
+  autoResponse: { request: string; response: string } | null = null;
+  waitUntilPromises: Promise<unknown>[] = [];
   private tags = new Map<FakeWebSocket, string[]>();
+
+  waitUntil(promise: Promise<unknown>) {
+    this.waitUntilPromises.push(Promise.resolve(promise));
+  }
+
+  async drainWaitUntil() {
+    while (this.waitUntilPromises.length) {
+      const pending = this.waitUntilPromises.splice(0);
+      await Promise.all(pending);
+    }
+  }
+
+  setWebSocketAutoResponse(pair: { request: string; response: string }) {
+    this.autoResponse = pair;
+  }
 
   acceptWebSocket(ws: FakeWebSocket, tags?: string[]) {
     this.sockets.push(ws);

@@ -68,7 +68,7 @@ const { Registry } = await import(pathToFileURL(path.join(tmp, 'registry.js')).h
 const { Metrics } = await import(pathToFileURL(path.join(tmp, 'metrics.js')).href + cacheBust);
 const { Lobby } = await import(pathToFileURL(path.join(tmp, 'lobby.js')).href + cacheBust);
 const { Space, SPACE_TTL_CAP } = await import(pathToFileURL(path.join(tmp, 'space.js')).href + cacheBust);
-const { default: worker } = await import(pathToFileURL(path.join(tmp, 'index.js')).href + cacheBust);
+const { default: worker, Stats } = await import(pathToFileURL(path.join(tmp, 'index.js')).href + cacheBust);
 
 // Capture the pair created inside each DO fetch.
 let lastPair = null;
@@ -1233,6 +1233,52 @@ async function runSpaceCors() {
   check('Space code join exposes its credential header to the allowed frontend', codeJoin.status === 200 && codeJoin.headers.get('access-control-allow-origin') === origin && !!codeJoin.headers.get('x-space-token') && codeJoin.headers.get('access-control-expose-headers') === 'x-space-token');
 }
 
+
+async function runRatings() {
+  const registry = new Registry(new FakeCtx(), {});
+  const stats = new Stats(new FakeCtx(), {});
+  const env = {
+    REGISTRY: { idFromName: name => name, get: () => registry },
+    STATS: { idFromName: name => name, get: () => stats },
+  };
+  const vote = (stars, ip) => worker.fetch(new Request('https://worker.test/rating', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+    body: JSON.stringify({ stars }),
+  }), env);
+
+  const before = await (await worker.fetch(new Request('https://worker.test/stats'), env)).json();
+  check('stats before votes reports a null average and zero count',
+    before.rating?.average === null && before.rating?.count === 0,
+    JSON.stringify(before.rating));
+
+  const badVotes = [0, 6, 2.5, '5'];
+  let badStatuses = [];
+  for (let i = 0; i < badVotes.length; i++) {
+    const res = await vote(badVotes[i], `198.51.100.${180 + i}`);
+    badStatuses.push({ status: res.status, error: (await res.json()).error });
+  }
+  check('rating rejects zero six fractional and non-number stars',
+    badStatuses.every((x) => x.status === 400 && x.error === 'BAD_RATING'),
+    JSON.stringify(badStatuses));
+
+  const five = await vote(5, '198.51.100.190');
+  const four = await vote(4, '198.51.100.190');
+  const out = await four.json();
+  check('two rating votes produce their average and count',
+    five.status === 200 && four.status === 200 && out.average === 4.5 && out.count === 2,
+    JSON.stringify(out));
+
+  const after = await (await worker.fetch(new Request('https://worker.test/stats'), env)).json();
+  check('stats carries the same rating', after.rating?.average === 4.5 && after.rating?.count === 2,
+    JSON.stringify(after.rating));
+
+  const capabilities = await (await worker.fetch(new Request('https://worker.test/circle/capabilities'), {})).json();
+  check('circle capabilities advertise live and the byte budget',
+    capabilities.live === true && capabilities.bytesPerCircle === 512 * 1024 * 1024,
+    JSON.stringify({ live: capabilities.live, bytesPerCircle: capabilities.bytesPerCircle }));
+}
+
 async function runLobbyWithdrawal() {
   const ctx = new FakeCtx();
   const lobby = new Lobby(ctx, {});
@@ -1387,6 +1433,7 @@ await runMetrics();
 await runUncaughtErrors();
 await runSpace();
 await runSpaceHibernation();
+await runRatings();
 await runLobbyWithdrawal();
 await runLobbySaltRouting();
 await runLobbyDiscovery();

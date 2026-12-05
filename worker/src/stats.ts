@@ -24,6 +24,9 @@ export class Stats extends DurableObject<Env> {
     if (url.pathname === '/event' && request.method === 'POST') {
       return this.event(request);
     }
+    if (url.pathname === '/rate' && request.method === 'POST') {
+      return this.rate(request);
+    }
     // Internal only (index.ts calls it); never exposed on a public route.
     // Generated once, so sharding is stable across Worker isolates even
     // before the owner sets LOBBY_SALT.
@@ -44,6 +47,7 @@ export class Stats extends DurableObject<Env> {
         updated_at: new Date().toISOString(),
         note: 'approximate live count of seated devices',
         roomsCreated: await this.roomsCreatedCount(),
+        rating: await this.rating(),
       });
     }
     return json({ error: 'not found' }, 404);
@@ -70,6 +74,30 @@ export class Stats extends DurableObject<Env> {
     } catch { /* keep the last known value */ }
     await this.ctx.storage.put('roomsCreated', { value, at: now });
     return value;
+  }
+
+  private async rating(): Promise<{ average: number | null; count: number }> {
+    const count = (await this.ctx.storage.get<number>('ratingCount')) ?? 0;
+    if (!count) return { average: null, count: 0 };
+    const sum = (await this.ctx.storage.get<number>('ratingSum')) ?? 0;
+    return { average: Math.round((sum / count) * 100) / 100, count };
+  }
+
+  private async rate(request: Request): Promise<Response> {
+    let body: { stars?: unknown };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return json({ error: 'bad request' }, 400);
+    }
+    if (typeof body.stars !== 'number' || !Number.isInteger(body.stars) || body.stars < 1 || body.stars > 5) {
+      return json({ error: 'bad request' }, 400);
+    }
+    const sum = ((await this.ctx.storage.get<number>('ratingSum')) ?? 0) + body.stars;
+    const count = ((await this.ctx.storage.get<number>('ratingCount')) ?? 0) + 1;
+    await this.ctx.storage.put('ratingSum', sum);
+    await this.ctx.storage.put('ratingCount', count);
+    return json({ average: Math.round((sum / count) * 100) / 100, count });
   }
 
   private async event(request: Request): Promise<Response> {

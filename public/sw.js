@@ -224,12 +224,40 @@ self.addEventListener('fetch', (event) => {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch { /* opaque payload */ }
-  if (!data || !data.spaceId) return; // unknown push shape — ignore quietly
+  if (!data) return;
   event.waitUntil((async () => {
+    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+
+    // ── Linked devices (hop): something is waiting in the mailbox ────────
+    // The payload is generic by design — the mailbox is blind, so the push
+    // is too: no kind, no size, no sender, no count. If the app is already
+    // visible the doorbell is enough; a notification on top of the screen
+    // the person is looking at would be noise.
+    if (data.hop) {
+      let visible = false;
+      for (const client of clientList) {
+        try { client.postMessage({ type: 'circle-items' }); } catch { /* client mid-close */ }
+        if (client.visibilityState === 'visible') visible = true;
+      }
+      if (visible) return 0;
+      await self.registration.showNotification(
+        typeof data.title === 'string' ? data.title : 'ShareTexts',
+        {
+          body: typeof data.body === 'string' ? data.body : 'Something is waiting for you.',
+          tag: 'hop-items', // one waiting notification, replaced not stacked
+          renotify: false,
+          icon: '/icon-192.png',
+          badge: '/icon-192.png',
+          data: { hop: true },
+        },
+      );
+      return clientList.length;
+    }
+
+    if (!data.spaceId) return 0; // unknown push shape — ignore quietly
     // Deduplicate: if this space's reminder notification is still showing,
     // replace it rather than stacking duplicates.
     const tag = 'space-reminder-' + data.spaceId;
-    const clientList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const title = typeof data.title === 'string' ? data.title : 'ShareTexts';
     const body = typeof data.body === 'string' ? data.body : 'Your space closes soon.';
     await self.registration.showNotification(title, {

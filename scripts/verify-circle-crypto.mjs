@@ -188,19 +188,50 @@ const b64u = (s) => S.b64u(enc.encode(s));
 /* ── 6. laziness: the crypto must not reach the entry chunk ─────────────── */
 {
   const fs = await import('node:fs');
-  const importer = fs.readFileSync('src/lib/circle/seal.ts', 'utf8');
-  // Nothing may import it statically yet — STEP 3 wires it behind dynamic
-  // import. If this file ever gains a static consumer, the entry chunk pays.
+  // The invariant that matters: the entry chunk must not PAY for the circle
+  // crypto. hop.ts statically imports seal.ts, but hop.ts is itself lazy —
+  // so the check is reachability: no STATIC import path from the entry point
+  // (src/main.tsx) to circle/seal.ts. Dynamic imports break the chain.
   const files = fs.readdirSync('src', { recursive: true }).filter((f) => /\.(ts|tsx)$/.test(f));
-  const staticImporters = [];
-  for (const rel of files) {
-    const p = `src/${String(rel).replace(/\\/g, '/')}`;
-    if (p.endsWith('circle/seal.ts')) continue;
+  const paths = files.map((f) => `src/${String(f).replace(/\\/g, '/')}`);
+  const resolveLocal = (from, spec) => {
+    if (!spec.startsWith('.')) return null;
+    const dir = from.split('/').slice(0, -1).join('/');
+    const parts = [];
+    for (const seg of `${dir}/${spec}`.split('/')) {
+      if (seg === '..') parts.pop();
+      else if (seg !== '.') parts.push(seg);
+    }
+    const base = parts.join('/');
+    for (const cand of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) {
+      if (paths.includes(cand)) return cand;
+    }
+    return null;
+  };
+  const staticEdges = new Map();
+  for (const p of paths) {
     const text = fs.readFileSync(p, 'utf8');
-    if (/^\s*import[^;]*['"][^'"]*circle\/seal['"]/m.test(text)) staticImporters.push(p);
+    const edges = [];
+    // Static imports only: `import ... from 'x'` or `import 'x'` at statement
+    // start. Dynamic import('x') never matches — it is not statement-anchored.
+    const re = /^\s*import\s+(?:[^'";]*?from\s+)?['"]([^'"]+)['"]/gm;
+    let m;
+    while ((m = re.exec(text))) {
+      const target = resolveLocal(p, m[1]);
+      if (target) edges.push(target);
+    }
+    staticEdges.set(p, edges);
   }
-  if (staticImporters.length === 0) pass('no static importer (entry chunk pays 0 bytes)');
-  else fail('no static importer (entry chunk pays 0 bytes)', staticImporters.join(', '));
+  const seen = new Set();
+  const stack = ['src/main.tsx'];
+  while (stack.length) {
+    const cur = stack.pop();
+    if (seen.has(cur)) continue;
+    seen.add(cur);
+    for (const next of staticEdges.get(cur) ?? []) stack.push(next);
+  }
+  if (!seen.has('src/lib/circle/seal.ts')) pass('entry chunk never reaches circle/seal.ts statically');
+  else fail('entry chunk never reaches circle/seal.ts statically', 'reachable from src/main.tsx');
 }
 
 void b64u;

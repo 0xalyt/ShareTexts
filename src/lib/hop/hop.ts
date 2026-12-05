@@ -26,6 +26,8 @@ import type { ItemKind } from '../circle/items';
 import type { ItemState } from '../itemState';
 import { DEVICE_NAME_KEY } from '../session/deviceIdentity';
 import { readHopCache, writeHopCache, type HopDevice, type HopLink } from './flag';
+import { CircleLive } from '../circle/live';
+import { disablePush, enablePush, pushSupport } from '../circle/push';
 
 /** The mailbox seals a whole item in memory; bigger files belong to a live room. */
 export const HOP_MAX_BYTES = 25 * 1024 * 1024;
@@ -213,7 +215,14 @@ export async function refreshDevices(): Promise<HopDevice[]> {
       label: labels.get(m.deviceId) ?? devices.find((d) => d.deviceId === m.deviceId)?.raw ?? '',
     })));
     devices = others.map((m) => ({ deviceId: m.deviceId, ...named.get(m.deviceId)! }));
-  } catch {
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? '';
+    if ((code === 'NOT_A_MEMBER' || code === 'NO_CIRCLE') && devices.length > 0) {
+      // The mailbox no longer counts this device as a member of a circle it
+      // was linked into: another member removed it. The link is over.
+      void endLinkLocally();
+      return [];
+    }
     // Offline: the last known list is still the truth as far as we know.
   }
   const unread = (await inboxItems(circleId)).filter((i) => i.mime !== HELLO_MIME && !i.seen).length;
@@ -369,10 +378,28 @@ async function linked(circleId: string): Promise<HopDevice[]> {
   return refreshDevices();
 }
 
+/** Remove one of the OTHER devices from the circle (any member may). */
+export async function removeLinkedDevice(deviceId: string): Promise<void> {
+  const circleId = await myCircleId();
+  if (!circleId) throw new HopError('UNKNOWN');
+  const { client } = await ctx();
+  await client.removeDevice(circleId, deviceId);
+  await refreshDevices().then(notify).catch(() => {});
+}
+
 /** Remove the link, and everything it brought, from this device only. */
 export async function unlink(): Promise<void> {
   const circleId = await myCircleId();
   if (!circleId) return;
+  dropLive();
+  // Tell the mailbox we are gone, so the other devices' lists update now
+  // instead of at the 30-day expiry. Best-effort: an offline unlink still
+  // forgets everything locally, and the server-side membership is a shell
+  // with no keys in it.
+  try {
+    const { client } = await ctx();
+    await Promise.allSettled([disablePush(client, circleId), client.leave(circleId)]);
+  } catch { /* offline unlink: local removal is the truth the user asked for */ }
   for (const item of await outboxItems(circleId)) {
     // A delivered item may already be off the mailbox (tidy); asking the
     // server to delete it again would only be an error.
@@ -558,6 +585,142 @@ export function subscribe(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/* ── the live line: instant instead of eventual ─────────────────────────── */
+
+let live: CircleLive | null = null;
+let liveCircle: string | null = null;
+let onlineNow: string[] = [];
+
+/** Device ids with an open line right now, as the mailbox sees them. */
+export function hopPresence(): string[] {
+  return onlineNow;
+}
+
+function dropLive(): void {
+  live?.stop();
+  live = null;
+  liveCircle = null;
+  onlineNow = [];
+}
+
+/**
+ * The circle has spoken about this device in the past tense: another member
+ * removed it, or the mailbox forgot the circle entirely. Either way the link
+ * is over here too — keeping the local half would only show a dead device
+ * list and a queue that can never move.
+ */
+async function endLinkLocally(): Promise<void> {
+  dropLive();
+  await unlink();
+}
+
+function handleLiveEvent(event: import('../circle/live').LiveEvent): void {
+  switch (event.t) {
+    case 'open':
+      // The line just (re)authenticated: whatever happened while it was down
+      // is waiting in the mailbox. One sync pays for the whole gap.
+      void syncNow();
+      break;
+    case 'hello':
+    case 'presence':
+      onlineNow = event.online;
+      notify();
+      break;
+    case 'item':
+      // Something landed. The pull loop would find it within its interval;
+      // finding it NOW is the difference between instant and eventual.
+      void refreshInbox().catch(() => {});
+      break;
+    case 'ack':
+      void syncDelivered().then(notify).catch(() => {});
+      break;
+    case 'gone':
+    case 'members':
+    case 'pending':
+      void refreshDevices().then(notify).catch(() => {});
+      break;
+    case 'removed':
+      void endLinkLocally();
+      break;
+    case 'closed':
+      break;
+  }
+}
+
+async function ensureLive(): Promise<void> {
+  const circleId = await myCircleId();
+  if (!circleId) {
+    dropLive();
+    return;
+  }
+  if (live && liveCircle === circleId) {
+    live.nudge();
+    return;
+  }
+  dropLive();
+  const { client } = await ctx();
+  liveCircle = circleId;
+  live = new CircleLive(client, circleId, handleLiveEvent);
+  live.start();
+}
+
+/* ── push: waking a device whose app is closed ──────────────────────────── */
+
+interface CircleCapabilities {
+  push?: boolean;
+  pushKey?: string | null;
+}
+let capsCache: { at: number; caps: CircleCapabilities } | null = null;
+
+async function capabilities(): Promise<CircleCapabilities> {
+  if (capsCache && Date.now() - capsCache.at < 60 * 60 * 1000) return capsCache.caps;
+  try {
+    const res = await fetch(`${CIRCLE_ORIGIN}/circle/capabilities`, { credentials: 'omit' });
+    if (!res.ok) return capsCache?.caps ?? {};
+    const caps = (await res.json()) as CircleCapabilities;
+    capsCache = { at: Date.now(), caps };
+    return caps;
+  } catch {
+    return capsCache?.caps ?? {};
+  }
+}
+
+/**
+ * Turn on wake-up notifications for this device. Must be called from a user
+ * gesture (the browser's permission sheet demands one). Returns whether the
+ * device can actually be woken — the UI words the answer, not this file.
+ */
+export async function enableHopPush(text: { title: string; body: string }): Promise<'yes' | 'no'> {
+  const circleId = await myCircleId();
+  if (!circleId) return 'no';
+  const caps = await capabilities();
+  if (!caps.push || !caps.pushKey) return 'no';
+  const { client } = await ctx();
+  const result = await enablePush(client, circleId, caps.pushKey, text).catch(() => 'no-subscribe' as const);
+  return result === 'yes' ? 'yes' : 'no';
+}
+
+/**
+ * Silently (re)register push when permission was granted before. Browsers
+ * rotate endpoints; a stale subscription on the mailbox means the wake-up
+ * never arrives, so every cold start refreshes it without asking anyone.
+ */
+async function keepPushFresh(): Promise<void> {
+  try {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    if ((await pushSupport()) !== 'yes') return;
+    const circleId = await myCircleId();
+    if (!circleId) return;
+    const caps = await capabilities();
+    if (!caps.push || !caps.pushKey) return;
+    const { client } = await ctx();
+    await enablePush(client, circleId, caps.pushKey, { title: 'ShareTexts', body: 'Something is waiting for you' });
+  } catch {
+    // Push is a bonus layer over the live line and the pull loop, never a
+    // reason the rest of linking should fail.
+  }
+}
+
 let started = false;
 
 /** Start pulling and sending. Safe to call from every surface; runs once. */
@@ -570,6 +733,16 @@ export function startHop(): void {
   startInbox();
   startOutbox();
   void refreshDevices().then(notify).catch(() => {});
+  void ensureLive().catch(() => {});
+  void keepPushFresh().catch(() => {});
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      void ensureLive().catch(() => {});
+    }
+  });
+  window.addEventListener('online', () => {
+    void ensureLive().catch(() => {});
+  });
 }
 
 let tidiedAt = 0;

@@ -258,6 +258,9 @@ export async function pullInbox(): Promise<PullResult[]> {
       );
       const fresh = items
         .filter((m: CircleItemMeta) => m.fromDevice !== identity.deviceId)
+        // An item whose chunks are still landing is not mail yet: pulling it
+        // now 404s on the missing pieces and the retry storm costs everyone.
+        .filter((m: CircleItemMeta) => m.ready !== false)
         .filter((m: CircleItemMeta) => !m.acked.includes(identity.deviceId))
         .sort((a: CircleItemMeta, b: CircleItemMeta) => a.createdAt - b.createdAt);
 

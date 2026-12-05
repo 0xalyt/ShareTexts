@@ -51,6 +51,8 @@ export interface CircleItemMeta {
   chunks: number;
   createdAt: number;
   acked: string[];
+  /** False while chunks are still uploading; pulling early would 404 mid-way. */
+  ready?: boolean;
 }
 
 export interface InviteRecord {
@@ -304,6 +306,63 @@ export class CircleClient {
 
   ack(circleId: string, itemId: string, ack = true): Promise<{ ok: boolean }> {
     return this.call('POST', circleId, `/item/${itemId}`, { json: { ack } });
+  }
+
+  /** Leave the circle entirely: membership, wrap, sockets and push go away. */
+  leave(circleId: string): Promise<{ ok: boolean }> {
+    return this.call('POST', circleId, '/leave', { json: {} });
+  }
+
+  /** Remove another device from the circle (any member may). */
+  removeDevice(circleId: string, deviceId: string): Promise<{ ok: boolean }> {
+    return this.call('POST', circleId, '/remove', { json: { deviceId } });
+  }
+
+  /** Store this device's Web Push subscription; the server uses it to wake us. */
+  putPush(
+    circleId: string,
+    sub: { endpoint: string; p256dh: string; auth: string; title?: string; body?: string },
+  ): Promise<{ ok: boolean }> {
+    return this.call('POST', circleId, '/push', { json: sub });
+  }
+
+  deletePush(circleId: string): Promise<{ ok: boolean }> {
+    return this.call('DELETE', circleId, '/push');
+  }
+
+  /**
+   * The signed first frame of the live line. The proof is exactly the string
+   * every other route carries in headers, because a browser WebSocket cannot
+   * set headers — so the signature rides inside the socket instead of the URL.
+   */
+  async liveAuthFrame(circleId: string): Promise<string> {
+    const path = `/circle/${circleId}/live`;
+    const time = Date.now() + this.skewMs;
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
+    const digest = hex(await crypto.subtle.digest('SHA-256', new Uint8Array(0)));
+    const sig = await crypto.subtle.sign(
+      { name: 'ECDSA', hash: 'SHA-256' }, this.identity.sign,
+      new TextEncoder().encode(`GET
+${path}
+${digest}
+${time}
+${nonce}`),
+    );
+    return JSON.stringify({ deviceId: this.identity.deviceId, time, nonce, sig: b64u(sig) });
+  }
+
+  /** The live line said our clock is off; apply the correction it carried. */
+  correctClock(serverNow: number): void {
+    this.skewMs = serverNow - Date.now();
+    writeSkew(this.skewMs);
+  }
+
+  get deviceId(): string {
+    return this.identity.deviceId;
+  }
+
+  get origin(): string {
+    return this.baseUrl;
   }
 
   /** Sign a membership-log entry body with this device (the chain's half). */

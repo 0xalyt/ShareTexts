@@ -26,6 +26,18 @@ export const CIRCLE_LIMITS = {
   clockSkewMs: 60 * 1000,
   /** Nonce memory (ADR: 5 minutes). */
   nonceWindowMs: 5 * 60 * 1000,
+  /** Total sealed bytes retained in one circle. */
+  bytesPerCircle: 512 * 1024 * 1024,
+  /** Pending joiners waiting for approval. */
+  pendingPerCircle: 5,
+  /** Live sockets one device may hold open. */
+  socketsPerDevice: 4,
+  /** Public keys and signatures, as serialized text. */
+  keyChars: 512,
+  /** One wrapped circle key, as serialized text. */
+  wrapChars: 4096,
+  /** How often an idle mailbox sweeps nonces, invites and pending joiners. */
+  sweepMs: 10 * 60 * 1000,
   /** Hard request body cap: one chunk plus headers. */
   bodyBytes: 1024 * 1024 + 8192,
 } as const;

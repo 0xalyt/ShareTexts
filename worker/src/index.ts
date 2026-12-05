@@ -334,9 +334,10 @@ const routes = {
         itemsPerCircle: CIRCLE_LIMITS.itemsPerCircle,
         itemTtlDays: Math.round(CIRCLE_LIMITS.itemTtlMs / 86_400_000),
         membersPerCircle: CIRCLE_LIMITS.membersPerCircle,
+        bytesPerCircle: CIRCLE_LIMITS.bytesPerCircle,
+        live: true,
         push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT),
-        // The budget guard is not built yet; saying so is better than a number
-        // the server does not actually enforce.
+        pushKey: env.VAPID_PUBLIC_KEY ?? null,
         heavyDay: false,
       }, 200, cors);
     }
@@ -349,6 +350,13 @@ const routes = {
       if (!m) return json({ error: 'Not found' }, 404, cors);
       const internal = new Request('https://internal' + path + url.search, request);
       const id = env.CIRCLES.idFromName(m[1].toLowerCase());
+      if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
+        // WebSocket handshakes follow the same origin policy as /ws, and a 101
+        // is not a writable Response object - copying it or adding CORS would
+        // destroy the upgrade.
+        if (!originAllowed(request, env)) return json({ error: 'Origin not allowed' }, 403);
+        return env.CIRCLES.get(id).fetch(internal);
+      }
       const res = await env.CIRCLES.get(id).fetch(internal);
       // The DO speaks plain JSON; the browser needs the origin headers too, or
       // every mailbox call from the app fails at the CORS step.
@@ -416,6 +424,25 @@ const routes = {
       });
     }
 
+    if (path === '/rating' && request.method === 'POST') {
+      if (!(await rateLimited(env, 'rating', clientIp(request)))) {
+        return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
+      }
+      let stars: unknown;
+      try { stars = ((await request.json()) as { stars?: unknown }).stars; } catch { stars = undefined; }
+      if (typeof stars !== 'number' || !Number.isInteger(stars) || stars < 1 || stars > 5) {
+        return json({ error: 'BAD_RATING' }, 400, cors);
+      }
+      const rateRes = await env.STATS.get(env.STATS.idFromName('stats')).fetch(new Request('https://internal/rate', {
+        method: 'POST',
+        body: JSON.stringify({ stars }),
+      }));
+      statsCache = null;
+      if (!rateRes.ok) return json({ error: 'FAILED' }, 502, cors);
+      const payload = await rateRes.json() as { average: number | null; count: number };
+      return json({ average: payload.average, count: payload.count }, 200, cors);
+    }
+
     if (path === '/stats') {
       // Live seated-device count for the landing-page social-proof widget
       // (see stats.ts). Public by design — it reveals only aggregate
@@ -438,7 +465,7 @@ const routes = {
 
     return json({
       name: 'sharetext-signaling',
-      endpoints: ['/health', '/ws', '/lookup', '/resolve-short', '/api/push', '/api/event', '/space-code/check', '/space/join-code', '/space/:id/*', '/space-ws'],
+      endpoints: ['/health', '/ws', '/lookup', '/resolve-short', '/api/push', '/api/event', '/space-code/check', '/space/join-code', '/space/:id/*', '/space-ws', '/rating'],
     }, 200, cors);
   },
 };
@@ -580,7 +607,13 @@ async function rateLimited(env: Env, scope: string, ip: string): Promise<boolean
   // isolates leases one at a time, so nothing is stranded where they never
   // return; only a key that keeps landing here earns bigger leases.
   const used = live?.used ?? 0;
-  const stub = env.REGISTRY.get(env.REGISTRY.idFromName('registry-' + dayKey()));
+  // The day shard resets its counters at UTC midnight, which is fine for
+  // per-minute and per-hour scopes but quietly shortens the rating scope's
+  // 24-hour window. Ratings are rare (five a day at most), so they lease
+  // from one stable object instead — the window the limit promises is the
+  // window the caller gets.
+  const shard = scope === 'rating' ? 'registry-rating' : 'registry-' + dayKey();
+  const stub = env.REGISTRY.get(env.REGISTRY.idFromName(shard));
   const res = await stub.fetch(
     new Request('https://internal/rate-lease', {
       method: 'POST',
