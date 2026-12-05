@@ -22,7 +22,7 @@
  */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { launchBrowser, URL, readLiveCode, sleep } from './lib.mjs';
+import { launchBrowser, URL, readLiveCode, showPairingCode, sleep } from './lib.mjs';
 import { browserDiagnostics } from './browser-diagnostics.mjs';
 
 const browser = await launchBrowser();
@@ -108,6 +108,7 @@ try {
 
   await A.goto(process.env.URL || URL, { waitUntil: 'domcontentloaded' });
   await A.getByTestId('home-send').click();
+  await showPairingCode(A);
   await A.getByTestId('pairing-code').waitFor({ timeout: 45000 });
   const code = await readLiveCode(A);
   await B.goto(process.env.URL || URL, { waitUntil: 'domcontentloaded' });
@@ -159,6 +160,11 @@ try {
     console.log(`S6: receiver at ${((p.acked / p.total) * 100) | 0}% — reloading`);
     await B.reload({ waitUntil: 'domcontentloaded' });
     await rejoined(B, 'S6 receiver');
+    // The receiver reloaded — its consent memory died with the page, so
+    // the resumed offer honestly asks once more. (S7 must NOT ask: the
+    // receiver's page never reloaded there, and the transfer completing
+    // without a click is itself the regression proof.)
+    await acceptOnB(file);
     await assertVerifiedBytes(B, file);
     console.log(`PASS S6 receiver reload: byte-identical after renegotiation (${file.buffer.length} bytes)`);
     results.push('S6');
@@ -177,6 +183,7 @@ try {
     ]);
     await rejoined(A, 'S8 sender');
     await rejoined(B, 'S8 receiver');
+    await acceptOnB(file);
     await assertVerifiedBytes(B, file);
     await sleep(2500);
     assert.equal(await sendablesCount(A), 0, 'S8: sendable must be cleaned after completion');

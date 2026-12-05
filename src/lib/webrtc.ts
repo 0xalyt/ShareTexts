@@ -197,6 +197,14 @@ interface PartialReceive {
 }
 const partialReceives = new Map<string, PartialReceive>();
 const completedReceives = new Map<string, number>();
+// Consent is consent: the person accepted THIS transfer id, and a link
+// dropping and re-forming underneath it (the sender reloaded, the network
+// flapped) must not ask them again — the re-formed PeerManager would
+// otherwise hold an empty set, the byte gate at the chunk handler would
+// drop every resumed chunk, and the offer dialog would reappear for a
+// file already accepted. Module scope, like the partial state it guards;
+// bounded, and cancelled ids are forgotten so a re-offer asks honestly.
+const acceptedFileOffers = new Set<string>();
 
 function rememberCompletedReceive(transferId: string, total: number) {
   completedReceives.set(transferId, total);
@@ -258,6 +266,7 @@ export function clearTransferState(transferId: string) {
   // blob URL may still be live for the user to download.
   if (p && p.received < p.total) void p.ready.then(() => closeOpfsSink(p.opfs));
   partialReceives.delete(transferId);
+  acceptedFileOffers.delete(transferId);
   sendProgress.delete(transferId);
   ackWaiters.delete(transferId);
 }
@@ -270,6 +279,7 @@ export function clearAllTransferState() {
   }
   partialReceives.clear();
   completedReceives.clear();
+  acceptedFileOffers.clear();
   sendProgress.clear();
   ackWaiters.clear();
   orphanChunks.clear();
@@ -480,7 +490,6 @@ export class PeerManager {
   private peerFileOffers: boolean | null = null;
   private outgoingFileOffers = new Map<string, (accepted: boolean) => void>();
   private incomingFileOffers = new Map<string, (accepted: boolean) => void>();
-  private acceptedFileOffers = new Set<string>();
   private offeredBinaryTransfers = new Map<string, number>();
   public onFileOffer: ((offer: FileOffer, respond: (accepted: boolean) => void) => void) | null = null;
   public onFileOfferEnd: ((transferId: string, accepted: boolean) => void) | null = null;
@@ -931,7 +940,7 @@ export class PeerManager {
         if (typeof inner.transferId === 'string') {
           this.incomingFileOffers.get(inner.transferId)?.(false);
           this.offeredBinaryTransfers.delete(inner.transferId);
-          this.acceptedFileOffers.delete(inner.transferId);
+          acceptedFileOffers.delete(inner.transferId);
           diag('transfer.cancelled', true, inner.transferId.slice(0, 8));
           clearTransferState(inner.transferId);
           this.transferControllers.get(inner.transferId)?.abort();
@@ -947,15 +956,15 @@ export class PeerManager {
         if (this.incomingFileOffers.has(transferId)) return;
         // A fresh link may be recovering a lost final acknowledgement, not
         // delivering another file. Keep the existing download intact.
-        if (this.acceptedFileOffers.has(transferId) || completedReceives.has(transferId)) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: true }); return; }
+        if (acceptedFileOffers.has(transferId) || completedReceives.has(transferId)) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: true }); return; }
         if (!this.onFileOffer || this.incomingFileOffers.size >= MAX_PENDING_FILE_OFFERS) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: false }); return; }
         const timer = setTimeout(() => respond(false), 120_000);
         const respond = (accepted: boolean) => {
           if (!this.incomingFileOffers.delete(transferId)) return;
           clearTimeout(timer);
           if (accepted) {
-            this.acceptedFileOffers.add(transferId);
-            if (this.acceptedFileOffers.size > 128) this.acceptedFileOffers.delete(this.acceptedFileOffers.values().next().value!);
+            acceptedFileOffers.add(transferId);
+            if (acceptedFileOffers.size > 128) acceptedFileOffers.delete(acceptedFileOffers.values().next().value!);
             // Consent is not a byte slot. Leave queued metadata lightweight;
             // its first chunk opens the sink when the sender actually starts.
           } else {
@@ -1233,7 +1242,7 @@ export class PeerManager {
       // active bytes should consume the bounded set of receive sinks.
       this.offeredBinaryTransfers.set(transferId, totalChunks);
       if (this.offeredBinaryTransfers.size > 128) this.offeredBinaryTransfers.delete(this.offeredBinaryTransfers.keys().next().value!);
-      if (this.acceptedFileOffers.has(transferId) && orphanChunks.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
+      if (acceptedFileOffers.has(transferId) && orphanChunks.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
       return;
     }
     this.registerBinaryTransfer(transferId, totalChunks);
@@ -1365,7 +1374,7 @@ export class PeerManager {
       const transferId = bytesToUuid(transferIdBytes);
       // Enforce consent here, not just in a cooperative sender's byte loop.
       // Drop early chunks rather than buffering and replaying them on Accept.
-      if (this.peerFileOffers === true && !this.acceptedFileOffers.has(transferId)) return;
+      if (this.peerFileOffers === true && !acceptedFileOffers.has(transferId)) return;
       if (completedReceives.has(transferId)) return;
       const sequence = view.getUint32(16, true);
       const payload = data.slice(20);
@@ -1655,7 +1664,7 @@ export class PeerManager {
   public cancelTransfer(transferId: string) {
     this.incomingFileOffers.get(transferId)?.(false);
     this.offeredBinaryTransfers.delete(transferId);
-    this.acceptedFileOffers.delete(transferId);
+    acceptedFileOffers.delete(transferId);
     this.transferControllers.get(transferId)?.abort();
     clearTransferState(transferId);
     this.incomingTextTransfers.delete(transferId);
@@ -2183,7 +2192,6 @@ export class PeerManager {
     this.transferControllers.forEach(c => c.abort(new TransferInterruptedError()));
     this.transferControllers.clear();
     for (const respond of this.incomingFileOffers.values()) respond(false);
-    this.acceptedFileOffers.clear();
     this.offeredBinaryTransfers.clear();
     if (this.retryTimer) clearInterval(this.retryTimer);
     if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);
