@@ -46,7 +46,7 @@
     "verify:icons": "node scripts/verify-icons.mjs",
     "verify:bigfile": "node scripts/verify-bigfile.mjs",
     "verify:multidevice": "node scripts/verify-multidevice.mjs",
-    "verify:chaos": "node scripts/verify-chaos.mjs",
+    "verify:chaos-matrix": "node scripts/verify-chaos.mjs",
     "verify:no-flash": "node scripts/verify-no-flash.mjs",
     "verify:room-feed": "node scripts/verify-room-feed.mjs",
     "verify:circle-crypto": "node scripts/verify-circle-crypto.mjs",

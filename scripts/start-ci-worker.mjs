@@ -4,7 +4,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 mkdirSync('audit', { recursive: true });
 const health = async () => {
-  try { return (await fetch('http://localhost:8787/health', { signal: AbortSignal.timeout(1000) })).ok; }
+  // A cold miniflare on a loaded machine answers /health in seconds, not
+  // milliseconds — the log shows 2-16 s responses on this very box while the
+  // behavioral gates still pass green once it is up. A dead worker never
+  // answers at all, so a generous probe costs nothing but patience.
+  try { return (await fetch('http://localhost:8787/health', { signal: AbortSignal.timeout(10_000) })).ok; }
   catch { return false; }
 };
 if (process.argv.includes('--restart')) {
