@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from '../lib/SessionContext';
+import { copyText } from '../lib/clipboard';
 import { useTheme } from '../lib/theme';
 import { LANGS, useI18n } from '../lib/i18n';
 import { fmtTime, localeOf } from '../lib/format';
@@ -189,7 +190,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
             const url = session.roomId
               ? `${window.location.origin}/s/${shortCodeOf(session.roomId)}`
               : window.location.origin;
-            void navigator.clipboard.writeText(url).catch(() => {});
+            void copyText(url);
           },
         },
         {
@@ -199,7 +200,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
             // Copy the room's text straight from session state — works even
             // if the "Copy All" pill is scrolled away or unmounted.
             const texts = session.messages.map(m => m.text).filter(s => s.trim());
-            if (texts.length > 0) void navigator.clipboard.writeText(texts.join('\n\n')).catch(() => {});
+            if (texts.length > 0) void copyText(texts.join('\n\n'));
           },
         },
         {
@@ -210,7 +211,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
           // the current window.
           run: () => {
             if (!session.secret) return;
-            void navigator.clipboard.writeText(generateTOTP(session.secret, session.createdAt)).catch(() => {});
+            void copyText(generateTOTP(session.secret, session.createdAt));
           },
         },
         {

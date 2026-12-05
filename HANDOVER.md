@@ -509,3 +509,69 @@ lost either way.
    clocked entries, room re-reports, and the zombie sweep. See above.
 4. RESOLVED this session: the old verify-resume.mjs paper gate is deleted
    and `npm run test:resume` drives the byte-verified gate instead.
+
+## 2026-12-06 — PQC + zero-knowledge session, audit backlog
+
+### Shipped this session
+- **Hybrid post-quantum circle wraps** (X25519-classical P-256 ECDH + ML-KEM-768
+  through one HKDF, `v2.` wire format, per-device negotiation, classical v1
+  fallback intact). Proven 25/25 against the real DO: `scripts/verify-circle-pairing.mjs`.
+  Honest boundaries documented in `docs/pqc.md` — KEM private keys are
+  IndexedDB bytes, not non-extractable; v1 circles are NOT PQ-protected.
+- **Zero-knowledge proven**: `npm run verify:zk` — hermetic real-Worker scan of
+  every durable byte: ciphertext present (positive control), plaintext canary /
+  circle key / join secret / signing key / KEM private key all absent. 11/11.
+  claims.md P1 moved to PROVEN for Circle scope only. Rooms stay in-transit.
+- **Audit-driven fixes**: OPFS bitmap reservation now releases on chunk failure
+  (a transient decrypt/write error no longer permanently stalls a disk-backed
+  receive) + one finalization retry; `fileIntegrity` fallback now computes TRUE
+  SHA-256 (was hash-of-hashes — two browsers could disagree on identical bytes);
+  clipboard actions no longer lie (shared `src/lib/clipboard.ts` copyText with
+  textarea fallback; false "copied" states dead in SingleScreenApp/CommandBar);
+  room registry registration checks status and retries once (the
+  room-exists-but-code-never-resolves bug class).
+
+### Prioritized audit backlog (two deep read-only audits, 2026-12-06)
+Ordered by user impact. Full findings in session history — dense, evidenced.
+
+1. **webrtc control-plane error swallowing** (`webrtc.ts:925-931,1347-1359,1675-1704`):
+   control decrypt/parse/handler failures and sendControl failures are dropped;
+   ACKs/offers/cancels can silently never leave. State machines can't tell.
+2. **Persistence failures invisible**: transferStore write failures (resumable
+   bytes, resume floor, received files), session persistence, space credentials
+   (`space/api.ts:75-77` — create/join can lose its token immediately),
+   SessionContext rename never reaching peers (`:1281-1291` — sendHello re-reads
+   localStorage). Needs an observable-degraded-durability surface.
+3. **Short bearer credentials**: `/s/<8-hex>` (32 bits!) discloses full room
+   credentials incl. secret; 8-char space codes yield the plaintext access token
+   via join-code. Only 20 guesses/min/IP protects them. Design direction:
+   one-time join tickets or approval-mediated joins; minimum: per-code throttles.
+   Also: space codes are LOGGED in full (`worker/src/space.ts:555`), filenames
+   logged at upload completion (`:713,:783`).
+4. **outbox poisoned-item cascade** (`outbox.ts:495-535`): payloadReader outside
+   per-item try — one bad item aborts the whole pass, outer catch swallows.
+5. **space.ts R2 delete ordering** (`:871-875`): metadata deleted even when R2
+   deletion fails → orphaned bytes the cleanup can no longer find.
+6. **Duplicate implementations** (user's core complaint): SHA-256 ×3 + hex ×7,
+   base64url VAPID decoders ×2, IDB open helpers ×5, device-name classifiers ×3.
+   Canonical candidates identified: circle/sha256.ts, circle/idb.ts. Dead legacy
+   cluster: items.ts sealItem/openItem/packItem/unpackItem (non-streaming).
+   `getTransferState` is written-but-never-read in production — either the
+   resume-floor read path is missing or the writes are dead work. INVESTIGATE.
+7. **No aggregate abuse quotas**: per-minute IP limits only; nothing caps total
+   rooms/spaces/items/bytes/day. Registry lookup scans ALL rooms per lookup —
+   cost grows linearly with active rooms.
+8. **Validation gaps**: SIGNAL_MAX never enforced as a hard cap; pre-auth socket
+   frames uncapped; no schema validation anywhere in worker (casts, not checks);
+   `/api/event` body uncapped; multipart SHA-256 never verified server-side.
+9. **Worker header normalization**: several response paths lose even baseline
+   headers (`/space-code/check`, `/api/push`, `/api/event`, circle chunk
+   downloads, lobby errors). Needs a final response-wrapper discipline.
+10. **Docs staleness**: PROTOCOL.md "worker mints room secret" wrong for
+    Cloudflare path (client generates, sends to worker); security.md TOTP/TTL/cap
+    numbers stale; space token "stored only as hashes" false while active;
+    no docs/THREAT-MODEL.md or docs/CRYPTO.md yet. Space subscription endpoints
+    lack Circle's push-host allowlist (blind egress primitive).
+11. **CSP**: add `object-src 'none'`; consider narrower connect-src; ws: cleartext
+    only needed in dev.
+

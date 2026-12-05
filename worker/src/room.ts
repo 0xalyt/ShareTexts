@@ -640,16 +640,24 @@ export class Room extends DurableObject<Env> {
   }
 
   private async registerInRegistry(r: RoomState) {
-    try {
-      const stub = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-' + dayKey(r.createdAt)));
-      await stub.fetch(
-        new Request('https://internal/register', {
-          method: 'POST',
-          body: JSON.stringify({ roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, expiresAt: r.expiresAt }),
-        })
-      );
-    } catch {
-      log('registry register failed', r.roomId.slice(0, 8));
+    // The registry is what makes the pairing code and the /s/<short> link
+    // resolve. A swallowed failure here manufactures the worst user-facing
+    // bug class: a room that exists but can never be joined. The status is
+    // checked (a 500 is not success), and one retry absorbs the common case —
+    // a cold registry DO waking up behind the room's creation.
+    const stub = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-' + dayKey(r.createdAt)));
+    const body = JSON.stringify({ roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, expiresAt: r.expiresAt });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await stub.fetch(
+          new Request('https://internal/register', { method: 'POST', body })
+        );
+        if (res.ok) return;
+        log('registry register rejected', r.roomId.slice(0, 8), res.status);
+      } catch {
+        log('registry register failed', r.roomId.slice(0, 8));
+      }
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
     }
   }
 

@@ -16,6 +16,7 @@
  */
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useSession } from '../lib/SessionContext';
+import { copyText } from '../lib/clipboard';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
@@ -1086,11 +1087,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // createSession). The ref keeps every caller honest.
   const shareUrlRef = useRef('');
   shareUrlRef.current = shareUrl;
-  const copyLink = async () => { try { await navigator.clipboard.writeText(shareUrlRef.current); } catch {} setCopiedLink(true); setTimeout(() => setCopiedLink(false), 2000); };
+  const copyLink = async () => { if (!await copyText(shareUrlRef.current)) return; setCopiedLink(true); setTimeout(() => setCopiedLink(false), 2000); };
   // "Share link" fallback chip: reuse the live room if one exists, otherwise
   // create it, then copy — the link chip must never silently do nothing.
 
-  const copyCode = async () => { const c = session.secret ? generateTOTP(session.secret, session.createdAt) : ''; try { await navigator.clipboard.writeText(c); } catch {} setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); };
+  const copyCode = async () => { const c = session.secret ? generateTOTP(session.secret, session.createdAt) : ''; if (!await copyText(c)) return; setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); };
   const handleQRScan = useCallback((text: string) => {
     try {
       const url = new URL(text);

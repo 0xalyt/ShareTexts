@@ -1431,23 +1431,41 @@ export class PeerManager {
 
           if (transfer.received === transfer.total) {
             diag('transfer.received_complete', true, transferId.slice(0, 8));
-            try {
-              await opfs.writable.close();
-              // Grab the finished file from disk — the File is disk-backed, so
-              // a multi-GB blob costs no extra RAM on this device. The blob URL
-              // keeps the File alive for download; the sweep removes the OPFS
-              // backing after a grace period so the browser's storage quota
-              // isn't eaten by finished transfers.
-              const file = await opfs.handle.getFile();
+            // close() can fail transiently (quota pressure, a browser-internal
+            // flush race). Every byte is already written, so one retry after a
+            // beat is cheap and turns most would-be-silent losses into finishes.
+            let file = null;
+            for (let attempt = 0; attempt < 2 && !file; attempt++) {
+              try {
+                if (attempt > 0) await new Promise((r) => setTimeout(r, 800));
+                if (attempt > 0) {
+                  // a failed close() leaves the writable broken; reopen one
+                  const fresh = await opfs.handle.createWritable({ keepExistingData: true });
+                  await fresh.close();
+                } else {
+                  await opfs.writable.close();
+                }
+                file = await opfs.handle.getFile();
+              } catch (e) {
+                console.error("Failed to finalize OPFS receive", e);
+              }
+            }
+            if (file) {
+              // The File is disk-backed, so a multi-GB blob costs no extra RAM
+              // on this device. The sweep removes the OPFS backing after a
+              // grace period so storage quota isn't eaten by finished transfers.
               rememberCompletedReceive(transferId, transfer.total);
               transfer.updatedAt = Date.now();
               scheduleOpfsSweep(opfs);
               if (this.onFileComplete) this.onFileComplete(transferId, file);
-            } catch (e) {
-              console.error("Failed to finalize OPFS receive", e);
             }
           }
         } catch (e) {
+          // Release the reservation: the chunk never landed on disk, so the
+          // bit must not claim it did. The sender retransmits whatever the
+          // ACK floor has not passed — a transient decrypt/write failure
+          // heals instead of permanently stalling the receive.
+          opfs.bitmap[sequence] = 0;
           console.error("Failed to decrypt binary chunk", e);
         }
         return;

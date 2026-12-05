@@ -24,15 +24,16 @@ export async function sha256Hex(blob: Blob): Promise<string> {
   try {
     return toHex(await crypto.subtle.digest('SHA-256', blob as unknown as BufferSource));
   } catch {
-    // Fallback — chunk-combined digest.
-    const CH = 64 * 1024;
-    const n = Math.ceil(blob.size / CH);
-    const parts = new Uint8Array(n * 32);
-    for (let i = 0; i < n; i++) {
-      const slice = blob.slice(i * CH, Math.min(blob.size, (i + 1) * CH));
-      const d = new Uint8Array(await crypto.subtle.digest('SHA-256', await slice.arrayBuffer()));
-      parts.set(d, i * 32);
+    // Fallback — true streaming SHA-256 over the file bytes. It MUST produce
+    // the same digest as the fast path: a chunk-combined hash-of-hashes would
+    // be a different construction, and a sender on one path and a receiver on
+    // the other would disagree about identical bytes.
+    const { Sha256Stream, hexOf } = await import('../circle/sha256');
+    const stream = new Sha256Stream();
+    const CH = 1024 * 1024;
+    for (let off = 0; off < blob.size; off += CH) {
+      stream.update(new Uint8Array(await blob.slice(off, Math.min(blob.size, off + CH)).arrayBuffer()));
     }
-    return toHex(await crypto.subtle.digest('SHA-256', parts));
+    return hexOf(stream.final());
   }
 }
