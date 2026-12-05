@@ -86,6 +86,10 @@ interface PayloadRecord {
   type?: string;
   blob?: Blob;
   pieces?: number;
+  /** When this piece was written — the orphan sweep's only clock. Missing on
+   *  records written before the field existed, which correctly reads as
+   *  ancient: they can only be orphans of sessions long dead. */
+  at?: number;
 }
 
 /** Below this, holding the payload in memory is simply fine and nothing
@@ -123,7 +127,7 @@ function makePieceSink(key: string) {
     const d = await db();
     await new Promise<void>((resolve, reject) => {
       const t = d.transaction(PAYLOADS, 'readwrite');
-      t.objectStore(PAYLOADS).put({ key: `${key}/${count}`, bytes: exactBuffer(piece) });
+      t.objectStore(PAYLOADS).put({ key: `${key}/${count}`, bytes: exactBuffer(piece), at: Date.now() });
       t.oncomplete = () => resolve();
       t.onerror = () => reject(t.error);
     });
@@ -319,6 +323,61 @@ export async function clearInbox(circleId?: string): Promise<void> {
         const ps = String(pk);
         if (doomed.some((k) => ps.startsWith(`${k}/`))) t.objectStore(PAYLOADS).delete(pk);
       }
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Orphan pieces: a page that dies mid-download — reload, crash, kill — never
+ * runs discard(), so the pieces it spilled sit in the store with no parent
+ * meta record. Nothing else ever finds them: even clearInbox only sweeps
+ * pieces whose parent key exists. They are invisible, permanent, and a big
+ * interrupted download is a lot of disk.
+ *
+ * Reaping is safe because of what an orphan IS: the execution context that
+ * was writing it is dead by definition, so nothing can ever resume appending
+ * to it — a retried download starts over at piece 0 and simply overwrites.
+ * The one dangerous fantasy is a download that stops writing for hours and
+ * then continues; it does not exist, because chunk retries exhaust in
+ * seconds once the network is gone and a failed pull discards. Twenty-four
+ * hours of silence is therefore not a pause, it is a corpse.
+ *
+ * Groups reap atomically — either every piece of a prefix goes or none do —
+ * so a live download can never lose some of its pieces to a partial sweep.
+ */
+const ORPHAN_PIECE_MS = 24 * 60 * 60 * 1000;
+
+export async function sweepOrphanPieces(): Promise<void> {
+  const db = await open();
+  try {
+    const rows = await new Promise<PayloadRecord[]>((resolve, reject) => {
+      const t = db.transaction(PAYLOADS, 'readonly');
+      const r = t.objectStore(PAYLOADS).getAll();
+      r.onsuccess = () => resolve(r.result as PayloadRecord[]);
+      r.onerror = () => reject(r.error);
+    });
+    const liveKeys = new Set(rows.filter((r) => !/\/\d+$/.test(r.key)).map((r) => r.key));
+    const groups = new Map<string, { newest: number; keys: string[] }>();
+    for (const row of rows) {
+      const m = /^(.*)\/(\d+)$/.exec(row.key);
+      if (!m) continue;
+      const group = groups.get(m[1]) ?? { newest: 0, keys: [] };
+      group.newest = Math.max(group.newest, row.at ?? 0);
+      group.keys.push(row.key);
+      groups.set(m[1], group);
+    }
+    const cutoff = Date.now() - ORPHAN_PIECE_MS;
+    const doomed = [...groups.entries()].filter(
+      ([prefix, group]) => !liveKeys.has(prefix) && group.newest < cutoff,
+    );
+    if (!doomed.length) return;
+    await new Promise<void>((resolve, reject) => {
+      const t = db.transaction(PAYLOADS, 'readwrite');
+      for (const [, group] of doomed) for (const key of group.keys) t.objectStore(PAYLOADS).delete(key);
       t.oncomplete = () => resolve();
       t.onerror = () => reject(t.error);
     });
@@ -627,6 +686,9 @@ export function startInbox(): () => void {
     if (navigator.onLine && document.visibilityState === 'visible') kick();
   }, 120_000);
 
+  // Reap the pieces dead sessions left behind before the first pull starts;
+  // best-effort — a sweep failure must never cost the inbox itself.
+  void sweepOrphanPieces().catch(() => {});
   kick();
 
   return () => {
