@@ -258,6 +258,9 @@ function makeInvite(): Promise<HopInvite> {
       const material = await createCircle(client);
       await saveCircle({ circleId: material.circleId, epoch: 1, createdAt: Date.now(), key: material.key, keyRaw: material.keyRaw });
       void requestPersistence();
+      // A fresh circle means the line (if any) points at a mailbox that no
+      // longer represents this device — move it before anyone joins.
+      void ensureLive().catch(() => {});
       return material.circleId;
     };
     if (!circleId) circleId = await fresh();
@@ -331,6 +334,11 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
     const existing = await myCircleId();
     if (existing && existing !== link.circleId) {
       if ((readHopCache()?.devices.length ?? 0) > 0) throw new HopError('ALREADY_LINKED');
+      // Nobody else ever joined the old circle, but the mailbox still counts
+      // this device as a member — leave it properly rather than haunting a
+      // circle nobody uses. Best-effort: local forgetting happens regardless.
+      await client.leave(existing).catch(() => {});
+      dropLive();
       await forgetCircle(existing);
     }
     const inviteId = await inviteIdFor(link.joinSecret);
@@ -375,6 +383,11 @@ async function linked(circleId: string): Promise<HopDevice[]> {
   // which is what sends this device's name across.
   writeHopCache({ circleId, devices: [], unread: 0 });
   startHop();
+  // startHop() only ever runs once — but the circle this device just linked
+  // into is NEW, and the live line may still be pointed at the old one (or
+  // at nothing). ensureLive re-resolves and moves the line to this circle.
+  void ensureLive().catch(() => {});
+  void keepPushFresh().catch(() => {});
   return refreshDevices();
 }
 
