@@ -350,6 +350,35 @@ closes. 7 kills in 18 s, delivery 8/8 in order, receipts back. The vite
 mid-test reload flake is harness-level: warm() now pre-imports hop.ts so
 dependency re-optimization never force-reloads a page mid-assertion.
 
+### Big-file memory proof, measured not inferred (this session)
+
+`npm run verify:bigfile` moves a 30 MB file — six times the old wall —
+through production byte-identical while sampling `performance.memory` in
+both pages. Sender heap peak growth during the pass: ~52 MB; settled after
+five idle seconds: 12.9 MB on a 30 MB file, and most of that residue is the
+test page's own payload references, not pipeline state. The lesson the gate
+encodes: megabyte-scale transients land in V8's large-object space, which
+only major GC reclaims, so PEAK-DURING-ACTIVITY IS NOT A LEAK MEASUREMENT —
+it mostly counts dead garbage awaiting collection. The honest assertion is
+settled-after-idle. Sha256Stream audited and confirmed genuinely incremental
+(64-byte block buffer only).
+
+### Harness lesson: the dev server is the flake (this session)
+
+`startDevServer` spawned the FULL server.ts (tsx compiling 1800 lines +
+socket.io + helmet) for tests that only ever talk to the production Worker.
+On a contended machine the process burned minutes of CPU with a starved
+event loop before answering anyone — "dev server never answered" was never
+a port problem. verify-multidevice spawns plain `vite` instead (the tests
+never touch Express) and waits patiently: vite's first-request transform
+burst is one-time per server process. ALSO: zombie node processes
+accumulate across runs (each `npm run dev` is a tree: npm → tsx → node);
+before blaming timeouts, count them (`Get-CimInstance Win32_Process
+-Filter "Name='node.exe'"`) and kill only trees clearly spawned by tests
+(tsx server.ts / npm run dev) — never the user's chrome/vite-preview/Kilo
+processes. Windows Hyper-V port exclusion ranges are a separate real cause
+of bind failures: `netsh interface ipv4 show excludedportrange protocol=tcp`.
+
 ### Other open backend horizons (in priority order)
 
 1. Bad-network chaos run of the hop live line (throttled 3G + flapping).
