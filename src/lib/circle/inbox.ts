@@ -554,26 +554,50 @@ export function onInboxPull(fn: InboxListener): () => void {
 }
 
 let pulling: Promise<PullResult[]> | null = null;
+let pullAgain = false;
 
-/** Pull once, shared by every caller and trigger. */
+/**
+ * Pull once, shared by every caller and trigger — but a trigger that arrives
+ * while a pass is running is NOT discarded. The in-flight pass snapshotted
+ * its work before that trigger's item existed; swallowing the trigger is a
+ * lost wakeup, and the item then waits for the two-minute backstop on a
+ * perfectly healthy network. The dirty bit settles the debt: the moment a
+ * pass ends, one more pass runs for everything that landed inside it. The
+ * loop is safe because a re-run with nothing new is one cheap round trip —
+ * and the chain from loop-exit to cleanup is all microtasks, so no trigger
+ * can slip between them.
+ */
 export function refreshInbox(): Promise<PullResult[]> {
-  if (pulling) return pulling;
-  pulling = pullInbox()
-    .then((res) => {
-      if (res.some((r) => r.received > 0)) {
+  if (pulling) {
+    pullAgain = true;
+    return pulling;
+  }
+  const pass = (async () => {
+    let results: PullResult[] = [];
+    do {
+      pullAgain = false;
+      results = await pullInbox();
+      if (results.some((r) => r.received > 0)) {
         for (const fn of listeners) {
           try {
-            fn(res);
+            fn(results);
           } catch {
             // A broken listener must not stop delivery to the others.
           }
         }
       }
-      return res;
-    })
-    .finally(() => {
-      pulling = null;
-    });
+    } while (pullAgain);
+    return results;
+  })();
+  // Unconditional, no identity comparison: only one pass can exist at a time
+  // by construction — a new one cannot start while `pulling` is truthy, and
+  // the finally runs in the same microtask flush as the settling, before any
+  // external trigger can fire. (An earlier version compared identity against
+  // the pre-finally promise — never equal — and wedged the inbox after its
+  // first pass. The chaos gate caught it.)
+  pulling = pass.finally(() => {
+    pulling = null;
+  });
   return pulling;
 }
 

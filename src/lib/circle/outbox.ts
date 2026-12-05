@@ -451,9 +451,44 @@ const codeOf = (err: unknown): string =>
 export function runOutbox(now = Date.now()): Promise<OutboxRun> {
   // A trigger that arrives mid-pass joins the pass instead of starting a
   // second one: two passes would seal the same item twice and race on
-  // `doneChunks`.
-  if (inFlight) return inFlight;
-  inFlight = (async (): Promise<OutboxRun> => {
+  // `doneChunks`. But joining is not enough — the pass snapshotted its due
+  // list before the trigger's item existed, so a swallowed trigger is a lost
+  // wakeup and the item waits for the next external nudge. The dirty bit
+  // settles the debt: when the pass ends, one more pass runs for everything
+  // that arrived inside it. A re-run with nothing due is one cheap scan.
+  if (inFlight) {
+    runAgain = true;
+    return inFlight;
+  }
+  const pass = (async (): Promise<OutboxRun> => {
+    const aggregate: OutboxRun = { ran: false, uploaded: 0, delivered: 0, failed: 0, skipped: null };
+    do {
+      runAgain = false;
+      const once = await runPassOnce(now);
+      aggregate.uploaded += once.uploaded;
+      aggregate.failed += once.failed;
+      aggregate.delivered += once.delivered;
+      if (once.ran) {
+        aggregate.ran = true;
+        aggregate.skipped = null;
+      } else if (!aggregate.ran) {
+        aggregate.skipped = once.skipped;
+      }
+    } while (runAgain);
+    return aggregate;
+  })();
+  // Unconditional, same reasoning as the inbox: a second pass cannot start
+  // while `inFlight` is truthy, so there is nothing to confuse this with.
+  inFlight = pass.finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+let runAgain = false;
+
+async function runPassOnce(now: number): Promise<OutboxRun> {
+  return (async (): Promise<OutboxRun> => {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return { ran: false, uploaded: 0, delivered: 0, failed: 0, skipped: 'offline' };
     }
@@ -583,12 +618,8 @@ export function runOutbox(now = Date.now()): Promise<OutboxRun> {
 
     return { ran: true, uploaded, delivered: 0, failed, skipped: null };
   })();
-
-  const pass = inFlight;
-  return pass.finally(() => {
-    if (inFlight === pass) inFlight = null;
-  });
 }
+
 
 /**
  * Poll the mailbox for our own items' ACKs and move `stored → delivered`. A

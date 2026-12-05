@@ -331,6 +331,25 @@ The 25 MB wall was a client memory artifact, not a protocol limit. It is gone.
   every slice boundary) — byte-identical sha256 through production, 10/10.
   Slice-straddle arithmetic port-tested exhaustively (491/491).
 
+### Lost-wakeup cure + chaos gate (this session)
+
+`refreshInbox`/`runOutbox` shared in-flight passes — correct against double
+sealing, but a trigger arriving mid-pass was swallowed by a pass whose
+snapshot predated the item. On a healthy network, rapid-fire sends could go
+silent for up to the 120-second backstop. Both runners now carry a dirty
+bit: a trigger during a pass schedules exactly one more pass when it ends.
+CAUTION — the obvious-looking identity cleanup (`pass.finally` comparing
+`pulling === pass`) is a wedge: `.finally()` returns a NEW promise, the
+comparison is never true, and the runner locks after its first pass. The
+cleanup is unconditional; correctness comes from the single-pass invariant,
+not identity. The chaos gate (`npm run verify:chaos`) is what caught it:
+playwright's routeWebSocket does NOT intercept these sockets (empirically —
+probe proved the socket exists while the route never fired), so chaos lives
+inside the page: a non-subclassing WebSocket factory wrapper plus forcible
+closes. 7 kills in 18 s, delivery 8/8 in order, receipts back. The vite
+mid-test reload flake is harness-level: warm() now pre-imports hop.ts so
+dependency re-optimization never force-reloads a page mid-assertion.
+
 ### Other open backend horizons (in priority order)
 
 1. Bad-network chaos run of the hop live line (throttled 3G + flapping).

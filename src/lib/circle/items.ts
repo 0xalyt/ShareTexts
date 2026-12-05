@@ -62,9 +62,19 @@ const hex = (buf: ArrayBuffer): string =>
  * even when two items are sealed in the same millisecond. `crypto.randomUUID()`
  * is v4 and sorts arbitrarily, which is exactly what a chat timeline must not.
  */
+/* Ids are time-ordered — and ordering is the whole point. A burst of sends
+   inside one millisecond would otherwise tie on the timestamp prefix and
+   fall to the random bytes: the outbox pass, the mailbox listing and the
+   receiver's thread would all agree with EACH OTHER (they share the tiebreak)
+   but not with the order the person actually sent in. Making the clock
+   component strictly monotonic per device — never equal, never backwards —
+   turns "itemId order" into "send order" everywhere, for free. */
+let lastIdMs = 0;
+
 export function newItemId(now = Date.now()): string {
   const b = randomBytes(16);
-  let t = now;
+  let t = Math.max(now, lastIdMs + 1);
+  lastIdMs = t;
   for (let i = 5; i >= 0; i--) {
     b[i] = t % 256;
     t = Math.floor(t / 256);

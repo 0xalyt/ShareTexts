@@ -77,6 +77,12 @@ async function warm(page) {
     await import('/src/lib/circle/keys.ts');
     await import('/src/lib/circle/outbox.ts');
     await import('/src/lib/circle/inbox.ts');
+    // hop.ts pulls a wide dependency graph. Importing it here — before any
+    // assertion runs — lets vite finish dependency optimization while nothing
+    // is at stake; discovered later, it re-bundles and force-reloads the page
+    // mid-evaluate ("Execution context was destroyed"), which is a harness
+    // flake that has nothing to do with the product.
+    await import('/src/lib/hop/hop.ts');
   });
 }
 
