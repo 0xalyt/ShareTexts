@@ -27,9 +27,21 @@
       "destination": "/guides",
       "permanent": true
     },
-    { "source": "/airdrop-alternative", "destination": "/browser-sharing", "permanent": true },
-    { "source": "/guides/airdrop-alternative.html", "destination": "/browser-sharing", "permanent": true },
-    { "source": "/guides/compare-airdrop.html", "destination": "/guides/compare-device-sharing.html", "permanent": true }
+    {
+      "source": "/airdrop-alternative",
+      "destination": "/browser-sharing",
+      "permanent": true
+    },
+    {
+      "source": "/guides/airdrop-alternative.html",
+      "destination": "/browser-sharing",
+      "permanent": true
+    },
+    {
+      "source": "/guides/compare-airdrop.html",
+      "destination": "/guides/compare-device-sharing.html",
+      "permanent": true
+    }
   ],
   "rewrites": [
     {
@@ -123,7 +135,7 @@
         },
         {
           "key": "Referrer-Policy",
-          "value": "strict-origin-when-cross-origin"
+          "value": "no-referrer"
         },
         {
           "key": "Permissions-Policy",
