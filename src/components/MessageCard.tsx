@@ -38,6 +38,7 @@ import { useI18n } from '../lib/i18n';
 import { fmtTime } from '../lib/format';
 import type { I18nApi } from '../lib/i18n';
 import { ChatMessage, Attachment } from '../types';
+import { partialFileDelivery } from '../lib/recipientState';
 import { looksLikeStructuredText, maxLineLength, sliceAtGraphemeBoundary, hasStrongRtl } from '../lib/textFidelity';
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
 import { pureLinkUrl } from '../lib/linkUrl';
@@ -279,6 +280,8 @@ function formatElapsed(ms: number): string {
 }
 
 function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string): string {
+  const partial = isMe ? partialFileDelivery(a.recipients) : undefined;
+  if (partial) return t('xfer.sentSome', { sent: String(partial.sent), total: String(partial.total) });
   if ((a.status === 'sending' || a.status === 'receiving') && peerName) {
     return `${t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} · ${byteProgress(a)}`;
   }

@@ -134,18 +134,20 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery }: {
+export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
   onStatus?: (s: string | null) => void;
   onPairingStart?: () => void;
   onUseCode: () => void;
   onRecovery: () => void;
+  pickerHeader?: React.ReactNode;
 }) {
   const { getSocket } = useRoomRuntime();
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');
-  const { session, createSession, joinWithLink } = useSession();
-  const idle = !session.roomId;
+  const { session, isLandingPreview, createSession, joinWithLink, abandonSession } = useSession();
+  const inRoom = !!session.roomId && !isLandingPreview;
+  const idle = !inRoom;
 
   const [devices, setDevices] = useState<NearbyDevice[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -372,7 +374,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     // device already connected (the race when BOTH sides tap Yes at once, or
     // a redelivered invite from a churned socket) must NOT pop an overlay on
     // top of an active room — and must not be accepted.
-    if (session.roomId) {
+    if (inRoom) {
       nearbyPresence.answerInvite(inv.from, false);
       return;
     }
@@ -425,7 +427,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     setOverlayMode('incoming');
     setOverlayTarget({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
     productEvent('product.method_nearby');
-  }), [phase.kind, overlayTarget, session.roomId]);
+  }), [phase.kind, overlayTarget, inRoom]);
 
   /* --- overlay actions ----------------------------------------------------- */
   /** "Yes" — the commit step. With a real invitation pending (the other
@@ -537,13 +539,14 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
       nearbyPresence.answerInvite(inv.from, false);
       return;
     }
-    if (session.roomId || phaseRef.current.kind === 'connecting') return;
+    if (inRoom || phaseRef.current.kind === 'connecting') return;
     const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
     phaseRef.current = { kind: 'connecting', device };
     try {
       // The invitee creates the room (it holds the secret), then hands the
       // inviter the credentials through the server relay. The inviter runs
       // the ordinary join_with_link — the standard, already-secure path.
+      if (isLandingPreview) abandonSession();
       const { roomId, secret } = await createSession();
       // Memory: remember who we just paired with (both sides learn the other
       // — the inviter learns on the invite-result below).
@@ -555,7 +558,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
       setFailedDevice({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
-  }, [createSession, session.roomId, t]);
+  }, [abandonSession, createSession, inRoom, isLandingPreview, t]);
   const answerInviteRef = useRef(answerInvite);
   answerInviteRef.current = answerInvite;
 
@@ -684,8 +687,11 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
     <div className="w-full">
       {host ? createPortal(suggestStrip, host) : suggestStrip}
 
+      {pickerHeader}
       <div className="mb-4 pr-9">
-        <h2 className="text-[20px] font-medium leading-tight tracking-[-0.02em] text-apple-ink dark:text-white">{t('nearby.sectionTitle')}</h2>
+        {pickerHeader
+          ? <h3 className="text-[15px] font-medium text-apple-ink dark:text-white">{t('picker.nearby')}</h3>
+          : <h2 className="text-[20px] font-medium leading-tight tracking-[-0.02em] text-apple-ink dark:text-white">{t('nearby.sectionTitle')}</h2>}
         {devices.length > 0 && <p className="mt-1 text-[13px] text-apple-ink-muted dark:text-white/65">
           {devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })}
         </p>}
@@ -768,10 +774,10 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
         )}
       </AnimatePresence>
 
-      {/* Discovery starts here: explain this device's visibility before
-          asking the person to change anything on their other device. */}
+      {/* Visibility is explained once, beside its switch below. Only show
+          search progress while this device is actually discoverable. */}
       <AnimatePresence>
-        {waiting && (
+        {waiting && !presenceHidden && (
           <MotionSurface
             key="nearby-searching"
             data-testid="nearby-searching"
@@ -782,18 +788,16 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
           >
             <span className="relative shrink-0 w-8 h-8 flex items-center justify-center" aria-hidden>
               <span className="absolute inset-0 rounded-full border border-ember/15 dark:border-azure-400/15" />
-              {!presenceHidden && !searchExpired && <>
+              {!searchExpired && <>
                 <span className="absolute inset-0 rounded-full border border-ember/35 dark:border-azure-400/35 st-radar-ping" />
                 <span className="absolute inset-0 rounded-full border border-ember/35 dark:border-azure-400/35 st-radar-ping [animation-delay:1.5s]" />
               </>}
-              {presenceHidden
-                ? <EyeOff className="relative w-3.5 h-3.5 text-apple-ink-muted dark:text-white/60" />
-                : <Search className="relative w-3.5 h-3.5 text-apple-ink dark:text-white" strokeWidth={2.4} />}
+              <Search className="relative w-3.5 h-3.5 text-apple-ink dark:text-white" strokeWidth={2.4} />
             </span>
             <span className="flex-1 flex flex-col min-w-0 leading-tight">
-              <span className="text-[13px] font-medium text-apple-ink dark:text-white">{presenceHidden ? t('nearby.hiddenTitle') : t('nearby.hint')}</span>
+              <span className="text-[13px] font-medium text-apple-ink dark:text-white">{t('nearby.hint')}</span>
               <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 flex items-center gap-1">
-                {presenceHidden ? t('nearby.hiddenHint') : searchExpired
+                {searchExpired
                   ? <><Wifi className="w-3 h-3 shrink-0" aria-hidden /> {t('nearby.searchingHint')}</>
                   : t('nearby.waitingOther')}
               </span>
@@ -823,7 +827,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery 
                 ? <EyeOff className="w-3.5 h-3.5" strokeWidth={2.2} />
                 : <Eye className="w-3.5 h-3.5" strokeWidth={2.2} />}
               active={!presenceHidden}
-              title={presenceHidden ? t('nearby.visibleTitle') : t('nearby.visibleFor', { time: countdown })}
+              title={presenceHidden ? t('nearby.hiddenTitle') : t('nearby.visibleFor', { time: countdown })}
               hint={presenceHidden ? t('nearby.hiddenHint') : t('nearby.visibleForHint')}
               ariaLabel={t('nearby.visibleTitle')}
               onClick={() => { setPresenceHiddenState(h => { setPresenceHidden(!h); return !h; }); }}

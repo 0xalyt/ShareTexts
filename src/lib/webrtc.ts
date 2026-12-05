@@ -8,6 +8,7 @@ import type { ChunkEnvelope } from './protocol';
 import { setDataChannel } from './netStats';
 import type { RelayBinaryAssembler } from './relayBinary';
 import { currentDeviceKind } from './nearby';
+import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
 
 const loadRelayCodec = () => import('./relayBinary');
 
@@ -255,7 +256,7 @@ export function clearTransferState(transferId: string) {
   const p = partialReceives.get(transferId);
   // Only clean up disk sinks that never completed — a finished OPFS file's
   // blob URL may still be live for the user to download.
-  if (p?.opfs && p.received < p.total) void closeOpfsSink(p.opfs);
+  if (p && p.received < p.total) void p.ready.then(() => closeOpfsSink(p.opfs));
   partialReceives.delete(transferId);
   sendProgress.delete(transferId);
   ackWaiters.delete(transferId);
@@ -265,7 +266,7 @@ export function clearTransferState(transferId: string) {
 export function clearAllTransferState() {
   diag('transfer.state_cleared', true, `${partialReceives.size} partials, ${sendProgress.size} sends`);
   for (const p of partialReceives.values()) {
-    if (p.opfs && p.received < p.total) void closeOpfsSink(p.opfs);
+    if (p.received < p.total) void p.ready.then(() => closeOpfsSink(p.opfs));
   }
   partialReceives.clear();
   completedReceives.clear();
@@ -476,6 +477,14 @@ export class PeerManager {
   private destroyed = false;
   private peerRelayFragments: boolean | null = null;
   private peerFileAcks: boolean | null = null;
+  private peerFileOffers: boolean | null = null;
+  private outgoingFileOffers = new Map<string, (accepted: boolean) => void>();
+  private incomingFileOffers = new Map<string, (accepted: boolean) => void>();
+  private acceptedFileOffers = new Set<string>();
+  private offeredBinaryTransfers = new Map<string, number>();
+  public onFileOffer: ((offer: FileOffer, respond: (accepted: boolean) => void) => void) | null = null;
+  public onFileOfferEnd: ((transferId: string, accepted: boolean) => void) | null = null;
+  public onFileOfferWait: ((transferId: string) => void) | null = null;
   private pendingAcks = new Set<string>();
   private relayCapabilityWaiters = new Set<() => void>();
   private relayAssembly: RelayBinaryAssembler | null = null;
@@ -920,13 +929,45 @@ export class PeerManager {
     switch (inner.type) {
       case 'cancel':
         if (typeof inner.transferId === 'string') {
+          this.incomingFileOffers.get(inner.transferId)?.(false);
+          this.offeredBinaryTransfers.delete(inner.transferId);
+          this.acceptedFileOffers.delete(inner.transferId);
           diag('transfer.cancelled', true, inner.transferId.slice(0, 8));
-          partialReceives.delete(inner.transferId);
-          sendProgress.delete(inner.transferId);
+          clearTransferState(inner.transferId);
           this.transferControllers.get(inner.transferId)?.abort();
           if (this.onCancel) this.onCancel(inner.transferId);
         }
         return;
+      case 'file_offer_result':
+        if (typeof inner.transferId === 'string' && typeof inner.accepted === 'boolean') this.outgoingFileOffers.get(inner.transferId)?.(inner.accepted);
+        return;
+      case 'file_offer': {
+        if (typeof inner.transferId !== 'string' || inner.transferId.length > 64 || typeof inner.name !== 'string' || typeof inner.size !== 'number' || !Number.isSafeInteger(inner.size) || inner.size < 0) return;
+        const transferId = inner.transferId;
+        if (this.incomingFileOffers.has(transferId)) return;
+        // A fresh link may be recovering a lost final acknowledgement, not
+        // delivering another file. Keep the existing download intact.
+        if (this.acceptedFileOffers.has(transferId) || completedReceives.has(transferId)) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: true }); return; }
+        if (!this.onFileOffer || this.incomingFileOffers.size >= MAX_PENDING_FILE_OFFERS) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: false }); return; }
+        const timer = setTimeout(() => respond(false), 120_000);
+        const respond = (accepted: boolean) => {
+          if (!this.incomingFileOffers.delete(transferId)) return;
+          clearTimeout(timer);
+          if (accepted) {
+            this.acceptedFileOffers.add(transferId);
+            if (this.acceptedFileOffers.size > 128) this.acceptedFileOffers.delete(this.acceptedFileOffers.values().next().value!);
+            // Consent is not a byte slot. Leave queued metadata lightweight;
+            // its first chunk opens the sink when the sender actually starts.
+          } else {
+            this.offeredBinaryTransfers.delete(transferId);
+          }
+          this.onFileOfferEnd?.(transferId, accepted);
+          void this.sendControl({ type: 'file_offer_result', transferId, accepted });
+        };
+        this.incomingFileOffers.set(transferId, respond);
+        this.onFileOffer({ transferId, name: inner.name.slice(0, 255), size: inner.size, mimeType: typeof inner.mimeType === 'string' ? inner.mimeType.slice(0, 128) : '', preview: safeFilePreview(inner.preview) }, respond);
+        return;
+      }
       case 'ack':
         if (typeof inner.transferId === 'string' && typeof inner.received === 'number' && Number.isSafeInteger(inner.received) && inner.received >= 0) {
           const p = sendProgress.get(inner.transferId);
@@ -1006,6 +1047,7 @@ export class PeerManager {
         if (this.peerRelayFragments === null || inner.requestReply === true) void this.sendHello(false);
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
         this.peerFileAcks = Array.isArray(inner.features) && inner.features.includes('file-ack-v1');
+        this.peerFileOffers = this.peerFileOffers === true || (Array.isArray(inner.features) && inner.features.includes('file-offer-v1'));
         for (const done of this.relayCapabilityWaiters) done();
         if (typeof inner.name === 'string') {
           this.remoteDisplayName = inner.name;
@@ -1186,13 +1228,28 @@ export class PeerManager {
 
   public expectBinaryTransfer(transferId: string, totalChunks: number) {
     if (completedReceives.has(transferId)) return;
+    if (this.peerFileOffers === true) {
+      // Metadata/consent can lead actual bytes by many queued files. Only
+      // active bytes should consume the bounded set of receive sinks.
+      this.offeredBinaryTransfers.set(transferId, totalChunks);
+      if (this.offeredBinaryTransfers.size > 128) this.offeredBinaryTransfers.delete(this.offeredBinaryTransfers.keys().next().value!);
+      if (this.acceptedFileOffers.has(transferId) && orphanChunks.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
+      return;
+    }
+    this.registerBinaryTransfer(transferId, totalChunks);
+  }
+
+  private registerBinaryTransfer(transferId: string, totalChunks: number) {
+    this.offeredBinaryTransfers.delete(transferId);
     const existing = partialReceives.get(transferId);
     const totalBytes = totalChunks * CHUNK_SIZE;
     // Stream to disk for large files when the browser supports it; small files
     // stay in RAM (faster, no OPFS cleanup needed). This is what lets a phone
     // receive a multi-GB movie: the file never accumulates in memory.
     const useOpfs = totalBytes >= OPFS_THRESHOLD && canStreamToOpfs();
-    if (!existing || existing.total !== totalChunks || !!existing.opfs !== useOpfs) {
+    // An initializing disk writer has no opfs value yet; a quota fallback
+    // may stay in RAM. Repeated metadata must preserve either in-flight sink.
+    if (!existing || existing.total !== totalChunks) {
       let resolveReady!: () => void;
       const ready = new Promise<void>(r => { resolveReady = r; });
       const rec: PartialReceive = useOpfs
@@ -1306,9 +1363,15 @@ export class PeerManager {
       const view = new DataView(data);
       const transferIdBytes = new Uint8Array(data, 0, 16);
       const transferId = bytesToUuid(transferIdBytes);
+      // Enforce consent here, not just in a cooperative sender's byte loop.
+      // Drop early chunks rather than buffering and replaying them on Accept.
+      if (this.peerFileOffers === true && !this.acceptedFileOffers.has(transferId)) return;
       if (completedReceives.has(transferId)) return;
       const sequence = view.getUint32(16, true);
       const payload = data.slice(20);
+
+      const total = this.offeredBinaryTransfers.get(transferId);
+      if (total !== undefined && sequence < total) this.registerBinaryTransfer(transferId, total);
 
       let transfer = partialReceives.get(transferId);
       if (!transfer) {
@@ -1334,6 +1397,7 @@ export class PeerManager {
       }
       if (sequence < 0 || sequence >= transfer.total) return;
       await transfer.ready;
+      if (partialReceives.get(transferId) !== transfer) return;
 
       // Disk-backed path: mark the bitmap and stream the decrypted chunk to
       // the OPFS file at its byte offset. Out-of-order arrival is fine —
@@ -1487,7 +1551,7 @@ export class PeerManager {
    * of guessing (the receiver simply never uses features the peer lacks).
    */
   public static readonly TRANSFER_PROTOCOL = 2;
-  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1'] as const;
+  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1', 'file-offer-v1'] as const;
 
   /**
    * Announce this device's name + capabilities (reads localStorage at send
@@ -1589,9 +1653,11 @@ export class PeerManager {
    * tells the peer via an encrypted control packet.
    */
   public cancelTransfer(transferId: string) {
+    this.incomingFileOffers.get(transferId)?.(false);
+    this.offeredBinaryTransfers.delete(transferId);
+    this.acceptedFileOffers.delete(transferId);
     this.transferControllers.get(transferId)?.abort();
-    partialReceives.delete(transferId);
-    sendProgress.delete(transferId);
+    clearTransferState(transferId);
     this.incomingTextTransfers.delete(transferId);
     void this.sendControl({ type: 'cancel', transferId });
   }
@@ -1713,6 +1779,26 @@ export class PeerManager {
     return this.peerFileAcks === true;
   }
 
+  /** New clients ask before sending bytes; an older peer keeps its original
+   * flow. The wait owns no bulk slot, so text and other recipients stay live. */
+  private async requestFileAcceptance(file: File, transferId: string, signal: AbortSignal): Promise<void> {
+    if (this.peerFileOffers === null) await this.supportsFileAcks();
+    if (this.peerFileOffers !== true) return;
+    this.onFileOfferWait?.(transferId);
+    const preview = await filePreview(file);
+    if (signal.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+    const accepted = await new Promise<boolean>((resolve, reject) => {
+      const finish = (ok: boolean) => { cleanup(); resolve(ok); };
+      const onAbort = () => { cleanup(); reject(signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError()); };
+      const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', onAbort); this.outgoingFileOffers.delete(transferId); };
+      const timer = setTimeout(() => finish(false), 120_000);
+      this.outgoingFileOffers.set(transferId, finish);
+      signal.addEventListener('abort', onAbort, { once: true });
+      void this.sendControl({ type: 'file_offer', transferId, name: file.name, size: file.size, mimeType: file.type, preview }).catch(() => finish(false));
+    });
+    if (!accepted) { this.cancelTransfer(transferId); this.onCancel?.(transferId); throw new TransferCancelledError(); }
+  }
+
   /** A fresh nonce excludes ACKs from older attempts. EOF proof requires a
    * closed OPFS file / assembled Blob, not just a drained local send queue. */
   private queryFileProgress(transferId: string, signal: AbortSignal, expectedTotal?: number): Promise<number> {
@@ -1772,6 +1858,9 @@ export class PeerManager {
     // skew, files can never be truncated, and resume positions stay stable.
     const numChunks = chunkCountForSize(file.size);
     let start = Math.max(0, Math.min(startIndex, numChunks));
+    // A surviving receiver auto-confirms its accepted offer; a fresh link
+    // must ask again even when resuming from a nonzero chunk offset.
+    await this.requestFileAcceptance(file, transferId, signal);
     const transferIdBytes = uuidToBytes(transferId);
     const prog: SendProgress = sendProgress.get(transferId) ?? { sentUpTo: 0, total: numChunks, acked: 0, updatedAt: Date.now() };
     prog.total = numChunks;
@@ -2093,6 +2182,9 @@ export class PeerManager {
     this.destroyed = true;
     this.transferControllers.forEach(c => c.abort(new TransferInterruptedError()));
     this.transferControllers.clear();
+    for (const respond of this.incomingFileOffers.values()) respond(false);
+    this.acceptedFileOffers.clear();
+    this.offeredBinaryTransfers.clear();
     if (this.retryTimer) clearInterval(this.retryTimer);
     if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);
     this.teardownPeerConnection();

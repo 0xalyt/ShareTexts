@@ -41,6 +41,7 @@ import { roomRoster as defaultRoster, type RoomRoster } from '../roomRoster';
 import { withRecipientReceipt, withRecipientState } from '../recipientState';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
+import { addFileOffer, removeFileOffer } from '../fileOffers';
 import { HOP_OFFER_EVENT, setRoomHopSender } from '../hop/flag';
 /** Partial patch shape for one recipient's state row. */
 type RecipientTransferPatch = RecipientTransfer;
@@ -157,6 +158,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // so they can't live on the message; this map is keyed by message id and
   // cleared when the session resets.
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
+  // Control frames can overtake metadata on the separate channels.
+  const fileOfferStates = useRef(new Map<string, 'waiting' | 'receiving' | 'cancelled'>());
   const sourceFor = async (message: ChatMessage) => pendingFilesRef.current.get(message.id)
     ?? (message.attachment ? await getSendable(message.attachment.id) : null);
   const cancelledRecipients = useRef(new Set<string>());
@@ -335,6 +338,23 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   const wirePeerHandlers = (pm: PeerManager) => {
     const senderId = () => pm.boundId ?? (roomRoster.otherEntries().length === 1 ? roomRoster.otherEntries()[0].id : undefined);
+    const offerStatus = (transferId: string, status: 'waiting' | 'receiving' | 'cancelled') => {
+      fileOfferStates.current.set(transferId, status);
+      setSession(s => ({ ...s, messages: s.messages.map(m => {
+        const recipientId = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
+        if (recipientId) return withRecipientState(m, recipientId, { state: status === 'receiving' ? 'sending' : status });
+        return m.attachment?.id === transferId ? { ...m, attachment: { ...m.attachment, status } } : m;
+      }) }));
+    };
+    pm.onFileOffer = (offer, respond) => {
+      offerStatus(offer.transferId, 'waiting');
+      addFileOffer({ ...offer, name: sanitizeFilename(offer.name), sender: sanitizeDeviceName(pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name || ''), respond });
+    };
+    pm.onFileOfferEnd = (transferId, accepted) => {
+      removeFileOffer(transferId);
+      offerStatus(transferId, accepted ? 'receiving' : 'cancelled');
+    };
+    pm.onFileOfferWait = (transferId) => offerStatus(transferId, 'waiting');
     const previousHello = pm.onHello;
     pm.onHello = (name, platform) => {
       const id = senderId();
@@ -386,6 +406,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             const incoming = parsed.attachment && ['sending', 'preparing', 'resuming'].includes(parsed.attachment.status)
               ? { ...parsed, attachment: { ...parsed.attachment, attempt, status: 'receiving', name: sanitizeFilename(parsed.attachment.name || 'file') } }
               : parsed.attachment ? { ...parsed, attachment: { ...parsed.attachment, attempt, name: sanitizeFilename(parsed.attachment.name || 'file') } } : parsed;
+            if (incoming.attachment && fileOfferStates.current.has(incoming.attachment.id)) incoming.attachment.status = fileOfferStates.current.get(incoming.attachment.id);
             setSession(s => ({
               ...s,
               messages: [...s.messages, { ...incoming, sender: 'partner', senderParticipantId: senderId(), senderDeviceName: pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name }]
@@ -655,9 +676,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     pm.onLocalQueueStart = (transferId) => {
       setSession(s => ({
         ...s,
-        messages: s.messages.map(m => m.attachment?.id === transferId && m.attachment.status === 'waiting'
-          ? { ...m, attachment: { ...m.attachment, status: 'sending', startedAt: Date.now() } }
-          : m),
+        messages: s.messages.map(m => {
+          const rid = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
+          if (rid) return withRecipientState(m, rid, { state: 'sending', startedAt: Date.now() });
+          return m.attachment?.id === transferId && m.attachment.status === 'waiting'
+            ? { ...m, attachment: { ...m.attachment, status: 'sending', startedAt: Date.now() } } : m;
+        }),
       }));
     };
   };
@@ -847,8 +871,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       const ok = await schedulerRef.current.enqueue({
         opId: msgId + ':' + rid,
         recipientId: rid,
-        // Text = control lane (fast, tiny); files = bulk lane (bounded).
-        lane: file ? 'bulk' : 'control',
+        // This stage includes the recipient's consent wait, not just bytes.
+        // PeerManager takes the existing page-wide 3-file budget AFTER
+        // acceptance, so unanswered offers must not reserve a second budget.
+        lane: 'control',
         run: async () => {
           const pm = await getOrCreateLink(rid);
           if (generation !== runtimeGeneration.current) return;
@@ -1254,6 +1280,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const clearRuntimeState = useCallback(() => {
     runtimeGeneration.current++;
     pendingFilesRef.current.clear();
+    fileOfferStates.current.clear();
     cancelledRecipients.current.clear();
     activeRecipientOps.current.clear();
     receivedIdsRef.current.clear();
@@ -1302,7 +1329,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const ok = await schedulerRef.current.enqueue({
       opId: messageId + ':' + recipientId,
       recipientId,
-      lane: file ? 'bulk' : 'control',
+      lane: 'control', // byte concurrency is bounded inside PeerManager, after consent
       run: async () => {
         const pm = await getOrCreateLink(recipientId);
         if (generation !== runtimeGeneration.current) return;

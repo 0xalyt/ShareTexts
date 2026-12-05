@@ -135,7 +135,15 @@ try {
   for (const dx of [-18, 18]) {
     await b.clock.runFor(600);
     await b.evaluate(() => { window.__visibilityChanges = []; });
+    // The unified picker scrolls: pointer coordinates must target the
+    // switch itself, not a clipped part of its box over the scrim.
+    await visibility.scrollIntoViewIfNeeded();
     const box = await visibility.boundingBox();
+    assert(await visibility.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return hit !== null && el.contains(hit);
+    }), 'the drag starts on the visible switch, inside the scrolling picker');
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
     await b.mouse.move(x, y);

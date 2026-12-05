@@ -192,6 +192,8 @@ try {
         await websiteQr.focus();
         await page.keyboard.press('Escape');
         check(`${locale}/${width}: Escape closes QR and restores focus`, await websiteQr.getAttribute('aria-expanded') === 'false' && await websiteQr.evaluate(el => el === document.activeElement));
+      } else if (width >= 1024) {
+        check(`${locale}/${width}: desktop uses the hero room QR without a duplicate website QR`, await handoff.getByTestId('qr-art').count() === 0 && await websiteQr.count() === 0);
       } else {
         check(`${locale}/${width}: desktop QR is visible without a click`, await handoff.getByTestId('qr-art').isVisible() && !await websiteQr.isVisible());
         if (locale === 'en') check('desktop QR opens this website without room credentials', await decodeWebsiteQr(page) === new URL(BASE).origin);
