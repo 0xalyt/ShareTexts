@@ -271,3 +271,66 @@ nobody could create a room, pair, or use My devices on sharetexts.online.
   blaming your own change for a pairing failure on the live site.
 - A Worker change reaches users only after `npm run worker:deploy`. The
   site deploys from `main`; the Worker does not.
+
+---
+
+## Appendix — backend/core state, 5 Dec 2026 (this session)
+
+Shipped and LIVE in production (commit `a7f0f608`, worker version `06f9bb06`):
+
+- Circle mailbox hardened: RFC 8291-correct Web Push (byte-exact vector match),
+  first-frame WS auth (no credentials in URLs), push-endpoint SSRF allowlist,
+  invite collision handling, chunk-replacement byte accounting, legacy-item
+  readiness, pinned rating shard (24h window survives UTC midnight).
+- Client core: `src/lib/circle/live.ts` (CircleLive — signed socket per circle,
+  backoff, clock-skew correction, close 4001 = removed), `src/lib/circle/push.ts`
+  (subscription lifecycle), hop.ts wiring (instant inbox/receipts/membership,
+  `hopPresence()`, `enableHopPush()` — needs user gesture, `removeLinkedDevice()`),
+  sw.js hop push handler (doorbell for visible app, single replaceable
+  notification otherwise). VAPID secrets set on production worker.
+- Proof: verify-circle-e2e 10/10 against production. Worker suites 71/71 + 299/299.
+
+### THE NEXT BACKEND INVENTION: gapless room relay (design, not yet built)
+
+The user's words: "realtime sync, no message buffer or gap". Audit findings:
+
+- Room payloads are ALREADY client-side AES-GCM ciphertext; the server relays
+  opaque bytes and stores nothing. Privacy is therefore NOT a blocker to
+  server-side sequencing: a ciphertext sequence number teaches the server
+  nothing it doesn't already see (frame count/timing).
+- Transfers survive reconnects: the engine resumes interrupted transfers,
+  sends late receipts, and requests resends for lost bytes (messageEngine
+  lines ~669-695). Socket.IO itself retries 60 times.
+- THE REAL GAP: a small fire-and-forget message (text/link/control frame)
+  relayed while the receiver's socket is down leaves NO trace. The receiver
+  cannot ask for what it never knew existed. Silent loss.
+
+Design to implement (backend lead owns this):
+
+1. Server (`worker/src/room.ts`): per-room monotonic `relaySeq` on every
+   relayed frame, stamped as it is forwarded (server adds `s` field, does not
+   read content). Keep a small ring of the last ~256 stamped frames IN MEMORY
+   only (never storage — hibernation loss is acceptable, the window is small).
+2. Rejoin/resume: client sends `lastSeq` it saw; server replays ring frames
+   newer than it. If lastSeq is older than the ring floor, answer
+   `gap_unrecoverable` so the client resyncs room state honestly.
+3. Client (`messageEngine.ts`): track lastSeq per room; on frames, ignore
+   `s <= lastSeq` (dedupe — replay overlaps live), detect holes and wait a
+   beat for replay before surfacing. Texts get the same treatment as control
+   frames — everything relayed is sequenced, nothing is special.
+4. Tests: kill socket mid-conversation, send frames, reconnect, assert exact
+   ordered delivery with no duplicates; ring-overflow case asserts the honest
+   resync path.
+
+Do not start this half-way: it touches the relay hot path. Implement server
++ tests first (shim covers WebSocket already), then the engine.
+
+### Other open backend horizons (in priority order)
+
+1. Bad-network chaos run of the hop live line (throttled 3G + flapping).
+2. Real-phone push test: iOS PWA installed to home screen is the only iOS push
+   path; confirm the silent re-subscribe on cold start keeps endpoints fresh.
+3. Pairing without internet (mDNS-ish local discovery is impossible in
+   browsers; the honest version is same-network Lobby discovery — verify the
+   Lobby flow end-to-end on real phones, it exists but is lightly tested).
+4. Anonymous usage counters for the landing page live count honesty.
