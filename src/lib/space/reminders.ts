@@ -44,10 +44,18 @@ export async function enableReminder(spaceId: string): Promise<{ ok: boolean; re
   if (Notification.permission !== 'granted') return { ok: false, reason: 'denied' };
   try {
     const reg = await navigator.serviceWorker.register('/sw.js');
-    await navigator.serviceWorker.ready;
+    // .ready pends forever when the worker fails to install — a silent
+    // wedge inside a user gesture. Give activation a bounded moment, then
+    // fall back to the registration we already hold: subscribing is tied
+    // to the registration, not to the worker being active yet.
+    const active = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+    ]).catch(() => null);
+    const target = (active ?? reg) as ServiceWorkerRegistration;
     const sub =
-      (await reg.pushManager.getSubscription()) ??
-      (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(await vapidPublicKey()) }));
+      (await target.pushManager.getSubscription()) ??
+      (await target.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(await vapidPublicKey()) }));
     if (!sub) return { ok: false, reason: 'unsupported' };
     await subscribeReminder(spaceId, sub.toJSON());
     return { ok: true };

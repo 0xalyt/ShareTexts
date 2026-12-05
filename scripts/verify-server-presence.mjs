@@ -92,5 +92,7 @@ try {
     child.kill('SIGTERM');
     await exited;
   }
-  await rm(scratch, { recursive: true, force: true });
+  // Windows releases a dead child's directory handles a beat late; rm without
+  // retries turns 317 passing assertions into a red exit code.
+  await rm(scratch, { recursive: true, force: true, maxRetries: 6, retryDelay: 250 });
 }
