@@ -300,6 +300,16 @@ export interface OpenStreamArgs {
   chunkCount: number;
   /** Fetch one chunk by index — the caller decides where from. */
   fetchChunk: (idx: number) => Promise<Uint8Array | null>;
+  /**
+   * Receive one payload piece, in order, as it decrypts. When a sink is
+   * given the pieces are NOT retained in memory — the caller decides where
+   * they live (disk, a decoder, nowhere), and a large item costs one piece
+   * of memory instead of the whole payload. Digest and length are still
+   * verified before this function resolves, so anything the sink persisted
+   * is proven exactly when the promise settles — and must be thrown away by
+   * the caller when it rejects.
+   */
+  sink?: (piece: Uint8Array) => Promise<void>;
 }
 
 /**
@@ -324,11 +334,12 @@ export async function openItemStreaming(args: OpenStreamArgs): Promise<{ header:
   const { Sha256Stream, hexOf } = await import('./sha256');
   const digest = new Sha256Stream();
 
-  const feedPayload = (pt: Uint8Array): void => {
+  const feedPayload = async (pt: Uint8Array): Promise<void> => {
     if (pt.length === 0) return;
     digest.update(pt);
-    parts.push(pt);
     payloadLen += pt.length;
+    if (args.sink) await args.sink(pt);
+    else parts.push(pt);
   };
 
   for (let i = 0; i < count; i++) {
@@ -355,7 +366,7 @@ export async function openItemStreaming(args: OpenStreamArgs): Promise<{ header:
     }
 
     if (header) {
-      feedPayload(pt);
+      await feedPayload(pt);
       continue;
     }
 
@@ -377,7 +388,7 @@ export async function openItemStreaming(args: OpenStreamArgs): Promise<{ header:
     }
     header = JSON.parse(new TextDecoder().decode(merged.subarray(HEAD_BYTES, headNeeded))) as ItemHeader;
     if (header?.v !== 1) throw new Error('BAD_ITEM');
-    feedPayload(merged.subarray(headNeeded));
+    await feedPayload(merged.subarray(headNeeded));
   }
 
   if (!header) throw new Error('BAD_ITEM');

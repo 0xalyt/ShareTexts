@@ -312,10 +312,19 @@ The 25 MB wall was a client memory artifact, not a protocol limit. It is gone.
   Resume semantics unchanged: `doneChunks` still means uploaded; a resumed
   pass re-seals earlier chunks (CPU-only) but never re-uploads them.
   `payloadReader` handles legacy whole-record payloads transparently.
-- `inbox.ts`: fetch/decrypt/hash interleaved per chunk; assembly copies the
-  received bytes at most once. NOTE: receiver-side peak memory is still ~1x
-  file size (the joined array + IDB write). Chunked inbox payload storage is
-  the remaining receiver-side invention.
+- `inbox.ts` (receiver side, this session): pieces land on disk AS THEY
+  DECRYPT. `openItemStreaming` gained a `sink` seam; `makePieceSink` buffers
+  small payloads in memory (below a 2 MiB spill line — zero extra IO for the
+  common case) and streams big ones into piece records `<key>/<seq>`, one
+  per decrypted chunk piece. The item record is written only after digest
+  verification; a failed open discards every written piece. Small files are
+  stored whole exactly as before; big ones store only a meta record
+  (`pieces: N`). `inboxBlob` reassembles at open time — user-initiated,
+  transient — never in the background path. `clearInbox` prefix-sweeps piece
+  families. Receive-side peak memory is now ~1-2 MiB regardless of file
+  size: the pipeline is memory-flat end to end, both directions.
+  Known honest edge: a device that dies mid-download can orphan piece
+  records (invisible, overwritten on retry); a sweep is future hygiene.
 - `hop.ts`: HOP_MAX_BYTES 25 MB → 190 MiB (protocol arithmetic: 200 chunks x
   ~1 MiB minus header, with headroom under the worker's byte budget).
 - Proof: verify-circle-e2e now sends a 2.5 MB + 137 file (3 chunks straddling
@@ -324,12 +333,10 @@ The 25 MB wall was a client memory artifact, not a protocol limit. It is gone.
 
 ### Other open backend horizons (in priority order)
 
-1. Receiver-side chunked inbox storage (kill the last 1x memory peak; mirror
-   the outbox slice design, stream parts into IDB as they decrypt).
-2. Bad-network chaos run of the hop live line (throttled 3G + flapping).
-3. Real-phone push test: iOS PWA installed to home screen is the only iOS push
+1. Bad-network chaos run of the hop live line (throttled 3G + flapping).
+2. Real-phone push test: iOS PWA installed to home screen is the only iOS push
    path; confirm the silent re-subscribe on cold start keeps endpoints fresh.
-4. Pairing without internet (mDNS-ish local discovery is impossible in
+3. Pairing without internet (mDNS-ish local discovery is impossible in
    browsers; the honest version is same-network Lobby discovery — verify the
    Lobby flow end-to-end on real phones, it exists but is lightly tested).
-5. Anonymous usage counters for the landing page live count honesty.
+4. Anonymous usage counters for the landing page live count honesty.

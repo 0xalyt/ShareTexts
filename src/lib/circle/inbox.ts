@@ -73,15 +73,127 @@ async function open(): Promise<IDBDatabase> {
 }
 
 /* Bytes, not a Blob: WebKit private windows refuse to store a Blob in
-   IndexedDB. `blob` is how records written before this change read back. */
+   IndexedDB. `blob` is how records written before this change read back.
+
+   Big payloads are PIECES: the meta record at `<key>` carries `pieces: N`
+   and the bytes live in records `<key>/<seq>`, one per decrypted chunk
+   piece. The decrypted stream arrives pre-chunked (about a megabyte a
+   piece), so each piece can land on disk the moment it exists — a big file
+   arriving in the background never needs its own size in memory. */
 interface PayloadRecord {
   key: string;
   bytes?: ArrayBuffer;
   type?: string;
   blob?: Blob;
+  pieces?: number;
 }
 
-async function putRecord(record: InboxItem, payload?: { bytes: ArrayBuffer; type: string }): Promise<void> {
+/** Below this, holding the payload in memory is simply fine and nothing
+ *  touches disk until verification — small items are the common case and
+ *  they cost zero extra IO. Above it, the pieces already buffered are
+ *  flushed and everything after streams straight to disk. */
+const SPILL_BYTES = 2 * 1024 * 1024;
+
+function exactBuffer(piece: Uint8Array): ArrayBuffer {
+  return piece.byteOffset === 0 && piece.byteLength === piece.buffer.byteLength
+    ? piece.buffer as ArrayBuffer
+    : piece.slice().buffer;
+}
+
+/**
+ * The receiver's end of the streaming pipeline. Pieces arrive in order as
+ * they decrypt; small payloads stay in memory, big ones spill to piece
+ * records. If the open fails verification, discard() erases whatever was
+ * written — nothing unverified is ever visible, and nothing verified is
+ * ever in memory twice.
+ */
+function makePieceSink(key: string) {
+  const memory: Uint8Array[] = [];
+  let memoryLen = 0;
+  let spilled = false;
+  let count = 0;
+  let conn: IDBDatabase | null = null;
+
+  const db = async (): Promise<IDBDatabase> => {
+    if (!conn) conn = await open();
+    return conn;
+  };
+
+  const writePiece = async (piece: Uint8Array): Promise<void> => {
+    const d = await db();
+    await new Promise<void>((resolve, reject) => {
+      const t = d.transaction(PAYLOADS, 'readwrite');
+      t.objectStore(PAYLOADS).put({ key: `${key}/${count}`, bytes: exactBuffer(piece) });
+      t.oncomplete = () => resolve();
+      t.onerror = () => reject(t.error);
+    });
+    count += 1;
+  };
+
+  return {
+    write: async (piece: Uint8Array): Promise<void> => {
+      if (!spilled) {
+        if (memoryLen + piece.length <= SPILL_BYTES) {
+          memory.push(piece);
+          memoryLen += piece.length;
+          return;
+        }
+        // The crossing: everything buffered so far becomes durable, in
+        // order, and from here on every piece streams straight to disk.
+        spilled = true;
+        for (const bufferedPiece of memory) await writePiece(bufferedPiece);
+        memory.length = 0;
+        memoryLen = 0;
+      }
+      await writePiece(piece);
+    },
+    /** The open verified. What the stream became, honestly. */
+    finalize: (): { memory: Uint8Array[] | null; pieces: number } => {
+      if (conn) {
+        conn.close();
+        conn = null;
+      }
+      return spilled ? { memory: null, pieces: count } : { memory, pieces: 0 };
+    },
+    /** The open FAILED verification. Every written piece is thrown away. */
+    discard: async (): Promise<void> => {
+      if (!spilled) {
+        memory.length = 0;
+        return;
+      }
+      const d = await db();
+      await new Promise<void>((resolve, reject) => {
+        const t = d.transaction(PAYLOADS, 'readwrite');
+        for (let seq = 0; seq < count; seq++) t.objectStore(PAYLOADS).delete(`${key}/${seq}`);
+        t.oncomplete = () => resolve();
+        t.onerror = () => reject(t.error);
+      });
+      if (conn) {
+        conn.close();
+        conn = null;
+      }
+    },
+  };
+}
+
+/** Read every piece record back as an ordered array. Used at open time —
+ *  user-initiated, one file at a time — never in the background path. */
+async function readPieces(db: IDBDatabase, key: string, count: number): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = [];
+  for (let seq = 0; seq < count; seq++) {
+    const rec = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
+      const t = db.transaction(PAYLOADS, 'readonly');
+      const r = t.objectStore(PAYLOADS).get(`${key}/${seq}`);
+      r.onsuccess = () => resolve(r.result as PayloadRecord | undefined);
+      r.onerror = () => reject(r.error);
+    });
+    if (!rec?.bytes) throw new Error('PIECE_MISSING');
+    out.push(new Uint8Array(rec.bytes));
+  }
+  return out;
+}
+
+async function putRecord(record: InboxItem, payload?: { bytes?: ArrayBuffer; pieces?: number; type: string }): Promise<void> {
   const db = await open();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -140,6 +252,13 @@ export async function inboxBlob(key: string): Promise<Blob | null> {
       r.onerror = () => reject(r.error);
     });
     if (rec?.bytes) return new Blob([rec.bytes], { type: rec.type ?? '' });
+    if (rec?.pieces) {
+      // Open-time assembly: the browser keeps the piece buffers as the
+      // Blob's backing without copying, and the whole thing is transient —
+      // user-initiated, one file at a time.
+      const pieces = await readPieces(db, key, rec.pieces);
+      return new Blob(pieces, { type: rec.type ?? '' });
+    }
     return rec?.blob ?? null;
   } finally {
     db.close();
@@ -179,12 +298,26 @@ export async function clearInbox(circleId?: string): Promise<void> {
       r.onsuccess = () => resolve(r.result);
       r.onerror = () => reject(r.error);
     });
+    const doomed = keys.filter((k) => !circleId || String(k).startsWith(`${circleId}:`));
+    // Piece records are namespaced `<key>/<seq>` — a prefix sweep finds them
+    // without knowing how many there are. Read BEFORE the write transaction:
+    // an await inside a transaction's executor closes the transaction under
+    // your feet, and the deletes would land in a dead one.
+    const payloadKeys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const rt = db.transaction(PAYLOADS, 'readonly');
+      const rr = rt.objectStore(PAYLOADS).getAllKeys();
+      rr.onsuccess = () => resolve(rr.result);
+      rr.onerror = () => reject(rr.error);
+    });
     await new Promise<void>((resolve, reject) => {
       const t = db.transaction([ITEMS, PAYLOADS], 'readwrite');
-      for (const k of keys) {
-        if (circleId && !String(k).startsWith(`${circleId}:`)) continue;
+      for (const k of doomed) {
         t.objectStore(ITEMS).delete(k);
         t.objectStore(PAYLOADS).delete(k);
+      }
+      for (const pk of payloadKeys) {
+        const ps = String(pk);
+        if (doomed.some((k) => ps.startsWith(`${k}/`))) t.objectStore(PAYLOADS).delete(pk);
       }
       t.oncomplete = () => resolve();
       t.onerror = () => reject(t.error);
@@ -271,46 +404,84 @@ export async function pullInbox(): Promise<PullResult[]> {
           }
           return;
         }
-        // Fetch chunk, decrypt chunk, hash chunk — interleaved, one at a
-        // time. The whole sealed item never sits in memory at once, and the
-        // digest is still verified before anything is stored.
-        const opened = await openItemStreaming({
-          circleKey: circle.key,
-          circleId: circle.circleId,
-          fromDeviceId: meta.fromDevice,
-          epoch: meta.epoch,
-          itemId: meta.itemId,
-          chunkCount: meta.chunks,
-          fetchChunk: (idx) => fetchChunk(client, circle.circleId, meta.itemId, idx),
-        }).catch((err: unknown) => {
-          const e = err as Error & { name?: string };
-          skipped.push(`open:${meta.itemId.slice(0, 8)}:${e?.name ?? '?'}:${e?.message || 'no-message'}`);
-          return null;
-        });
-        if (!opened) {
+        // Fetch chunk, decrypt chunk, write piece, forget piece — the last
+        // memory wall. Small items stay in memory below the spill line and
+        // cost nothing extra; big ones stream onto disk a megabyte at a
+        // time while they arrive. The digest is still verified before the
+        // item record exists, so nothing unverified is ever shown — and if
+        // verification fails, whatever the sink wrote is thrown away.
+        const key = inboxKey(circle.circleId, meta.itemId);
+        const sink = makePieceSink(key);
+        let opened: Awaited<ReturnType<typeof openItemStreaming>>;
+        try {
+          opened = await openItemStreaming({
+            circleKey: circle.key,
+            circleId: circle.circleId,
+            fromDeviceId: meta.fromDevice,
+            epoch: meta.epoch,
+            itemId: meta.itemId,
+            chunkCount: meta.chunks,
+            fetchChunk: (idx) => fetchChunk(client, circle.circleId, meta.itemId, idx),
+            sink: sink.write,
+          });
+        } catch (err: unknown) {
           // A tampered or foreign item is dropped, not shown — and counted, so
           // the surface can say "1 item could not be opened" instead of an
           // empty thread that looks like nothing was ever sent.
+          await sink.discard().catch(() => {});
+          const e = err as Error & { name?: string };
+          skipped.push(`open:${meta.itemId.slice(0, 8)}:${e?.name ?? '?'}:${e?.message || 'no-message'}`);
           return;
         }
+        const stored = sink.finalize();
 
-        // Parts arrive chunk-sized. Joining them is one pass; the joined
-        // buffer is stored directly when it is already exact, so a received
-        // file is copied at most once on its way to disk.
-        const parts = opened.parts;
-        let total = 0;
-        for (const part of parts) total += part.length;
-        const joined = new Uint8Array(total);
-        let at = 0;
-        for (const part of parts) {
-          joined.set(part, at);
-          at += part.length;
+        const joinPieces = (pieces: Uint8Array[]): Uint8Array => {
+          let totalLen = 0;
+          for (const piece of pieces) totalLen += piece.length;
+          const out = new Uint8Array(totalLen);
+          let at = 0;
+          for (const piece of pieces) {
+            out.set(piece, at);
+            at += piece.length;
+          }
+          return out;
+        };
+
+        const mimeType = opened.header.mime ?? 'application/octet-stream';
+        let text: string | undefined;
+        let payload: { bytes?: ArrayBuffer; pieces?: number; type: string } | undefined;
+        if (opened.header.kind === 'text' || opened.header.kind === 'link') {
+          if (stored.memory) {
+            text = new TextDecoder().decode(joinPieces(stored.memory));
+          } else {
+            // A giant paste spilled to disk. Text lives in the item record,
+            // so the pieces are read back once, decoded, and thrown away.
+            const db = await open();
+            try {
+              const pieces = await readPieces(db, key, stored.pieces);
+              text = new TextDecoder().decode(joinPieces(pieces));
+              await new Promise<void>((resolve, reject) => {
+                const t = db.transaction(PAYLOADS, 'readwrite');
+                for (let seq = 0; seq < stored.pieces; seq++) t.objectStore(PAYLOADS).delete(`${key}/${seq}`);
+                t.oncomplete = () => resolve();
+                t.onerror = () => reject(t.error);
+              });
+            } finally {
+              db.close();
+            }
+          }
+        } else if (stored.memory) {
+          // Small file: one bounded join, stored whole — exactly as before.
+          const joined = joinPieces(stored.memory);
+          payload = { bytes: joined.buffer as ArrayBuffer, type: mimeType };
+        } else {
+          // Big file: already on disk as pieces. The meta record is all the
+          // item needs; open time reassembles, never the background path.
+          payload = { pieces: stored.pieces, type: mimeType };
         }
-        const text = opened.header.kind === 'text' || opened.header.kind === 'link'
-          ? new TextDecoder().decode(joined)
-          : undefined;
+
         const record: InboxItem = {
-          key: inboxKey(circle.circleId, meta.itemId),
+          key,
           circleId: circle.circleId,
           itemId: meta.itemId,
           fromDevice: meta.fromDevice,
@@ -318,15 +489,12 @@ export async function pullInbox(): Promise<PullResult[]> {
           kind: opened.header.kind,
           name: opened.header.name,
           mime: opened.header.mime,
-          size: joined.length,
+          size: opened.header.bytes,
           sentAt: opened.header.ts,
           receivedAt: Date.now(),
           seen: false,
           text,
         };
-        const payload = text === undefined
-          ? { bytes: joined.buffer as ArrayBuffer, type: opened.header.mime ?? 'application/octet-stream' }
-          : undefined;
         // Disk first, ACK second. This order is the module's whole promise.
         await putRecord(record, payload);
         received += 1;
