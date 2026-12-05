@@ -417,22 +417,24 @@ export async function unlink(): Promise<void> {
   // with no keys in it.
   try {
     const { client } = await ctx();
-    // The farewell needs this device's keys, so it must go first — but it
-    // travels over a network that owes this device nothing: a hanging
-    // request must not imprison the local half. Bounded, best-effort, and
-    // the local removal below completes either way; the server-side shell
-    // expires on its own clock.
+    // Everything the server is told needs this device's keys, so it all
+    // happens before the local half — and the take-backs before the
+    // farewell, because a delete asked after leave() is a 403 the mailbox
+    // is right to refuse (the old order never landed one). One bounded
+    // budget covers the whole network phase: a hanging request must not
+    // imprison the local removal below, and whatever the network never
+    // heard, the 30-day sweep answers for.
+    const items = await outboxItems(circleId).catch(() => []);
     await Promise.race([
-      Promise.allSettled([disablePush(client, circleId), client.leave(circleId)]),
-      new Promise((resolve) => setTimeout(resolve, 6000)),
+      (async () => {
+        await Promise.allSettled(items
+          .filter((item) => item.state !== 'delivered' && item.state !== 'seen')
+          .map((item) => cancelItem(item.itemId)));
+        await Promise.allSettled([disablePush(client, circleId), client.leave(circleId)]);
+      })(),
+      new Promise((resolve) => setTimeout(resolve, 8000)),
     ]);
   } catch { /* offline unlink: local removal is the truth the user asked for */ }
-  for (const item of await outboxItems(circleId)) {
-    // A delivered item may already be off the mailbox (tidy); asking the
-    // server to delete it again would only be an error.
-    if (item.state === 'delivered' || item.state === 'seen') continue;
-    await cancelItem(item.itemId).catch(() => {});
-  }
   // One circle per browser, so the local queues go with it.
   await Promise.all(['sharetext-outbox', SENT_DB].map((name) => new Promise<void>((resolve) => {
     const req = indexedDB.deleteDatabase(name);

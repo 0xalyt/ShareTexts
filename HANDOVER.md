@@ -411,3 +411,75 @@ ports, not load. The same exclusion now protects the app's own vite.config.
    browsers; the honest version is same-network Lobby discovery — verify the
    Lobby flow end-to-end on real phones, it exists but is lightly tested).
 4. Anonymous usage counters for the landing page live count honesty.
+
+### Reload-resume cure + the S6/S7/S8 proof (6 Dec 2026, late session)
+
+**The unlink that never finished** (`958b23b8`): `navigator.serviceWorker.ready`
+pends FOREVER where no worker is active — every dev session, every test
+browser, every failed registration — and `disablePush` awaited it inside
+`unlink()`. The device left on the server but never locally; runners flooded
+`/items` with 403s; the sheet silently stayed open because `doUnlink` had
+`.then` with no `.catch`. Three cures: `getRegistration()` everywhere
+immediate answers suffice (it never pends), a bounded race around the whole
+server farewell in `unlink()` (the network owes this device nothing; the
+30-day sweep is the backstop), and `.finally()` in the sheet so the person's
+confirmed choice can never wedge. verify-hop fully GREEN after, including
+both unlink assertions and the no-console-errors gate.
+
+**The watcher that never reloaded** (same commit): this checkout lives INSIDE
+a `.freebuff` mirror, so `**/.freebuff/**` matched every project file —
+invalidation died completely and vite served stale transforms forever. This
+is why the first unlink fix "didn't work": the test was being served pre-fix
+code. The ignore is now anchored absolutely at the project root. Verify any
+dev-server mystery FIRST by curling the served module and comparing it to
+disk — minutes were lost to that ordering.
+
+**Consent now survives link re-formations** (`0f5e546d`): the new
+verify-reload-resume gate caught a deadlock on its maiden run — sender
+reloads mid-transfer, receiver is asked to accept the file AGAIN, and every
+resumed chunk is silently dropped meanwhile. Cause: `acceptedFileOffers`
+lived on the PeerManager INSTANCE; a re-formed link is a new instance with
+an empty memory, and both the auto-accept check and the byte gate read it.
+The set is module-scoped now (bounded 128, forgotten on cancel, destroy()
+does not clear it — links dying IS the resume scenario). Consent belongs
+to the transfer id, not to whichever socket carries it.
+
+**S6/S7/S8 GREEN** (`npm run test:resume` — repointed at the new gate):
+20 MB forced-relay transfers, byte-identical after: sender reload mid-send,
+receiver reload mid-receive, both together. Known honest edges the gate
+encodes: a receiver-side reload is asked for consent once more (that memory
+honestly died with the page) and the transfer restarts from zero — the
+receiver writes a durable contiguous floor to IDB every ~1% but NOTHING
+reads it back yet. Wiring the floor into resume_query (or restoring OPFS
+partials) is the performance follow-up, not correctness: bytes are never
+lost either way.
+
+### CI access + state notes
+
+- The repo moved: it is `github.com/0xalyt/ShareTexts` now (not
+  cookies0012 — the old API path 404s). Unauthenticated API reads work for
+  runs/jobs metadata; job LOGS return 403 — when CI goes red, reproduce
+  locally with the same step command instead of fighting for logs.
+- CI hop failures rotate across engines (webkit one run, firefox the next)
+  with chromium usually green — systemic flake, not assertion regressions.
+  Prime suspect: the verify-hop timing surface against the 120 s backstop
+  plus workerd-under-load instability (locally the runtime crashed
+  repeatedly under circle chunk traffic — latency degraded to seconds
+  first). Unproven either way; treat any single red engine as suspect until
+  the same step fails twice in a row.
+
+### Open backend gaps (honest list, priority order)
+
+1. REST 403 reconciliation: a device removed while offline learns it from
+   the live line (4001) fast — but if the line stays down, `/items` polling
+   403s forever with no escalation. Deliberately unfixed: endLink on a
+   single 403 is too destructive if DO state is ever lost; needs a
+   consecutive-failure design.
+2. unlink() cancelItem ordering — FIXED this session: take-backs now speak
+   before the farewell inside one bounded budget. Watch for the verify-hop
+   re-proof in the commit history.
+3. Live-stats counter inflates permanently when rooms die without a final
+   count=0 report. Proper fix needs heartbeats (rooms report on transitions
+   only); documented, not attempted.
+4. RESOLVED this session: the old verify-resume.mjs paper gate is deleted
+   and `npm run test:resume` drives the byte-verified gate instead.
