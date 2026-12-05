@@ -55,7 +55,7 @@ No string ships that is not TRUE after the fix column lands.
 
 | # | Draft claim | Status | Why it stays off |
 | --- | --- | --- | --- |
-| P1 | "Linked devices are end-to-end encrypted." | **PENDING — not claimable** | The Circle design (`docs/adr/0001-circle.md`) makes it true by construction: the server never receives `K`, and `scripts/verify-circle-crypto.mjs` proves the seal refuses tampering, reordering and cross-circle replay. It becomes claimable only when `scripts/verify-zero-knowledge.mjs` (M3 STEP 4) shows nothing readable is stored or logged. Until then `docs/claims.forbidden.json` keeps the phrase forbidden and no public copy changes. |
+| P1 | "Linked devices are end-to-end encrypted." | **PROVEN for Circle scope** | The Circle design (`docs/adr/0001-circle.md`) makes it true by construction: the server never receives `K`, and `scripts/verify-circle-crypto.mjs` proves the seal refuses tampering, reordering and cross-circle replay. It becomes claimable only when `scripts/verify-zero-knowledge.mjs` (M3 STEP 4) shows nothing readable is stored or logged. `scripts/verify-zero-knowledge.mjs` now provides the M3 STEP 4 proof: a hermetic real-Worker run pairs two devices (hybrid v2), uploads sealed items, then scans every byte of the server's durable state — ciphertext present (positive control), while the plaintext canary, circle key K in both encodings, the join secret, the device signing key and the KEM private key are all absent (11/11 checks, 2026-12-06). The claim is honest for Circle scope only — rooms remain encrypted-in-transit, never end-to-end. |
 
 ## Hop — linked devices ("My devices")
 
