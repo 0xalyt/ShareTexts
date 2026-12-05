@@ -63,7 +63,14 @@ const logPath = 'audit/tmp/verify-browser-server.log';
 try { mkdirSync('audit/tmp', { recursive: true }); } catch { /* exists */ }
 const logFd = openSync(logPath, 'a');
 
-const server = spawn('npm', ['run', 'dev'], {
+// Plain vite, not `npm run dev`: every gate points the app at the local
+// signaling WORKER (VITE_CI_LOCAL_WORKER + VITE_SIGNALING_URL above), so
+// the Express/socket.io half of server.ts is dead weight here — and its
+// tsx compilation plus the watcher's recursive .freebuff scan are exactly
+// what used to starve the server past the 90 s answer window. The app
+// calls zero /api routes in every tested flow; vite.config.ts alone
+// serves everything the gates drive, plugins and all.
+const server = spawn('npx', ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], {
   shell: process.platform === 'win32',
   env: { ...process.env, PORT },
   stdio: ['ignore', logFd, logFd],
@@ -102,6 +109,32 @@ if (!serverUp) {
   process.exit(1);
 }
 console.log(`[verify-browser] dev server up on ${BASE}; log: ${logPath}`);
+
+// Warm the module graph once, before any gate starts. The first compile of
+// the app graph is dominated by the Tailwind scan + entry-css transform —
+// measured at ~2 minutes on a memory-pressured machine, ~seconds on a quiet
+// one. Gates navigate with user-scale timeouts (30 s), which is correct for
+// a warm server and a lie for a cold one: without this phase the first gate
+// dies inside vite's initial compile and the failure looks like a product
+// regression. The transform cache is server-side and shared, so one real
+// browser load here warms every gate that follows.
+{
+  const t0 = Date.now();
+  process.stdout.write('[verify-browser] warming the module graph (one patient page load)…');
+  try {
+    const { chromium } = await import('playwright');
+    const browser = await chromium.launch();
+    const page = await browser.newPage();
+    await page.goto(BASE, { waitUntil: 'networkidle', timeout: 8 * 60 * 1000 });
+    await browser.close();
+    console.log(` done in ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  } catch (e) {
+    console.log(` failed after ${((Date.now() - t0) / 1000).toFixed(0)}s: ${e.message}`);
+    console.error('[verify-browser] a server that cannot serve one page in 8 minutes cannot run the gates');
+    stopServer();
+    process.exit(1);
+  }
+}
 
 const failed = [];
 for (const [name, file] of GATES) {
