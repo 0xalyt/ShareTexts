@@ -468,6 +468,33 @@ lost either way.
   first). Unproven either way; treat any single red engine as suspect until
   the same step fails twice in a row.
 
+### Session closes: live-count honesty, workerd mystery, orphan reaper
+
+- LIVE COUNT IS NOW HONEST BOTH WAYS. Two real lies died: (1) the users
+  total was read-modify-written outside any transaction while DO requests
+  interleave at storage awaits — simultaneous room events overwrote each
+  other permanently; now transactional. (2) A room whose final zero-report
+  died on the wire counted forever; entries now carry a re-report clock,
+  rooms re-report from the alarm handler every 10min, and the Stats DO
+  sweeps every 15min, reaping anything silent for 30. Proven in the worker
+  harness: 326 pass incl. 9 new honesty checks.
+- THE WORKERD CRASH MYSTERY IS SOLVED AND IT WAS NEVER LOAD. audit/worker.log
+  lines 49-53 show the runtime crashing within seconds of BOOT, before any
+  traffic — wrangler 4.120.1's miniflare on Windows. Bumped to 4.169.1:
+  zero crashes across a 75s boot watch, health green. Half the historic
+  "flaky test" noise was this dev-runtime, not the product.
+- Orphan pieces are reaped: page death mid-download left permanent invisible
+  piece records; startInbox now sweeps parentless groups silent for 24h.
+  verify-orphan-sweep proves it in a real browser: corpses reaped, the
+  in-flight and the living untouched.
+- WEBKIT CI FLAKE — final honest position: failures rotate engines (webkit
+  one run, firefox the next, chromium mostly green), predate this session's
+  changes, and job logs are 403 without a GitHub token. WebKit cannot run
+  on Windows so no local repro exists. The likeliest amplifier — the
+  crashy dev-runtime — is now gone upstream; if CI stops rotating red,
+  that was it. If a SINGLE engine fails the SAME step twice in a row,
+  treat it as real and reproduce with the step's exact command locally.
+
 ### Open backend gaps (honest list, priority order)
 
 1. REST 403 reconciliation: a device removed while offline learns it from
@@ -478,8 +505,7 @@ lost either way.
 2. unlink() cancelItem ordering — FIXED this session: take-backs now speak
    before the farewell inside one bounded budget. Watch for the verify-hop
    re-proof in the commit history.
-3. Live-stats counter inflates permanently when rooms die without a final
-   count=0 report. Proper fix needs heartbeats (rooms report on transitions
-   only); documented, not attempted.
+3. RESOLVED this session: live-count honesty — transactional counter plus
+   clocked entries, room re-reports, and the zombie sweep. See above.
 4. RESOLVED this session: the old verify-resume.mjs paper gate is deleted
    and `npm run test:resume` drives the byte-verified gate instead.
