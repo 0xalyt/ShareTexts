@@ -123,7 +123,16 @@ export default defineConfig(() => {
         // The signaling server writes runtime state into the project root
         // (.rooms-total.json — the lifetime rooms counter). Without this,
         // every room creation force-reloads every open page mid-session.
-        ignored: ['**/.rooms-total.json'],
+        ignored: [
+          '**/.rooms-total.json',
+          // This checkout lives inside a Freebuff mirror that copies the
+          // repo INTO itself recursively — node_modules and all, several
+          // levels deep. Without the exclusion the watcher scan is hundreds
+          // of thousands of files: vite prints ready and then answers
+          // nothing for minutes on a contended machine.
+          '**/.freebuff/**',
+          '**/audit/**',
+        ],
       },
     },
   };

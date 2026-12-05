@@ -67,7 +67,15 @@ export async function launch() {
 async function openDevice(browser, base) {
   const context = await browser.newContext();
   const page = await context.newPage();
-  await page.goto(base, { waitUntil: 'domcontentloaded' });
+  // The tests only ever evaluate() module imports — they need an origin,
+  // not the app. Navigating to `/` makes vite pre-transform the ENTIRE app
+  // graph (every route, the hero film, all of React) before it answers
+  // anyone; on a contended machine that burn starves the event loop for
+  // minutes and every gate flaked on "dev server never answered". The test
+  // shell is a static file vite serves untransformed, so the only modules
+  // compiled are the circle/hop ones the tests actually import — startup
+  // goes from minutes of burn to seconds.
+  await page.goto(`${base}/test-shell.html`, { waitUntil: 'domcontentloaded' });
   return { context, page };
 }
 

@@ -379,6 +379,29 @@ before blaming timeouts, count them (`Get-CimInstance Win32_Process
 processes. Windows Hyper-V port exclusion ranges are a separate real cause
 of bind failures: `netsh interface ipv4 show excludedportrange protocol=tcp`.
 
+### Multi-device correctness — PROVEN (this session)
+
+`npm run verify:multidevice` — three real browser profiles chain-linked
+through single-use invites against production, 15/15: fan-out reaches every
+member exactly once in order; acks are tracked per device, never as a blur;
+the sender's "delivered" fires on the FIRST ack (the receipt does not wait
+for the slowest device); an offline device's backlog waits sealed in the
+mailbox while other members keep receiving; nothing is ever acked on the
+absent device's behalf; the waking device pulls the full backlog in order;
+a chain-joined device sends back into the circle. Receipt semantics, stated
+precisely: `syncDelivered` = at least one other member has it; mailbox
+deletion (`tidy`) waits for every cached member — and membership refreshes
+from the server, so a removed device stops blocking cleanup.
+
+Hardening lessons encoded in the harness: the gates now navigate to
+`public/test-shell.html` instead of the app shell — vite was pre-transforming
+the ENTIRE app graph on first request — and vite watches are told to ignore
+`**/.freebuff/**`: this checkout lives inside a Freebuff mirror that
+recursively copies the repo into itself (node_modules included, several
+levels deep), and watching that tree starved the event loop for minutes.
+THAT was the true cause of every "dev server never answered" flake — not
+ports, not load. The same exclusion now protects the app's own vite.config.
+
 ### Other open backend horizons (in priority order)
 
 1. Bad-network chaos run of the hop live line (throttled 3G + flapping).
