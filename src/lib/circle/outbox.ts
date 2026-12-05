@@ -30,7 +30,8 @@ import { CircleClient, type CircleItemMeta } from './api';
 import { ensureDeviceIdentity } from './keys';
 import { openStoredCircle } from './store';
 import { CIRCLE_ORIGIN } from './endpoint';
-import { newItemId, sealItem, sha256Hex, type ItemKind } from './items';
+import { blobReader, newItemId, sealItemStreaming, type ItemKind } from './items';
+import { Sha256Stream, hexOf } from './sha256';
 import type { ItemState } from '../itemState';
 
 const DB = 'sharetext-outbox';
@@ -79,13 +80,25 @@ export interface OutboxItem {
 
 /* Bytes, not a Blob: WebKit private windows refuse to store a Blob in
    IndexedDB ("Error preparing Blob/File data"), and Hop would stall there.
-   `blob` is how records written before this change read back. */
+   `blob` is how records written before this change read back.
+
+   Big payloads are stored as SLICES: the meta record at `<itemId>` carries
+   `slices: N`, and the bytes live in records `<itemId>/<idx>` of at most
+   SLICE_BYTES each. One record per slice is what keeps a 150 MB video from
+   ever being a 150 MB in-memory object — writes, reads, seals and hashes all
+   stream through one slice at a time. */
 interface PayloadRecord {
   itemId: string;
   bytes?: ArrayBuffer;
   type?: string;
   blob?: Blob;
+  slices?: number;
 }
+
+/** Payload slices in IndexedDB are a megabyte — small enough that reading
+ *  one is never a memory event, large enough that a big file is dozens of
+ *  records, not thousands. */
+export const PAYLOAD_SLICE_BYTES = 1024 * 1024;
 
 export class OutboxError extends Error {
   constructor(readonly code: 'STORAGE' | 'NO_CIRCLE' | 'TOO_BIG' | 'EMPTY') {
@@ -139,42 +152,134 @@ async function putItem(item: OutboxItem): Promise<void> {
   }
 }
 
-async function putPayload(itemId: string, bytes: ArrayBuffer, type: string): Promise<void> {
+/**
+ * Store a payload as slices, streaming from the source span by span. The
+ * source is read through a slice seam, so enqueueing a huge file costs a
+ * couple of megabytes of memory instead of the whole file.
+ */
+async function putPayloadSliced(
+  itemId: string,
+  type: string,
+  total: number,
+  read: (start: number, end: number) => Promise<Uint8Array>,
+): Promise<number> {
+  const count = Math.max(1, Math.ceil(total / PAYLOAD_SLICE_BYTES));
   const db = await open();
   try {
+    for (let idx = 0; idx < count; idx++) {
+      const start = idx * PAYLOAD_SLICE_BYTES;
+      const end = Math.min(total, start + PAYLOAD_SLICE_BYTES);
+      const bytes = await read(start, end);
+      await new Promise<void>((resolve, reject) => {
+        const t = db.transaction(PAYLOADS, 'readwrite');
+        t.objectStore(PAYLOADS).put({ itemId: `${itemId}/${idx}`, bytes: bytes.buffer as ArrayBuffer });
+        t.oncomplete = () => resolve();
+        t.onerror = () => reject(t.error);
+      });
+    }
     await new Promise<void>((resolve, reject) => {
       const t = db.transaction(PAYLOADS, 'readwrite');
-      t.objectStore(PAYLOADS).put({ itemId, bytes, type } satisfies PayloadRecord);
+      t.objectStore(PAYLOADS).put({ itemId, type, slices: count } satisfies PayloadRecord);
       t.oncomplete = () => resolve();
       t.onerror = () => reject(t.error);
     });
+    return count;
   } finally {
     db.close();
   }
 }
 
-async function readPayload(itemId: string): Promise<Uint8Array | null> {
+/** A payload reader over whatever shape the store actually holds: sliced for
+ *  anything written by the streaming path, whole-record for legacy small
+ *  items (which are small by definition — they predate the raised cap).
+ *  The connection stays open for the reader's lifetime — call close() when
+ *  the pass ends, exactly once. */
+async function payloadReader(itemId: string): Promise<{
+  read: (start: number, end: number) => Promise<Uint8Array>;
+  type: string;
+  close: () => void;
+} | null> {
   const db = await open();
   try {
-    const rec = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
+    const meta = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
       const t = db.transaction(PAYLOADS, 'readonly');
       const r = t.objectStore(PAYLOADS).get(itemId);
       r.onsuccess = () => resolve(r.result as PayloadRecord | undefined);
       r.onerror = () => reject(r.error);
     });
-    if (rec?.bytes) return new Uint8Array(rec.bytes);
-    return rec?.blob ? new Uint8Array(await rec.blob.arrayBuffer()) : null;
-  } finally {
-    db.close();
+    if (!meta) {
+      db.close();
+      return null;
+    }
+    const type = meta.type ?? '';
+    const close = () => { try { db.close(); } catch { /* already closed */ } };
+    if (meta.slices && meta.slices > 0) {
+      const slices = meta.slices;
+      return {
+        type,
+        close,
+        read: async (start, end) => {
+          // A span never crosses more than two slices when it is at most a
+          // slice long itself — but chunk spans can straddle any alignment,
+          // so walk however many slices it touches.
+          const out = new Uint8Array(end - start);
+          let written = 0;
+          let pos = start;
+          while (pos < end) {
+            const idx = Math.floor(pos / PAYLOAD_SLICE_BYTES);
+            if (idx >= slices) throw new Error('PAYLOAD_SHORT');
+            const rec = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
+              const t = db.transaction(PAYLOADS, 'readonly');
+              const r = t.objectStore(PAYLOADS).get(`${itemId}/${idx}`);
+              r.onsuccess = () => resolve(r.result as PayloadRecord | undefined);
+              r.onerror = () => reject(r.error);
+            });
+            if (!rec?.bytes) throw new Error('PAYLOAD_MISSING');
+            const sliceBytes = new Uint8Array(rec.bytes);
+            const sliceStart = idx * PAYLOAD_SLICE_BYTES;
+            const from = pos - sliceStart;
+            const take = Math.min(sliceBytes.length - from, end - pos);
+            out.set(sliceBytes.subarray(from, from + take), written);
+            written += take;
+            pos += take;
+          }
+          return out;
+        },
+      };
+    }
+    // Legacy whole-record payload: small by the cap that wrote it.
+    const bytes = meta.bytes ? new Uint8Array(meta.bytes) : meta.blob ? new Uint8Array(await meta.blob.arrayBuffer()) : null;
+    if (!bytes) {
+      db.close();
+      return null;
+    }
+    return {
+      type,
+      close,
+      read: async (start, end) => bytes.subarray(start, end),
+    };
+  } catch (err) {
+    try { db.close(); } catch { /* already closed */ }
+    throw err;
   }
 }
 
 async function dropPayload(itemId: string): Promise<void> {
   const db = await open();
   try {
+    // Sliced payloads own a family of keys — `<itemId>/<idx>` — and the meta
+    // record knows how many. Deleting only the meta would orphan the bytes.
+    const meta = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
+      const t = db.transaction(PAYLOADS, 'readonly');
+      const r = t.objectStore(PAYLOADS).get(itemId);
+      r.onsuccess = () => resolve(r.result as PayloadRecord | undefined);
+      r.onerror = () => reject(r.error);
+    });
+    const keys = [itemId];
+    for (let idx = 0; idx < (meta?.slices ?? 0); idx++) keys.push(`${itemId}/${idx}`);
     await new Promise<void>((resolve, reject) => {
       const t = db.transaction(PAYLOADS, 'readwrite');
-      t.objectStore(PAYLOADS).delete(itemId);
+      for (const key of keys) t.objectStore(PAYLOADS).delete(key);
       t.oncomplete = () => resolve();
       t.onerror = () => reject(t.error);
     });
@@ -242,8 +347,9 @@ export interface EnqueueArgs {
 export async function enqueue(args: EnqueueArgs): Promise<OutboxItem> {
   // Text never goes through a Blob: reading one back can fail where text can't.
   const type = args.blob ? args.blob.type : 'text/plain;charset=utf-8';
-  const bytes = args.blob ? await args.blob.arrayBuffer() : new TextEncoder().encode(args.text ?? '').buffer;
-  const size = bytes.byteLength;
+  // The size of a Blob is metadata — reading it costs nothing. Only text is
+  // encoded here, and text is small by nature.
+  const size = args.blob ? args.blob.size : new TextEncoder().encode(args.text ?? '').byteLength;
   if (size === 0 && args.kind !== 'text') throw new OutboxError('EMPTY');
   await ensureRoom(size);
 
@@ -265,7 +371,15 @@ export async function enqueue(args: EnqueueArgs): Promise<OutboxItem> {
     expiresAt: now + (args.ttlMs ?? OUTBOX_TTL_MS),
     createdAt: now,
   };
-  await putPayload(itemId, bytes, type);
+  // Sliced, streamed, never whole: enqueueing a 150 MB video moves one
+  // megabyte through memory at a time. THIS is where the 25 MB wall dies.
+  const read = args.blob
+    ? blobReader(args.blob)
+    : (() => {
+        const encoded = new TextEncoder().encode(args.text ?? '');
+        return async (start: number, end: number) => encoded.subarray(start, end);
+      })();
+  await putPayloadSliced(itemId, type, size, read);
   await putItem(record);
   return record;
 }
@@ -383,8 +497,8 @@ export function runOutbox(now = Date.now()): Promise<OutboxRun> {
         continue;
       }
 
-      const bytes = await readPayload(item.itemId);
-      if (!bytes) {
+      const reader = await payloadReader(item.itemId);
+      if (!reader) {
         await putItem({ ...item, state: 'failed', error: 'NO_PAYLOAD' });
         failed += 1;
         continue;
@@ -398,40 +512,55 @@ export function runOutbox(now = Date.now()): Promise<OutboxRun> {
       try {
         await putItem({ ...item, state: 'sealing' });
         const nowTs = Date.now();
-        const { chunks } = await sealItem({
-          circleKey: ctx.key,
-          circleId: item.circleId,
-          fromDeviceId: ctx.deviceId,
-          epoch: ctx.epoch,
-          itemId: item.itemId,
-          header: {
-            v: 1,
-            kind: item.kind,
-            ts: nowTs,
-            name: item.name,
-            mime: item.mime,
-            bytes: bytes.length,
-            sha256: await sha256Hex(bytes),
-          },
-          payload: bytes,
-        });
-
-        progress = { ...item, state: 'uploading', attempts: 0, nextAttemptAt: 0, chunks: chunks.length };
-        await putItem(progress);
-
-        for (let idx = progress.doneChunks; idx < chunks.length; idx++) {
-          await chunkWithRetry(() =>
-            ctx!.client.putChunk(item.circleId, item.itemId, idx, chunks[idx], {
-              chunks: chunks.length,
-              epoch: ctx!.epoch,
-              size: progress.size,
-            }),
-          );
-          // Written after every chunk: this is the line that makes a 200-chunk
-          // upload resume at chunk 187 instead of chunk 0.
-          progress = { ...progress, doneChunks: idx + 1 };
-          await putItem(progress);
+        // Pass one: the integrity hash, streamed a span at a time. A 200 MB
+        // video is never a 200 MB object on the sending device.
+        const digest = new Sha256Stream();
+        const SPAN = 4 * 1024 * 1024;
+        for (let pos = 0; pos < item.size; pos += SPAN) {
+          digest.update(await reader.read(pos, Math.min(item.size, pos + SPAN)));
         }
+        const header = {
+          v: 1 as const,
+          kind: item.kind,
+          ts: nowTs,
+          name: item.name,
+          mime: item.mime,
+          bytes: item.size,
+          sha256: hexOf(digest.final()),
+        };
+        // Pass two: seal chunk, upload chunk, forget chunk. doneChunks keeps
+        // its exact meaning — a resumed pass re-seals the chunks before it
+        // (CPU-only, cheap) but never re-uploads them.
+        await sealItemStreaming(
+          {
+            circleKey: ctx.key,
+            circleId: item.circleId,
+            fromDeviceId: ctx.deviceId,
+            epoch: ctx.epoch,
+            itemId: item.itemId,
+            header,
+            payloadBytes: item.size,
+            read: reader.read,
+          },
+          async (idx, wire, count) => {
+            if (idx === 0) {
+              progress = { ...progress, state: 'uploading', attempts: 0, nextAttemptAt: 0, chunks: count };
+              await putItem(progress);
+            }
+            if (idx < progress.doneChunks) return;
+            await chunkWithRetry(() =>
+              ctx!.client.putChunk(item.circleId, item.itemId, idx, wire, {
+                chunks: count,
+                epoch: ctx!.epoch,
+                size: progress.size,
+              }),
+            );
+            // Written after every chunk: this is the line that makes a
+            // 200-chunk upload resume at chunk 187 instead of chunk 0.
+            progress = { ...progress, doneChunks: idx + 1 };
+            await putItem(progress);
+          },
+        );
 
         await putItem({ ...progress, state: 'stored', error: undefined });
         await dropPayload(item.itemId);
@@ -447,6 +576,8 @@ export function runOutbox(now = Date.now()): Promise<OutboxRun> {
           error: codeOf(err),
         });
         failed += 1;
+      } finally {
+        reader.close();
       }
     }
 

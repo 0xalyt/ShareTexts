@@ -198,6 +198,194 @@ export async function openItem(args: OpenArgs): Promise<{ header: ItemHeader; pa
   return opened;
 }
 
+
+/* ── streaming variants ────────────────────────────────────────────────────
+ * Same wire format, same AAD, same everything — the only difference is that
+ * the payload never exists as one contiguous in-memory buffer. A 150 MB
+ * video seals through here in slices of about a megabyte while the phone
+ * barely notices; the output bytes are indistinguishable from sealItem's.
+ */
+
+export interface SealStreamArgs {
+  circleKey: CryptoKey;
+  circleId: string;
+  fromDeviceId: string;
+  epoch: number;
+  itemId: string;
+  /** Complete header — sha256 included. Built before sealing starts, because
+   *  chunk 0 carries it inside the ciphertext. */
+  header: ItemHeader;
+  /** Total payload bytes (what the header declares). */
+  payloadBytes: number;
+  /** Read one span of the payload, [start, end) in payload coordinates.
+   *  The caller decides where the bytes live — a File, chunked IndexedDB
+   *  records, memory — and this is the seam that keeps any of it from ever
+   *  existing as one contiguous in-memory copy. */
+  read: (start: number, end: number) => Promise<Uint8Array>;
+}
+
+/** Convenience reader over a Blob/File: `slice` is lazy, so each read pulls
+ *  exactly the requested span and nothing more. */
+export function blobReader(blob: Blob): (start: number, end: number) => Promise<Uint8Array> {
+  return async (start, end) => new Uint8Array(await blob.slice(start, end).arrayBuffer());
+}
+
+export interface SealStreamProgress {
+  count: number;
+  size: number;
+}
+
+/**
+ * Seal a Blob chunk by chunk, handing each wire chunk to `onChunk` exactly
+ * once, in order. Memory use is bounded by roughly two chunk sizes no matter
+ * how large the blob is — which is what lets the mailbox carry files the old
+ * in-memory pipeline would have crashed on.
+ */
+export async function sealItemStreaming(
+  args: SealStreamArgs,
+  onChunk: (idx: number, wire: Uint8Array, count: number) => Promise<void>,
+): Promise<SealStreamProgress> {
+  const key = await deriveItemKey(args.circleKey, args.itemId);
+  const headJson = new TextEncoder().encode(JSON.stringify(args.header));
+  const headBytes = new Uint8Array(HEAD_BYTES + headJson.length);
+  new DataView(headBytes.buffer).setUint32(0, headJson.length, true);
+  headBytes.set(headJson, HEAD_BYTES);
+
+  const streamLen = headBytes.length + args.payloadBytes;
+  const count = Math.max(1, Math.ceil(streamLen / CHUNK_BYTES));
+  const key2 = key;
+  for (let i = 0; i < count; i++) {
+    const start = i * CHUNK_BYTES;
+    const end = Math.min(streamLen, start + CHUNK_BYTES);
+    const slice = new Uint8Array(end - start);
+    // 1. whatever part of the header stream falls inside this chunk
+    const headOverlapEnd = Math.min(end, headBytes.length);
+    if (start < headOverlapEnd) {
+      slice.set(headBytes.subarray(start, headOverlapEnd), 0);
+    }
+    // 2. the payload part: stream positions minus the header length are
+    //    payload positions, read through the caller's seam.
+    const payloadStreamStart = Math.max(start, headBytes.length);
+    if (end > payloadStreamStart) {
+      const bStart = payloadStreamStart - headBytes.length;
+      const bEnd = end - headBytes.length;
+      const piece = await args.read(bStart, bEnd);
+      slice.set(piece, payloadStreamStart - start);
+    }
+    const aad = buildAad({
+      circleId: args.circleId,
+      itemId: args.itemId,
+      fromDeviceId: args.fromDeviceId,
+      epoch: args.epoch,
+      ts: args.header.ts,
+      chunkIndex: i,
+      chunkCount: count,
+    });
+    const sealed = await sealChunk(key2, slice, aad);
+    const wire = new Uint8Array(IV_BYTES + TS_BYTES + sealed.ct.length);
+    wire.set(sealed.iv, 0);
+    new DataView(wire.buffer, wire.byteOffset, wire.byteLength).setFloat64(IV_BYTES, args.header.ts, true);
+    wire.set(sealed.ct, IV_BYTES + TS_BYTES);
+    await onChunk(i, wire, count);
+  }
+  return { count, size: streamLen };
+}
+
+export interface OpenStreamArgs {
+  circleKey: CryptoKey;
+  circleId: string;
+  fromDeviceId: string;
+  epoch: number;
+  itemId: string;
+  chunkCount: number;
+  /** Fetch one chunk by index — the caller decides where from. */
+  fetchChunk: (idx: number) => Promise<Uint8Array | null>;
+}
+
+/**
+ * Open an item chunk by chunk: fetch, decrypt, hash — one chunk in flight at
+ * a time. Returns the header and the payload as an ORDERED PARTS LIST rather
+ * than one concatenated buffer: the caller hands the parts straight to
+ * `new Blob(parts)` and the full-copy assembly step simply never happens.
+ * Peak memory is the payload plus one chunk, instead of three payloads.
+ */
+export async function openItemStreaming(args: OpenStreamArgs): Promise<{ header: ItemHeader; parts: Uint8Array[] }> {
+  const key = await deriveItemKey(args.circleKey, args.itemId);
+  const count = args.chunkCount;
+  if (count < 1) throw new Error('NO_CHUNKS');
+
+  const parts: Uint8Array[] = [];
+  let header: ItemHeader | null = null;
+  let headNeeded = HEAD_BYTES;
+  let headBuf = new Uint8Array(0);
+  let payloadLen = 0;
+  // The digest is proven incrementally as the plaintext streams past —
+  // same guarantee as before, without the reassembled copy.
+  const { Sha256Stream, hexOf } = await import('./sha256');
+  const digest = new Sha256Stream();
+
+  const feedPayload = (pt: Uint8Array): void => {
+    if (pt.length === 0) return;
+    digest.update(pt);
+    parts.push(pt);
+    payloadLen += pt.length;
+  };
+
+  for (let i = 0; i < count; i++) {
+    const wire = await args.fetchChunk(i);
+    if (!wire) throw new Error(`MISSING_CHUNK_${i}`);
+    if (wire.length < IV_BYTES + TS_BYTES) throw new Error('BAD_CHUNK');
+    const iv = wire.subarray(0, IV_BYTES);
+    const ts = new DataView(wire.buffer, wire.byteOffset + IV_BYTES, TS_BYTES).getFloat64(0, true);
+    const ct = wire.subarray(IV_BYTES + TS_BYTES);
+    const aad = buildAad({
+      circleId: args.circleId,
+      itemId: args.itemId,
+      fromDeviceId: args.fromDeviceId,
+      epoch: args.epoch,
+      ts,
+      chunkIndex: i,
+      chunkCount: count,
+    });
+    let pt: Uint8Array;
+    try {
+      pt = await openChunk(key, { iv, ct }, aad);
+    } catch {
+      throw new Error(`AUTH_CHUNK_${i}`);
+    }
+
+    if (header) {
+      feedPayload(pt);
+      continue;
+    }
+
+    // Still assembling the header: it ends within the first chunk or two
+    // (it is a few hundred bytes), so this path runs at most twice.
+    const merged = new Uint8Array(headBuf.length + pt.length);
+    merged.set(headBuf, 0);
+    merged.set(pt, headBuf.length);
+    if (headNeeded === HEAD_BYTES && merged.length < HEAD_BYTES) {
+      headBuf = merged;
+      continue;
+    }
+    if (headNeeded === HEAD_BYTES) {
+      headNeeded = HEAD_BYTES + new DataView(merged.buffer, merged.byteOffset, merged.byteLength).getUint32(0, true);
+    }
+    if (merged.length < headNeeded) {
+      headBuf = merged;
+      continue;
+    }
+    header = JSON.parse(new TextDecoder().decode(merged.subarray(HEAD_BYTES, headNeeded))) as ItemHeader;
+    if (header?.v !== 1) throw new Error('BAD_ITEM');
+    feedPayload(merged.subarray(headNeeded));
+  }
+
+  if (!header) throw new Error('BAD_ITEM');
+  if (header.bytes !== payloadLen) throw new Error('SHORT_ITEM');
+  if (header.sha256 && hexOf(digest.final()) !== header.sha256) throw new Error('BAD_DIGEST');
+  return { header, parts };
+}
+
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return hex(await crypto.subtle.digest('SHA-256', bytes));
 }

@@ -290,47 +290,46 @@ Shipped and LIVE in production (commit `a7f0f608`, worker version `06f9bb06`):
   notification otherwise). VAPID secrets set on production worker.
 - Proof: verify-circle-e2e 10/10 against production. Worker suites 71/71 + 299/299.
 
-### THE NEXT BACKEND INVENTION: gapless room relay (design, not yet built)
+### Gapless room relay — SHIPPED (commit `33b701b7`, deployed)
 
-The user's words: "realtime sync, no message buffer or gap". Audit findings:
+Store-and-forward per offline participant in the relay hot path; targeted
+frames resolve regardless of liveness. 317/317 worker checks. Client dedupe +
+hole detection in the engine router.
 
-- Room payloads are ALREADY client-side AES-GCM ciphertext; the server relays
-  opaque bytes and stores nothing. Privacy is therefore NOT a blocker to
-  server-side sequencing: a ciphertext sequence number teaches the server
-  nothing it doesn't already see (frame count/timing).
-- Transfers survive reconnects: the engine resumes interrupted transfers,
-  sends late receipts, and requests resends for lost bytes (messageEngine
-  lines ~669-695). Socket.IO itself retries 60 times.
-- THE REAL GAP: a small fire-and-forget message (text/link/control frame)
-  relayed while the receiver's socket is down leaves NO trace. The receiver
-  cannot ask for what it never knew existed. Silent loss.
+### Streaming item pipeline — SHIPPED (this session, 6 Dec 2026)
 
-Design to implement (backend lead owns this):
+The 25 MB wall was a client memory artifact, not a protocol limit. It is gone.
 
-1. Server (`worker/src/room.ts`): per-room monotonic `relaySeq` on every
-   relayed frame, stamped as it is forwarded (server adds `s` field, does not
-   read content). Keep a small ring of the last ~256 stamped frames IN MEMORY
-   only (never storage — hibernation loss is acceptable, the window is small).
-2. Rejoin/resume: client sends `lastSeq` it saw; server replays ring frames
-   newer than it. If lastSeq is older than the ring floor, answer
-   `gap_unrecoverable` so the client resyncs room state honestly.
-3. Client (`messageEngine.ts`): track lastSeq per room; on frames, ignore
-   `s <= lastSeq` (dedupe — replay overlaps live), detect holes and wait a
-   beat for replay before surfacing. Texts get the same treatment as control
-   frames — everything relayed is sequenced, nothing is special.
-4. Tests: kill socket mid-conversation, send frames, reconnect, assert exact
-   ordered delivery with no duplicates; ring-overflow case asserts the honest
-   resync path.
-
-Do not start this half-way: it touches the relay hot path. Implement server
-+ tests first (shim covers WebSocket already), then the engine.
+- `src/lib/circle/sha256.ts`: incremental SHA-256 (FIPS-verified).
+- `items.ts`: `sealItemStreaming` / `openItemStreaming` — same wire format as
+  the reference seal/open (proven byte-identical in both directions), but
+  chunks are produced/consumed one at a time through a `read(start,end)` /
+  `fetchChunk(idx)` seam. Memory per item is ~1-2 MB regardless of file size.
+- `outbox.ts`: payloads are stored SLICED in IndexedDB (`<itemId>/<idx>`
+  records of 1 MiB, meta record carries `slices: N`); enqueue streams the
+  source blob a megabyte at a time; the runner hashes in 4 MiB spans, then
+  seals and uploads chunk-by-chunk (seal chunk → upload chunk → forget).
+  Resume semantics unchanged: `doneChunks` still means uploaded; a resumed
+  pass re-seals earlier chunks (CPU-only) but never re-uploads them.
+  `payloadReader` handles legacy whole-record payloads transparently.
+- `inbox.ts`: fetch/decrypt/hash interleaved per chunk; assembly copies the
+  received bytes at most once. NOTE: receiver-side peak memory is still ~1x
+  file size (the joined array + IDB write). Chunked inbox payload storage is
+  the remaining receiver-side invention.
+- `hop.ts`: HOP_MAX_BYTES 25 MB → 190 MiB (protocol arithmetic: 200 chunks x
+  ~1 MiB minus header, with headroom under the worker's byte budget).
+- Proof: verify-circle-e2e now sends a 2.5 MB + 137 file (3 chunks straddling
+  every slice boundary) — byte-identical sha256 through production, 10/10.
+  Slice-straddle arithmetic port-tested exhaustively (491/491).
 
 ### Other open backend horizons (in priority order)
 
-1. Bad-network chaos run of the hop live line (throttled 3G + flapping).
-2. Real-phone push test: iOS PWA installed to home screen is the only iOS push
+1. Receiver-side chunked inbox storage (kill the last 1x memory peak; mirror
+   the outbox slice design, stream parts into IDB as they decrypt).
+2. Bad-network chaos run of the hop live line (throttled 3G + flapping).
+3. Real-phone push test: iOS PWA installed to home screen is the only iOS push
    path; confirm the silent re-subscribe on cold start keeps endpoints fresh.
-3. Pairing without internet (mDNS-ish local discovery is impossible in
+4. Pairing without internet (mDNS-ish local discovery is impossible in
    browsers; the honest version is same-network Lobby discovery — verify the
    Lobby flow end-to-end on real phones, it exists but is lightly tested).
-4. Anonymous usage counters for the landing page live count honesty.
+5. Anonymous usage counters for the landing page live count honesty.

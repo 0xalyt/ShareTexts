@@ -20,7 +20,7 @@ import { CircleClient, type CircleItemMeta } from './api';
 import { ensureDeviceIdentity } from './keys';
 import { listCircles, saveCircle, openStoredCircle } from './store';
 import { CIRCLE_ORIGIN } from './endpoint';
-import { openItem, type ItemKind } from './items';
+import { openItemStreaming, type ItemKind } from './items';
 
 const DB = 'sharetext-inbox';
 const VERSION = 1;
@@ -210,26 +210,22 @@ export interface PullResult {
   skipped?: string[];
 }
 
-async function fetchChunks(
+/** One chunk, retried. Returns null when the item cannot be completed — a
+ *  partial item is never stored as a shorter one. */
+async function fetchChunk(
   client: CircleClient,
   circleId: string,
   itemId: string,
-  count: number,
-): Promise<Uint8Array[] | null> {
-  const chunks: Uint8Array[] = [];
-  for (let i = 0; i < count; i++) {
-    let got: Uint8Array | null = null;
-    for (let attempt = 0; attempt < CHUNK_RETRIES && !got; attempt++) {
-      try {
-        got = await client.getChunk(circleId, itemId, i);
-      } catch {
-        await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
-      }
+  idx: number,
+): Promise<Uint8Array | null> {
+  for (let attempt = 0; attempt < CHUNK_RETRIES; attempt++) {
+    try {
+      return await client.getChunk(circleId, itemId, idx);
+    } catch {
+      await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
     }
-    if (!got) return null; // a partial item is never stored as a shorter one
-    chunks.push(got);
   }
-  return chunks;
+  return null;
 }
 
 /**
@@ -275,18 +271,17 @@ export async function pullInbox(): Promise<PullResult[]> {
           }
           return;
         }
-        const chunks = await fetchChunks(client, circle.circleId, meta.itemId, meta.chunks);
-        if (!chunks) {
-          skipped.push(`chunk:${meta.itemId.slice(0, 8)}`);
-          return;
-        }
-        const opened = await openItem({
+        // Fetch chunk, decrypt chunk, hash chunk — interleaved, one at a
+        // time. The whole sealed item never sits in memory at once, and the
+        // digest is still verified before anything is stored.
+        const opened = await openItemStreaming({
           circleKey: circle.key,
           circleId: circle.circleId,
           fromDeviceId: meta.fromDevice,
           epoch: meta.epoch,
           itemId: meta.itemId,
-          chunks,
+          chunkCount: meta.chunks,
+          fetchChunk: (idx) => fetchChunk(client, circle.circleId, meta.itemId, idx),
         }).catch((err: unknown) => {
           const e = err as Error & { name?: string };
           skipped.push(`open:${meta.itemId.slice(0, 8)}:${e?.name ?? '?'}:${e?.message || 'no-message'}`);
@@ -299,8 +294,20 @@ export async function pullInbox(): Promise<PullResult[]> {
           return;
         }
 
+        // Parts arrive chunk-sized. Joining them is one pass; the joined
+        // buffer is stored directly when it is already exact, so a received
+        // file is copied at most once on its way to disk.
+        const parts = opened.parts;
+        let total = 0;
+        for (const part of parts) total += part.length;
+        const joined = new Uint8Array(total);
+        let at = 0;
+        for (const part of parts) {
+          joined.set(part, at);
+          at += part.length;
+        }
         const text = opened.header.kind === 'text' || opened.header.kind === 'link'
-          ? new TextDecoder().decode(opened.payload)
+          ? new TextDecoder().decode(joined)
           : undefined;
         const record: InboxItem = {
           key: inboxKey(circle.circleId, meta.itemId),
@@ -311,14 +318,14 @@ export async function pullInbox(): Promise<PullResult[]> {
           kind: opened.header.kind,
           name: opened.header.name,
           mime: opened.header.mime,
-          size: opened.payload.length,
+          size: joined.length,
           sentAt: opened.header.ts,
           receivedAt: Date.now(),
           seen: false,
           text,
         };
         const payload = text === undefined
-          ? { bytes: opened.payload.slice().buffer, type: opened.header.mime ?? 'application/octet-stream' }
+          ? { bytes: joined.buffer as ArrayBuffer, type: opened.header.mime ?? 'application/octet-stream' }
           : undefined;
         // Disk first, ACK second. This order is the module's whole promise.
         await putRecord(record, payload);

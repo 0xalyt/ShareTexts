@@ -38,7 +38,12 @@ try {
 
   const sent = await A.page.evaluate(async (circleId) => {
     const outbox = await import('/src/lib/circle/outbox.ts');
-    const payload = new TextEncoder().encode('a file that must survive sealing byte for byte');
+    // 2.5 MB + an odd tail: three sealed chunks, straddling every payload
+    // slice boundary in the streaming pipeline. This is the proof that big
+    // files survive the seam byte for byte.
+    const size = Math.floor(2.5 * 1024 * 1024) + 137;
+    const payload = new Uint8Array(size);
+    for (let i = 0; i < size; i++) payload[i] = (i * 31 + (i >> 8) + 7) & 0xff;
     await outbox.enqueue({ circleId, kind: 'text', text: 'hello from the laptop' });
     await outbox.enqueue({ circleId, kind: 'link', text: 'https://sharetexts.online/r/8QK2LM' });
     await outbox.enqueue({
@@ -46,7 +51,8 @@ try {
     });
     const run = await outbox.runOutbox();
     const items = await outbox.outboxItems(circleId);
-    return { run, count: items.length, states: items.map((i) => i.state), bytes: Array.from(payload) };
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', payload))).map((b) => b.toString(16).padStart(2, '0')).join('');
+    return { run, count: items.length, states: items.map((i) => i.state), len: payload.length, hash };
   }, circleId);
   ok('three items (text, link, file) queue and upload', sent.count === 3 && sent.states.every((s) => s === 'stored'), sent.states.join(','));
 
@@ -58,12 +64,14 @@ try {
     const items = await inbox.inboxItems(circleId);
     const file = items.find((i) => i.kind === 'file');
     const blob = file ? await inbox.inboxBlob(file.key) : null;
-    const bytes = blob ? Array.from(new Uint8Array(await blob.arrayBuffer())) : null;
+    const bytes = blob ? new Uint8Array(await blob.arrayBuffer()) : null;
+    const hash = bytes ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map((b) => b.toString(16).padStart(2, '0')).join('') : null;
     return {
       ms,
       texts: items.map((i) => i.text),
       names: items.map((i) => i.name).filter(Boolean),
-      bytes,
+      len: bytes?.length ?? 0,
+      hash,
       kinds: items.map((i) => i.kind),
     };
   }, circleId);
@@ -72,7 +80,7 @@ try {
   ok('text arrives exactly', got.texts.includes('hello from the laptop'));
   ok('a link arrives exactly', got.texts.includes('https://sharetexts.online/r/8QK2LM'));
   ok('a file keeps its name', got.names.includes('note.txt'), got.names.join(','));
-  ok('a file arrives byte-identical', JSON.stringify(got.bytes) === JSON.stringify(sent.bytes), `${got.bytes?.length ?? 0} bytes`);
+  ok('a file arrives byte-identical', got.len === sent.len && got.hash === sent.hash, `${got.len} bytes, sha256 ${got.hash === sent.hash ? 'matches' : 'MISMATCH'}`);
 
   const acked = await A.page.evaluate(async (circleId) => {
     const outbox = await import('/src/lib/circle/outbox.ts');

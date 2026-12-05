@@ -30,7 +30,13 @@ import { CircleLive } from '../circle/live';
 import { disablePush, enablePush, pushSupport } from '../circle/push';
 
 /** The mailbox seals a whole item in memory; bigger files belong to a live room. */
-export const HOP_MAX_BYTES = 25 * 1024 * 1024;
+/* The wall is gone. The old 25 MB cap existed because the whole file was
+   read, packed, sealed and held in memory at once — three copies deep. The
+   streaming pipeline moves one megabyte at a time, so the cap is now the
+   protocol's own arithmetic: 200 chunks x ~1 MiB on the worker, with
+   headroom for the header and the circle's byte budget. 190 MiB is the
+   honest round number that never runs into either ceiling. */
+export const HOP_MAX_BYTES = 190 * 1024 * 1024;
 const HELLO_MIME = 'application/x-sharetexts-device';
 const AUTOCOPY_KEY = 'sharetext.hop.autocopy';
 const POLL_MS = 2000;
