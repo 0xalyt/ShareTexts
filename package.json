@@ -44,6 +44,7 @@
     "verify:robust": "node scripts/verify-robust.mjs",
     "verify:claims": "node scripts/verify-claims.mjs && node scripts/verify-claims-selftest.mjs && node scripts/verify-footer.mjs && node scripts/verify-reading-content.mjs && node scripts/verify-launch-branding.mjs",
     "verify:icons": "node scripts/verify-icons.mjs",
+    "verify:bigfile": "node scripts/verify-bigfile.mjs",
     "verify:chaos": "node scripts/verify-chaos.mjs",
     "verify:no-flash": "node scripts/verify-no-flash.mjs",
     "verify:room-feed": "node scripts/verify-room-feed.mjs",
