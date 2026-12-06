@@ -1062,6 +1062,7 @@ const ar: Dict = {
   "hop.invite.title": "امسح هذا بجهازك الآخر",
   "hop.invite.body": "استخدم كاميرته. ستفتح ShareTexts وتربط الجهازين.",
   "hop.invite.copy": "نسخ الرابط بدلًا من ذلك",
+  "hop.invite.legacy": "استخدام رابط لإصدار أقدم",
   "hop.invite.waiting": "بانتظار الجهاز الآخر…",
   "hop.invite.left": "صالح لمدة {time}",
   "hop.invite.expired": "انتهت صلاحية هذا الرمز.",

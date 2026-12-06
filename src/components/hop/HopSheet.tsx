@@ -260,7 +260,7 @@ export function HopSheet({
   }, [open, runJoin]);
 
   /* ── inviting: this device shows the code ────────────────────────────── */
-  const showCode = useCallback((viaRoom = false) => {
+  const showCode = useCallback((viaRoom = false, legacy = false) => {
     pairingTouched.current = true;
     setProblem(null);
     setBusy(true);
@@ -269,7 +269,7 @@ export function HopSheet({
     // A live invite this circle already minted is reused rather than doubled:
     // the mailbox honors every invite for its full life, so a second code
     // would only split the joiners across two waiting rooms.
-    void (async () => (await liveStoredInvite()) ?? (await beginInvite()))()
+    void (async () => (!legacy && await liveStoredInvite()) || await beginInvite(legacy))()
       .then((inv) => {
         // The room's channel carries the link when there is one; the code on
         // screen is still there for a device that missed it.
@@ -539,7 +539,7 @@ export function HopSheet({
               {body(sentOverRoom ? t('hop.room.sentBody') : t('hop.invite.body'))}
             </div>
             <div className={cn('mx-auto mt-8 w-fit rounded-[24px] border border-apple-divider/70 bg-white p-4', expired && 'opacity-30')} data-testid="hop-qr" data-hop-link={invite.link}>
-              <QrArt value={invite.link} size={232} label={t('hop.invite.title')} />
+              <QrArt value={invite.link} size={232} label={t('hop.invite.title')} logo={!invite.hybrid} />
             </div>
             <p className="mt-4 text-[14px] font-medium text-apple-ink dark:text-white" role="status">
               {expired ? t('hop.invite.expired') : t('hop.invite.waiting')}
@@ -553,9 +553,14 @@ export function HopSheet({
                 <TactileButton variant="primary" size="lg" className="w-full" onClick={() => showCode()} loading={busy}>{t('hop.invite.again')}</TactileButton>
               ) : (
                 <>
-                  <TactileButton variant="secondary" size="lg" className="w-full" onClick={copyLink} data-testid="hop-copy-link">
+                  <TactileButton variant="secondary" size="lg" className="w-full" onClick={copyLink} data-testid="hop-copy-link" disabled={busy}>
                     {linkCopied ? t('action.copied') : t('hop.invite.copy')}
                   </TactileButton>
+                  {invite.hybrid && (
+                    <TactileButton variant="secondary" size="lg" className="w-full" onClick={() => showCode(sentOverRoom, true)} loading={busy} data-testid="hop-legacy-link">
+                      {t('hop.invite.legacy')}
+                    </TactileButton>
+                  )}
                   {/* Closing the sheet no longer ends the wait — reality does
                       not — so leaving it has to be a choice that is named. */}
                   <TactileButton variant="ghost" size="lg" className="w-full" onClick={stopInvite} data-testid="hop-stop-invite">
