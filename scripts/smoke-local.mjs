@@ -23,9 +23,9 @@
 //      from WARN to required once STEP 4 has shipped the strip).
 //   8. neither page logged a console error.
 import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
 import { mkdirSync, openSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { freePort } from './lib/free-port.mjs';
 import { pairDevices, sendMessage, waitForText, watchConsole } from './lib/flow.mjs';
 import { launchBrowser, imageInfo } from './lib.mjs';
 
@@ -64,18 +64,6 @@ function out(ok, label, detail = '') {
 }
 function warn(label, detail = '') {
   console.log(`WARN  ${label}${detail ? ` — ${detail}` : ''}`);
-}
-
-/** A port the OS says is free right now. */
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
 }
 
 async function waitForServer(base, timeoutMs = 60000) {

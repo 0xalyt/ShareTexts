@@ -4,19 +4,15 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io } from 'socket.io-client';
+import { freePort } from './lib/free-port.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const scratch = await mkdtemp(resolve(tmpdir(), 'sharetexts-presence-'));
-const portPicker = createServer();
-portPicker.listen(0, '127.0.0.1');
-await once(portPicker, 'listening');
-const port = portPicker.address().port;
-await new Promise(resolveClose => portPicker.close(resolveClose));
+const port = await freePort();
 const child = spawn(process.execPath, [resolve(root, 'node_modules/tsx/dist/cli.mjs'), resolve(root, 'server.ts')], {
   cwd: scratch,
   env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
