@@ -1397,7 +1397,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 {roomMessageGroups(messages, isMultiRoom).map(group => {
                   const { msg: first, idx: firstIndex } = group[0];
                   const sepKey = dateKeyOf(first.timestamp);
-                  const showSep = firstIndex === 0 || dateKeyOf(messages[firstIndex - 1].timestamp) !== sepKey;
+                  const showSep = !!sepKey && (firstIndex === 0 || dateKeyOf(messages[firstIndex - 1].timestamp) !== sepKey);
                   const sepLabel = sepKey === todayKey ? t('time.today') : sepKey === yesterdayKey ? t('time.yesterday') : fmtDayHeading(lang, first.timestamp);
                   return (
                   <React.Fragment key={first.id}>

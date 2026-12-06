@@ -2,6 +2,13 @@ import type { ChatMessage } from '../types';
 import { pureLinkUrl } from './linkUrl';
 import { sliceAtGraphemeBoundary } from './textFidelity';
 
+/** Peer metadata is untrusted. Invalid times stay absent, never invented. */
+export function roomItemDate(timestamp: unknown): Date | undefined {
+  if (typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return;
+  const date = new Date(timestamp);
+  return Number.isFinite(date.getTime()) ? date : undefined;
+}
+
 export function roomItemKind(message: ChatMessage) {
   return message.attachment?.type ?? (pureLinkUrl(message.text) ? 'link' : 'text');
 }
