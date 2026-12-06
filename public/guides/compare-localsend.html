@@ -146,14 +146,14 @@
     <table>
       <tr><th>Dimension</th><th>ShareTexts</th><th>LocalSend</th></tr>
       <tr><td>Installation</td><td>None — browser only</td><td>App download required</td></tr>
-      <tr><td>Platform support</td><td>Any browser (iOS, Android, Windows, macOS, Linux, ChromeOS)</td><td>iOS, Android, Windows, macOS, Linux</td></tr>
-      <tr><td>Network model</td><td>Signaling server + WebRTC</td><td>Local network (mDNS)</td></tr>
+      <tr><td>Platform support</td><td>Use an up-to-date browser</td><td>iOS, Android, Windows, macOS, Linux</td></tr>
+      <tr><td>Network model</td><td>Direct when possible; otherwise through ShareTexts</td><td>Local network</td></tr>
       <tr><td>Cross-network</td><td>Yes</td><td>No — same LAN only</td></tr>
-      <tr><td>Text transfer</td><td>Yes</td><td>No</td></tr>
+      <tr><td>Text transfer</td><td>Yes</td><td>Yes</td></tr>
       <tr><td>File transfer</td><td>Yes</td><td>Yes</td></tr>
       <tr><td>Self-hosting</td><td>Available</td><td>N/A (peer-to-peer)</td></tr>
       <tr><td>Offline</td><td>No</td><td>Yes (local network)</td></tr>
-      <tr><td>Encryption</td><td>DTLS via WebRTC</td><td>HTTPS self-signed</td></tr>
+      <tr><td>Encryption</td><td>Encrypted in transit</td><td>HTTPS self-signed</td></tr>
     </table>
 
     <h2>Where ShareTexts Is Useful</h2>
@@ -161,7 +161,7 @@
       <li><strong>No install needed</strong> — just open the browser</li>
       <li><strong>Cross-network</strong> — devices in different locations</li>
       <li><strong>Text transfer</strong> — links, code, notes</li>
-      <li><strong>Guest devices</strong> — works on any device with a browser</li>
+      <li><strong>Guest devices</strong> — no app to install</li>
     </ul>
 
     <h2>Where LocalSend Is Better</h2>
@@ -174,7 +174,7 @@
 
     <div class="choose-box">
       <h3>Choose ShareTexts if…</h3>
-      <p>You can't install apps, need cross-network transfers, or want to send text between devices.</p>
+      <p>You cannot install apps or need to share across networks.</p>
     </div>
     <div class="choose-box">
       <h3>Choose LocalSend if…</h3>

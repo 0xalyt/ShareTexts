@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const read = path => readFileSync(path, 'utf8');
 const legal = read('src/views/Legal.tsx');
@@ -43,8 +43,7 @@ for (const id of ['spaces', 'hop']) {
   assert(docs.includes(`id: '${id}'`) && docs.includes(`case '${id}':`), `${id}: reachable Docs chapter`);
 }
 
-const guides = ['index', 'how-it-works', 'privacy', 'security', 'supported-devices', 'temporary-spaces', 'troubleshooting',
-  'how-to-transfer-files-between-devices', 'how-to-transfer-files-from-phone-to-computer', 'how-to-transfer-files-from-computer-to-phone'];
+const guides = readdirSync('public/guides').filter(file => file.endsWith('.html')).map(file => file.slice(0, -5));
 for (const name of guides) {
   const html = read(`public/guides/${name}.html`);
   assert.equal([...html.matchAll(/<h1[ >]/g)].length, 1, `${name}: one page title`);
