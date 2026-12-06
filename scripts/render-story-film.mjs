@@ -16,7 +16,7 @@ const phone = process.env.FILM_FRAMING === 'phone';
 const edit = process.env.FILM_EDIT || 'landing';
 if (!['landing', 'vertical'].includes(edit)) throw Error('FILM_EDIT must be landing or vertical');
 const vertical = edit === 'vertical';
-const family = `${vertical ? 'launch-v10' : 'landing-v12'}-${theme}${!vertical && phone ? '-mobile' : ''}`;
+const family = `${vertical ? 'launch-v10' : 'landing-v13'}-${theme}${!vertical && phone ? '-mobile' : ''}`;
 const out = path.resolve(`film/out/${family}`);
 // A preview must not overwrite the delivery family before design approval.
 const web = process.env.FILM_PREVIEW ? path.join(out, 'preview') : path.resolve('public/film');
@@ -29,7 +29,7 @@ if (![24, 30, 60].includes(fps)) throw Error('FILM_FPS must be 24, 30 or 60');
 // All other source frames must already exist; never silently encode holes.
 const range = process.env.FILM_RANGE?.split(':').map(Number) || [0, duration];
 if (range.length !== 2 || range.some(t => !Number.isFinite(t)) || range[0] < 0 || range[1] > duration || range[0] >= range[1]) throw Error('FILM_RANGE must be start:end seconds within 0:30');
-const probes = vertical ? [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 23.65, 23.9, 24, 24.15, 24.3, 24.4, 25.7, 27.3, 28.8, 29.8] : [0, .66, 1.34, 1.68, 2.14, 2.6, landingPosterTime, 4.58, 4.86, 5.5, 7.05, 7.36, 9.45, 10.18, 11.7, 12.8, 14, 15.8, 15.98];
+const probes = vertical ? [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 23.65, 23.9, 24, 24.15, 24.3, 24.4, 25.7, 27.3, 28.8, 29.8] : [0, 1.35, 2.55, 3.48, 5.82, 7.65, 8.55, 9.86, 10.85, 11.82, 12.84, 13.40, 14.67, 15.97, 16.83, 17.25, 18.52, 20.41, 21.86];
 // Bounded previews must never reuse frames captured at a different FPS.
 const frames = path.join(out, `frames-${fps}fps`);
 mkdirSync(out, { recursive: true });
@@ -132,7 +132,7 @@ if (mode === 'render') {
   // Two-pass ABR gives every mutually-exclusive cut the same hard budget.
   const pass = path.join(out, 'encode-pass');
   const filter = ['-vf', `scale=${size}:out_color_matrix=bt709:out_range=tv,setsar=1`];
-  const bitrate = vertical ? '2500k' : '1280k';
+  const bitrate = vertical ? '2500k' : '900k';
   ffmpeg([...input, ...filter, ...codec, '-b:v', bitrate, '-pass', '1', '-passlogfile', pass, '-an', '-f', 'mp4', '/dev/null']);
   const score = path.join(out, 'original-score.wav');
   if (!vertical) writeLandingScore(score);
@@ -141,7 +141,7 @@ if (mode === 'render') {
   ffmpeg([...input, ...audioInput, ...filter, ...codec, '-b:v', bitrate, '-pass', '2', '-passlogfile', pass, ...audioCodec, movie]);
   if (!vertical && statSync(movie).size >= 3_000_000) throw Error(`Inline movie exceeds budget: ${statSync(movie).size}`);
   if (vertical) ffmpeg(['-i', movie, '-i', soundtrack(), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', String(duration), '-movflags', '+faststart', path.join(web, `sharetexts-${family}-full.mp4`)]);
-  ffmpeg(['-i', movie, '-vf', `fps=1,scale=${vertical ? 240 : 480}:-1,tile=4x${vertical ? 8 : 4}`, '-frames:v', '1', path.join(out, 'decoded-contact.jpg')]);
+  ffmpeg(['-i', movie, '-vf', `fps=1,scale=${vertical ? 240 : 480}:-1,tile=4x${Math.ceil(duration / 4)}`, '-frames:v', '1', path.join(out, 'decoded-contact.jpg')]);
   console.log(`${movie}: ${statSync(movie).size} bytes`);
 }
 console.log(`${mode} complete: ${out}`);

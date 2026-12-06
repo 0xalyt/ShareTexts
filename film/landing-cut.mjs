@@ -1,16 +1,14 @@
-export const landingDuration = 16;
-export const landingPosterTime = 2.92;
-export const landingTransfers = [
-  { send: 1.34, land: 2.14, note: 261.63 },
-  { send: 4.36, land: 4.86, note: 329.63 },
-  { send: 6.74, land: 7.36, note: 392 },
-  { send: 9.12, land: 9.79, note: 523.25 },
-];
+export const landingDuration = 22;
+export const landingPosterTime = -1;
 export const landingEdit = {
-  copy: 5.41,
-  playback: 10.12,
-  resolve: 11.96,
-  brand: 13.52,
-  loop: 15.30,
-  receiptOffsets: [0, .14, .23, .29],
+  pick: 2.86,
+  pair: 5.36,
+  send: 8.05,
+  accept: 10.68,
+  receipt: 11.48,
+  open: 12.68,
+  montage: 15.43,
+  landings: [15.75, 16.97, 18.13],
+  brand: 19.18,
+  loop: 21.34,
 };

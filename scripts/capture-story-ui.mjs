@@ -119,10 +119,35 @@ try {
   };
   const click = async (actor, kind, locator) => {
     await locator.waitFor({ state: 'visible' });
+    await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
-    await locator.click();
     if (!box) throw Error(`Missing ${actor}/${kind} action coordinates`);
+    await locator.click();
     metadata.actions.push({ actor, kind, t: Date.now() / 1000 - start, x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  };
+  const record = async (actor, kind, act) => {
+    const session = await pages[actor].context().newCDPSession(pages[actor]);
+    const frames = [];
+    const receive = ({ data, metadata: { timestamp }, sessionId }) => {
+      const file = `native-${actor}/${kind}-${frames.length}.jpg`;
+      writeFileSync(path.join(OUT, file), Buffer.from(data, 'base64'));
+      frames.push({ file, time: timestamp });
+      void session.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+    };
+    session.on('Page.screencastFrame', receive);
+    await session.send('Page.startScreencast', { format: 'jpeg', quality: 95, everyNthFrame: 1 });
+    try {
+      await pages[actor].waitForTimeout(150);
+      const action = Date.now() / 1000;
+      await act();
+      await pages[actor].waitForTimeout(580);
+      if (frames.length < 2 || !frames.some(frame => frame.time > action)) throw Error(`Missing motion in ${kind}`);
+      metadata.motion ??= {};
+      metadata.motion[kind] = frames.map(frame => ({ file: frame.file, time: frame.time - action }));
+    } finally {
+      await session.send('Page.stopScreencast');
+      await session.detach();
+    }
   };
   await Promise.all(['phone', 'laptop'].map(actor => state(actor, 'initial')));
   await at(.85);
@@ -183,11 +208,17 @@ try {
   await state('phone', 'archive-sent');
   await state('laptop', 'archive-received');
   await at(6.7);
-  await source.locator('input[type=file]').last().setInputFiles(path.join(FIXTURES, 'Cover photo.jpg'));
+  await record('phone', 'pick-photo', () => source.locator('input[type=file]').last().setInputFiles(path.join(FIXTURES, 'Cover photo.jpg')));
+  await anchor('phone', 'photo-send', source.getByRole('button', { name: 'Send', exact: true }));
   await at(6.9);
   await state('phone', 'photo-staged');
-  await click('phone', 'send-photo', source.getByRole('button', { name: 'Send', exact: true }));
-  await acceptIncomingFile('Cover photo.jpg');
+  await record('phone', 'send-photo', () => click('phone', 'send-photo', source.getByRole('button', { name: 'Send', exact: true })));
+  const offer = receiver.getByTestId('incoming-file-name');
+  await offer.waitFor();
+  if (await offer.getAttribute('title') !== 'Cover photo.jpg') throw Error('Wrong photo offer');
+  await anchor('laptop', 'photo-offer', receiver.getByTestId('incoming-file-accept'));
+  await state('laptop', 'photo-offer');
+  await record('laptop', 'accept-photo', () => acceptIncomingFile('Cover photo.jpg'));
   await receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }).waitFor();
   await dismissReceipt();
   await anchor('laptop', 'photo', receiver.locator('[class~="group/msg"]').filter({ has: receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }) }));
@@ -198,7 +229,7 @@ try {
   // The photograph is visibly a separate, received item BEFORE opening it.
   await at(Date.now() / 1000 - start + 1.1);
   await at(7.2);
-  await click('laptop', 'open-photo', receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }));
+  await record('laptop', 'open-photo', () => click('laptop', 'open-photo', receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true })));
   const photoOpenedAt = Date.now() / 1000 - start;
   await state('laptop', 'photo-open');
   await at(Math.max(8.6, photoOpenedAt + 1.1));

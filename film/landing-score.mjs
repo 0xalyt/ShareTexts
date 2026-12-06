@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { landingDuration, landingEdit, landingTransfers } from './landing-cut.mjs';
+import { landingDuration, landingEdit } from './landing-cut.mjs';
 
 const rate = 48000;
 const tau = 2 * Math.PI;
@@ -42,27 +42,35 @@ export function writeLandingScore(file) {
     layer(start + i * .045, length - i * .045, gain, (i - 1) * .26, (t, p) =>
       Math.sin(Math.PI * p) ** .8 * (.7 * Math.sin(tau * hz * t) + .3 * Math.sin(tau * (hz + .64) * t)));
   });
-  chord(.18, 4.03, [65.41, 130.81, 196], .040);
-  chord(3.7, 3.36, [55, 110, 164.81], .038);
-  chord(6.75, 3.36, [87.31, 130.81, 174.61], .041);
-  chord(9.45, 3.88, [49, 98, 146.83], .041);
-  chord(landingEdit.brand - .15, 2.10, [65.41, 130.81, 196, 261.63], .058);
-  knock(.05, .19, -.19);
-  pluck(.11, 196, .16, -.26, .89);
-  for (const { send, land, note } of landingTransfers) {
-    pluck(send - .025, note * 2, .16, -.63, .19);
-    knock(send, .20, -.40);
-    swish(send, land);
-    knock(land - .006, .34, .27);
-    pluck(land, note, .29, .36);
-    pluck(land + .052, note * 1.5, .12, .51, .9);
-  }
-  pluck(landingEdit.copy, 659.26, .14, .42, .36);
-  pluck(landingEdit.playback, 392, .15, .32, .53);
-  for (const [i, hz] of [261.63, 392, 523.25, 659.26].entries()) {
-    pluck(landingEdit.resolve + landingEdit.receiptOffsets[i], hz, .16, -.38 + i * .24, 1.5);
-  }
-  swish(landingEdit.loop, 15.94);
+  const { pick, pair, send, accept, receipt, open, montage, landings, brand, loop } = landingEdit;
+  chord(.02, 2.70, [65.41, 130.81, 196], .036);
+  pluck(.48, 196, .16, -.26, 1.18);
+  swish(2.08, 2.85);
+  knock(pick, .19, -.37);
+  pluck(pick + .024, 329.63, .10, -.25, .24);
+  chord(pair - .32, 2.18, [55, 110, 164.81], .037);
+  knock(pair, .15, .15);
+  pluck(pair + .05, 246.94, .15, .18, .76);
+  knock(send, .30, -.48);
+  swish(send + .18, 9.29);
+  pluck(9.22, 277.18, .16, .40, .46);
+  knock(accept, .17, .39);
+  pluck(accept + .03, 554.37, .095, .39, .32);
+  knock(receipt, .23, .25);
+  pluck(receipt, 392, .27, .32, .9);
+  pluck(receipt + .13, 523.25, .17, .40, .97);
+  swish(open, open + .58);
+  chord(open + .20, 2.36, [130.81, 196, 261.63], .055);
+  pluck(14.37, 659.26, .105, .05, .75);
+  swish(montage - .23, montage + .19);
+  landings.forEach((land, i) => {
+    if (i > 0) swish(land - .30, land + .08);
+    knock(land, .23 + i * .04, -.28 + i * .28);
+    pluck(land + .016, [329.63, 440, 659.26][i], .24, -.26 + i * .26, .62);
+  });
+  chord(brand - .02, 2.16, [65.41, 130.81, 196, 261.63], .065);
+  pluck(brand + .14, 523.25, .16, .03, 1.22);
+  swish(loop, landingDuration - .13);
 
   const wav = Buffer.alloc(44 + samples * 4);
   wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);

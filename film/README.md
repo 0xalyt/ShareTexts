@@ -1,15 +1,14 @@
 # ShareTexts product film
 
-## V12 landing film and V10 vertical launch edit
+## V13 landing film and V10 vertical launch edit
 
-The landing plays a 16-second film for someone who needs a file on the other
-device right now. The supplied ShareTexts icon introduces a phone with a photo
-ready to move. The camera follows it into the actual ShareTexts receipt.
-Text and a link, an itinerary PDF, a ZIP and a moving video build on the first
-handoff. The received items resolve together, then give way to Garv’s supplied
-mark before the stage returns to the same opening pose. The poster shows the
-phone and the actual received photo side by side. No caption is needed to tell
-the story on the poster or in motion.
+The 22-second landing cut opens on one photo. It pulls back into the real
+ShareTexts composer, establishes the laptop as the destination, follows Send
+through the incoming offer and acceptance, and opens the received photo.
+A single moving strip of real text/link, PDF+ZIP, and playing video receipts
+shows what else moves. Garv’s supplied mark closes the film. The reduced-motion
+still combines the actual staged and received views, independently framed for
+desktop and mobile.
 
 The separate 30-second vertical cut keeps the approved V7 story. It starts with a
 photo on the wrong screen, introduces ShareTexts through real code pairing and a
@@ -24,19 +23,18 @@ Authoring lives in `src/film/LandingFilm.tsx` (`film.html?mode=landing`) and
 `StoryFilm.tsx` (`film.html?mode=story&framing=vertical`). None of it enters the
 public application bundle. The 9:16 edit stacks the actual pairing panels, changes
 camera targets and sizes receipts for portrait; it is not a crop of the desktop.
-Allo (ROND 0, display opsz 32) stays in use. The opening icon plate is editorial,
-not an OS capture; room and receipt screens are real. The isolated authoring
+Allo (ROND 0, display opsz 32) stays in use for the large editorial headlines.
+The match cuts are editorial; room and receipt screens are real. The isolated authoring
 image `sharetexts-end-mark.png` is cropped and downsized from Garv’s supplied icon.
 Encoded copy is English; runtime controls and the hidden description stay localized.
 
 The light cut uses broad ivory lighting, warm metal and shallower device angles.
 The dark cut uses a localized graphite light behind the receiver, cooler metal
 and deeper device angles. Orange stays with the product and supplied icon. Allo does
-the wordmark and the native UI type. The main visual action is always the item
-in flight; camera follow and receiver settle are secondary. The unbranded phone
-and browser are editorial 2.5D framing with a consistent light direction and
-shadow, not branded hardware models or photographs. Native screens are captured
-at their own viewport sizes without stretching.
+the wordmark and the native UI type. The camera establishes two distinct
+device planes once, then gets close enough to read the controls and receipts.
+The unbranded phone and browser are editorial 2.5D framing, not branded
+hardware models or photographs. Native screens keep their aspect ratios.
 
 ### Reproduce the film families
 
@@ -63,22 +61,25 @@ FILM_EDIT=vertical FILM_THEME=dark node scripts/render-story-film.mjs render
 The fixture generator preserves existing captured payloads and creates the original
 PDF artwork under ignored `film/out/`. The current backdrop is neutral CSS lighting,
 without large live filters or the earlier blue/orange texture fields.
-Both theme captures use semantic states and measured screen/action anchors, not
-recorder wall-clock times. The capture accepts each file offer in the receiving
-client before recording its receipt and closes the optional device-link prompt.
+Both theme captures use semantic states and measured screen/action anchors,
+plus timestamped Chromium screencast frames around attach, Send, Accept and
+open. The capture accepts each file offer in the receiving client before
+recording its receipt and closes the optional device-link prompt.
 
 Native sources are captured into `film/out/story-v8-native-{light,dark}`. In
 addition to the original PDF, the fixture generator builds a real ZIP containing
 the itinerary and notes. Both are actually sent and received; their measured
 joint crop excludes unrelated messages.
 
-Landing families are `sharetexts-landing-v12-{light,dark}`; phone adds `-mobile`.
-Inline files are 16 seconds/60 fps, H.264/yuv420p/bt709, square pixels, fast-start
+Landing families are `sharetexts-landing-v13-{light,dark}`; phone adds `-mobile`.
+Inline files are 22 seconds/60 fps, H.264/yuv420p/bt709, square pixels, fast-start
 and include a stereo AAC score. Playback starts muted; the localized sound button
 unmutes the same stream without reloading or seeking. Reduced-motion and Save-Data
 still stay on the poster until Play. Desktop is 1440×810; phone is independently
-composed at 960×720. Two-pass 1280 kbps video plus 112 kbps audio keep each file
-below 3 MB; the 2.92 s posters stay below 150 KB.
+composed at 960×720. Two-pass 900 kbps video plus 112 kbps audio keep each file
+below 3 MB; independently composed posters stay below 150 KB. Each matching
+poster is also its reduced-motion still: the same photo is staged in the
+phone composer and visible on the laptop without requiring playback.
 The renderer captures at decoded delivery resolution rather than upscaling an
 editorial preview. The portrait launch families are `sharetexts-launch-v10-{light,dark}`,
 30 seconds/60 fps at 1080×1920, 2500 kbps. These social exports are not loaded by
@@ -91,24 +92,25 @@ a later export. `FILM_RANGE=a:b` is only for a bounded change with a complete,
 otherwise unchanged frame set; use a full render after composition changes.
 Review decoded contacts and full-speed playback, not just authoring stills.
 The renderer writes `decoded-contact.jpg` and `original-score.wav` under each
-ignored family directory. The flying card and receiver have separate perspective
-contexts so the arrival does not produce a coplanar seam.
+ignored family directory.
 
 ### Landing choreography
 
-| Element | Starts | Duration | Motion and relationship |
-| --- | --- | --- | --- |
-| Photo | 1.34 s | 0.80 s | A short following move settles to the two-device poster pose. |
-| Text and link | 4.36 s | 0.50 s | Lower, faster pass; the real Copy action gets its own beat. |
-| PDF and ZIP | 6.74 s | 0.62 s | Joint crop keeps both real receipts together. |
-| Video | 9.12 s | 0.67 s | Cut on arrival; received Artemis footage moves from 10.12 s. |
-| Final composition | 11.96 s | through 15.30 s | Staggered receipt reveal, then the supplied icon and Allo wordmark. |
+| Beat | Timing | Motion and relationship |
+| --- | --- | --- |
+| Want and pick | 0–5.36 s | Edge-to-edge payload, then live attachment staging and the nearby Send control. |
+| Where and send | 5.36–8.05 s | Brief depth reveal, then a camera move into the sender. |
+| Offer and receipt | 8.05–12.68 s | Image handoff, real Accept, then the thumbnail on the laptop. |
+| Open | 12.68–15.43 s | Genuine viewer transition resolves to the photo, held large. |
+| Anything else | 15.43–19.18 s | One continuous sweep lands on text/link, both files, and playing video. |
+| Sign and loop | 19.18–22.00 s | Supplied icon and Allo wordmark resolve back to the first ridge. |
 
 Visual and audio cues share `landing-cut.mjs`. The original synthesis in
 `landing-score.mjs` puts the send click on the left, moves filtered air across
-the stereo field with each arc, and lands a soft impact plus a pitched reply on
-the right. The final receipts resolve into one chord. No recordings or samples
-are used. Inspect departure, arrival, the 16→0 s seam, and audio-on playback.
+the stereo field, and lands a soft impact plus a pitched reply on
+the right. The quick receipts get separate hits, then resolve into one chord.
+No recordings or samples are used. Inspect the transfer, the 22→0 s seam,
+and audio-on playback.
 
 ### Reference study
 
@@ -213,7 +215,7 @@ The cinematic hero budget is **< 3,000,000 bytes per inline MP4**, with each pos
 - NASA, *Earth Views from the ISS*, media ID `NHQ_2019_0626_Earth Views from the ISS`: [original collection](https://images-assets.nasa.gov/video/NHQ_2019_0626_Earth%20Views%20from%20the%20ISS/collection.json), [media-use guidance](https://www.nasa.gov/nasa-brand-center/images-and-media/). Use an Earth-only five-second excerpt with original audio removed, a derived still and a ZIP containing it. In `film/out/fixtures`, name them `Earth — NASA.mp4`, `Earth — NASA.jpg` and `Earth photos.zip`. NASA is credited in visible filenames/source imagery and does not endorse ShareTexts.
 - Craft: [Serena-inspected launch reference](https://x.com/bot/status/2112252507762368684), [device frames](https://www.ui-skills.com/skills/ibelick/device-frames), [animation principles](https://www.userinterface.wiki/12-principles-of-animation), [Detail](https://detail.design/), Preet Suthar on [frame budgets](https://preetsuthar.me/writing/every-frame-has-16ms), [springs](https://preetsuthar.me/writing/what-a-spring-actually-is) and [shape joining](https://preetsuthar.me/writing/how-shapes-melt-into-each-other). Reference footage is not redistributed.
 
-**Release gate:** V11 landing and V10 portrait are the current delivery; earlier authoring studies are not selected by the player. Review decoded contacts and full-speed playback in all four landing cuts. Check all six content types, a sharp opening, arcing handoffs, the arrival hold/poster, a visibly moving received video and an intentional sound toggle. For changes to the vertical cut also review both launch themes, the large laptop-arrival cue, no cropped background words and no opening text ghosting. Keep semantic theme equivalence, codec/duration/budget checks and the dev-only bundle boundary. Verify phone WebKit before play as well as playback, without a duplicate poster or an outer decorative backdrop, and verify that both controls fit at the bottom right. Run local build/player gates and settle CI and Devin Review before merging.
+**Release gate:** V13 landing and V10 portrait are the current delivery; earlier authoring studies are not selected by the player. Review decoded contacts and full-speed playback in all four landing cuts. Check all six content types, a sharp opening, arcing handoffs, the arrival hold/poster, a visibly moving received video and an intentional sound toggle. For changes to the vertical cut also review both launch themes, the large laptop-arrival cue, no cropped background words and no opening text ghosting. Keep semantic theme equivalence, codec/duration/budget checks and the dev-only bundle boundary. Verify phone WebKit before play as well as playback, without a duplicate poster or an outer decorative backdrop, and verify that both controls fit at the bottom right. Run the `AGENTS.md` gates, `node scripts/verify-hero-poster.mjs` and `node scripts/verify-handoff.mjs`, and settle CI and Devin Review before merging. Browser capture and testing use the private local Worker; they do not test production signaling, physical phones or real device networks.
 
 Linux Playwright WebKit can wrap native inline repeat playback before the tail,
 including the V5 baseline after its first complete cycle. Check multiple
