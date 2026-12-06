@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export async function verifyLinkPreviewUi(sender, receiver, sendMessage) {
+export async function verifyLinkPreviewUi(sender, receiver, sendMessage, available = true) {
   const publicLink = 'https://example.org/preview-fixture#local-fragment';
   const requests = [];
   const routePattern = /\/api\/preview(?:\?|$)/;
@@ -29,6 +29,12 @@ export async function verifyLinkPreviewUi(sender, receiver, sendMessage) {
     }
     const card = await receiveLink(publicLink);
     const load = card.getByRole('button', { name: 'Load link preview' });
+    if (!available) {
+      assert.equal(await load.count(), 0, 'a Vercel static build has no preview control');
+      assert.deepEqual(requests, [], 'a Vercel static build must not request a preview');
+      console.log('PASS link preview UI: static Vercel build leaves links plain');
+      return;
+    }
     await load.waitFor();
     assert.deepEqual(requests, [], 'rendering a card must not request a preview');
     await load.click();

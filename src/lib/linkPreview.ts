@@ -6,7 +6,7 @@ export interface LinkPreviewData {
 }
 
 function browserPreviewTarget(url: string): URL | null {
-  if (typeof window === 'undefined') return null;
+  if (typeof window === 'undefined' || import.meta.env.VITE_LINK_PREVIEW_AVAILABLE === false) return null;
   const target = previewTarget(url, window.location.hostname);
   if (!target || target.hostname.startsWith('[') || /^\d+(?:\.\d+){3}$/.test(target.hostname)) return null;
   return target;
