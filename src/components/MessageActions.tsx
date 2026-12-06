@@ -13,8 +13,10 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, useReducedMotion } from 'motion/react';
-import { Copy, Download, Share2, CheckSquare, Trash2 } from 'lucide-react';
+import { motion } from 'motion/react';
+import { useMotionPreference } from '../lib/useMotionPreference';
+import { DUR, EASE } from '../lib/motion/tokens';
+import { Copy, Download, Share2, CheckSquare, Trash2, Reply, Info } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { REACTIONS } from '../lib/emoji';
 import { cn } from '../lib/utils';
@@ -30,9 +32,11 @@ export interface MessageActionsProps {
   onShare?: () => void;
   onSelect: () => void;
   onDelete?: () => void;
+  onReply?: () => void;
+  onDetails?: () => void;
   /** Which side the bubble sits on: the strip hangs from that edge. */
   align: 'left' | 'right';
-  /** Own messages can be deleted from this device; a partner's cannot. */
+  /** Local removal only; never implies recalling another device's copy. */
   canDelete: boolean;
 }
 
@@ -48,11 +52,13 @@ export function MessageActions({
   onShare,
   onSelect,
   onDelete,
+  onReply,
+  onDetails,
   align,
   canDelete,
 }: MessageActionsProps) {
   const { t } = useI18n();
-  const reduced = useReducedMotion();
+  const reduced = useMotionPreference();
   const rootRef = useRef<HTMLDivElement | null>(null);
 
   // Escape closes, and a tap anywhere outside closes. Both are the same
@@ -101,16 +107,18 @@ export function MessageActions({
 
   if (!open) return null;
 
-  const origin = anchor ? `${anchor.x}px ${anchor.y}px` : align === 'right' ? '100% 100%' : '0% 100%';
+  const origin = align === 'right' ? '100% 0%' : '0% 0%';
   const enter = reduced
     ? { initial: { opacity: 0 }, animate: { opacity: 1 } }
     : { initial: { opacity: 0, scale: 0.92 }, animate: { opacity: 1, scale: 1 } };
 
   const rows = [
+    ...(onReply ? [{ key: 'reply', icon: <Reply className="w-4 h-4" />, label: t('room.reply'), run: onReply }] : []),
     { key: 'copy', icon: <Copy className="w-4 h-4" />, label: t('msg.copy'), run: onCopy },
     ...(onSave ? [{ key: 'save', icon: <Download className="w-4 h-4" />, label: t('action.download'), run: onSave }] : []),
     ...(onShare ? [{ key: 'share', icon: <Share2 className="w-4 h-4" />, label: t('msg.share'), run: onShare }] : []),
     { key: 'select', icon: <CheckSquare className="w-4 h-4" />, label: t('msg.select'), run: onSelect },
+    ...(onDetails ? [{ key: 'details', icon: <Info className="w-4 h-4" />, label: t('room.details'), run: onDetails }] : []),
     ...(canDelete && onDelete
       ? [{ key: 'delete', icon: <Trash2 className="w-4 h-4" />, label: t('msg.deleteLocal'), run: onDelete, destructive: true, hint: t('msg.deleteLocalHint') }]
       : []),
@@ -131,7 +139,9 @@ export function MessageActions({
         // Anchored to the press, clamped so it can never leave the screen on
         // a 320px phone. The strip sits above the menu by stacking order.
         left: Math.max(8, Math.min(anchor?.x ?? 16, (typeof window !== 'undefined' ? window.innerWidth : 390) - 300)),
-        top: Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260)),
+        top: Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - Math.min(560, rows.length * 44 + 116))),
+        maxHeight: 'calc(100dvh - 16px)',
+        overflowY: 'auto',
         transformOrigin: origin,
       }}
     >
@@ -139,7 +149,8 @@ export function MessageActions({
           subject, the strip is the fast path, the menu is the full list. */}
       <motion.div
         {...enter}
-        transition={{ duration: reduced ? 0.12 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+        style={{ transformOrigin: origin }}
+        transition={{ duration: reduced ? 0 : DUR.short / 1000, ease: EASE.out }}
         className="flex items-center gap-0.5 rounded-full border border-black/[0.08] bg-white/95 px-1.5 py-1 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.28)] dark:border-white/12 dark:bg-apple-tile-2/95"
         role="group"
         aria-label={t('msg.pickReaction')}
@@ -161,7 +172,8 @@ export function MessageActions({
 
       <motion.div
         {...enter}
-        transition={{ duration: reduced ? 0.12 : 0.18, delay: reduced ? 0 : 0.04, ease: [0.22, 1, 0.36, 1] }}
+        style={{ transformOrigin: origin }}
+        transition={{ duration: reduced ? 0 : DUR.short / 1000, ease: EASE.out }}
         className="min-w-[188px] overflow-hidden rounded-2xl border border-black/[0.07] bg-white/97 py-1 shadow-[0_18px_44px_-12px_rgba(0,0,0,0.34)] dark:border-white/12 dark:bg-apple-tile-2/97"
         role="menu"
         aria-label={t('msg.actions')}
@@ -172,7 +184,7 @@ export function MessageActions({
             type="button"
             role="menuitem"
             data-testid={`action-${row.key}`}
-            onClick={(e) => { row.run(); onClose(); if (e.detail === 0) restoreFocus(); }}
+            onClick={(e) => { onClose(); if (e.detail === 0) restoreFocus(); row.run(); }}
             className={cn(
               'flex min-h-11 w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-[14px] font-medium transition-colors',
               row.destructive

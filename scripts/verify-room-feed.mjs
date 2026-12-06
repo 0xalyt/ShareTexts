@@ -5,11 +5,9 @@
  * Every assertion here is a user-visible promise, checked in a real browser
  * with a real second device:
  *
- *   1. grouping   — device name and time only on a sender change or after five
- *                   minutes of silence, never inside every bubble
- *   2. state word — one delivery word, on the most recent own message
- *   3. geometry   — bubble radius 16 (the card tier of the 8/12/16/24
- *                   scale, DESIGN.md §0.12), max width 82%
+ *   1. identity   — every shared object identifies its sender and shared time
+ *   2. state word — each outgoing item carries its own real delivery state
+ *   3. geometry   — radius 16, aligned full-width items, 44px action targets
  *   4. semantics  — the thread is role="log", polite, additions only
  *   5. no noise   — no aria-live region ever contains a percentage
  *
@@ -59,42 +57,45 @@ await send(b, 'feed reply');
 await send(a, 'feed last');
 await b.waitForTimeout(2500);
 
-/* 1. Grouping — count of meta rows on B must equal the number of blocks. */
+await b.locator('[data-room-item]').nth(4).waitFor({ timeout: 25000 });
+
+/* 1. Identity belongs to the item, not an earlier message in a chat lane. */
 const metaOnB = await b.evaluate(() => ({
   times: document.querySelectorAll('[data-testid="msg-time"]').length,
   bubbles: [...document.querySelectorAll('[data-testid="msg-time"]')].length,
 }));
-// Blocks on B: A's run (1), B's own reply (1), A's reply (1) = 3.
-if (metaOnB.times === 1 || metaOnB.times > 3) {
-  fail('grouping: name+time only per block', `${metaOnB.times} meta rows for 3 blocks of 5 messages`);
+if (metaOnB.times !== 5) {
+  fail('each item identifies its shared time', `${metaOnB.times} metadata rows for 5 items`);
 } else {
-  pass('grouping: name+time only per block', `${metaOnB.times} meta rows / 3 blocks`);
+  pass('each item identifies its shared time', `${metaOnB.times} metadata rows / 5 items`);
 }
 
-/* 2. One state word — A sent 4 messages; only the newest carries a receipt. */
+/* 2. Independent state — A sent 4 items. */
 const statesOnA = await a.evaluate(() => {
   const nodes = [...document.querySelectorAll('[data-testid="msg-state"]')];
   return { count: nodes.length, states: nodes.map((n) => n.getAttribute('data-state')) };
 });
-if (statesOnA.count === 1) pass('state word on the most recent own message only', `${statesOnA.states[0]}`);
-else fail('state word on the most recent own message only', `${statesOnA.count} state words for 4 own messages`);
+if (statesOnA.count === 4 && statesOnA.states.every(s => ['sent', 'delivered', 'seen'].includes(s))) pass('every outgoing item has its own delivery state');
+else fail('every outgoing item has its own delivery state', JSON.stringify(statesOnA));
 
-/* 3. Geometry — radius 16, max width 82% of the thread. */
+/* 3. Geometry — no left/right lanes; every item has an accessible action. */
 const geometry = await b.evaluate(() => {
-  const first = document.querySelector('[data-testid="msg-time"]')?.closest('.group\\/msg');
-  if (!first) return null;
-  const bubble = first.querySelector('[class*="rounded-[16px]"]') || first.querySelector('div > div > div');
-  const thread = first.parentElement;
-  const cs = bubble ? getComputedStyle(bubble) : null;
-  const w = bubble && thread ? bubble.getBoundingClientRect().width / thread.getBoundingClientRect().width : 0;
-  return { radius: cs?.borderTopLeftRadius, widthPct: Math.round(w * 1000) / 10 };
+  const items = [...document.querySelectorAll('[data-room-item]')];
+  return items.map(item => {
+    const rect = item.getBoundingClientRect();
+    const action = item.querySelector('[data-testid="item-actions"]')?.getBoundingClientRect();
+    return { radius: getComputedStyle(item).borderTopLeftRadius, x: rect.x, width: rect.width,
+      target: !!action && action.width >= 44 && action.height >= 44 };
+  });
 });
-if (!geometry) fail('geometry', 'no bubble found');
+if (geometry.length !== 5) fail('geometry', 'expected 5 shared items');
 else {
-  if (geometry.radius === '16px') pass('bubble radius 16', geometry.radius);
-  else fail('bubble radius 16', geometry.radius);
-  if (geometry.widthPct <= 83) pass('bubble max width 82%', `${geometry.widthPct}%`);
-  else fail('bubble max width 82%', `${geometry.widthPct}%`);
+  if (geometry.every(g => g.radius === '16px')) pass('item radius 16');
+  else fail('item radius 16', JSON.stringify(geometry));
+  if (geometry.every(g => Math.abs(g.x - geometry[0].x) < 1 && Math.abs(g.width - geometry[0].width) < 1)) pass('all items share the same aligned shelf');
+  else fail('all items share the same aligned shelf', JSON.stringify(geometry));
+  if (geometry.every(g => g.target)) pass('every item has a 44px action target');
+  else fail('every item has a 44px action target', JSON.stringify(geometry));
 }
 
 /* 4. Semantics — role="log", polite, additions only. */

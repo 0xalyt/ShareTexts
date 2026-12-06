@@ -14,8 +14,10 @@ import { useFocusTrap } from '../lib/useFocusTrap';
 import { useSession } from '../lib/SessionContext';
 import { formatSpeed, formatEta } from '../lib/speedEngine';
 import { renderRichText } from '../lib/richText';
-import { messageState, isFailed, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
+import { messageState, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
 import { MessageActions } from './MessageActions';
+import { RoomItemHeader } from './RoomItemHeader';
+import { RoomHandoff } from './RoomHandoff';
 type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
@@ -75,44 +77,6 @@ async function toPngClipboardBlob(blob: Blob): Promise<Blob | null> {
   } catch { return null; }
 }
 
-// Times go through format.ts with the APP's active language (B16) — see
-// lib/format.ts; the meta strip carries data-testid="msg-time" for the gate.
-
-
-
-/**
- * Selection ring for selection mode: a separate flex item, never over text.
- * Filled when selected. Tap target is
- * the whole bubble wrapper (handled in the render paths via onPointerDown).
- */
-function SelectionRing({ selected }: { selected: boolean }) {
-  return (
-    <motion.span
-      aria-hidden="true"
-      data-testid="message-selection-marker"
-      initial={false}
-      animate={{ scale: selected ? 1 : 0.85, opacity: 1 }}
-      transition={{ duration: 0.2, ease: EASE.out }}
-      className={cn(
-        'self-center w-[22px] h-[22px] rounded-full border-2 flex items-center justify-center shrink-0 pointer-events-none',
-        selected
-          ? 'bg-ember border-ember'
-          : 'bg-transparent border-apple-ink-muted dark:border-white/45'
-      )}
-    >
-      {selected && (
-        <motion.span
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.2, ease: EASE.out }}
-        >
-          <Check className="w-3 h-3 text-white" strokeWidth={3.2} />
-        </motion.span>
-      )}
-    </motion.span>
-  );
-}
-
 /** Emoji reactions — the room's chips carry the state; Rare UI's
  *  EmojiReaction (real source, vendored at spaceui/EmojiReaction.tsx) is the
  *  picker. Chips hang under the bubble: the number is how many OTHER devices
@@ -138,7 +102,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
     reactToMessage(msg.id, emoji);
     hapticTick();
   };
-  if (disabled && entries.length === 0) return null;
+  if (entries.length === 0) return null;
   return (
     <div className={cn(
       'st-message-reactions flex items-center gap-1 flex-wrap',
@@ -279,7 +243,7 @@ function formatElapsed(ms: number): string {
   return `${m}m ${s % 60}s`;
 }
 
-function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string): string {
+export function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string): string {
   const partial = isMe ? partialFileDelivery(a.recipients) : undefined;
   if (partial) return t('xfer.sentSome', { sent: String(partial.sent), total: String(partial.total) });
   if ((a.status === 'sending' || a.status === 'receiving') && peerName) {
@@ -366,31 +330,25 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
 export interface MessageCardProps {
   msg: ChatMessage;
   isLatest?: boolean;
-  isGroupStart?: boolean;
-  isGroupEnd?: boolean;
   /** Selection mode (bencho selection list) — owned by ChatView. */
   selectMode?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
-  /** Long-press enters selection mode with THIS message pre-selected. */
+  /** Select action starts selection mode with THIS item pre-selected. */
   onLongPressStart?: (messageId: string) => void;
-  /** DESIGN §19: device name and time appear only when the sender changes or
-   *  after five minutes of silence — never inside every bubble. Computed by
-   *  ChatView, which is the only place that can see the neighbours. */
-  showMeta?: boolean;
-  /** DESIGN §19: the delivery state word belongs to the most recent own
-   *  message only. Older ones speak only when something is wrong. */
-  showStateWord?: boolean;
   receipt?: React.ReactNode;
+  onReply?: (message: ChatMessage) => void;
+  onDetails?: (message: ChatMessage) => void;
+  onDeleteRequest?: (message: ChatMessage) => void;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, selectMode = false, selected = false, onToggleSelect, onLongPressStart, receipt, onReply, onDetails, onDeleteRequest }) => {
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
-  const showDelivery = isMe && (showStateWord || isFailed(messageState(msg, activeDeviceId)));
+  const showDelivery = isMe;
   const a = msg.attachment;
   const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
   const peerName = isMe
@@ -487,10 +445,20 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       navigator.vibrate(10);
     }
   };
-  const rowKeyboard = selectMode ? {} : {
+  const rowKeyboard = selectMode ? {
+    tabIndex: 0,
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.target === e.currentTarget && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); onToggleSelect?.(); }
+    },
+  } : {
     tabIndex: 0,
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
       if (e.target !== e.currentTarget) return;
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key.toLowerCase() === 'r' && onReply) { e.preventDefault(); onReply(msg); return; }
+        if (e.key.toLowerCase() === 'i' && onDetails) { e.preventDefault(); onDetails(msg); return; }
+        if (e.key.toLowerCase() === 's' && onLongPressStart) { e.preventDefault(); onLongPressStart(msg.id); return; }
+      }
       if (e.key !== 'Enter' && e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
       e.preventDefault();
       const r = e.currentTarget.getBoundingClientRect();
@@ -503,6 +471,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     if ((e.target as HTMLElement).closest('button')) return;
     onToggleSelect?.();
   };
+  const itemHeader = <RoomItemHeader message={msg} sender={isMe ? session.deviceName : peerName || t('picker.unknownDevice')}
+    selecting={selectMode} selected={selected} onSelect={onToggleSelect}
+    onActions={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openActions({ clientX: rect.right, clientY: rect.bottom }); }} />;
   // One-click Share: native sheet when the platform supports it (with the
   // actual file bytes attached), otherwise it degrades to a download — the
   // button is never a dead end.
@@ -534,23 +505,18 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       if ((e as Error)?.name !== 'AbortError') handleDownload(a.url, name);
     }
   };
-  // Text-only message — a clean bubble with an in-bubble footer.
-  // Psychology: messages from me feel "sent" (blue, right-aligned, tight),
-  // messages from partner feel "received" (white, left-aligned, warm).
-  // Grouping reduces visual noise: consecutive same-sender messages cluster
-  // with tighter spacing and softer corners, like a chat thread.
+  // Every shared item uses the same aligned surface, with its own actions.
   if (!a) {
     return (
       <div
+        data-transfer-message={msg.id}
+        data-room-item
+        role="article"
+        data-selected={selected}
         data-latest-message={isLatest || undefined}
         className={cn(
-          "group/msg relative flex w-full items-center gap-2",
-          // Row-reverse for own messages puts the selection ring OUTSIDE the
-          // bubble (right side) while the bubble stays flush right, exactly
-          // as the plain justify-end layout renders without a ring.
-          isMe ? "flex-row-reverse justify-start" : "justify-start",
-          isGroupStart ? "mt-3" : "mt-0.5",
-          selectMode && "st-message-selecting px-1"
+          'st-room-item group/msg relative w-full',
+          selectMode && 'st-message-selecting'
         )}
         {...longPress}
         {...rowKeyboard}
@@ -558,6 +524,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         onClickCapture={selectMode ? undefined : longPress.onClickCapture}
         onClick={selectMode ? handleBubbleTap : undefined}
       >
+        <RoomHandoff message={msg} />
         <MessageActions
           open={actionsOpen}
           onClose={() => setActionsOpen(false)}
@@ -569,34 +536,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             ? () => { void navigator.share({ text: msg.text }).catch(() => {}); }
             : undefined}
           onSelect={() => onLongPressStart?.(msg.id)}
-          onDelete={() => deleteLocalMessage(msg.id)}
+          onReply={onReply ? () => onReply(msg) : undefined}
+          onDetails={onDetails ? () => onDetails(msg) : undefined}
+          onDelete={() => onDeleteRequest ? onDeleteRequest(msg) : deleteLocalMessage(msg.id)}
           align={isMe ? 'right' : 'left'}
           canDelete
         />
-        {selectMode && <SelectionRing selected={selected} />}
-      {/* Reserve 44px for the reaction control and a 4px gap on phones. */}
-      <div className={cn("flex flex-col min-w-0", isMe ? "items-end max-w-[82%]" : "items-start max-w-[calc(100%_-_3rem)] sm:max-w-[82%]")}>
-        <div data-reaction-anchor className="relative min-w-0 max-w-full">
-        <div className={cn(
-          // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
-          // an auto-width box, so a child that refuses to shrink (a 140-char
-          // URL, an unbroken word) sets its width from max-content and blows
-          // past the 82% column — measured at 1022 px inside a 390 px phone.
-          "px-[15px] py-[10px] rounded-[16px] transition-shadow min-w-0 max-w-full",
-          selected && "outline-2 outline-focus outline-offset-[-2px]",
-          isMe
-            /* Sent: a distinct neutral tone; alignment and the corner tail
-               reinforce ownership without tinting the whole conversation. */
-            ? "bg-message-sent text-apple-ink dark:text-white shadow-sm"
-            /* Arrived: the product's raised card, so a received message
-               sits ON the canvas instead of being a white box with a line
-               drawn around it. */
-            : "st-card text-apple-ink dark:text-white",
-          isMe && isGroupEnd && "rounded-br-[4px]",
-          !isMe && isGroupEnd && "rounded-bl-[4px]",
-          isMe && !isGroupEnd && "rounded-br-[14px]",
-          !isMe && !isGroupEnd && "rounded-bl-[14px]",
-        )}>
+      <div className="flex flex-col min-w-0 w-full">
+        {itemHeader}
+        <div data-reaction-anchor className="relative min-w-0 w-full">
+        <div className="min-w-0 max-w-full text-apple-ink dark:text-white">
           {linkUrl ? (
             <LinkCard url={linkUrl} onBlue={isMe} />
           ) : (
@@ -684,11 +633,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                       </> : t('msg.received')}
                     </span>
                   )}
-                  {showMeta && (
-                    <span className="shrink-0 whitespace-nowrap">
-                      {(!isMe || showDelivery) && ' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
-                    </span>
-                  )}
                 </span>
                 <BookmarkButton msg={msg} />
                 <button
@@ -746,12 +690,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   return (
     <div
       data-transfer-message={msg.id}
+      data-room-item
+      role="article"
+      data-selected={selected}
       data-latest-message={isLatest || undefined}
       className={cn(
-        "group/msg relative flex w-full items-center gap-2",
-        isMe ? "flex-row-reverse justify-start" : "justify-start",
-        isGroupStart ? "mt-3" : "mt-0.5",
-        selectMode && "st-message-selecting px-1"
+        'st-room-item group/msg relative w-full',
+        selectMode && 'st-message-selecting'
       )}
       {...longPress}
       {...rowKeyboard}
@@ -759,6 +704,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       onClickCapture={selectMode ? undefined : longPress.onClickCapture}
       onClick={selectMode ? handleBubbleTap : undefined}
     >
+      <RoomHandoff message={msg} />
       <MessageActions
         open={actionsOpen}
         onClose={() => setActionsOpen(false)}
@@ -768,27 +714,17 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
         onShare={() => { void handleShare(); }}
         onSelect={() => onLongPressStart?.(msg.id)}
-        onDelete={() => deleteLocalMessage(msg.id)}
+        onReply={onReply ? () => onReply(msg) : undefined}
+        onDetails={onDetails ? () => onDetails(msg) : undefined}
+        onDelete={() => onDeleteRequest ? onDeleteRequest(msg) : deleteLocalMessage(msg.id)}
         align={isMe ? 'right' : 'left'}
         canDelete
       />
-      {selectMode && <SelectionRing selected={selected} />}
       <div data-reaction-anchor className={cn(
-        "st-file-bubble relative flex flex-col gap-0 max-w-[calc(100%-3rem)] sm:max-w-[65%] w-full transition-shadow",
-        selected && "ring-2 ring-focus",
-        isMe ? "items-end" : "items-start"
+        'st-file-bubble relative flex flex-col gap-0 min-w-0 w-full'
       )}>
-        <div className={cn(
-          "flex flex-col w-full overflow-hidden rounded-[16px]",
-          // Files use the same sent/received tonal hierarchy as text.
-          isMe
-            ? "bg-message-sent border border-apple-divider dark:border-white/10 shadow-sm"
-            : "st-card shadow-[0_1px_3px_rgba(0,0,0,0.06)]",
-          isMe && isGroupEnd && "rounded-br-[4px]",
-          !isMe && isGroupEnd && "rounded-bl-[4px]",
-          isMe && !isGroupEnd && "rounded-br-[14px]",
-          !isMe && !isGroupEnd && "rounded-bl-[14px]",
-        )}>
+        {itemHeader}
+        <div className="flex flex-col w-full overflow-hidden rounded-[12px]">
           {/* Text caption (if any) — same fidelity rules as text bubbles:
               dir hint for RTL, no grapheme splitting for huge captions. */}
           {msg.text && (
