@@ -228,33 +228,41 @@ function FAQSection() {
 }
 
 function AgentSection() {
+  const { t } = useI18n();
   return <Chapter title="Send from a trusted script" intro="The push API can send into an active live room. It is a developer integration, not a separate account or a way to retrieve room history.">
     <h3>Use the room's credentials carefully</h3>
     <p>Requests need the room ID and its secret as a bearer credential. This is the room secret, not a separate, revocable agent token. Do not put it in a public repository, logs, screenshots, or a shared chat. Close the room if its credentials are exposed.</p>
     <h3>Use the active connection service</h3>
     <p>Send the request to the signaling service that owns the room. On a self-hosted setup, use that deployment's base URL. The public website and the connection service are not necessarily the same origin.</p>
-    <p>Keep a receiving device connected. A successful API response means the service accepted the send, not that someone downloaded or read it.</p>
+    <p>Keep a receiving device connected. {t('docs.pushAccepted')}</p>
     <a className="reading-text-link" href="#api">Request formats and limits <ArrowRight size={16} aria-hidden /></a>
   </Chapter>;
 }
 
 function APISection() {
+  const { t } = useI18n();
   return <Chapter title="Push API reference" intro="POST /api/push sends text or a small file into an active room. Replace the placeholders below with the connection-service URL and credentials for that room.">
+    <p>{t('docs.pushSetup')}</p>
+    <CodeBlock code={`SIGNALING_URL='https://your-signaling-service.example'
+ROOM_ID='your-room-id'
+read -rs -p 'Room secret: ' ROOM_SECRET; printf '\\n'`} />
     <h3>Send text</h3>
-    <CodeBlock code={`curl "$SIGNALING_URL/api/push" \\
-  -H "Authorization: Bearer $ROOM_SECRET" \\
+    <CodeBlock code={`printf 'Authorization: Bearer %s\\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push" -H @- \\
   -H "Content-Type: application/json" \\
   --data "{\\"roomId\\":\\"$ROOM_ID\\",\\"text\\":\\"Hello from my script\\"}"`} />
     <h3>Send a binary file</h3>
-    <CodeBlock code={`curl "$SIGNALING_URL/api/push?roomId=$ROOM_ID" \\
-  -H "Authorization: Bearer $ROOM_SECRET" \\
+    <CodeBlock code={`printf '%s\\n' 'Hello from my script' > sharetexts-example.txt
+printf 'Authorization: Bearer %s\\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" -H @- \\
   -H "Content-Type: application/octet-stream" \\
-  -H "X-File-Name: notes.txt" \\
+  -H "X-File-Name: sharetexts-example.txt" \\
   -H "X-File-Mime: text/plain" \\
-  --data-binary @notes.txt`} />
+  --data-binary @sharetexts-example.txt`} />
     <p>The API truncates text after 262,144 JavaScript string code units and accepts files up to 8 MiB. These are push API limits, not live browser-transfer limits. Wait before retrying a 429 response.</p>
     <h3>Read the response</h3>
     <CodeBlock language="json" code={'{ "ok": true, "messageId": "example-message-id" }'} />
+    <p>{t('docs.pushAccepted')}</p>
     <p>A 401 response means the credential is missing or wrong; 404 means the room is unavailable. A 400 response can mean the request is malformed or the file is outside the size limit. Do not retry an unauthorized request in a loop.</p>
     <p>Requests pass through the service. Do not treat the push API as a channel that hides content from the server.</p>
   </Chapter>;

@@ -36,7 +36,7 @@ async function sendAndVerify(mb, label, throttleRate) {
     cdp = await ctxB.newCDPSession(B);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttleRate });
   }
-  await B.locator('input[multiple]:not([accept])').setInputFiles(p);
+  await B.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(p);
   await B.waitForFunction(() => { const b = document.querySelector('button[data-testid="send"]'); return b && !b.disabled; }, null, { timeout: 5000 });
   const t0 = Date.now();
   const gaps = [];
@@ -95,7 +95,7 @@ console.log('page errors:', errs.length ? errs : 'none');
 const big = '.audit-shots/int.bin';
 fs.writeFileSync(big, crypto.randomBytes(60 * 1024 * 1024));
 await (await ctxB.newCDPSession(B)).send('Emulation.setCPUThrottlingRate', { rate: 1 }).catch(() => {});
-await B.locator('input[multiple]:not([accept])').setInputFiles(big);
+await B.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(big);
 await B.waitForFunction(() => { const b = document.querySelector('button[data-testid="send"]'); return b && !b.disabled; }, null, { timeout: 5000 });
 await B.locator('button[data-testid="send"]').click();
 await sleep(1500);

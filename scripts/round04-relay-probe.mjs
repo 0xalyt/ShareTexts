@@ -96,7 +96,7 @@ try {
 
   // File A → B over pure relay (512 KB, multi-chunk) via the in-room
   // composer's general file input, then the Send button (same path as E2E).
-  const fileInput = A.locator('input[multiple]:not([accept])');
+  const fileInput = A.locator('input[multiple]:not([accept]):not([webkitdirectory])');
   const hasFileInput = await fileInput.count();
   if (hasFileInput) {
     const buf = Buffer.alloc(512 * 1024).fill(7);

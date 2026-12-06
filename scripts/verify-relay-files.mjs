@@ -85,7 +85,7 @@ try {
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   for (const receiver of receivers) await receiver.getByText('relay-ready-sender', { exact: true }).waitFor({ timeout: 20000 });
   console.log('PASS forced-relay text in both directions');
-  await sender.locator('input[multiple]:not([accept])').setInputFiles(files);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(files);
   await sender.getByText(files[2].name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   for (const [index, receiver] of receivers.entries()) {
@@ -114,7 +114,7 @@ try {
     await sender.getByRole('button', { name: 'Close', exact: true }).click();
     const excludedBefore = binaryReceived[2];
     const selectedFile = { name: 'relay-selected-only.bin', mimeType: 'application/octet-stream', buffer: Buffer.alloc(607919, 91) };
-    await sender.locator('input[multiple]:not([accept])').setInputFiles([selectedFile]);
+    await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([selectedFile]);
     await sender.getByText(selectedFile.name, { exact: true }).waitFor();
     await sender.getByRole('button', { name: 'Send', exact: true }).click();
     await receivers[0].getByTestId('incoming-file-accept').click({ timeout: 30000 });

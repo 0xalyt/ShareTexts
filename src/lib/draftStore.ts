@@ -1,4 +1,5 @@
 import type { Attachment } from '../types';
+import { discardDraftArchive } from './fileArchive';
 
 /**
  * Composer draft persistence — text + staged attachments survive an
@@ -11,6 +12,13 @@ import type { Attachment } from '../types';
 
 export interface DraftAttachment extends Attachment {
   file: File;
+  archiveStorageId?: string;
+}
+
+export function discardDraftArchives(attachments: DraftAttachment[]) {
+  for (const { archiveStorageId } of attachments) {
+    if (archiveStorageId) void discardDraftArchive(archiveStorageId);
+  }
 }
 
 export interface ComposerDraft {
@@ -78,19 +86,26 @@ export async function clearDraft(roomId: string): Promise<void> {
 
 /** A deliberate room exit also discards each device's private composer. */
 export async function clearRoomDrafts(roomId: string): Promise<void> {
-  await clearDraft(roomId);
   try {
-    const prefix = `${KEY_PREFIX}${roomId}:device:`;
+    const key = KEY_PREFIX + roomId;
+    const prefix = `${key}:device:`;
     const db = await openDb();
+    const removed: DraftAttachment[] = [];
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE, 'readwrite');
-      const request = transaction.objectStore(STORE).openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      const request = transaction.objectStore(STORE).openCursor(IDBKeyRange.bound(key, `${prefix}\uffff`));
       request.onsuccess = () => {
         const cursor = request.result;
-        if (cursor) { cursor.delete(); cursor.continue(); }
+        if (!cursor) return;
+        if (cursor.key === key || String(cursor.key).startsWith(prefix)) {
+          removed.push(...((cursor.value as ComposerDraft).attachments ?? []));
+          cursor.delete();
+        }
+        cursor.continue();
       };
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error);
     });
+    discardDraftArchives(removed);
   } catch { /* best-effort */ }
 }

@@ -119,7 +119,7 @@ try {
   console.log('paired over forced relay');
 
   const sendFile = async (file) => {
-    await A.locator('input[multiple]:not([accept])').setInputFiles([{ name: file.name, mimeType: 'application/octet-stream', buffer: file.buffer }]);
+    await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([{ name: file.name, mimeType: 'application/octet-stream', buffer: file.buffer }]);
     await A.getByText(file.name, { exact: true }).waitFor();
     await A.getByRole('button', { name: 'Send', exact: true }).click();
   };

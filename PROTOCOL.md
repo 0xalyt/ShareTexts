@@ -109,6 +109,40 @@ without a second browser — this is how "tell the agent to send this text to my
 phone" works. The creator copies a curl command from the connect screen; it
 carries the room secret as a bearer credential.
 
+Set the connection-service URL and room ID in Bash, then enter the room secret
+at the prompt. Keep a receiving device connected to the room.
+
+```bash
+SIGNALING_URL='https://your-signaling-service.example'
+ROOM_ID='your-room-id'
+read -rs -p 'Room secret: ' ROOM_SECRET; printf '\n'
+```
+
+Send text:
+
+```bash
+printf 'Authorization: Bearer %s\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push" -H @- \
+  -H "Content-Type: application/json" \
+  --data "{\"roomId\":\"$ROOM_ID\",\"text\":\"Hello from my script\"}"
+```
+
+Send a file:
+
+```bash
+printf '%s\n' 'Hello from my script' > sharetexts-example.txt
+printf 'Authorization: Bearer %s\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" -H @- \
+  -H "Content-Type: application/octet-stream" \
+  -H "X-File-Name: sharetexts-example.txt" \
+  -H "X-File-Mime: text/plain" \
+  --data-binary @sharetexts-example.txt
+```
+
+An `{"ok":true,"messageId":"…"}` response means the server accepted the
+request. It does not confirm that a device received the item or that anyone
+read the text or downloaded the file.
+
 ```
 POST /api/push                      (JSON text)
   Authorization: Bearer <room secret>
@@ -132,10 +166,9 @@ POST /api/push?roomId=<uuid>        (binary file, curl --data-binary @file)
 - Authenticated by the room secret (constant-time compare), rate-limited per
   IP on Node and the Worker, and never exposed to browsers
   that aren't allowlisted (same origin policy as /lookup).
-- Security model: the curl command IS the room key. Anyone holding it can
-  push to the room — same trust domain as the 6-digit pairing code.
-- The service sends to connected devices. `{ "ok": true, "messageId": "…" }`
-  confirms acceptance, not that a device received or saved the item.
+- Anyone holding the room secret can push to the room.
+- The service forwards the item to connected devices. When received, it
+  appears with the label "From your push link".
 
 ## Deployment topology (current)
 

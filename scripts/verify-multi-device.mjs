@@ -107,7 +107,7 @@ async function main() {
   const tmp = fs.mkdtempSync('st-fanout-');
   const p1 = `${tmp}/fanout-file.txt`;
   fs.writeFileSync(p1, 'fanout file body '.repeat(400));
-  await A.locator('input[multiple]:not([accept])').setInputFiles([p1]);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([p1]);
   await sleep(600);
   await A.getByRole('button', { name: /send/i }).first().click();
   let bFile = false;

@@ -147,7 +147,7 @@ try {
   metadata.download = { filename: download.suggestedFilename() };
   await state('laptop', 'file-downloaded');
   await at(6.7);
-  await source.locator('input[type=file]').last().setInputFiles(path.join(FIXTURES, 'Earth — NASA.jpg'));
+  await source.locator('input[type=file]:not([accept]):not([webkitdirectory])').setInputFiles(path.join(FIXTURES, 'Earth — NASA.jpg'));
   await at(6.9);
   await click('phone', 'send-photo', source.getByRole('button', { name: 'Send', exact: true }));
   await receiver.getByRole('button', { name: 'View Earth — NASA.jpg', exact: true }).waitFor();

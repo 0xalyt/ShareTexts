@@ -79,6 +79,7 @@ export function ConfirmSheet({
   onConfirm,
   onCancel,
   destructive = true,
+  returnFocusTo,
 }: {
   open: boolean;
   title: string;
@@ -88,6 +89,7 @@ export function ConfirmSheet({
   onConfirm: () => void;
   onCancel: () => void;
   destructive?: boolean;
+  returnFocusTo?: () => HTMLElement | null;
 }) {
   const confirmRef = useRef<HTMLButtonElement>(null);
 
@@ -104,6 +106,7 @@ export function ConfirmSheet({
     <Sheet
       open={open}
       onClose={onCancel}
+      returnFocusTo={returnFocusTo}
       label={title}
       maxWidth={380}
       z={100}
