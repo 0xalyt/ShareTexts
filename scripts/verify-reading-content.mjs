@@ -45,12 +45,25 @@ for (const id of ['spaces', 'hop', 'api']) {
 if (built) assert(read('dist/seo/docs.html').includes('<h2 id="api">'), 'Push API anchor resolves without JavaScript');
 
 const guides = readdirSync('public/guides').filter(file => file.endsWith('.html')).map(file => file.slice(0, -5));
+assert(guides.includes('compare-quick-share'), 'Quick Share comparison exists');
 for (const name of guides) {
   const html = read(`public/guides/${name}.html`);
   assert.equal([...html.matchAll(/<h1[ >]/g)].length, 1, `${name}: one page title`);
   const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
   assert(blocks.length, `${name}: crawlable structured data`);
   for (const [, json] of blocks) JSON.parse(json);
+  if (name === 'compare-quick-share') {
+    const questions = blocks.map(([, json]) => JSON.parse(json)).find(block => block['@type'] === 'FAQPage')?.mainEntity;
+    assert(questions?.length, 'Quick Share comparison has FAQ structured data');
+    for (const { name: question, acceptedAnswer: { text: answer } } of questions) {
+      assert(html.includes(`<h3>${question}</h3>`) && html.includes(`<p>${answer}</p>`), 'Quick Share FAQ is visible verbatim');
+    }
+    const path = '/guides/compare-quick-share.html';
+    for (const file of ['public/guides/index.html', 'public/guides/compare-device-sharing.html', 'public/sitemap.xml']) {
+      assert(read(file).includes(path), `${file} links to the Quick Share comparison`);
+    }
+    if (built) assert(read(`dist${path}`).includes('<h1>ShareTexts vs Quick Share — Which Should You Use?</h1>'));
+  }
   for (const [, id] of html.matchAll(/href="\/docs#([^"]+)"/g)) {
     assert(docs.includes(`id: '${id}'`), `${name}: Docs link resolves to a chapter`);
   }
