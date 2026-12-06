@@ -1337,6 +1337,10 @@ async function runSpaceCors() {
   check('Space authorization errors carry CORS', denied.status === 401 && denied.headers.get('access-control-allow-origin') === origin);
   const internal = await post(`/space/${id}/code-join`, {});
   check('Space router refuses direct access to the internal code join', internal.status === 404 && !internal.headers.has('x-space-token'));
+  for (const variant of ['/CODE-JOIN', '/code-join/', '/code-join//', '/%63ode-%6Aoin']) {
+    const refused = await post(`/space/${id}${variant}`, {});
+    check(`Space router refuses direct code join path variant ${variant}`, refused.status === 404 && !refused.headers.has('x-space-token'));
+  }
   const unknown = await post('/space/join-code', { code: 'ACDE72QM' });
   check('Space router does not issue a credential for an unknown code', unknown.status === 404 && !unknown.headers.has('x-space-token'));
   const codeJoin = await post('/space/join-code', { code });

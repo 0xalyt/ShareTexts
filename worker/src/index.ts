@@ -343,7 +343,9 @@ const routes = {
       const m = path.match(/^\/space\/([0-9a-f-]{36})(\/.*)?$/i);
       if (!m) return json({ error: 'Not found' }, 404, cors);
       // Only the verified /space/join-code handler may dispatch this DO route.
-      if (m[2] === '/code-join') {
+      let decodedTail = m[2] || '';
+      try { decodedTail = decodeURIComponent(decodedTail); } catch { /* invalid escapes cannot name a route */ }
+      if (/^\/code-join\/*$/i.test(decodedTail)) {
         await request.body?.cancel();
         return json({ error: 'Not found' }, 404, cors);
       }
