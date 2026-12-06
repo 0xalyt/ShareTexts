@@ -103,7 +103,10 @@ try {
     }
   }
   if (count === 3 && !process.env.WORKER_URL) {
-    const selectedId = await receivers[0].evaluate(() => Object.values(JSON.parse(localStorage.getItem('sharetext.deviceId') || '{}'))[0]);
+    const selectedId = await receivers[0].evaluate(() => {
+      const { roomId } = JSON.parse(localStorage.getItem('sharetext.session.v1') || '{}');
+      return JSON.parse(localStorage.getItem('sharetext.deviceId') || '{}')[roomId];
+    });
     assert.equal(typeof selectedId, 'string');
     await sender.getByTestId('recipient-row').getByRole('button').first().click();
     await sender.locator(`[data-participant-id="${selectedId}"]`).click();
