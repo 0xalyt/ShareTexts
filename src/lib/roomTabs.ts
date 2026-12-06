@@ -1,5 +1,16 @@
 import type { ChatMessage, PeerDevice } from '../types';
 
+/** Display-only labels, including this device in duplicate detection. Joining
+ * order survives reconnect and differs from roster-array/self-first order. */
+export function roomDeviceLabel(peers: readonly PeerDevice[], id: string | null | undefined, fallback: string): string {
+  const peer = peers.find(item => item.id === id);
+  if (!peer?.name.trim()) return fallback;
+  const key = peer.name.trim().toLowerCase();
+  const same = peers.filter(item => item.name.trim().toLowerCase() === key)
+    .sort((a, b) => a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
+  return same.length > 1 ? `${peer.name} · ${same.findIndex(item => item.id === id) + 1}` : peer.name || fallback;
+}
+
 /** Known link state wins over the legacy room-wide connected flag. */
 export function roomHasReadyRecipient(peers: readonly PeerDevice[], recipients: readonly string[], classicConnected: boolean): boolean {
   const others = peers.filter(peer => !peer.isSelf);

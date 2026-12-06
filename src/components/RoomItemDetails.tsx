@@ -6,13 +6,14 @@ import { formatBytes } from '../lib/utils';
 import { messageState, ITEM_STATE_LABEL } from '../lib/itemState';
 import { transferStatusText } from './MessageCard';
 import { roomItemKind } from '../lib/roomSurface';
+import { roomDeviceLabel } from '../lib/roomTabs';
 import { OverlaySheet } from './OverlaySheet';
 
 export function RoomItemDetails({ message, onClose }: { message?: ChatMessage; onClose: () => void }) {
   const { t, lang } = useI18n();
   const { session, peers, activeDeviceId } = useSession();
-  const sender = message?.sender === 'me' ? session.deviceName
-    : message?.senderDeviceName || peers.find(peer => peer.id === message?.senderParticipantId)?.name || session.partnerName || t('picker.unknownDevice');
+  const sender = message?.sender === 'me' ? roomDeviceLabel(peers, peers.find(peer => peer.isSelf)?.id, session.deviceName)
+    : roomDeviceLabel(peers, message?.senderParticipantId, message?.senderDeviceName || (!message?.senderParticipantId ? session.partnerName : null) || t('picker.unknownDevice'));
   const attachment = message?.attachment;
   const status = message && messageState(message, activeDeviceId);
   const received = message?.sender === 'partner' && (!attachment || (attachment.status === 'complete' && !!attachment.url));
@@ -27,7 +28,7 @@ export function RoomItemDetails({ message, onClose }: { message?: ChatMessage; o
       <p className="text-[16px] break-words [overflow-wrap:anywhere] mb-6 line-clamp-3">{attachment?.name || message.text}</p>
       <dl className="st-room-details">
         <dt>{t('room.from')}</dt><dd>{sender}</dd>
-        {message.sender === 'me' && <><dt>{t('room.to')}</dt><dd>{ids?.length ? ids.map(id => peers.find(peer => peer.id === id)?.name || t('picker.unknownDevice')).join(', ') : session.partnerName || t('picker.unknownDevice')}</dd></>}
+        {message.sender === 'me' && <><dt>{t('room.to')}</dt><dd>{ids?.length ? ids.map(id => roomDeviceLabel(peers, id, t('picker.unknownDevice'))).join(', ') : session.partnerName || t('picker.unknownDevice')}</dd></>}
         <dt>{t('room.kindLabel')}</dt><dd>{t(`room.kind.${roomItemKind(message)}`)}</dd>
         <dt>{t('room.sharedAt')}</dt><dd>{fmtShortDate(lang, message.timestamp)} {fmtTime(lang, message.timestamp)}</dd>
         <dt>{t('room.status')}</dt><dd>{statusLabel}</dd>

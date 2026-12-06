@@ -18,7 +18,7 @@ export const RoomFileGroup: React.FC<{ messages: ChatMessage[]; children: React.
   const media = messages.every(m => m.attachment?.type === 'image' || m.attachment?.type === 'video');
   const ready = messages.every(m => m.attachment?.status === 'complete' && m.attachment.url);
   return (
-    <div data-testid={grouped ? 'room-file-group' : undefined} role={grouped ? 'group' : undefined} className="min-w-0">
+    <div data-testid={grouped ? 'room-file-group' : undefined} role={grouped ? 'group' : undefined} className="st-room-file-group min-w-0">
       {grouped && <div className="flex min-h-11 items-center justify-between gap-3 px-1">
         <h3 className="text-[14px] font-medium text-apple-ink dark:text-white">{t(photos ? 'batch.photos' : 'batch.files', { count: messages.length })}</h3>
         <button type="button" disabled={!ready} data-testid="save-all-files" className="press flex min-h-11 items-center gap-2 px-2 text-[13px] font-medium text-ember-ink dark:text-ember disabled:opacity-40" onClick={() => {
@@ -36,7 +36,7 @@ export const RoomFileGroup: React.FC<{ messages: ChatMessage[]; children: React.
           setDownloadStarted(true);
         }}><Download className="h-4 w-4" aria-hidden />{t(downloadStarted ? 'action.downloadStarted' : 'batch.saveAll')}</button>
       </div>}
-      <div className={cn('min-w-0 grid gap-4', grouped && media && 'st-photo-grid sm:grid-cols-2')}>{children}</div>
+      <div className={cn('st-room-group-grid min-w-0 grid gap-4', grouped && media && 'st-photo-grid sm:grid-cols-2')}>{children}</div>
     </div>
   );
 }

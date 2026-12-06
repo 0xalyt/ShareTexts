@@ -48,7 +48,7 @@ import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
 import { clearDraft } from '../lib/draftStore';
 import { useRoomDraft } from '../lib/useRoomDraft';
-import { messageInDeviceTab, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
+import { messageInDeviceTab, roomDeviceLabel, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
 import { DeviceTabs } from '../components/DeviceTabs';
 import { DevicePicker, RecipientSummary } from '../components/DevicePicker';
 import { composerIntentGeneration } from '../lib/composerIntent';
@@ -90,6 +90,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, deleteLocalMessage } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
   const activeDevice = peers.find(peer => peer.id === activeDeviceId);
+  const deviceLabel = (id: string | null | undefined, fallback = t('picker.unknownDevice')) => roomDeviceLabel(peers, id, fallback);
+  const ownLabel = deviceLabel(peers.find(peer => peer.isSelf)?.id, session.deviceName);
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
   const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -142,6 +144,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   }, []);
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showConnectionDetails, setShowConnectionDetails] = useState(false);
+  const [hopOfferContainer, setHopOfferContainer] = useState<HTMLDivElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // Phone shares can be rejected while this restored room is already open.
   // Reuse the visible composer's alert rather than an off-screen home alert.
@@ -306,7 +309,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const disconnected = activeDeviceId || peers.length > 0
     ? !destinationReady
     : !session.partnerConnected && session.connectionType === 'disconnected';
-  const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : others.length === 1 ? others[0].name : peers.length === 0 ? session.partnerName : undefined;
+  const disconnectedDeviceName = activeDeviceId ? deviceLabel(activeDeviceId, activeDevice?.name) : others.length === 1 ? deviceLabel(others[0].id) : peers.length === 0 ? session.partnerName : undefined;
   // Truthful attribution for the disconnect banner: when THIS device loses
   // its network, the honest sentence is "your device is offline" — not the
   // false claim that the peer left. navigator.onLine + live events, so the
@@ -358,7 +361,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     (!activeDeviceId || peer.id === activeDeviceId) && (session.peerTypingById?.[peer.id] ?? 0) > now);
   const peerTyping = typingPeers.length > 0;
   const peerTypingLabel = isMultiRoom
-    ? typingPeers.map(peer => t('chat.typingName', { name: peer.name })).join(' · ')
+    ? typingPeers.map(peer => t('chat.typingName', { name: deviceLabel(peer.id) })).join(' · ')
     : undefined;
   const typingSender = useRef<ReturnType<typeof createTypingSender> | null>(null);
   if (!typingSender.current) {
@@ -1072,7 +1075,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </span>
           <span className="hidden sm:flex flex-col items-start min-w-0 leading-tight">
             <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[160px]">
-              {session.deviceName}
+              {ownLabel}
             </span>
             <span className="flex items-center gap-1 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
               <span className={cn(
@@ -1175,6 +1178,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             <span className="hidden sm:inline">{t('common.disconnect')}</span>
           </button>
         </div>
+      </div>
+      </>)}
         <OverlaySheet
           open={showConnectionDetails}
           onClose={() => setShowConnectionDetails(false)}
@@ -1212,7 +1217,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                       aria-label={t('pair.renameAria', { name: session.deviceName })}
                       className="group min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 text-[12px] font-medium text-apple-ink dark:text-white hover:text-apple-ink/80 max-w-full"
                     >
-                      <span className="truncate max-w-[96px]">{session.deviceName}</span>
+                      <span className="truncate max-w-[96px]">{ownLabel}</span>
                       <Pencil className="w-2.5 h-2.5 opacity-40 group-hover:opacity-100 transition-opacity shrink-0" />
                     </button>
                   )}
@@ -1224,7 +1229,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   return <div key={peer.id} data-testid="details-peer" data-connected={connected} className="flex flex-col items-center gap-1 rounded-[12px] bg-apple-parchment border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
                   <Icon className={cn('w-5 h-5', connected ? 'text-status-success' : 'text-apple-ink-muted')} />
                   <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-full">
-                    {peer.name || t('chat.pairedDevice')}
+                    {deviceLabel(peer.id, t('chat.pairedDevice'))}
                   </span>
                   <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">{t(connected ? 'picker.ready' : peer.link === 'offline' ? 'picker.offline' : peer.link === 'failed' ? 'picker.failed' : peer.link === 'none' ? 'picker.idle' : 'picker.connecting')}</span>
                 </div>;
@@ -1232,6 +1237,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               </div>
               <PairingMini secret={session.secret} createdAt={session.createdAt} className="mt-4" />
               <StayConnectedToggle className="mt-3" />
+              <div ref={setHopOfferContainer} />
               <RoomRail className="mt-4 border-t border-apple-divider/60 pt-4 lg:hidden" />
               <div className="mt-3 text-[13px] text-apple-ink-muted dark:text-white/60 leading-relaxed">
                 {session.connectionType === 'relay' ? t('details.relay') :
@@ -1267,8 +1273,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               )}
           </div>
         </OverlaySheet>
-      </div>
-      </>)} {/* Connected toast — the "alert" when the other device arrives. */}
+      {/* Connected toast — the "alert" when the other device arrives. */}
       <OfflineBanner inline />
       <DeviceTabs onAddDevice={() => setInviteOpen(true)} />
       <OverlaySheet open={inviteOpen} onClose={() => setInviteOpen(false)} label={t('tabs.add')} maxWidth={420} testId="add-device-sheet">
@@ -1315,8 +1320,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             </div>
           </div>
         )}
-      <HopRoomOffer ready={partnerLinkHealthy && session.messages.length > 0} partnerName={session.partnerName} />
       {/* Messages */}
+      {!isMultiRoom && <HopRoomOffer ready={partnerLinkHealthy && session.messages.length > 0} partnerName={session.partnerName} offerContainer={hopOfferContainer} />}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         requestAnimationFrame(() => {
@@ -1352,26 +1357,25 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             thread's link and re-syncs it, in place. Only at scrollTop 0, so
             scrolling back through a conversation never triggers it. */}
         <PullToRefresh scroller={pullEl} onRefresh={pullRefresh} />
-        {/* min-h-full, not h-full: a short thread should SIT ON the composer
-            instead of hanging from the top of the pane with a dead plane
-            underneath. min-height (not a fixed height) is what keeps the
-            first message reachable once the thread overflows. */}
+        {/* A sharing board uses the room's width. Items keep DOM/time order,
+            while container queries choose the number of aligned columns. */}
         <div className="contents"
           role="tabpanel"
           id="device-thread"
           key={activeDeviceId ?? 'all'}
           aria-labelledby={activeDeviceId ? `device-tabs-tab-${activeDeviceId}` : 'device-tabs-tab-all'}
         >
-        <div className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}>
+        <div className={cn("st-room-board w-full flex flex-col min-h-full", selectMode && "pb-24")}>
         <div className="st-room-tools shrink-0 mb-4">
           <h2 className="text-[16px] font-medium text-apple-ink dark:text-white">{t('room.sharedHere')}</h2>
           <div className="flex items-center">
             {messages.length > 0 && !selectMode && <button type="button" className="st-room-tool" onClick={() => enterSelectMode()}><CheckSquare className="h-4 w-4" />{t('msg.select')}</button>}
+            {panelMode === 'embedded' && <button type="button" data-testid="connection-details" className="st-room-item-action" onClick={() => setShowConnectionDetails(true)} aria-label={t('details.aria')} title={t('details.aria')} aria-haspopup="dialog"><Info className="h-4 w-4" aria-hidden /></button>}
             <button type="button" className="st-room-item-action" onClick={() => setShowRoomShortcuts(true)} aria-label={t('room.shortcuts')}><Keyboard className="h-4 w-4" /></button>
           </div>
         </div>
         <div
-          className="st-room-shelf flex flex-1 flex-col"
+          className="st-room-shelf"
           role="log"
           aria-live="polite"
           aria-relevant="additions"
@@ -1395,7 +1399,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   return (
                   <React.Fragment key={first.id}>
                     {showSep && (
-                      <div aria-hidden="true" data-testid="room-day-separator" className="flex mt-2 mb-3">
+                      <div aria-hidden="true" data-testid="room-day-separator" className="st-room-day flex">
                         <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/60">
                           {sepLabel}
                         </span>
@@ -1420,7 +1424,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                         <RecipientStrip
                           message={msg}
                           recipients={(msg.attachment?.recipients ?? msg.textRecipients)!}
-                          nameOf={(id) => peers.find(p => p.id === id)?.name ?? t('picker.unknownDevice')}
+                          nameOf={(id) => deviceLabel(id)}
                           onRetry={(mid, rid) => { void retryRecipient(mid, rid); }}
                           onCancel={cancelRecipient}
                           focusedDeviceId={activeDeviceId}
@@ -1794,7 +1798,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 // The destination is the only hint a quiet two-device room
                 // needs. Multi-device rooms keep a neutral short invitation.
                 placeholder: activeDevice || (!isMultiRoom && session.partnerName)
-                  ? t('composer.to', { name: activeDevice?.name ?? session.partnerName })
+                  ? t('composer.to', { name: deviceLabel(activeDeviceId, activeDevice?.name ?? session.partnerName ?? t('picker.unknownDevice')) })
                   : t('composer.placeholderShort'),
                 'aria-label': t('composer.aria'),
                 'aria-describedby': disconnected ? 'room-offline-notice' : undefined,

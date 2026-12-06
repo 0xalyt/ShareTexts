@@ -7,7 +7,7 @@
  *
  *   1. identity   — every shared object identifies its sender and shared time
  *   2. state word — each outgoing item carries its own real delivery state
- *   3. geometry   — radius 16, aligned full-width items, 44px action targets
+ *   3. geometry   — radius 16, aligned responsive item grid, 44px action targets
  *   4. semantics  — the thread is role="log", polite, additions only
  *   5. no noise   — no aria-live region ever contains a percentage
  *
@@ -119,6 +119,17 @@ const noisy = await b.evaluate(() => {
 });
 if (noisy.length === 0) pass('no percentage in a live region');
 else fail('no percentage in a live region', noisy.join(', '));
+
+/* Wide rooms spend their width on independent objects, not a chat column. */
+await b.setViewportSize({ width: 2560, height: 1440 });
+const wide = await b.evaluate(() => {
+  const items = [...document.querySelectorAll('[data-room-item]')].map(item => item.getBoundingClientRect());
+  return { columns: new Set(items.map(rect => Math.round(rect.x))).size,
+    widths: items.map(rect => rect.width),
+    overflow: document.documentElement.scrollWidth > innerWidth };
+});
+if (wide.columns > 1 && !wide.overflow && wide.widths.every(width => Math.abs(width - wide.widths[0]) < 1)) pass('wide room uses aligned item columns without overflow');
+else fail('wide room uses aligned item columns without overflow', JSON.stringify(wide));
 
 await ctxA.close();
 await ctxB.close();

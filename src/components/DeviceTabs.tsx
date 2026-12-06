@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { ArrowUpDown, ChevronLeft, ChevronRight, CircleSlash, Plus, Users } from 'lucide-react';
 import { useSession } from '../lib/SessionContext';
 import { useI18n } from '../lib/i18n';
-import { messageInDeviceTab } from '../lib/roomTabs';
+import { messageInDeviceTab, roomDeviceLabel } from '../lib/roomTabs';
 import { Segmented } from './ui/Segmented';
 import './device-tabs.css';
 import { deviceIconFor } from './deviceIcons';
@@ -47,8 +47,7 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
     return () => document.removeEventListener('visibilitychange', markVisible);
   }, [activeDeviceId, session.messages, markDeviceMessagesRead]);
   const options = [{ value: 'all', label: <span className="device-tab-label"><Users size={16} aria-hidden />{t('tabs.all')}</span> }, ...others.map(peer => {
-    const duplicates = others.filter(other => other.name === peer.name);
-    const name = duplicates.length > 1 ? `${peer.name} ${duplicates.findIndex(other => other.id === peer.id) + 1}` : peer.name;
+    const name = roomDeviceLabel(peers, peer.id, peer.name);
     const Icon = deviceIconFor(peer.platform);
     const unread = session.messages.filter(message => message.sender === 'partner' && message.senderParticipantId === peer.id && !readMessageIds.has(message.id)).length;
     const transferring = session.messages.some(message => messageInDeviceTab(message, peer.id) && message.attachment && ['sending', 'receiving', 'preparing', 'waiting', 'resuming'].includes(message.attachment.status ?? ''));

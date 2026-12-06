@@ -41,6 +41,7 @@ import { fmtTime } from '../lib/format';
 import type { I18nApi } from '../lib/i18n';
 import { ChatMessage, Attachment } from '../types';
 import { partialFileDelivery } from '../lib/recipientState';
+import { roomDeviceLabel } from '../lib/roomTabs';
 import { looksLikeStructuredText, maxLineLength, sliceAtGraphemeBoundary, hasStrongRtl } from '../lib/textFidelity';
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
 import { pureLinkUrl } from '../lib/linkUrl';
@@ -353,8 +354,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const a = msg.attachment;
   const targetIds = msg.recipientParticipantIds ?? a?.recipients?.map(recipient => recipient.recipientId);
   const peerName = isMe
-    ? targetIds?.length === 1 ? peers.find(peer => peer.id === targetIds[0])?.name : !targetIds ? session.partnerName : null
-    : msg.senderDeviceName || peers.find(peer => peer.id === msg.senderParticipantId)?.name || (!msg.senderParticipantId ? session.partnerName : null);
+    ? targetIds?.length === 1 ? roomDeviceLabel(peers, targetIds[0], session.partnerName || t('picker.unknownDevice')) : !targetIds ? session.partnerName : null
+    : roomDeviceLabel(peers, msg.senderParticipantId, msg.senderDeviceName || (!msg.senderParticipantId ? session.partnerName : null) || t('picker.unknownDevice'));
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -472,7 +473,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     if ((e.target as HTMLElement).closest('button')) return;
     onToggleSelect?.();
   };
-  const itemHeader = <RoomItemHeader message={msg} sender={isMe ? session.deviceName : peerName || t('picker.unknownDevice')}
+  const itemHeader = <RoomItemHeader message={msg} sender={isMe ? roomDeviceLabel(peers, peers.find(peer => peer.isSelf)?.id, session.deviceName) : peerName || t('picker.unknownDevice')}
     selecting={selectMode} selected={selected} onSelect={onToggleSelect}
     onActions={(event) => { const rect = event.currentTarget.getBoundingClientRect(); openActions({ clientX: rect.right, clientY: rect.bottom }); }} />;
   // One-click Share: native sheet when the platform supports it (with the
@@ -551,6 +552,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             <LinkCard url={linkUrl} onBlue={isMe} />
           ) : (
           <div
+            tabIndex={msg.text.length > 400 || isStructured ? 0 : undefined}
+            role={msg.text.length > 400 || isStructured ? 'region' : undefined}
+            aria-label={msg.text.length > 400 || isStructured ? t('room.kind.text') : undefined}
             dir={isRtl ? 'rtl' : undefined}
             style={{ unicodeBidi: 'plaintext' }}
             className={cn(
@@ -558,7 +562,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               // language without spaces) breaks instead of pushing the bubble
               // past the reading column. It only fires when there is no other
               // place to break, so ordinary sentences are untouched.
-              "text-[16px] whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere] st-verbatim",
+              "st-room-text text-[16px] whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere] st-verbatim focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
               isStructured
                 ? // Code / table shape: monospace + pre + horizontal scroll.
                   // overflow-x keeps columns aligned instead of wrapping and
@@ -887,7 +891,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               )}
             </div>
             {/* Row 2: action buttons — separate row, never fights with text */}
-            <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap">
+            <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap empty:hidden">
               {complete && (
                 <>
                   <ActionButton icon={saved ? <Check /> : <Download />} label={saved ? t('action.downloadStarted') : savesPhotos && isImage && typeof navigator.share === 'function' ? t('action.savePhotos') : t('action.download')} active={saved} onClick={() => { if (savesPhotos && isImage && typeof navigator.share === 'function') void handleShare(); else handleDownload(a.url!, a.name); }} primary onBlue={isMe} testId="transfer-download" />

@@ -342,7 +342,9 @@ try {
   const R1 = `room first ${Date.now()}`;
   await sendMessage(C, R1);
   await waitForText(D, R1, 20_000);
-  ok(await until(async () => (await C.getByTestId('hop-room-offer').count()) === 1, 10_000), 'after the first item arrives, the room offers to keep the devices linked');
+  ok((await C.getByTestId('hop-room-offer').count()) === 0, 'setup never persists over shared items');
+  await C.getByTestId('connection-details').click();
+  ok(await until(async () => (await C.getByTestId('hop-room-offer').count()) === 1, 10_000), 'after the first item arrives, connection details offer to keep this pair linked');
   await C.getByTestId('hop-room-keep').click();
   ok(await until(async () => (await D.getByTestId('hop-room-incoming').count()) === 1, 30_000), 'the other device is asked, over the room, without scanning anything');
   ok((await view(D)) === null, 'and nothing links until that device agrees');

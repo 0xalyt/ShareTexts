@@ -7,7 +7,19 @@ const bundle = await build({
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
-const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, roomHasReadyRecipient, RoomRoster, CloudflareSocket, withRecipientState, partialFileDelivery, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { messageInDeviceTab: includes, roomDeviceLabel, roomDraftKey, mergeDeviceTabPeers, roomHasReadyRecipient, RoomRoster, CloudflareSocket, withRecipientState, partialFileDelivery, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const labelPeers = [
+  { id: 'self', name: 'Linux PC', joinedAt: 1, isSelf: true },
+  { id: 'other', name: 'Linux PC', joinedAt: 2, isSelf: false },
+  { id: 'named', name: 'Linux PC 2', joinedAt: 3, isSelf: false },
+];
+assert.equal(roomDeviceLabel(labelPeers, 'self', 'Unknown'), 'Linux PC · 1');
+assert.equal(roomDeviceLabel(labelPeers, 'other', 'Unknown'), 'Linux PC · 2', 'include the local device in duplicate detection');
+assert.equal(roomDeviceLabel([...labelPeers].reverse(), 'other', 'Unknown'), 'Linux PC · 2', 'labels must not depend on roster array order');
+assert.equal(roomDeviceLabel(labelPeers, 'named', 'Unknown'), 'Linux PC 2', 'a literal numeric name must not collide with an added ordinal');
+assert.equal(roomDeviceLabel(labelPeers, 'gone', 'Old phone'), 'Old phone');
+assert.equal(labelPeers[1].name, 'Linux PC', 'display labels never rename a peer on the wire');
+console.log('PASS device labels include self, stay ordered by joining, and preserve original names');
 const helloReplies = [];
 const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });
