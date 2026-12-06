@@ -60,13 +60,18 @@ try {
       } },
     });
     document.execCommand = command => {
-      void Reflect.get(window, 'recordProductShare')('legacy', document.querySelector('body > textarea')?.value);
+      const field = document.activeElement;
+      const selected = field instanceof HTMLTextAreaElement && field.closest('[role="dialog"]')
+        ? field.value.slice(field.selectionStart, field.selectionEnd)
+        : null;
+      void Reflect.get(window, 'recordProductShare')('legacy', selected);
       return command === 'copy' && mode === 'legacy';
     };
   }, mode);
   for (const mode of ['native', 'cancel', 'missing', 'fail', 'legacy', 'blocked']) {
     await mockSharing(mode);
     calls.length = 0;
+    await share.focus();
     await share.click();
     if (['missing', 'fail', 'legacy'].includes(mode)) {
       await a.waitForFunction(() => document.querySelector('[data-testid="settings-share-product"] [role="status"]')?.textContent === 'Copied');
@@ -80,6 +85,9 @@ try {
       ...(['legacy', 'blocked'].includes(mode) ? [['legacy', productUrl]] : []),
     ], `Share ShareTexts: ${mode}`);
     if (!['missing', 'fail', 'legacy'].includes(mode)) assert.equal(await status.innerText(), '');
+    if (mode === 'legacy' || mode === 'blocked') {
+      assert.equal(await share.evaluate(row => row === document.activeElement), true, `focus restored: ${mode}`);
+    }
   }
   console.log('PASS Settings shares the public URL, ignores cancellation, and reports clipboard success or failure');
 
