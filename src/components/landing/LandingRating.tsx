@@ -81,6 +81,7 @@ export function LandingRating() {
   const handleInput = useRef<HTMLInputElement>(null);
   const [total, setTotal] = useState<Total | null>(null);
   const [hover, setHover] = useState(0);
+  const [pending, setPending] = useState(0);
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error' | 'limited'>('idle');
   const [visible, setVisible] = useState(false);
   const submitting = useRef(false);
@@ -140,6 +141,7 @@ export function LandingRating() {
     setInvalidHandle(false);
     submitting.current = true;
     revision.current++;
+    setPending(stars);
     setStatus('saving');
     const controller = new AbortController();
     submitController.current = controller;
@@ -151,7 +153,7 @@ export function LandingRating() {
       setTotal(next); setMine(stars); setStatus('saved');
       try { localStorage.setItem(KEY, JSON.stringify(vote)); } catch { /* in-memory token remains stable this visit */ }
     } catch (error) { if (submitController.current === controller) setStatus(error instanceof Response && error.status === 429 ? 'limited' : 'error'); }
-    finally { window.clearTimeout(timeout); submitting.current = false; }
+    finally { window.clearTimeout(timeout); submitting.current = false; setPending(0); }
   };
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
   return <section ref={section} className="landing-rating" aria-labelledby="rating-title" data-testid="landing-rating">
@@ -170,7 +172,7 @@ export function LandingRating() {
       <input ref={handleInput} id="rating-handle" className="landing-rating-input" value={handle} onChange={event => { setHandle(event.target.value); setInvalidHandle(false); }} autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={16} placeholder="@" aria-invalid={invalidHandle} aria-describedby="rating-handle-help" disabled={status === 'saving'} />
       <p id="rating-handle-help" className="landing-rating-help">{t(invalidHandle ? 'home.rating.invalidHandle' : 'home.rating.public')}</p>
       <div className="landing-stars" role="group" aria-label={t('home.rating.title')} onMouseLeave={() => setHover(0)}>
-        {[1, 2, 3, 4, 5].map(stars => <button key={stars} type="button" aria-label={t('home.rating.star', { count: stars })} aria-pressed={mine === stars} disabled={status === 'saving'} data-filled={stars <= (hover || mine)} onMouseEnter={() => setHover(stars)} onFocus={() => setHover(stars)} onBlur={() => setHover(0)} onClick={() => void rate(stars)}><Star aria-hidden="true" /></button>)}
+        {[1, 2, 3, 4, 5].map(stars => <button key={stars} type="button" aria-label={t('home.rating.star', { count: stars })} aria-pressed={(pending || mine) === stars} disabled={status === 'saving'} data-filled={stars <= (pending || hover || mine)} onMouseEnter={() => setHover(stars)} onFocus={() => setHover(stars)} onBlur={() => setHover(0)} onClick={() => void rate(stars)}><Star aria-hidden="true" /></button>)}
       </div>
       {mine > 0 && <button className="landing-rating-update" type="button" onClick={() => void rate(mine)} disabled={status === 'saving'}>{t('home.rating.update')}</button>}
       <p className="landing-rating-status" role="status">{t(status === 'saving' ? 'home.rating.saving' : status === 'saved' ? 'home.rating.saved' : status === 'limited' ? 'home.rating.limited' : status === 'error' ? 'home.rating.error' : 'home.rating.choose')}</p>

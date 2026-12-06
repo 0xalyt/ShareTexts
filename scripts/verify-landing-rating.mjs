@@ -7,6 +7,7 @@ const star = (page, n) => page.getByRole('button', { name: `Rate ${n} out of 5`,
 async function contextFor(browser) {
   const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
   await context.route('**/*', route => local(route.request().url()) ? route.continue() : route.abort());
+  await context.routeWebSocket('**/*', async socket => { if (local(socket.url())) socket.connectToServer(); else await socket.close(); });
   await context.addInitScript(() => localStorage.setItem('sharetext.locale', 'en'));
   return context;
 }
@@ -65,6 +66,40 @@ export async function verifyLandingRating(browser, base) {
       }
       console.log(`PASS landing rating: ${name}`);
     } finally { await context.close(); }
+  }
+
+  // A pending choice is not a hover preview: disabling a focused button can
+  // blur it before the first vote has an acknowledged value to fall back to.
+  for (const succeeds of [true, false]) {
+    const context = await contextFor(browser);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    try {
+      await context.route('**/ratings', async route => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        if (route.request().method() === 'POST') {
+          await gate;
+          return route.fulfill({ status: succeeds ? 200 : 503, json: succeeds ? { count: 1, average: 4, raters: [] } : { error: 'unavailable' }, headers: cors });
+        }
+        return route.fulfill({ json: { count: 0, average: null, raters: [] }, headers: cors });
+      });
+      const page = await open(context, base);
+      await reveal(page);
+      const posted = page.waitForRequest(request => new URL(request.url()).pathname === '/ratings' && request.method() === 'POST');
+      await star(page, 4).hover();
+      await star(page, 4).focus();
+      await star(page, 4).press('Space');
+      await posted;
+      await page.mouse.move(1, 1);
+      await page.getByTestId('rating-maker').focus();
+      assert.equal(await star(page, 4).isDisabled(), true);
+      assert.equal(await page.locator('.landing-stars button[data-filled="true"]').count(), 4, 'The first choice stays visible after focus leaves during saving');
+      assert.equal(await star(page, 4).getAttribute('aria-pressed'), 'true', 'Assistive technology receives the pending choice');
+      release();
+      await page.getByTestId('landing-rating').getByRole('status').filter({ hasText: succeeds ? 'Thank you.' : 'not saved' }).waitFor();
+      assert.equal(await page.locator('.landing-stars button[data-filled="true"]').count(), succeeds ? 4 : 0, 'Only a successful save retains the chosen stars');
+      console.log(`PASS landing rating: pending keyboard choice ${succeeds ? 'saved' : 'rolled back'}`);
+    } finally { release(); await context.close(); }
   }
 
   // Share a browser profile, not a network fixture identity: tab B starts
