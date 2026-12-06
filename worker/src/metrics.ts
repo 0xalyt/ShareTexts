@@ -83,17 +83,20 @@ export class Metrics extends DurableObject<Env> {
   }
 
   private async snapshot(): Promise<Response> {
+    const cutoff = Math.floor(Date.now() / BUCKET_MS) - KEEP_BUCKETS;
     const buckets = await this.ctx.storage.list<Record<string, number>>({ prefix: 'h:' });
     const totals: Record<string, number> = {};
     const byHour: Record<string, Record<string, number>> = {};
     for (const [k, counts] of buckets) {
       const bucket = Number(k.slice(2));
+      if (!Number.isFinite(bucket) || bucket < cutoff) continue;
       const hour = new Date(bucket * BUCKET_MS).toISOString();
       byHour[hour] = counts;
       for (const [m, c] of Object.entries(counts)) {
         totals[m] = (totals[m] ?? 0) + c;
       }
     }
+    const windowTotals = { ...totals };
     // Lifetime counters ride alongside the rolling-window totals; /stats
     // reads roomsCreated from here. It only ever grows while storage survives
     // — and if storage is wiped it reports the truth (small), not a floor.
@@ -104,7 +107,7 @@ export class Metrics extends DurableObject<Env> {
       generated_at: new Date().toISOString(),
       retention_hours: KEEP_BUCKETS,
       totals,
-      insights: summarizeInsights(totals),
+      insights: summarizeInsights(windowTotals),
       lifetime_rooms_created: lifetimeRooms,
       by_hour: byHour,
     });
