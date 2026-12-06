@@ -877,6 +877,8 @@ const ar: Dict = {
   'footer.trust': 'مجاني. بلا حساب. في متصفحك.',
   'footer.language': 'اللغة',
   "settings.feedback": "ملاحظات",
+  'settings.shareProduct': 'شارك ShareTexts',
+  'settings.shareProductText': 'أرسل ما تريد بين أجهزتك مباشرةً من المتصفح.',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

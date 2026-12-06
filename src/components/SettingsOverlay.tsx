@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, X } from 'lucide-react';
+import { Check, ChevronRight, Share2, X } from 'lucide-react';
 import './ui/task-surfaces.css';
 import { Sheet } from './ui/Sheet';
 import { Segmented } from './ui/Segmented';
@@ -9,6 +9,7 @@ import { useSession } from '../lib/SessionContext';
 import { isApplePlatform, readNoGlassPreference, setNoGlass } from '../lib/device';
 import { HAPTICS_IOS, HAPTICS_STORE, haptic } from '../lib/haptics';
 import { isPresenceHidden, setPresenceHidden } from '../lib/nearby';
+import { copyText } from '../lib/clipboard';
 import { isAutoConnectEnabled, setAutoConnectEnabled } from './NearbyDevices';
 import { typingIndicatorEnabled, setTypingIndicatorEnabled } from '../lib/typing';
 import { cn } from '../lib/utils';
@@ -130,6 +131,7 @@ export function SettingsOverlay({
   const [visible, setVisible] = useState(() => !isPresenceHidden());
   const [autoConnect, setAutoConnect] = useState(() => isAutoConnectEnabled());
   const [typingOn, setTypingOn] = useState(() => typingIndicatorEnabled());
+  const [shareStatus, setShareStatus] = useState<'copied' | 'failed' | null>(null);
 
   // Mobile and desktop keep separate Settings instances mounted. Read the
   // current preferences on entry, before painting another instance's defaults.
@@ -146,8 +148,15 @@ export function SettingsOverlay({
     if (!open) {
       setLanguageOpen(false);
       setEditingName(false);
+      setShareStatus(null);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || shareStatus !== 'copied') return;
+    const timer = window.setTimeout(() => setShareStatus(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [open, shareStatus]);
 
   useEffect(() => {
     if (open && editDeviceName) {
@@ -190,6 +199,19 @@ export function SettingsOverlay({
 
   const languageLabel = auto ? t('settings.languageAutomatic') : LANGS.find((l) => l.code === lang)?.native ?? 'English';
   const modifier = isApplePlatform() ? '⌘' : 'Ctrl+';
+  const productUrl = 'https://sharetexts.online/';
+  const shareProduct = async () => {
+    setShareStatus(null);
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'ShareTexts', text: t('settings.shareProductText'), url: productUrl });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+      }
+    }
+    setShareStatus(await copyText(productUrl) ? 'copied' : 'failed');
+  };
 
   return (
     <Sheet
@@ -452,6 +474,20 @@ export function SettingsOverlay({
                         <ChevronRight className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/65" aria-hidden />
                       </a>
                     ))}
+                    <Row onClick={() => void shareProduct()} testId="settings-share-product">
+                      <span className="flex-1">{t('settings.shareProduct')}</span>
+                      <span role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">
+                        {shareStatus === 'copied' ? t('action.copied') : null}
+                      </span>
+                      {shareStatus === 'copied'
+                        ? <Check className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/65" aria-hidden />
+                        : <Share2 className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/65" aria-hidden />}
+                    </Row>
+                    {shareStatus === 'failed' && (
+                      <p role="alert" className="px-4 pb-3 text-[13px] text-apple-ink-muted dark:text-white/65">
+                        {t('composer.copyFailed')} <bdi dir="ltr">{productUrl}</bdi>
+                      </p>
+                    )}
                     {/* P7: the maker's inbox. One row, X only — no repository
                         link anywhere in the product (owner decision). */}
                     <a

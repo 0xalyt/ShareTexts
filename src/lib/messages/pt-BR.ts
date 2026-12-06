@@ -878,6 +878,8 @@ const pt: Dict = {
   'footer.trust': 'Grátis. Sem conta. No seu navegador.',
   'footer.language': 'Idioma',
   "settings.feedback": "Feedback",
+  'settings.shareProduct': 'Compartilhar o ShareTexts',
+  'settings.shareProductText': 'Envie o que quiser entre seus dispositivos, direto no navegador.',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

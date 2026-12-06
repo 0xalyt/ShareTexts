@@ -19,6 +19,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'saved.previewUnavailable': "Não é possível pré-visualizar esta imagem. Podes transferir o ficheiro guardado.",
   'saved.noMatches': "Nenhum item guardado corresponde a esta pesquisa.",
   'settings.shortcutsHint': "Com um teclado, podes navegar sem usar o rato.",
+  'settings.shareProduct': 'Partilhar o ShareTexts',
+  'settings.shareProductText': 'Envia o que quiseres entre os teus dispositivos, diretamente no navegador.',
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",
