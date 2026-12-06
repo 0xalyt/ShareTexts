@@ -105,8 +105,11 @@ try {
   for (let i = 0; i < 4; i++) assert.equal((await apiVote()).status, 200, 'Edits must leave all four remaining creation slots available');
   const countBeforeLimit = (await read()).count;
   assert.equal((await apiVote()).status, 429, 'Fresh caller tokens cannot bypass the dedicated five-per-day quota');
+  for (let i = 0; i < 30; i++) await registry.fetch(new Request('https://internal/rate-check', { method: 'POST', body: JSON.stringify({ ip: '203.0.113.244', scope: 'push' }) }));
+  const exhaustedPush = await registry.fetch(new Request('https://internal/rate-check', { method: 'POST', body: JSON.stringify({ ip: '203.0.113.244', scope: 'push' }) }));
+  assert.equal((await exhaustedPush.json()).ok, false, 'Precondition: unrelated push/telemetry budget is exhausted');
   const optOut = await apiVote(apiId, '', 1);
-  assert.equal(optOut.status, 200, 'An existing voter can clear a handle and update stars after exhausting the daily quota');
+  assert.equal(optOut.status, 200, 'An existing voter can clear a handle after exhausting daily creation and unrelated telemetry quotas');
   const removed = await optOut.json();
   assert.equal(removed.count, countBeforeLimit);
   assert.ok(!removed.raters.includes('api_fixture'), 'Opt-out actually removes the public handle');

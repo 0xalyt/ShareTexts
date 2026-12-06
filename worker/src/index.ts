@@ -477,7 +477,7 @@ const routes = {
       // Cached reads do not call either Durable Object. No migration or new
       // binding: ratings use the existing Metrics object's durable storage.
       if (request.method === 'GET' && ratingsCache && Date.now() - ratingsCache.at < 60_000) return json(ratingsCache.payload, 200, cors);
-      if (!(await rateLimited(env, request.method === 'POST' ? 'push' : 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again later.' }, 429, cors);
+      if (!(await rateLimited(env, request.method === 'POST' ? 'rating-write' : 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again later.' }, 429, cors);
       if (request.method === 'POST' && Number(request.headers.get('content-length')) > 128) return json({ error: 'bad request' }, 400, cors);
       const internalRequest = new Request('https://internal/ratings', request);
       // Only Metrics can distinguish a new vote from an edit. Supply the
