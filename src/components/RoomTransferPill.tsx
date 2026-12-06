@@ -6,6 +6,7 @@ import { useI18n } from '../lib/i18n';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { DUR, EASE } from '../lib/motion/tokens';
 import { transferActivitySummary } from '../lib/roomTransferActivity';
+import { partialFileDelivery } from '../lib/recipientState';
 
 /** Lives outside the feed: scrolling and switching device tabs cannot hide work.
  * Only state changes are announced; percent ticks stay outside the live region. */
@@ -15,7 +16,9 @@ export const RoomTransferPill: React.FC<{ activity: ChatMessage[]; onDismiss: ()
   const summary = transferActivitySummary(activity);
   const lead = summary.lead;
   const status = lead?.attachment?.status;
-  const label = summary.complete ? t('activity.complete')
+  const partial = activity.length === 1 && lead?.sender === 'me' ? partialFileDelivery(lead.attachment?.recipients) : undefined;
+  const label = partial ? t('xfer.sentSome', { sent: String(partial.sent), total: String(partial.total) })
+    : summary.complete ? t('activity.complete')
     : summary.problem ? t(activity.length > 1 && summary.pending > 0 ? 'activity.needsAttention' : status === 'paused' ? 'status.paused' : status === 'cancelled' ? 'status.cancelled' : 'activity.needsAttention')
     : summary.pending > 1 ? t('xfer.multi', { n: summary.pending })
     : t(status === 'preparing' ? 'status.preparing' : status === 'waiting' ? 'status.waiting' : status === 'restoring' ? 'status.restoring'

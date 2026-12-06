@@ -603,11 +603,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             )}
           </>
           )}
-          {/* Footer: status line + copy, optically flush with the bubble's
-              right content edge. The copy button keeps its 44px hit box but
-              its negative margin equals half the box minus the icon, so the
-              ICON's right edge lands exactly on the text edge above — the
-              old -6px left the icon floating ~7px inside the bubble. */}
+          {/* Sender attribution stays in the item header; the footer carries
+              delivery state, push provenance and item utilities. */}
           <div className="mt-1 flex items-center justify-end gap-1 sm:gap-1.5">
             {msg.delivery === 'failed' ? (
               <>
@@ -627,8 +624,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               <>
                 <span className="min-w-0 flex-1 text-[12px] font-medium flex items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
                   {isMe ? (
-                    // One state word, one bubble: the newest own message carries
-                    // the receipt; older ones stay silent unless they failed.
+                    // Own items keep their delivery state.
                     showDelivery && (
                       <DeliveryTick state={messageState(msg, activeDeviceId)} onBlue />
                     )
@@ -636,18 +632,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     <span className="font-medium flex items-center gap-1">
                       <Terminal className="w-3 h-3" /> {t('msg.fromPush')}
                     </span>
-                  ) : (
-                    /* Attribution beats a bare "Received": the message came
-                        from a DEVICE — the name makes the bridge concrete. */
-                    <span className="font-medium min-w-0 truncate" title={peerName ? t('msg.fromDevice', { name: peerName }) : undefined}>
-                      {/* The name alone identifies the sender on a phone, without
-                          sacrificing timestamp space or the adjacent reaction gutter. */}
-                      {peerName ? <>
-                        <span className="sm:hidden">{peerName}</span>
-                        <span className="hidden sm:inline">{t('msg.fromDevice', { name: peerName })}</span>
-                      </> : t('msg.received')}
-                    </span>
-                  )}
+                  ) : null}
                 </span>
                 <BookmarkButton msg={msg} />
                 <button
