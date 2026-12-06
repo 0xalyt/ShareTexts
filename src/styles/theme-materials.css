@@ -1,0 +1,144 @@
+/* Light is white material with a soft contact shadow; dark is graphite
+   with a lit rim. Geometry and the Allo type system stay the same. */
+:root {
+  --st-action-fill: linear-gradient(165deg, #c04b09 0%, #b64708 55%, #a94008 100%);
+  --st-action-ink: #fff;
+  --st-action-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 1px 2px rgb(0 0 0 / .12);
+  --st-field-fill: #efeff2;
+  --st-field-line: #85858d;
+  --st-field-success-ink: #103d1f;
+  --st-canvas-light: rgb(255 255 255 / .96);
+  --st-canvas-shade: rgb(72 83 108 / .14);
+  --st-canvas-angle: 118deg;
+  --st-item-fill: #fff;
+  --st-item-rim: rgb(29 29 31 / .06);
+  --st-item-shadow: 0 1px 2px rgb(29 29 31 / .06), 0 8px 24px -8px rgb(29 29 31 / .14);
+}
+
+html.dark {
+  --st-action-fill: linear-gradient(165deg, #e4a270 0%, #d99560 55%, #cf8953 100%);
+  --st-action-ink: #1d1d1f;
+  --st-action-shadow: inset 0 1px 0 rgb(255 255 255 / .24), 0 1px 3px rgb(0 0 0 / .3);
+  --st-field-fill: #202020;
+  --st-field-line: #77777f;
+  --st-canvas-light: rgb(255 255 255 / .1);
+  --st-canvas-shade: rgb(0 0 0 / .28);
+  --st-canvas-angle: 62deg;
+  --st-item-fill: linear-gradient(155deg, #2c2c2e, #242426);
+  --st-item-rim: transparent;
+  --st-item-shadow: inset 0 1px 0 rgb(255 255 255 / .1), inset 0 0 0 1px rgb(255 255 255 / .035), 0 8px 24px rgb(0 0 0 / .12);
+  --st-elev-raised: inset 0 1px 0 rgb(255 255 255 / .075), 0 4px 12px rgb(0 0 0 / .14);
+}
+
+/* Dark ink on the light field stays readable even at its shaded edge. */
+html:not(.dark) :is(.st-landing, .st-canvas, .st-room, .st-space, .reading-page) {
+  --color-text-secondary: #616168;
+  --color-text-muted: #616168;
+  --color-apple-ink-muted: #616168;
+}
+
+/* Ambient window light, not a blurred blob. Its travel is scroll-driven,
+   never an idle loop; unsupported browsers keep the composed still field. */
+:is(.st-landing, .st-canvas, .st-room, .st-space, .reading-page) {
+  position: relative;
+  isolation: isolate;
+}
+:is(.st-landing, .st-canvas, .st-room, .st-space, .reading-page)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  max-height: 1200px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(var(--st-canvas-angle), var(--st-canvas-shade) 0%, transparent 28%, var(--st-canvas-light) 48%, transparent 74%, var(--st-canvas-shade) 100%);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent 100%);
+  opacity: .85;
+}
+
+/* The Room owns its light, not a second field behind an opaque child. */
+.st-canvas:has(.st-room)::before { content: none; }
+.st-room { background: transparent; }
+html.dark .st-room { background: #141414; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :is(.st-landing, .st-canvas, .st-room, .st-space, .reading-page)::before {
+    transition: opacity var(--st-dur-medium) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :is(.st-landing, .st-canvas, .st-room, .st-space, .reading-page):has(a:hover, button:hover)::before {
+      opacity: 1;
+    }
+  }
+  @supports (animation-timeline: scroll()) {
+    :is(.st-landing, .st-canvas, .st-room, .st-space, .reading-page)::before {
+      animation: st-canvas-light 1s linear both;
+      animation-timeline: scroll(nearest);
+      animation-range: 0px 900px;
+    }
+  }
+}
+@keyframes st-canvas-light {
+  from { transform: translateY(0); }
+  to { transform: translateY(-40px); }
+}
+
+/* The active outline is darker than the well, not just another shadow. */
+.st-code-well {
+  background: var(--st-field-fill);
+  box-shadow: inset 0 0 0 1px var(--st-field-line), inset 0 1px 2px rgb(0 0 0 / .035);
+}
+.st-code-well-active {
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 2px var(--color-focus);
+}
+.st-code-accepted-ink { color: var(--st-field-success-ink); }
+/* Inputs retain native editing/assistive semantics; only the visual roll
+   paints a character. Otherwise every entering digit has a static twin. */
+.st-code-input { color: transparent; -webkit-text-fill-color: transparent; }
+
+/* These hooks belong to the rebuilt item shelf, not the old bubble lanes.
+   Day: white objects with contact shadows. Night: lighter graphite objects
+   with an inset lit edge; no heavy outer border or black shadow stack. */
+.st-room .st-room-item {
+  background: var(--st-item-fill);
+  border-color: var(--st-item-rim);
+  box-shadow: var(--st-item-shadow);
+}
+html.dark .st-room .st-room-item {
+  background: var(--st-item-fill);
+  border-color: var(--st-item-rim);
+  box-shadow: var(--st-item-shadow);
+}
+.st-room .st-room-item-header { letter-spacing: -.006em; color: var(--color-apple-ink-muted); }
+.st-room .st-room-tools { border-bottom: 1px solid var(--color-border); }
+html.dark .st-room .st-room-tools { border-color: rgb(255 255 255 / .045); }
+.st-room .st-room-activity { background: var(--color-surface); box-shadow: var(--st-elev-raised); }
+
+.st-send-button:not(:disabled) {
+  background: var(--st-action-fill);
+  color: var(--st-action-ink);
+  box-shadow: var(--st-action-shadow);
+}
+
+/* Opaque chrome anchors content without making every group float. */
+.st-space > :is(header, footer), .st-composer-bar {
+  background: var(--color-apple-canvas);
+  border-color: var(--color-border);
+  box-shadow: none;
+}
+.st-composer-bar .st-lens-quiet {
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border), var(--st-item-shadow);
+}
+html.dark .st-composer-bar .st-lens-quiet { background: #262626; }
+
+@media (forced-colors: active) {
+  :is(.st-landing, .st-canvas, .st-room, .st-space, .reading-page)::before { display: none; }
+  .st-code-well, .st-code-well-active {
+    background: Canvas;
+    box-shadow: none;
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .st-code-well-active { outline-width: 2px; }
+}

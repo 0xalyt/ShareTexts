@@ -1462,7 +1462,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       {/* Input Area — on phones the composer floats just above the bottom
           edge (breathing room + safe area) instead of gluing to it, where
           thumbs and browser chrome crowd it. */}
-      <div className="p-3 sm:p-5 bg-white/85 dark:bg-night-900/92 border-t border-black/[0.06] dark:border-white/[0.04] shadow-[0_-12px_28px_-20px_rgba(31,27,21,0.45)] dark:shadow-[0_-12px_30px_-18px_rgba(0,0,0,0.75)] z-10 pb-[max(env(safe-area-inset-bottom),10px)] sm:pb-5 relative">
+      <div className="st-composer-bar p-3 sm:p-5 border-t z-10 pb-[max(env(safe-area-inset-bottom),10px)] sm:pb-5 relative">
         <form onSubmit={handleSend} onKeyDown={event => {
           if (event.key === 'Escape' && showFormat && !showAttachmentMenu) {
             event.preventDefault();

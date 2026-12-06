@@ -45,7 +45,7 @@ Section band on apple.com = `#f5f5f7` ✓ exact brief pin.
 | surfaces / `--color-surface*` / `--st-tone-raised` / chrome | `#ffffff` | |
 | `--color-text` / `--color-apple-ink` | `#1d1d1f` | 16.28:1 on `#fbfbfd` ✓ |
 | `--color-text-secondary` / apple-ink-muted / eyebrow | `#6e6e73` | 4.91:1 on `#fbfbfd` ✓ |
-| `--color-text-muted` | `#8e8e93` (decorative captions only, unchanged) | |
+| `--color-text-muted` | `#6e6e73` (captions remain readable) | 4.91:1 on `#fbfbfd` ✓ |
 | `--color-border` | `rgba(0,0,0,.08)` (≈#e8e8ea solid kept where alpha breaks) | |
 
 ## 3. Pinned neutrals — DARK
@@ -54,10 +54,11 @@ Section band on apple.com = `#f5f5f7` ✓ exact brief pin.
 |---|---|---|
 | `--color-bg` | `#181818` | page (was #101012) |
 | `--color-bg-secondary` / sunken / parchment / tone-sunk | `#141414` | |
-| `--color-surface-elevated` / raised / tone-raised / cards | `#262626` | |
+| `--color-surface` / raised / tone-raised / cards | `#262626` | |
+| `--color-surface-elevated` | `#303030` | highest raised surface |
 | `--color-border` (line) | `#333333` | |
-| `--color-text` / ink | `#e4e4e4` | 13.97→(12.6):1 on `#181818` ✓ |
-| `--color-text-secondary` / ink-2 | `#888888` | 5.01:1 on `#181818` ✓ |
+| `--color-text` / ink | `#e4e4e4` | 13.97:1 on `#181818` ✓ |
+| `--color-text-secondary` / ink-2 | `#aaaaaa` | 7.64:1 on `#181818`; 5.68:1 on `#303030` ✓ |
 
 ## 4. Ember on light — derived darker shade (brief: ≥4.5:1)
 
@@ -85,6 +86,21 @@ dark CTA untouched. If the owner still rejects it, revert is one gradient
 token (`--st-btn-primary-grad` light block).
 
 ## 5. Verification commands
+
+### Adaptive materials
+
+`src/styles/theme-materials.css` gives each mode its own material, not an
+inverted shadow. Light Room items are white with short contact shadows;
+dark items are raised graphite with inset light and no opaque outer rim.
+Shared actions use deep ember with white ink by day and a muted orange ramp
+with graphite ink at night. Light ambient surfaces use deeper `#616168`
+supporting ink so the shaded field keeps its text contrast.
+
+The neutral directional field has broad feathered light, no thin seams,
+and fades out before its height limit. It only moves with scroll or pointer
+intent; reduced motion keeps the same still field. Accepted code digits use
+`#103d1f` on `#34c759` (5.53:1); only the visual roll paints, not the native
+input underneath it.
 
 ```bash
 npm run verify:neutrals   # OKLCH chroma ≤0.01 for all neutral tokens + warm-tint grep (new gate)

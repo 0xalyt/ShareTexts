@@ -27,6 +27,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
+  <link rel="stylesheet" href="/guides/theme.css" />
   <style>
     .issue { margin-bottom: 16px; }
     .issue-symptom {
@@ -46,8 +47,9 @@
       line-height: 1.6;
     }
     .issue-solution strong { color: var(--text); }
+    html.dark .issue-symptom { color: var(--error); }
     @media (prefers-color-scheme: dark) {
-      .issue-symptom { color: var(--error); }
+      html:not(.light):not(.dark) .issue-symptom { color: var(--error); }
     }
       /* ── Tap targets (40px, both axes) ────────────────────────────────────────────────────────
        Every link clears 40px in BOTH dimensions, and no line moves:
@@ -69,8 +71,8 @@
     .st-crumb a { display: inline-flex; align-items: center; min-height: 40px; color: var(--brand, #d9560e); text-decoration: none; font-weight: 500; }
     .st-crumb a:hover { text-decoration: underline; }
     .st-crumb [aria-current] { display: inline-flex; align-items: center; min-height: 40px; color: var(--text-secondary, #6e6e73); }
-    html.dark .st-crumb [aria-current] { color: #888888; }
-    @media (prefers-color-scheme: dark) { html:not(.light):not(.dark) .st-crumb [aria-current] { color: #888888; } }
+    html.dark .st-crumb [aria-current] { color: #aaaaaa; }
+    @media (prefers-color-scheme: dark) { html:not(.light):not(.dark) .st-crumb [aria-current] { color: #aaaaaa; } }
   </style>
 
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"Get a transfer moving again","item":"https://sharetexts.online/guides/troubleshooting.html"}]}</script>

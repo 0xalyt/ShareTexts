@@ -1,0 +1,28 @@
+/* Shared reading ink. Explicit choices win over OS-only fallback rules. */
+:root {
+  --guide-muted: #6e6e73;
+  --guide-ink: #1d1d1f;
+  --brand: #c04b09;
+  --guide-action-ink: #fff;
+  color-scheme: light;
+}
+html.dark {
+  --guide-muted: #aaaaaa;
+  --guide-ink: #e4e4e4;
+  --brand: #fb9243;
+  --guide-action-ink: #1d1d1f;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  html:not(.light):not(.dark) {
+    --guide-muted: #aaaaaa;
+    --guide-ink: #e4e4e4;
+    --brand: #fb9243;
+    --guide-action-ink: #1d1d1f;
+    color-scheme: dark;
+  }
+}
+html .cta, html .cta:hover { background: var(--brand); color: var(--guide-action-ink); }
+html .accent, html .steps li::before { color: var(--brand); }
+html .back:hover { color: var(--guide-ink); }
+html :is(a, button, input, select):focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }

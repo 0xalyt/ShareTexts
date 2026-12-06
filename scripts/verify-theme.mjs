@@ -1,4 +1,5 @@
 import { chromium, devices } from 'playwright';
+import { readdirSync } from 'node:fs';
 const URL = process.env.URL || 'http://localhost:3010';
 const browser = await chromium.launch();
 // Exit-gating: a FAIL line must fail the run (this suite previously printed
@@ -47,15 +48,13 @@ ok(`theme flip perceptible < 100ms (${flipMs}ms)`, flipMs >= 0 && flipMs < 100);
 const bgDark = await D.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
 ok(`html bg dark after flip (${bgDark})`, bgDark === 'rgb(24, 24, 24)');
 
-// 2. Dark-mode search chip hover must NOT go white.
-const chipHover = await D.evaluate(() => {
-  const chip = document.querySelector('button[aria-label*="command" i], button[title*="⌘K"], button[kbd]') ||
-    Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('⌘K'));
-  if (!chip) return 'chip-not-found';
-  chip.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
-  return getComputedStyle(chip).backgroundColor;
-});
-ok(`search chip dark hover not white (${chipHover})`, chipHover !== 'chip-not-found' && chipHover !== 'rgb(255, 255, 255)');
+// 2. The current landing's secondary action must not relight white on hover.
+// Search moved out of the header; dispatching mouseenter on its old chip
+// neither found a control nor exercised CSS :hover.
+const receive = D.getByTestId('home-receive');
+await receive.hover();
+const secondaryHover = await receive.evaluate(el => getComputedStyle(el).backgroundColor);
+ok(`secondary action stays graphite on hover (${secondaryHover})`, secondaryHover === 'rgb(38, 38, 38)');
 
 // 3. Header control heights on a consistent grid (§18 v1.3: 44px slots).
 // Only the controls that are actually painted count — the phone composition
@@ -69,19 +68,10 @@ const headerHeights = await D.evaluate(() => {
 });
 ok(`header controls uniform heights (${headerHeights.join(',')})`, headerHeights.length >= 3 && headerHeights.every(h => h === 44));
 
-// 4. Right-panel steps vertically centered: block center ≈ pane center.
-const stepsCentered = await D.evaluate(() => {
-  const pane = document.querySelector('[data-testid="room-panel"]');
-  if (!pane) return -1;
-  const paneR = pane.getBoundingClientRect();
-  const nums = Array.from(pane.querySelectorAll('span')).filter(s => /^[123]$/.test(s.textContent.trim()) && s.className.includes('rounded-full'));
-  if (!nums.length) return -2;
-  const first = nums[0].parentElement.parentElement.getBoundingClientRect();
-  const last = nums[nums.length - 1].parentElement.parentElement.getBoundingClientRect();
-  const blockCenter = (first.top + last.bottom) / 2;
-  return blockCenter - (paneR.top + paneR.height / 2);
-});
-ok(`steps block centered (offset ${stepsCentered}px)`, Math.abs(stepsCentered) < 160); // block center sits above image center by design; bound calibrated to the shipped layout (measures ~147)
+// 4. The actual page canvas agrees with browser chrome. The old right-pane
+// geometry check passed on a -1 sentinel after that pane was removed.
+const landingBg = await D.locator('.st-landing').first().evaluate(el => getComputedStyle(el).backgroundColor);
+ok(`landing canvas matches dark root (${landingBg})`, landingBg === bgDark);
 
 // 5. Route switch in dark: /docs lazy load never flashes white.
 const docsFlash = await D.evaluate(async () => {
@@ -108,6 +98,55 @@ const shellDark = await D.evaluate(() => { location.href = '/'; return true; });
 await D.waitForTimeout(1200);
 await D.goto(URL, { waitUntil: 'domcontentloaded' });
 ok('reload keeps dark', await D.evaluate(() => document.documentElement.classList.contains('dark')));
+
+// Standalone articles share the app's stored choice, even against the OS.
+for (const [choice, system, expected] of [
+  ['dark', 'light', 'dark'], ['light', 'dark', 'light'], ['system', 'dark', 'dark'],
+]) {
+  await D.emulateMedia({ colorScheme: system });
+  await D.evaluate(value => localStorage.setItem('sharetext.theme', value), choice);
+  await D.goto(`${URL}/iphone-to-windows`, { waitUntil: 'networkidle' });
+  const state = await D.evaluate(() => ({
+    dark: document.documentElement.classList.contains('dark'),
+    bg: getComputedStyle(document.body).backgroundColor,
+    font: getComputedStyle(document.body).fontFamily,
+  }));
+  ok(`guide ${choice} overrides system ${system}`, state.dark === (expected === 'dark') && state.bg === (expected === 'dark' ? 'rgb(24, 24, 24)' : 'rgb(251, 251, 253)'));
+  ok('guide keeps Allo', state.font.includes('Allo'));
+}
+await D.emulateMedia({ colorScheme: 'light' });
+await D.waitForFunction(() => !document.documentElement.classList.contains('dark'), undefined, { timeout: 1000 }).catch(() => {});
+ok('system guide follows a live OS change', await D.evaluate(() => !document.documentElement.classList.contains('dark') && getComputedStyle(document.body).backgroundColor === 'rgb(251, 251, 253)'));
+
+// Follow every standalone article, not only the representative route. A
+// missing bootstrap on one older file must not hide behind a green index.
+const guides = readdirSync(new globalThis.URL('../public/guides/', import.meta.url)).filter(name => name.endsWith('.html'));
+for (const [choice, system, expectedBg] of [
+  ['dark', 'light', 'rgb(24, 24, 24)'], ['light', 'dark', 'rgb(251, 251, 253)'],
+]) {
+  await D.emulateMedia({ colorScheme: system });
+  await D.evaluate(value => localStorage.setItem('sharetext.theme', value), choice);
+  for (const name of guides) {
+    await D.goto(`${URL}/guides/${name}`, { waitUntil: 'load' });
+    const matches = await D.evaluate(({ dark, bg }) => document.documentElement.classList.contains('dark') === dark && getComputedStyle(document.body).backgroundColor === bg, { dark: choice === 'dark', bg: expectedBg });
+    ok(`${name}: saved ${choice} wins over OS ${system}`, matches);
+  }
+}
+
+// The rolling character is the only painted glyph. A visible native input
+// underneath it doubles the last digit while the roll enters or exits.
+for (const choice of ['light', 'dark']) {
+  await D.evaluate(value => localStorage.setItem('sharetext.theme', value), choice);
+  await D.goto(URL, { waitUntil: 'domcontentloaded' });
+  await D.getByTestId('home-receive').click();
+  const native = D.locator('[data-slot="otp-input-slot"]').first();
+  await native.fill('7');
+  const ink = await native.evaluate(el => ({
+    native: getComputedStyle(el).color,
+    roll: getComputedStyle(el.parentElement.querySelector('[data-slot="otp-input-char"]')).color,
+  }));
+  ok(`${choice}: native OTP glyph cannot double-paint during a roll`, ink.native === 'rgba(0, 0, 0, 0)' && ink.roll !== ink.native);
+}
 
 console.log('PAGE ERRORS:', errors.length ? errors.join(' | ') : 'none');
 if (errors.length) failures++;
