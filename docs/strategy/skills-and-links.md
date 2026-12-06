@@ -91,3 +91,4 @@ One line each: what I took from it and where it went. "Other session" means the 
 - [Linejig source](https://github.com/37degree-studio/linejig) — Loaded the open-source skill instead of running an npm installer inside the repo.
 - [Ibelick skills](https://github.com/ibelick/skills) — Loaded the photography and metadata skills.
 - [Marked connector](https://marked.dev/api/mcp) — Dropped by Garv; not opened or installed.
+- [Marked authorization callback](https://marked.dev/auth/connected) — Part of the dropped connector; not opened.
