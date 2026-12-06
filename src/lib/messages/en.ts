@@ -34,6 +34,7 @@ const en = {
   "action.downloadStarted": "Download started",
   "batch.saveAll": "Save all",
   "archive.folder": "Folder",
+  "archive.tooMany": "Attach a folder with at most {max} files.",
   "archive.review": "Review folder",
   "archive.summary.one": "{name} · {count} file · {size} before archiving",
   "archive.summary.other": "{name} · {count} files · {size} before archiving",

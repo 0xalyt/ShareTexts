@@ -38,6 +38,7 @@ const es: Dict = {
   "action.downloadStarted": "Descarga iniciada",
   "batch.saveAll": "Guardar todo",
   "archive.folder": "Carpeta",
+  "archive.tooMany": "Adjunta una carpeta con un máximo de {max} archivos.",
   "archive.review": "Revisar carpeta",
   "archive.summary.one": "{name} · {count} archivo · {size} antes de crear el ZIP",
   "archive.summary.other": "{name} · {count} archivos · {size} antes de crear el ZIP",

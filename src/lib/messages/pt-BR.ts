@@ -38,6 +38,7 @@ const pt: Dict = {
   "action.downloadStarted": "Download iniciado",
   "batch.saveAll": "Salvar tudo",
   "archive.folder": "Pasta",
+  "archive.tooMany": "Anexe uma pasta com no máximo {max} arquivos.",
   "archive.review": "Revisar pasta",
   "archive.summary.one": "{name} · {count} arquivo · {size} antes de criar o ZIP",
   "archive.summary.other": "{name} · {count} arquivos · {size} antes de criar o ZIP",

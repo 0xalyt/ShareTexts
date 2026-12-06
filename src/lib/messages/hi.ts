@@ -38,6 +38,7 @@ const hi: Dict = {
   "action.downloadStarted": "डाउनलोड शुरू हुआ",
   "batch.saveAll": "सभी सहेजें",
   "archive.folder": "फ़ोल्डर",
+  "archive.tooMany": "अधिकतम {max} फ़ाइलों वाला फ़ोल्डर संलग्न करें।",
   "archive.review": "फ़ोल्डर की समीक्षा करें",
   "archive.summary.one": "{name} · {count} फ़ाइल · ZIP बनाने से पहले {size}",
   "archive.summary.other": "{name} · {count} फ़ाइलें · ZIP बनाने से पहले {size}",

@@ -38,6 +38,7 @@ const de: Dict = {
   "action.downloadStarted": "Download gestartet",
   "batch.saveAll": "Alle sichern",
   "archive.folder": "Ordner",
+  "archive.tooMany": "Hänge einen Ordner mit höchstens {max} Dateien an.",
   "archive.review": "Ordner prüfen",
   "archive.summary.one": "{name} · {count} Datei · {size} vor dem Packen",
   "archive.summary.other": "{name} · {count} Dateien · {size} vor dem Packen",

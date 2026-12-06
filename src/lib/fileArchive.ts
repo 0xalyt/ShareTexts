@@ -1,9 +1,11 @@
 export const MAX_ROOM_FILE_BYTES = 4 * 1024 ** 3;
+export const MAX_ARCHIVE_ENTRIES = 10_000;
 const MAX_BLOB_BYTES = 64 * 1024 ** 2;
 const ARCHIVE_DIR = 'sharetexts-archives';
 const TEMP_LIFETIME = 24 * 60 * 60_000;
 
 export class ArchiveLimitError extends Error {}
+export class ArchiveEntryLimitError extends Error {}
 
 export function supportsArchive() {
   return typeof ReadableStream === 'function' && typeof Blob.prototype.stream === 'function'
@@ -76,6 +78,7 @@ export async function discardDraftArchive(id: string) {
 }
 
 export async function createArchive(entries: ArchiveEntry[], limit: number, signal?: AbortSignal) {
+  if (entries.length > MAX_ARCHIVE_ENTRIES) throw new ArchiveEntryLimitError();
   const { makeZip, predictLength } = await import('client-zip');
   const files = nameEntries(entries);
   const size = predictLength(files);

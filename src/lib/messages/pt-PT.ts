@@ -64,6 +64,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "action.downloadStarted": "Transferência iniciada",
   "batch.saveAll": "Guardar tudo",
   "archive.folder": "Pasta",
+  "archive.tooMany": "Anexe uma pasta com um máximo de {max} ficheiros.",
   "archive.review": "Rever pasta",
   "archive.summary.one": "{name} · {count} ficheiro · {size} antes de criar o ZIP",
   "archive.summary.other": "{name} · {count} ficheiros · {size} antes de criar o ZIP",

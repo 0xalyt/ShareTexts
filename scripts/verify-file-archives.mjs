@@ -54,6 +54,18 @@ try {
   const receiver = await (await context({ viewport: { width: 1440, height: 900 } })).newPage();
   await pairDevices(sender, receiver, base.href);
 
+  await sender.evaluate(async () => {
+    const { createArchive, MAX_ARCHIVE_ENTRIES, ArchiveEntryLimitError } = await import('/src/lib/fileArchive.ts');
+    try {
+      await createArchive(Array(MAX_ARCHIVE_ENTRIES + 1).fill(null), Infinity);
+    } catch (error) {
+      if (error instanceof ArchiveEntryLimitError) return;
+      throw error;
+    }
+    throw new Error('Expected oversized file count to be rejected before ZIP creation');
+  });
+  console.log('PASS archive entry cap rejects before reading files');
+
   const plus = sender.getByTestId('add-attachment').first();
   const folder = sender.getByRole('menuitem', { name: 'Folder' });
   const review = sender.getByRole('dialog', { name: 'Review folder' });

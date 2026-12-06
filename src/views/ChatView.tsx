@@ -32,7 +32,7 @@ import { ConfirmSheet } from '../components/ConfirmSheet';
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 import { Tooltip } from '../components/spaceui/tooltip';
 import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
-import { archiveName, ArchiveLimitError, createArchive, MAX_ROOM_FILE_BYTES, supportsArchive } from '../lib/fileArchive';
+import { archiveName, ArchiveEntryLimitError, ArchiveLimitError, createArchive, MAX_ARCHIVE_ENTRIES, MAX_ROOM_FILE_BYTES, supportsArchive } from '../lib/fileArchive';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
 import { RoomTransferPill } from '../components/RoomTransferPill';
@@ -64,6 +64,7 @@ async function readDroppedFolder(root: FileSystemDirectoryEntry, signal: AbortSi
   async function walk(entry: FileSystemEntry, path: string) {
     signal.throwIfAborted();
     if (entry.isFile) {
+      if (folder.files.length === MAX_ARCHIVE_ENTRIES) throw new ArchiveEntryLimitError();
       const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
       folder.size += file.size;
       if (folder.size > MAX_ROOM_FILE_BYTES) throw new ArchiveLimitError();
@@ -711,7 +712,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     } catch (error) {
       if (!controller.signal.aborted) {
         const { t } = folderIntake.current;
-        setErrorMsg(error instanceof ArchiveLimitError ? t('attach.tooLarge', { name }) : t('archive.failed'));
+        setErrorMsg(error instanceof ArchiveEntryLimitError ? t('archive.tooMany', { max: MAX_ARCHIVE_ENTRIES })
+          : error instanceof ArchiveLimitError ? t('attach.tooLarge', { name }) : t('archive.failed'));
       }
     } finally {
       if (folderOperation.current === controller) {
@@ -1628,7 +1630,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             {canPickFolder && <input
               type="file" ref={node => { folderInputRef.current = node; node?.setAttribute('webkitdirectory', ''); }}
               multiple className="hidden" data-testid="folder-input" onChange={e => {
-                const files = Array.from(e.currentTarget.files ?? [], (file: File) => ({ file, path: file.webkitRelativePath }));
+                const selection = e.currentTarget.files;
+                if (selection && selection.length > MAX_ARCHIVE_ENTRIES) {
+                  e.currentTarget.value = '';
+                  setErrorMsg(t('archive.tooMany', { max: MAX_ARCHIVE_ENTRIES }));
+                  return;
+                }
+                const files = Array.from(selection ?? [], (file: File) => ({ file, path: file.webkitRelativePath }));
                 e.currentTarget.value = '';
                 if (!files.length || folderOperation.current) return;
                 reviewFolder({ name: files[0].path.split('/')[0], files, size: files.reduce((total, { file }) => total + file.size, 0) });

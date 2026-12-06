@@ -38,6 +38,7 @@ const ja: Dict = {
   "action.downloadStarted": "ダウンロードを開始しました",
   "batch.saveAll": "すべて保存",
   "archive.folder": "フォルダー",
+  "archive.tooMany": "ファイル数が {max} 件以下のフォルダーを添付してください。",
   "archive.review": "フォルダーを確認",
   "archive.summary.other": "{name} · {count} 件 · ZIP 作成前のサイズ {size}",
   "archive.attach": "ZIP を添付",

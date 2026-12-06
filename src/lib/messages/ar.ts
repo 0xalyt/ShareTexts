@@ -38,6 +38,7 @@ const ar: Dict = {
   "action.downloadStarted": "بدأ التنزيل",
   "batch.saveAll": "حفظ الكل",
   "archive.folder": "مجلد",
+  "archive.tooMany": "أرفق مجلدًا يحتوي على {max} ملف كحد أقصى.",
   "archive.review": "مراجعة المجلد",
   "archive.summary.one": "{name} · عدد الملفات: {count} · الحجم قبل الأرشفة: {size}",
   "archive.summary.other": "{name} · عدد الملفات: {count} · الحجم قبل الأرشفة: {size}",

@@ -64,6 +64,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "action.downloadStarted": "下載已開始",
   "batch.saveAll": "全部儲存",
   "archive.folder": "資料夾",
+  "archive.tooMany": "請加入不超過 {max} 個檔案的資料夾。",
   "archive.review": "檢查資料夾",
   "archive.summary.other": "{name} · {count} 個檔案 · 封裝前大小：{size}",
   "archive.attach": "加入 ZIP 附件",
