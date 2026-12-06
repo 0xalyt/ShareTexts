@@ -203,17 +203,17 @@ export function parsePresenceList(payload: unknown): NearbyDevice[] {
     const name = (item as { name?: unknown }).name;
     if (typeof id !== 'string' || !TOKEN_RE.test(id) || seen.has(id)) continue;
     if (typeof name !== 'string') continue;
-    const clean = name.replace(/[\x00-\x1F\x7F]/g, '').trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
+    const clean = name.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
     if (!clean) continue;
     const kindRaw = (item as { kind?: unknown }).kind;
     const browserRaw = (item as { browser?: unknown }).browser;
     const kind = typeof kindRaw === 'string' && KINDS.has(kindRaw) ? (kindRaw as NearbyDevice['kind']) : 'desktop';
     const browser = typeof browserRaw === 'string'
-      ? browserRaw.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, BROWSER_MAX)
+      ? browserRaw.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, BROWSER_MAX)
       : '';
     const modelRaw = (item as { model?: unknown }).model;
     const model = typeof modelRaw === 'string'
-      ? modelRaw.replace(/[\x00-\x1F\x7F<>]/g, '').trim().slice(0, MODEL_MAX)
+      ? modelRaw.replace(/[\p{Cc}\p{Bidi_Control}<>]/gu, '').trim().slice(0, MODEL_MAX)
       : '';
     seen.add(id);
     out.push({ id, name: clean, kind, browser, model: model || undefined });

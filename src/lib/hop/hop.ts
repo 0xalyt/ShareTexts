@@ -21,6 +21,7 @@ import { b64u, fromB64u, importCircleKey } from '../circle/seal';
 import { CIRCLE_ORIGIN } from '../circle/endpoint';
 import { cancelItem, enqueue, outboxItems, outboxItemState, retryItem, runOutbox, startOutbox, syncDelivered } from '../circle/outbox';
 import { clearInbox, inboxBlob, inboxItems, markSeen, onInboxPull, refreshInbox, startInbox } from '../circle/inbox';
+import { membershipDenialTracker } from './membershipDenials';
 import { idbAll, idbDelete, idbPut } from '../circle/idb';
 import type { ItemKind } from '../circle/items';
 import type { ItemState } from '../itemState';
@@ -219,14 +220,7 @@ export async function refreshDevices(): Promise<HopDevice[]> {
       label: labels.get(m.deviceId) ?? devices.find((d) => d.deviceId === m.deviceId)?.raw ?? '',
     })));
     devices = others.map((m) => ({ deviceId: m.deviceId, ...named.get(m.deviceId)! }));
-  } catch (err) {
-    const code = (err as { code?: string })?.code ?? '';
-    if ((code === 'NOT_A_MEMBER' || code === 'NO_CIRCLE') && devices.length > 0) {
-      // The mailbox no longer counts this device as a member of a circle it
-      // was linked into: another member removed it. The link is over.
-      void endLinkLocally();
-      return [];
-    }
+  } catch {
     // Offline: the last known list is still the truth as far as we know.
   }
   const unread = (await inboxItems(circleId)).filter((i) => i.mime !== HELLO_MIME && !i.seen).length;
@@ -405,9 +399,9 @@ export async function removeLinkedDevice(deviceId: string): Promise<void> {
 }
 
 /** Remove the link, and everything it brought, from this device only. */
-export async function unlink(): Promise<void> {
+export async function unlink(expectedCircleId?: string): Promise<void> {
   const circleId = await myCircleId();
-  if (!circleId) return;
+  if (!circleId || (expectedCircleId && expectedCircleId !== circleId)) return;
   dropLive();
   // Tell the mailbox we are gone, so the other devices' lists update now
   // instead of at the 30-day expiry. Best-effort: an offline unlink still
@@ -440,6 +434,7 @@ export async function unlink(): Promise<void> {
   })));
   await clearInbox(circleId);
   await forgetCircle(circleId);
+  membershipDenials.clear(circleId);
   writeHopCache(null);
   notify();
 }
@@ -636,9 +631,8 @@ function dropLive(): void {
  * is over here too — keeping the local half would only show a dead device
  * list and a queue that can never move.
  */
-async function endLinkLocally(): Promise<void> {
-  dropLive();
-  await unlink();
+async function endLinkLocally(expectedCircleId?: string): Promise<void> {
+  await unlink(expectedCircleId);
 }
 
 function handleLiveEvent(event: import('../circle/live').LiveEvent): void {
@@ -749,13 +743,22 @@ async function keepPushFresh(): Promise<void> {
 }
 
 let started = false;
+const membershipDenials = membershipDenialTracker();
 
 /** Start pulling and sending. Safe to call from every surface; runs once. */
 export function startHop(): void {
   if (started || typeof window === 'undefined') return;
   started = true;
-  onInboxPull(() => {
-    void copyNewest().catch(() => {}).then(refreshDevices).then(notify).catch(() => {});
+  onInboxPull(results => {
+    for (const result of results) {
+      const id = result.circleId;
+      if (membershipDenials.record(id, result.membershipDenied === true)) {
+        void endLinkLocally(id).catch(() => membershipDenials.clear(id));
+      }
+    }
+    if (results.some(result => result.received > 0)) {
+      void copyNewest().catch(() => {}).then(refreshDevices).then(notify).catch(() => {});
+    }
   });
   startInbox();
   startOutbox();

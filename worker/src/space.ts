@@ -721,8 +721,8 @@ export class Space extends DurableObject<Env> {
         httpMetadata: { contentType: meta.mime },
         sha256: meta.sha256 ? hexToBytes(meta.sha256) : undefined,
       });
-    } catch (e) {
-      log('direct upload failed', meta.name, e instanceof Error ? e.message : e);
+    } catch {
+      log('direct upload failed', meta.size);
       return json({ error: "Couldn't store that file. Try again." }, 502);
     }
     // Integrity check when the client supplied a hash.

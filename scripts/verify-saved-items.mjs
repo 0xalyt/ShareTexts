@@ -24,7 +24,7 @@
 import { chromium } from 'playwright';
 import { spawn } from 'child_process';
 import { writeFileSync, unlinkSync } from 'fs';
-import { resolveChrome, readLiveCode, sleep } from './lib.mjs';
+import { resolveChrome, readLiveCode, showPairingCode, sleep } from './lib.mjs';
 
 const PORT = 3591;
 const URL = `http://127.0.0.1:${PORT}`;
@@ -62,6 +62,10 @@ try {
   browser = await chromium.launch(exe ? { executablePath: exe } : {});
   const ctxA = await browser.newContext({ viewport: { width: 1280, height: 850 } });
   const ctxB = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+  for (const context of [ctxA, ctxB]) {
+    await context.route('**/*.workers.dev/**', route => route.abort());
+    await context.routeWebSocket('**/*.workers.dev/**', socket => socket.close());
+  }
   const A = await ctxA.newPage();
   const B = await ctxB.newPage();
   let pageErrors = 0;
@@ -86,6 +90,7 @@ try {
   if ((await A.getByTestId('pairing-code').count()) === 0) {
     await A.getByTestId('home-send').click();
   }
+  await showPairingCode(A);
   await A.getByTestId('pairing-code').waitFor({ timeout: 15000 });
   const code = await readLiveCode(A);
   check('A created a room with a live code', /^[0-9]{6}$/.test(code || ''), code);

@@ -308,6 +308,7 @@ const routes = {
         method: 'POST',
         body: JSON.stringify({ code: body.code }),
       }));
+      if (lookup.status === 429) return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       if (lookup.status !== 200) {
         return json({ error: 'No space with that code is open right now.' }, 404, cors);
       }
@@ -783,6 +784,7 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
         body: JSON.stringify({ code: body.code }),
       })
     );
+    if (res.status === 429) return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
     if (res.status === 200) {
       const found = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number };
       if (found.roomId && found.secret) return json({ roomId: found.roomId, secret: found.secret, createdAt: found.createdAt }, 200, cors);

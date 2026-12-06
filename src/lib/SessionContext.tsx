@@ -709,7 +709,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const mine = (typeof localStorage !== 'undefined' && localStorage.getItem(DEVICE_NAME_KEY)) || session.deviceName;
       if (mine !== name || mine !== platformDefaultName()) return;
       const suggested = `${mine} 2`;
-      diag('name.auto_disambiguate', true, `${mine} → ${suggested}`);
+      diag('name.auto_disambiguate', true);
       setDeviceName(suggested);
       setSession(s => ({ ...s, nameAutoAdjusted: true, autoAdjustedName: suggested }));
     };
@@ -785,7 +785,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           messages: s.messages.map(m => {
             const st = m.attachment?.status;
             if (m.attachment && (st === 'sending' || st === 'receiving')) {
-              diag('transfer.interrupted', true, m.attachment.name);
+              diag('transfer.interrupted', true);
               return { ...m, attachment: { ...m.attachment, status: 'interrupted' } };
             }
             return m;
@@ -814,7 +814,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         messages: s.messages.map(m => {
           const st = m.attachment?.status;
           if (m.attachment && (st === 'sending' || st === 'receiving')) {
-            diag('transfer.interrupted', true, m.attachment.name);
+            diag('transfer.interrupted', true);
             return { ...m, attachment: { ...m.attachment, status: 'interrupted' } };
           }
           return m;
@@ -1089,11 +1089,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     productEvent(method === 'qr' ? 'product.method_qr' : 'product.method_code');
     const requestId = crypto.randomUUID();
     roomCreateDiagStart(requestId, 'join');
+    const pid = crypto.randomUUID();
     await ensureSocketConnected();
     const joinOnce = async (): Promise<{ success: boolean; error?: string; code?: string }> => {
     await ensureSocketConnected();
     return new Promise<{ success: boolean; error?: string; code?: string }>((resolve) => {
+      let settled = false;
       const timeout = setTimeout(() => {
+        settled = true;
         roomCreateDiagEnd(requestId, 'failure', 'SIGNALING_TIMEOUT', 'join timed out');
         // Kick the transport like createRoomOnce does — the next attempt
         // then starts from a fresh connection, not a stale backoff.
@@ -1103,7 +1106,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // join_with_code has no roomId yet (the code IS the address) — mint a
       // provisional pid; the server echoes the authoritative one back and
       // setupJoiner persists it under the real room.
-      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID() }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+      getSocket().emit('join_with_code', { code, pid }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timeout);
         if (generation !== creationGeneration.current) return resolve({ success: false });
         diag('room.join', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
@@ -1145,15 +1150,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const joinResolvedRoom = async (roomId: string, secret: string) => {
     if (landingPreviewRef.current) abandonSession();
+    const generation = creationGeneration.current;
     productEvent('product.first_interaction');
     const linkOnce = () => new Promise<{ success: boolean; error?: string }>((resolve) => {
+      let settled = false;
       const timeout = setTimeout(() => {
+        settled = true;
         // Kick the transport so a retry starts from a fresh connection.
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
       getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timeout);
+        if (generation !== creationGeneration.current) return resolve({ success: false });
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
           setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never);

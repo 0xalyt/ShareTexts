@@ -165,6 +165,11 @@ async function runRoomProtocol() {
   check('joiner ack carries the roster snapshot', joined.roster?.participants?.length === 2 && joined.myParticipantId === SECOND_PID);
   assertState(ctx, 'CONNECTED');
 
+  const beforeJoinRetry = creator.inbox.length;
+  const retriedJoin = await joiner.send('join_with_code', { code, pid: SECOND_PID });
+  check('same-socket code retry acknowledges the original seat without joining again', retriedJoin.myParticipantId === SECOND_PID
+    && retriedJoin.roster?.participants?.length === 2 && creator.inbox.length === beforeJoinRetry);
+
   const beforeHeartbeat = creator.inbox.length;
   for (let heartbeat = 0; heartbeat < 3; heartbeat++) {
     const refreshed = await joiner.send('resume_room', { roomId, secret, pid: SECOND_PID });
@@ -974,6 +979,17 @@ async function runRegistry() {
   check('registry rejects an unknown short code', shortMiss.status === 404);
   const shortBad = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: 'not-a-code' }) }));
   check('registry rejects a malformed short code', shortBad.status === 404);
+  const shortEnv = { REGISTRY: { idFromName: name => name, get: () => ({ fetch: request => reg.fetch(request) }) } };
+  const shortStatuses = [];
+  let shortResult;
+  for (let i = 0; i < 30; i++) {
+    shortResult = await worker.fetch(new Request('https://worker.test/resolve-short', {
+    method: 'POST', body: JSON.stringify({ code: shortCode.toUpperCase() }),
+    }), shortEnv);
+    shortStatuses.push(shortResult.status);
+  }
+  check('short bearer code shares one quota across normalized spellings',
+    shortStatuses.slice(0, -1).every(status => status === 200) && shortResult.status === 429 && !(await shortResult.json()).secret);
 
   // Edge-side abuse protection: the per-IP sliding window (lookup limit is
   // 20/60s in RATE_LIMITS) must 429 once exhausted and reset on the next
@@ -1368,6 +1384,10 @@ async function runSpaceCors() {
   check('Space router accepts a formatted code and returns the correct Space snapshot', formattedJoin.status === 200 && (await formattedJoin.json()).spaceId === id);
   const rejoined = await post(`/space/${id}/join`, {}, formattedJoin.headers.get('x-space-token'));
   check('Space code join credential authorizes a normal rejoin', rejoined.status === 200);
+  let codeLimit;
+  for (let i = 0; i < 30; i++) codeLimit = await post('/space/join-code', { code: code.toLowerCase() });
+  check('Space code quota is shared and withholds the token with CORS', codeLimit.status === 429
+    && codeLimit.headers.get('access-control-allow-origin') === origin && !codeLimit.headers.has('x-space-token'));
 }
 
 
@@ -1589,6 +1609,11 @@ async function runLobbyDiscovery() {
   b.inbox.length = 0;
   await wake.webSocketMessage(b.server, JSON.stringify({ v: 1, id: 'wake-announce', event: 'presence_announce', payload: { deviceId: deviceB, name: 'After wake' } }));
   check('Lobby announce after reconstruction still broadcasts to both open sockets', !!await a.waitFor(both) && !!await b.waitFor(both));
+  a.inbox.length = 0;
+  await wake.webSocketMessage(b.server, JSON.stringify({ v: 1, id: 'replacement-announce', event: 'presence_announce', payload: { deviceId: uuid(), name: 'Replacement' } }));
+  check('Lobby identity replacement does not leave a ghost device', !!await a.waitFor(frame => both(frame)
+    && frame.payload.devices.some(device => device.name === 'Replacement')
+    && !frame.payload.devices.some(device => device.name === 'After wake')));
   for (const peer of [a, b]) {
     peer.server.close();
     await wake.webSocketClose(peer.server);

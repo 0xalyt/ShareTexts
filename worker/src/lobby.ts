@@ -250,10 +250,13 @@ export class Lobby extends DurableObject<Env> {
     // Pool cap — a pairing lobby, not a directory.
     if (!oldEntry) {
       const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
-      if (entries.size >= PRESENCE_MAX_DEVICES) {
+      if (entries.size >= PRESENCE_MAX_DEVICES && !conns.get(cid)?.deviceId) {
         return this.ackErr(cid, id, 'LOBBY_FULL', 'Too many devices nearby right now.');
       }
     }
+
+    const previousId = conns.get(cid)?.deviceId;
+    if (previousId && previousId !== deviceId) await this.removeDevice(previousId);
 
     const token = await this.tokenFor(deviceId);
     await this.ctx.storage.put('dev:' + deviceId, { cid, name, token, announcedAt: now, kind: sanitizeKind(payload?.kind), browser: sanitizeBrowser(payload?.browser), model: sanitizeModel(payload?.model) } satisfies LobbyEntry);
