@@ -575,3 +575,39 @@ Ordered by user impact. Full findings in session history — dense, evidenced.
 11. **CSP**: add `object-src 'none'`; consider narrower connect-src; ws: cleartext
     only needed in dev.
 
+## 2026-12-06 (cont.) — audit backlog executed, what remains
+
+### Completed from the backlog (subagent-implemented, verified, committed)
+- items 1/2/4 (control-plane visibility, persistence observability, outbox
+  poison isolation): commit e5676831. Resume-floor mystery RESOLVED honestly:
+  write-only is correct — a persisted raw count cannot represent a contiguous
+  prefix after reload; documented in transferStore.ts. An honest persisted-
+  resume design would need bitmap persistence + byte verification — future
+  work, spec'd in the code comments.
+- item 6 (duplication consolidation): commit 97c1292e — sha256 promoted to
+  src/lib/sha256.ts, dead legacy cluster deleted (-348/+47), hex/base64url/idb
+  consolidated, byte-equivalence proven across 17 sizes before deletion.
+- items 5/7-partial/8-partial/9/10-partial (worker validation, R2 ordering,
+  header normalization, docs truth): commit 18b4bef5 + threat model created.
+  Worker suite green with everything in-tree.
+
+### Remaining — the design-level items (do NOT rush these)
+1. **Bearer-credential model** (/s/<8-hex> = 32-bit, discloses room secret;
+   space codes yield access tokens). Rate limits help but the model itself is
+   the question. Design direction: one-time join tickets or approval-mediated
+   joins. This is a PROTOCOL change — needs a design doc first, then staged
+   rollout with backwards compatibility. Estimated proper scope: a full focused
+   effort, not a patch.
+2. **Aggregate abuse quotas** — per-minute IP limits exist; nothing caps
+   total daily rooms/spaces/bytes. Needs durable counters + economics design.
+3. **Script-vs-production pairing divergence** — scripts validate pairing.ts
+   abstractions; production hop.ts uses its own lower-level flow. Converging
+   means refactoring hop onto pairing.ts (or vice versa) — medium risk,
+   do with full browser verification loop available.
+4. **WebKit CI rotation** — monitor; the crashy dev-runtime fix may have
+   reduced it.
+5. **connect-src CSP narrowing** — possible but risky (blob/wss/https needed
+   for worker+push+webrtc signaling); measure before tightening.
+6. **/lookup scan cost grows linearly with active rooms** — indexing design
+   needed when room volume grows; not urgent at current scale.
+
