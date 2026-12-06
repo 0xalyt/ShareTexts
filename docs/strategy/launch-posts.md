@@ -96,7 +96,7 @@ Shoot vertically with a real browser on each device. Use one sample file or link
 ## Reference choices
 
 - [Fastlane's post](https://x.com/UseFastlane/status/2116024172430156062): try several opening hooks around real problems; write and test them by hand, without Fastlane or paid promotion.
-- [Ibelick's post](https://x.com/Ibelick/status/2125503167941214657): use a real screen capture on an unbranded display with perspective and room light, not an invented UI.
+- [Ibelick's post](https://x.com/Ibelick/status/2125503167941214657): start with a real screen capture, not invented UI. The final cards use isolated details instead of the device treatment.
 - Photographing-software skill: make the real product state the subject; preserve capture proportions and let the screen stay sharp.
 - Design skill (banners and social photos): a 1200 × 675 card, one main idea, and room around the headline for feed crops.
 
@@ -104,8 +104,8 @@ Shoot vertically with a real browser on each device. Use one sample file or link
 
 | Card | Alt text |
 | --- | --- |
-| [two-devices.png](launch-images/two-devices.png) | ShareTexts shows a pairing code on the computer and the Receive screen on the phone. |
+| [two-devices.png](launch-images/two-devices.png) | A six-digit ShareTexts pairing code above “Waiting for your other device.” |
 | [file-arriving.png](launch-images/file-arriving.png) | A received sample file in ShareTexts with a transfer complete notice and a Download button. |
 | [quick-share-guide.png](launch-images/quick-share-guide.png) | The ShareTexts guide recommends Quick Share for nearby supported devices and ShareTexts when a browser is a better fit. |
 
-The cards use 2× captures from a private local build (1200 × 740 desktop; 412 × 839 emulated phone), cropped without stretching. The pairing code belonged to a local room that is no longer running. The unbranded display frames and lighting are rendered, not physical devices or native browser chrome. Room backdrop: [Photo Studio Loft Hall](https://polyhaven.com/a/photo_studio_loft_hall), CC0.
+The cards use details from 2× desktop captures of a private local build at 1200 × 740. The crops preserve the original proportions; the UI marks are set on a flat pale-gray field with Allo headlines and restrained orange. The pairing code belonged to a local room that is no longer running.
