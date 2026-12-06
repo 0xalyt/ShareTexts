@@ -70,6 +70,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
   const [uploads, setUploads] = useState<LocalUpload[]>([]);
   const [conn, setConn] = useState<ConnState>('connecting');
   const [keyProblem, setKeyProblem] = useState<KeyProblem>(null);
+  const closed = conn === 'closed';
   const [nowMs, setNowMs] = useState(() => Date.now());
   const uploadsRef = useRef(new Map<string, LocalUpload>());
   const seqRef = useRef(0);
@@ -81,6 +82,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
 
   // ── join + live connection ────────────────────────────────────────────
   useEffect(() => {
+    if (closed) return;
     let disposed = false;
     let disposeLive: (() => void) | null = null;
     // A fresh attempt is a fresh question: the last failure's shape must not
@@ -159,7 +161,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
       disposed = true;
       disposeLive?.();
     };
-  }, [spaceId, authToken, upsertSorted]);
+  }, [spaceId, authToken, closed, upsertSorted]);
 
   // ── local countdown tick (1 Hz) ───────────────────────────────────────
   useEffect(() => {
