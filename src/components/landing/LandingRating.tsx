@@ -8,11 +8,23 @@ type Vote = { id: string; stars: number; handle?: string };
 type Total = { average: number | null; count: number; raters?: string[] };
 const HANDLE = /^[a-z0-9_]{1,15}$/i;
 const KEY = 'sharetexts.public-rating.v1';
+const ID_KEY = KEY + '.identity';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function savedVote(): Vote | null {
   try {
     const vote = JSON.parse(localStorage.getItem(KEY) ?? 'null');
-    return vote && typeof vote.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(vote.id) && Number.isInteger(vote.stars) && vote.stars >= 1 && vote.stars <= 5 ? { id: vote.id, stars: vote.stars, handle: typeof vote.handle === 'string' && HANDLE.test(vote.handle) ? vote.handle : '' } : null;
+    return vote && typeof vote.id === 'string' && UUID.test(vote.id) && Number.isInteger(vote.stars) && vote.stars >= 1 && vote.stars <= 5 ? { id: vote.id, stars: vote.stars, handle: typeof vote.handle === 'string' && HANDLE.test(vote.handle) ? vote.handle : '' } : null;
   } catch { return null; }
+}
+// Persist identity separately from acknowledgement: a response lost after the
+// server commits must not lose the token needed to update/remove that vote.
+function browserIdentity(fallback: string): string {
+  try {
+    const identity = savedVote()?.id ?? localStorage.getItem(ID_KEY);
+    if (identity && UUID.test(identity)) return identity;
+    localStorage.setItem(ID_KEY, fallback);
+  } catch { /* Storage-disabled browsers keep a stable token for this visit. */ }
+  return fallback;
 }
 function validTotal(value: unknown): value is Total {
   if (!value || typeof value !== 'object') return false;
@@ -61,7 +73,7 @@ export function LandingRating() {
   const { t, lang } = useI18n();
   const section = useRef<HTMLElement>(null);
   const [initial] = useState(() => savedVote());
-  const [token] = useState(() => initial?.id ?? crypto.randomUUID());
+  const [token] = useState(() => browserIdentity(initial?.id ?? crypto.randomUUID()));
   const id = useRef(token);
   const [mine, setMine] = useState(initial?.stars ?? 0);
   const [handle, setHandle] = useState(initial?.handle ?? '');
@@ -73,8 +85,22 @@ export function LandingRating() {
   const [visible, setVisible] = useState(false);
   const submitting = useRef(false);
   const revision = useRef(0);
+  const lastRead = useRef(0);
   const submitController = useRef<AbortController | null>(null);
   useEffect(() => () => submitController.current?.abort(), []);
+  useEffect(() => {
+    // A storage event matters even while this section is offscreen. Network
+    // visibility and browser identity are deliberately separate lifecycles.
+    const sync = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== KEY && event.key !== ID_KEY) return;
+      id.current = browserIdentity(id.current);
+      const vote = savedVote();
+      setMine(vote?.stars ?? 0);
+      if (!submitting.current) setHandle(vote?.handle ?? '');
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
   useEffect(() => {
     const target = section.current;
     if (!target) return;
@@ -88,7 +114,8 @@ export function LandingRating() {
     let controller: AbortController | null = null;
     let inFlight = false;
     const refresh = async () => {
-      if (document.hidden || inFlight || submitting.current) return;
+      if (document.hidden || inFlight || submitting.current || Date.now() - lastRead.current < 60_000) return;
+      lastRead.current = Date.now();
       inFlight = true;
       const request = new AbortController();
       controller = request;
@@ -103,9 +130,7 @@ export function LandingRating() {
     // that read across visitors; there is no per-frame or background traffic.
     const timer = window.setInterval(() => void refresh(), 60_000);
     document.addEventListener('visibilitychange', refresh);
-    const sync = (event: StorageEvent) => { if (event.key === KEY) { const vote = savedVote(); if (vote) id.current = vote.id; setMine(vote?.stars ?? 0); setHandle(vote?.handle ?? ''); void refresh(); } };
-    window.addEventListener('storage', sync);
-    return () => { controller?.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); window.removeEventListener('storage', sync); };
+    return () => { controller?.abort(); window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [visible]);
 
   const rate = async (stars: number) => {
@@ -120,6 +145,7 @@ export function LandingRating() {
     submitController.current = controller;
     const timeout = window.setTimeout(() => controller.abort(), 8000);
     try {
+      id.current = browserIdentity(id.current);
       const vote = { id: id.current, stars, handle: publicHandle };
       const next = await requestTotal(controller.signal, vote);
       setTotal(next); setMine(stars); setStatus('saved');
