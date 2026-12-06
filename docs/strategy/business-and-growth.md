@@ -1,6 +1,6 @@
 # ShareTexts: business, positioning, brand and distribution
 
-Written 2026-11-30. Sources are linked inline. No usage numbers are quoted because none are public yet; where a number matters, the plan says how to measure it.
+Written 2026-11-30, updated 2026-12-06 after the hardening and zero-knowledge work landed. Sources are linked inline. No usage numbers are quoted because none are public yet; where a number matters, the plan says how to measure it.
 
 ## 1. What ShareTexts is for
 
@@ -26,15 +26,15 @@ Sources: [Google, Quick Share works with AirDrop (Nov 20 2025)](https://blog.goo
 
 1. **Any device that has a browser**, including the Windows/Linux PC, the Chromebook, the old phone, the work laptop where you can't install anything, and the shop computer.
 2. **Not in the same room.** Built-in sharing needs the devices nearby. ShareTexts works over the internet.
-3. **Text first.** The most common thing people move is a link, an OTP, an address or a paragraph. Reddit and tool pages keep asking "how do I send text from phone to PC without an app" ([example tools ranking for it](https://clipboard.shuttlelab.org/tools/phone-to-computer/)).
-4. **More than two people, and later.** Temporary Spaces cover "everyone drop your photos here this week", which no built-in tool does.
+3. **Text first.** People also move links, one-time codes, addresses and paragraphs. Tools already target [sending text from a phone to a computer without an app](https://clipboard.shuttlelab.org/tools/phone-to-computer/). Treat the size of that audience as a hypothesis to test.
+4. **More than two people, and later.** A Temporary Space lets a group leave notes and links for up to seven days, even when people are not online together.
 
-**Where ShareTexts is weaker today, said plainly.** LocalSend, PairDrop, Wormhole and the built-in tools can all say "end-to-end encrypted" or "never touches a server". ShareTexts can't yet: rooms are encrypted in transit, and relayed traffic uses a key the server can derive (`docs/claims.md`, claim 1). Privacy-minded users on Reddit compare tools on exactly this. This is the single biggest trust gap against competitors.
+**Where ShareTexts stands on privacy, said plainly.** LocalSend, PairDrop, Wormhole and the built-in tools all advertise "end-to-end encrypted". Since 6 Dec 2026, ShareTexts' linked devices are proven server-blind: a scan of everything the server stores finds only ciphertext (`npm run verify:zk`, `docs/claims.md` P1, Circle scope only). Rooms are still encrypted in transit only, and relayed room traffic uses a key the server can derive. Copy still may not say "end-to-end" until Garv approves it for linked devices. So the remaining gap is rooms, plus permission to say what is already true for linked devices.
 
 ## 3. Positioning
 
 - **Category we claim:** the share button that works on every device. Not "file transfer", not "chat".
-- **One line (use everywhere):** *Send anything to your other device. Right in the browser, no app or account.* (matches the hero today; keep it stable for a year so it sticks.)
+- **One line (use everywhere):** *Send anything to your other device. No app. No account.* (matches the hero and its "No app. No account." line on main; keep it stable for a year so it sticks.)
 - **Reason to believe, in order:** opens on anything with a browser; the other device shows up or you type six digits; text, links and files land as things you can use, not as chat bubbles.
 - **Against built-in sharing:** never attack it. "Use it when both phones support it. Use ShareTexts for everything else." Honesty is the brand, and it is what wins comparison searches.
 - **Not WhatsApp for the web.** People say this because the room looks like a thread. The room session is changing the surface; the words should help too: say *send* and *device*, avoid *chat*, *message*, *conversation*.
@@ -50,7 +50,7 @@ Sources: [Google, Quick Share works with AirDrop (Nov 20 2025)](https://blog.goo
 
 Garv's rule stands: ShareTexts is free for everyone, and the team adds no paid services. So:
 
-1. **Now: free, no ads, no tracking.** Ads would break the trust story above. The real constraint is the Cloudflare free plan's daily Durable Object allowance (`sharetexts.md`): when it runs out, the app stops for everyone until 00:00 UTC. Usage growth is therefore a reliability risk before it is a revenue question.
+1. **Now: free, no ads, no tracking.** Ads would break the trust story above. The real constraint is the Cloudflare free plan's daily Durable Object allowance (`sharetexts.md`): when it runs out, the app stops for everyone until 00:00 UTC. Usage growth is therefore a reliability risk before it is a revenue question. HANDOVER.md also lists daily usage caps (rooms, Spaces, bytes per day) as open design work; the cost decision and that design should happen together.
 2. **Cost decision for Garv (not taken):** Cloudflare's Workers Paid plan raises those limits. Decide before any launch push, because a launch day that hits the cap is the worst first impression possible.
 3. **Free ways to cover costs later:** a "Support ShareTexts" link (GitHub Sponsors is free to set up), and a short "Who made this" note on About. Optional, never nagging.
 4. **If revenue is ever wanted, the paid problem is organisations, not people.** "A clever product gets attention. A product that solves an expensive problem gets a budget." The expensive problem: staff and customers moving work files through personal WhatsApp and email on shared computers. A future paid tier would be a managed "drop point" for a shop, school or office (fixed QR at the counter, files go to that screen only, auto-cleared). Validate by talking to 10 such places before building anything.
@@ -102,8 +102,8 @@ Following [nurijanian's eight-category pass](https://x.com/nurijanian/status/207
 ## 9. Suggestions for Garv, in order
 
 1. **Decide on the Cloudflare paid plan before any public launch.** Free-plan limits stop the app for everyone when usage spikes.
-2. **Fund the end-to-end key exchange for rooms** (already drafted in `docs/claims.md`). It closes the biggest gap against every competitor and unlocks the strongest privacy line.
+2. **Decide whether copy may say "end-to-end encrypted" for linked devices** (proven by `npm run verify:zk`), and keep rooms worded as "encrypted in transit" until rooms get the same key design.
 3. **Get the first 100 users by hand** with the list in section 6, starting with five print shops or cyber cafés.
 4. **Approve the `ref` counter** in section 7 so the launch can be measured.
-5. **Keep the one line for a year:** "Send anything to your other device."
-6. **Hold the Show HN / Product Hunt launch** until the room redesign and hardening sessions have landed and ten real outside users have used it without help.
+5. **Keep the one line for a year:** "Send anything to your other device. No app. No account."
+6. **Hold the Show HN / Product Hunt launch** until ten outside users have used it without help. The room picker and the hardening sweep are already on main; do not redo them for launch.

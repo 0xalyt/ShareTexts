@@ -46,7 +46,7 @@ try {
   const mockSharing = async (mode) => a.evaluate(mode => {
     Object.defineProperty(navigator, 'share', {
       configurable: true,
-      value: mode === 'missing' || mode === 'blocked' ? undefined : async data => {
+      value: ['missing', 'legacy', 'blocked'].includes(mode) ? undefined : async data => {
         await Reflect.get(window, 'recordProductShare')('share', data);
         if (mode === 'cancel') throw new DOMException('Cancelled', 'AbortError');
         if (mode === 'fail') throw new DOMException('Unavailable', 'NotAllowedError');
@@ -56,15 +56,19 @@ try {
       configurable: true,
       value: { writeText: async text => {
         await Reflect.get(window, 'recordProductShare')('copy', text);
-        if (mode === 'blocked') throw new DOMException('Unavailable', 'NotAllowedError');
+        if (mode === 'legacy' || mode === 'blocked') throw new DOMException('Unavailable', 'NotAllowedError');
       } },
     });
+    document.execCommand = command => {
+      void Reflect.get(window, 'recordProductShare')('legacy', document.querySelector('body > textarea')?.value);
+      return command === 'copy' && mode === 'legacy';
+    };
   }, mode);
-  for (const mode of ['native', 'cancel', 'missing', 'fail', 'blocked']) {
+  for (const mode of ['native', 'cancel', 'missing', 'fail', 'legacy', 'blocked']) {
     await mockSharing(mode);
     calls.length = 0;
     await share.click();
-    if (mode === 'missing' || mode === 'fail') {
+    if (['missing', 'fail', 'legacy'].includes(mode)) {
       await a.waitForFunction(() => document.querySelector('[data-testid="settings-share-product"] [role="status"]')?.textContent === 'Copied');
     }
     else if (mode === 'blocked') await a.getByRole('alert').filter({ hasText: productUrl }).waitFor();
@@ -72,9 +76,10 @@ try {
       ...(['native', 'cancel', 'fail'].includes(mode) ? [['share', {
         title: 'ShareTexts', text: 'Send anything between your devices, right in the browser.', url: productUrl,
       }]] : []),
-      ...(['missing', 'fail', 'blocked'].includes(mode) ? [['copy', productUrl]] : []),
+      ...(['missing', 'fail', 'legacy', 'blocked'].includes(mode) ? [['copy', productUrl]] : []),
+      ...(['legacy', 'blocked'].includes(mode) ? [['legacy', productUrl]] : []),
     ], `Share ShareTexts: ${mode}`);
-    if (mode !== 'missing' && mode !== 'fail') assert.equal(await status.innerText(), '');
+    if (!['missing', 'fail', 'legacy'].includes(mode)) assert.equal(await status.innerText(), '');
   }
   console.log('PASS Settings shares the public URL, ignores cancellation, and reports clipboard success or failure');
 

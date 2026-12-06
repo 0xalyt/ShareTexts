@@ -9,6 +9,7 @@ import { useSession } from '../lib/SessionContext';
 import { readNoGlassPreference, setNoGlass } from '../lib/device';
 import { HAPTICS_IOS, HAPTICS_STORE, haptic } from '../lib/haptics';
 import { isPresenceHidden, setPresenceHidden } from '../lib/nearby';
+import { copyText } from '../lib/clipboard';
 import { isAutoConnectEnabled, setAutoConnectEnabled } from './NearbyDevices';
 import { typingIndicatorEnabled, setTypingIndicatorEnabled } from '../lib/typing';
 import { cn } from '../lib/utils';
@@ -208,12 +209,7 @@ export function SettingsOverlay({
         if (error instanceof DOMException && error.name === 'AbortError') return;
       }
     }
-    try {
-      await navigator.clipboard.writeText(productUrl);
-      setShareStatus('copied');
-    } catch {
-      setShareStatus('failed');
-    }
+    setShareStatus(await copyText(productUrl) ? 'copied' : 'failed');
   };
 
   return (
