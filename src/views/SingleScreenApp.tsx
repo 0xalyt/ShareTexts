@@ -2233,6 +2233,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           }}
           onSpace={(which) => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
+          onSettings={() => { setCmdOpen(false); setSettingsEditName(false); setShowSettings(true); }}
+          onSaved={() => { setCmdOpen(false); openSaved(); }}
         />
       </Suspense>
       {/* Only the ACTIVE layout is mounted — the other branch stays unmounted

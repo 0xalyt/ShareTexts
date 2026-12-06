@@ -6,7 +6,7 @@ import { Segmented } from './ui/Segmented';
 import { useI18n, LANGS, type Lang } from '../lib/i18n';
 import { useTheme } from '../lib/theme';
 import { useSession } from '../lib/SessionContext';
-import { readNoGlassPreference, setNoGlass } from '../lib/device';
+import { isApplePlatform, readNoGlassPreference, setNoGlass } from '../lib/device';
 import { HAPTICS_IOS, HAPTICS_STORE, haptic } from '../lib/haptics';
 import { isPresenceHidden, setPresenceHidden } from '../lib/nearby';
 import { isAutoConnectEnabled, setAutoConnectEnabled } from './NearbyDevices';
@@ -170,7 +170,7 @@ export function SettingsOverlay({
     if (languageOpen) {
       wasLanguageOpen.current = true;
       const raf = requestAnimationFrame(() => {
-        columnRef.current?.querySelector<HTMLElement>('[data-testid="settings-language-back"]')?.focus();
+        columnRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
       });
       return () => cancelAnimationFrame(raf);
     }
@@ -189,11 +189,16 @@ export function SettingsOverlay({
   }, [draftName, session.deviceName, setDeviceName]);
 
   const languageLabel = auto ? t('settings.languageAutomatic') : LANGS.find((l) => l.code === lang)?.native ?? 'English';
+  const modifier = isApplePlatform() ? '⌘' : 'Ctrl+';
 
   return (
     <Sheet
       open={open}
-      onClose={onClose}
+      onClose={() => {
+        if (editingName) setEditingName(false);
+        else if (languageOpen) setLanguageOpen(false);
+        else onClose();
+      }}
       labelledBy="settings-title"
       maxWidth={440}
       z={90}
@@ -230,7 +235,14 @@ export function SettingsOverlay({
                     <ChevronRight className="h-4 w-4 rotate-180" aria-hidden /> {t('settings.title')}
                   </button>
                   <div className="mb-3 rounded-[16px] bg-white/70 dark:bg-white/[0.06] ring-1 ring-black/[0.04] dark:ring-white/[0.06]">
-                  <div role="radiogroup" aria-label={t('settings.language')} data-testid="settings-language-group">
+                  <div role="menu" aria-label={t('settings.language')} data-testid="settings-language-group" onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+                    e.preventDefault();
+                    const rows = Array.from((e.currentTarget as HTMLDivElement).querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+                    const current = rows.indexOf(document.activeElement as HTMLButtonElement);
+                    const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : (current + (e.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length;
+                    rows[next]?.focus();
+                  }}>
                   <LanguageRow
                     label={t('settings.languageAutomatic')}
                     selected={auto}
@@ -243,6 +255,7 @@ export function SettingsOverlay({
                   {LANGS.map((l) => (
                     <React.Fragment key={l.code}>
                       <LanguageRow
+                        language={l.code}
                         label={l.native}
                         badge={l.status === 'reviewed' ? undefined : 'Beta'}
                         selected={!auto && lang === l.code}
@@ -271,7 +284,7 @@ export function SettingsOverlay({
                           onBlur={commitName}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') commitName();
-                            if (e.key === 'Escape') setEditingName(false);
+                            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingName(false); }
                           }}
                           maxLength={40}
                           aria-label={t('settings.deviceName')}
@@ -401,6 +414,23 @@ export function SettingsOverlay({
                     </Row>
                   </Group>
 
+                  <Group title={t('settings.shortcuts')} testId="settings-shortcuts">
+                    <p className="px-4 pt-3 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('settings.shortcutsHint')}</p>
+                    <dl className="px-4 py-2 text-[14px]">
+                      {[
+                        [t('command.title'), `${modifier}K / ?`],
+                        [t('settings.title'), `${modifier},`],
+                        [t('common.close'), 'Esc'],
+                      ].map(([label, keys]) => (
+                        <div key={label} className="flex min-h-11 items-center justify-between gap-3">
+                          <dt className="min-w-0">{label}</dt>
+                          <dd className="shrink-0"><kbd className="rounded-md bg-black/[0.04] px-2 py-1 text-[12px] dark:bg-white/[0.07]">{keys}</kbd></dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p className="border-t border-black/[0.06] px-4 py-3 text-[13px] leading-relaxed text-apple-ink-muted dark:border-white/[0.07] dark:text-white/65">{t('composer.title')}</p>
+                  </Group>
+
                   {/* ── About ──────────────────────────────────────── */}
                   <Group title={t('settings.about')} testId="settings-about">
                     {[
@@ -455,12 +485,13 @@ export function SettingsOverlay({
   );
 }
 
-function LanguageRow({ label, selected, onClick, testId, badge }: { label: string; selected: boolean; onClick: () => void; testId: string; badge?: string }) {
+function LanguageRow({ label, selected, onClick, testId, badge, language }: { label: string; selected: boolean; onClick: () => void; testId: string; badge?: string; language?: string }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      role="radio"
+      role="menuitemradio"
+      lang={language}
       aria-checked={selected}
       data-testid={testId}
       className={cn(

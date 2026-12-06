@@ -15,6 +15,10 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'settings.shortcuts': "Atalhos de teclado",
+  'saved.previewUnavailable': "Não é possível pré-visualizar esta imagem. Podes transferir o ficheiro guardado.",
+  'saved.noMatches': "Nenhum item guardado corresponde a esta pesquisa.",
+  'settings.shortcutsHint': "Com um teclado, podes navegar sem usar o rato.",
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",

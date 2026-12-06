@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ar: Dict = {
+  'settings.shortcuts': "اختصارات لوحة المفاتيح",
+  'saved.previewUnavailable': "لا يمكن عرض هذه الصورة. لا يزال بإمكانك تنزيل الملف المحفوظ.",
+  'saved.noMatches': "لا توجد عناصر محفوظة تطابق هذا البحث.",
+  'settings.shortcutsHint': "باستخدام لوحة المفاتيح، يمكنك التنقل دون الحاجة إلى الماوس.",
   "activity.complete": "اكتمل النقل",
   "activity.needsAttention": "يحتاج إلى انتباه",
   "activity.view": "عرض النقل: {name}",

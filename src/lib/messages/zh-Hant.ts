@@ -15,6 +15,10 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  'settings.shortcuts': "鍵盤快速鍵",
+  'saved.previewUnavailable': "無法預覽這張圖片。你仍可下載已儲存的檔案。",
+  'saved.noMatches': "沒有符合此搜尋的已儲存項目。",
+  'settings.shortcutsHint': "連接鍵盤後，不用滑鼠也能輕鬆操作。",
   'install.body': "下次從主畫面直接開啟 ShareTexts。",
   'install.iosBody': "在 Safari 中點一下分享，再選擇「加入主畫面」和「新增」。",
   'install.manual': "加入主畫面",
