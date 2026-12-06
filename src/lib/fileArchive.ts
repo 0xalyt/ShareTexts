@@ -67,6 +67,14 @@ async function openArchiveDir() {
   return dir;
 }
 
+export async function discardDraftArchive(id: string) {
+  try {
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle(ARCHIVE_DIR);
+    await dir.removeEntry(id);
+  } catch { /* Already removed or local storage is unavailable. */ }
+}
+
 export async function createArchive(entries: ArchiveEntry[], limit: number, signal?: AbortSignal) {
   const { makeZip, predictLength } = await import('client-zip');
   const files = nameEntries(entries);
@@ -83,7 +91,7 @@ export async function createArchive(entries: ArchiveEntry[], limit: number, sign
     const blob = await new Response(stream(), { headers: { 'Content-Type': 'application/zip' } }).blob();
     signal?.throwIfAborted();
     if (BigInt(blob.size) !== size) throw new Error('Incomplete archive');
-    return { blob, discard: () => Promise.resolve() };
+    return { blob, storageId: undefined, discard: () => Promise.resolve() };
   }
   const dir = await openArchiveDir();
   const id = Date.now() + '-' + crypto.randomUUID();
@@ -94,7 +102,7 @@ export async function createArchive(entries: ArchiveEntry[], limit: number, sign
     await stream().pipeTo(writable, { signal });
     const blob = await handle.getFile();
     if (BigInt(blob.size) !== size) throw new Error('Incomplete archive');
-    return { blob, discard };
+    return { blob, storageId: id, discard };
   } catch (error) {
     await discard();
     throw error;

@@ -33,7 +33,6 @@ import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggl
 import { Tooltip } from '../components/spaceui/tooltip';
 import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
 import { archiveName, ArchiveLimitError, createArchive, MAX_ROOM_FILE_BYTES, supportsArchive } from '../lib/fileArchive';
-import { Attachment } from '../types';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
 import { RoomTransferPill } from '../components/RoomTransferPill';
@@ -44,7 +43,7 @@ import { SettingsOverlay } from '../components/SettingsOverlay';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
-import { clearDraft } from '../lib/draftStore';
+import { clearDraft, discardDraftArchives, type DraftAttachment } from '../lib/draftStore';
 import { useRoomDraft } from '../lib/useRoomDraft';
 import { messageInDeviceTab, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
 import { DeviceTabs } from '../components/DeviceTabs';
@@ -640,7 +639,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Drop-to-send handoff: files dropped on the idle home screen were parked
   // here by SingleScreenApp right before the room was created. Consume once,
   // staged as attachments the moment the composer exists.
-  const addFiles = useCallback((files: FileList | File[], type: 'image' | 'file' | 'video' | 'audio') => {
+  const addFiles = useCallback((files: FileList | File[], type: 'image' | 'file' | 'video' | 'audio', archiveStorageId?: string) => {
     const list = Array.from(files);
     if (list.length === 0) return;
     setComposerTouched(true);
@@ -649,7 +648,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       setErrorMsg(t('attach.max', { max: MAX_ATTACHMENTS }));
       return;
     }
-    const accepted: (Attachment & { file: File })[] = [];
+    const accepted: DraftAttachment[] = [];
     let notice: string | null = null;
     for (const file of list) {
       if (accepted.length >= roomLeft) {
@@ -682,6 +681,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         size: file.size,
         mimeType: file.type,
         file,
+        ...(archiveStorageId && { archiveStorageId }),
         status: 'draft'
       });
     }
@@ -734,7 +734,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         if (!signal.aborted) setErrorMsg(t('attach.max', { max: MAX_ATTACHMENTS }));
         return;
       }
-      addFiles([new File([archive.blob], name, { type: 'application/zip' })], 'file');
+      addFiles([new File([archive.blob], name, { type: 'application/zip' })], 'file', archive.storageId);
     });
   };
   useEffect(() => {
@@ -960,7 +960,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       // + resume), so 20 files become 20 reliable transfers — not one giant
       // multi-blob message that would restart from zero on any hiccup.
       attachments.forEach((a, i) => {
-        const { file, ...attachmentMeta } = a;
+        const { file, archiveStorageId: _archiveStorageId, ...attachmentMeta } = a;
         void sendMessage(inputText, attachmentMeta, file, i, onQueued);
       });
     } else {
@@ -1707,6 +1707,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                             </div>
                           )}
                           <RemoveAttachmentButton onClick={() => {
+                            discardDraftArchives([a]);
                             setAttachments(prev => prev.filter(x => x.id !== a.id));
                             if (!pointerIntent) plusButtonRef.current?.focus({ preventScroll: true });
                           }} />
