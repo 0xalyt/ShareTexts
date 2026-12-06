@@ -83,10 +83,21 @@ export async function verifyHeroPoster(browser, base) {
         await page.evaluate(() => {
           const original = document.querySelector('.hero-film-picture video');
           const play = HTMLMediaElement.prototype.play;
+          const currentTime = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime');
+          Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+            ...currentTime,
+            set(time) {
+              if (this !== original && this.matches('.hero-film-picture video')) {
+                const containsTime = ranges => Array.from({ length: ranges.length }, (_, i) => i)
+                  .some(i => ranges.start(i) <= time && time < ranges.end(i));
+                if (!containsTime(this.seekable) || !containsTime(this.buffered)) this.dataset.earlySeek = 'true';
+              }
+              currentTime.set.call(this, time);
+            },
+          });
           HTMLMediaElement.prototype.play = function () {
             if (this !== original && this.matches('.hero-film-picture video') && !this.muted) {
-              this.dataset.audibleBlocked = 'true';
-              return Promise.reject(new DOMException('Audible playback requires activation on this element', 'NotAllowedError'));
+              this.dataset.audibleAttempt = 'true';
             }
             return play.call(this);
           };
@@ -94,16 +105,53 @@ export async function verifyHeroPoster(browser, base) {
         });
         await page.waitForFunction(phase => {
           const video = document.querySelector('.hero-film-picture video');
-          return video.dataset.audibleBlocked === 'true' && video.muted && !video.paused && video.currentTime > phase;
+          return video.src.includes('-dark') && video.muted && !video.paused && !video.seeking &&
+            (video.currentTime >= phase || video.currentTime > .1 && video.currentTime < 2);
         }, phase, { timeout: 10000 }).catch(async error => {
           const state = await video.evaluate(el => ({
-            src: el.getAttribute('src'), blocked: el.dataset.audibleBlocked, muted: el.muted,
+            src: el.getAttribute('src'), audibleAttempt: el.dataset.audibleAttempt, muted: el.muted,
             paused: el.paused, currentTime: el.currentTime, readyState: el.readyState,
           }));
           throw new Error(`Replacement did not resume after phase ${phase}: ${JSON.stringify(state)}`, { cause: error });
         });
+        const resumedAt = await video.evaluate(el => el.currentTime);
+        await page.waitForFunction(at => {
+          const video = document.querySelector('.hero-film-picture video');
+          return !video.seeking && video.currentTime > Math.max(at + .2, 3);
+        }, resumedAt, { timeout: 15000 });
+        assert.equal(await video.getAttribute('data-audible-attempt'), null);
+        assert.equal(await video.getAttribute('data-early-seek'), null);
         assert.equal(await sound.getAttribute('aria-pressed'), 'false');
-        console.log('PASS 1440: replacement film resumes muted from the saved phase after audible playback is blocked');
+        await sound.click();
+        assert.equal(await video.evaluate(el => !el.muted && !el.paused), true);
+        console.log(`PASS 1440: replacement film resumes muted at ${resumedAt.toFixed(2)}s and requires a fresh sound opt-in`);
+        await page.evaluate(() => {
+          const play = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function () {
+            if (this.matches('.hero-film-picture video') && this.src.includes('-light') && !document.querySelector('[data-stall-exercised]')) {
+              this.dataset.stalled = 'true';
+              document.documentElement.dataset.stallExercised = 'true';
+            }
+            if (this.dataset.stalled === 'true') {
+              return new Promise(() => {});
+            }
+            return play.call(this);
+          };
+          document.documentElement.classList.remove('dark');
+        });
+        await page.waitForFunction(() => {
+          const video = document.querySelector('.hero-film-picture video');
+          return document.documentElement.dataset.stallExercised === 'true' && video.src.includes('-light') &&
+            video.dataset.stalled !== 'true' && video.muted && !video.seeking && video.currentTime > .2 && video.currentTime < 3;
+        }, null, { timeout: 15000 }).catch(async error => {
+          const state = await video.evaluate(el => ({
+            src: el.src, injectedStall: document.documentElement.dataset.stallExercised,
+            stalled: el.dataset.stalled, muted: el.muted, paused: el.paused, time: el.currentTime, seeking: el.seeking,
+          }));
+          throw new Error(`Stalled replacement did not restart: ${JSON.stringify(state)}`, { cause: error });
+        });
+        assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+        console.log('PASS 1440: a replacement that cannot resume restarts muted from the beginning');
       }
     } finally {
       release();
