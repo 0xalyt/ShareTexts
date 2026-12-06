@@ -217,6 +217,42 @@ const cases = {
     await page.getByTestId('error-message').waitFor({ timeout: 10000 });
     assert.match(await page.getByTestId('error-message').textContent(), /Couldn’t open that share/);
   },
+  async limit(page) {
+    await gotoPage(page, `${BASE}/?share_error=limit`);
+    await page.getByText('Choose up to 20 files, no more than 100 MiB in total.', { exact: true }).waitFor();
+    assert.equal(await page.getByTestId('create-retry').count(), 0, 'Retrying room creation cannot recover a rejected share');
+    assert.equal(new URL(page.url()).searchParams.has('share_error'), false);
+  },
+  async outgoingLink(page, context) {
+    await context.addInitScript(() => {
+      window.shareCalls = [];
+      window.copyCalls = [];
+      Object.defineProperties(navigator, {
+        canShare: { value: data => !!data.url },
+        share: { value: async data => {
+          window.shareCalls.push({ ...data, active: navigator.userActivation.isActive });
+          throw new DOMException('Share rejected', window.shareError || 'AbortError');
+        } },
+        clipboard: { value: { writeText: async text => { window.copyCalls.push(text); } } },
+      });
+    });
+    await gotoPage(page, BASE);
+    await page.getByTestId('home-send').click();
+    await page.getByTestId('pairing-code').waitFor({ timeout: 25000 });
+    await page.locator('#send-segments-tab-link').click();
+    const shareLink = page.getByRole('button', { name: 'Share…', exact: true });
+    await shareLink.click();
+    const result = await page.evaluate(() => ({ shares: window.shareCalls, copies: window.copyCalls }));
+    assert.equal(result.shares.length, 1);
+    assert.match(result.shares[0].url, /\/s\/[a-f0-9]{8}$/);
+    assert.equal(result.shares[0].active, true);
+    assert.deepEqual(result.copies, [], 'Cancelling does not copy or display confirmation');
+    await shareLink.waitFor();
+    await page.evaluate(() => { window.shareError = 'NotAllowedError'; });
+    await shareLink.click();
+    await page.getByRole('button', { name: 'Copied', exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.copyCalls), [result.shares[0].url]);
+  },
 };
 
 try {

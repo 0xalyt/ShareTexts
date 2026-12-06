@@ -17,6 +17,7 @@
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
+import { canSystemShare, trySystemShare } from '../lib/systemShare';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
@@ -200,7 +201,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }, [panelMode, session.secret]);
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
-    return { id: q.get('share_id'), error: q.has('share_error') };
+    return { id: q.get('share_id'), error: q.has('share_error'), limit: q.get('share_error') === 'limit' };
   });
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   // Settings — one overlay for theme / language / stay connected / reconnect.
@@ -304,7 +305,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const alive = recent.filter(r => nowTick < r.expiresAt);
     if (alive.length !== recent.length) setRecent(alive);
   }, [nowTick, recent]);
-  const [createError, setCreateError] = useState<{ text: string; icon: 'offline' | 'server' | 'time' | 'info' } | null>(null);
+  const [createError, setCreateError] = useState<{ text: string; icon: 'offline' | 'server' | 'time' | 'info'; retry?: false } | null>(null);
   const [showQROverlay, setShowQROverlay] = useState(false);
   const reduceMotion = useReducedMotion();
   const [showQRScan, setShowQRScan] = useState(false);
@@ -938,8 +939,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (isRestoringSession || sharedArrivalStarted.current || (!sharedArrival.id && !sharedArrival.error)) return;
     sharedArrivalStarted.current = true;
     const intakeAttempt = createAbortRef.current;
-    window.history.replaceState(null, '', window.location.pathname);
-    if (sharedArrival.error) { setCreateError({ text: t('shareTarget.failed'), icon: 'info' }); return; }
+    const url = new URL(window.location.href);
+    url.searchParams.delete('share_id');
+    url.searchParams.delete('share_error');
+    window.history.replaceState(window.history.state, '', url);
+    if (sharedArrival.error) {
+      setCreateError({ text: t(sharedArrival.limit ? 'shareTarget.limit' : 'shareTarget.failed'), icon: 'info', retry: false });
+      return;
+    }
     void import('../lib/shareTarget').then(m => m.stageSharedItems(
       sharedArrival.id!, () => intakeAttempt === createAbortRef.current,
     )).then(staged => {
@@ -948,7 +955,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       // A restored room owns its history and received files. Reuse it rather
       // than silently replacing it just because the phone opened a share.
       if (staged && !session.roomId && !loadStoredSession()?.roomId) void handleSend();
-    }).catch(() => setCreateError({ text: t('shareTarget.failed'), icon: 'info' }));
+    }).catch(() => setCreateError({ text: t('shareTarget.failed'), icon: 'info', retry: false }));
   }, [sharedArrival, handleSend, session.roomId, isRestoringSession, t]);
 
   // Body-level paste is a shortcut, never a clipboard read on page load.
@@ -1102,7 +1109,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim()); }
     }
   }, [handleCodeComplete]);
-  const shareLink = async () => { if (navigator.share) { try { await navigator.share({ title: 'ShareTexts', url: shareUrl }); return; } catch {} } await copyLink(); };
+  const shareLink = async () => {
+    if (!shareUrl) return;
+    setCopiedLink(false);
+    if (!await trySystemShare({ title: 'ShareTexts', url: shareUrl })) await copyLink();
+  };
 
   /* ---------------------------------------------------------------- */
   /*  LEFT / TOP PANEL                                                */
@@ -1512,7 +1523,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   className="mt-4"
                   tone="danger"
                   icon={createError.icon}
-                  action={{ label: t('home.retry'), onClick: handleSend, testId: 'create-retry' }}
+                  action={createError.retry === false ? undefined : { label: t('home.retry'), onClick: handleSend, testId: 'create-retry' }}
                 >
                   {createError.text}
                 </SystemAlert>
@@ -1561,11 +1572,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 error={createError}
                 partnerConnecting={session.partnerConnecting}
                 onRefreshCode={refreshCode}
-                onRetry={handleSend}
+                onRetry={createError?.retry === false ? undefined : handleSend}
                 onNewCode={handleSend}
                 onCopyCode={copyCode}
                 shareUrl={shareUrl}
                 onShareLink={shareLink}
+                canShareLink={!!shareUrl && canSystemShare({ title: 'ShareTexts', url: shareUrl })}
+                copiedLink={copiedLink}
               />
             </motion.div>
           )}

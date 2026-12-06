@@ -39,6 +39,9 @@ import { fmtTime } from '../lib/format';
 import type { I18nApi } from '../lib/i18n';
 import { ChatMessage, Attachment } from '../types';
 import { partialFileDelivery } from '../lib/recipientState';
+import { attachmentShareData } from '../lib/attachmentUrls';
+import { canSystemShare, trySystemShare } from '../lib/systemShare';
+import { copyText } from '../lib/clipboard';
 import { looksLikeStructuredText, maxLineLength, sliceAtGraphemeBoundary, hasStrongRtl } from '../lib/textFidelity';
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
 import { pureLinkUrl } from '../lib/linkUrl';
@@ -386,8 +389,6 @@ export interface MessageCardProps {
 
 export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
   const { t, lang } = useI18n();
-  const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
-    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
   const showDelivery = isMe && (showStateWord || isFailed(messageState(msg, activeDeviceId)));
@@ -423,16 +424,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // Paste a URL → LINK: a bare link gets a tappable card, not a text bubble.
   const linkUrl = useMemo(() => pureLinkUrl(msg.text), [msg.text]);
   const handleCopy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
+    if (!await copyText(text)) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -469,7 +461,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     link.click();
     document.body.removeChild(link);
   };
-  const [shared, setShared] = useState(false);
   // Selection mode still exists, but it is no longer what a long-press means:
   // it moved into the action menu as one row. A tap on one of the bubble's own
   // buttons (Copy/Retry/…) stays a button press, never a selection toggle.
@@ -503,36 +494,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     if ((e.target as HTMLElement).closest('button')) return;
     onToggleSelect?.();
   };
-  // One-click Share: native sheet when the platform supports it (with the
-  // actual file bytes attached), otherwise it degrades to a download — the
-  // button is never a dead end.
+  const fileShare = useMemo(() =>
+    a?.status === 'complete' && a.url && typeof navigator.canShare === 'function'
+      ? attachmentShareData(a.url, sanitizeFilename(a.name), a.mimeType)
+      : null, [a?.status, a?.url, a?.name, a?.mimeType]);
+  const textShare = linkUrl ? { url: linkUrl } : { text: msg.text };
+  const canShareFile = fileShare !== null && canSystemShare(fileShare);
   const handleShare = async () => {
-    if (!a?.url) return;
-    const name = a.name;
-    const mime = a.mimeType || 'application/octet-stream';
-    try {
-      if (typeof navigator.share === 'function') {
-        const blob = await (await fetch(a.url)).blob();
-        const file = new File([blob], name, { type: mime || blob.type });
-        const canSendFile = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
-        if (canSendFile) {
-          await navigator.share({ files: [file], title: name });
-        } else {
-          // A blob: URL only works in this browser. Never hand it to
-          // another app as though it were a public download link.
-          handleDownload(a.url, name);
-          return;
-        }
-        setShared(true);
-        setTimeout(() => setShared(false), 2000);
-      } else {
-        handleDownload(a.url, name);
-      }
-    } catch (e) {
-      // AbortError = the user closed the sheet; anything else = the bytes
-      // were unavailable, so fall back to a plain download.
-      if ((e as Error)?.name !== 'AbortError') handleDownload(a.url, name);
-    }
+    if (a?.url && fileShare && !await trySystemShare(fileShare)) handleDownload(a.url, a.name);
   };
   // Text-only message — a clean bubble with an in-bubble footer.
   // Psychology: messages from me feel "sent" (blue, right-aligned, tight),
@@ -565,8 +534,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           onReact={(emoji) => reactToMessage(msg.id, emoji)}
           onCopy={() => { void handleCopy(msg.text); }}
           onSave={a?.url ? () => handleDownload(a.url as string, a.name) : undefined}
-          onShare={typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-            ? () => { void navigator.share({ text: msg.text }).catch(() => {}); }
+          onShare={canSystemShare(textShare)
+            ? () => { void trySystemShare(textShare).then(handled => { if (!handled) void handleCopy(msg.text); }); }
             : undefined}
           onSelect={() => onLongPressStart?.(msg.id)}
           onDelete={() => deleteLocalMessage(msg.id)}
@@ -766,7 +735,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         onReact={(emoji) => reactToMessage(msg.id, emoji)}
         onCopy={() => { void copyAttachment(a); }}
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
-        onShare={() => { void handleShare(); }}
+        onShare={canShareFile ? () => { void handleShare(); } : undefined}
         onSelect={() => onLongPressStart?.(msg.id)}
         onDelete={() => deleteLocalMessage(msg.id)}
         align={isMe ? 'right' : 'left'}
@@ -953,13 +922,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap">
               {complete && (
                 <>
-                  <ActionButton icon={saved ? <Check /> : <Download />} label={saved ? t('action.downloadStarted') : savesPhotos && isImage && typeof navigator.share === 'function' ? t('action.savePhotos') : t('action.download')} active={saved} onClick={() => { if (savesPhotos && isImage && typeof navigator.share === 'function') void handleShare(); else handleDownload(a.url!, a.name); }} primary onBlue={isMe} testId="transfer-download" />
+                  <ActionButton icon={saved ? <Check /> : <Download />} label={saved ? t('action.downloadStarted') : t('action.download')} active={saved} onClick={() => handleDownload(a.url!, a.name)} primary onBlue={isMe} testId="transfer-download" />
                   <div className="st-file-utilities flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:gap-1.5">
                     {a.type === 'image' && (
                       <ActionButton icon={copied ? <Check /> : <Copy />} label={copied ? t('action.copied') : t('action.copy')} active={copied} onClick={() => { void copyAttachment(a); }} compact onBlue={isMe} testId="transfer-copy" />
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
-                    <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
+                    {canShareFile && <ActionButton icon={<Share2 />} label={t('action.systemShare')} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />}
                     <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>
                 </>
