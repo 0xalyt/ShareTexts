@@ -545,7 +545,7 @@ function parseClientEventBody(raw: string): Record<string, number> | null {
     if (!entries.length || entries.length > EVENT_BATCH_MAX_KEYS) return null;
     const out: Record<string, number> = {};
     for (const [name, value] of entries) {
-      if (!CLIENT_EVENTS.has(name)) return null;
+      if (!name.startsWith('insight.') || !CLIENT_EVENTS.has(name)) return null;
       if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > EVENT_BATCH_MAX_COUNT) return null;
       out[name] = value;
     }

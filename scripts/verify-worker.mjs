@@ -1164,11 +1164,16 @@ async function runMetrics() {
     headers: { ...evHeaders, 'content-type': 'application/json' },
     body: JSON.stringify({ counts: { 'insight.tap_send': 99 } }),
   }), insightsEnv);
+  const rProductBatch = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'product.activation': 50 } }),
+  }), insightsEnv);
   const iSnap = await (await worker.fetch(new Request('https://w/metrics', { headers: evHeaders }), insightsEnv)).json();
   check(
     'worker /api/event accepts single + batched insights and rejects invalid payloads',
-    rSingle.status === 204 && rBatch.status === 204 && rBadName.status === 400 && rBadCount.status === 400,
-    `statuses ${rSingle.status}/${rBatch.status}/${rBadName.status}/${rBadCount.status}`,
+    rSingle.status === 204 && rBatch.status === 204 && rBadName.status === 400 && rBadCount.status === 400 && rProductBatch.status === 400,
+    `statuses ${rSingle.status}/${rBatch.status}/${rBadName.status}/${rBadCount.status}/${rProductBatch.status}`,
   );
   check(
     'worker /metrics derives insights CTR, visits, heatmap zones, and viewport',
