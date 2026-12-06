@@ -93,13 +93,16 @@ try {
     METRICS: { idFromName: name => name, get: () => metrics },
     REGISTRY: { idFromName: name => name, get: () => registry },
   };
+  metrics = new Metrics(ctx, env);
   const apiId = crypto.randomUUID();
-  const apiVote = (id = crypto.randomUUID(), handle = 'api_fixture', stars = 5) => worker.fetch(new Request('https://worker.test/ratings', {
-    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.244', 'Content-Type': 'application/json', Origin: 'http://localhost:3311', 'X-Rating-New-Allowed': '1' },
+  const apiVote = (id = crypto.randomUUID(), handle = id === apiId ? 'api_fixture' : 'api_' + id.slice(0, 8), stars = 5) => worker.fetch(new Request('https://worker.test/ratings', {
+    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.244', 'Content-Type': 'application/json', Origin: 'http://localhost:3311', 'X-Rating-New-Allowed': '1', 'X-Rating-IP': 'unknown' },
     body: JSON.stringify({ id, stars, handle }),
   }), env);
-  for (let i = 0; i < 4; i++) assert.equal((await apiVote()).status, 200);
-  assert.equal((await apiVote(apiId)).status, 200);
+  // Concurrent retries reserve one slot. Ordinary edits reserve none.
+  for (const response of await Promise.all([apiVote(apiId), apiVote(apiId)])) assert.equal(response.status, 200);
+  for (let i = 0; i < 4; i++) assert.equal((await apiVote(apiId)).status, 200);
+  for (let i = 0; i < 4; i++) assert.equal((await apiVote()).status, 200, 'Edits must leave all four remaining creation slots available');
   const countBeforeLimit = (await read()).count;
   assert.equal((await apiVote()).status, 429, 'Fresh caller tokens cannot bypass the dedicated five-per-day quota');
   const optOut = await apiVote(apiId, '', 1);

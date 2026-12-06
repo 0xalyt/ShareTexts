@@ -4,11 +4,14 @@ type Rater = { id: string; handle: string };
 const HANDLE = /^[a-z0-9_]{1,15}$/i;
 const PUBLIC_KEY = 'ratings:public';
 const TOTAL_KEY = 'ratings:total';
+// Serialize only validated vote writes, not slow request bodies or avatar
+// fetches. A retried/concurrent first save must reserve only one creation slot.
+const writes = new WeakMap<DurableObjectStorage, Promise<unknown>>();
 
 /** Optional public identity is separate from the numeric browser vote. Never
  * return browser IDs. An operator can hide an abusive handle without editing
  * stored votes via the comma-separated RATING_BLOCKED_HANDLES Worker variable. */
-export async function ratings(request: Request, storage: DurableObjectStorage, blocklist = '', allowNewVote = false): Promise<Response> {
+export async function ratings(request: Request, storage: DurableObjectStorage, blocklist = '', allowNewVote: () => Promise<boolean> = async () => false): Promise<Response> {
   const blocked = new Set(blocklist.toLowerCase().split(',').map(value => value.trim().replace(/^@/, '')));
   const visible = (raters: Rater[]) => raters.filter(rater => !blocked.has(rater.handle));
   const url = new URL(request.url);
@@ -75,17 +78,23 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
   const stars = body.stars;
   const handle = typeof body.handle === 'string' ? body.handle.toLowerCase() : '';
   if (handle && blocked.has(handle)) return json({ error: 'bad request' }, 400);
-  const result = await storage.transaction(async transaction => {
+  const write = (writes.get(storage) ?? Promise.resolve()).then(async () => {
     const key = 'ratings:vote:' + id;
-    const previous = await transaction.get<number>(key);
-    if (previous === undefined && !allowNewVote) return null;
-    const tally = await transaction.get<{ sum: number; count: number }>(TOTAL_KEY) ?? { sum: 0, count: 0 };
-    const next = { sum: tally.sum - (previous ?? 0) + stars, count: tally.count + (previous === undefined ? 1 : 0) };
-    const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => rater.id !== id && rater.handle !== handle);
-    if (handle) raters.unshift({ id, handle });
-    raters.splice(12);
-    await transaction.put({ [key]: stars, [TOTAL_KEY]: next, [PUBLIC_KEY]: raters });
-    return { count: next.count, average: next.sum / next.count, raters: visible(raters).map(rater => rater.handle) };
+    // This is outside the retryable storage transaction: quota reservation
+    // is a side effect and must not repeat on a transaction retry.
+    if (await storage.get<number>(key) === undefined && !(await allowNewVote())) return json({ error: 'Too many ratings. Try again later.' }, 429);
+    const result = await storage.transaction(async transaction => {
+      const previous = await transaction.get<number>(key);
+      const tally = await transaction.get<{ sum: number; count: number }>(TOTAL_KEY) ?? { sum: 0, count: 0 };
+      const next = { sum: tally.sum - (previous ?? 0) + stars, count: tally.count + (previous === undefined ? 1 : 0) };
+      const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => rater.id !== id && rater.handle !== handle);
+      if (handle) raters.unshift({ id, handle });
+      raters.splice(12);
+      await transaction.put({ [key]: stars, [TOTAL_KEY]: next, [PUBLIC_KEY]: raters });
+      return { count: next.count, average: next.sum / next.count, raters: visible(raters).map(rater => rater.handle) };
+    });
+    return json(result);
   });
-  return result ? json(result) : json({ error: 'Too many ratings. Try again later.' }, 429);
+  writes.set(storage, write.catch(() => undefined));
+  return write;
 }

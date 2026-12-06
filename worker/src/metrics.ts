@@ -29,7 +29,16 @@ export class Metrics extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/ratings' || url.pathname.startsWith('/ratings/avatar/')) {
-      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES, request.headers.get('X-Rating-New-Allowed') === '1');
+      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES, async () => {
+        const ip = request.headers.get('X-Rating-IP') ?? 'unknown';
+        if (ip === 'unknown') return true; // Same local/IP-less policy as the edge.
+        try {
+          const response = await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-rating')).fetch(new Request('https://internal/rate-check', {
+            method: 'POST', body: JSON.stringify({ scope: 'rating', ip }), signal: AbortSignal.timeout(5000),
+          }));
+          return response.ok && (await response.json() as { ok?: boolean }).ok === true;
+        } catch { return false; }
+      });
     }
     if (url.pathname === '/event' && request.method === 'POST') {
       return this.event(request);
