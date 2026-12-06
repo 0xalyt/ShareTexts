@@ -14,7 +14,7 @@ One line each: what I took from it and where it went. "Other session" means the 
 - **i-have-adhd** — Action first and short sections in [launch-posts.md](launch-posts.md); distinct from the repo’s `adhd` ideation skill.
 - **before-skills / ASO** — Search intent first in the title and opening of `public/guides/compare-quick-share.html` (#117); no App Store fields.
 - **Linejig** — not used yet; installed from source. A decorative 3D illustration would not show how the transfer works; the launch cards use real captures.
-- **Ibelick: photographing-software** — Captures at 2×, room lighting and shallow screen angles in all three [launch images](launch-images/).
+- **Ibelick: photographing-software** — The real UI is the focal point in all three [launch images](launch-images/); retained the 2× captures and preserved their proportions.
 - **Ibelick: fixing-metadata** — Matching title, description, canonical and social URL in `public/guides/compare-quick-share.html` and entry in `public/sitemap.xml` (#117).
 - **design (banners and social photos)** — 1200 × 675, one headline and a shared type/layout system in all three [launch images](launch-images/).
 - **brand** — Position and voice in [business-and-growth.md §4](business-and-growth.md#4-brand); reused in the end cards in [launch-posts.md](launch-posts.md#short-videos).
@@ -73,7 +73,7 @@ One line each: what I took from it and where it went. "Other session" means the 
 - <https://x.com/Abidur_C/status/2124984758468067518> — Talk to real users before optimizing; [founder interviews in business-and-growth.md §6](business-and-growth.md#6-distribution-the-first-100-then-the-first-10000) (#117).
 - <https://x.com/karthikponna19/status/2125206045354246372> — Plain product line; [business-and-growth.md §4](business-and-growth.md#4-brand) and `settings.shareProductText` in `src/lib/messages/en.ts` (#117).
 - <https://x.com/pontusab/status/2125238513478296021> — Stack choices; speed scope.
-- <https://x.com/Ibelick/status/2125503167941214657?a=9tSkHVloDQopKHxM_k0&s=19> — Photographed-screen workflow in [two-devices.png](launch-images/two-devices.png), [file-arriving.png](launch-images/file-arriving.png) and [quick-share-guide.png](launch-images/quick-share-guide.png).
+- <https://x.com/Ibelick/status/2125503167941214657?a=9tSkHVloDQopKHxM_k0&s=19> — Use real UI, not a recreated screen: [two-devices.png](launch-images/two-devices.png), [file-arriving.png](launch-images/file-arriving.png) and [quick-share-guide.png](launch-images/quick-share-guide.png). The final images isolate the UI details.
 - <https://www.checklist.design/> — Share, copy, cancellation and failure in `src/components/SettingsOverlay.tsx` and `scripts/verify-settings-preferences.mjs` (#117).
 - <https://x.com/bitmapstudio/status/2125257448344911958> — Launch sound design; film scope.
 - <https://x.com/nurijanian/status/2074047145859228099> — [business-and-growth.md §8](business-and-growth.md#8-edge-case-pass-for-the-core-flow) and `scripts/verify-link-join.mjs` (#117).
@@ -106,10 +106,10 @@ One line each: what I took from it and where it went. "Other session" means the 
 - <https://x.com/eptwts/status/2082083321383997553> — From the supplied link ledger, honest founder voice and niche outreach informed the posting order and disclosed replies in [launch-posts.md](launch-posts.md); article body did not open.
 - <https://x.com/suraj_sharma14/status/2124321975460090364> — The public excerpt's legal/link checks informed the pre-post checklist in [launch-posts.md](launch-posts.md).
 - <https://x.com/okooo5km/status/2128046244132180210> — not used yet; the referenced demo-video app is macOS-only, and this batch supplies scripts and stills rather than edited clips.
-- <https://x.com/andaui/status/2116184809470845240> — not used yet; this is a phone-mockup preview, not an available asset. The cards use the separate device-frames guidance instead.
+- <https://x.com/andaui/status/2116184809470845240> — not used yet; this is a phone-mockup preview, and the cards omit device frames.
 - <https://x.com/treg_ai/status/2128807264320696621> — not used yet in growth; competitor SEO teardown belongs to the search workstream.
 - <https://x.com/notdwd/status/2128961952403849361> — not used yet in growth; the FAQ rewrite in #132 applied the podcast lesson, not OpenAEO.
 - <https://x.com/0xMovez/status/2118736658006769893> — not used yet in growth; we used the supplied AlterSend study rather than duplicating the teardown.
 - <https://x.com/noah_z_zhang/status/2129032067904135300> — not used yet in growth; the longer competitor workflow belongs to the teardown workstream.
-- [Device-frames skill](https://www.ui-skills.com/skills/ibelick/device-frames) — Separate unbranded display and glass layers and no synthetic phone status bar in [launch-images/](launch-images/).
-- [Photo Studio Loft Hall](https://polyhaven.com/a/photo_studio_loft_hall) — CC0 room environment and light for [launch-images/](launch-images/).
+- [Device-frames skill](https://www.ui-skills.com/skills/ibelick/device-frames) — Used in the first draft; no device frames remain in the final images.
+- [Photo Studio Loft Hall](https://polyhaven.com/a/photo_studio_loft_hall) — Used in the first draft; no room background remains in the final images.
