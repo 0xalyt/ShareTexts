@@ -39,7 +39,7 @@ try {
   await B.getByTestId('composer').first().waitFor({ timeout: 15000 });
   console.log('--- both in chat; attaching file on A via the composer file input ---');
 
-  const fileInput = A.locator('input[multiple]:not([accept])');
+  const fileInput = A.locator('input[multiple]:not([accept]):not([webkitdirectory])');
   const cnt = await fileInput.count();
   console.log('file inputs on A:', cnt);
   if (cnt) {

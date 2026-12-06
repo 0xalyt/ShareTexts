@@ -326,7 +326,7 @@ async function main() {
     fs10.writeFileSync(p, body);
     paths10.push(p);
   }
-  await A.locator('input[multiple]:not([accept])').setInputFiles(paths10);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(paths10);
   await sleep(600);
   await A.getByRole('button', { name: /send/i }).first().click();
   let completeFiles = 0;

@@ -91,7 +91,7 @@ try {
     console.log(`PASS: forced relay ${text}`);
   }
   const name = 'local-worker-relay.bin';
-  await A.locator('input[multiple]:not([accept])').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(32 * 1024, 7) });
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(32 * 1024, 7) });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
   const row = B.locator('[class~="group/msg"]').filter({ has: B.getByText(name, { exact: true }) });
   await row.waitFor({ timeout: 20000 });

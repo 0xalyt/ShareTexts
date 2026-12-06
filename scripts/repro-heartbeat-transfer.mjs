@@ -42,7 +42,7 @@ try {
   for (const page of [A, B]) await page.getByTestId('composer').first().waitFor();
   const sendFile = async name => {
     await A.evaluate(() => { window.blockReads = true; });
-    await A.locator('input[multiple]:not([accept])').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(4 * 1024 * 1024, 7) });
+    await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: Buffer.alloc(4 * 1024 * 1024, 7) });
     await A.getByRole('button', { name: 'Send', exact: true }).click();
     await A.waitForFunction(() => window.pendingReads.length > 0);
   };
