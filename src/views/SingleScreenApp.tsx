@@ -244,6 +244,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [hopShared, setHopShared] = useState(hopArrival.shared);
   const [hopSheet, setHopSheet] = useState(() => Boolean(hopArrival.link || hopArrival.shared));
   const [hopMounted, setHopMounted] = useState(hopSheet);
+  const [hopFromPicker, setHopFromPicker] = useState(false);
   const [hop, setHop] = useState(readHopCache);
   useEffect(() => {
     const arrive = () => {
@@ -254,6 +255,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
       setHopShared(null);
       setHopLink(link);
+      setHopFromPicker(false);
       setHopMounted(true);
       setHopSheet(true);
     };
@@ -267,7 +269,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (readHopCache()) void import('../lib/hop/hop').then(m => m.startHop());
     return () => window.removeEventListener(HOP_EVENT, sync);
   }, []);
-  const openHop = useCallback(() => { setHopMounted(true); setHopSheet(true); }, []);
+  const openHop = useCallback((fromPicker = false) => { setHopFromPicker(fromPicker); setHopMounted(true); setHopSheet(true); }, []);
   // A live room can ask for My devices: to accept a link the paired device
   // offered, or to offer one across the room's own channel.
   const [hopOverRoom, setHopOverRoom] = useState(false);
@@ -2391,7 +2393,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           <HopSheet
             open={hopSheet}
             onClose={() => setHopSheet(false)}
-            onBack={() => { setHopSheet(false); setNearbySheet(true); }}
+            onBack={hopFromPicker ? () => { setHopSheet(false); setNearbySheet(true); } : undefined}
             incomingLink={hopLink}
             sharedText={hopShared}
             overRoom={hopOverRoom}
@@ -2452,7 +2454,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         <Suspense fallback={null}>
           <NearbyDevices homeHost={nearbyHomeHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
-            <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(); }} />
+            <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />
         </Suspense>
       </OverlaySheet>
