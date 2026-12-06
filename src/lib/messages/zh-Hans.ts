@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const zh: Dict = {
+  "tabs.scrollLeft": "向左滚动设备",
+  "tabs.scrollRight": "向右滚动设备",
+  "room.showMore": "展开全文",
+  "room.showLess": "收起",
   "room.kind.text": "文本",
   "room.kind.link": "链接",
   "room.kind.image": "照片",

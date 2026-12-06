@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const es: Dict = {
+  "tabs.scrollLeft": "Desplazar dispositivos a la izquierda",
+  "tabs.scrollRight": "Desplazar dispositivos a la derecha",
+  "room.showMore": "Mostrar más",
+  "room.showLess": "Mostrar menos",
   "room.kind.text": "Texto",
   "room.kind.link": "Enlace",
   "room.kind.image": "Foto",

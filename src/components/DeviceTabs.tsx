@@ -20,8 +20,8 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
       const max = Math.max(0, el.scrollWidth - el.clientWidth);
       const offset = Math.min(max, Math.max(0, Math.abs(el.scrollLeft)));
       const left = getComputedStyle(el).direction === 'rtl' ? max - offset : offset;
-      el.style.setProperty('--tab-fade-left', `${Math.min(32, left)}px`);
-      el.style.setProperty('--tab-fade-right', `${Math.min(32, max - left)}px`);
+      el.style.setProperty('--tab-fade-left', `${Math.min(48, left)}px`);
+      el.style.setProperty('--tab-fade-right', `${Math.min(48, max - left)}px`);
       el.dataset.overflowLeft = String(left > 1);
       el.dataset.overflowRight = String(max - left > 1);
     };
@@ -66,8 +66,10 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
       <Segmented options={options} value={activeDeviceId ?? 'all'} onChange={id => selectDeviceTab(id === 'all' ? null : id)}
         label={t('tabs.label')} id="device-tabs" testId="device-tabs" panelId={() => 'device-thread'} className="device-tabs" />
     </div>
-    <span className="device-tabs-cue device-tabs-cue-left" aria-hidden><ChevronLeft size={16} /></span>
-    <span className="device-tabs-cue device-tabs-cue-right" aria-hidden><ChevronRight size={16} /></span>
+    <button type="button" className="device-tabs-cue device-tabs-cue-left" aria-label={t('tabs.scrollLeft')}
+      onClick={() => scroll.current?.scrollBy({ left: -scroll.current.clientWidth * .75, behavior: 'instant' })}><ChevronLeft size={18} aria-hidden /></button>
+    <button type="button" className="device-tabs-cue device-tabs-cue-right" aria-label={t('tabs.scrollRight')}
+      onClick={() => scroll.current?.scrollBy({ left: scroll.current.clientWidth * .75, behavior: 'instant' })}><ChevronRight size={18} aria-hidden /></button>
     </div>
     <button type="button" onClick={onAddDevice} className="device-tab-add press" aria-label={t('tabs.add')} title={t('tabs.add')} data-testid="add-device"><Plus size={18} aria-hidden /></button>
   </div>;

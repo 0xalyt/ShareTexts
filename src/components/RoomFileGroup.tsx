@@ -5,11 +5,13 @@ import { useI18n } from '../lib/i18n';
 import { sanitizeFilename } from '../lib/utils';
 import { cn } from '../lib/utils';
 import './room-files.css';
+import { useMasonryGrid } from '../lib/useMasonryGrid';
 
 
 export const RoomFileGroup: React.FC<{ messages: ChatMessage[]; children: React.ReactNode }> = ({ messages, children }) => {
   const { t } = useI18n();
   const [downloadStarted, setDownloadStarted] = useState(false);
+  const gridRef = useMasonryGrid();
   const grouped = messages.length > 1;
   // Plain messages keep their original flex/overlay geometry; only an actual
   // file run needs another layout box around its cards.
@@ -36,7 +38,7 @@ export const RoomFileGroup: React.FC<{ messages: ChatMessage[]; children: React.
           setDownloadStarted(true);
         }}><Download className="h-4 w-4" aria-hidden />{t(downloadStarted ? 'action.downloadStarted' : 'batch.saveAll')}</button>
       </div>}
-      <div className={cn('st-room-group-grid min-w-0 grid gap-4', grouped && media && 'st-photo-grid sm:grid-cols-2')}>{children}</div>
+      <div ref={gridRef} className={cn('st-room-group-grid min-w-0 grid gap-4', grouped && media && 'st-photo-grid sm:grid-cols-2')}>{children}</div>
     </div>
   );
 }

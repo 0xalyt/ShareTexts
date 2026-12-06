@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const fr: Dict = {
+  "tabs.scrollLeft": "Faire défiler les appareils vers la gauche",
+  "tabs.scrollRight": "Faire défiler les appareils vers la droite",
+  "room.showMore": "Afficher plus",
+  "room.showLess": "Afficher moins",
   "room.kind.text": "Texte",
   "room.kind.link": "Lien",
   "room.kind.image": "Photo",

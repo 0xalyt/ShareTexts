@@ -15,6 +15,10 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  "tabs.scrollLeft": "向左捲動裝置",
+  "tabs.scrollRight": "向右捲動裝置",
+  "room.showMore": "展開全文",
+  "room.showLess": "收起",
   "room.kind.text": "文字",
   "room.kind.link": "連結",
   "room.kind.image": "照片",

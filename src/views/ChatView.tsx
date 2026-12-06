@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import '../components/ui/task-surfaces.css';
 import '../components/room-surface.css';
+import { useMasonryGrid } from '../lib/useMasonryGrid';
 import { DUR, EASE } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { usePointerMotionIntent } from '../lib/motionIntent';
@@ -248,6 +249,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // an incoming message can offer a "jump to newest" pill instead of yanking
   // the scroll position (the small thing chat apps get right).
   const scrollRef = useRef<HTMLDivElement>(null);
+  const shelfRef = useMasonryGrid();
   useEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.altKey || hasOpenLayer()) return;
@@ -1375,6 +1377,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </div>
         </div>
         <div
+          ref={shelfRef}
           className="st-room-shelf"
           role="log"
           aria-live="polite"

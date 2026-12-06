@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const hi: Dict = {
+  "tabs.scrollLeft": "डिवाइस बाईं ओर स्क्रॉल करें",
+  "tabs.scrollRight": "डिवाइस दाईं ओर स्क्रॉल करें",
+  "room.showMore": "और दिखाएँ",
+  "room.showLess": "कम दिखाएँ",
   "room.kind.text": "टेक्स्ट",
   "room.kind.link": "लिंक",
   "room.kind.image": "फ़ोटो",

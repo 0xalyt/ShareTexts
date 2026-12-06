@@ -3,7 +3,7 @@
 .st-room-item { align-self: start; min-width: 0; padding: 16px; border: 1px solid var(--color-apple-divider); border-radius: 16px; background: var(--color-white, #fff); color: var(--color-apple-ink); }
 .dark .st-room-item { background: var(--color-apple-tile-1); }
 .st-room-item[data-selected='true'] { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.st-room-item-header { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; margin-bottom: 12px; background: inherit; color: var(--color-apple-ink-muted); font-size: 12px; }
+.st-room-item-header { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; margin-bottom: 12px; color: var(--color-apple-ink-muted); font-size: 12px; }
 .st-room-kind { display: inline-flex; align-items: center; gap: 8px; color: var(--color-apple-ink); font-size: 13px; font-weight: 500; flex-shrink: 0; }
 .st-room-item-origin { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-room-item-header time { flex-shrink: 0; font-variant-numeric: tabular-nums; }
@@ -23,15 +23,14 @@
 .st-room-surface-scroll { scroll-behavior: auto; container-type: inline-size; }
 .st-room-activity { position: relative; isolation: isolate; background: var(--color-apple-canvas); }
 .dark .st-room-activity { background: var(--color-night-950); }
-/* Long text is a readable note with its own scroll area, not a screen-long
-   bubble that pushes type, attribution and actions out of sight. */
-.st-room-text { max-height: min(22rem, 38svh); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* Notes disclose in the board's single scroll flow, never a nested scroller. */
+.st-room-text:not([data-expanded='true']) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
 .st-room-shelf .st-room-group-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .st-room-shelf .st-photo-grid > .group\/msg { align-self: start; }
 .st-room-shelf .st-photo-grid .st-file-bubble { height: auto; }
 .st-room-shelf .st-photo-grid .st-file-bubble > div:first-child { flex: initial; }
 @container (min-width: 640px) {
-  .st-room-shelf, .st-room-shelf .st-room-group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .st-room-shelf, .st-room-shelf .st-room-group-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 4px; row-gap: 0; }
 }
 @container (min-width: 1080px) {
   .st-room-shelf, .st-room-shelf .st-room-group-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

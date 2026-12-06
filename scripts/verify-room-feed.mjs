@@ -131,6 +131,37 @@ const wide = await b.evaluate(() => {
 if (wide.columns > 1 && !wide.overflow && wide.widths.every(width => Math.abs(width - wide.widths[0]) < 1)) pass('wide room uses aligned item columns without overflow');
 else fail('wide room uses aligned item columns without overflow', JSON.stringify(wide));
 
+// Unequal heights must not reserve a photo-sized empty cell under a short note.
+const longNote = 'Packing note. ' + 'Keep the original file and review the shared reference. '.repeat(45);
+await send(a, longNote);
+await send(a, 'Packing tail one');
+await send(a, 'Packing tail two');
+await b.waitForFunction(() => document.querySelectorAll('[data-room-item]').length === 8);
+const note = b.locator('[data-room-item]').filter({ hasText: 'Packing note.' });
+await note.getByTestId('note-expand').click();
+await b.waitForTimeout(100);
+const packed = await b.evaluate(() => {
+  const columns = new Map();
+  for (const item of document.querySelectorAll('[data-room-item]')) {
+    const rect = item.getBoundingClientRect();
+    const column = Math.round(rect.x);
+    if (!columns.has(column)) columns.set(column, []);
+    columns.get(column).push({ top: rect.top, bottom: rect.bottom });
+  }
+  return [...columns.values()].flatMap(items => items.sort((a, b) => a.top - b.top)
+    .slice(1).map((item, index) => item.top - items[index].bottom));
+});
+if (packed.length && packed.every(gap => gap >= 15 && gap <= 21)) pass('unequal item heights pack without empty grid cells');
+else fail('unequal item heights pack without empty grid cells', JSON.stringify(packed));
+const noteFlow = await note.locator('.st-room-text').evaluate(el => ({
+  expanded: el.dataset.expanded === 'true', nestedScroll: el.scrollHeight > el.clientHeight + 1,
+}));
+if (noteFlow.expanded && !noteFlow.nestedScroll) pass('Show more expands a note in the main scroll flow');
+else fail('Show more expands a note in the main scroll flow', JSON.stringify(noteFlow));
+await note.getByTestId('note-expand').click();
+if (await note.getByTestId('note-expand').getAttribute('aria-expanded') === 'false') pass('Show less restores the compact note');
+else fail('Show less restores the compact note', 'note stayed expanded');
+
 await ctxA.close();
 await ctxB.close();
 await browser.close();

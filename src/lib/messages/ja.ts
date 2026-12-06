@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ja: Dict = {
+  "tabs.scrollLeft": "デバイスを左にスクロール",
+  "tabs.scrollRight": "デバイスを右にスクロール",
+  "room.showMore": "もっと見る",
+  "room.showLess": "折りたたむ",
   "room.kind.text": "テキスト",
   "room.kind.link": "リンク",
   "room.kind.image": "写真",

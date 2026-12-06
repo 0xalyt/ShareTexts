@@ -7,7 +7,7 @@
  * and calls back into SessionContext for retry/cancel/send actions.
  */
 import { EASE } from '../lib/motion/tokens';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useFocusTrap } from '../lib/useFocusTrap';
@@ -359,6 +359,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+  const textRef = useRef<HTMLDivElement>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
   // Decoded dimensions of the ORIGINAL image bytes (proves nothing was
@@ -382,6 +384,15 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const preview = isLargeText && !expanded ? sliceAtGraphemeBoundary(msg.text, LARGE_TEXT_PREVIEW) : msg.text;
   // Paste a URL → LINK: a bare link gets a tappable card, not a text bubble.
   const linkUrl = useMemo(() => pureLinkUrl(msg.text), [msg.text]);
+  useLayoutEffect(() => {
+    const text = textRef.current;
+    if (!text || expanded) return;
+    const measure = () => setCanExpand(isLargeText || text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [msg.text, expanded, linkUrl, isLargeText]);
   const handleCopy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -551,10 +562,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           {linkUrl ? (
             <LinkCard url={linkUrl} onBlue={isMe} />
           ) : (
-          <div
-            tabIndex={msg.text.length > 400 || isStructured ? 0 : undefined}
-            role={msg.text.length > 400 || isStructured ? 'region' : undefined}
-            aria-label={msg.text.length > 400 || isStructured ? t('room.kind.text') : undefined}
+          <><div
+            ref={textRef}
+            id={`room-note-${msg.id}`}
+            data-expanded={expanded}
+            onFocusCapture={() => { if (canExpand && !expanded) setExpanded(true); }}
             dir={isRtl ? 'rtl' : undefined}
             style={{ unicodeBidi: 'plaintext' }}
             className={cn(
@@ -562,7 +574,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               // language without spaces) breaks instead of pushing the bubble
               // past the reading column. It only fires when there is no other
               // place to break, so ordinary sentences are untouched.
-              "st-room-text text-[16px] whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere] st-verbatim focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+              "st-room-text text-[16px] whitespace-pre-wrap leading-relaxed [overflow-wrap:anywhere] st-verbatim",
               isStructured
                 ? // Code / table shape: monospace + pre + horizontal scroll.
                   // overflow-x keeps columns aligned instead of wrapping and
@@ -575,23 +587,21 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 path): structured pastes stay literal, everything else gets
                 the tiny markdown subset the composer's buttons produce. */}
             {isStructured ? preview : renderRichText(preview)}
-            {isLargeText && !expanded && (
-              <button
-                onClick={() => setExpanded(true)}
-                className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
-              >
-                <ChevronDown className="w-4 h-4" /> {t('msg.showFull')}
-              </button>
-            )}
-            {isLargeText && expanded && (
-              <button
-                onClick={() => setExpanded(false)}
-                className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
-              >
-                <ChevronUp className="w-4 h-4" /> {t('msg.collapse')}
-              </button>
-            )}
           </div>
+            {(canExpand || expanded) && (
+              <button
+                type="button"
+                data-testid="note-expand"
+                aria-expanded={expanded}
+                aria-controls={`room-note-${msg.id}`}
+                onClick={() => setExpanded(value => !value)}
+                className="mt-1 flex min-h-11 items-center gap-1 text-[13px] font-medium text-apple-ink-muted dark:text-white/80 active:opacity-70"
+              >
+                {expanded ? <ChevronUp className="w-4 h-4" aria-hidden /> : <ChevronDown className="w-4 h-4" aria-hidden />}
+                {t(expanded ? 'room.showLess' : 'room.showMore')}
+              </button>
+            )}
+          </>
           )}
           {/* Footer: status line + copy, optically flush with the bubble's
               right content edge. The copy button keeps its 44px hit box but

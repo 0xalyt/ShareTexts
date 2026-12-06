@@ -1,4 +1,8 @@
 const en = {
+  "tabs.scrollLeft": "Scroll devices left",
+  "tabs.scrollRight": "Scroll devices right",
+  "room.showMore": "Show more",
+  "room.showLess": "Show less",
   "room.kind.text": "Text",
   "room.kind.link": "Link",
   "room.kind.image": "Photo",
