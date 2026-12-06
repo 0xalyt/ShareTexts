@@ -284,7 +284,7 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-footer-top { display: grid; grid-template-columns: 2fr repeat(3,minmax(0,1fr)); gap: 32px; }
 .landing-footer-brand p { max-width: 28ch; margin-top: 16px; font-size: 16px; line-height: 1.6; color: var(--color-apple-ink-muted); }
 .landing-footer-top h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
-.landing-footer-top :is(a,button) { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--color-apple-ink-muted); overflow-wrap: anywhere; }
+.landing-footer-top :is(a,button) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font-size: 14px; color: var(--color-apple-ink-muted); overflow-wrap: anywhere; }
 .landing-footer-top :is(a,button):hover { color: var(--color-apple-ink); text-decoration: underline; text-underline-offset: 4px; }
 .landing-footer-wordmark { font-size: clamp(48px,14vw,168px); line-height: 1.2; letter-spacing: -.055em; font-weight: 500; margin-block: 48px 32px; text-align: center; user-select: none; }
 .landing-footer-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-top: 24px; border-top: 1px solid var(--color-apple-divider); font-size: 12px; color: var(--color-apple-ink-muted); }
