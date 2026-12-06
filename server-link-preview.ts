@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { get as httpGet, type IncomingMessage } from 'node:http';
 import { get as httpsGet, type RequestOptions } from 'node:https';
 import { BlockList, isIP } from 'node:net';
+import { Parser } from 'htmlparser2';
 
 const nonPublic = new BlockList();
 for (const [network, prefix] of [
@@ -95,13 +96,7 @@ async function readPreview(
       total += chunk.byteLength;
       if (total >= MAX_BYTES) break;
     }
-    const html = Buffer.concat(chunks, total).toString('utf8');
-    const end = html.search(/<\/head>/i);
-    const head = end < 0 ? html : html.slice(0, end);
-    const title = metaContent(head, ['og:title', 'twitter:title'])
-      ?? decodeEntities(head.match(/<title[^>]*>([\s\S]{0,300}?)<\/title>/i)?.[1] ?? '');
-    const description = metaContent(head, ['og:description', 'twitter:description', 'description']);
-    return { title: clean(title), description: clean(description) };
+    return parseMetadata(Buffer.concat(chunks, total).toString('utf8'));
   } finally {
     response.destroy();
   }
@@ -111,23 +106,43 @@ function clean(value: string | null): string | null {
   return value?.replace(/\s+/g, ' ').trim().slice(0, 300) || null;
 }
 
-function metaContent(html: string, names: string[]): string | null {
-  for (const name of names) {
-    const re = new RegExp(
-      `<meta[^>]*?(?:property|name)=["']${name}["'][^>]*?content=["']([^"']*)["']`, 'i');
-    const re2 = new RegExp(
-      `<meta[^>]*?content=["']([^"']*)["'][^>]*?(?:property|name)=["']${name}["']`, 'i');
-    const m = html.match(re) || html.match(re2);
-    if (m && m[1].trim()) return decodeEntities(m[1].trim());
-  }
-  return null;
-}
+const titleKeys = ['og:title', 'twitter:title'];
+const descriptionKeys = ['og:description', 'twitter:description', 'description'];
+const previewKeys = new Set([...titleKeys, ...descriptionKeys]);
 
-function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return ''; } })
-    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch { return ''; } });
+function parseMetadata(html: string) {
+  const metadata = new Map<string, string>();
+  let depth = 0;
+  let inTitle = false;
+  let titleText = '';
+  let title: string | null = null;
+  const parser = new Parser({
+    onopentag(name, attrs) {
+      // Bound the tokenizer's open-tag stack, including for malformed markup.
+      if (++depth > 64 || name === 'body') parser.pause();
+      if (name === 'title' && title === null) inTitle = true;
+      if (name !== 'meta') return;
+      const key = (attrs.property ?? attrs.name)?.toLowerCase();
+      if (!key || !previewKeys.has(key) || metadata.has(key)) return;
+      const value = clean(attrs.content ?? null);
+      if (value) metadata.set(key, value);
+    },
+    ontext(value) {
+      if (inTitle && titleText.length < 300) titleText += value.slice(0, 300 - titleText.length);
+    },
+    onclosetag(name, implied) {
+      depth--;
+      if (name === 'head') parser.pause();
+      if (name === 'title' && inTitle && !implied) {
+        title = clean(titleText);
+        titleText = '';
+        inTitle = false;
+      }
+    },
+  });
+  parser.end(html);
+  return {
+    title: metadata.get(titleKeys[0]) ?? metadata.get(titleKeys[1]) ?? title,
+    description: metadata.get(descriptionKeys[0]) ?? metadata.get(descriptionKeys[1]) ?? metadata.get(descriptionKeys[2]) ?? null,
+  };
 }

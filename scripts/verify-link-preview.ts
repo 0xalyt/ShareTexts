@@ -67,6 +67,14 @@ for (const currentTitle of ['First title', 'Changed title']) {
 assert.equal(lookups, 2, 'each preview has one validation lookup and no DNS connect lookup');
 assert.equal(dials, 2, 'a repeated preview fetches fresh metadata');
 
+const malformed = `<head><meta property=og:title content="Bounded metadata">${' '.repeat(1024 * 1024)}<meta name="description" content="Outside cap">`;
+const started = performance.now();
+assert.deepEqual(await fetchPreview(link, async () => [publicAnswer], async () =>
+  page(200, { 'content-type': 'text/html' }, malformed)), {
+  title: 'Bounded metadata', description: null,
+}, 'read valid attributes in a large, incomplete document without scanning past the cap');
+assert.ok(performance.now() - started < 1000, 'bounded HTML parsing should finish in under one second');
+
 for (const location of ['/another-article', 'http://169.254.169.254/internal']) {
   let dials = 0;
   const redirect = page(302, { location, 'content-type': 'text/html' });

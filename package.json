@@ -92,6 +92,7 @@
     "express": "^4.21.2",
     "helmet": "^8.3.0",
     "html5-qrcode": "^2.3.8",
+    "htmlparser2": "^10.1.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "otpauth": "^9.5.1",
