@@ -478,8 +478,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                             tabIndex={-1}
                             role="option"
                             aria-selected={active}
-                            onMouseEnter={() => setIndex(results.indexOf(cmd))}
-                            onMouseMove={() => setIndex(results.indexOf(cmd))}
+                            onPointerMove={(e) => {
+                              // Auto-scroll can move a row under a stationary
+                              // pointer. Only actual movement takes over keys.
+                              if (e.pointerType !== 'touch' && (e.movementX || e.movementY)) setIndex(results.indexOf(cmd));
+                            }}
                             onClick={() => runCmd(cmd)}
                             className={cn(
                               'w-full flex items-center gap-3 px-3 py-2.5 rounded-[12px] text-[16px] text-left transition-colors duration-100',
