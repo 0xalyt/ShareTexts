@@ -95,9 +95,12 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
     const el = video.current;
     if (!el || !loaded || !shouldPlay) { el?.pause(); return; }
     void el.play().catch(() => setPlaying(false));
+    const savedPhase = playback.current.phase;
     const startingTime = el.currentTime;
-    const timer = restoredVideo.current !== el && restartMovie !== MOVIE && playback.current.phase > 0 ? window.setTimeout(() => {
-      if (video.current !== el || (restoredVideo.current === el && !el.seeking && el.currentTime !== startingTime && el.readyState > 2)) return;
+    const timer = restoredVideo.current !== el && restartMovie !== MOVIE && savedPhase > 0 ? window.setTimeout(() => {
+      const phase = Number.isFinite(el.duration) && el.duration > 0 ? savedPhase % el.duration : savedPhase;
+      if (video.current !== el || (restoredVideo.current === el && !el.paused && !el.seeking &&
+        el.currentTime > Math.max(phase, startingTime) + .05 && el.readyState > 2)) return;
       restoredVideo.current = null;
       playback.current.phase = 0;
       setRestartMovie(MOVIE);
