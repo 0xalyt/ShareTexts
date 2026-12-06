@@ -134,7 +134,7 @@ export function parsePresenceList(payload: unknown): NearbyDevice[] {
     const name = (item as { name?: unknown }).name;
     if (typeof id !== 'string' || !TOKEN_RE.test(id) || seen.has(id)) continue;
     if (typeof name !== 'string') continue;
-    const clean = name.replace(/[\x00-\x1F\x7F]/g, '').trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
+    const clean = normalizeNearbyName(name);
     if (!clean) continue;
     const kindRaw = (item as { kind?: unknown }).kind;
     const browserRaw = (item as { browser?: unknown }).browser;
@@ -150,6 +150,10 @@ export function parsePresenceList(payload: unknown): NearbyDevice[] {
     out.push({ id, name: clean, kind, browser, model: model || undefined });
   }
   return out;
+}
+
+function normalizeNearbyName(name: string): string {
+  return name.normalize('NFKC').replace(/[\p{Cc}\p{Bidi_Control}<>]/gu, '').trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
 }
 
 const ANNOUNCE_INTERVAL_MS = 45_000; // comfortably inside the server's 90s TTL
@@ -436,7 +440,7 @@ export class NearbyPresence {
     // it can never be answered (the worker rejects nonce-less results), so it
     // must not surface in the UI at all.
     if (typeof p.nonce !== 'string' || !INVITE_NONCE_RE.test(p.nonce)) return;
-    const name = p.name.replace(/[\x00-\x1F\x7F]/g, '').trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
+    const name = normalizeNearbyName(p.name);
     if (!name) return;
     const kind = typeof p.kind === 'string' && KINDS.has(p.kind) ? (p.kind as NearbyDevice['kind']) : 'desktop';
     const browser = typeof p.browser === 'string' ? p.browser.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, BROWSER_MAX) : '';
