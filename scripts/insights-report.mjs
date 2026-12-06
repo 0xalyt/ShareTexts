@@ -49,8 +49,8 @@ console.log(`  Tap bands:      hero ${ins.heatmap_zones.hero} | upper ${ins.heat
 console.log(`  Scroll depth:   25% ${ins.scroll_depth.p25} | 50% ${ins.scroll_depth.p50} | 75% ${ins.scroll_depth.p75} | 100% ${ins.scroll_depth.p100}`);
 console.log('');
 console.log('Pairing Funnel & Drop-offs');
-console.log(`  Code shown:     ${ins.funnel.code_shown}  ->  Connected: ${ins.funnel.connected} (${fmtPct(ins.funnel.connect_rate_pct)})  ->  Transferred: ${ins.funnel.transfer_completed} (${fmtPct(ins.funnel.transfer_rate_pct)})`);
-console.log(`  Transfer fail:  ${ins.funnel.transfer_failed}`);
+console.log(`  Rooms created:  ${ins.funnel.rooms_created ?? ins.funnel.code_shown}  ->  Joined: ${ins.funnel.joins_succeeded ?? ins.funnel.connected} (${fmtPct(ins.funnel.connect_rate_pct)})  ->  First item received: ${ins.funnel.first_item_received ?? ins.funnel.transfer_completed} (${fmtPct(ins.funnel.transfer_rate_pct)})`);
+console.log(`  File transfers: ${ins.funnel.transfer_completed} completed, ${ins.funnel.transfer_failed} failed  (code_shown ${ins.funnel.code_shown}, connected devices ${ins.funnel.connected})`);
 console.log(`  Drop-offs:      send_waiting ${ins.funnel.drop_send_waiting} | receive_code ${ins.funnel.drop_receive_code} | connected_idle ${ins.funnel.drop_connected_idle}`);
 console.log('');
 console.log('Friction & Confusion Signals');
