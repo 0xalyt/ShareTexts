@@ -166,7 +166,7 @@ try {
           const content = el.querySelector(':scope > div').getBoundingClientRect();
           return content.top >= heading.bottom && Math.abs(content.width - el.getBoundingClientRect().width) < 1;
         })));
-      check(`${locale}/${width}: the hero has only Send and Receive; alternatives follow the proof`,
+      check(`${locale}/${width}: the hero keeps one Send/Receive pair; code shortcuts follow the proof`,
         await page.locator('.landing-intro .landing-actions button').count() === 2 &&
         await page.locator('.landing-intro [data-testid="intent-input"], .landing-intro [data-testid="home-rows"]').count() === 0 &&
         await page.locator('.landing-more').evaluate(el => Boolean(document.querySelector('.landing-proof').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
@@ -225,6 +225,7 @@ try {
         }));
         await page.locator('h1').evaluate(el => el.scrollIntoView({ block: 'center' }));
         await page.screenshot({ path: `audit/tmp/handoff-${width}.png`, fullPage: false });
+        await page.getByTestId('home-tools-toggle').click();
         await page.getByTestId('home-space').click();
         await page.getByTestId('space-sheet-create').click();
         await page.getByTestId('space-create-duration').waitFor();

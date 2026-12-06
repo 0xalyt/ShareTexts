@@ -17,6 +17,7 @@ import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
 import { DeviceArt } from './DeviceArt';
 import { NearbyDeviceCard } from './NearbyDeviceCard';
+import { InlineDisclosure } from './ui/InlineDisclosure';
 import { hapticTick } from '../lib/haptics';
 import { StandardSwitch } from './StandardSwitch';
 import { productEvent } from '../lib/telemetry';
@@ -74,6 +75,7 @@ export function isAutoConnectEnabled(): boolean {
 }
 export function setAutoConnectEnabled(v: boolean) {
   try { localStorage.setItem(AUTO_KEY, v ? '1' : '0'); } catch { /* private mode */ }
+  window.dispatchEvent(new Event('sharetext:nearby-preferences'));
 }
 
 /** How long "Looking for nearby devices…" runs before the fallback shows.
@@ -134,7 +136,10 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
+export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
+  homeHost?: HTMLElement | null;
+  expanded?: boolean;
+  onOpen?: () => void;
   onStatus?: (s: string | null) => void;
   onPairingStart?: () => void;
   onUseCode: () => void;
@@ -151,7 +156,6 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
 
   const [devices, setDevices] = useState<NearbyDevice[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
-  const [expandedDevice, setExpandedDevice] = useState<string | null>(null);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [autoOn, setAutoOn] = useState<boolean>(() => isAutoConnectEnabled());
@@ -178,9 +182,32 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
      No slot (any surface without one) falls back to rendering in place. */
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => { setHost(document.getElementById('nearby-suggest-host')); }, []);
-  // Nearby visibility: who can find THIS device. Default is the simple,
-  // privacy-friendly default — visible only while ShareTexts is open.
+  // Hidden until explicitly enabled; visibility lasts ten minutes.
   const [presenceHidden, setPresenceHiddenState] = useState<boolean>(() => isPresenceHidden());
+  const changeVisibility = useCallback(() => {
+    const hidden = !isPresenceHidden();
+    setPresenceHidden(hidden);
+    setPresenceHiddenState(hidden);
+    setVisitTick(Date.now());
+  }, []);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const syncVisibility = () => { setPresenceHiddenState(isPresenceHidden()); setVisitTick(Date.now()); };
+    const syncPreferences = () => setAutoOn(isAutoConnectEnabled());
+    const syncOnline = () => setOnline(navigator.onLine);
+    window.addEventListener('sharetext:nearby-visibility', syncVisibility);
+    window.addEventListener('sharetext:nearby-preferences', syncPreferences);
+    window.addEventListener('storage', syncPreferences);
+    window.addEventListener('online', syncOnline);
+    window.addEventListener('offline', syncOnline);
+    return () => {
+      window.removeEventListener('sharetext:nearby-visibility', syncVisibility);
+      window.removeEventListener('sharetext:nearby-preferences', syncPreferences);
+      window.removeEventListener('storage', syncPreferences);
+      window.removeEventListener('online', syncOnline);
+      window.removeEventListener('offline', syncOnline);
+    };
+  }, []);
 
   /* Visibility is a DEADLINE, not a countdown: `visibleUntil()` decides
      whether we announce, and this tick only re-renders the time left. If the
@@ -205,8 +232,6 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
   // Which device a failed invite refers to — the failure card is about a
   // NAME ("Couldn't connect to iPhone"), never a bare "failed".
   const [failedDevice, setFailedDevice] = useState<NearbyDevice | null>(null);
-  // The expandable "Why isn't my device showing?" helper.
-  const [whyOpen, setWhyOpen] = useState(false);
 
   /* --- recents subscription -------------------------------------------- */
   useEffect(() => {
@@ -683,9 +708,44 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
       </AnimatePresence>
   );
 
+  const deviceGrid = shownDevices.length > 0 && (
+    <section data-testid="nearby-devices" aria-label={t('nearby.sectionTitle')} className="w-full">
+      <div className="flex flex-col gap-2 pb-2">
+        {shownDevices.map(device => <NearbyDeviceCard key={device.id} device={device}
+          trusted={isTrustedToken(device.id)} busy={busyId === device.id}
+          disabled={phase.kind !== 'idle' && phase.kind !== 'error'}
+          error={phase.kind === 'error' && failedDevice?.id === device.id ? phase.text : undefined}
+          available={devices.some(d => d.id === device.id)}
+          onConnect={() => { void handleInvite(device); }}
+          onUseCode={() => {
+            phaseRef.current = { kind: 'idle' }; setPhase(phaseRef.current); setFailedDevice(null); onUseCode();
+          }} />)}
+      </div>
+    </section>
+  );
+
+  const homePanel = <div role="region" className="mb-4 w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]" aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
+    <div className="flex items-center justify-between gap-3">
+      <button type="button" data-testid="home-nearby" onClick={onOpen}
+        className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[16px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">
+        <Wifi className="h-4 w-4 shrink-0" aria-hidden />{t('nearby.title')}
+        <span aria-hidden className="text-apple-ink-muted dark:text-white/60">↗</span>
+      </button>
+      <StandardSwitch checked={!presenceHidden} ariaLabel={t('nearby.visibleTitle')} testId="home-nearby-visibility"
+        onChange={changeVisibility} />
+    </div>
+    <p className="mb-3 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
+      {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
+    </p>
+    {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}
+    {!expanded && online && deviceGrid}
+    {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('nearby.searchingHint')}</p>}
+    {!expanded && waiting && !presenceHidden && <button type="button" onClick={onOpen} className="mt-1 min-h-11 text-[13px] font-medium text-apple-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">{t('nearby.nothingFound')}</button>}
+  </div>;
+
   return (
     <div className="w-full">
-      {host ? createPortal(suggestStrip, host) : suggestStrip}
+      {homeHost ? createPortal(homePanel, homeHost) : host ? createPortal(suggestStrip, host) : suggestStrip}
 
       {pickerHeader}
       <div className="mb-4 pr-9">
@@ -697,34 +757,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
         </p>}
       </div>
 
-      {/* Portrait first, then an in-place connect step. Three fit across;
-          partial rows are centered, never hidden in a horizontal rail. */}
-      {shownDevices.length > 0 && (
-        <section data-testid="nearby-devices" className="w-full">
-          <div className="flex flex-col gap-3 pb-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-center">
-            {shownDevices.map((device) => (
-              <NearbyDeviceCard
-                key={device.id}
-                device={device}
-                trusted={isTrustedToken(device.id)}
-                busy={busyId === device.id}
-                disabled={phase.kind !== 'idle' && phase.kind !== 'error'}
-                expanded={expandedDevice === device.id}
-                error={phase.kind === 'error' && failedDevice?.id === device.id ? phase.text : undefined}
-                available={devices.some(d => d.id === device.id)}
-                onExpand={() => { hapticTick(); setExpandedDevice(current => current === device.id ? null : device.id); }}
-                onConnect={() => { void handleInvite(device); }}
-                onUseCode={() => {
-                  phaseRef.current = { kind: 'idle' };
-                  setPhase(phaseRef.current);
-                  setFailedDevice(null);
-                  onUseCode();
-                }}
-              />
-            ))}
-          </div>
-        </section>
-      )}
+      {(expanded || !homeHost) && deviceGrid}
 
       {/* Recent devices — the memory. Live ones already sit in the Nearby
           rows; this lists the ones NOT present right now, with an honest
@@ -830,7 +863,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
               title={presenceHidden ? t('nearby.hiddenTitle') : t('nearby.visibleFor', { time: countdown })}
               hint={presenceHidden ? t('nearby.hiddenHint') : t('nearby.visibleForHint')}
               ariaLabel={t('nearby.visibleTitle')}
-              onClick={() => { setPresenceHiddenState(h => { setPresenceHidden(!h); return !h; }); }}
+              onClick={changeVisibility}
             />
             <ToggleRow
               testId="auto-connect-toggle"
@@ -850,30 +883,8 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
           networks. Collapsed it costs one line; expanded it answers the
           question support tickets are made of. */}
       {waiting && (
-        <div className="mt-2">
-          <button
-            type="button"
-            data-testid="nearby-why-toggle"
-            aria-expanded={whyOpen}
-            onClick={() => { setWhyOpen(o => !o); }}
-            className="flex items-center gap-1.5 px-1.5 -mx-1.5 my-1 min-h-[44px] min-w-[44px] text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors"
-          >
-            {t('nearby.whyTitle')}
-            <motion.span animate={{ rotate: whyOpen ? 180 : 0 }} transition={{ duration: quiet ? 0 : DUR.micro / 1000 }} className="inline-flex" aria-hidden>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-            </motion.span>
-          </button>
-          <AnimatePresence>
-            {whyOpen && (
-              <motion.ol
-                key="why-open"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={quiet ? { duration: 0 } : { duration: DUR.short / 1000 }}
-                className="overflow-hidden"
-              >
-                <div className="mt-1.5 px-3.5 py-3 rounded-[12px] bg-apple-parchment/60 dark:bg-white/[0.03] border border-apple-divider/40 dark:border-white/[0.06]">
+        <InlineDisclosure className="mt-2" testId="nearby-why-toggle" label={t('nearby.whyTitle')}>
+                <ol className="mt-1.5 px-3.5 py-3 rounded-[12px] bg-apple-parchment/60 dark:bg-white/[0.03] border border-apple-divider/40 dark:border-white/[0.06]">
                   {(['why1', 'why2', 'why3', 'why4', 'why5'] as const).map((k, i) => (
                     <li key={k} className="flex items-start gap-2.5 py-1 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 leading-snug">
                       <span className="shrink-0 w-4 h-4 mt-px rounded-full bg-apple-divider/50 dark:bg-white/[0.08] flex items-center justify-center text-[12px] font-medium text-apple-ink-muted dark:text-white/65 tnum" aria-hidden>{i + 1}</span>
@@ -886,11 +897,8 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
                       it as permanent clutter. */}
                   {/* Controls live in the main section now (see nearby-controls);
                       the helper stays pure help. */}
-                </div>
-              </motion.ol>
-            )}
-          </AnimatePresence>
-        </div>
+                </ol>
+        </InlineDisclosure>
       )}
 
       {/* Incoming requests use the same image-led card as discovery. */}
