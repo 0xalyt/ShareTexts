@@ -40,6 +40,7 @@ const zh: Dict = {
   "archive.folder": "文件夹",
   "archive.tooMany": "请添加不超过 {max} 个文件的文件夹。",
   "archive.review": "检查文件夹",
+  "archive.summary.one": "{name} · {count} 个文件 · 打包前大小：{size}",
   "archive.summary.other": "{name} · {count} 个文件 · 打包前大小：{size}",
   "archive.attach": "添加 ZIP 附件",
   "archive.preparing": "正在创建 ZIP…",

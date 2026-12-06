@@ -40,6 +40,7 @@ const ja: Dict = {
   "archive.folder": "フォルダー",
   "archive.tooMany": "ファイル数が {max} 件以下のフォルダーを添付してください。",
   "archive.review": "フォルダーを確認",
+  "archive.summary.one": "{name} · {count} 件 · ZIP 作成前のサイズ {size}",
   "archive.summary.other": "{name} · {count} 件 · ZIP 作成前のサイズ {size}",
   "archive.attach": "ZIP を添付",
   "archive.preparing": "ZIP を作成中…",
