@@ -48,6 +48,12 @@ try {
   metrics = new Metrics(ctx, { RATING_BLOCKED_HANDLES: 'BOB, @abuse' });
   assert.deepEqual((await read()).raters, [], 'Blocklist hides already submitted identities');
   assert.equal((await post({ id: first, stars: 4, handle: 'abuse' })).status, 400);
+  const third = crypto.randomUUID();
+  assert.deepEqual((await (await post({ id: third, stars: 3, handle: 'charlie' })).json()).raters, ['charlie'], 'An unrelated vote never exposes a blocked handle');
+  metrics = new Metrics(ctx, {});
+  assert.deepEqual((await read()).raters, ['charlie', 'bob'], 'A temporary block hides rather than deletes another browser opt-in');
+  await post({ id: third, stars: 3, handle: '' });
+  metrics = new Metrics(ctx, { RATING_BLOCKED_HANDLES: 'bob' });
   const avatar = handle => metrics.fetch(new Request('https://internal/ratings/avatar/' + handle));
   assert.equal((await avatar('bob')).status, 404);
   assert.equal((await avatar('https://evil.test')).status, 404);

@@ -80,11 +80,11 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
     const previous = await transaction.get<number>(key);
     const tally = await transaction.get<{ sum: number; count: number }>(TOTAL_KEY) ?? { sum: 0, count: 0 };
     const next = { sum: tally.sum - (previous ?? 0) + stars, count: tally.count + (previous === undefined ? 1 : 0) };
-    const raters = visible(await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => rater.id !== id && rater.handle !== handle);
+    const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => rater.id !== id && rater.handle !== handle);
     if (handle) raters.unshift({ id, handle });
     raters.splice(12);
     await transaction.put({ [key]: stars, [TOTAL_KEY]: next, [PUBLIC_KEY]: raters });
-    return { count: next.count, average: next.sum / next.count, raters: raters.map(rater => rater.handle) };
+    return { count: next.count, average: next.sum / next.count, raters: visible(raters).map(rater => rater.handle) };
   });
   return json(result);
 }
