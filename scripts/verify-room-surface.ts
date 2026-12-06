@@ -30,6 +30,7 @@ const nestedQuote = renderToStaticMarkup(createElement('div', null, renderRichTe
 assert.match(nestedQuote, /<blockquote\b[^>]*><a[^>]*href="https:\/\/example.org\/original"/, 'Nested reply context stays quoted and openable without recursive parsing');
 assert.doesNotMatch(nestedQuote, /&gt;/, 'Nested protocol quote markers are presentation, not visible content');
 assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> javascript:alert(1)\n> <img src=x onerror=alert(1)>'))), /href=|<img/, 'Quoted peer content stays escaped with the same URL allowlist');
+assert.doesNotThrow(() => renderRichText('> a\n'.repeat(70_000)), 'A large quoted note does not exhaust the function-argument stack');
 assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\njavascript:alert(1)'))), /href=/, 'Reply links keep the HTTP(S) allowlist');
 assert.match(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\nwww.example.org'))), /href="https:\/\/www.example.org/, 'www reply links use the existing HTTPS policy');
 console.log('PASS room surface: safe untrusted dates and openable quoted replies');

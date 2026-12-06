@@ -75,13 +75,14 @@ function renderInline(text: string, keyBase: string, out: Node[]) {
     const isLink = label !== undefined && href !== undefined;
 
     let node: Node = null;
-    if (isBold && tight(bold)) node = React.createElement('strong', { className: 'font-semibold' }, bold);
-    else if (isStrike && tight(strike)) node = React.createElement('s', { className: 'opacity-70' }, strike);
-    else if (isItalic && tight(italic)) node = React.createElement('em', null, italic);
+    const key = `${keyBase}-${n}`;
+    if (isBold && tight(bold)) node = React.createElement('strong', { key, className: 'font-semibold' }, bold);
+    else if (isStrike && tight(strike)) node = React.createElement('s', { key, className: 'opacity-70' }, strike);
+    else if (isItalic && tight(italic)) node = React.createElement('em', { key }, italic);
     else if (isCode && code.length > 0) {
       node = React.createElement(
         'code',
-        { className: 'rounded-[8px] bg-black/[0.07] px-1 py-[1px] font-mono text-[0.92em] dark:bg-white/[0.12]' },
+        { key, className: 'rounded-[8px] bg-black/[0.07] px-1 py-[1px] font-mono text-[0.92em] dark:bg-white/[0.12]' },
         code,
       );
     } else if (isLink) {
@@ -124,7 +125,7 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
     out.push(React.createElement('blockquote', {
       key: `${keyBase}-quote-${idx}`,
       className: 'st-room-quote mb-2 rounded-lg border-s-2 border-apple-divider bg-apple-parchment px-3 py-2 text-[14px] leading-relaxed text-apple-ink-muted dark:border-white/15 dark:bg-white/[0.04] dark:text-white/75',
-    }, ...content));
+    }, content));
     quotes = [];
   };
 
