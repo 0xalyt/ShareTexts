@@ -164,6 +164,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'film.summary': "在 ShareTexts 中，照片、文字、連結、PDF、ZIP 檔案和影片從手機傳到筆記型電腦。",
   'film.play': "播放短片",
   'film.pause': "暫停短片",
+  'film.sound': "短片聲音",
   'film.watch': "觀看短片",
   // home
   'home.send': '傳送',

@@ -1,13 +1,36 @@
-/* Project each card separately: a shared 3D context intersects the incoming
-   card with the receiver at arrival, cutting a seam through both surfaces. */
-.sh-world { position:absolute; inset:0; perspective:2600px; transform-style:flat; }
+.sh-stage {
+  --sh-surface:#f5f1e9;
+  --sh-screen:#f8f9fa;
+  background:#dcd8cf;
+}
+.sf-dark.sh-stage {
+  --sh-surface:#262724;
+  --sh-screen:#101010;
+  color:#f6f4ef;
+  background:#181917;
+}
+.sh-light {
+  position:absolute;
+  inset:0;
+  background:radial-gradient(ellipse at 13% -15%,#fff9e9 0%,transparent 68%),radial-gradient(ellipse at 86% 115%,#a7a194 0%,transparent 48%),linear-gradient(131deg,var(--sh-surface),transparent 70%);
+}
+.sf-dark .sh-light {
+  background:radial-gradient(ellipse at 12% -20%,#565247 0%,transparent 70%),radial-gradient(ellipse at 83% 115%,#0b0d0f 0%,transparent 58%),linear-gradient(131deg,var(--sh-surface),transparent 70%);
+}
+.sh-world { position:absolute; inset:0; perspective:2200px; transform-style:flat; }
 .sh-phone,.sh-receiver,.sh-flight { position:absolute; left:0; top:0; transform-style:preserve-3d; }
-.sh-receiver .sf-frame { overflow:hidden; }
-.sh-flight { overflow:hidden; border-radius:28px; box-shadow:0 35px 85px #00000035; }
-.sh-grid { display:grid; grid-template-columns:1fr 1fr; align-items:start; gap:24px; padding:24px; background:#f6f7fa; }
-.sf-dark .sh-grid { background:#17191d; }
-.sh-grid>div { overflow:hidden; border-radius:16px; }
+.sh-phone { z-index:1; }
+.sh-phone .ss-phone { filter:drop-shadow(20px 28px 24px #00000038); }
+.sh-receiver .sf-frame { overflow:hidden; box-shadow:0 0 0 1px #ffffff4a,18px 36px 74px #17130f44,3px 8px 12px #17130f26; }
+.sh-screen { position:relative; display:grid; place-items:center; overflow:hidden; background:var(--sh-screen); }
+.sh-receipt { display:grid; place-items:center; }
+.sh-flight { z-index:2; overflow:hidden; border-radius:28px; box-shadow:0 32px 64px #18130e45,0 5px 12px #18130e24; }
+.sh-grid { position:absolute; inset:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr)); align-items:start; gap:16px; padding:16px 24px; }
+.sh-grid>div { overflow:hidden; max-height:100%; border-radius:16px; }
 .sh-grid .sf-video-card { border-radius:16px; box-shadow:none; }
-.sh-stage .sf-frame>.ss-window__bar { background:#ffffff7a!important; }
-.sf-dark.sh-stage .sf-frame>.ss-window__bar { background:#292a2ddd!important; }
+.sh-stage .sf-frame>.ss-window__bar { background:#f5f3ed!important; }
+.sf-dark.sh-stage .sf-frame>.ss-window__bar { background:#292925!important; }
 .sf-dark.sh-stage .sf-frame .ss-window__url { background:#ffffffdf!important; }
+.sh-mark { position:absolute; inset:40px 0 auto; display:flex; align-items:center; justify-content:center; gap:16px; font-size:62px; line-height:1; letter-spacing:-.055em; font-weight:650; }
+.sh-seam { position:absolute; inset:0; z-index:3; }
+.sh-seam img { width:100%; height:100%; object-fit:cover; object-position:center 48%; }

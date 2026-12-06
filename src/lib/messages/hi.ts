@@ -64,6 +64,7 @@ const hi: Dict = {
   'film.summary': "ShareTexts में एक फ़ोटो, टेक्स्ट और लिंक, एक PDF, एक ZIP फ़ाइल और एक वीडियो फ़ोन से लैपटॉप पर पहुँचते हैं।",
   'film.play': "फ़िल्म चलाएँ",
   'film.pause': "फ़िल्म रोकें",
+  'film.sound': "फ़िल्म की आवाज़",
   'film.watch': "फ़िल्म देखें",
   'home.browsers': 'आधुनिक ब्राउज़र में चलता है',
   'home.titleSuffix': 'अपने डिवाइसों के बीच।',

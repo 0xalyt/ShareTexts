@@ -64,6 +64,7 @@ const es: Dict = {
   'film.summary': "Una foto, texto y un enlace, un PDF, un archivo ZIP y un vídeo pasan del teléfono al portátil con ShareTexts.",
   'film.play': "Reproducir vídeo",
   'film.pause': "Pausar vídeo",
+  'film.sound': "Sonido del vídeo",
   'film.watch': "Ver el vídeo",
   'home.browsers': 'Funciona en navegadores modernos',
   'home.titleSuffix': 'entre tus dispositivos.',

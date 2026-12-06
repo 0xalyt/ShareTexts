@@ -64,6 +64,7 @@ const ar: Dict = {
   'film.summary': "في ShareTexts، تنتقل صورة ونص ورابط وملف PDF وملف ZIP وفيديو من الهاتف إلى الحاسوب المحمول.",
   'film.play': "تشغيل الفيلم",
   'film.pause': "إيقاف الفيلم مؤقتًا",
+  'film.sound': "صوت الفيلم",
   'film.watch': "شاهد الفيلم",
   'home.browsers': 'يعمل في المتصفحات الحديثة',
   'home.titleSuffix': 'بين أجهزتك.',

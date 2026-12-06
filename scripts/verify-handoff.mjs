@@ -139,15 +139,19 @@ try {
           inset: (() => {
             const button = el.querySelector('.hero-film-play');
             const b = button.getBoundingClientRect();
+            const sound = el.querySelector('.hero-film-sound');
+            const s = sound.getBoundingClientRect();
             return picture.right - b.right >= 7 && picture.right - b.right <= 13 &&
               picture.bottom - b.bottom >= 7 && picture.bottom - b.bottom <= 13 &&
+              Math.abs(s.bottom - b.bottom) <= 1 && b.left - s.right >= 7 &&
+              Boolean(sound.getAttribute('aria-label')) && sound.getAttribute('aria-pressed') === 'false' &&
               Math.abs(r.height - picture.height) <= 2.1 && !button.textContent.trim() &&
               Boolean(button.getAttribute('aria-label')) && !el.querySelector('.hero-film-controls');
           })(),
           overflow: document.documentElement.scrollWidth > window.innerWidth,
         };
       });
-      check(`${locale}/${width}: the intact film has one accessible inset control and no extra bar or backdrop`, facts.framing && facts.bare && facts.inset && !facts.clipped && !facts.overflow);
+      check(`${locale}/${width}: the intact film has two accessible inset controls and no extra bar or backdrop`, facts.framing && facts.bare && facts.inset && !facts.clipped && !facts.overflow);
       const proof = page.locator('.landing-proof');
       await proof.scrollIntoViewIfNeeded();
       check(`${locale}/${width}: three original, non-interactive illustrations explain the linear handoff`,
