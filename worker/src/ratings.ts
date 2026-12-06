@@ -41,7 +41,7 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
       const bytes = new Uint8Array(size);
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-      return new Response(bytes, { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'public, max-age=300' } });
+      return new Response(bytes, { headers: { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=63072000; includeSubDomains', 'Cache-Control': 'public, max-age=300' } });
     } catch { return json({ error: 'avatar unavailable' }, 404); }
   }
   if (request.method === 'GET') {

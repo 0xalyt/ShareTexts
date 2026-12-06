@@ -480,7 +480,11 @@ const routes = {
       if (!(await rateLimited(env, request.method === 'POST' ? 'push' : 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again shortly.' }, 429, cors);
       if (request.method === 'POST' && Number(request.headers.get('content-length')) > 128) return json({ error: 'bad request' }, 400, cors);
       const response = await env.METRICS.get(env.METRICS.idFromName('metrics')).fetch(new Request('https://internal/ratings', request));
-      if (!response.ok) return new Response(response.body, { status: response.status, headers: { 'content-type': 'application/json', ...cors } });
+      if (!response.ok) {
+        const out = new Response(response.body, response);
+        for (const [key, value] of Object.entries(cors)) out.headers.set(key, value);
+        return out;
+      }
       const payload: unknown = await response.json();
       ratingsCache = { at: Date.now(), payload };
       return json(payload, 200, { ...cors, 'Cache-Control': 'no-store' });

@@ -22,6 +22,8 @@ const LIFETIME_ROOMS_KEY = 'lifetime:rooms.created';
  *     volumes, never individuals.
  * Room Durable Objects fire events via a best-effort helper that no-ops when
  * the binding is absent (e.g. the emulator test harness).
+ * Public ratings use a separate key namespace in this existing object;
+ * unlike counters, votes persist and can include an optional public handle.
  */
 export class Metrics extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {

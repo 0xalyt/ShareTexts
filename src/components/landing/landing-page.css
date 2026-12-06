@@ -263,6 +263,15 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-file-fan > span { display: grid; place-items: center; width: 72px; height: 100px; border: 1px solid var(--color-apple-divider); border-radius: 8px; background: var(--color-apple-canvas); box-shadow: 0 4px 8px #00000008; }
 .landing-file-fan > span:first-child { transform: rotate(-14deg) translate(12px,8px); }
 .landing-file-fan > span:last-child { transform: rotate(14deg) translate(-12px,8px); }
+.landing-file-fan > span { transition: transform 200ms cubic-bezier(.165,.84,.44,1); }
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .landing-files-art:hover .landing-file-fan > span:first-child { transform: translate(-4px,-12px) rotate(-20deg); }
+  .landing-files-art:hover .landing-file-fan > span:nth-child(2) { transform: translateY(-20px); }
+  .landing-files-art:hover .landing-file-fan > span:last-child { transform: translate(4px,-12px) rotate(20deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-file-fan > span { transition: none; }
+}
 .landing-file-fan svg { width: 28px; height: 28px; }
 .landing-folder { position: relative; display: flex; align-items: end; justify-content: space-between; width: 184px; height: 104px; padding: 20px; margin-top: 72px; border-radius: 8px 16px 16px 16px; border: 1px solid var(--color-apple-divider); background: var(--color-apple-parchment); box-shadow: 0 12px 20px #00000008; }
 .landing-folder::before { content: ''; position: absolute; width: 72px; height: 16px; top: -16px; inset-inline-start: -1px; border: 1px solid var(--color-apple-divider); border-bottom: none; border-radius: 8px 12px 0 0; background: var(--color-apple-parchment); }
