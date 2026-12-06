@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useTheme } from '../lib/theme';
@@ -11,7 +12,7 @@ import {
   Send, Download, QrCode, Link as Link2, Copy,
   RefreshCw, LogOut, Smartphone,
   Sun, Moon, FileText,
-  Info, Clock,
+  Info, Clock, Settings, Bookmark, X,
 } from 'lucide-react';
 import { Gauge, Activity, Languages } from 'lucide-react';
 import { IconButton3D } from './IconButton3D';
@@ -21,6 +22,8 @@ import { formatBytes } from '../lib/utils';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { getNetStats, describeRoute } from '../lib/netStats';
 import { useScrollFade } from '../lib/useScrollFade';
+import { useFocusTrap } from '../lib/useFocusTrap';
+import { hasOpenLayer } from '../lib/layers';
 
 /**
  * CommandBar — the app's whole surface, one ⌘K away.
@@ -65,9 +68,11 @@ export interface CommandBarProps {
    *  the DOM (the file's contract: every action is a real handler). */
   onSpace?: (which: 'create' | 'join') => void;
   onEditDeviceName?: () => void;
+  onSettings?: () => void;
+  onSaved?: () => void;
 }
 
-export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName }: CommandBarProps = {}) {
+export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSettings, onSaved }: CommandBarProps = {}) {
   const { t, lang, setLang } = useI18n();
   const { session, createSession, requestReconnect, abandonSession } = useSession();
   const { resolved, setChoice } = useTheme();
@@ -84,9 +89,15 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const [index, setIndex] = useState(0);
   const [subOpen, setSubOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  // This frequent keyboard surface opens and closes without choreography.
-  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
+  const close = useCallback(() => setOpen(false), [setOpen]);
+  const back = useCallback(() => {
+    if (subOpen || statsOpen || diagOpen) {
+      setSubOpen(false); setStatsOpen(false); setDiagOpen(false);
+    } else close();
+  }, [subOpen, statsOpen, diagOpen, close]);
+  const panelRef = useFocusTrap(open, back);
   const inRoom = !!session.roomId;
 
   const connected = session.partnerConnected && session.connectionType !== 'disconnected';
@@ -95,45 +106,54 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   // conflicts with text entry, and GitHub/Slack-style palettes do the same.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        if (!open && hasOpenLayer()) return;
         e.preventDefault();
         setOpen(o => !o);
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === ',' && onSettings && !hasOpenLayer()) {
+        e.preventDefault();
+        onSettings();
+      } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !open && !hasOpenLayer()) {
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+        e.preventDefault();
+        setOpen(true);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setOpen]);
+  }, [setOpen, open, onSettings]);
 
   // Focus the input on open; restore focus on close.
   useEffect(() => {
     if (open) {
-      prevFocusRef.current = document.activeElement as HTMLElement;
+      openerRef.current = document.activeElement as HTMLElement | null;
+      pointerRef.current = null;
       setQuery('');
       setIndex(0);
       setSubOpen(false);
+      setStatsOpen(false);
+      setDiagOpen(false);
       const raf = requestAnimationFrame(() => inputRef.current?.focus());
       return () => cancelAnimationFrame(raf);
     }
-    prevFocusRef.current?.focus?.();
-    prevFocusRef.current = null;
   }, [open]);
 
-  const close = useCallback(() => setOpen(false), [setOpen]);
-
-  // Escape closes submenu first, then the bar. (No capture-phase pointerdown
-  // closer — that was swallowing row clicks. The backdrop handles outside.)
+  // The trap owns Escape. Swapping a column must move focus with the content,
+  // not leave it on the removed search field (or restore the page behind).
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (subOpen) setSubOpen(false);
-        else close();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, subOpen, close]);
+    const raf = requestAnimationFrame(() => {
+      const target = subOpen
+        ? panelRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')
+        : statsOpen || diagOpen
+          ? panelRef.current?.querySelector<HTMLElement>('button')
+          : inputRef.current;
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, subOpen, statsOpen, diagOpen, panelRef]);
 
   const commands = useMemo<Cmd[]>(() => {
     const list: Cmd[] = [];
@@ -235,6 +255,16 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         keywords: 'appearance dark light theme toggle',
         run: () => setChoice(resolved === 'dark' ? 'light' : 'dark'),
       },
+      ...(onSettings ? [{
+        id: 'settings', label: t('settings.title'), group: t('command.group.settings'),
+        icon: <Settings className="w-4 h-4" />, keywords: 'preferences accessibility keyboard settings',
+        run: onSettings,
+      }] : []),
+      ...(onSaved ? [{
+        id: 'saved', label: t('saved.title'), group: t('command.group.actions'),
+        icon: <Bookmark className="w-4 h-4" />, keywords: 'saved bookmarks library downloads',
+        run: onSaved,
+      }] : []),
       {
         id: 'language', label: t('lang.menu'), group: t('command.group.settings'),
         icon: <Languages className="w-4 h-4" />, keywords: 'locale translate',
@@ -279,7 +309,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       },
     );
     return list;
-  }, [inRoom, connected, t, lang, resolved, createSession, requestReconnect, abandonSession, setChoice, session.roomId, session.messages, session.deviceName, onSpace, onEditDeviceName]);
+  }, [inRoom, connected, t, lang, resolved, createSession, requestReconnect, abandonSession, setChoice, session.roomId, session.messages, session.deviceName, onSpace, onEditDeviceName, onSettings, onSaved]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -287,35 +317,8 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     return commands.filter(c => fuzzy(q, `${c.label} ${c.keywords ?? ''} ${c.group}`));
   }, [commands, query]);
 
-  // Keep the selection inside bounds as the filter narrows.
-  useEffect(() => { setIndex(i => Math.min(i, Math.max(0, filtered.length - 1))); }, [filtered.length]);
-
-  // Edge-aware fades for the two list views (language menu + command list):
-  // armed only while the view can actually scroll, never mid-list.
-  const langListRef = useScrollFade<HTMLDivElement>();
-  const cmdListRef = useScrollFade<HTMLDivElement>();
-
-  const runCmd = (cmd: Cmd) => {
-    if (cmd.opensSub) { if (cmd.id === 'stats') setStatsOpen(true); else if (cmd.id === 'diagnostics') setDiagOpen(true); else setSubOpen(true); return; }
-    // Close FIRST (synchronously), then run — the action targets state that
-    // assumes the palette is gone, and focus restoration happens before the
-    // command's own focus changes. The run lands on the NEXT frame so the
-    // palette's exit is already underway when the room panel appears.
-    close();
-    requestAnimationFrame(() => cmd.run());
-  };
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (subOpen || statsOpen || diagOpen) {
-      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); }
-      return; // submenu owns the keys while open
-    }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % Math.max(1, filtered.length)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length)); }
-    else if (e.key === 'Enter') { e.preventDefault(); const cmd = filtered[index]; if (cmd) runCmd(cmd); }
-  };
-
-  // Group ordering for display.
+  // Keyboard selection, aria-activedescendant and Enter must use the same
+  // grouped order that is painted, not the command factory's insertion order.
   const groups = useMemo(() => {
     const map = new Map<string, Cmd[]>();
     for (const c of filtered) {
@@ -325,24 +328,70 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     }
     return [...map.entries()];
   }, [filtered]);
+  const results = useMemo(() => groups.flatMap(([, cmds]) => cmds), [groups]);
+
+  // Keep the selection inside bounds as the filter narrows.
+  useEffect(() => { setIndex(i => Math.min(i, Math.max(0, filtered.length - 1))); }, [filtered.length]);
+
+  // Edge-aware fades for the two list views (language menu + command list):
+  // armed only while the view can actually scroll, never mid-list.
+  const langListRef = useScrollFade<HTMLDivElement>();
+  const cmdListRef = useScrollFade<HTMLDivElement>();
+  useEffect(() => {
+    if (open && !subOpen && !statsOpen && !diagOpen) {
+      document.getElementById(`command-option-${results[index]?.id}`)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [index, results, open, subOpen, statsOpen, diagOpen]);
+
+  const runCmd = (cmd: Cmd) => {
+    if (cmd.opensSub) { if (cmd.id === 'stats') setStatsOpen(true); else if (cmd.id === 'diagnostics') setDiagOpen(true); else setSubOpen(true); return; }
+    // Close FIRST (synchronously), then run — the action targets state that
+    // assumes the palette is gone, and focus restoration happens before the
+    // command's own focus changes. The run lands on the NEXT frame so the
+    // palette's exit is already underway when the room panel appears.
+    close();
+    requestAnimationFrame(() => {
+      // A new sheet must capture the page trigger, not a removed palette row.
+      if (openerRef.current?.isConnected) openerRef.current.focus({ preventScroll: true });
+      cmd.run();
+    });
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    if (subOpen || statsOpen || diagOpen) {
+      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); }
+      return; // submenu owns the keys while open
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % Math.max(1, filtered.length)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length)); }
+    else if (e.key === 'Home') { e.preventDefault(); setIndex(0); }
+    else if (e.key === 'End') { e.preventDefault(); setIndex(Math.max(0, filtered.length - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); const cmd = results[index]; if (cmd) runCmd(cmd); }
+  };
 
   // Flat index space for arrow keys across groups.
   let flatIdx = -1;
 
   return (
     <>
-      {open && (
+      {open && createPortal((
         <div
           className="fixed inset-0 z-[80] bg-black/25 dark:bg-black/55 flex items-start justify-center pt-[10vh] sm:pt-[12vh] px-4"
           role="dialog"
           aria-modal="true"
           aria-label={t('command.title')}
+          onKeyDown={(e) => {
+            if ((subOpen || statsOpen || diagOpen) && e.key === 'ArrowLeft') { e.preventDefault(); back(); }
+          }}
           // Backdrop click closes; clicks inside the panel stop propagation.
           onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}
         >
           <div
             ref={panelRef}
-            className="w-full max-w-[560px] rounded-[24px] bg-apple-canvas dark:bg-surface-dark border border-apple-divider/60 dark:border-white/[0.08] shadow-sheet overflow-hidden"
+            tabIndex={-1}
+            data-testid="command-palette"
+            className="w-full max-w-[560px] max-h-[80dvh] rounded-[24px] bg-apple-canvas dark:bg-surface-dark border border-apple-divider/60 dark:border-white/[0.08] shadow-sheet overflow-y-auto overscroll-contain outline-none"
             onPointerDown={(e) => e.stopPropagation()}
           >
             {statsOpen ? (
@@ -363,11 +412,21 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                     <AlloSymbol name="left" size={16} /> {t('command.title')}
                   </button>
                 </div>
-                <div role="listbox" aria-label={t('lang.menu')} ref={langListRef} className="st-scroll-fade-y max-h-[52vh] overflow-y-auto p-2">
+                <div role="menu" aria-label={t('lang.menu')} ref={langListRef} className="st-scroll-fade-y max-h-[52dvh] overflow-y-auto p-2" onKeyDown={(e: React.KeyboardEvent<HTMLDivElement>) => {
+                  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+                  e.preventDefault();
+                  const rows = Array.from((e.currentTarget as HTMLDivElement).querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
+                  const current = rows.indexOf(document.activeElement as HTMLButtonElement);
+                  const next = e.key === 'Home' ? 0 : e.key === 'End' ? rows.length - 1 : (current + (e.key === 'ArrowUp' ? -1 : 1) + rows.length) % rows.length;
+                  rows[next]?.focus();
+                }}>
                   {LANGS.map((l) => (
                     <button
                       key={l.code}
                       lang={l.code}
+                      role="menuitemradio"
+                      aria-checked={l.code === lang}
+                      tabIndex={l.code === lang ? 0 : -1}
                       onClick={() => { setLang(l.code); close(); }}
                       className={cn(
                         'w-full flex items-center justify-between px-3.5 py-2.5 rounded-[12px] text-[16px] transition-colors',
@@ -389,20 +448,23 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                   <input
                     ref={inputRef}
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => { setQuery(e.target.value); setIndex(0); }}
                     onKeyDown={onKeyDown}
                     placeholder={t('command.placeholder')}
                     aria-label={t('command.placeholder')}
                     role="combobox"
                     aria-expanded="true"
                     aria-controls="commandbar-list"
+                    aria-autocomplete="list"
+                    aria-activedescendant={results[index] ? `command-option-${results[index].id}` : undefined}
+                    autoComplete="off"
                     className="w-full bg-transparent py-4 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted dark:placeholder:text-white/65 outline-none"
                   />
-                  <kbd className="shrink-0 px-1.5 py-0.5 rounded-[8px] border border-black/[0.08] dark:border-white/[0.09] text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
+                  <button type="button" onClick={close} aria-label={t('common.close')} className="shrink-0 min-h-11 min-w-11 rounded-full flex items-center justify-center hover:bg-black/[0.04] dark:hover:bg-white/[0.06]"><X size={16} aria-hidden /></button>
                 </div>
                 <div id="commandbar-list" role="listbox" ref={cmdListRef} className="st-scroll-fade-y max-h-[46vh] overflow-y-auto p-2">
                   {filtered.length === 0 && (
-                    <p className="px-3.5 py-8 text-[13px] text-apple-ink-muted dark:text-white/65 text-center">{t('command.noResults')}</p>
+                    <p role="status" className="px-3.5 py-8 text-[13px] text-apple-ink-muted dark:text-white/65 text-center">{t('command.noResults')}</p>
                   )}
                   {groups.map(([group, cmds]) => (
                     <div key={group} role="group" aria-label={group} className="mb-1.5 last:mb-0">
@@ -413,10 +475,19 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                         return (
                           <button
                             key={cmd.id}
+                            id={`command-option-${cmd.id}`}
+                            type="button"
+                            tabIndex={-1}
                             role="option"
                             aria-selected={active}
-                            onMouseEnter={() => setIndex(filtered.indexOf(cmd))}
-                            onMouseMove={() => setIndex(filtered.indexOf(cmd))}
+                            onPointerMove={(e) => {
+                              // Auto-scroll can move a row under a stationary
+                              // pointer. Compare portable viewport coordinates.
+                              if (e.pointerType === 'touch') return;
+                              const last = pointerRef.current;
+                              pointerRef.current = { x: e.clientX, y: e.clientY };
+                              if (!last || last.x !== e.clientX || last.y !== e.clientY) setIndex(results.indexOf(cmd));
+                            }}
                             onClick={() => runCmd(cmd)}
                             className={cn(
                               'w-full flex items-center gap-3 px-3 py-2.5 rounded-[12px] text-[16px] text-left transition-colors duration-100',
@@ -448,7 +519,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
             )}
           </div>
         </div>
-      )}
+      ), document.body)}
     </>
   );
 }

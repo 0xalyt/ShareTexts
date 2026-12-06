@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const zh: Dict = {
+  'settings.shortcuts': "键盘快捷键",
+  'saved.previewUnavailable': "无法预览此图片。你仍可下载已保存的文件。",
+  'saved.noMatches': "没有符合此搜索的已保存项目。",
+  'settings.shortcutsHint': "连接键盘后，无需鼠标也能轻松操作。",
   "activity.complete": "传输完成",
   "activity.needsAttention": "需要处理",
   "activity.view": "查看传输：{name}",

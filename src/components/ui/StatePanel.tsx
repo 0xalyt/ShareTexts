@@ -73,7 +73,7 @@ export function StatePanel({
     <div
       data-testid={testId}
       data-state={kind}
-      role={kind === 'loading' ? 'status' : undefined}
+      role={kind === 'loading' ? 'status' : kind === 'error' ? 'alert' : undefined}
       aria-busy={kind === 'loading' || undefined}
       aria-live={kind === 'loading' ? 'polite' : undefined}
       className={cn(

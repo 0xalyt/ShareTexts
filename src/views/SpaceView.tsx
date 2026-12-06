@@ -440,6 +440,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [codeState, setCodeState] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+  const codeRef = useRef<HTMLInputElement>(null);
   const [duration, setDuration] = useState(24 * HOUR);
   const [remind, setRemind] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -450,6 +451,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
   const setCodeTyped = (raw: string) => {
     const next = normalizeSpaceCode(raw).slice(0, CODE_LENGTH);
     setCode(next);
+    setError(null);
     if (!next) setCodeState('idle');
   };
 
@@ -473,11 +475,18 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
 
   const generateCode = () => {
     setCode(generateSpaceCode());
+    setError(null);
     setCodeState('checking');
   };
 
   const create = async () => {
     if (busy) return;
+    if (code && (!isValidSpaceCode(code) || codeState === 'taken')) {
+      setError(t(codeState === 'taken' ? 'space.codeTaken' : 'space.codeInvalid'));
+      codeRef.current?.focus();
+      codeRef.current?.select();
+      return;
+    }
     setBusy(true);
     setError(null);
     const reminderPermission = remind && support === 'supported' ? requestReminderPermission() : Promise.resolve(false);
@@ -501,6 +510,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
       if (e instanceof SpaceApiError && e.message.includes('already in use')) {
         setError(t('space.codeTaken'));
         setCodeState('taken');
+        codeRef.current?.focus();
       } else {
         setError(t('space.errCreate'));
       }
@@ -523,7 +533,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
             id="space-code"
             value={formatSpaceCode(code)}
             onChange={e => setCodeTyped(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void create(); } }}
             placeholder="ABCD-72QK"
             inputMode="text"
             autoCapitalize="characters"
@@ -531,7 +541,9 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
             spellCheck={false}
             maxLength={9}
             autoFocus
-            aria-describedby="space-code-hint"
+            ref={codeRef}
+            aria-invalid={codeState === 'invalid' || codeState === 'taken' || undefined}
+            aria-describedby="space-code-hint space-create-error"
             className="flex-1 min-w-0 rounded-[12px] border border-apple-divider dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-3.5 py-2.5 text-[16px] st-code font-sans font-medium tracking-[0.12em] uppercase text-apple-ink dark:text-white placeholder:text-apple-ink-muted/40 dark:placeholder:text-white/25 outline-none focus:ring-2 focus:ring-azure-500/40"
             data-testid="space-code-input"
           />
@@ -587,7 +599,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
           id="space-name"
           value={name}
           onChange={e => setName(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void create(); } }}
           placeholder={t('space.namePlaceholder')}
           maxLength={80}
           className="mt-1.5 w-full rounded-[12px] border border-apple-divider dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-3.5 py-2.5 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted/60 dark:placeholder:text-white/30 outline-none focus:ring-2 focus:ring-azure-500/40"
@@ -608,7 +620,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
           </div>
         </details>
 
-        {error && <p className="mt-3 text-[13px] text-red-600 dark:text-red-400" role="alert">{error}</p>}
+        <p id="space-create-error" className="mt-3 min-h-10 text-[13px] text-status-danger" role="alert">{error}</p>
 
         <TactileButton
           onClick={() => void create()}
@@ -680,6 +692,8 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
       if (!parsed) {
         setError(t('space.joinBadCode'));
         setBusy(false);
+        inputRef.current?.focus();
+        inputRef.current?.select();
         return;
       }
       await joinSpace(parsed.spaceId, parsed.token);
@@ -705,7 +719,7 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
           ref={inputRef}
           value={formatSpaceCode(code)}
           onChange={e => setCodeTyped(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && code.trim() && !busy) void go(); }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && code.trim() && !busy) { e.preventDefault(); void go(); } }}
           placeholder="ABCD-72QK"
           inputMode="text"
           autoCapitalize="characters"
@@ -713,12 +727,13 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
           spellCheck={false}
           maxLength={9}
           aria-label={t('space.codeLabel')}
+          aria-invalid={!!error || undefined}
           aria-describedby="space-join-status"
           className="mt-4 w-full rounded-[12px] border border-apple-divider dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-4 py-3.5 text-[20px] st-code font-sans font-medium tracking-[0.14em] uppercase text-center text-apple-ink dark:text-white placeholder:text-apple-ink-muted/40 dark:placeholder:text-white/25 outline-none focus:ring-2 focus:ring-azure-500/40"
           data-testid="space-join-code-input"
           autoFocus
         />
-        {error && <p className="mt-3 text-[13px] text-red-600 dark:text-red-400" role="alert">{error}</p>}
+        <p id="space-join-status" className="mt-3 min-h-10 text-[13px] text-status-danger" role="alert">{error}</p>
         <TactileButton
           onClick={() => void go()}
           disabled={!code.trim()}

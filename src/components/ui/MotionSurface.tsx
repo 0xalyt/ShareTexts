@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { animate, motion, useIsPresent, type DOMKeyframesDefinition } from 'motion/react';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { usePointerMotionIntent } from '../../lib/motionIntent';
+import { DUR, EASE } from '../../lib/motion/tokens';
 
 /** Structural motion belongs to the opening action, not a later pointer
  * event. Exiting surfaces may remain visible, but never own input or focus. */
@@ -12,6 +13,11 @@ export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentPro
     const pointerIntent = usePointerMotionIntent();
     const [pointerEntry] = useState(() => pointerIntent);
     const quiet = reduced || !pointerEntry || !pointerIntent;
+    // Keyboard actions remain instant. Pointer-opened surfaces retain a
+    // short dissolve under reduced motion, never travel or scale.
+    const dissolve = reduced && pointerEntry && pointerIntent;
+    const reducedInitial = initial && typeof initial === 'object' && !Array.isArray(initial) && 'opacity' in initial
+      ? { opacity: initial.opacity } : false;
     const element = useRef<HTMLDivElement>(null);
     const wasQuiet = useRef(quiet);
     useImperativeHandle(ref, () => element.current!, []);
@@ -29,9 +35,9 @@ export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentPro
         {...props}
         ref={element}
         data-motion-entry={pointerEntry ? 'pointer' : 'quiet'}
-        initial={quiet ? false : initial}
-        exit={exit === undefined ? undefined : quiet ? { opacity: 0, transition: { duration: 0 } } : exit}
-        transition={quiet ? { duration: 0 } : transition}
+        initial={dissolve ? reducedInitial : quiet ? false : initial}
+        exit={exit === undefined ? undefined : dissolve ? { opacity: 0 } : quiet ? { opacity: 0, transition: { duration: 0 } } : exit}
+        transition={dissolve ? { duration: DUR.micro / 1000, ease: EASE.out } : quiet ? { duration: 0 } : transition}
         inert={!present || props.inert}
         style={{ ...style, pointerEvents: present ? style?.pointerEvents : 'none' }}
       />
