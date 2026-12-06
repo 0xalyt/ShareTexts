@@ -29,7 +29,7 @@ export class Metrics extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/ratings' || url.pathname.startsWith('/ratings/avatar/')) {
-      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES);
+      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES, request.headers.get('X-Rating-New-Allowed') === '1');
     }
     if (url.pathname === '/event' && request.method === 'POST') {
       return this.event(request);

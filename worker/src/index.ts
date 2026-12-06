@@ -477,9 +477,15 @@ const routes = {
       // Cached reads do not call either Durable Object. No migration or new
       // binding: ratings use the existing Metrics object's durable storage.
       if (request.method === 'GET' && ratingsCache && Date.now() - ratingsCache.at < 60_000) return json(ratingsCache.payload, 200, cors);
-      if (!(await rateLimited(env, request.method === 'POST' ? 'rating' : 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again later.' }, 429, cors);
+      if (!(await rateLimited(env, request.method === 'POST' ? 'push' : 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again later.' }, 429, cors);
       if (request.method === 'POST' && Number(request.headers.get('content-length')) > 128) return json({ error: 'bad request' }, 400, cors);
-      const response = await env.METRICS.get(env.METRICS.idFromName('metrics')).fetch(new Request('https://internal/ratings', request));
+      // Exhaustion may block NEW votes, never an existing voter's opt-out.
+      // Only the DO can tell these apart atomically. Overwrite the internal
+      // header so callers cannot supply their own quota decision.
+      const allowNewVote = request.method === 'POST' && await rateLimited(env, 'rating', clientIp(request));
+      const internalRequest = new Request('https://internal/ratings', request);
+      internalRequest.headers.set('X-Rating-New-Allowed', allowNewVote ? '1' : '0');
+      const response = await env.METRICS.get(env.METRICS.idFromName('metrics')).fetch(internalRequest);
       if (!response.ok) {
         const out = new Response(response.body, response);
         for (const [key, value] of Object.entries(cors)) out.headers.set(key, value);

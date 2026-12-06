@@ -26,7 +26,7 @@ try {
   const ctx = { storage };
   let metrics = new Metrics(ctx, {});
   const read = () => metrics.fetch(new Request('https://internal/ratings')).then(response => response.json());
-  const post = body => metrics.fetch(new Request('https://internal/ratings', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));
+  const post = body => metrics.fetch(new Request('https://internal/ratings', { method: 'POST', headers: { 'X-Rating-New-Allowed': '1' }, body: typeof body === 'string' ? body : JSON.stringify(body) }));
   const first = crypto.randomUUID();
   const second = crypto.randomUUID();
   assert.deepEqual(await read(), { count: 0, average: null, raters: [] });
@@ -93,13 +93,21 @@ try {
     METRICS: { idFromName: name => name, get: () => metrics },
     REGISTRY: { idFromName: name => name, get: () => registry },
   };
-  const apiVote = () => worker.fetch(new Request('https://worker.test/ratings', {
-    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.244', 'Content-Type': 'application/json', Origin: 'http://localhost:3311' },
-    body: JSON.stringify({ id: crypto.randomUUID(), stars: 5 }),
+  const apiId = crypto.randomUUID();
+  const apiVote = (id = crypto.randomUUID(), handle = 'api_fixture', stars = 5) => worker.fetch(new Request('https://worker.test/ratings', {
+    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.244', 'Content-Type': 'application/json', Origin: 'http://localhost:3311', 'X-Rating-New-Allowed': '1' },
+    body: JSON.stringify({ id, stars, handle }),
   }), env);
-  for (let i = 0; i < 5; i++) assert.equal((await apiVote()).status, 200);
+  for (let i = 0; i < 4; i++) assert.equal((await apiVote()).status, 200);
+  assert.equal((await apiVote(apiId)).status, 200);
   const countBeforeLimit = (await read()).count;
   assert.equal((await apiVote()).status, 429, 'Fresh caller tokens cannot bypass the dedicated five-per-day quota');
+  const optOut = await apiVote(apiId, '', 1);
+  assert.equal(optOut.status, 200, 'An existing voter can clear a handle and update stars after exhausting the daily quota');
+  const removed = await optOut.json();
+  assert.equal(removed.count, countBeforeLimit);
+  assert.ok(!removed.raters.includes('api_fixture'), 'Opt-out actually removes the public handle');
+  assert.equal((await apiVote()).status, 429, 'An update does not replenish the new-vote quota and forged internal headers cannot bypass it');
   const realNow = Date.now;
   try {
     const now = realNow();

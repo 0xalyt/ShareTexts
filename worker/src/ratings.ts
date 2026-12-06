@@ -8,7 +8,7 @@ const TOTAL_KEY = 'ratings:total';
 /** Optional public identity is separate from the numeric browser vote. Never
  * return browser IDs. An operator can hide an abusive handle without editing
  * stored votes via the comma-separated RATING_BLOCKED_HANDLES Worker variable. */
-export async function ratings(request: Request, storage: DurableObjectStorage, blocklist = ''): Promise<Response> {
+export async function ratings(request: Request, storage: DurableObjectStorage, blocklist = '', allowNewVote = false): Promise<Response> {
   const blocked = new Set(blocklist.toLowerCase().split(',').map(value => value.trim().replace(/^@/, '')));
   const visible = (raters: Rater[]) => raters.filter(rater => !blocked.has(rater.handle));
   const url = new URL(request.url);
@@ -78,6 +78,7 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
   const result = await storage.transaction(async transaction => {
     const key = 'ratings:vote:' + id;
     const previous = await transaction.get<number>(key);
+    if (previous === undefined && !allowNewVote) return null;
     const tally = await transaction.get<{ sum: number; count: number }>(TOTAL_KEY) ?? { sum: 0, count: 0 };
     const next = { sum: tally.sum - (previous ?? 0) + stars, count: tally.count + (previous === undefined ? 1 : 0) };
     const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => rater.id !== id && rater.handle !== handle);
@@ -86,5 +87,5 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
     await transaction.put({ [key]: stars, [TOTAL_KEY]: next, [PUBLIC_KEY]: raters });
     return { count: next.count, average: next.sum / next.count, raters: visible(raters).map(rater => rater.handle) };
   });
-  return json(result);
+  return result ? json(result) : json({ error: 'Too many ratings. Try again later.' }, 429);
 }
