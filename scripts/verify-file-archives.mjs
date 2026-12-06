@@ -76,6 +76,33 @@ try {
     await review.waitFor();
   }
   const waitForTriggerFocus = () => sender.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'add-attachment');
+  const composer = sender.getByTestId('composer').first();
+  await composer.fill('Draft before drop');
+  await sender.waitForFunction(() => [...document.querySelectorAll('[data-testid="send"]')].some(button => !button.disabled));
+  await composer.evaluate(element => {
+    element.focus();
+    const file = new File(['drop'], 'only.txt');
+    const child = { name: file.name, isFile: true, file: resolve => queueMicrotask(() => resolve(file)) };
+    const item = { webkitGetAsEntry: () => ({
+      name: 'dropped', isDirectory: true,
+      createReader() {
+        let entries = [child];
+        return { readEntries(resolve) {
+          const batch = entries;
+          entries = [];
+          queueMicrotask(() => resolve(batch));
+        } };
+      },
+    }) };
+    const drop = new DragEvent('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { items: [item], files: [file] } });
+    element.dispatchEvent(drop);
+  });
+  await review.getByText('dropped.zip · 1 file · 4 Bytes before archiving', { exact: true }).waitFor();
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  await sender.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'composer');
+  await composer.clear();
+  console.log('PASS closing a dropped-folder review restores focus to the composer');
   await chooseFolder('single');
   assert.match(await review.innerText(), /single\.zip · 1 file · 4 Bytes/);
   await review.getByRole('button', { name: 'Cancel' }).click();

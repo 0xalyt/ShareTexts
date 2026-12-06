@@ -115,6 +115,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
   const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
   const [folder, setFolder] = useState<FolderSelection | null>(null);
+  const folderFromPicker = useRef(false);
   const [folderBusy, setFolderBusy] = useState(false);
   const folderOperation = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
@@ -694,12 +695,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   }, [attachments.length, t]);
   const folderIntake = useRef({ addFiles, slots: 0, t });
   folderIntake.current = { addFiles, slots: draftReady ? MAX_ATTACHMENTS - attachments.length : 0, t };
-  const reviewFolder = (selection: FolderSelection) => {
+  const reviewFolder = (selection: FolderSelection, fromPicker: boolean) => {
     const name = archiveName(selection.name);
     if (!selection.files.length) setErrorMsg(t('archive.empty'));
     else if (selection.size > MAX_ROOM_FILE_BYTES) setErrorMsg(t('attach.tooLarge', { name }));
     else if (!folderIntake.current.slots) setErrorMsg(t('attach.max', { max: MAX_ATTACHMENTS }));
-    else { setErrorMsg(null); setFolder(selection); }
+    else {
+      folderFromPicker.current = fromPicker;
+      setErrorMsg(null);
+      setFolder(selection);
+    }
   };
   const runFolderOperation = async (name: string, work: (signal: AbortSignal) => Promise<void>) => {
     if (folderOperation.current) return;
@@ -856,7 +861,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       } else {
         void runFolderOperation(archiveName(directory.name), async signal => {
           const selection = await readDroppedFolder(directory, signal);
-          if (!signal.aborted) reviewFolder(selection);
+          if (!signal.aborted) reviewFolder(selection, false);
         });
       }
       return;
@@ -1639,7 +1644,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 const files = Array.from(selection ?? [], (file: File) => ({ file, path: file.webkitRelativePath }));
                 e.currentTarget.value = '';
                 if (!files.length || folderOperation.current) return;
-                reviewFolder({ name: files[0].path.split('/')[0], files, size: files.reduce((total, { file }) => total + file.size, 0) });
+                reviewFolder({ name: files[0].path.split('/')[0], files, size: files.reduce((total, { file }) => total + file.size, 0) }, true);
               }}
             />}
           </div>
@@ -1889,7 +1894,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         cancelLabel={t('action.cancel')}
         onConfirm={confirmFolder}
         onCancel={() => setFolder(null)}
-        returnFocusTo={() => plusButtonRef.current}
+        returnFocusTo={() => folderFromPicker.current ? plusButtonRef.current : null}
         destructive={false}
       />
       {/* Settings — theme, language, stay connected, reconnection. */}
