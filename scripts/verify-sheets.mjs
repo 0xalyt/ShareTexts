@@ -269,6 +269,13 @@ for (const [command, sheet] of [['saved', 'saved-overlay'], ['settings', 'settin
   const search = home.getByRole('combobox');
   await search.waitFor();
   await search.focus();
+  const options = home.locator('#commandbar-list [role="option"]');
+  // Safari may not expose movementX/Y on PointerEvent: client coordinates
+  // still distinguish real travel from a row scrolling under the pointer.
+  await options.nth(2).dispatchEvent('pointermove', { pointerType: 'mouse', clientX: 51, clientY: 103, movementX: 0, movementY: 0 });
+  out('palette hover works without movementX/Y', await options.nth(2).getAttribute('aria-selected') === 'true');
+  await options.nth(3).dispatchEvent('pointermove', { pointerType: 'mouse', clientX: 51, clientY: 103, movementX: 0, movementY: 0 });
+  out('stationary pointer does not steal selection', await options.nth(2).getAttribute('aria-selected') === 'true');
   await home.keyboard.press('Home');
   const ids = await home.locator('#commandbar-list [role="option"]').evaluateAll(rows => rows.map(row => row.id));
   let inOrder = true;

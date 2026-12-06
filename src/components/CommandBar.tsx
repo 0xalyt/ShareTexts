@@ -90,6 +90,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const [subOpen, setSubOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
   const back = useCallback(() => {
     if (subOpen || statsOpen || diagOpen) {
@@ -480,8 +481,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                             aria-selected={active}
                             onPointerMove={(e) => {
                               // Auto-scroll can move a row under a stationary
-                              // pointer. Only actual movement takes over keys.
-                              if (e.pointerType !== 'touch' && (e.movementX || e.movementY)) setIndex(results.indexOf(cmd));
+                              // pointer. Compare portable viewport coordinates.
+                              if (e.pointerType === 'touch') return;
+                              const last = pointerRef.current;
+                              pointerRef.current = { x: e.clientX, y: e.clientY };
+                              if (!last || last.x !== e.clientX || last.y !== e.clientY) setIndex(results.indexOf(cmd));
                             }}
                             onClick={() => runCmd(cmd)}
                             className={cn(
