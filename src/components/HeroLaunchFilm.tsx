@@ -89,8 +89,26 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
   useEffect(() => {
     const el = video.current;
     if (!el || !loaded || !shouldPlay) { el?.pause(); return; }
-    void el.play().catch(() => setPlaying(false));
-    return () => el.pause();
+    let active = true;
+    void (async () => {
+      try {
+        await el.play();
+      } catch (error) {
+        if (!active || video.current !== el) return;
+        if (error instanceof DOMException && error.name === 'NotAllowedError' && !el.muted) {
+          el.muted = true;
+          setSound(false);
+          try {
+            await el.play();
+            return;
+          } catch {
+            if (!active || video.current !== el) return;
+          }
+        }
+        setPlaying(false);
+      }
+    })();
+    return () => { active = false; el.pause(); };
   }, [loaded, shouldPlay, MOVIE]);
 
   const toggle = () => {

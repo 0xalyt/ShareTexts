@@ -73,6 +73,38 @@ export async function verifyHeroPoster(browser, base) {
       await sound.click();
       assert.equal(await video.evaluate(el => el.muted && !el.paused), true);
       console.log(`PASS ${width}/${theme}: sound is opt-in and independent of playback`);
+      if (width === 1440) {
+        await context.unroute('**/film/*.mp4');
+        await sound.click();
+        const phase = await video.evaluate(el => {
+          el.currentTime = 5;
+          return el.currentTime;
+        });
+        await page.evaluate(() => {
+          const original = document.querySelector('.hero-film-picture video');
+          const play = HTMLMediaElement.prototype.play;
+          HTMLMediaElement.prototype.play = function () {
+            if (this !== original && this.matches('.hero-film-picture video') && !this.muted) {
+              this.dataset.audibleBlocked = 'true';
+              return Promise.reject(new DOMException('Audible playback requires activation on this element', 'NotAllowedError'));
+            }
+            return play.call(this);
+          };
+          document.documentElement.classList.add('dark');
+        });
+        await page.waitForFunction(phase => {
+          const video = document.querySelector('.hero-film-picture video');
+          return video.dataset.audibleBlocked === 'true' && video.muted && !video.paused && video.currentTime > phase;
+        }, phase, { timeout: 10000 }).catch(async error => {
+          const state = await video.evaluate(el => ({
+            src: el.getAttribute('src'), blocked: el.dataset.audibleBlocked, muted: el.muted,
+            paused: el.paused, currentTime: el.currentTime, readyState: el.readyState,
+          }));
+          throw new Error(`Replacement did not resume after phase ${phase}: ${JSON.stringify(state)}`, { cause: error });
+        });
+        assert.equal(await sound.getAttribute('aria-pressed'), 'false');
+        console.log('PASS 1440: replacement film resumes muted from the saved phase after audible playback is blocked');
+      }
     } finally {
       release();
       await context.close();
