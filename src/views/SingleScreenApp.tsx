@@ -97,6 +97,7 @@ const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevice
 const IncomingFileOffer = lazy(() => import('../components/IncomingFileOffer').then(m => ({ default: m.IncomingFileOffer })));
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
+import { noteInsightAction, noteInsightStage } from '../lib/insights';
 import { useI18n } from '../lib/i18n';
 import { rememberSendSegment } from '../lib/sendPreference';
 import { detectInApp } from '../lib/inAppBrowser';
@@ -197,6 +198,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [isCreating, setIsCreating] = useState(false);
   useEffect(() => {
     if (panelMode === 'sending' && session.secret) productEvent('product.code_shown');
+    noteInsightStage(panelMode);
   }, [panelMode, session.secret]);
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -310,6 +312,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [showQRScan, setShowQRScan] = useState(false);
   const returnToCodeRef = useRef(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  useEffect(() => {
+    if (joinError) noteInsightAction('code_error');
+  }, [joinError]);
+  useEffect(() => {
+    if (nearbySheet) noteInsightAction('nearby');
+  }, [nearbySheet]);
+  useEffect(() => {
+    if (spaceSheet) noteInsightAction('space');
+  }, [spaceSheet]);
+  useEffect(() => {
+    if (hopSheet) noteInsightAction('hop');
+  }, [hopSheet]);
   const [isJoining, setIsJoining] = useState(false);
   // ACCEPTED BEAT: the server said yes — hold the code capsule green for a
   // moment before the connecting panel takes over. The delay is the

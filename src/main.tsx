@@ -5,6 +5,7 @@ import App from './App.tsx';
 import { installDiagGlobal, diag } from './lib/diag';
 import { prewarmSignaling, signalingHttpBaseForTelemetry } from './lib/socket';
 import { productEvent } from './lib/telemetry';
+import { initInsights } from './lib/insights';
 import { initInstallCapture } from './lib/pwaInstall';
 import { applyGlassPreference, applyPlatformType } from './lib/device';
 import { initMotionIntent } from './lib/motionIntent';
@@ -16,6 +17,7 @@ import './styles/apple-dna.css';
 // for the privacy contract — event names only, no payloads, whitelist both ends).
 (window as unknown as { __stSignalingHttpBase?: () => string | null }).__stSignalingHttpBase = signalingHttpBaseForTelemetry;
 productEvent('product.page_view');
+initInsights();
 
 // Lifecycle diagnostics for the signaling/transfer journey — read them via
 // window.__sharetextDiag.snapshot() when a connect or transfer fails.

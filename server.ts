@@ -174,12 +174,108 @@ let roomsCreatedTotal = 0;
 try {
   roomsCreatedTotal = JSON.parse(readFileSync(ROOMS_TOTAL_FILE, 'utf8')).count || 0;
 } catch { /* first run — starts at 0 and grows from here */ }
-function count(name: string) {
-  metrics[name] = (metrics[name] ?? 0) + 1;
+function count(name: string, delta = 1) {
+  metrics[name] = (metrics[name] ?? 0) + delta;
   if (name === 'rooms.created') {
-    roomsCreatedTotal++;
+    roomsCreatedTotal += delta;
     try { writeFileSync(ROOMS_TOTAL_FILE, JSON.stringify({ count: roomsCreatedTotal })); } catch { /* read-only fs — counter stays in memory */ }
   }
+}
+
+function pctMetric(num: number, den: number): number | null {
+  if (!den) return null;
+  return Math.round((num / den) * 1000) / 10;
+}
+
+function summarizeInsights(totals: Record<string, number>) {
+  const n = (k: string) => totals[k] ?? 0;
+  const views = n('product.page_view');
+  const bounce = n('insight.visit_bounce');
+  const engagedBrowse = n('insight.visit_engaged_browse');
+  const engagedAction = n('insight.visit_engaged_action');
+  const visits = bounce + engagedBrowse + engagedAction;
+  const taps = {
+    send: n('insight.tap_send'),
+    receive: n('insight.tap_receive'),
+    nearby: n('insight.tap_nearby'),
+    space: n('insight.tap_space'),
+    hop: n('insight.tap_hop'),
+    saved: n('insight.tap_saved'),
+    settings: n('insight.tap_settings'),
+    docs: n('insight.tap_docs'),
+    privacy: n('insight.tap_privacy'),
+    faq: n('insight.tap_faq'),
+    rating: n('insight.tap_rating'),
+    install: n('insight.tap_install'),
+    hero_film: n('insight.tap_hero_film'),
+    qr_copy: n('insight.tap_qr_copy'),
+  };
+  const coreClicks = taps.send + taps.receive + taps.nearby + taps.space + taps.hop;
+  const roomsCreated = n('rooms.created');
+  const joinsSucceeded = n('joins.succeeded');
+  const codeShown = n('product.code_shown');
+  const connected = n('product.connected');
+  const firstItemReceived = n('product.first_item_received');
+  const transferCompleted = n('product.transfer_completed');
+  const pairedSessions = joinsSucceeded || Math.floor(connected / 2) || connected;
+  return {
+    views,
+    visits: {
+      total: visits,
+      bounce,
+      engaged_browse: engagedBrowse,
+      engaged_action: engagedAction,
+      bounce_rate_pct: pctMetric(bounce, visits),
+      action_rate_pct: pctMetric(engagedAction, visits),
+    },
+    ctr_pct: {
+      send: pctMetric(taps.send, views),
+      receive: pctMetric(taps.receive, views),
+      nearby: pctMetric(taps.nearby, views),
+      space: pctMetric(taps.space, views),
+      hop: pctMetric(taps.hop, views),
+      docs: pctMetric(taps.docs, views),
+      install: pctMetric(taps.install, views),
+      core_actions: pctMetric(coreClicks, views),
+    },
+    taps,
+    heatmap_zones: {
+      hero: n('insight.zone_hero'),
+      upper: n('insight.zone_upper'),
+      lower: n('insight.zone_lower'),
+      footer: n('insight.zone_footer'),
+    },
+    scroll_depth: {
+      p25: n('insight.scroll_25'),
+      p50: n('insight.scroll_50'),
+      p75: n('insight.scroll_75'),
+      p100: n('insight.scroll_100'),
+    },
+    funnel: {
+      rooms_created: roomsCreated,
+      joins_succeeded: joinsSucceeded,
+      code_shown: codeShown,
+      connected,
+      first_item_received: firstItemReceived,
+      transfer_completed: transferCompleted,
+      transfer_failed: n('product.transfer_failed'),
+      drop_send_waiting: n('insight.drop_send_waiting'),
+      drop_receive_code: n('insight.drop_receive_code'),
+      drop_connected_idle: n('insight.drop_connected_idle'),
+      connect_rate_pct: roomsCreated ? pctMetric(Math.min(joinsSucceeded, roomsCreated), roomsCreated) : pctMetric(Math.min(connected, codeShown), codeShown),
+      transfer_rate_pct: pctMetric(Math.min(firstItemReceived, pairedSessions), pairedSessions),
+    },
+    friction: {
+      dead_tap: n('insight.friction_dead_tap'),
+      rage_tap: n('insight.friction_rage_tap'),
+      code_error: n('insight.friction_code_error'),
+      quick_back: n('insight.friction_quick_back'),
+    },
+    viewport: {
+      mobile: n('insight.vp_mobile'),
+      desktop: n('insight.vp_desktop'),
+    },
+  };
 }
 
 // Counters, not a public page. The only caller is an operator or a monitor
@@ -198,6 +294,7 @@ app.get('/metrics', (req, res) => {
     uptime_s: Math.round(process.uptime()),
     note: 'in-memory aggregate counters, reset on restart',
     totals: metrics,
+    insights: summarizeInsights(metrics),
   });
 });
 
@@ -402,17 +499,77 @@ const CLIENT_EVENTS: ReadonlySet<string> = new Set([
   'product.space_created',
   'product.space_joined',
   'product.space_item_uploaded',
+  'insight.tap_send',
+  'insight.tap_receive',
+  'insight.tap_nearby',
+  'insight.tap_space',
+  'insight.tap_hop',
+  'insight.tap_saved',
+  'insight.tap_settings',
+  'insight.tap_docs',
+  'insight.tap_privacy',
+  'insight.tap_faq',
+  'insight.tap_rating',
+  'insight.tap_install',
+  'insight.tap_hero_film',
+  'insight.tap_qr_copy',
+  'insight.zone_hero',
+  'insight.zone_upper',
+  'insight.zone_lower',
+  'insight.zone_footer',
+  'insight.scroll_25',
+  'insight.scroll_50',
+  'insight.scroll_75',
+  'insight.scroll_100',
+  'insight.visit_bounce',
+  'insight.visit_engaged_browse',
+  'insight.visit_engaged_action',
+  'insight.drop_send_waiting',
+  'insight.drop_receive_code',
+  'insight.drop_connected_idle',
+  'insight.friction_dead_tap',
+  'insight.friction_rage_tap',
+  'insight.friction_code_error',
+  'insight.friction_quick_back',
+  'insight.vp_mobile',
+  'insight.vp_desktop',
 ]);
-app.post('/api/event', express.text({ type: () => true, limit: '256b' }), (req, res) => {
+const EVENT_BATCH_MAX_KEYS = 32;
+const EVENT_BATCH_MAX_COUNT = 50;
+
+function parseClientEventBody(raw: string): Record<string, number> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('{')) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(trimmed); } catch { return null; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const countsObj = (parsed as { counts?: unknown }).counts;
+    if (!countsObj || typeof countsObj !== 'object' || Array.isArray(countsObj)) return null;
+    const entries = Object.entries(countsObj as Record<string, unknown>);
+    if (!entries.length || entries.length > EVENT_BATCH_MAX_KEYS) return null;
+    const out: Record<string, number> = {};
+    for (const [name, value] of entries) {
+      if (!name.startsWith('insight.') || !CLIENT_EVENTS.has(name)) return null;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > EVENT_BATCH_MAX_COUNT) return null;
+      out[name] = value;
+    }
+    return out;
+  }
+  if (!CLIENT_EVENTS.has(trimmed)) return null;
+  return { [trimmed]: 1 };
+}
+
+app.post('/api/event', express.text({ type: () => true, limit: '2kb' }), (req, res) => {
   // The comment above always said "rate limited"; the code never was, so one
   // script could inflate every counter the metrics endpoint reports. 120/min
   // per IP is far above any real client (the app sends a handful per session).
   if (limited(clientIpFrom(req), eventAttempts, 120, 60 * 1000)) {
     return res.status(429).json({ error: 'Too many events. Try again shortly.' });
   }
-  const name = typeof req.body === 'string' ? req.body.trim() : '';
-  if (!CLIENT_EVENTS.has(name)) return res.status(400).json({ error: 'Bad request' });
-  count(name);
+  const counts = parseClientEventBody(typeof req.body === 'string' ? req.body : '');
+  if (!counts) return res.status(400).json({ error: 'Bad request' });
+  for (const [name, delta] of Object.entries(counts)) count(name, delta);
   res.status(204).end();
 });
 
