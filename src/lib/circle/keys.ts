@@ -12,6 +12,7 @@
  * `scripts/verify-circle-crypto.mjs`).
  */
 import { deviceIdFromSignPub, exportPublicSpki, generateDeviceKeys } from './seal';
+import { idbPut, idbRequest, openDb } from './idb';
 
 const DB_NAME = 'sharetext-keys';
 const DB_VERSION = 1;
@@ -46,44 +47,21 @@ interface StoredIdentity {
   createdAt: number;
 }
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+function upgrade(db: IDBDatabase): void {
+  if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'id' });
 }
 
 async function readRecord(): Promise<StoredIdentity | null> {
-  const db = await openDb();
+  const db = await openDb(DB_NAME, DB_VERSION, upgrade);
   try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readonly');
-      const req = tx.objectStore(STORE).get(RECORD_ID);
-      req.onsuccess = () => resolve((req.result as StoredIdentity) ?? null);
-      req.onerror = () => reject(req.error);
-    });
+    return (await idbRequest<StoredIdentity | undefined>(db, STORE, 'readonly', (s) => s.get(RECORD_ID))) ?? null;
   } finally {
     db.close();
   }
 }
 
 async function writeRecord(record: StoredIdentity): Promise<void> {
-  const db = await openDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
+  await idbPut(DB_NAME, DB_VERSION, STORE, upgrade, record);
 }
 
 /**
@@ -100,14 +78,7 @@ export async function isCircleCapable(): Promise<boolean> {
       false,
       ['deriveKey', 'deriveBits'],
     );
-    const db = await openDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put({ id: '__probe', key: probe.privateKey });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
+    await idbPut(DB_NAME, DB_VERSION, STORE, upgrade, { id: '__probe', key: probe.privateKey });
     return true;
   } catch {
     return false;

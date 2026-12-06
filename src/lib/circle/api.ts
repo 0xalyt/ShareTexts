@@ -13,6 +13,7 @@
  * same module against a real local Worker.
  */
 import { b64u, fromB64u } from './seal';
+import { hexOf } from '../sha256';
 
 export interface CircleIdentity {
   deviceId: string;
@@ -70,8 +71,8 @@ export interface InviteRecord {
   circleId: string;
 }
 
-const hex = (buf: ArrayBuffer): string =>
-  Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+/* hexOf speaks Uint8Array; subtle.digest hands back an ArrayBuffer. */
+const hex = (buf: ArrayBuffer): string => hexOf(new Uint8Array(buf));
 
 const SKEW_KEY = 'sharetext.circle.skew';
 

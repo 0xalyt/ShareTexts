@@ -13,6 +13,10 @@
  *     so a valid ciphertext cannot be moved anywhere it does not belong.
  *   - `K` is imported non-extractable: it can be used, never read back out.
  */
+/* The `.ts` suffix is load-bearing, not style: verify-circle-crypto runs this
+   module under Node's type stripping, where ESM specifiers resolve exactly —
+   no extension, no module. Vite, esbuild and tsc all accept it either way. */
+import { hexOf } from '../sha256.ts';
 
 const enc = new TextEncoder();
 
@@ -394,13 +398,10 @@ export interface LogEntry {
   hash: string;
 }
 
-const hex = (buf: ArrayBuffer) =>
-  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-
 /** Hash of everything except the signature — this is what gets signed. */
 export async function entryDigest(e: Omit<LogEntry, 'sig' | 'hash'>): Promise<string> {
   const payload = [e.seq, e.kind, e.body, e.signer, e.ts, e.prev].join(AAD_SEP);
-  return hex(await crypto.subtle.digest('SHA-256', enc.encode(payload)));
+  return hexOf(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(payload))));
 }
 
 export async function signEntry(

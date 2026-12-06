@@ -117,14 +117,3 @@ export function hexOf(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i++) out += hexTable[bytes[i]];
   return out;
 }
-
-/** One-call convenience for buffers already in memory (small payloads). */
-export async function sha256HexStreaming(read: () => Promise<Uint8Array | null>): Promise<string> {
-  const stream = new Sha256Stream();
-  for (;;) {
-    const slice = await read();
-    if (!slice || slice.length === 0) break;
-    stream.update(slice);
-  }
-  return hexOf(stream.final());
-}

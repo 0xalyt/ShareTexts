@@ -82,18 +82,3 @@ export async function idbDelete(
     db.close();
   }
 }
-
-export async function idbGet<T>(
-  dbName: string,
-  version: number,
-  store: string,
-  upgrade: (db: IDBDatabase) => void,
-  key: IDBValidKey,
-): Promise<T | undefined> {
-  const db = await openDb(dbName, version, upgrade);
-  try {
-    return await idbRequest<T | undefined>(db, store, 'readonly', (s) => s.get(key));
-  } finally {
-    db.close();
-  }
-}

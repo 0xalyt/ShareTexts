@@ -21,6 +21,7 @@ import { ensureDeviceIdentity } from './keys';
 import { listCircles, saveCircle, openStoredCircle } from './store';
 import { CIRCLE_ORIGIN } from './endpoint';
 import { openItemStreaming, type ItemKind } from './items';
+import { openDb } from './idb';
 
 const DB = 'sharetext-inbox';
 const VERSION = 1;
@@ -63,13 +64,8 @@ function upgrade(db: IDBDatabase): void {
   if (!db.objectStoreNames.contains(PAYLOADS)) db.createObjectStore(PAYLOADS, { keyPath: 'key' });
 }
 
-async function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, VERSION);
-    req.onupgradeneeded = () => upgrade(req.result);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+function open(): Promise<IDBDatabase> {
+  return openDb(DB, VERSION, upgrade);
 }
 
 /* Bytes, not a Blob: WebKit private windows refuse to store a Blob in

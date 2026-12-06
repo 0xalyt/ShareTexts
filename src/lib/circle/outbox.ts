@@ -31,7 +31,8 @@ import { ensureDeviceIdentity } from './keys';
 import { openStoredCircle } from './store';
 import { CIRCLE_ORIGIN } from './endpoint';
 import { blobReader, newItemId, sealItemStreaming, type ItemKind } from './items';
-import { Sha256Stream, hexOf } from './sha256';
+import { Sha256Stream, hexOf } from '../sha256';
+import { openDb } from './idb';
 import type { ItemState } from '../itemState';
 
 const DB = 'sharetext-outbox';
@@ -114,13 +115,8 @@ function upgrade(db: IDBDatabase): void {
   if (!db.objectStoreNames.contains(PAYLOADS)) db.createObjectStore(PAYLOADS, { keyPath: 'itemId' });
 }
 
-async function open(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, VERSION);
-    req.onupgradeneeded = () => upgrade(req.result);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+function open(): Promise<IDBDatabase> {
+  return openDb(DB, VERSION, upgrade);
 }
 
 async function allItems(): Promise<OutboxItem[]> {

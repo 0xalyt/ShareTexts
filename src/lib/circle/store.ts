@@ -18,6 +18,7 @@
  * the only time those bytes leave memory.
  */
 import { importCircleKey } from './seal';
+import { idbRequest, openDb } from './idb';
 
 const DB_NAME = 'sharetext-circle';
 const DB_VERSION = 2;
@@ -46,28 +47,15 @@ export interface StoredCircle {
   lastSeenAt?: number;
 }
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = () => {
-      const db = req.result;
-      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'circleId' });
-      if (!db.objectStoreNames.contains(DEVICE_STORE)) db.createObjectStore(DEVICE_STORE, { keyPath: 'id' });
-    };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+function upgrade(db: IDBDatabase): void {
+  if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE, { keyPath: 'circleId' });
+  if (!db.objectStoreNames.contains(DEVICE_STORE)) db.createObjectStore(DEVICE_STORE, { keyPath: 'id' });
 }
 
 async function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest, storeName = STORE): Promise<T> {
-  const db = await openDb();
+  const db = await openDb(DB_NAME, DB_VERSION, upgrade);
   try {
-    return await new Promise<T>((resolve, reject) => {
-      const t = db.transaction(storeName, mode);
-      const req = run(t.objectStore(storeName));
-      req.onsuccess = () => resolve(req.result as T);
-      req.onerror = () => reject(req.error);
-    });
+    return await idbRequest<T>(db, storeName, mode, run);
   } finally {
     db.close();
   }

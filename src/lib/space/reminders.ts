@@ -8,6 +8,7 @@
  */
 
 import { subscribeReminder, unsubscribeReminder } from './api';
+import { fromB64u } from '../circle/seal';
 
 export type ReminderSupport =
   | 'supported'          // can subscribe
@@ -55,7 +56,7 @@ export async function enableReminder(spaceId: string): Promise<{ ok: boolean; re
     const target = (active ?? reg) as ServiceWorkerRegistration;
     const sub =
       (await target.pushManager.getSubscription()) ??
-      (await target.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(await vapidPublicKey()) }));
+      (await target.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(await vapidPublicKey()) }));
     if (!sub) return { ok: false, reason: 'unsupported' };
     await subscribeReminder(spaceId, sub.toJSON());
     return { ok: true };
@@ -83,13 +84,4 @@ async function vapidPublicKey(): Promise<string> {
   const data = (await res.json()) as { publicKey?: string };
   if (!data.publicKey) throw new Error('no vapid');
   return data.publicKey;
-}
-
-function urlB64ToUint8(b64: string): Uint8Array {
-  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
-  const base64 = (b64 + pad).replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(base64);
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
 }

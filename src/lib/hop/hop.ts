@@ -28,6 +28,7 @@ import { DEVICE_NAME_KEY } from '../session/deviceIdentity';
 import { readHopCache, writeHopCache, type HopDevice, type HopLink } from './flag';
 import { CircleLive } from '../circle/live';
 import { disablePush, enablePush, pushSupport } from '../circle/push';
+import { hexOf } from '../sha256';
 
 /** The mailbox seals a whole item in memory; bigger files belong to a live room. */
 /* The wall is gone. The old 25 MB cap existed because the whole file was
@@ -97,9 +98,6 @@ async function ctx(): Promise<{ identity: DeviceIdentity; client: CircleClient }
   return { identity, client: new CircleClient(CIRCLE_ORIGIN, identity) };
 }
 
-const hex = (buf: ArrayBuffer): string =>
-  Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
-
 /* A P-256 SPKI is a fixed 26-byte header plus the 65-byte point. Only the
    point travels in the link, which keeps the QR a third smaller. */
 const SPKI_P256 = Uint8Array.from([
@@ -126,7 +124,7 @@ const sameKey = (a: string, b: string): boolean => {
 
 /** Both sides compute this themselves; the server's copy is never trusted. */
 async function transcriptFor(circleId: string, inviteId: string, joinerDeviceId: string): Promise<string> {
-  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${circleId}:${inviteId}:${joinerDeviceId}`)));
+  return hexOf(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${circleId}:${inviteId}:${joinerDeviceId}`))));
 }
 
 function myLabel(identity: DeviceIdentity): string {

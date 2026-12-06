@@ -12,7 +12,7 @@
  * services outright — so every step here degrades to "the live line and the
  * pull loop are still there" without a word of complaint.
  */
-import { b64u } from './seal';
+import { b64u, fromB64u } from './seal';
 import type { CircleClient } from './api';
 
 export type PushSupport = 'yes' | 'no-push-api' | 'no-permission' | 'no-sw' | 'no-key' | 'no-subscribe';
@@ -23,14 +23,6 @@ export async function pushSupport(): Promise<PushSupport> {
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) return 'no-push-api';
   if (typeof Notification === 'undefined' || Notification.permission === 'denied') return 'no-permission';
   return 'yes';
-}
-
-function urlB64ToBytes(b64: string): Uint8Array {
-  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
-  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
-  const out = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-  return out;
 }
 
 /**
@@ -66,7 +58,7 @@ export async function enablePush(
   try {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlB64ToBytes(vapidKey) as BufferSource,
+      applicationServerKey: fromB64u(vapidKey) as BufferSource,
     });
   } catch {
     return 'no-subscribe';

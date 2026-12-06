@@ -28,7 +28,9 @@ export async function sha256Hex(blob: Blob): Promise<string> {
     // the same digest as the fast path: a chunk-combined hash-of-hashes would
     // be a different construction, and a sender on one path and a receiver on
     // the other would disagree about identical bytes.
-    const { Sha256Stream, hexOf } = await import('../circle/sha256');
+    // The `.ts` suffix keeps this fallback runnable under Node's type
+    // stripping (no extension resolution there); bundlers accept it either way.
+    const { Sha256Stream, hexOf } = await import('../sha256.ts');
     const stream = new Sha256Stream();
     const CH = 1024 * 1024;
     for (let off = 0; off < blob.size; off += CH) {
