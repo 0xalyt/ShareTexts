@@ -759,12 +759,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // parked bytes are picked up on mount by ChatView (see __stHomeDropFiles).
   const homeDropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onHomeDragEnter = useCallback((e: React.DragEvent) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) return;
     if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     homeDropDepth.current += 1;
     setHomeDrop(true);
   }, []);
   const onHomeDragOver = useCallback((e: React.DragEvent) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) {
+      homeDropDepth.current = 0;
+      setHomeDrop(false);
+      return;
+    }
     if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
@@ -774,6 +780,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (homeDropDepth.current === 0) setHomeDrop(false);
   }, []);
   const onHomeDrop = useCallback((e: React.DragEvent) => {
+    if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable="true"]')) {
+      homeDropDepth.current = 0;
+      setHomeDrop(false);
+      return; // Keep the browser's native text insertion, never start Send.
+    }
     if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     homeDropDepth.current = 0;
