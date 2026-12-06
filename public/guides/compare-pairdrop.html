@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ShareTexts vs PairDrop — Browser File Transfer Comparison</title>
-  <meta name="description" content="Compare ShareTexts and PairDrop — both browser-based file transfer tools. ShareTexts adds text transfer, pairing codes, and a simpler flow." />
+  <meta name="description" content="Compare ShareTexts and PairDrop for sending files and text between devices in your browser." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://sharetexts.online/guides/compare-pairdrop.html" />
   <meta property="og:type" content="article" />
@@ -131,16 +131,16 @@
       <span aria-current="page">ShareTexts vs PairDrop</span>
     </nav>
     <h1>ShareTexts vs PairDrop</h1>
-    <p class="subtitle">Both are browser-based file transfer tools. PairDrop focuses on local network discovery. ShareTexts adds pairing codes and text transfer.</p>
+    <p class="subtitle">Both are browser-based file transfer tools. PairDrop focuses on local network discovery. ShareTexts offers pairing codes, QR codes, links, and opt-in Nearby discovery.</p>
 
     <div class="vs-card">
       <div>
         <div class="tool-name">ShareTexts</div>
-        <div class="tool-desc">Pairing-code based. Works across any network. Adds text transfer, share links, and QR codes.</div>
+        <div class="tool-desc">Connect with a code, QR scan, room link, or Nearby.</div>
       </div>
       <div>
         <div class="tool-name">PairDrop</div>
-        <div class="tool-desc">Self-hosted or public instance. Discovers devices on the same network. File transfer only.</div>
+        <div class="tool-desc">Self-hosted or public instance. Offers local discovery and manual pairing.</div>
       </div>
     </div>
 
@@ -149,14 +149,14 @@
       <tr><th>Dimension</th><th>ShareTexts</th><th>PairDrop</th></tr>
       <tr><td>Installation</td><td>None — hosted service</td><td>Self-hosted or public instance</td></tr>
       <tr><td>Account required</td><td>No</td><td>No</td></tr>
-      <tr><td>Network model</td><td>Any network (signaling server)</td><td>Same local network (mDNS/Bonjour)</td></tr>
-      <tr><td>Cross-network</td><td>Yes — devices can be anywhere</td><td>No — must be on same LAN</td></tr>
-      <tr><td>Pairing method</td><td>6-digit code, QR, share link</td><td>Same-network discovery (auto)</td></tr>
-      <tr><td>Text transfer</td><td>Yes</td><td>No</td></tr>
+      <tr><td>Network model</td><td>Devices need internet access</td><td>Local discovery; pairing options vary by setup</td></tr>
+      <tr><td>Cross-network</td><td>Yes, with a room code or link</td><td>Can pair across networks</td></tr>
+      <tr><td>Pairing method</td><td>Nearby, six-digit code, QR code, or link</td><td>Local discovery, paired devices, or a temporary public room</td></tr>
+      <tr><td>Text transfer</td><td>Yes</td><td>Yes</td></tr>
       <tr><td>File transfer</td><td>Yes</td><td>Yes</td></tr>
       <tr><td>Self-hosting</td><td>Hosted service</td><td>Docker, Node.js</td></tr>
-      <tr><td>Encryption</td><td>DTLS via WebRTC</td><td>DTLS via WebRTC</td></tr>
-      <tr><td>Offline</td><td>No (needs internet for pairing)</td><td>Yes (local network only)</td></tr>
+      <tr><td>Encryption</td><td>Encrypted in transit</td><td>See the <a href="https://github.com/schlagmichdoch/PairDrop#readme">PairDrop documentation</a></td></tr>
+      <tr><td>Offline</td><td>No, keep both devices online</td><td>Depends on deployment</td></tr>
     </table>
 
     <h2>Where ShareTexts Is Useful</h2>
@@ -164,24 +164,24 @@
       <li><strong>Cross-network transfers</strong> — devices on different Wi-Fi networks, different locations</li>
       <li><strong>Text transfer</strong> — links, code, notes between devices</li>
       <li><strong>QR/pairing codes</strong> — no need for devices to discover each other</li>
-      <li><strong>Guest devices</strong> — works on any device with a browser</li>
+      <li><strong>Guest devices</strong> — no app to install</li>
     </ul>
 
     <h2>Where PairDrop Is Better</h2>
     <ul>
       <li><strong>Self-hosting</strong> — full control over your transfer infrastructure</li>
       <li><strong>Local network speed</strong> — direct LAN transfer can be faster</li>
-      <li><strong>Offline</strong> — works without internet (same network only)</li>
+      <li><strong>Offline</strong> — check what the instance supports</li>
       <li><strong>Auto-discovery</strong> — no codes needed on same network</li>
     </ul>
 
     <div class="choose-box">
       <h3>Choose ShareTexts if…</h3>
-      <p>Devices are on different networks, you need text transfer, or you want a simpler pairing flow with codes and QR.</p>
+      <p>You want to use a six-digit code, QR scan, or room link to connect.</p>
     </div>
     <div class="choose-box">
       <h3>Choose PairDrop if…</h3>
-      <p>Both devices are on the same local network, you want self-hosting control, or you need offline transfers without internet.</p>
+      <p>Both devices are on the same local network, you want self-hosting control,.</p>
     </div>
 
     <div style="text-align:center; margin: 40px 0;"><a href="/" class="cta">Try ShareTexts Free →</a></div>
@@ -191,6 +191,7 @@
       <div class="related-links">
         <a href="/guides/compare-device-sharing.html">ShareTexts vs Apple’s built-in sharing</a>
         <a href="/guides/compare-localsend.html">ShareTexts vs LocalSend</a>
+        <a href="/guides/compare-quick-share.html">ShareTexts vs Quick Share</a>
         <a href="/guides/compare-cloud.html">ShareTexts vs Cloud Storage</a>
         <a href="/guides/compare-whatsapp.html">ShareTexts vs WhatsApp</a>
       </div>

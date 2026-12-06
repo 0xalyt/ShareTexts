@@ -31,7 +31,8 @@ import { ensureDeviceIdentity } from './keys';
 import { openStoredCircle } from './store';
 import { CIRCLE_ORIGIN } from './endpoint';
 import { blobReader, newItemId, sealItemStreaming, type ItemKind } from './items';
-import { Sha256Stream, hexOf } from '../sha256';
+import { Sha256Stream } from '../sha256';
+import { hexOf } from '../binaryUtils';
 import { openDb } from './idb';
 import type { ItemState } from '../itemState';
 
