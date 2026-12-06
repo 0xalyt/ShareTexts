@@ -830,7 +830,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             // A card whose status lives in the media placeholder and that has
             // no actions yet (mid-restore) renders a bare border band — hide
             // the footer entirely until it has something to say.
-            mediaPlaceholderVisible && a.status !== 'complete' && "hidden"
+            mediaPlaceholderVisible && a.status === 'restoring' && "hidden"
           )}>
             {/* Row 1: status / time — full width, no competing for space */}
             <div className="min-w-0">
