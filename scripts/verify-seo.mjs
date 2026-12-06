@@ -147,6 +147,39 @@ async function faqHonestyCheck() {
   ok(`every FAQ JSON-LD answer is visible verbatim (${matched}/${faq.mainEntity.length})`, matched === faq.mainEntity.length);
 }
 
+async function guideLinkContrast(browser) {
+  for (const colorScheme of ['light', 'dark']) {
+    const page = await browser.newPage({ colorScheme, javaScriptEnabled: false });
+    try {
+      for (const guide of ['compare-device-sharing', 'quick-share-alternative']) {
+        await page.goto(`${BASE}/guides/${guide}.html`);
+        const ratios = await page.locator('article p a, article li a').evaluateAll(links => {
+          const rgb = value => value.match(/[\d.]+/g).map(Number);
+          const luminance = values => values.slice(0, 3).reduce((sum, value, i) => {
+            const x = value / 255;
+            return sum + [0.2126, 0.7152, 0.0722][i] * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+          }, 0);
+          return links.map(link => {
+            let background = [255, 255, 255];
+            const layers = [];
+            for (let el = link; el; el = el.parentElement) layers.unshift(rgb(getComputedStyle(el).backgroundColor));
+            for (const [r, g, b, alpha = 1] of layers) {
+              background = [r, g, b].map((value, i) => value * alpha + background[i] * (1 - alpha));
+            }
+            const a = luminance(rgb(getComputedStyle(link).color));
+            const b = luminance(background);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          });
+        });
+        const min = Math.min(...ratios);
+        ok(`${guide}: inline links meet WCAG AA in ${colorScheme} mode`, ratios.length > 0 && min >= 4.5, `${min.toFixed(2)}:1 minimum`);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+}
+
 // --- Browser pass: the same URLs must still work for real users --------------
 async function browserChecks() {
   console.log('\n[BROWSER] JS-on hydration & rendering');
@@ -220,6 +253,7 @@ async function browserChecks() {
   }
   ok('no page errors on home or reading pages', errors.length === 0, errors.slice(0, 2).join(' | '));
 
+  await guideLinkContrast(browser);
   await browser.close();
 }
 
