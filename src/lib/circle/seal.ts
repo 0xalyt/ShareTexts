@@ -16,7 +16,7 @@
 /* The `.ts` suffix is load-bearing, not style: verify-circle-crypto runs this
    module under Node's type stripping, where ESM specifiers resolve exactly —
    no extension, no module. Vite, esbuild and tsc all accept it either way. */
-import { hexOf } from '../sha256.ts';
+import { hexOf } from '../binaryUtils.ts';
 
 const enc = new TextEncoder();
 
