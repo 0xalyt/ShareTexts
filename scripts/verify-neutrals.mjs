@@ -174,6 +174,7 @@ for (const [index, block] of materialThemes.entries()) {
   const theme = index === 0 ? 'light' : 'dark';
   const value = (name) => block[1].match(new RegExp(`${name}:\\s*([^;]+)`))?.[1];
   const ink = value('--st-action-ink');
+  ok(ink === '#fff', `${theme} brand-orange action retains white ink`);
   const ramp = [...value('--st-action-fill').matchAll(/#[0-9a-f]{6}/g)].map(m => m[0]);
   ok(ramp.length >= 3, `${theme} action has a complete contrast-tested ramp`);
   for (const stop of ramp) {

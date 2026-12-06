@@ -16,8 +16,8 @@
 }
 
 html.dark {
-  --st-action-fill: linear-gradient(165deg, #e4a270 0%, #d99560 55%, #cf8953 100%);
-  --st-action-ink: #1d1d1f;
+  --st-action-fill: linear-gradient(165deg, #b64708 0%, #ad4308 55%, #a33e07 100%);
+  --st-action-ink: #fff;
   --st-action-shadow: inset 0 1px 0 rgb(255 255 255 / .24), 0 1px 3px rgb(0 0 0 / .3);
   --st-field-fill: #202020;
   --st-field-line: #77777f;
@@ -109,12 +109,14 @@ html.dark .st-room .st-room-item {
   border-color: var(--st-item-rim);
   box-shadow: var(--st-item-shadow);
 }
-.st-room .st-room-item-header { letter-spacing: -.006em; color: var(--color-apple-ink-muted); }
+/* Compact labels need Allo's text optical cut, not h2's display spacing. */
+.st-room .st-room-tools h2 { font-variation-settings: "opsz" 16; letter-spacing: 0; }
+.st-room .st-room-item-header { letter-spacing: 0; word-spacing: .06em; color: var(--color-apple-ink-muted); }
 .st-room .st-room-tools { border-bottom: 1px solid var(--color-border); }
 html.dark .st-room .st-room-tools { border-color: rgb(255 255 255 / .045); }
 .st-room .st-room-activity { background: var(--color-surface); box-shadow: var(--st-elev-raised); }
 
-.st-send-button:not(:disabled) {
+.st-send-button:not(:disabled), .st-receive-action {
   background: var(--st-action-fill);
   color: var(--st-action-ink);
   box-shadow: var(--st-action-shadow);

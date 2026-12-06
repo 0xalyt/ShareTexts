@@ -92,8 +92,12 @@ token (`--st-btn-primary-grad` light block).
 `src/styles/theme-materials.css` gives each mode its own material, not an
 inverted shadow. Light Room items are white with short contact shadows;
 dark items are raised graphite with inset light and no opaque outer rim.
-Shared actions use deep ember with white ink by day and a muted orange ramp
-with graphite ink at night. Light ambient surfaces use deeper `#616168`
+Shared actions use brand ember with white ink in both modes, slightly deeper
+at night. Busy receive actions keep the same fill with the existing brand
+loader and `aria-busy`, never a disabled-opacity tint. Compact Room headings
+use Allo's text optical cut (16), not the global h2 display cut (32), and item
+metadata keeps natural tracking with slightly more space between words.
+Light ambient surfaces use deeper `#616168`
 supporting ink so the shaded field keeps its text contrast.
 
 The neutral directional field has broad feathered light, no thin seams,

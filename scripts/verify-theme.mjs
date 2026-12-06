@@ -146,6 +146,35 @@ for (const choice of ['light', 'dark']) {
     roll: getComputedStyle(el.parentElement.querySelector('[data-slot="otp-input-char"]')).color,
   }));
   ok(`${choice}: native OTP glyph cannot double-paint during a roll`, ink.native === 'rgba(0, 0, 0, 0)' && ink.roll !== ink.native);
+  // Hold a real join request at the network boundary: in-flight feedback
+  // must stay full-strength rather than fade both its fill and its label.
+  await D.routeWebSocket('**', () => {});
+  await native.fill('');
+  await native.pressSequentially('123456');
+  const join = D.getByTestId('receive-paste');
+  await D.waitForFunction(() => document.querySelector('[data-testid="receive-paste"]')?.disabled);
+  await D.waitForTimeout(100);
+  ok(`${choice}: joining is announced and never tinted as unavailable`, await join.evaluate(el => el.disabled && el.getAttribute('aria-busy') === 'true' && getComputedStyle(el).opacity === '1' && !!el.querySelector('[aria-hidden="true"]')));
+  // Exercise the stable Room material hooks even before the separate shelf
+  // feature lands. Measure actual Allo word gaps, not merely a token value.
+  const gaps = await D.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.className = 'st-room';
+    probe.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
+    probe.setAttribute('aria-hidden', 'true');
+    probe.innerHTML = '<div class="st-room-tools"><h2 style="font-size:16px">Shared here</h2></div><div class="st-room-item-header" style="font-size:12px"><span>Linux PC</span></div>';
+    document.body.append(probe);
+    const widths = [...probe.querySelectorAll('h2, .st-room-item-header span')].map(el => {
+      const node = el.firstChild;
+      const start = node.textContent.indexOf(' ');
+      const range = document.createRange();
+      range.setStart(node, start); range.setEnd(node, start + 1);
+      return range.getBoundingClientRect().width;
+    });
+    probe.remove();
+    return widths;
+  });
+  ok(`${choice}: compact Allo heading and metadata retain distinct word gaps (${gaps.map(n => n.toFixed(2)).join(' / ')}px)`, gaps.every(n => n >= 3.5));
 }
 
 console.log('PAGE ERRORS:', errors.length ? errors.join(' | ') : 'none');
