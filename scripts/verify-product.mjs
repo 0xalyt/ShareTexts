@@ -134,13 +134,18 @@ try {
   assert.equal(await requestShell('/api/preview?url=fixture', 'cors'), undefined, 'preview URLs bypass Cache Storage');
   assert.equal(await (await requestShell('/docs')).text(), 'network');
   assert.equal(await (await shell.match(origin + '/docs')).text(), 'network', 'public pages still revalidate to their own cache entry');
+  for (const path of ['/launch/', '/launch/index.html']) {
+    assert.equal(await (await requestShell(path)).text(), 'network');
+    assert.equal(await (await shell.match(origin + path)).text(), 'network', 'Launch Kit gets its own cache entry');
+  }
   assert.equal(await (await requestShell('/?share_id=old-worker')).text(), 'network');
   assert.equal(await shell.match(origin + '/?share_id=old-worker'), undefined, 'legacy handoff IDs are not persisted');
   await shell.put(origin + '/index.html', new Response('offline shell'));
   offline = true;
+  assert.equal(await (await requestShell('/launch/')).text(), 'network', 'offline Launch Kit uses its cached page, not the app shell');
   assert.equal(await (await requestShell('/space/join?code=fixture')).text(), 'offline shell');
   assert.equal(await shell.match(origin + '/space/join?code=fixture'), undefined, 'offline invitation does not create a credential-bearing cache key');
-  console.log('PASS service worker: private requests bypass Cache Storage; public pages revalidate; offline invites keep the shell without caching invitation URLs');
+  console.log('PASS service worker: private requests bypass Cache Storage; public pages including the Launch Kit work offline; offline invites keep the shell without caching invitation URLs');
   const share = async form => {
     let pending;
     const request = new Request(origin + '/share-target', { method: 'POST', body: form });
