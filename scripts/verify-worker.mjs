@@ -1136,6 +1136,50 @@ async function runMetrics() {
   check('a batch adds every count once', okBatch.status === 200 && snap.lifetime_rooms_created === 2 && snap.totals['relay.binary_messages'] === 5, JSON.stringify(snap.totals));
   const badBatch = await batch.fetch(new Request('http://x/event', { method: 'POST', body: JSON.stringify({ counts: { 'rooms.created': -3 } }) }));
   check('a batch with a bad count is rejected whole', badBatch.status === 400);
+
+  // Private usage insights: worker /api/event accepts both single text/plain
+  // and JSON { counts } batches, rejects unknown names/bad counts, and
+  // /metrics exposes the derived insights summary.
+  const insightsMetrics = new Metrics(new FakeCtx(), {});
+  const insightsReg = new Registry(new FakeCtx(), {});
+  const insightsEnv = {
+    METRICS: { idFromName: () => 'metrics', get: () => ({ fetch: (r) => insightsMetrics.fetch(r) }) },
+    REGISTRY: { idFromName: () => 'reg', get: () => ({ fetch: (r) => insightsReg.fetch(r) }) },
+    ALLOWED_ORIGINS: 'https://sharetexts.online',
+  };
+  const evHeaders = { origin: 'https://sharetexts.online', 'cf-connecting-ip': '203.0.113.42' };
+  const rSingle = await worker.fetch(new Request('https://w/api/event', { method: 'POST', headers: evHeaders, body: 'product.page_view' }), insightsEnv);
+  const rBatch = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'insight.tap_send': 1, 'insight.zone_hero': 1, 'insight.visit_engaged_action': 1, 'insight.vp_mobile': 1 } }),
+  }), insightsEnv);
+  const rBadName = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'insight.room_secret_leak': 1 } }),
+  }), insightsEnv);
+  const rBadCount = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'insight.tap_send': 99 } }),
+  }), insightsEnv);
+  const iSnap = await (await worker.fetch(new Request('https://w/metrics', { headers: evHeaders }), insightsEnv)).json();
+  check(
+    'worker /api/event accepts single + batched insights and rejects invalid payloads',
+    rSingle.status === 204 && rBatch.status === 204 && rBadName.status === 400 && rBadCount.status === 400,
+    `statuses ${rSingle.status}/${rBatch.status}/${rBadName.status}/${rBadCount.status}`,
+  );
+  check(
+    'worker /metrics derives insights CTR, visits, heatmap zones, and viewport',
+    iSnap.insights?.views === 1
+      && iSnap.insights?.taps?.send === 1
+      && iSnap.insights?.ctr_pct?.send === 100
+      && iSnap.insights?.visits?.engaged_action === 1
+      && iSnap.insights?.heatmap_zones?.hero === 1
+      && iSnap.insights?.viewport?.mobile === 1,
+    JSON.stringify(iSnap.insights),
+  );
 }
 
 // ── Temporary Space (F14) DO ──────────────────────────────────────────────

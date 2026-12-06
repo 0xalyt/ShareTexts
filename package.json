@@ -82,7 +82,8 @@
     "verify:outbox": "node scripts/verify-outbox.mjs",
     "verify:chaos": "node scripts/verify-live-chaos.mjs",
     "verify:circle-e2e": "node scripts/verify-circle-e2e.mjs",
-    "verify:zk": "node scripts/verify-zero-knowledge.mjs"
+    "verify:zk": "node scripts/verify-zero-knowledge.mjs",
+    "insights": "node scripts/insights-report.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",

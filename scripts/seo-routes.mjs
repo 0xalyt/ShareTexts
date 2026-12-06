@@ -397,7 +397,7 @@ emit('privacy.html', {
     h1: 'Privacy Policy',
     subtitle: 'What is shared, what is stored, and what you can control.',
     main: privacyMain,
-    footerNote: 'Updated November 2026',
+    footerNote: 'Updated December 2026',
   }),
   jsonLd: privacyLd,
 });
