@@ -18,6 +18,7 @@
   --brand-hover: #d9560e;
   --brand-light: rgba(240,100,19,.06);
   --brand-border: rgba(240,100,19,.15);
+  --prose-link: #a83f08;
   
   /* Surface — pinned brief neutrals (docs/design-tokens.md): no warm casts */
   --bg: #fbfbfd;
@@ -56,6 +57,7 @@ html.dark {
   --brand-hover: #ff8a45;
   --brand-light: rgba(251,122,46,.10);
   --brand-border: rgba(251,122,46,.25);
+  --prose-link: var(--brand);
 
   --bg: #181818;
   --bg-secondary: #141414;
@@ -85,6 +87,7 @@ html.dark {
     --brand-hover: #ff8a45;
     --brand-light: rgba(251,122,46,.10);
     --brand-border: rgba(251,122,46,.25);
+    --prose-link: var(--brand);
 
     --bg: #181818;
     --bg-secondary: #141414;
@@ -235,7 +238,11 @@ p strong { color: var(--text); font-weight: 600; }
    an inline element expands the clickable area without touching the line
    height, so the prose keeps its rhythm and the target still clears 40px. */
 article p a, article li a, article .callout a,
-.steps a { padding: 11px 0; }
+.steps a {
+  padding: 11px 0;
+  color: var(--prose-link);
+  text-decoration: underline;
+}
 /* The footer's brand link is the shortest text on any page (17px of ink), so
    11px left it at 39px — a pixel under the contract. 12px clears it. Padding
    on an inline element costs no layout, so the footer's own line is unmoved. */

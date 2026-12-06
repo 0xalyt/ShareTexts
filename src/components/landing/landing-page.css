@@ -121,7 +121,7 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-hero-film { margin-block: 40px 8px; }
 
 /* A quiet, server-reported total, not a live ticker or a second action. */
-.landing-activity { padding-block: 0 32px; text-align: center; }
+.landing-activity { min-block-size: calc(var(--text-title) * 1.2 + 32px); padding-block: 0 32px; text-align: center; }
 .landing-activity p { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: 12px; row-gap: 4px; }
 .landing-activity strong { font-size: var(--text-title); line-height: 1.2; letter-spacing: -.025em; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .landing-activity span { color: var(--color-apple-ink-muted); font-size: var(--text-body); }

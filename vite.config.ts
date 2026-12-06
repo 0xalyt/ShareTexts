@@ -43,11 +43,7 @@ const guidesHub = () => ({
   },
 });
 
-/** Emit the lazy-chunk list for the service worker (P4 STEP 1a).
- *  `dist/precache.json` lists every dynamic-entry file the build produced; the
- *  worker precaches them at install so a tab that was opened under the previous
- *  build can still import its own chunk after a deploy. Without this the chunk
- *  is a 404 and the page can only recover by reloading. */
+/** Emit the offline shell and lazy-entry dependencies for the service worker. */
 const precacheManifest = () => ({
   name: 'precache-manifest',
   apply: 'build' as const,
@@ -57,15 +53,24 @@ const precacheManifest = () => ({
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Record<string, {
       file: string;
       css?: string[];
+      imports?: string[];
+      isEntry?: boolean;
       isDynamicEntry?: boolean;
     }>;
-    const lazy = new Set<string>();
-    for (const entry of Object.values(manifest)) {
-      if (!entry.isDynamicEntry) continue;
-      lazy.add('/' + entry.file);
-      for (const css of entry.css ?? []) lazy.add('/' + css);
+    const files = new Set<string>();
+    const visited = new Set<string>();
+    const include = (key: string) => {
+      const entry = manifest[key];
+      if (!entry || visited.has(key)) return;
+      visited.add(key);
+      if (entry.file.startsWith('assets/')) files.add('/' + entry.file);
+      for (const css of entry.css ?? []) files.add('/' + css);
+      for (const dependency of entry.imports ?? []) include(dependency);
+    };
+    for (const [key, entry] of Object.entries(manifest)) {
+      if (entry.isEntry || entry.isDynamicEntry) include(key);
     }
-    fs.writeFileSync(path.resolve(__dirname, 'dist/precache.json'), JSON.stringify([...lazy], null, 2));
+    fs.writeFileSync(path.resolve(__dirname, 'dist/precache.json'), JSON.stringify([...files], null, 2));
   },
 });
 
