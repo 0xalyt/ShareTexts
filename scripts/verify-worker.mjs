@@ -980,16 +980,19 @@ async function runRegistry() {
   const shortBad = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: 'not-a-code' }) }));
   check('registry rejects a malformed short code', shortBad.status === 404);
   const shortEnv = { REGISTRY: { idFromName: name => name, get: () => ({ fetch: request => reg.fetch(request) }) } };
+  const resolve = (code, ip) => worker.fetch(new Request('https://worker.test/resolve-short', {
+    method: 'POST', headers: { 'cf-connecting-ip': ip }, body: JSON.stringify({ code }),
+  }), shortEnv);
   const shortStatuses = [];
   let shortResult;
-  for (let i = 0; i < 30; i++) {
-    shortResult = await worker.fetch(new Request('https://worker.test/resolve-short', {
-    method: 'POST', body: JSON.stringify({ code: shortCode.toUpperCase() }),
-    }), shortEnv);
+  for (let i = 0; i < 11; i++) {
+    shortResult = await resolve(i % 2 ? shortCode.toUpperCase() : shortCode, '192.0.2.11');
     shortStatuses.push(shortResult.status);
   }
-  check('short bearer code shares one quota across normalized spellings',
+  check('short bearer code shares one caller quota across normalized spellings',
     shortStatuses.slice(0, -1).every(status => status === 200) && shortResult.status === 429 && !(await shortResult.json()).secret);
+  const otherRecipient = await resolve(shortCode, '192.0.2.12');
+  check('short bearer code still resolves for another caller', otherRecipient.status === 200 && (await otherRecipient.json()).secret === secret);
 
   // Edge-side abuse protection: the per-IP sliding window (lookup limit is
   // 20/60s in RATE_LIMITS) must 429 once exhausted and reset on the next
@@ -1359,8 +1362,8 @@ async function runSpaceCors() {
   };
   const origin = 'https://sharetexts.online';
   const id = uuid();
-  const post = (path, body, token) => worker.fetch(new Request(`https://worker.test${path}`, {
-    method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-device-key': 'cors-device', 'x-device-name': 'Cors device', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  const post = (path, body, token, ip) => worker.fetch(new Request(`https://worker.test${path}`, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-device-key': 'cors-device', 'x-device-name': 'Cors device', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { 'cf-connecting-ip': ip } : {}) },
     body: JSON.stringify(body),
   }), env);
   const created = await post(`/space/${id}/create`, { durationMs: 21600000, code: 'ACDE72QK' });
@@ -1378,16 +1381,18 @@ async function runSpaceCors() {
   }
   const unknown = await post('/space/join-code', { code: 'ACDE72QM' });
   check('Space router does not issue a credential for an unknown code', unknown.status === 404 && !unknown.headers.has('x-space-token'));
-  const codeJoin = await post('/space/join-code', { code });
+  const codeJoin = await post('/space/join-code', { code }, undefined, '192.0.2.21');
   check('Space code join exposes its credential header to the allowed frontend', codeJoin.status === 200 && codeJoin.headers.get('access-control-allow-origin') === origin && !!codeJoin.headers.get('x-space-token') && codeJoin.headers.get('access-control-expose-headers') === 'x-space-token');
   const formattedJoin = await post('/space/join-code', { code: 'acde-72qk' });
   check('Space router accepts a formatted code and returns the correct Space snapshot', formattedJoin.status === 200 && (await formattedJoin.json()).spaceId === id);
   const rejoined = await post(`/space/${id}/join`, {}, formattedJoin.headers.get('x-space-token'));
   check('Space code join credential authorizes a normal rejoin', rejoined.status === 200);
   let codeLimit;
-  for (let i = 0; i < 30; i++) codeLimit = await post('/space/join-code', { code: code.toLowerCase() });
+  for (let i = 0; i < 10; i++) codeLimit = await post('/space/join-code', { code: code.toLowerCase() }, undefined, '192.0.2.21');
   check('Space code quota is shared and withholds the token with CORS', codeLimit.status === 429
     && codeLimit.headers.get('access-control-allow-origin') === origin && !codeLimit.headers.has('x-space-token'));
+  const otherRecipient = await post('/space/join-code', { code }, undefined, '192.0.2.22');
+  check('Space code still issues a token to another caller', otherRecipient.status === 200 && !!otherRecipient.headers.get('x-space-token'));
 }
 
 
