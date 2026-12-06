@@ -13,7 +13,7 @@ try {
   const roomId = crypto.randomUUID();
   const created = await sender.request(roomId, 'create_room', { pid: crypto.randomUUID() });
   assert.equal(created.success, true);
-  const joined = await receiver.request(roomId, 'join_with_link', { roomId, pid: crypto.randomUUID() });
+  const joined = await receiver.request(roomId, 'join_with_link', { roomId, secret: created.secret, pid: crypto.randomUUID() });
   assert.equal(joined.success, true);
   const targeted = process.env.EXPECT_TARGETS !== '0';
   assert.equal(sender.binaryTargets, targeted);
