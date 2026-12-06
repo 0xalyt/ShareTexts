@@ -115,7 +115,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
   const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
   const [folder, setFolder] = useState<FolderSelection | null>(null);
-  const folderFromPicker = useRef(false);
+  const folderReviewOpener = useRef<HTMLElement | null>(null);
   const [folderBusy, setFolderBusy] = useState(false);
   const folderOperation = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
@@ -701,7 +701,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     else if (selection.size > MAX_ROOM_FILE_BYTES) setErrorMsg(t('attach.tooLarge', { name }));
     else if (!folderIntake.current.slots) setErrorMsg(t('attach.max', { max: MAX_ATTACHMENTS }));
     else {
-      folderFromPicker.current = fromPicker;
+      const focused = document.activeElement;
+      folderReviewOpener.current = !fromPicker && focused instanceof HTMLElement && focused !== document.body ? focused : null;
       setErrorMsg(null);
       setFolder(selection);
     }
@@ -1894,7 +1895,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         cancelLabel={t('action.cancel')}
         onConfirm={confirmFolder}
         onCancel={() => setFolder(null)}
-        returnFocusTo={() => folderFromPicker.current ? plusButtonRef.current : null}
+        returnFocusTo={() => folderReviewOpener.current?.isConnected ? folderReviewOpener.current : plusButtonRef.current}
         destructive={false}
       />
       {/* Settings — theme, language, stay connected, reconnection. */}
