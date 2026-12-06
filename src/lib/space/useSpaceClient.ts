@@ -55,6 +55,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
   const [items, setItems] = useState<SpaceItem[]>([]);
   const [uploads, setUploads] = useState<LocalUpload[]>([]);
   const [conn, setConn] = useState<ConnState>('connecting');
+  const closed = conn === 'closed';
   const [nowMs, setNowMs] = useState(() => Date.now());
   const uploadsRef = useRef(new Map<string, LocalUpload>());
   const seqRef = useRef(0);
@@ -66,6 +67,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
 
   // ── join + live connection ────────────────────────────────────────────
   useEffect(() => {
+    if (closed) return;
     let disposed = false;
     let disposeLive: (() => void) | null = null;
 
@@ -134,7 +136,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
       disposed = true;
       disposeLive?.();
     };
-  }, [spaceId, authToken, upsertSorted]);
+  }, [spaceId, authToken, closed, upsertSorted]);
 
   // ── local countdown tick (1 Hz) ───────────────────────────────────────
   useEffect(() => {

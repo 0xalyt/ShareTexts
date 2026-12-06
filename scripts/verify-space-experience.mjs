@@ -28,6 +28,8 @@ const browser = await launchBrowser();
 const errors = [];
 const mk = async ({ viewport = { width: 1366, height: 900 }, theme, locale } = {}) => {
   const ctx = await browser.newContext({ viewport });
+  await ctx.route('https://*.workers.dev/**', route => route.abort());
+  await ctx.routeWebSocket('wss://*.workers.dev/**', socket => socket.close());
   try { await ctx.grantPermissions(['clipboard-read', 'clipboard-write']); } catch { /* best effort */ }
   if (theme) await ctx.addInitScript(k => { try { localStorage.setItem('sharetext.theme', k); } catch { /* private mode */ } }, theme);
   if (locale) await ctx.addInitScript(l => { try { localStorage.setItem('sharetext.locale', l); } catch { /* private mode */ } }, locale);
@@ -255,6 +257,10 @@ try {
   ok('closed screen offers a way back', homeBtn);
   await B.page.waitForSelector('text=/this space is closed/i', { timeout: 20000 });
   ok('joiner is told the space closed', true);
+  await A.page.waitForFunction(id => !JSON.parse(localStorage.getItem('sharetext.space.creds.v1') || '{}')[id], spaceId);
+  await A.page.waitForTimeout(1100); // The next countdown tick reads credentials again.
+  ok('a space opened from Recent stays closed after its credential is removed',
+    await A.page.getByText(/this space is closed/i).isVisible());
 
   // ── invalid code: no-oracle message + one-gesture recovery ───────────
   const C = await mk();
