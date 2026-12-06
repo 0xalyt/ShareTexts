@@ -995,6 +995,10 @@ const zh: Dict = {
   "hop.room.accept": "关联",
   "hop.room.sentTitle": "看看另一台设备",
   "hop.room.sentBody": "它正在询问是否保持关联。请在那台设备上接受，或用它扫描这个二维码。",
+  "room.linkPreview.idle": "加载链接预览",
+  "room.linkPreview.loading": "正在加载预览…",
+  "room.linkPreview.shown": "预览已加载",
+  "room.linkPreview.unavailable": "无法预览",
 };
 
 export default zh;

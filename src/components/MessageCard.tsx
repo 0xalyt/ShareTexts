@@ -40,7 +40,7 @@ import type { I18nApi } from '../lib/i18n';
 import { ChatMessage, Attachment } from '../types';
 import { partialFileDelivery } from '../lib/recipientState';
 import { looksLikeStructuredText, maxLineLength, sliceAtGraphemeBoundary, hasStrongRtl } from '../lib/textFidelity';
-import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
+import { canPreviewLink, fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
 import { pureLinkUrl } from '../lib/linkUrl';
 export { pureLinkUrl };
 import { useSavedItems } from '../lib/savedItems';
@@ -598,7 +598,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           !isMe && !isGroupEnd && "rounded-bl-[14px]",
         )}>
           {linkUrl ? (
-            <LinkCard url={linkUrl} onBlue={isMe} />
+            <React.Fragment key={linkUrl}>
+              <LinkCard url={linkUrl} onBlue={isMe} canLoadPreview={!selectMode} />
+            </React.Fragment>
           ) : (
           <div
             dir={isRtl ? 'rtl' : undefined}
@@ -800,7 +802,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               {/* A caption that is exactly one URL renders as the same link
                   card ("paste URL → LINK") — on a text-less attachment that
                   means the whole bubble IS the link card. */}
-              {linkUrl ? <LinkCard url={linkUrl} onBlue={isMe} /> : msg.text}
+              {linkUrl ? (
+                <React.Fragment key={linkUrl}>
+                  <LinkCard url={linkUrl} onBlue={isMe} canLoadPreview={!selectMode} />
+                </React.Fragment>
+              ) : msg.text}
             </div>
           )}
           {/* Image — tap to view full quality */}
@@ -1313,98 +1319,88 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   );
 }
 
-/** Universal composer — LINK card: a pasted URL stops being a wall of text
- *  and becomes a tappable card. When preview metadata is reachable (server-
- *  side OG fetch, see /api/preview) it grows into a rich card: thumbnail,
- *  page title, site name — the YouTube-video / article identity people
- *  recognize at a glance. When it isn't, it stays the honest plain chip:
- *  host + full URL. The href came from sanitizeUrl — http(s) only. */
-function LinkCard({ url, onBlue }: { url: string; onBlue: boolean }) {
+type LinkPreviewStatus = 'idle' | 'loading' | 'shown' | 'unavailable';
+
+function LinkCard({ url, onBlue, canLoadPreview }: { url: string; onBlue: boolean; canLoadPreview: boolean }) {
+  const { t } = useI18n();
   let host = url;
   try { host = new URL(url).host; } catch { /* unreachable — sanitizeUrl validated */ }
   const [preview, setPreview] = useState<LinkPreviewData | null>(null);
-  useEffect(() => {
-    let alive = true;
-    void fetchLinkPreview(url).then(data => {
-      if (alive && data && !data.unavailable) setPreview(data);
-    });
-    return () => { alive = false; };
-  }, [url]);
+  const [status, setStatus]: [LinkPreviewStatus, (value: LinkPreviewStatus) => void] = useState('idle');
+  const requestPreview = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (status !== 'idle') return;
+    setStatus('loading');
+    const data = await fetchLinkPreview(url);
+    setPreview(data);
+    setStatus(data ? 'shown' : 'unavailable');
+  };
 
   const title = preview?.title || host;
-  const siteName = preview?.siteName || host;
-  const showPreview = !!preview && (preview.title || preview.image);
-  // What sits under the title: the path when there is one, otherwise the
-  // site only if it says something the host does not. The old line read
-  // "sharetexts.online · sharetexts.online" — the same string twice, which
-  // is the tell that a card is padding itself out.
   let path = '';
   try {
     const u = new URL(url);
     path = `${u.pathname === '/' ? '' : u.pathname}${u.search}${u.hash}`;
   } catch { /* unreachable — sanitizeUrl validated */ }
-  const subtitle = path && path !== '/' ? path.replace(/^\//, '') : siteName && siteName !== host ? siteName : '';
+  const subtitle = path.replace(/^\//, '');
 
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      dir="ltr"
-      onClick={(e) => e.stopPropagation()} // never toggle selection underneath
-      // No second surface: the bubble around this IS the card. A bordered,
-      // shadowed tile inside a bordered, shadowed bubble was two containers
-      // doing one job — the link now reads as a row inside the message, with
-      // the hover tint doing the "clickable" talking.
-      className={cn(
-        'group/link mt-0.5 -mx-1 block w-[calc(100%+0.5rem)] max-w-[calc(100%+0.5rem)] min-w-0 overflow-hidden rounded-[8px] px-1 transition-colors',
-        onBlue
-          ? 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
-          : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.06]'
-      )}
-    >
-      {showPreview && preview?.image && (
-        // Thumbnail: 16:9 band, letterboxed like YouTube renders it. The img
-        // is lazy + async-decoded so a room full of links stays scroll-smooth;
-        // onError collapses the band (broken hosts must not leave holes).
-        <span className="block w-full aspect-video bg-black/[0.04] dark:bg-white/[0.05]">
-          <img
-            src={preview.image}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="w-full h-full object-cover st-img-edge"
-            onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = 'none'; }}
+    <>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        dir="ltr"
+        onClick={(e) => e.stopPropagation()} // never toggle selection underneath
+        // No second surface: the bubble around this IS the card. A bordered,
+        // shadowed tile inside a bordered, shadowed bubble was two containers
+        // doing one job — the link now reads as a row inside the message, with
+        // the hover tint doing the "clickable" talking.
+        className={cn(
+          'group/link mt-0.5 -mx-1 block w-[calc(100%+0.5rem)] max-w-[calc(100%+0.5rem)] min-w-0 overflow-hidden rounded-[8px] px-1 transition-colors',
+          onBlue
+            ? 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
+            : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.06]'
+        )}
+      >
+        {/* 44 px floor: the whole row is a tap target, and a 36 px icon with
+            py-0.5 measured 40 px — under the thumb minimum on a phone. */}
+        <span className="flex items-center gap-2.5 py-1 min-h-[44px]">
+          <span
+            className={cn(
+              'shrink-0 w-9 h-9 rounded-[12px] flex items-center justify-center',
+              onBlue
+                ? 'bg-black/[0.06] text-apple-ink dark:bg-white/10'
+                : 'bg-interaction text-apple-ink',
+            )}
+            aria-hidden
+          >
+            <Link2 className="w-4 h-4" />
+          </span>
+          <span className="flex-1 min-w-0 flex flex-col leading-tight">
+            <span className="text-[14px] font-medium text-apple-ink truncate dark:text-white" dir="auto">{title}</span>
+            {preview?.description ? (
+              <span className="mt-0.5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65 line-clamp-2" dir="auto">{preview.description}</span>
+            ) : subtitle ? (
+              <span className="mt-0.5 truncate text-[12px] font-medium text-apple-ink-muted dark:text-white/65" dir="ltr">{subtitle}</span>
+            ) : null}
+          </span>
+          <ArrowUpRight
+            className="w-4 h-4 shrink-0 text-apple-ink-muted transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 dark:text-white/65"
+            aria-hidden
           />
         </span>
-      )}
-      {/* 44 px floor: the whole row is a tap target, and a 36 px icon with
-          py-0.5 measured 40 px — under the thumb minimum on a phone. */}
-      <span className="flex items-center gap-2.5 py-1 min-h-[44px]">
-        <span
-          className={cn(
-            'shrink-0 w-9 h-9 rounded-[12px] flex items-center justify-center',
-            onBlue
-              ? 'bg-black/[0.06] text-apple-ink dark:bg-white/10'
-              : 'bg-interaction text-apple-ink',
-          )}
-          aria-hidden
+      </a>
+      {canLoadPreview && canPreviewLink(url) && (
+        <button
+          type="button"
+          aria-disabled={status !== 'idle'}
+          onClick={requestPreview}
+          className="min-h-12 max-w-full rounded-[8px] px-2 text-start text-[12px] font-medium text-apple-ink-muted enabled:cursor-pointer aria-disabled:cursor-default dark:text-white/65"
         >
-          <Link2 className="w-4 h-4" />
-        </span>
-        <span className="flex-1 min-w-0 flex flex-col leading-tight">
-          <span className="text-[14px] font-medium text-apple-ink truncate dark:text-white" dir="auto">{title}</span>
-          {showPreview && preview?.description ? (
-            <span className="mt-0.5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65 line-clamp-2" dir="auto">{preview.description}</span>
-          ) : subtitle ? (
-            <span className="mt-0.5 truncate text-[12px] font-medium text-apple-ink-muted dark:text-white/65" dir="ltr">{subtitle}</span>
-          ) : null}
-        </span>
-        <ArrowUpRight
-          className="w-4 h-4 shrink-0 text-apple-ink-muted transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 dark:text-white/65"
-          aria-hidden
-        />
-      </span>
-    </a>
+          <span aria-live="polite">{t(`room.linkPreview.${status}`)}</span>
+        </button>
+      )}
+    </>
   );
 }

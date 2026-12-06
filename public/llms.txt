@@ -26,3 +26,4 @@ Live transfers are encrypted in transit. ShareTexts sends directly when it can; 
 
 - [Push API](https://sharetexts.online/docs#api): send text or a small file into an active room. Use the room credentials on the signaling service that owns the room. An accepted request does not confirm delivery.
 - [Transfer protocol](https://github.com/0xalyt/ShareTexts/blob/main/PROTOCOL.md)
+- Link previews (Express only): Links stay plain unless the user requests a text preview. POST /api/preview accepts eligible public URLs without fragments, does not follow redirects, and does not cache URLs. Static deployments do not offer previews.

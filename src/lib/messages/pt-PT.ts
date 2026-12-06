@@ -229,6 +229,10 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.room.accept": "Associar",
   "hop.room.sentTitle": "Olhe para o seu outro dispositivo",
   "hop.room.sentBody": "Ele pergunta se deve continuar associado. Aceite lá ou leia este código com ele.",
+  "room.linkPreview.idle": "Carregar pré-visualização da ligação",
+  "room.linkPreview.loading": "A carregar pré-visualização…",
+  "room.linkPreview.shown": "Pré-visualização carregada",
+  "room.linkPreview.unavailable": "Pré-visualização indisponível",
 };
 
 export default ptPT;

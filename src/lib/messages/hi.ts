@@ -995,6 +995,10 @@ const hi: Dict = {
   "hop.room.accept": "जोड़ें",
   "hop.room.sentTitle": "अपना दूसरा डिवाइस देखें",
   "hop.room.sentBody": "वह पूछ रहा है कि जुड़े रहना है या नहीं। वहाँ स्वीकार करें, या उससे यह कोड स्कैन करें।",
+  "room.linkPreview.idle": "लिंक का पूर्वावलोकन लोड करें",
+  "room.linkPreview.loading": "पूर्वावलोकन लोड हो रहा है…",
+  "room.linkPreview.shown": "पूर्वावलोकन लोड हो गया",
+  "room.linkPreview.unavailable": "पूर्वावलोकन उपलब्ध नहीं है",
 };
 
 export default hi;

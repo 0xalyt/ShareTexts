@@ -995,6 +995,10 @@ const ar: Dict = {
   "hop.room.accept": "ربط",
   "hop.room.sentTitle": "انظر إلى جهازك الآخر",
   "hop.room.sentBody": "يسألك إن كنت تريد إبقاء الربط. وافق من هناك، أو امسح هذا الرمز به.",
+  "room.linkPreview.idle": "تحميل معاينة الرابط",
+  "room.linkPreview.loading": "جارٍ تحميل المعاينة…",
+  "room.linkPreview.shown": "تم تحميل المعاينة",
+  "room.linkPreview.unavailable": "المعاينة غير متاحة",
 };
 
 export default ar;

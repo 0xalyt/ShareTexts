@@ -7,7 +7,8 @@ import crypto from 'crypto';
 import { readFileSync, writeFileSync } from 'fs';
 import helmet, { type HelmetOptions } from 'helmet';
 import compression from 'compression';
-import { lookup } from 'node:dns/promises';
+import { fetchPreview } from './server-link-preview';
+import { previewTarget } from './src/lib/previewTarget';
 
 const app = express();
 
@@ -911,225 +912,31 @@ function limited(ip: string, map: Map<string, { count: number, resetAt: number }
   return entry.count > max;
 }
 
-// --- Link previews (OG metadata for URLs shared in a room) ------------------
-//
-// The receiving browser cannot fetch a shared page's HTML itself: cross-origin
-// reads are blocked by CORS, and most sites don't send permissive headers.
-// This endpoint does the fetch server-side and returns ONLY the metadata a
-// preview needs (og:title / og:image / og:description, with plain <title> as
-// fallback) — never the page body.
-//
-// Safety model:
-//   • http(s) only; hostnames resolve to public addresses (no localhost /
-//     private ranges / link-local metadata endpoints — DNS-rebinding guard);
-//   • response capped at 256 KB, content-type must be HTML, 6s timeout;
-//   • no cookies/credentials forwarded; redirects re-validated;
-//   • 30 requests/min per IP (shared limiter), plus a small URL cache.
-
 const previewAttempts = new Map<string, { count: number, resetAt: number }>();
-const previewCache = new Map<string, { data: PreviewData | null, expires: number }>();
-const PREVIEW_CACHE_TTL = 10 * 60 * 1000;
-// 1 MB read cap: some big sites (YouTube) put their og: tags ~700 KB deep,
-// past the old 256 KB truncation. The parse still slices at </head> — the
-// cap only bounds how much of a runaway page we'll download.
-const PREVIEW_MAX_BYTES = 1024 * 1024;
-const PREVIEW_TIMEOUT_MS = 6000;
+const previewJson = express.json({ limit: '8kb' });
+const rejectPreviewBody: express.ErrorRequestHandler = (_err, _req, res, _next) => {
+  res.status(400).end();
+};
 
-interface PreviewData {
-  url: string;
-  title: string | null;
-  description: string | null;
-  image: string | null;
-  siteName: string | null;
-}
-
-function previewRateLimited(ip: string): boolean {
-  return limited(ip, previewAttempts, 30, 60 * 1000);
-}
-
-/** True when a hostname/IP must never be fetched from the server. */
-/**
- * Is this ADDRESS one we must never fetch? Split out from the URL check so the
- * DNS path can reuse the exact same ranges: a hostname is only as public as
- * the addresses it resolves to.
- */
-function isPrivateAddress(ip: string): boolean {
-  const low = ip.toLowerCase();
-  if (low.startsWith('::ffff:')) return isPrivateAddress(low.slice(7));
-  if (low === '::1' || low === '::') return true;
-  if (/^f[cd]/.test(low)) return true; // unique-local fc00::/7
-  if (/^fe[89ab]/.test(low)) return true; // link-local fe80::/10
-  const o = low.split('.').map(Number);
-  if (o.length !== 4 || o.some((n) => Number.isNaN(n))) return false;
-  if (o[0] === 10 || o[0] === 127 || o[0] === 0) return true;
-  if (o[0] === 192 && o[1] === 168) return true;
-  if (o[0] === 172 && o[1] >= 16 && o[1] <= 31) return true;
-  if (o[0] === 169 && o[1] === 254) return true; // link-local incl. cloud metadata
-  if (o[0] === 100 && o[1] >= 64 && o[1] <= 127) return true; // carrier-grade NAT
-  if (o[0] === 192 && o[1] === 0 && o[2] === 0) return true;
-  if (o[0] === 198 && (o[1] === 18 || o[1] === 19)) return true; // benchmarking
-  if (o[0] >= 224) return true; // multicast + reserved
-  return false;
-}
-
-function isPrivateTarget(url: URL): boolean {
-  const host = url.hostname.toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return true;
-  if (host.includes('[')) return isPrivateAddress(host.replace(/[[\]]/g, ''));
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return isPrivateAddress(host);
-  return false;
-}
-
-/**
- * The half of SSRF protection that string checks cannot do.
- *
- * A hostname is not an address: `internal.example.com`, or any DNS-rebinding
- * domain, can resolve to 127.0.0.1 — and the literal check above waved those
- * through, because the string looked public. Every address the name resolves
- * to is checked, and ANY private answer rejects the fetch: a name that answers
- * both public and private is exactly what an attacker would arrange.
- *
- * The lookup/connect gap is narrowed, not closed. Node's fetch has no address
- * pinning hook, so a TTL-0 record can still flip between the two calls. What
- * remains is one request to a host the attacker already controls DNS for —
- * defence in depth, not the only line.
- */
-async function resolvesToPrivate(hostname: string): Promise<boolean> {
-  try {
-    const addrs = await lookup(hostname, { all: true, verbatim: true });
-    if (!addrs.length) return true;
-    return addrs.some((a) => isPrivateAddress(a.address));
-  } catch {
-    return true; // unresolvable: nothing good to fetch
+app.all('/api/preview', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.method !== 'POST') {
+    res.set('Allow', 'POST').status(405).end();
+    return;
   }
-}
+  next();
+});
 
-function metaContent(html: string, names: string[]): string | null {
-  for (const name of names) {
-    // Property/name attribute, case-insensitive, both attribute orders.
-    const re = new RegExp(
-      `<meta[^>]*?(?:property|name)=["']${name}["'][^>]*?content=["']([^"']*)["']`, 'i');
-    const re2 = new RegExp(
-      `<meta[^>]*?content=["']([^"']*)["'][^>]*?(?:property|name)=["']${name}["']`, 'i');
-    const m = html.match(re) || html.match(re2);
-    if (m && m[1].trim()) return decodeEntities(m[1].trim());
+app.post('/api/preview', previewJson, rejectPreviewBody, async (req, res) => {
+  if (limited(clientIpFrom(req), previewAttempts, 30, 60 * 1000)) {
+    return res.status(429).end();
   }
-  return null;
-}
+  const raw: unknown = req.body?.url;
+  const target = typeof raw === 'string' && !raw.includes('#') ? previewTarget(raw, req.hostname) : null;
+  if (!target) return res.status(400).end();
 
-function decodeEntities(s: string): string {
-  return s
-    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return ''; } })
-    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch { return ''; } });
-}
-
-async function fetchPreview(target: string): Promise<PreviewData | null> {
-  let url: URL;
-  try { url = new URL(target); } catch { return null; }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  if (isPrivateTarget(url)) return null;
-
-  // Follow up to 3 redirects, re-validating every hop against the private-
-  // target blocklist (a public shortener must not bounce us at 169.254.x.x).
-  let current = url;
-  for (let hop = 0; hop < 4; hop++) {
-    if (isPrivateTarget(current) || (await resolvesToPrivate(current.hostname))) return null;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PREVIEW_TIMEOUT_MS);
-    try {
-      const res = await fetch(current.href, {
-        signal: controller.signal,
-        redirect: 'manual',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (compatible; ShareTextsBot/1.0; +https://sharetexts.online)',
-          'Accept': 'text/html,application/xhtml+xml',
-          'Accept-Language': '*'
-        }
-      });
-      if (res.status >= 300 && res.status < 400) {
-        const loc = res.headers.get('location');
-        if (!loc) return null;
-        try { current = new URL(loc, current); } catch { return null; }
-        continue; // next hop, re-validated
-      }
-      if (!res.ok) return null;
-      const type = res.headers.get('content-type') || '';
-      if (!type.includes('text/html') && !type.includes('application/xhtml')) return null;
-      const reader = res.body?.getReader();
-      if (!reader) return null;
-      // Read at most PREVIEW_MAX_BYTES — a huge page is truncated, not downloaded.
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      while (total < PREVIEW_MAX_BYTES) {
-        const { done, value } = await reader.read();
-        if (done || !value) break;
-        chunks.push(value); total += value.byteLength;
-      }
-      try { await reader.cancel(); } catch { /* stream already closed */ }
-      const html = new TextDecoder('utf-8', { fatal: false }).decode(
-        concatChunks(chunks, total));
-      const head = html.slice(0, html.indexOf('</head>') + 7 || html.length);
-      const title = metaContent(head, ['og:title', 'twitter:title'])
-        ?? (head.match(/<title[^>]*>([\s\S]{0,300}?)<\/title>/i)?.[1]?.trim() ?? null);
-      const description = metaContent(head, ['og:description', 'twitter:description', 'description']);
-      let image = metaContent(head, ['og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src']);
-      if (image) { try { image = new URL(image, current).href; } catch { image = null; } }
-      const siteName = metaContent(head, ['og:site_name']) ?? current.hostname.replace(/^www\./, '');
-      const clean = (s: string | null) => (s ? s.replace(/\s+/g, ' ').slice(0, 300) : null);
-      return { url: current.href, title: clean(title), description: clean(description), image, siteName: clean(siteName) };
-    } catch {
-      return null; // timeout, DNS failure, abort — no preview is honest
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-  return null;
-}
-
-function concatChunks(chunks: Uint8Array[], total: number): Uint8Array {
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) { out.set(c, off); off += c.byteLength; }
-  return out;
-}
-
-app.get('/api/preview', async (req, res) => {
-  const ip = clientIpFrom(req);
-  if (previewRateLimited(ip)) {
-    return res.status(429).json({ error: 'Too many preview requests. Try again shortly.' });
-  }
-  const raw = req.query.url;
-  if (typeof raw !== 'string' || raw.length > 2048) {
-    return res.status(400).json({ error: 'Bad request. Pass ?url=https://…' });
-  }
-  let target: URL;
-  try { target = new URL(raw); } catch {
-    return res.status(400).json({ error: 'Invalid URL.' });
-  }
-  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
-    return res.status(400).json({ error: 'Only http(s) URLs can be previewed.' });
-  }
-
-  const cacheKey = target.href;
-  const cached = previewCache.get(cacheKey);
-  if (cached && Date.now() < cached.expires) {
-    return res.json(cached.data ?? { url: cacheKey, unavailable: true });
-  }
-
-  const data = await fetchPreview(target.href);
-  previewCache.set(cacheKey, { data, expires: Date.now() + PREVIEW_CACHE_TTL });
-  if (previewCache.size > 300) {
-    // Trim oldest entries — the cache is a courtesy, not a store.
-    const oldest = [...previewCache.entries()].sort((a, b) => a[1].expires - b[1].expires)[0];
-    if (oldest) previewCache.delete(oldest[0]);
-  }
-  if (!data) {
-    // Honest empty: the client falls back to the plain link card.
-    return res.json({ url: cacheKey, unavailable: true });
-  }
+  const data = await fetchPreview(target);
+  if (!data?.title && !data?.description) return res.status(204).end();
   res.json(data);
 });
 

@@ -996,6 +996,10 @@ const fr: Dict = {
   "hop.room.accept": "Associer",
   "hop.room.sentTitle": "Regardez votre autre appareil",
   "hop.room.sentBody": "Il demande s’il faut rester associé. Acceptez là-bas, ou scannez ce code avec lui.",
+  "room.linkPreview.idle": "Charger l’aperçu du lien",
+  "room.linkPreview.loading": "Chargement de l’aperçu…",
+  "room.linkPreview.shown": "Aperçu chargé",
+  "room.linkPreview.unavailable": "Aperçu indisponible",
 };
 
 export default fr;

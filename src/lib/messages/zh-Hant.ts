@@ -290,6 +290,10 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.room.accept": "連結",
   "hop.room.sentTitle": "看看另一台裝置",
   "hop.room.sentBody": "它正在詢問是否保持連結。請在那台裝置上接受，或用它掃描這個 QR 碼。",
+  "room.linkPreview.idle": "載入連結預覽",
+  "room.linkPreview.loading": "正在載入預覽…",
+  "room.linkPreview.shown": "預覽已載入",
+  "room.linkPreview.unavailable": "無法預覽",
 };
 
 export default zhHant;
