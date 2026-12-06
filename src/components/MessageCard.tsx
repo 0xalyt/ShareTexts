@@ -500,8 +500,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       : null, [a?.status, a?.url, a?.name, a?.mimeType]);
   const textShare = linkUrl ? { url: linkUrl } : { text: msg.text };
   const canShareFile = fileShare !== null && canSystemShare(fileShare);
-  const handleShare = async () => {
-    if (a?.url && fileShare && !await trySystemShare(fileShare)) handleDownload(a.url, a.name);
+  const handleShare = () => {
+    if (fileShare) void trySystemShare(fileShare);
   };
   // Text-only message — a clean bubble with an in-bubble footer.
   // Psychology: messages from me feel "sent" (blue, right-aligned, tight),
@@ -735,7 +735,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         onReact={(emoji) => reactToMessage(msg.id, emoji)}
         onCopy={() => { void copyAttachment(a); }}
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
-        onShare={canShareFile ? () => { void handleShare(); } : undefined}
+        onShare={canShareFile ? handleShare : undefined}
         onSelect={() => onLongPressStart?.(msg.id)}
         onDelete={() => deleteLocalMessage(msg.id)}
         align={isMe ? 'right' : 'left'}
@@ -928,7 +928,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                       <ActionButton icon={copied ? <Check /> : <Copy />} label={copied ? t('action.copied') : t('action.copy')} active={copied} onClick={() => { void copyAttachment(a); }} compact onBlue={isMe} testId="transfer-copy" />
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
-                    {canShareFile && <ActionButton icon={<Share2 />} label={t('action.systemShare')} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />}
+                    {canShareFile && <ActionButton icon={<Share2 />} label={t('action.systemShare')} onClick={handleShare} viaClick compact onBlue={isMe} testId="transfer-share" />}
                     <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>
                 </>

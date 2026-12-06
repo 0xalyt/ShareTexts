@@ -3,12 +3,22 @@
  * Cache/IndexedDB records are fixtures; room creation and rendered UI are real. */
 import assert from 'node:assert/strict';
 import { launchBrowser, gotoPage } from './lib.mjs';
+import { acceptIncomingFile, pairDevices } from './lib/flow.mjs';
 
 const BASE = (process.env.BASE_URL || 'http://localhost:3010').replace(/\/$/, '');
 assert(/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(BASE), 'Use a private local app');
 const browser = await launchBrowser();
 let failures = 0;
 const only = process.argv[2];
+
+async function privateContext(options) {
+  const context = await browser.newContext({ serviceWorkers: 'block', ...options });
+  await context.route(/^https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
+  await context.routeWebSocket(/\.workers\.dev\//, socket => socket.close());
+  // Nearby discovery has its own gates; don't spend its socket quota here.
+  await context.routeWebSocket(/\/lobby(?:\?|$)/, socket => socket.close());
+  return context;
+}
 
 async function seed(page, { expired = false, draftCount = 0, sharedCount = 1 } = {}) {
   return page.evaluate(async ({ expired, draftCount, sharedCount }) => {
@@ -253,16 +263,62 @@ const cases = {
     await page.getByRole('button', { name: 'Copied', exact: true }).waitFor();
     assert.deepEqual(await page.evaluate(() => window.copyCalls), [result.shares[0].url]);
   },
+  async receivedFileTouch(page, context) {
+    await context.addInitScript(() => {
+      window.shareCalls = [];
+      window.downloadCalls = [];
+      let gesture;
+      for (const type of ['pointerdown', 'pointerup', 'click']) {
+        document.addEventListener(type, event => {
+          if (event.target.closest?.('[data-testid="transfer-share"]')) {
+            gesture = { type, trusted: event.isTrusted, pointer: event.pointerType };
+          }
+        }, true);
+      }
+      const anchorClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) window.downloadCalls.push(this.download);
+        return anchorClick.call(this);
+      };
+      Object.defineProperties(navigator, {
+        canShare: { value: data => data.files?.[0] instanceof File },
+        share: { value: async ({ files: [file] }) => {
+          window.shareCalls.push({ name: file.name, active: navigator.userActivation.isActive, gesture });
+          throw new DOMException('Sharing unavailable', 'NotAllowedError');
+        } },
+      });
+    });
+    const senderContext = await privateContext({ locale: 'en' });
+    try {
+      const sender = await senderContext.newPage();
+      await pairDevices(sender, page, BASE);
+      const name = 'touch-share.txt';
+      await sender.locator('input[type="file"]:not([accept]):not([webkitdirectory])').setInputFiles({
+        name, mimeType: 'text/plain', buffer: Buffer.from('Share these bytes'),
+      });
+      await sender.getByTestId('send').click();
+      await acceptIncomingFile(page, name);
+      const share = page.getByTestId('transfer-share');
+      await share.waitFor();
+      await page.waitForFunction(() => !navigator.userActivation.isActive);
+      await share.tap();
+      assert.deepEqual(await page.evaluate(() => window.shareCalls), [
+        { name, active: true, gesture: { type: 'click', trusted: true, pointer: 'touch' } },
+      ], 'Share calls the platform once, during the activating click');
+      assert.deepEqual(await page.evaluate(() => window.downloadCalls), [], 'Permission denial must not download the file');
+      const download = page.waitForEvent('download');
+      await page.getByTestId('transfer-download').tap();
+      assert.equal((await download).suggestedFilename(), name, 'Download remains an explicit fallback');
+    } finally {
+      await senderContext.close();
+    }
+  },
 };
 
 try {
   for (const [name, run] of Object.entries(cases)) {
     if (only && name !== only) continue;
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
-    await context.route(/^https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await context.routeWebSocket(/\.workers\.dev\//, socket => socket.close());
-    // Nearby discovery has its own gates; don't spend its socket quota here.
-    await context.routeWebSocket(/\/lobby(?:\?|$)/, socket => socket.close());
+    const context = await privateContext({ locale: 'en', viewport: { width: 390, height: 844 }, hasTouch: name === 'receivedFileTouch' });
     const page = await context.newPage();
     try {
       await gotoPage(page, BASE + '/launch/index.html');
