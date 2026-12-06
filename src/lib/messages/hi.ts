@@ -217,6 +217,7 @@ const hi: Dict = {
   'home.heroAlt': 'ShareTexts लैपटॉप और iPhone पर चल रहा है — डिवाइस जुड़े हैं और ट्रांसफ़र चल रहा है',
   'home.retry': 'फिर कोशिश करें',
   'footer.noApp': 'कोई ऐप नहीं',
+  'footer.photos': 'प्रोफ़ाइल फ़ोटो unavatar.io से',
   'footer.noAccount': 'कोई खाता नहीं',
   'footer.devices': 'आपके डिवाइस',
   'home.badge.private': 'निजी',

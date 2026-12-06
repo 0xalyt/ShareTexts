@@ -290,6 +290,7 @@ const en = {
   'footer.trust': 'Free. No account. Works in your browser.',
   'footer.language': 'Language',
   'footer.noApp': 'No app',
+  'footer.photos': 'Profile photos via unavatar.io',
   'footer.noAccount': 'No account',
   'footer.devices': 'Your devices',
   'home.badge.private': 'Encrypted',

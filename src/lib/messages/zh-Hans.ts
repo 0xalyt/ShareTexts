@@ -217,6 +217,7 @@ const zh: Dict = {
   'home.heroAlt': 'ShareTexts 在笔记本电脑和 iPhone 上运行——设备已连接，正在传输',
   'home.retry': '重试',
   'footer.noApp': '无需应用',
+  'footer.photos': '头像由 unavatar.io 提供',
   'footer.noAccount': '无需账号',
   'footer.devices': '你的设备',
   'home.badge.private': '私密',

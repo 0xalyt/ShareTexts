@@ -217,6 +217,7 @@ const ja: Dict = {
   'home.heroAlt': 'ShareTexts をノートパソコンと iPhone で使用 — 接続されたデバイス間で転送中',
   'home.retry': 'もう一度試す',
   'footer.noApp': 'アプリ不要',
+  'footer.photos': 'プロフィール写真：unavatar.io',
   'footer.noAccount': 'アカウント不要',
   'footer.devices': '自分のデバイス',
   'home.badge.private': 'プライベート',

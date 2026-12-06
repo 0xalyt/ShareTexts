@@ -166,6 +166,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'footer.devs': '開發者資訊',
   'footer.report': '回報問題',
   'footer.noApp': '無需安裝應用程式',
+  'footer.photos': '個人照片由 unavatar.io 提供',
   'footer.noAccount': '無需帳號',
   'footer.followAria': '在 X 上關注',
   'footer.language': '語言',

@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'footer.photos': 'Fotografias de perfil via unavatar.io',
   "home.features.title": "Para tudo o que precisa de enviar.",
   "home.features.files.title": "Fotografias, ficheiros e muito mais.",
   "home.features.files.body": "Envie o ficheiro original para o outro dispositivo. Sem anexos de email nem cabos.",

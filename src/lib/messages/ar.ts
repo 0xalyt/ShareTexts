@@ -217,6 +217,7 @@ const ar: Dict = {
   'home.heroAlt': 'ShareTexts يعمل على حاسوب محمول وآيفون — الأجهزة متصلة وعمليات النقل جارية',
   'home.retry': 'إعادة المحاولة',
   'footer.noApp': 'بلا تطبيق',
+  'footer.photos': 'صور الملف الشخصي عبر unavatar.io',
   'footer.noAccount': 'بلا حساب',
   'footer.devices': 'أجهزتك',
   'home.badge.private': 'خاص',

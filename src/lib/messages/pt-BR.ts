@@ -217,6 +217,7 @@ const pt: Dict = {
   'home.heroAlt': 'ShareTexts em um notebook e um iPhone — dispositivos conectados e transferindo',
   'home.retry': 'Tentar novamente',
   'footer.noApp': 'Sem app',
+  'footer.photos': 'Fotos de perfil via unavatar.io',
   'footer.noAccount': 'Sem conta',
   'footer.devices': 'Seus aparelhos',
   'home.badge.private': 'Privado',
