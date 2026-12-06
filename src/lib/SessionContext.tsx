@@ -3,7 +3,7 @@ import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types'
 import { makeInvitation, waitForInvitation } from './invitation';
 import { devLog, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
 import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
-import { PeerManager, clearTransferState, getPartialInfo } from './webrtc';
+import { PeerManager, clearTransferState, getPartialInfo, setDeviceNameOverride } from './webrtc';
 import { humanizeError, ConnectError, describeConnectFailure } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
 import { mapToConnState } from './connectionState';
@@ -1279,9 +1279,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   };
 
   const setDeviceName = (name: string) => {
+    // Write-then-read: sendHello re-reads localStorage at send time, so the
+    // stored value is the single source of truth for what the peer sees.
+    // Verify the write actually landed — a swallowed failure used to mean
+    // this device displayed the new name while announcing the stale one.
+    let persisted = false;
     try {
       localStorage.setItem(DEVICE_NAME_KEY, name);
-    } catch { /* ignore */ }
+      persisted = localStorage.getItem(DEVICE_NAME_KEY) === name;
+    } catch { /* storage unavailable — the in-memory override below keeps hellos consistent */ }
+    if (!persisted) {
+      diag('name.persist_failed', false, 'device name write did not stick');
+      console.error('Could not persist the device name — it will not survive a refresh');
+    }
+    // When storage is unwritable the override keeps the announced name
+    // identical to what this device's UI shows; when it is writable the
+    // override stays clear and storage remains the one source.
+    setDeviceNameOverride(persisted ? null : name);
     setSession(s => ({ ...s, deviceName: name }));
     // Re-announce the new name so the peer's label ("who am I talking to")
     // updates live. sendHello reads localStorage, so the rename lands in the
@@ -1299,6 +1313,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     try {
       await ensureSocketConnected();
     } catch {
+      // The reconnect never even started: without the signaling socket no
+      // offer can be exchanged and no relay frame can move. Returning
+      // silently read as a dead button — surface the failure through the
+      // SAME states the confirmed-failure paths below use: per-link
+      // 'failed' rows in a multi-device room, the disconnected banner in
+      // the classic one. The banner flip is gated on the channel actually
+      // being broken: a pull-to-refresh over a healthy link is a no-op,
+      // not an outage, and must not cry wolf.
+      diag('room.reconnect_failed', false, 'signaling socket unreachable');
+      const failedSelected = activeDeviceRef.current;
+      if (failedSelected || roomRoster.size > 2) {
+        const failedTargets = failedSelected ? [failedSelected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
+        for (const id of failedTargets) {
+          // A link already open lost nothing — the socket failure strands
+          // only the ones still waiting for a (re)connect.
+          if (roomRoster.linkState(id) !== 'connected') roomRoster.setLink(id, 'failed');
+        }
+      } else if (!classicChannelHealthy()) {
+        setSession(s => ({ ...s, connectionType: 'disconnected', partnerConnected: false }));
+      }
       return;
     }
     const selected = activeDeviceRef.current;

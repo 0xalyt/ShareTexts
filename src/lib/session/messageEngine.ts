@@ -176,6 +176,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // delivers files as ~45KB base64 chunks (to fit WS frame caps on both
   // transports); this buffer reassembles them before the bubble appears.
   const pushBuffersRef = useRef<Map<string, { name: string; mimeType: string; size: number; chunkCount: number; timestamp: number; chunks: string[]; filled: number }>>(new Map());
+  /** One-shot latch for resume-floor persistence failures: the floor is
+   *  rewritten every progress percent, so an unlatched warning would flood
+   *  the log when IndexedDB is systematically unavailable. */
+  const resumeFloorLossLatched = useRef(false);
   const runtimeGeneration = useRef(0);
 
   const receivedIntegrityRef = useRef(new ReceivedFileIntegrity(
@@ -184,8 +188,21 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       const ok = actual === expected;
       const roomId = deps.getRoomId();
       const generation = runtimeGeneration.current;
-      if (ok && roomId) await saveReceivedFile(roomId, message.attachment!.id, expected, blob,
-        () => deps.getRoomId() === roomId && runtimeGeneration.current === generation && getMessages().some(m => m.id === message.id));
+      if (ok && roomId) {
+        const stored = await saveReceivedFile(roomId, message.attachment!.id, expected, blob,
+          () => deps.getRoomId() === roomId && runtimeGeneration.current === generation && getMessages().some(m => m.id === message.id));
+        // A false return means the verified bytes did NOT become durable:
+        // after a reload this file card hits the restoring/resend path
+        // instead of instant local recovery. The transfer itself is fine —
+        // but the durability loss must be observable, not silent. Only
+        // while the context is still current: a false caused by the
+        // staleness abort (room switched, message deleted) is a deliberate
+        // drop, never a durability failure.
+        if (!stored && deps.getRoomId() === roomId && runtimeGeneration.current === generation && getMessages().some(m => m.id === message.id)) {
+          diag('transfer.received_unpersisted', false, message.attachment!.id.slice(0, 8));
+          console.error('Could not persist received file bytes — a reload will need a re-send', message.attachment!.id);
+        }
+      }
       if (!ok && roomId) await deleteReceivedFile(roomId, message.attachment!.id);
       if (deps.getRoomId() !== roomId || runtimeGeneration.current !== generation) return;
       diag('transfer.checksum', ok, ok ? 'verified' : `mismatch expected ${expected.slice(0, 12)}… got ${actual.slice(0, 12)}…`);
@@ -295,20 +312,20 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }
       if (buf.filled >= buf.chunkCount) {
         pushBuffersRef.current.delete(id);
+        const mime = buf.mimeType.toLowerCase();
+        const type: NonNullable<ChatMessage['attachment']>['type'] = mime.startsWith('image/')
+          ? 'image'
+          : mime.startsWith('video/')
+            ? 'video'
+            : mime.startsWith('audio/')
+              ? 'audio'
+              : 'file';
         try {
           const binary = atob(buf.chunks.join(''));
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
           const blob = new Blob([bytes], { type: buf.mimeType });
           const url = URL.createObjectURL(blob);
-          const mime = buf.mimeType.toLowerCase();
-          const type: NonNullable<ChatMessage['attachment']>['type'] = mime.startsWith('image/')
-            ? 'image'
-            : mime.startsWith('video/')
-              ? 'video'
-              : mime.startsWith('audio/')
-                ? 'audio'
-                : 'file';
           const msg: ChatMessage = {
             id,
             sender: 'partner',
@@ -327,9 +344,30 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             },
           };
           setSession(s => ({ ...s, messages: [...s.messages, msg] }));
-        } catch {
-          // Undecodable chunk data — drop the push silently.
-          pushBuffersRef.current.delete(id);
+        } catch (e) {
+          // Undecodable chunk data. The push was ACCEPTED and its chunks
+          // consumed — dropping it silently reads as nothing-ever-arrived.
+          // Surface the failure in the same place a successful file would
+          // have appeared: a message row carrying the failed attachment.
+          diag('push.assembly_failed', false, `${buf.name} — ${String((e as Error)?.message ?? e).slice(0, 80)}`);
+          console.error('Push file assembly failed', e);
+          const msg: ChatMessage = {
+            id,
+            sender: 'partner',
+            source: 'push',
+            text: '',
+            timestamp: buf.timestamp,
+            attachment: {
+              id,
+              type,
+              name: buf.name,
+              size: buf.size,
+              mimeType: buf.mimeType,
+              status: 'failed',
+              progress: 0,
+            },
+          };
+          setSession(s => ({ ...s, messages: [...s.messages, msg] }));
         }
       }
       return;
@@ -507,9 +545,24 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       const reading = speedTrackerFor(transferId, totalBytes).update(progress * CHUNK_BYTES);
       lastSpeedReadings.current.set(transferId, { ...reading, progressAt: now });
       // Durable resume floor (receiver side): every ~1% we persist the
-      // contiguous progress, so a crash/refresh can answer a sender's
-      // resume_query honestly even across a browser restart.
-      void saveTransferState({ transferId, status: 'receiving', ackedChunks: progress, totalChunks: total });
+      // progress. HONEST SCOPE (audit reconciliation): nothing in the app
+      // reads this row back for resume decisions — after a restart this
+      // device's received bytes are gone (RAM path) or unverifiable (the
+      // OPFS bitmap that says WHICH positions landed died with the page),
+      // so answering a sender's resume_query from this row would overstate
+      // what we hold. The live resume floor is always the peer-negotiated
+      // one (resume_query → ack in webrtc.ts); this row is diagnostic
+      // evidence — the reload-resume tests probe it as the progress truth —
+      // and forward-looking insurance. See transferStore.ts for the full
+      // write-only rationale. Failure is latched once: a systematically
+      // failing store (quota, blocked upgrade) must not spam every percent.
+      void saveTransferState({ transferId, status: 'receiving', ackedChunks: progress, totalChunks: total }).then(ok => {
+        if (!ok && !resumeFloorLossLatched.current) {
+          resumeFloorLossLatched.current = true;
+          diag('transfer.floor_unpersisted', false, `receiver floor write failed at ${transferId.slice(0, 8)}`);
+          console.error('Could not persist the receive progress floor — resume diagnostics lose their backing');
+        }
+      });
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => {
@@ -835,7 +888,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     onQueued?.();
     if (file && attachment) {
       updateMessageAttachment(msgId, { url: URL.createObjectURL(file) });
-      await saveSendable(attachment.id, file);
+      const persisted = await saveSendable(attachment.id, file);
+      // Same durability truth as the single-recipient path: the fan-out
+      // proceeds either way, but a refresh can only resume what persisted.
+      if (!persisted) {
+        diag('transfer.sendable_unpersisted', false, attachment.id.slice(0, 8));
+        console.error('Could not persist the file bytes — a refresh will lose resume for this send', attachment.id);
+      }
       if (generation !== runtimeGeneration.current) return;
     }
 
@@ -994,8 +1053,21 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // Durable resume: persist the bytes in IndexedDB so a refresh (or a
       // closed tab) can still RESUME instead of failing. Cleaned up when the
       // transfer completes or is cancelled below.
-      void saveSendable(attachment!.id, file);
-      void saveTransferState({ transferId: attachment!.id, status: 'sending', ackedChunks: 0, totalChunks: chunkCountForSize(file.size) });
+      void saveSendable(attachment!.id, file).then(ok => {
+        // The send itself proceeds either way — but if the bytes are not
+        // durable, a refresh silently loses the one thing a resume needs.
+        // That trade must be observable, never swallowed.
+        if (!ok) {
+          diag('transfer.sendable_unpersisted', false, attachment!.id.slice(0, 8));
+          console.error('Could not persist the file bytes — a refresh will lose resume for this send', attachment!.id);
+        }
+      });
+      void saveTransferState({ transferId: attachment!.id, status: 'sending', ackedChunks: 0, totalChunks: chunkCountForSize(file.size) }).then(ok => {
+        if (!ok && !resumeFloorLossLatched.current) {
+          resumeFloorLossLatched.current = true;
+          diag('transfer.floor_unpersisted', false, `sender floor write failed at ${attachment!.id.slice(0, 8)}`);
+        }
+      });
     }
 
     setSession(s => ({

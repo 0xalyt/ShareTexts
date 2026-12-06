@@ -1,11 +1,29 @@
 import { ChatMessage } from '../../types';
 import { pruneReceivedFiles } from '../transferStore';
+import { diag } from '../diag';
 
 /**
  * Persistence layer for session credentials, message snapshots and the
  * Stay Connected promise, with history-scoped cleanup of local receive bytes.
  * No React or networking.
  */
+
+/**
+ * Durability writes stay best-effort (a full disk must not crash the room),
+ * but they are never invisible anymore: these records ARE the recovery
+ * mechanism, so a swallowed failure turns the next refresh into a mystery.
+ * Logged once per key per page session — the persist effect retries every
+ * few hundred milliseconds while state changes, so an unlatched warning
+ * would bury the console when quota runs out, and the first line already
+ * carries everything support needs.
+ */
+const durabilityWarned = new Set<string>();
+function warnDurabilityWrite(key: string, error: unknown) {
+  if (durabilityWarned.has(key)) return;
+  durabilityWarned.add(key);
+  diag('session.persist_failed', false, `${key} — ${String((error as Error)?.message ?? error).slice(0, 80)}`);
+  console.error(`Could not persist session data (${key}) — a refresh may not restore this room`, error);
+}
 
 export const STORAGE_KEY = 'sharetext.session.v1';
 export const DEVICE_NAME_KEY = 'sharetext.deviceName';
@@ -75,7 +93,7 @@ export function saveStoredSession(s: StoredSession | null, scope = 'default') {
       const messages = [...(s.messages ?? []), ...(stay?.roomId === s.roomId ? stay.messages ?? [] : [])];
       void pruneReceivedFiles(s.roomId, messages.flatMap(m => m.attachment ? [m.attachment.id] : []));
     }
-  } catch { /* ignore */ }
+  } catch (e) { /* still best-effort — but never silent: this write IS the room's recovery mechanism */ warnDurabilityWrite(scopedKey(STORAGE_KEY, scope), e); }
 }
 
 // Stay Connected rooms survive normal disconnects: the credentials live in a
@@ -102,7 +120,7 @@ export function saveLastStayRoom(v: LastStayRoom | null, scope = 'default') {
     if (v) localStorage.setItem(key, JSON.stringify(v));
     else localStorage.removeItem(key);
     if (previous?.roomId !== v?.roomId) removeUnreferencedReceivedFiles(previous?.roomId);
-  } catch { /* ignore */ }
+  } catch (e) { /* still best-effort — but never silent: this key is the Stay Connected promise */ warnDurabilityWrite(scopedKey(LAST_STAY_KEY, scope), e); }
 }
 
 function removeUnreferencedReceivedFiles(roomId: string | undefined) {

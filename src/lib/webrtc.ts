@@ -82,6 +82,28 @@ const OFFER_RETRY_MAX = 3;
 const ICE_CONNECT_CEILING = 20_000;
 
 /**
+ * Control types whose loss strands the peer's transfer state machine — acks
+ * (the resume floor), cancel, and the file-offer handshake (the `file_offer`
+ * metadata packet and its `file_offer_result` consent answer). A lost
+ * typing/receipt/reaction frame is cosmetic and stays silent; a lost one of
+ * THESE leaves the other device waiting on a signal that never comes, so
+ * sendControl reports their failures loudly.
+ */
+const CRITICAL_CONTROL_TYPES = new Set(['ack', 'cancel', 'file_offer', 'file_offer_result']);
+
+/**
+ * In-memory device-name override, written by the session layer when the
+ * localStorage rename write fails (private browsing, quota). sendHello
+ * re-reads localStorage at send time, so without this the peer would keep
+ * seeing the stale stored name after a rename the UI already shows. Null =
+ * read storage normally (the stored value is the source of truth).
+ */
+let deviceNameOverride: string | null = null;
+export function setDeviceNameOverride(name: string | null) {
+  deviceNameOverride = name;
+}
+
+/**
  * Receive path threshold: files at or above this size stream to disk via OPFS
  * instead of accumulating 64KB buffers in RAM. Chosen low enough that even a
  * 1 GB phone can receive a full-length movie without pressure.
@@ -924,11 +946,27 @@ export class PeerManager {
    */
   private async handleControlMessage(serialized: string) {
     if (!serialized.startsWith('C')) return;
+    let inner: { type?: string; [k: string]: unknown };
     try {
       const key = await this.waitForCrypto();
-      const inner = JSON.parse(await decryptText(serialized.slice(1), key));
+      inner = JSON.parse(await decryptText(serialized.slice(1), key));
+    } catch (e) {
+      // Malformed control packets are dropped — they can be adversarial
+      // input or wire corruption, so this stays at debug level and out of
+      // the diagnostics ring (a flooding peer must not evict real events).
+      console.debug('Dropping malformed control packet', e);
+      return;
+    }
+    try {
       this.routeControl(inner);
-    } catch { /* malformed control packets are dropped silently */ }
+    } catch (e) {
+      // Decrypt+parse SUCCEEDED, so this exception came from our own
+      // handler or a callback it invoked — a real bug, never adversarial
+      // input. It must be loud: swallowing it here used to make application
+      // errors indistinguishable from bad input.
+      diag('control.handler_error', false, `${String(inner?.type ?? '?')} — ${String((e as Error)?.message ?? e).slice(0, 120)}`);
+      console.error('Control handler threw', e);
+    }
   }
 
   /** One routing table for control semantics, used by BOTH the dedicated
@@ -1344,18 +1382,44 @@ export class PeerManager {
             if (transfer.received === transfer.total) {
               const fullEncryptedText = transfer.chunks.join('');
               this.incomingTextTransfers.delete(parsed.transferId);
+              let decrypted = '';
+              let inner: unknown;
               try {
-                const decrypted = await decryptText(fullEncryptedText, this.cryptoKey);
-                const inner = JSON.parse(decrypted);
-                // Legacy control packets route through the SAME table as the
-                // dedicated channel — one semantics, two transports.
-                if (inner && typeof inner.type === 'string') {
-                  this.routeControl(inner);
-                  return;
+                decrypted = await decryptText(fullEncryptedText, this.cryptoKey);
+                inner = JSON.parse(decrypted);
+              } catch (e) {
+                // A COMPLETE, structurally valid chunk series that fails
+                // decrypt/parse is never adversarial-normal input — every
+                // frame already passed the envelope checks. This is real
+                // data loss the sender never hears about (the protocol has
+                // no nack), so it must be loud here, not a quiet drop.
+                diag('transfer.payload_lost', false, `${parsed.transferId.slice(0, 8)} — ${String((e as Error)?.message ?? e).slice(0, 120)}`);
+                console.error("Failed to decrypt text", e);
+                return;
+              }
+              // Legacy control packets route through the SAME table as the
+              // dedicated channel — one semantics, two transports.
+              if (inner && typeof (inner as { type?: unknown }).type === 'string') {
+                try {
+                  this.routeControl(inner as { type?: string; [k: string]: unknown });
+                } catch (e) {
+                  // Same rule as the dedicated control channel: a handler
+                  // exception after a clean decrypt is our own bug, never
+                  // bad input — loud, and never re-delivered as chat text.
+                  diag('control.handler_error', false, `${String((inner as { type?: unknown }).type)} — ${String((e as Error)?.message ?? e).slice(0, 120)}`);
+                  console.error('Control handler threw', e);
                 }
+                return;
+              }
+              try {
                 if (this.onMessage) this.onMessage(decrypted);
               } catch (e) {
-                console.error("Failed to decrypt text");
+                // The decrypted payload was fine — a throwing message
+                // handler is an application bug. It must not escape: the
+                // outer fallback below would re-deliver the raw encrypted
+                // envelope to onMessage as if it were chat text.
+                diag('message.handler_error', false, String((e as Error)?.message ?? e).slice(0, 120));
+                console.error('Message handler threw', e);
               }
             }
           }
@@ -1588,9 +1652,13 @@ export class PeerManager {
    */
   public async sendHello(requestReply = true) {
     try {
-      const name = typeof window !== 'undefined'
+      // The stored value is the source of truth; the override only covers
+      // the case where the rename write to storage failed (see the module
+      // level note) — the peer must never announce a name the UI no longer
+      // shows, nor a stale one the UI already replaced.
+      const name = deviceNameOverride ?? (typeof window !== 'undefined'
         ? (window.localStorage.getItem('sharetext.deviceName') || undefined)
-        : undefined;
+        : undefined);
       const key = await this.waitForCrypto();
       if (!this.peerId) return;
       const hello = JSON.stringify({
@@ -1689,10 +1757,17 @@ export class PeerManager {
     void this.sendControl({ type: 'cancel', transferId });
   }
 
-  /** Send a tiny encrypted control packet (hello/cancel) via channel or relay. */
-  private async sendControl(payload: { type: string; [k: string]: unknown }) {
+  /** Send a tiny encrypted control packet (hello/cancel) via channel or relay.
+   *  Resolves true once the packet is handed to a transport, false when every
+   *  path failed (crypto, channel, relay). Callers stay fire-and-forget —
+   *  this never throws — but a failure is no longer invisible: critical
+   *  control types log loudly, and a lost ack gets exactly one deferred
+   *  retry (acks are idempotent and monotone, the receiver takes the max). */
+  private async sendControl(payload: { type: string; [k: string]: unknown }, retried = false): Promise<boolean> {
     const ackKey = payload.type === 'ack' ? `${payload.transferId}:${payload.requestId ?? ''}` : null;
-    if (ackKey && this.pendingAcks.has(ackKey)) return;
+    // An identical ack is already heading out — the intent is satisfied, so
+    // this is not a failure even though nothing new touches the wire.
+    if (ackKey && this.pendingAcks.has(ackKey)) return true;
     if (ackKey) this.pendingAcks.add(ackKey);
     try {
       const key = await this.waitForCrypto();
@@ -1700,7 +1775,7 @@ export class PeerManager {
       // Preferred path: the dedicated control channel — never queues behind
       // bulk chunks, so a Cancel during a 2 GB send is instant.
       if (this.ccOpen && this.cc && this.cc.readyState === 'open') {
-        try { this.cc.send('C' + encrypted); return; } catch { /* fall through */ }
+        try { this.cc.send('C' + encrypted); return true; } catch { /* fall through */ }
       }
       // Legacy/interop path: wrap in a one-chunk envelope on the bulk
       // channel (or relay) — peers on the previous build understand this.
@@ -1718,7 +1793,21 @@ export class PeerManager {
       } else {
         await this.sendRelay(serialized);
       }
-    } catch { /* cancel is best-effort */ }
+      return true;
+    } catch (e) {
+      // Control traffic is fire-and-forget by design, but fire-and-forget
+      // must not mean invisible: a lost ack/cancel/offer-result leaves the
+      // peer's transfer state machine waiting on a signal that never comes.
+      if (payload.type === 'ack' && !retried && !this.destroyed) {
+        setTimeout(() => { if (!this.destroyed) void this.sendControl(payload, true); }, 600);
+      }
+      if (CRITICAL_CONTROL_TYPES.has(payload.type)) {
+        const id = typeof payload.transferId === 'string' ? ` ${payload.transferId.slice(0, 8)}` : '';
+        diag('control.send_failed', false, `${payload.type}${id} — ${String((e as Error)?.message ?? e).slice(0, 100)}`);
+        console.error(`Failed to send control packet (${payload.type})`, e);
+      }
+      return false;
+    }
     finally { if (ackKey) this.pendingAcks.delete(ackKey); }
   }
 
@@ -1821,7 +1910,13 @@ export class PeerManager {
       const timer = setTimeout(() => finish(false), 120_000);
       this.outgoingFileOffers.set(transferId, finish);
       signal.addEventListener('abort', onAbort, { once: true });
-      void this.sendControl({ type: 'file_offer', transferId, name: file.name, size: file.size, mimeType: file.type, preview }).catch(() => finish(false));
+      // A false resolution means the offer never left this device — fail the
+      // consent wait fast instead of sitting out the 120s timeout for an
+      // answer that cannot come. (sendControl never rejects; the boolean is
+      // the honest signal, the catch is just belt-and-braces.)
+      void this.sendControl({ type: 'file_offer', transferId, name: file.name, size: file.size, mimeType: file.type, preview })
+        .then(ok => { if (!ok) finish(false); })
+        .catch(() => finish(false));
     });
     if (!accepted) { this.cancelTransfer(transferId); this.onCancel?.(transferId); throw new TransferCancelledError(); }
   }

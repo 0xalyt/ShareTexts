@@ -10,7 +10,9 @@
  *   sendables  — transferId → { name, size, type, file, savedAt }
  *                (only for in-flight SENDS; deleted on completion/cancel)
  *   states     — transferId → { status, ackedChunks, totalChunks, updatedAt }
- *                (a durable mirror of the resume floor for both directions)
+ *                (a durable mirror of the resume floor for both directions;
+ *                 WRITE-ONLY in production — see the long note at the STATES
+ *                 section for why nothing may honestly read it back today)
  *   received   — [roomId, transferId] → verified bytes and checksum
  *                (retained with this device's room history)
  *
@@ -95,13 +97,17 @@ function withStore<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObject
 
 /* ------------------------- sender-side: the bytes ------------------------ */
 
-/** Persist the original File so a refresh can still resume this send. */
-export async function saveSendable(transferId: string, file: File): Promise<void> {
+/** Persist the original File so a refresh can still resume this send.
+ *  Resolves false when durability was NOT achieved — callers surface that
+ *  loss (log/diag), because a silent one turns the next refresh into an
+ *  unexplainable broken resume. */
+export async function saveSendable(transferId: string, file: File): Promise<boolean> {
   try {
     const rec: SendableRecord = { transferId, name: file.name, size: file.size, type: file.type, file, savedAt: Date.now() };
     await withStore(SENDABLES, 'readwrite', s => s.put(rec));
     void sweepOld();
-  } catch { /* best-effort durability */ }
+    return true;
+  } catch { /* best-effort durability — reported to the caller */ return false; }
 }
 
 export async function getSendable(transferId: string): Promise<File | null> {
@@ -164,12 +170,32 @@ export async function pruneReceivedFiles(roomId: string, retained: string[] = []
   } catch { /* best-effort */ }
 }
 
-/* ----------------------- both sides: the resume floor -------------------- */
+/* ----------------------- both sides: the resume floor --------------------
+ *
+ * WHY THIS STORE IS WRITE-ONLY IN PRODUCTION (audit verdict, investigated
+ * by grepping every reader): nothing in the app reads these rows back —
+ * getTransferState below is used only by scripts (verify-reload-resume.mjs
+ * probes the rows as the progress truth) and support debugging. A missing
+ * read-back is NOT the bug it looks like: honoring the floor after a reload
+ * would be a LIE. Reload resume re-negotiates the floor live with the peer
+ * (resume_query → ack in webrtc.ts) because the peer's memory is the only
+ * honest witness of what it still holds. This device's in-RAM chunks died
+ * with the page; even OPFS-backed survivors cannot be trusted, because the
+ * bitmap recording WHICH positions landed died too, the persisted count is
+ * not the contiguous prefix, and re-opening the OPFS file truncates it
+ * (createWritable default). Persisting the floor is still worthwhile — as
+ * diagnostic evidence of how far a transfer really got, and as the probe
+ * the reload-resume tests gate on. If a future build ever honors the floor
+ * for OPFS-backed receives it must first persist the contiguous prefix
+ * (firstMissingBitmap), never the raw count, re-open with keepExistingData,
+ * and re-verify the bytes it claims to hold.
+ */
 
-export async function saveTransferState(st: Omit<TransferStateRecord, 'updatedAt'>): Promise<void> {
+export async function saveTransferState(st: Omit<TransferStateRecord, 'updatedAt'>): Promise<boolean> {
   try {
     await withStore(STATES, 'readwrite', s => s.put({ ...st, updatedAt: Date.now() }));
-  } catch { /* best-effort */ }
+    return true;
+  } catch { /* best-effort — reported to the caller */ return false; }
 }
 
 export async function getTransferState(transferId: string): Promise<TransferStateRecord | null> {
