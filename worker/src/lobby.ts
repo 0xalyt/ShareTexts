@@ -62,7 +62,8 @@ interface WireMsg {
 function sanitizeName(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   const clean = s
-    .replace(/[\x00-\x1F\x7F]/g, '')
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '')
     .replace(/[<>]/g, '')
     .trim()
     .replace(/\s+/g, ' ')
