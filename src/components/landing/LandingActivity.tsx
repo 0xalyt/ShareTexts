@@ -24,10 +24,13 @@ export function LandingActivity() {
 
   // No invented floor, optimistic connection bump, or cached-as-live badge.
   // A missing/invalid total is absent, while a real zero is still a total.
-  if (count === null) return null;
   return (
-    <section className="landing-activity" aria-label={t('home.activity.title')} data-testid="landing-activity">
-      <p><strong><bdi>{new Intl.NumberFormat(lang).format(count)}</bdi></strong><span>{t('home.roomsMade')}</span></p>
-    </section>
+    <div className="landing-activity">
+      {count !== null && (
+        <section aria-label={t('home.activity.title')} data-testid="landing-activity">
+          <p><strong><bdi>{new Intl.NumberFormat(lang).format(count)}</bdi></strong><span>{t('home.roomsMade')}</span></p>
+        </section>
+      )}
+    </div>
   );
 }

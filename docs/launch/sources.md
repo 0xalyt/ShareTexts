@@ -89,3 +89,59 @@
 - [Snapcn](https://snapcn.dev/) — film/prototyping reference, not applied here.
 - [Kubai icon reference](https://x.com/Kubai087/status/2125808746047971329) — no additional icons needed for search or the guide.
 - Marked connector — intentionally skipped at Garv’s request.
+
+## Second brief
+
+- [AlterSend reel](https://www.instagram.com/reel/DgXYZwfgkY0/) — caption only; the Windows app is positioning context, not evidence of tested behavior.
+- [be-delusional post](https://x.com/daniel_mac8/status/2127073307912511722) — the ledger identifies the ambitious-goal prompt; used a measured latency target rather than claiming a 100× speedup.
+- [Build Something New](https://aiforui.dev/build-something-new) — the ledger maps Emil’s design workflow; there is no new interaction design in this pass.
+- [AwesomePost](https://x.com/okooo5km/status/2128046244132180210) — Mac-only video tool; not used for web performance or search.
+- [Layout-shift announcement](https://x.com/emilkowalski/status/2128144147479708045) — located and read the upstream skill to audit cold mobile and desktop loads and interactions.
+- [fix-layout-shift skill](https://github.com/emilkowalski/skills/tree/main/skills/fix-layout-shift) — installed locally; used the Layout Instability API, throttled fresh contexts, and a regression check for a delayed landing count.
+- [Theory of Mind](https://x.com/Vtrivedy10/status/2128146776066601372) — image-only skill with no installable source identified; not used.
+- [PQC timeline](https://x.com/dr_cintas/status/2128360832358641836) — backend/security scope; no cryptography claims added.
+- [PQC audit announcement](https://x.com/peteyburn/status/2128379727371276513) — backend/security scope; not run.
+- [PQC discussion](https://x.com/TokenGremlin/status/2128365332297285898) — backend/security scope; not used as product evidence.
+- [Design details](https://x.com/0lgaKo/status/2128452276918554704) — image reference not examined in detail; no visual redesign here.
+- [dmacstack](https://x.com/daniel_mac8/status/2128633365142102406) — planning prompts identified in the ledger; no new workflow dependency.
+- [Extract Taste](https://x.com/Ibelick/status/2128766346716500384) — visual teardown belongs to the landing and room work, not the comparison facts.
+- [Product vocabulary](https://x.com/chenchengpro/status/2128692083011789077) — ledger points to CLS and feedback checks; no conversion assumptions used.
+- [REA-SEO announcement](https://x.com/treg_ai/status/2128807264320696621) — read for crawler and answer-discovery ideas; no third-party visibility result claimed.
+- [REA-SEO](https://treg.to/rea-seo) — reviewed the landing page; kept crawler/canonical tests local instead of adding an external data dependency.
+- [Tenor](https://x.com/_andresjasso/status/2128315281214980401) — component generator; free tier unverified and no generated components needed.
+- [Touch feedback video](https://x.com/EnriTarta/status/2128750323204505999) — video not watched; haptics belong to the room interaction work.
+- [Native nearby interoperability](https://x.com/thomasmc/status/2128556800119017893) — not used to test interop; the comparisons say ShareTexts pairs browser tabs rather than using native discovery.
+- [Field Notes video](https://youtu.be/sTcizRL5-8c) — title only; transcript blocked and no startup finding used.
+- [Behind AirPods reel](https://www.instagram.com/reel/DfXin53xhbM/) — caption only; no Apple visual or pairing-flow changes.
+- [Juice](https://x.com/skirano/status/2128907175087022383) — app content unavailable as readable text; no generated landing work.
+- [Shift Nudge](https://x.com/ajwaxman/status/2128931467233275938) — skill is email-gated; not installed.
+- [Product film article, first link](https://x.com/leomeethewoo/status/2128915227790176319?a=l3fBC70ALOZqlJMrKEQ&s=19) — hero film scope, not applied here.
+- [Sachin Puri podcast](https://open.spotify.com/episode/4BP5p7B1OHEK25qxSN0a1Y) — title only; audio not consumed and transcript blocked.
+- [AEO course](https://x.com/notdwd/status/2128961952403849361) — read the text mirror; put the buyer-language iPhone-to-Windows question in Docs and repeated the answer in `llms.txt`.
+- [OpenAEO skill](https://github.com/wespreadjam/openaeo) — reviewed and installed locally; distinguish a mention, citation, and recommendation. No external-engine baseline or ranking measurement was run.
+- [Ambition](https://github.com/sorrycc/skills/tree/master/skills/ambition) — general goal-setting prompt; not installed for the targeted fixes.
+- [Aceternity Liquid Glass](https://ui.aceternity.com/components/liquid-glass) — visual component outside this pass; no new library or paid assets.
+- [Ponytail](https://github.com/DietrichGebert/ponytail) — read the repo’s vendored skill; reused the existing chunk and probe rather than adding dependencies or new requests.
+- [Ten skill ideas](https://x.com/suraj_sharma14/status/2129100962682069391) — list of ideas, not installable skills; used the existing SEO verifier instead.
+- [Product film article, repeated link](https://x.com/leomeethewoo/status/2128915227790176319?a=zu4dIBPmZN_p_mvL7mc&s=19) — same film article; not applied in this pass.
+- [Security checklist](https://x.com/suraj_sharma14/status/2124397471937782005) — hardening scope; not applied.
+- [Launch checklist](https://x.com/suraj_sharma14/status/2124321975460090364) — used the legal, sitemap, and recovery-page items as checks, not as evidence of acquisition.
+- [Sixteen skills](https://x.com/saurav_tweets/status/2123724003781255599) — inventory, not a new task; the relevant installed skills are accounted for separately.
+- [Six design projects](https://x.com/jaydwivedi_/status/2123684031489323073) — design/business background in the ledger; not applied to static SEO surfaces.
+- [Cloudflare security-audit skill announcement](https://x.com/suraj_sharma14/status/2120698094044266919) — hardening scope; not run.
+- [Learn Taste announcement](https://x.com/emilkowalski/status/2120886540788486199) — kept the existing Allo and restraint decisions; no new design rules.
+- [Distribution automation](https://x.com/everestchris6/status/2119837042167484885) — paid Grok/Apify route skipped; the distribution guide keeps outreach manual and free.
+- [REA workflow post](https://x.com/0xMovez/status/2118736658006769893) — teardown methodology; no native app teardown for comparisons backed by support docs.
+- [Reverse Engineer Anything skill](https://github.com/morluto/rea) — read the vendored scope rules; official documentation was sufficient for these claims, so no tool run or reconstructed competitor code.
+- [UI cheatsheet](https://x.com/Vedantdzn/status/2118395557689561558) — styling reference; reused the existing guide template instead of introducing a new type or spacing scale.
+- [Copy and onboarding post](https://x.com/raroque/status/2129290758813606380) — text context only; kept answer-first steps and did not reuse its conversion figures.
+- [Antidraw](https://x.com/buriedstupidity/status/2118373240817275335) — optional prototype canvas; not needed for existing templates.
+- [Demo video framework](https://x.com/mishanaer/status/2118042559553646730) — video not watched; hero film scope.
+- [Phone mockup](https://x.com/andaui/status/2116184809470845240) — unreleased visual reference; no mockup added.
+- [Distribution 101](https://x.com/eptwts/status/2082083321383997553) — ledger identifies niche communities and a founder voice; consistent with the existing free distribution guide, no traffic results claimed.
+- [Noah Zhang’s REA case study](https://x.com/noah_z_zhang/status/2129032067904135300) — reference for a separate teardown; not a reason to copy competitor features into this pass.
+- [Software Craft Glossary](https://github.com/Learnmore-smart/software-craft-glossary) — vocabulary reference from the case study; no glossary or new engineering process shipped.
+- [Google Quick Share help](https://support.google.com/android/answer/9286773) — checked supported nearby and Android-to-iPhone options for the comparison.
+- [Quick Share for Windows help](https://support.google.com/android/answer/13801258) — checked the Windows app requirement.
+- [Apple support](https://support.apple.com/en-us/119857) — linked from the Apple comparison for compatibility and setup.
+- [Apple iPhone guide](https://support.apple.com/guide/iphone/use-airdrop-to-send-items-iphcd8b9f0af/ios) — checked the nearby-sharing workflow; removed unsupported file-type and range assumptions from the comparison.

@@ -17,6 +17,9 @@ For sharing over hours or days with more than one other person, ShareTexts has *
 ### How do I transfer files from my phone to my computer without an app?
 Open ShareTexts in both browsers. Tap Send on your phone. On your computer, choose Receive and enter the six-digit code from your phone, or open the room link. Select the file on your phone, keep both tabs open until the transfer finishes, then download it on your computer. Both devices need internet access, but they can be on different networks.
 
+### Can I send a file from iPhone to Windows without installing an app?
+Yes. Open ShareTexts on your iPhone and Windows PC. Tap Send on the iPhone, choose Receive on the PC, and enter the six-digit code. Attach the file on your iPhone and download it on your PC once the transfer finishes. Both browsers need internet access; they do not need to share a Wi-Fi network.
+
 ### Why can't I see my other device in the Nearby list?
 Your other device appears in the Nearby list only when you turn Nearby on, on that device, for 10 minutes at a time, and only to devices on the same network. If it doesn't appear, connect with a 6-digit code, QR code, or link instead — these work over any connection.
 

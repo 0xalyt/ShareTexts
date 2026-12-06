@@ -135,6 +135,8 @@ async function faqHonestyCheck() {
   ok('FAQ answers how to transfer files from a phone to a computer without an app', !!phoneToComputer);
   const llms = await get('/llms.txt');
   ok('llms.txt repeats the phone-to-computer FAQ answer', !!phoneToComputer && llms.html.includes(phoneToComputer.acceptedAnswer.text));
+  const iphoneToWindows = faq.mainEntity.find(q => q.name === 'Can I send a file from iPhone to Windows without installing an app?');
+  ok('llms.txt repeats the iPhone-to-Windows FAQ answer', !!iphoneToWindows && llms.html.includes(iphoneToWindows.acceptedAnswer.text));
   const strip = s => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   let matched = 0;
   for (const q of faq.mainEntity) {
@@ -171,9 +173,15 @@ async function browserChecks() {
     requests.has('/fonts/allo-crisp-latin.woff2') && !requests.has('/fonts/allo-crisp.woff2'));
   const requestedSpace = () => [...requests].some(path => /^\/assets\/SpaceView-.*\.js$/.test(path));
   ok('home does not request the Space UI before opening it', !requestedSpace());
-  await page.goto(BASE + '/space/join', { waitUntil: 'domcontentloaded' });
-  const spaceJoin = await page.getByTestId('space-join-code-input').waitFor({ timeout: 5000 }).then(() => true, () => false);
-  ok('direct Space join loads and renders the deferred form', spaceJoin && requestedSpace());
+  const spaceRequest = page.waitForRequest(request => /^\/assets\/SpaceView-.*\.js$/.test(new URL(request.url()).pathname), { timeout: 5000 }).catch(() => null);
+  await page.getByTestId('home-space').click();
+  ok('opening the Space chooser warms the forms before choosing one', !!await spaceRequest);
+  const directJoin = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const directRequest = directJoin.waitForRequest(request => /^\/assets\/SpaceView-.*\.js$/.test(new URL(request.url()).pathname), { timeout: 5000 }).catch(() => null);
+  await directJoin.goto(BASE + '/space/join', { waitUntil: 'domcontentloaded' });
+  const spaceJoin = await directJoin.getByTestId('space-join-code-input').waitFor({ timeout: 5000 }).then(() => true, () => false);
+  ok('direct Space join loads and renders the deferred form', spaceJoin && !!await directRequest);
+  await directJoin.close();
 
   await page.goto(BASE + '/docs', { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
@@ -231,6 +239,11 @@ async function sitemapAndRobots() {
     return page.status === 200 && canonical === url ? null : url;
   }))).filter(Boolean);
   ok('every sitemap URL returns 200 with a matching canonical', mismatches.length === 0, mismatches.join(', '));
+  const comparisons = ['/guides/quick-share-alternative.html', '/guides/compare-device-sharing.html'];
+  const [guides, llms] = await Promise.all([get('/guides'), get('/llms.txt')]);
+  ok('both comparisons are discoverable from guides and the sitemap',
+    comparisons.every(path => guides.html.includes(`href="${path}"`) && locs.includes(ORIGIN + path)));
+  ok('llms.txt does not name the compared products', !/airdrop|quick[- ]share/i.test(llms.html));
   const rb = await get('/robots.txt');
   ok('robots.txt 200', rb.status === 200);
   ok('robots allows /docs and /about', rb.html.includes('Allow: /docs') && rb.html.includes('Allow: /about'));

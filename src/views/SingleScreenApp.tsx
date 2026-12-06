@@ -123,8 +123,7 @@ import { HOP_EVENT, HOP_OPEN_EVENT, parseHopLink, readHopCache, readSharedText, 
 const HopSheet = lazy(() => import('../components/hop/HopSheet').then(m => ({ default: m.HopSheet })));
 // The Space sheets live in SpaceView, which is already a lazy route. Importing
 // the sheets statically dragged the WHOLE view (10.7 KB gzip) into the entry.
-const SpaceCreateSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceCreateSheet })));
-const SpaceJoinSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceJoinSheet })));
+const loadSpaceView = () => import('./SpaceView');
 import { recentSpaces } from '../lib/space/api';
 import { Bar } from '../components/SkeletonScreen';
 import { remainingShort as remainingShortOf } from '../lib/space/time';
@@ -223,9 +222,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // /space/create and /space/join land here with the right sheet already
   // open — the code entry point IS the app, not a dead end.
   const [spaceSheet, setSpaceSheet] = useState<null | 'create' | 'join' | 'choose'>(initialSpaceSheet ?? null);
-  const [spaceFormsUsed, setSpaceFormsUsed] = useState(false);
-  const showSpaceForms = spaceSheet === 'create' || spaceSheet === 'join';
-  useEffect(() => { if (showSpaceForms) setSpaceFormsUsed(true); }, [showSpaceForms]);
+  const [spaceForms, setSpaceForms] = useState<Awaited<ReturnType<typeof loadSpaceView>>>();
+  const [spaceLoadError, setSpaceLoadError] = useState<{ error: unknown }>();
+  const spaceRequested = spaceSheet !== null;
+  useEffect(() => {
+    if (!spaceRequested || spaceForms) return;
+    let active = true;
+    void loadSpaceView().then(forms => {
+      if (!forms) throw new Error('Space forms could not load');
+      if (active) setSpaceForms(forms);
+    }).catch(error => { if (active) setSpaceLoadError({ error }); });
+    return () => { active = false; };
+  }, [spaceRequested, spaceForms]);
   // Nearby moved into a sheet (§18): discovery keeps running underneath, the
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
@@ -1335,7 +1343,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     </span>
                   )}
                   leading={<Clock3 className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
-                  onClick={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  onClick={() => {
+                    setCmdOpen(false);
+                    setNearbySheet(false);
+                    setSpaceSheet('choose');
+                  }}
                   testId="home-space"
                 />
               </div>
@@ -2209,6 +2221,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   /* ---------------------------------------------------------------- */
   /*  RENDER                                                          */
   /* ---------------------------------------------------------------- */
+  if (spaceLoadError && (spaceSheet === 'create' || spaceSheet === 'join')) throw spaceLoadError.error;
+
   return (
     <div
       data-install-idle={panelMode === 'idle' && !homeDrop ? 'true' : 'false'}
@@ -2509,10 +2523,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           ))}
         </div>
       </OverlaySheet>
-      {(showSpaceForms || spaceFormsUsed) && <Suspense fallback={null}>
-        <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} />
-        <SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} />
-      </Suspense>}
+      {spaceForms && <>
+        <spaceForms.SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} />
+        <spaceForms.SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} />
+      </>}
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <ConfirmSheet
         open={confirmDisconnect}
