@@ -1020,7 +1020,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           } else {
             const code = res.code || res.error || '';
             roomCreateDiagEnd(createDiagRequestRef.current, 'failure', 'ROOM_CREATE_REJECTED', code);
-            if (/too many attempts|rate/i.test(code)) reject(new ConnectError('RATE_LIMITED'));
+            if (res.code === 'UNREACHABLE') reject(new ConnectError('UNREACHABLE', res.error));
+            else if (/too many attempts|rate/i.test(code)) reject(new ConnectError('RATE_LIMITED'));
             else reject(new ConnectError('REJECTED', humanizeError(res.code, res.error || "Couldn't start a session."), res.code));
           }
         });
