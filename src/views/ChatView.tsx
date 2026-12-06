@@ -509,7 +509,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       const status = message.attachment?.status ?? 'text';
       if (announcedStatuses.current.get(message.id) === status) continue;
       announcedStatuses.current.set(message.id, status);
-      const name = message.senderDeviceName || session.partnerName;
+      const name = deviceLabel(message.senderParticipantId, message.senderDeviceName || session.partnerName || t('picker.unknownDevice'));
       if (status === 'complete') {
         const file = message.attachment!;
         const item = file.type === 'image' ? tr('chat.photoReceived') : file.type === 'video' ? tr('chat.videoReceived') : file.type === 'audio' ? tr('chat.audioReceived') : tr('chat.fileReceived', { name: file.name });
@@ -1123,7 +1123,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             >
               {showRoomCount
                 ? <><span className="sm:hidden">{t('room.connectedCompact', { count: connected })}</span><span className="hidden sm:inline">{connectedLabel}</span></>
-                : (others[0]?.name || session.partnerName || t('chat.pairedDevice'))}
+                : deviceLabel(others[0]?.id, session.partnerName || t('chat.pairedDevice'))}
             </motion.span>
             {!showRoomCount && <><span
               aria-hidden
@@ -1214,7 +1214,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <button
                       onClick={startEditName}
                       title={t('pair.renameTitle')}
-                      aria-label={t('pair.renameAria', { name: session.deviceName })}
+                      aria-label={t('pair.renameAria', { name: ownLabel })}
                       className="group min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 text-[12px] font-medium text-apple-ink dark:text-white hover:text-apple-ink/80 max-w-full"
                     >
                       <span className="truncate max-w-[96px]">{ownLabel}</span>

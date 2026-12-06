@@ -67,7 +67,7 @@ import { InlineConfirm } from '../components/InlineConfirm';
 import { RoomRail } from '../components/RoomRail';
 import { useRoomList } from '../lib/useRoomList';
 import { PresenceDock } from '../components/PresenceDock';
-import { roomHasReadyRecipient } from '../lib/roomTabs';
+import { roomDeviceLabel, roomHasReadyRecipient } from '../lib/roomTabs';
 import type { PresenceEntry as PresenceEntryType } from '../components/PresenceDock';
 import { BookOpen } from 'lucide-react';
 /* The handshake drawing and the room's empty-state scene are decoration in
@@ -1114,6 +1114,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const isMobileDevice = localPlatform === 'phone';
   const ThisDeviceIcon = deviceIconFor(localPlatform);
   const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
+  const ownDeviceLabel = roomDeviceLabel(session.peers ?? [], session.peers?.find(peer => peer.isSelf)?.id, session.deviceName);
   const hasRoster = (session.peers?.length ?? 0) > 0;
   const showRoomCount = hasRoster && peerRows.length !== 1;
   // A relay route being available does not prove another device is reachable.
@@ -1130,7 +1131,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       const Icon = deviceIconFor(p.platform);
       return ({
         id: p.id,
-        label: p.name,
+        label: roomDeviceLabel(session.peers ?? [], p.id, p.name),
         icon: <Icon className="w-4 h-4" />,
         state: p.link === 'connected' ? 'connected' : (p.link === 'connecting' || p.link === 'reconnecting') ? 'connecting' : 'offline',
       }); })
@@ -1668,10 +1669,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <button
                     onClick={startEditName}
                     title={t('pair.renameTitle')}
-                    aria-label={t('pair.renameAria', { name: session.deviceName })}
+                    aria-label={t('pair.renameAria', { name: ownDeviceLabel })}
                     className="group min-w-0 flex-1 min-h-[44px] flex items-center gap-1.5 text-left text-[16px] font-medium text-apple-ink dark:text-white hover:text-apple-ink dark:hover:text-white transition-colors"
                   >
-                    <span className="truncate">{session.deviceName}</span>
+                    <span className="truncate">{ownDeviceLabel}</span>
                     <Pencil className="w-3 h-3 shrink-0 text-apple-ink-muted dark:text-white/65 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity" />
                   </button>
                 )}
@@ -1940,7 +1941,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <span className="flex items-center justify-center w-7 h-7 rounded-[8px] bg-interaction border border-apple-divider text-apple-ink shrink-0" aria-hidden>
                 <ThisDeviceIcon className="w-4 h-4" />
               </span>
-              <span className="text-[13px] font-medium text-apple-ink dark:text-white truncate max-w-[110px]">{session.deviceName}</span>
+              <span className="text-[13px] font-medium text-apple-ink dark:text-white truncate max-w-[110px]">{ownDeviceLabel}</span>
               <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-apple-ink-muted dark:text-white/65" />
               <span className={cn(
                 "relative flex items-center justify-center w-7 h-7 rounded-[8px] shrink-0 transition-colors",
@@ -1961,7 +1962,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 <span data-testid={showRoomCount ? 'room-device-count' : undefined} className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[200px]">
                   {showRoomCount
                     ? connectedLabel
-                    : (peerRows[0]?.name || session.partnerName || t('chat.pairedDevice'))}
+                    : roomDeviceLabel(session.peers ?? [], peerRows[0]?.id, session.partnerName || t('chat.pairedDevice'))}
                 </span>
                 {!showRoomCount && (
                 <span key="conn-word" className={cn("text-[12px] font-medium", roomHeaderState === 'connected' ? "text-status-success-ink dark:text-status-success-ink-dark" : "text-status-warning-ink dark:text-status-warning-ink-dark")}>
