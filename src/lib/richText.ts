@@ -1,5 +1,6 @@
 import React from 'react';
 import { sanitizeUrl } from './utils';
+import { pureLinkUrl } from './linkUrl';
 
 /**
  * A deliberately small formatting subset for room messages.
@@ -46,6 +47,14 @@ type Node = React.ReactNode;
 
 const INLINE = /\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\*([^*\n]+?)\*|`([^`\n]+?)`|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 
+function renderAnchor(label: string, href: string, key: string): Node {
+  const safe = sanitizeUrl(href);
+  return safe ? React.createElement('a', {
+    key, href: safe, target: '_blank', rel: 'noopener noreferrer',
+    className: 'underline decoration-1 underline-offset-2 hover:text-ember dark:hover:text-[#fb9243]',
+  }, label) : null;
+}
+
 /** Can a marked span legitimately be emphasis? (Tight against its markers.) */
 function tight(inner: string | undefined): boolean {
   if (!inner) return false;
@@ -76,20 +85,7 @@ function renderInline(text: string, keyBase: string, out: Node[]) {
         code,
       );
     } else if (isLink) {
-      const safe = sanitizeUrl(href);
-      if (safe) {
-        node = React.createElement(
-          'a',
-          {
-            key: `${keyBase}-${n}`,
-            href: safe,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            className: 'underline decoration-1 underline-offset-2 hover:text-ember dark:hover:text-[#fb9243]',
-          },
-          label,
-        );
-      }
+      node = renderAnchor(label, href, `${keyBase}-${n}`);
     }
 
     if (node !== null) {
@@ -105,13 +101,13 @@ function renderInline(text: string, keyBase: string, out: Node[]) {
 }
 
 /**
- * Render a message body. Plain text (the common case) is returned as-is, so
- * nothing about an ordinary message changes.
+ * Render a message body. A standalone URL line stays openable after a reply
+ * quote is prepended; its displayed text and the transferred string stay intact.
  */
 export function renderRichText(text: string, keyBase = 'rt'): Node {
-  if (!text || !hasRichMarkup(text)) return text;
-
+  if (!text) return text;
   const lines = text.split('\n');
+  if (!hasRichMarkup(text) && !lines.some(line => pureLinkUrl(line))) return text;
   const out: Node[] = [];
   let bullets: string[] = [];
 
@@ -128,6 +124,13 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
   };
 
   lines.forEach((line, i) => {
+    const url = pureLinkUrl(line);
+    if (url) {
+      flushBullets(i);
+      out.push(renderAnchor(line, url, `${keyBase}-url-${i}`));
+      if (i < lines.length - 1) out.push('\n');
+      return;
+    }
     const bullet = line.match(/^\s*[-•]\s+(.*)$/);
     if (bullet) {
       const inner: Node[] = [];

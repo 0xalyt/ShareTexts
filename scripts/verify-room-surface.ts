@@ -5,6 +5,8 @@ import { I18nProvider } from '../src/lib/i18n';
 import { RoomItemHeader } from '../src/components/RoomItemHeader';
 import { dateKeyOf, roomMessageGroups } from '../src/lib/roomMessageGroups';
 import type { ChatMessage } from '../src/types';
+import { renderRichText } from '../src/lib/richText';
+import { roomReplyQuote } from '../src/lib/roomSurface';
 
 const item: ChatMessage = { id: 'one', sender: 'partner', timestamp: 0, text: 'Hello' };
 const renderHeader = (timestamp: unknown) => renderToStaticMarkup(createElement(I18nProvider, {
@@ -19,4 +21,10 @@ for (const timestamp of [NaN, Infinity, -Infinity, 1e100, -1e100, 'bad', null, u
 const badFile = { ...item, timestamp: { toString: null, valueOf: null } as unknown as number,
   attachment: { id: 'file', name: 'file.txt', size: 1, type: 'file' as const, mimeType: 'text/plain', status: 'complete' as const } };
 assert.equal(roomMessageGroups([badFile, { ...badFile, id: 'two' }], false).length, 2, 'Invalid times never enter timestamp arithmetic for grouping');
-console.log('PASS room surface: untrusted timestamps render and group safely');
+const replyText = `${roomReplyQuote(item)}\n\nhttps://example.org/shared-reference`;
+const replyMarkup = renderToStaticMarkup(createElement('div', null, renderRichText(replyText)));
+assert.match(replyMarkup, /href="https:\/\/example.org\/shared-reference"/, 'A URL-only reply remains openable');
+assert.match(replyMarkup, /&gt; Hello/, 'Link rendering preserves the quoted context');
+assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\njavascript:alert(1)'))), /href=/, 'Reply links keep the HTTP(S) allowlist');
+assert.match(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\nwww.example.org'))), /href="https:\/\/www.example.org/, 'www reply links use the existing HTTPS policy');
+console.log('PASS room surface: safe untrusted dates and openable quoted replies');

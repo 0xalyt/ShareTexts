@@ -736,7 +736,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               {/* A caption that is exactly one URL renders as the same link
                   card ("paste URL → LINK") — on a text-less attachment that
                   means the whole bubble IS the link card. */}
-              {linkUrl ? <LinkCard url={linkUrl} onBlue={isMe} /> : msg.text}
+              {linkUrl ? <LinkCard url={linkUrl} onBlue={isMe} /> : isStructured ? msg.text : renderRichText(msg.text)}
             </div>
           )}
           {/* Image — tap to view full quality */}
