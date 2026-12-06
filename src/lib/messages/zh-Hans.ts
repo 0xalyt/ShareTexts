@@ -13,7 +13,7 @@ const zh: Dict = {
   "home.rating.title": "分享体验如何？",
   "home.rating.body": "你的评分能帮助我们改进 ShareTexts。每个浏览器一条评分，随时可修改。",
   "home.rating.default": "初始显示值，并非用户评分。",
-  "home.rating.count": "来自浏览器的 {count} 条评分",
+  "home.rating.count": "评分：{count} 条",
   "home.rating.star": "评为 {count} 分，满分 5 分",
   "home.rating.saving": "正在保存评分…",
   "home.rating.saved": "谢谢，评分已保存。",

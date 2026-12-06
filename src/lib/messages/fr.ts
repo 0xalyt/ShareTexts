@@ -13,7 +13,7 @@ const fr: Dict = {
   "home.rating.title": "Comment s’est passé le partage ?",
   "home.rating.body": "Votre note nous aide à améliorer ShareTexts. Une note par navigateur, modifiable à tout moment.",
   "home.rating.default": "Affichage initial, pas une note d’avis.",
-  "home.rating.count": "{count} notes de navigateurs",
+  "home.rating.count": "Évaluations : {count}",
   "home.rating.star": "Noter {count} sur 5",
   "home.rating.saving": "Enregistrement de votre note…",
   "home.rating.saved": "Merci. Votre note est enregistrée.",

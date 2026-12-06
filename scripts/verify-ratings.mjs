@@ -62,7 +62,7 @@ try {
   try {
     globalThis.fetch = async (url, options) => {
       assert.equal(url, 'https://unavatar.io/x/bob?fallback=false');
-      assert.equal(options.redirect, 'error');
+      assert.equal(options.redirect, 'manual', 'Use a mode supported by our Worker compatibility date; never follow an avatar redirect');
       return new Response(new Uint8Array([255, 216, 255]), { headers: { 'content-type': 'image/jpeg' } });
     };
     const photo = await avatar('bob');
@@ -70,6 +70,8 @@ try {
     assert.equal(photo.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(photo.headers.get('strict-transport-security'), 'max-age=63072000; includeSubDomains');
     assert.equal(photo.headers.get('referrer-policy'), 'no-referrer');
+    globalThis.fetch = async () => new Response(null, { status: 302, headers: { location: 'https://evil.test/photo.jpg', 'content-type': 'image/jpeg' } });
+    assert.equal((await avatar('bob')).status, 404, 'Reject redirects even when the advertised type is an image');
     globalThis.fetch = async () => new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } });
     assert.equal((await avatar('bob')).status, 404, 'Never proxy executable/vector payloads');
     globalThis.fetch = async () => new Response(new Uint8Array(65537), { headers: { 'content-type': 'image/jpeg' } });

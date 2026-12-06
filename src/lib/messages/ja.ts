@@ -13,7 +13,7 @@ const ja: Dict = {
   "home.rating.title": "共有はいかがでしたか？",
   "home.rating.body": "評価はShareTextsの改善に役立ちます。ブラウザーごとに1件、いつでも変更できます。",
   "home.rating.default": "初期表示です。レビューの評価ではありません。",
-  "home.rating.count": "ブラウザーからの評価 {count} 件",
+  "home.rating.count": "評価：{count} 件",
   "home.rating.star": "5点中{count}点で評価",
   "home.rating.saving": "評価を保存しています…",
   "home.rating.saved": "ありがとうございます。評価を保存しました。",

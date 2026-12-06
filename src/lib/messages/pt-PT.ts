@@ -26,7 +26,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.rating.title": "Como correu a partilha?",
   "home.rating.body": "A sua avaliação ajuda a melhorar o ShareTexts. Uma por navegador; pode alterá-la quando quiser.",
   "home.rating.default": "Valor inicial, não uma pontuação de avaliações.",
-  "home.rating.count": "{count} avaliações de navegadores",
+  "home.rating.count": "Avaliações: {count}",
   "home.rating.star": "Avaliar com {count} em 5",
   "home.rating.saving": "A guardar a avaliação…",
   "home.rating.saved": "Obrigado. A sua avaliação foi guardada.",

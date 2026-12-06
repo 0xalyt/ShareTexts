@@ -13,7 +13,7 @@ const hi: Dict = {
   "home.rating.title": "शेयर करने का अनुभव कैसा रहा?",
   "home.rating.body": "आपकी रेटिंग से ShareTexts बेहतर बनता है। हर ब्राउज़र से एक रेटिंग; इसे कभी भी बदलें।",
   "home.rating.default": "शुरुआती प्रदर्शन, उपयोगकर्ताओं की रेटिंग नहीं।",
-  "home.rating.count": "ब्राउज़र से {count} रेटिंग",
+  "home.rating.count": "रेटिंग: {count}",
   "home.rating.star": "5 में से {count} रेटिंग दें",
   "home.rating.saving": "आपकी रेटिंग सेव हो रही है…",
   "home.rating.saved": "धन्यवाद। आपकी रेटिंग सेव हो गई।",

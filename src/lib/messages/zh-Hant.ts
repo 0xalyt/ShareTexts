@@ -25,7 +25,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.rating.title": "分享體驗如何？",
   "home.rating.body": "你的評分能協助我們改善 ShareTexts。每個瀏覽器一則評分，隨時可修改。",
   "home.rating.default": "初始顯示值，並非使用者評分。",
-  "home.rating.count": "來自瀏覽器的 {count} 則評分",
+  "home.rating.count": "評分：{count} 則",
   "home.rating.star": "評為 {count} 分，滿分 5 分",
   "home.rating.saving": "正在儲存評分…",
   "home.rating.saved": "謝謝，評分已儲存。",

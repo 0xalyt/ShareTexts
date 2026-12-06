@@ -13,7 +13,7 @@ const es: Dict = {
   "home.rating.title": "¿Qué tal fue compartir?",
   "home.rating.body": "Tu valoración nos ayuda a mejorar ShareTexts. Una por navegador; puedes cambiarla cuando quieras.",
   "home.rating.default": "Valor inicial, no una puntuación de reseñas.",
-  "home.rating.count": "{count} valoraciones de navegadores",
+  "home.rating.count": "Valoraciones: {count}",
   "home.rating.star": "Valorar con {count} de 5",
   "home.rating.saving": "Guardando tu valoración…",
   "home.rating.saved": "Gracias. Tu valoración se ha guardado.",

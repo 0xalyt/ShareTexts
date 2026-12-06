@@ -9,7 +9,7 @@ const en = {
   "home.rating.title": "How was sharing?",
   "home.rating.body": "Your rating helps us make ShareTexts better. One rating per browser; change it any time.",
   "home.rating.default": "Starting display, not a review score.",
-  "home.rating.count": "{count} browser ratings",
+  "home.rating.count": "Ratings: {count}",
   "home.rating.star": "Rate {count} out of 5",
   "home.rating.saving": "Saving your rating…",
   "home.rating.saved": "Thank you. Your rating is saved.",

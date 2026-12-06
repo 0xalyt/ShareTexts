@@ -25,7 +25,7 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
       // Browsers contact only our Worker, not X or the avatar resolver. The
       // resolver receives a public handle, never visitor IPs/cookies/room data.
       const image = await fetch('https://unavatar.io/x/' + handle + '?fallback=false', {
-        redirect: 'error', signal: AbortSignal.timeout(5000),
+        redirect: 'manual', signal: AbortSignal.timeout(5000),
         headers: { Accept: 'image/jpeg,image/png,image/webp' },
         cf: { cacheEverything: true, cacheTtl: 3600 },
       });

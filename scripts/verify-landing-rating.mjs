@@ -50,7 +50,7 @@ export async function verifyLandingRating(browser, base) {
       if (expected !== '3.5+') await page.waitForFunction(text => document.querySelector('.landing-rating-score bdi')?.textContent === text, expected);
       assert.equal(await score(page).innerText(), expected);
       if (expected === '3.5+') assert.match(await page.getByTestId('landing-rating').innerText(), /Starting display, not a review score/);
-      else assert.match(await page.getByTestId('landing-rating').innerText(), /7 browser ratings/);
+      else assert.match(await page.getByTestId('landing-rating').innerText(), /Ratings: 7/);
       assert.equal(await page.getByTestId('rating-maker').count(), 1, 'Known maker portrait, no invented reviewers');
       if (name === 'empty') {
         await page.clock.install();

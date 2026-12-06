@@ -13,7 +13,7 @@ const ar: Dict = {
   "home.rating.title": "كيف كانت المشاركة؟",
   "home.rating.body": "يساعدنا تقييمك على تحسين ShareTexts. تقييم واحد لكل متصفح، ويمكن تغييره في أي وقت.",
   "home.rating.default": "عرض أولي، وليس نتيجة تقييمات المستخدمين.",
-  "home.rating.count": "{count} تقييمات من المتصفحات",
+  "home.rating.count": "التقييمات: {count}",
   "home.rating.star": "قيّم بـ {count} من 5",
   "home.rating.saving": "جارٍ حفظ تقييمك…",
   "home.rating.saved": "شكرًا. تم حفظ تقييمك.",
