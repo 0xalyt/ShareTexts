@@ -20,6 +20,17 @@ assert.equal(roomDeviceLabel(labelPeers, 'named', 'Unknown'), 'Linux PC 2', 'a l
 assert.equal(roomDeviceLabel(labelPeers, 'gone', 'Old phone'), 'Old phone');
 assert.equal(labelPeers[1].name, 'Linux PC', 'display labels never rename a peer on the wire');
 console.log('PASS device labels include self, stay ordered by joining, and preserve original names');
+const genericSelf = { ...labelPeers[0], name: 'Device' };
+const renamedPeer = { ...labelPeers[1], name: 'Studio PC' };
+const namedSelf = mergeDeviceTabPeers([], [genericSelf, renamedPeer], 'Studio PC');
+assert.equal(namedSelf.find(peer => peer.isSelf).name, 'Studio PC', 'local UI name overrides the generic signaling self name');
+assert.equal(roomDeviceLabel(namedSelf, 'self', 'Unknown'), 'Studio PC · 1');
+assert.equal(roomDeviceLabel(namedSelf, 'other', 'Unknown'), 'Studio PC · 2', 'the renamed device sees the same duplicate suffixes as its peers');
+const renamedSelf = mergeDeviceTabPeers(namedSelf, [genericSelf, renamedPeer], 'Desk');
+assert.equal(roomDeviceLabel(renamedSelf, 'self', 'Unknown'), 'Desk', 'a second live rename updates the local projection');
+assert.equal(roomDeviceLabel(renamedSelf, 'other', 'Unknown'), 'Studio PC');
+assert.equal(genericSelf.name, 'Device', 'local naming never mutates authoritative wire membership');
+console.log('PASS live self renames update all local duplicate-name labels without changing membership');
 const helloReplies = [];
 const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });

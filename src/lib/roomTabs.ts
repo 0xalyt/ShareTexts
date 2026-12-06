@@ -20,11 +20,12 @@ export function roomHasReadyRecipient(peers: readonly PeerDevice[], recipients: 
 }
 
 /** Keep room navigation/history separate from authoritative wire presence. */
-export function mergeDeviceTabPeers(previous: readonly PeerDevice[], current: readonly PeerDevice[]): PeerDevice[] {
+export function mergeDeviceTabPeers(previous: readonly PeerDevice[], current: readonly PeerDevice[], selfName?: string): PeerDevice[] {
   const known = new Map<string, PeerDevice>();
   for (const peer of previous) known.set(peer.id, { ...peer, link: 'offline' });
   for (const peer of current) known.set(peer.id, peer);
-  return [...known.values()].sort((a, b) => a.isSelf !== b.isSelf
+  // We never receive our own hello; signaling may still call us "Device".
+  return [...known.values()].map(peer => peer.isSelf && selfName ? { ...peer, name: selfName } : peer).sort((a, b) => a.isSelf !== b.isSelf
     ? a.isSelf ? -1 : 1
     : a.joinedAt - b.joinedAt || a.id.localeCompare(b.id));
 }
