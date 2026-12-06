@@ -278,6 +278,8 @@ const docsMain = `
           <p>Live transfers are encrypted while they travel. If devices cannot connect directly, ShareTexts passes the encrypted data between them and could read the data it passes along. Temporary Spaces keep content on the server. Saved Items stay in the browser where you save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
           <h2>Frequently asked questions</h2>
           ${docsFaqHtml}
+          <h2 id="api">Push API</h2>
+          <p>Scripts can send text or a small file into an active room by calling <code>POST /api/push</code> on the signaling service that owns the room. Use the room secret to authorize the request. A successful response means the service accepted the item, not that another device received it. See the <a href="https://github.com/0xalyt/ShareTexts/blob/main/PROTOCOL.md#agent-push-api-implemented">Push API reference</a> for request formats and limits.</p>
           <h2>More reading</h2>
           <ul>
             <li><a href="/guides">Guides by task</a></li>

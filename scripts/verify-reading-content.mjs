@@ -39,9 +39,10 @@ for (const { question, answer } of faq) {
     assert(html.includes(`<p>${answer}</p>`), 'Visible FAQ answer matches structured data');
   }
 }
-for (const id of ['spaces', 'hop']) {
+for (const id of ['spaces', 'hop', 'api']) {
   assert(docs.includes(`id: '${id}'`) && docs.includes(`case '${id}':`), `${id}: reachable Docs chapter`);
 }
+if (built) assert(read('dist/seo/docs.html').includes('<h2 id="api">'), 'Push API anchor resolves without JavaScript');
 
 const guides = readdirSync('public/guides').filter(file => file.endsWith('.html')).map(file => file.slice(0, -5));
 for (const name of guides) {
