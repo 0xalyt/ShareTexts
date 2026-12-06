@@ -48,23 +48,33 @@ async function download(page, click, name, output) {
 try {
   await mkdir(join(tmp, 'folder/nested'), { recursive: true });
   for (const [name, bytes] of Object.entries(fixtures)) await writeFile(join(tmp, name), bytes);
+  await mkdir(join(tmp, 'single'));
+  await writeFile(join(tmp, 'single/only.txt'), 'only');
   const sender = await (await context({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })).newPage();
   const receiver = await (await context({ viewport: { width: 1440, height: 900 } })).newPage();
   await pairDevices(sender, receiver, base.href);
 
   const plus = sender.getByTestId('add-attachment').first();
-  await plus.focus();
-  await plus.press('Enter');
   const folder = sender.getByRole('menuitem', { name: 'Folder' });
-  await folder.waitFor();
-  const [chooser] = await Promise.all([sender.waitForEvent('filechooser'), folder.press('Enter')]);
-  await chooser.setFiles(join(tmp, 'folder'));
   const review = sender.getByRole('dialog', { name: 'Review folder' });
-  await review.waitFor();
+  async function chooseFolder(name) {
+    await plus.press('Enter');
+    const [chooser] = await Promise.all([sender.waitForEvent('filechooser'), folder.press('Enter')]);
+    await chooser.setFiles(join(tmp, name));
+    await review.waitFor();
+  }
+  const waitForTriggerFocus = () => sender.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'add-attachment');
+  await chooseFolder('single');
+  assert.match(await review.innerText(), /single\.zip · 1 file · 4 Bytes/);
+  await review.getByRole('button', { name: 'Cancel' }).click();
+  await waitForTriggerFocus();
+  await chooseFolder('folder');
   assert.match(await review.innerText(), /folder\.zip · 2 files · 10 Bytes/);
   assert((await review.boundingBox()).width <= 390);
   if (process.env.ARCHIVE_SCREENSHOTS) await sender.screenshot({ path: join(process.env.ARCHIVE_SCREENSHOTS, 'folder-review-390.png') });
   await review.getByRole('button', { name: 'Attach ZIP' }).click();
+  await waitForTriggerFocus();
+  console.log('PASS singular folder count; Cancel and Attach return focus to the attachment trigger');
   await sender.getByText('folder.zip', { exact: true }).waitFor();
   await sender.getByTestId('send').first().click();
   await acceptIncomingFile(receiver, 'folder.zip');

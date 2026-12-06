@@ -39,7 +39,7 @@ const zh: Dict = {
   "batch.saveAll": "全部保存",
   "archive.folder": "文件夹",
   "archive.review": "检查文件夹",
-  "archive.summary": "{name} · {count} 个文件 · 打包前大小：{size}",
+  "archive.summary.other": "{name} · {count} 个文件 · 打包前大小：{size}",
   "archive.attach": "添加 ZIP 附件",
   "archive.preparing": "正在创建 ZIP…",
   "archive.empty": "此文件夹没有文件。",

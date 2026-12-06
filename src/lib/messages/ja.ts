@@ -39,7 +39,7 @@ const ja: Dict = {
   "batch.saveAll": "すべて保存",
   "archive.folder": "フォルダー",
   "archive.review": "フォルダーを確認",
-  "archive.summary": "{name} · {count} 件 · ZIP 作成前のサイズ {size}",
+  "archive.summary.other": "{name} · {count} 件 · ZIP 作成前のサイズ {size}",
   "archive.attach": "ZIP を添付",
   "archive.preparing": "ZIP を作成中…",
   "archive.empty": "このフォルダーにファイルがありません。",

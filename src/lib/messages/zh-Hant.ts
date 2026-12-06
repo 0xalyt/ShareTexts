@@ -65,7 +65,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "batch.saveAll": "全部儲存",
   "archive.folder": "資料夾",
   "archive.review": "檢查資料夾",
-  "archive.summary": "{name} · {count} 個檔案 · 封裝前大小：{size}",
+  "archive.summary.other": "{name} · {count} 個檔案 · 封裝前大小：{size}",
   "archive.attach": "加入 ZIP 附件",
   "archive.preparing": "正在建立 ZIP…",
   "archive.empty": "此資料夾沒有檔案。",

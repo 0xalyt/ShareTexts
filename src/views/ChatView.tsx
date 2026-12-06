@@ -102,7 +102,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const reducedMotion = useMotionPreference();
   const pointerIntent = usePointerMotionIntent();
   const quietMotion = reducedMotion || !pointerIntent;
-  const { t, lang } = useI18n();
+  const { t, lang, tCount } = useI18n();
   const { transferActivity, dismissTransferActivity } = useSession();
   // Stable translator for effects: effects fire on session changes, not on
   // locale changes — routing through a ref means an announcement/toast that
@@ -1875,11 +1875,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       <ConfirmSheet
         open={!!folder}
         title={t('archive.review')}
-        body={folder ? t('archive.summary', { name: archiveName(folder.name), count: folder.files.length, size: formatBytes(folder.size) }) : undefined}
+        body={folder ? tCount('archive.summary', folder.files.length, { name: archiveName(folder.name), size: formatBytes(folder.size) }) : undefined}
         confirmLabel={t('archive.attach')}
         cancelLabel={t('action.cancel')}
         onConfirm={confirmFolder}
         onCancel={() => setFolder(null)}
+        returnFocusTo={() => plusButtonRef.current}
         destructive={false}
       />
       {/* Settings — theme, language, stay connected, reconnection. */}
