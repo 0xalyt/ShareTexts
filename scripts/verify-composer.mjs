@@ -46,6 +46,7 @@ try {
   await pairDevices(A, B, BASE);
   const composer = A.getByTestId('composer').first();
   const send = A.getByTestId('send').first();
+  const fileInput = A.locator('input[type="file"]:not([accept]):not([webkitdirectory])');
   await composer.waitFor({ timeout: 15000 });
 
   // The dark lens has its own box-shadow; it must not erase keyboard focus.
@@ -181,7 +182,7 @@ try {
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
 
   // Revealing an already-visible file must not manufacture a reading position.
-  await A.locator('input[type="file"]').last().setInputFiles({
+  await fileInput.setInputFiles({
     name: 'noop-reveal.txt', mimeType: 'text/plain', buffer: Buffer.from('Already in view'),
   });
   await send.click();
@@ -220,7 +221,7 @@ try {
   // Accepted sends release their accessories in the same handoff, not after
   // an exit queue. Every staged item starts visible in its one parent reveal.
   await composer.fill('https://example.com/batch-handoff');
-  await A.locator('input[type="file"]').last().setInputFiles(['one', 'two', 'three'].map(name => ({
+  await fileInput.setInputFiles(['one', 'two', 'three'].map(name => ({
     name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(name),
   })));
   const previews = A.getByTestId('staged-attachment');
@@ -248,7 +249,7 @@ try {
   const thread = A.locator('.room-scroll.h-full');
   await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   await composer.fill('Batch scroll handoff');
-  await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 4 }, (_, i) => ({
+  await fileInput.setInputFiles(Array.from({ length: 4 }, (_, i) => ({
     name: `scroll-${i}.bin`, mimeType: 'application/octet-stream',
     buffer: i === 0 ? Buffer.alloc(32 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
   })));
@@ -304,7 +305,7 @@ try {
   for (const width of [1280, 320]) {
     await A.setViewportSize({ width, height: 800 });
     await B.setViewportSize({ width, height: 800 });
-    await A.locator('input[type="file"]').last().setInputFiles({
+    await fileInput.setInputFiles({
       name: 'corner-control.txt', mimeType: 'text/plain', buffer: Buffer.from('preview'),
     });
     const remove = A.getByTestId('staged-attachment').getByRole('button');

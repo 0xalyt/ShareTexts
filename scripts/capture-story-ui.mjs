@@ -149,7 +149,7 @@ try {
   ]);
   metadata.download = { filename: download.suggestedFilename() };
   await state('laptop', 'file-downloaded');
-  await source.locator('input[type=file]').last().setInputFiles(path.join(FIXTURES, 'Weekend assets.zip'));
+  await source.locator('input[type=file]:not([accept]):not([webkitdirectory])').setInputFiles(path.join(FIXTURES, 'Weekend assets.zip'));
   await state('phone', 'archive-staged');
   await click('phone', 'send-archive', source.getByRole('button', { name: 'Send', exact: true }));
   await row(receiver, 'Weekend assets.zip').getByRole('button', { name: 'Download', exact: true }).waitFor();
@@ -162,7 +162,7 @@ try {
   await state('phone', 'archive-sent');
   await state('laptop', 'archive-received');
   await at(6.7);
-  await source.locator('input[type=file]').last().setInputFiles(path.join(FIXTURES, 'Cover photo.jpg'));
+  await source.locator('input[type=file]:not([accept]):not([webkitdirectory])').setInputFiles(path.join(FIXTURES, 'Cover photo.jpg'));
   await at(6.9);
   await click('phone', 'send-photo', source.getByRole('button', { name: 'Send', exact: true }));
   await receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }).waitFor();

@@ -27,7 +27,7 @@ try {
   await A.getByRole('tab', { name: /^Phone,/ }).click();
   const composer = A.locator('[data-testid="composer"]:enabled');
   await composer.waitFor();
-  await A.locator('input[type="file"]').last().setInputFiles({
+  await A.locator('input[type="file"]:not([accept]):not([webkitdirectory])').setInputFiles({
     name: 'cross-tab-reveal.txt', mimeType: 'text/plain', buffer: Buffer.from('Keep this file visible'),
   });
   await A.getByTestId('send').click();
