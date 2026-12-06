@@ -111,22 +111,22 @@ export async function approveJoiner(args: {
   material: PairingMaterial;
   joiner: CircleMember;
   myDh: CryptoKey;
+  hybridWrap?: { wrapped: string; expectedHop: NonNullable<Parameters<CircleClient['approve']>[1]['expectedHop']> };
   now?: number;
 }): Promise<{ wrapped: string; sig: string; epoch: number }> {
-  const { client, material, joiner, myDh } = args;
+  const { client, material, joiner, myDh, hybridWrap } = args;
   // Hybrid post-quantum when the joiner published a KEM key, classical when
   // they did not — an old client must still be able to join, and the wrap
   // format itself records which vintage protects it.
-  const wrap = joiner.kemPub
+  const wrapped = hybridWrap?.wrapped ?? serializeWrap(joiner.kemPub
     ? await wrapCircleKeyV2(myDh, joiner.ecdhPub, fromB64u(joiner.kemPub), material.keyRaw, material.circleId)
-    : await wrapCircleKey(myDh, joiner.ecdhPub, material.keyRaw, material.circleId);
-  const wrapped = serializeWrap(wrap);
+    : await wrapCircleKey(myDh, joiner.ecdhPub, material.keyRaw, material.circleId));
 
   const statement = JSON.stringify({
     kind: 'add_device', circleId: material.circleId, deviceId: joiner.deviceId, at: args.now ?? Date.now(),
   });
   const sig = await client.signLogBody(statement);
-  const res = await client.approve(material.circleId, { deviceId: joiner.deviceId, wrapped, sig });
+  const res = await client.approve(material.circleId, { deviceId: joiner.deviceId, wrapped, sig, expectedHop: hybridWrap?.expectedHop });
   await client.appendLog(material.circleId, { kind: 'add_device', body: statement, sig, ts: args.now ?? Date.now() });
   return { wrapped, sig, epoch: res.epoch };
 }

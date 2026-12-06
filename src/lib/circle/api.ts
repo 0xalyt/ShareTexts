@@ -51,6 +51,11 @@ export interface CircleWrap {
   sig: string;
 }
 
+export interface PendingCircleMember extends CircleMember {
+  inviteId?: string;
+  hopX25519?: string;
+}
+
 export interface CircleItemMeta {
   itemId: string;
   fromDevice: string;
@@ -69,6 +74,7 @@ export interface InviteRecord {
   expiresAt: number;
   invitedBy: string;
   circleId: string;
+  hopVersion?: 3;
 }
 
 /* hexOf speaks Uint8Array; subtle.digest hands back an ArrayBuffer. */
@@ -203,13 +209,13 @@ export class CircleClient {
   }
 
   /** The client owns the join secret; the server only ever sees its hash. */
-  invite(circleId: string, inviteId: string): Promise<InviteRecord> {
-    return this.call<InviteRecord>('POST', circleId, '/invite', { json: { inviteId } });
+  invite(circleId: string, inviteId: string, hopVersion?: 3): Promise<InviteRecord> {
+    return this.call<InviteRecord>('POST', circleId, '/invite', { json: { inviteId, hopVersion } });
   }
 
   async join(
     circleId: string,
-    args: { inviteId: string; code: string },
+    args: { inviteId: string; code: string; hopX25519?: string },
   ): Promise<{ pending: boolean; circleId: string; epoch: number; transcript: string }> {
     // The joiner is not a member yet, so this request signs with the key it is
     // SUBMITTING — the one request the server allows before membership exists.
@@ -221,6 +227,7 @@ export class CircleClient {
       signPub: this.identity.signPub,
       ecdhPub: this.identity.dhPub,
       ...(this.identity.kemPub ? { kemPub: this.identity.kemPub } : {}),
+      ...(args.hopX25519 ? { hopX25519: args.hopX25519 } : {}),
     });
     const raw = new TextEncoder().encode(body);
     // Nothing is preserved from the join: on a STALE clock this repeats with
@@ -260,7 +267,7 @@ export class CircleClient {
     throw new CircleApiError('STALE', 401);
   }
 
-  pending(circleId: string): Promise<{ pending: CircleMember[] }> {
+  pending(circleId: string): Promise<{ pending: PendingCircleMember[] }> {
     return this.call('GET', circleId, '/pending');
   }
 
@@ -268,7 +275,7 @@ export class CircleClient {
     return this.call('GET', circleId, '/members');
   }
 
-  approve(circleId: string, args: { deviceId: string; wrapped: string; sig: string }): Promise<{ ok: boolean; epoch: number }> {
+  approve(circleId: string, args: { deviceId: string; wrapped: string; sig: string; expectedHop?: { inviteId: string; hopX25519: string; signPub: string; kemPub: string } }): Promise<{ ok: boolean; epoch: number }> {
     return this.call('POST', circleId, '/approve', { json: args });
   }
 

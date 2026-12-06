@@ -195,6 +195,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.invite.title": "Leia isto com o seu outro dispositivo",
   "hop.invite.body": "Use a câmara dele. Abre o ShareTexts e associa os dois.",
   "hop.invite.copy": "Copiar a ligação",
+  "hop.invite.legacy": "Usar uma ligação para uma versão anterior",
   "hop.invite.waiting": "A aguardar o outro dispositivo…",
   "hop.confirm.title": "Os mesmos quatro nos dois ecrãs?",
   "hop.confirm.body": "Olhe para o seu outro dispositivo. Se mostrar estes quatro por esta ordem, é mesmo o seu.",

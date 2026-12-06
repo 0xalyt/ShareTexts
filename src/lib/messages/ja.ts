@@ -942,6 +942,7 @@ const ja: Dict = {
   "hop.invite.title": "もう一方のデバイスでスキャン",
   "hop.invite.body": "そのデバイスのカメラを使ってください。ShareTexts が開き、2 台がリンクされます。",
   "hop.invite.copy": "代わりにリンクをコピー",
+  "hop.invite.legacy": "旧バージョン用のリンクを使う",
   "hop.invite.waiting": "もう一方のデバイスを待っています…",
   "hop.invite.left": "残り {time}",
   "hop.invite.expired": "このコードは期限切れです。",

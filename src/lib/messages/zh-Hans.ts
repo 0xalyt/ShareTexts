@@ -942,6 +942,7 @@ const zh: Dict = {
   "hop.invite.title": "用另一台设备扫描",
   "hop.invite.body": "用它的相机扫描。它会打开 ShareTexts 并把两台设备关联起来。",
   "hop.invite.copy": "改为复制链接",
+  "hop.invite.legacy": "使用适用于旧版本的链接",
   "hop.invite.waiting": "正在等待另一台设备…",
   "hop.invite.left": "{time} 内有效",
   "hop.invite.expired": "这个二维码已过期。",
