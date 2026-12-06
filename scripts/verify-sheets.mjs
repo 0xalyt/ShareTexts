@@ -259,6 +259,39 @@ for (const reducedMotion of ['no-preference', 'reduce']) {
 }
 await home.emulateMedia({ reducedMotion: 'no-preference' });
 
+// Grouped palette rows must keep the painted, spoken and executed command in
+// sync, even when scrolling moves a row under a stationary mouse pointer.
+await home.setViewportSize({ width: 390, height: 760 });
+for (const [command, sheet] of [['saved', 'saved-overlay'], ['settings', 'settings-overlay']]) {
+  await homeTrigger.click();
+  await settleSheet(home, 'more-sheet');
+  await home.getByTestId('more-search').click();
+  const search = home.getByRole('combobox');
+  await search.waitFor();
+  await search.focus();
+  await home.keyboard.press('Home');
+  const ids = await home.locator('#commandbar-list [role="option"]').evaluateAll(rows => rows.map(row => row.id));
+  let inOrder = true;
+  for (const [index, id] of ids.entries()) {
+    if (index > 0) await home.keyboard.press('ArrowDown');
+    await twoFrames(home);
+    inOrder &&= await search.getAttribute('aria-activedescendant') === id;
+    inOrder &&= await home.locator('#commandbar-list [aria-selected="true"]').getAttribute('id') === id;
+  }
+  out(`palette advances one displayed row per ArrowDown (${command})`, inOrder);
+  const target = ids.indexOf(`command-option-${command}`);
+  out(`${command} is present in unfiltered palette`, target >= 0);
+  await home.keyboard.press('Home');
+  for (let i = 0; i < target; i++) await home.keyboard.press('ArrowDown');
+  await home.keyboard.press('Enter');
+  await settleSheet(home, sheet);
+  out(`palette Enter executes its highlighted ${command} command`, await home.getByTestId(sheet).isVisible());
+  await home.keyboard.press('Escape');
+  await gone(home, sheet);
+  await home.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'header-more');
+  out(`More → Search → ${command} returns focus to More`, await homeTrigger.evaluate(el => document.activeElement === el));
+}
+
 // ── the scrim is a second door out ─────────────────────────────────────────
 // Escape is the keyboard's exit; the dimmer behind the panel is everyone
 // else's. Both must work on a dismissable sheet.
