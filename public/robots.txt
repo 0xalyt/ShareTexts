@@ -1,7 +1,7 @@
-# ShareTexts — search and AI crawlers are welcome. Sessions are not.
+# ShareTexts — search and AI crawlers are welcome.
 #
 # Use one ruleset for search and answer crawlers so every agent gets the
-# same restrictions. /seo/ holds duplicates of the canonical public pages.
+# same restrictions. Crawlers can read noindex on session and duplicate pages.
 
 User-agent: *
 Allow: /
@@ -14,11 +14,6 @@ Allow: /browser-sharing
 Allow: /privacy
 Allow: /terms
 Disallow: /api/
-Disallow: /room/
-Disallow: /connect/
-Disallow: /s/
-Disallow: /space/
-Disallow: /seo/
 
 Sitemap: https://sharetexts.online/sitemap.xml
 

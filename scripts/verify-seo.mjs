@@ -232,8 +232,9 @@ async function sitemapAndRobots() {
   const rb = await get('/robots.txt');
   ok('robots.txt 200', rb.status === 200);
   ok('robots allows /docs and /about', rb.html.includes('Allow: /docs') && rb.html.includes('Allow: /about'));
-  ok('robots blocks session routes', ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/'].every(d => rb.html.includes(d)));
-  ok('no bot-specific group bypasses session restrictions', JSON.stringify(rb.html.match(/^User-agent: .+$/gm)) === JSON.stringify(['User-agent: *']));
+  const disallowed = [...rb.html.matchAll(/^Disallow:\s*(\S+)/gim)].map(match => match[1]);
+  ok('robots blocks only the API so crawlers can read page indexing directives', disallowed.length === 1 && disallowed[0] === '/api/');
+  ok('no bot-specific group overrides the shared rules', JSON.stringify(rb.html.match(/^User-agent: .+$/gm)) === JSON.stringify(['User-agent: *']));
   ok('robots declares sitemap', rb.html.includes('Sitemap: https://sharetexts.online/sitemap.xml'));
   for (const path of ['/s/1234abcd', '/space/join', '/seo/docs.html']) {
     const response = await get(path);
@@ -272,7 +273,6 @@ async function newContentChecks() {
   ok('sitemap lists the guide', sm.html.includes('/guides/temporary-spaces.html'));
   const d = await get('/docs');
   ok('docs shell shows Temporary Space FAQ', d.html.includes('What is a Temporary Space?'));
-  ok('robots still blocks /space/ session routes', (await get('/robots.txt')).html.includes('Disallow: /space/'));
 }
 
 // --- Run ----------------------------------------------------------------------
