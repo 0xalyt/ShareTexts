@@ -177,6 +177,42 @@ for (const choice of ['light', 'dark']) {
   ok(`${choice}: compact Allo heading and metadata retain distinct word gaps (${gaps.map(n => n.toFixed(2)).join(' / ')}px)`, gaps.every(n => n >= 3.5));
 }
 
+// Returning readers can have the previous, dark-only guide bootstrap in
+// Cache Storage. Exercise the real service worker, not a fresh-profile-only
+// matrix: explicit Light on a dark OS must work online and after reloading
+// offline. Seed the current URL too, so this catches future unhashed updates.
+const returning = await browser.newContext({ colorScheme: 'dark' });
+const guide = await returning.newPage();
+guide.on('pageerror', e => errors.push('cached guide: ' + e.message));
+await guide.goto(URL, { waitUntil: 'domcontentloaded' });
+const article = '/guides/iphone-to-windows.html';
+const html = await (await returning.request.get(URL + article)).text();
+const bootstrap = html.match(/src="([^"<>]*\/guides\/theme\.js[^"<>]*)"/)[1];
+ok('guide bootstrap bypasses a previous worker\'s unversioned cache', bootstrap !== '/guides/theme.js');
+await guide.evaluate(async (current) => {
+  localStorage.setItem('sharetext.theme', 'light');
+  await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  if (!navigator.serviceWorker.controller) {
+    await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+  }
+  const urls = [...new Set(['/guides/theme.js', current])];
+  for (const key of await caches.keys()) {
+    const cache = await caches.open(key);
+    for (const path of urls) await cache.delete(path);
+  }
+  const fixture = await caches.open('guide-theme-regression');
+  const legacy = `(function(){var saved=localStorage.getItem('sharetext.theme');var dark=saved==='dark'||(saved!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);if(dark)document.documentElement.classList.add('dark');document.documentElement.style.colorScheme=dark?'dark':'light';})();`;
+  for (const path of urls) await fixture.put(path, new Response(legacy, { headers: { 'Content-Type': 'text/javascript' } }));
+}, bootstrap);
+await guide.goto(URL + article, { waitUntil: 'networkidle' });
+const isLightGuide = () => guide.evaluate(() => document.documentElement.classList.contains('light') && !document.documentElement.classList.contains('dark') && getComputedStyle(document.documentElement).colorScheme === 'light');
+ok('cached guide bootstrap refreshes before paint for returning Light readers', await isLightGuide());
+await returning.setOffline(true);
+await guide.reload({ waitUntil: 'networkidle' });
+ok('refreshed guide theme remains Light on offline reload', await isLightGuide());
+await returning.close();
+
 console.log('PAGE ERRORS:', errors.length ? errors.join(' | ') : 'none');
 if (errors.length) failures++;
 await browser.close();
