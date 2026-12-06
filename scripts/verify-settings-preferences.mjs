@@ -38,6 +38,46 @@ try {
     await a.getByTestId('settings-overlay').waitFor({ state: 'detached' });
   };
   await open();
+  const share = a.getByTestId('settings-share-product');
+  const status = share.getByRole('status');
+  const productUrl = 'https://sharetexts.online/';
+  const calls = [];
+  await a.exposeFunction('recordProductShare', (kind, payload) => calls.push([kind, payload]));
+  const mockSharing = async (mode) => a.evaluate(mode => {
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: mode === 'missing' || mode === 'blocked' ? undefined : async data => {
+        await Reflect.get(window, 'recordProductShare')('share', data);
+        if (mode === 'cancel') throw new DOMException('Cancelled', 'AbortError');
+        if (mode === 'fail') throw new DOMException('Unavailable', 'NotAllowedError');
+      },
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async text => {
+        await Reflect.get(window, 'recordProductShare')('copy', text);
+        if (mode === 'blocked') throw new DOMException('Unavailable', 'NotAllowedError');
+      } },
+    });
+  }, mode);
+  for (const mode of ['native', 'cancel', 'missing', 'fail', 'blocked']) {
+    await mockSharing(mode);
+    calls.length = 0;
+    await share.click();
+    if (mode === 'missing' || mode === 'fail') {
+      await a.waitForFunction(() => document.querySelector('[data-testid="settings-share-product"] [role="status"]')?.textContent === 'Copied');
+    }
+    else if (mode === 'blocked') await a.getByRole('alert').filter({ hasText: productUrl }).waitFor();
+    assert.deepEqual(calls, [
+      ...(['native', 'cancel', 'fail'].includes(mode) ? [['share', {
+        title: 'ShareTexts', text: 'Send anything between your devices, right in the browser.', url: productUrl,
+      }]] : []),
+      ...(['missing', 'fail', 'blocked'].includes(mode) ? [['copy', productUrl]] : []),
+    ], `Share ShareTexts: ${mode}`);
+    if (mode !== 'missing' && mode !== 'fail') assert.equal(await status.innerText(), '');
+  }
+  console.log('PASS Settings shares the public URL, ignores cancellation, and reports clipboard success or failure');
+
   for (const [id, on] of prefs) {
     const control = a.getByTestId(id);
     if (await control.getAttribute('aria-checked') !== String(on)) await control.click();
