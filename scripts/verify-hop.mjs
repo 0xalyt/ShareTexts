@@ -158,6 +158,10 @@ try {
   const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)?.data ?? null;
   ok(decoded === link, 'a camera reading the code gets exactly that link');
 
+  const membersRoute = /\/circle\/[0-9a-f-]+\/members$/i;
+  await B.route(membersRoute, route => route.fulfill({
+    status: 403, headers: { 'access-control-allow-origin': new URL(BASE).origin }, json: { error: 'NOT_A_MEMBER' },
+  }));
   const tJoin = Date.now();
   // A copied link may target an already-open landing tab. That is a hash
   // navigation, not a new document; it must still start linking.
@@ -172,6 +176,21 @@ try {
 
   await A.getByTestId('hop-match').click();
   ok(await until(async () => (await view(A)) === 'home'), 'the confirming device lands on My devices');
+  await B.close();
+  B = await ctxB.newPage();
+  watch(B, 'B');
+  await A.getByTestId('hop-add').click();
+  await qr.waitFor();
+  const retryLink = await qr.getAttribute('data-hop-link');
+  await openLanding(B);
+  const oldApproval = response => membersRoute.test(response.url()) && response.ok();
+  const firstPoll = B.waitForResponse(oldApproval, { timeout: 10000 });
+  await gotoPage(B, retryLink, { waitUntil: 'domcontentloaded', timeout: SLOW });
+  const oldState = await (await firstPoll).json();
+  ok(oldState.wraps.some(wrap => wrap.wrapped.startsWith('v3.')), 'the retry reads the previous approval before the inviter confirms again');
+  const keepsPolling = await B.waitForResponse(oldApproval, { timeout: 8000 }).catch(() => null);
+  ok(keepsPolling && await view(B) === 'joining', 'a previous approval does not terminate a new pairing');
+  await A.getByTestId('hop-match').click();
   ok(await until(async () => (await view(B)) === 'home'), 'the scanning device lands on My devices', `${Date.now() - tJoin} ms from opening the link`);
   ok(await B.getByTestId('hop-linked').isVisible(), 'linking is confirmed in words, not only by a screen change');
 

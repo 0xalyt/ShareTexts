@@ -412,13 +412,19 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
         const inviter = state.members.find((m) => m.deviceId === wrap.wrappedBy);
         // The key must come from the device whose screen was scanned.
         if (!inviter || (hybrid ? await signingKeyDigest(inviter.signPub) !== hybrid.inviterSign : !sameKey(inviter.ecdhPub, inviterSpki))) {
+          if (hybrid) continue;
           throw new HopError('MISMATCH');
         }
-        const raw = await (hybrid
-          ? unwrapCircleKeyV3(hybrid.dh.privateKey, hybrid.inviterDh, hybrid.kem, wrap.wrapped, hybrid.transcript)
-          : unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId, identity.kemPriv)).catch(() => {
+        let raw;
+        try {
+          raw = await (hybrid
+            ? unwrapCircleKeyV3(hybrid.dh.privateKey, hybrid.inviterDh, hybrid.kem, wrap.wrapped, hybrid.transcript)
+            : unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId, identity.kemPriv));
+        } catch {
+          // An earlier approval can still be visible while this invite is pending.
+          if (hybrid) continue;
           throw new HopError('MISMATCH');
-        });
+        }
         const key = await importCircleKey(raw);
         await saveCircle({ circleId: link.circleId, epoch: wrap.epoch, createdAt: Date.now(), key, keyRaw: raw });
         void requestPersistence();
