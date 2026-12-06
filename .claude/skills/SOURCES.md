@@ -6,6 +6,7 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 
 | Skill | Upstream repository URL + path | License | Clone commit SHA |
 |---|---|---|---|
+| ambition | https://github.com/sorrycc/skills — `skills/ambition` | MIT | `6a615802624ca3dd38733b193ba4d42a433a09a5` |
 | animate | https://github.com/emilkowalski/skills — `skills/animate` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | animation-performance | https://github.com/emilkowalski/skills — `skills/animation-performance` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | animation-vocabulary | https://github.com/emilkowalski/skills — `skills/animation-vocabulary` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |

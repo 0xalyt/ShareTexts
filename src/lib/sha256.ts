@@ -109,11 +109,3 @@ export class Sha256Stream {
     this.h[7] = (this.h[7] + h) >>> 0;
   }
 }
-
-const hexTable = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
-
-export function hexOf(bytes: Uint8Array): string {
-  let out = '';
-  for (let i = 0; i < bytes.length; i++) out += hexTable[bytes[i]];
-  return out;
-}
