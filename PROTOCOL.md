@@ -120,8 +120,8 @@ read -rs -p 'Room secret: ' ROOM_SECRET; printf '\n'
 Send text:
 
 ```bash
-curl --fail-with-body "$SIGNALING_URL/api/push" \
-  -H "Authorization: Bearer $ROOM_SECRET" \
+printf 'Authorization: Bearer %s\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push" -H @- \
   -H "Content-Type: application/json" \
   --data "{\"roomId\":\"$ROOM_ID\",\"text\":\"Hello from my script\"}"
 ```
@@ -130,8 +130,8 @@ Send a file:
 
 ```bash
 printf '%s\n' 'Hello from my script' > sharetexts-example.txt
-curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" \
-  -H "Authorization: Bearer $ROOM_SECRET" \
+printf 'Authorization: Bearer %s\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" -H @- \
   -H "Content-Type: application/octet-stream" \
   -H "X-File-Name: sharetexts-example.txt" \
   -H "X-File-Mime: text/plain" \

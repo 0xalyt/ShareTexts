@@ -249,14 +249,14 @@ function APISection() {
 ROOM_ID='your-room-id'
 read -rs -p 'Room secret: ' ROOM_SECRET; printf '\\n'`} />
     <h3>Send text</h3>
-    <CodeBlock code={`curl --fail-with-body "$SIGNALING_URL/api/push" \\
-  -H "Authorization: Bearer $ROOM_SECRET" \\
+    <CodeBlock code={`printf 'Authorization: Bearer %s\\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push" -H @- \\
   -H "Content-Type: application/json" \\
   --data "{\\"roomId\\":\\"$ROOM_ID\\",\\"text\\":\\"Hello from my script\\"}"`} />
     <h3>Send a binary file</h3>
     <CodeBlock code={`printf '%s\\n' 'Hello from my script' > sharetexts-example.txt
-curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" \\
-  -H "Authorization: Bearer $ROOM_SECRET" \\
+printf 'Authorization: Bearer %s\\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" -H @- \\
   -H "Content-Type: application/octet-stream" \\
   -H "X-File-Name: sharetexts-example.txt" \\
   -H "X-File-Mime: text/plain" \\
