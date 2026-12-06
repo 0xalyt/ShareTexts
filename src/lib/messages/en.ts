@@ -747,6 +747,8 @@ const en = {
   'settings.system': 'System',
   'settings.language': 'Language',
   'settings.feedback': 'Feedback',
+  'settings.shareProduct': 'Share ShareTexts',
+  'settings.shareProductText': 'Send anything between your devices, right in the browser.',
   'settings.messageMaker': 'Message the maker on X',
   'settings.room': 'Room',
   'settings.reconnect': 'Reconnection',

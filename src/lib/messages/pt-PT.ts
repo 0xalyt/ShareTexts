@@ -37,6 +37,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.rating.public": "Só aparecem perfis aprovados. A tua avaliação conta com ou sem nome de utilizador. Apaga e guarda para remover um perfil.",
   "home.rating.invalidHandle": "Usa 1 a 15 letras, números ou sublinhados.",
   "home.rating.update": "Guardar alterações",
+  'settings.shareProduct': 'Partilhar o ShareTexts',
+  'settings.shareProductText': 'Envia o que quiseres entre os teus dispositivos, diretamente no navegador.',
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",

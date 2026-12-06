@@ -9,8 +9,9 @@ product truth enforced by `scripts/verify-seo.mjs` and the in-app copy.*
 
 ## 1. Positioning (one sentence, used everywhere)
 
-**ShareTexts moves text, links, photos, videos, and files between any two
-devices directly in the browser — no app, no account, nothing kept.**
+**ShareTexts moves text, links, photos, videos, and files between devices in
+the browser — no app or account.** Live rooms are encrypted in transit.
+Temporary Spaces store text and links on the server for up to 7 days.
 
 Ad copy may not claim anything this sentence does not support. No "instant,"
 no "fastest," no numbers we have not measured.
@@ -19,7 +20,7 @@ no "fastest," no numbers we have not measured.
 
 | # | Intent cluster | Example queries | Landing surface | Why this surface |
 |---|----------------|-----------------|-----------------|------------------|
-| 1 | Cross-platform transfer | airdrop for windows, transfer files iphone to pc, send files android to mac | `/guides/compare-airdrop.html`, `/guides/how-to-transfer-files-between-devices.html` | Comparison + how-to already answer these verbatim. |
+| 1 | Cross-platform transfer | airdrop for windows, transfer files iphone to pc, send files android to mac | `/guides/compare-device-sharing.html`, `/guides/how-to-transfer-files-between-devices.html` | Comparison + how-to already answer these verbatim. |
 | 2 | No-app transfer | transfer photos without app, send files without installing | `/guides/transfer-photos-without-an-app.html` | Exact-match guide. |
 | 3 | Text/clipboard sync | send text to another device, copy paste between phone and pc | `/guides/send-text-between-devices.html`, `/guides/share-clipboard-between-phone-and-pc.html` | Exact-match guides. |
 | 4 | Product alternatives | localsend alternative, pairdrop alternative, sharetext alternatives | `/guides/compare-localsend.html`, `/guides/compare-pairdrop.html`, `/guides/compare-cloud.html`, `/guides/compare-whatsapp.html` | Honest comparison guides. |

@@ -11,17 +11,23 @@ export async function copyText(text: string): Promise<boolean> {
   } catch {
     // fall through to the legacy path
   }
+  const previous = document.activeElement;
+  const host = previous?.closest('[role="dialog"]') ?? document.body;
+  const area = document.createElement('textarea');
   try {
-    const area = document.createElement('textarea');
     area.value = text;
     area.style.position = 'fixed';
     area.style.opacity = '0';
-    document.body.appendChild(area);
+    host.appendChild(area);
+    area.focus({ preventScroll: true });
     area.select();
-    const ok = document.execCommand('copy');
-    area.remove();
-    return ok;
+    return document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    area.remove();
+    if (previous instanceof HTMLElement && previous.isConnected) {
+      previous.focus({ preventScroll: true });
+    }
   }
 }

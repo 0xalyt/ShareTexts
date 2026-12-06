@@ -895,6 +895,8 @@ const zh: Dict = {
   'footer.trust': '免费。无需账号。在浏览器里运行。',
   'footer.language': '语言',
   "settings.feedback": "反馈",
+  'settings.shareProduct': '分享 ShareTexts',
+  'settings.shareProductText': '直接在浏览器中，在你的设备之间传送任何内容。',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

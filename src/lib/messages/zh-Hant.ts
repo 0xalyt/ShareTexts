@@ -36,6 +36,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.rating.public": "這裡只顯示已獲核准的個人資料。無論是否填寫使用者名稱，評分都會計入。清空並儲存即可移除資料。",
   "home.rating.invalidHandle": "請使用 1–15 個英文字母、數字或底線。",
   "home.rating.update": "儲存變更",
+  'settings.shareProduct': '分享 ShareTexts',
+  'settings.shareProductText': '直接用瀏覽器，在你的裝置之間傳送任何內容。',
   'install.body': "下次從主畫面直接開啟 ShareTexts。",
   'install.iosBody': "在 Safari 中點一下分享，再選擇「加入主畫面」和「新增」。",
   'install.manual': "加入主畫面",
