@@ -61,7 +61,7 @@ function auditRoute(name, path, { expectStatus = 200, expectH1 = true, expectCan
 
     if (expectStatus !== 200) {
       ok('404 page is noindex', meta(html, 'robots')?.includes('noindex'), String(meta(html, 'robots')));
-      ok('404 page offers ways forward', html.includes('href="/"') && html.includes('href="/docs"'));
+      ok('404 page offers ways forward', html.includes('href="/"') && html.includes('href="/docs"') && html.includes('href="/guides">browse the sharing guides</a>'));
       return;
     }
 
@@ -131,8 +131,10 @@ async function faqHonestyCheck() {
   const faq = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]).find(n => n['@type'] === 'FAQPage');
   ok('FAQPage JSON-LD on /docs', !!faq);
   if (!faq) return;
-  ok('FAQ answers how to transfer files from a phone to a computer without an app', faq.mainEntity.some(q =>
-    q.name === 'How do I transfer files from my phone to my computer without an app?'));
+  const phoneToComputer = faq.mainEntity.find(q => q.name === 'How do I transfer files from my phone to my computer without an app?');
+  ok('FAQ answers how to transfer files from a phone to a computer without an app', !!phoneToComputer);
+  const llms = await get('/llms.txt');
+  ok('llms.txt repeats the phone-to-computer FAQ answer', !!phoneToComputer && llms.html.includes(phoneToComputer.acceptedAnswer.text));
   const strip = s => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   let matched = 0;
   for (const q of faq.mainEntity) {

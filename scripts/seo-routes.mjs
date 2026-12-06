@@ -450,8 +450,8 @@ emit('404.html', {
   body: shellBody({
     overline: '404',
     h1: 'Page not found',
-    subtitle: "The page you are looking for doesn't exist — it may have moved, or the address may be wrong.",
-    main: `<p>ShareTexts is a free browser app for moving text, links, photos, and files between your own devices — no app, no account. Start from <a href="/">the homepage</a>, or read <a href="/docs">the docs</a> to see how it works.</p>`,
+    subtitle: "Check the address if you typed it in. If you followed a link, the page may have moved.",
+    main: `<p><a href="/">Open ShareTexts to send or receive</a>, <a href="/guides">browse the sharing guides</a>, or <a href="/docs">read the docs</a>.</p>`,
   }),
 });
 

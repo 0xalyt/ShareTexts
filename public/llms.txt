@@ -1,6 +1,6 @@
 # ShareTexts
 
-> ShareTexts is a free web app for moving text, links, photos, videos, and files between any two devices — phone to laptop, iPhone to Windows, Android to Mac — directly in the browser. No app, no account, no cable. Just open ShareTexts on both devices.
+> Send a file from your phone to your computer without an app, account, or cable. Open ShareTexts in both browsers to move files, photos, videos, text, and links.
 
 Live-room transfers are encrypted in transit, directly when possible, with an encrypted relay fallback. The service issues the room secret, so this is not zero knowledge. Live-room content is not stored server-side. Connect two ways: Nearby device discovery (turn Nearby on, on the device you want to send to, for 10 minutes — it then appears on devices on the same network) or, when it doesn't appear, a six-digit live code, a QR code, or a shareable link — those work over any internet connection. Rooms are temporary and close when you're done.
 
@@ -15,7 +15,7 @@ For sharing over hours or days with more than one other person, ShareTexts has *
 ## Common questions
 
 ### How do I transfer files from my phone to my computer without an app?
-Open ShareTexts in your browser on both devices. Choose Send on your phone and Receive on your computer, then enter the six-digit code on your computer or open the room link. Attach the file on your phone and keep both tabs open until it arrives. Download it on your computer.
+Open ShareTexts in both browsers. Tap Send on your phone. On your computer, choose Receive and enter the six-digit code from your phone, or open the room link. Select the file on your phone, keep both tabs open until the transfer finishes, then download it on your computer. Both devices need internet access, but they can be on different networks.
 
 ### Why can't I see my other device in the Nearby list?
 Your other device appears in the Nearby list only when you turn Nearby on, on that device, for 10 minutes at a time, and only to devices on the same network. If it doesn't appear, connect with a 6-digit code, QR code, or link instead — these work over any connection.
@@ -45,7 +45,7 @@ A Temporary Space is a shared shelf that stores text and links server-side for 6
 
 - Free, no sign-up; runs in any modern browser with WebRTC (Chrome, Safari, Firefox, Edge).
 - Works across platforms: iPhone ↔ Windows, Android ↔ Mac, iPhone ↔ Android, any combination.
-- Live rooms send text, links, photos, videos, audio, and other files. Practical file limits depend on the browser, available storage, and connection. Hop accepts files up to 25 MB; Temporary Spaces are for text and links.
+- Live rooms and Hop can send files. Practical limits depend on the browser, available storage, and connection. Temporary Spaces are for text and links.
 - Encrypted in transit via WebRTC (DTLS) with an additional AES-GCM layer; the service issues the room secret, so this is not zero knowledge. Temporary Spaces store content server-side.
 - Nearby discovery shows a device only when you turn Nearby on, for 10 minutes at a time, and only to devices on the same network; it is never a global user list.
 - Stay Connected keeps a room alive until you disconnect it yourself; rejoining is one tap from the landing page, and refreshes/network drops recover automatically.
