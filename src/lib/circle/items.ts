@@ -87,7 +87,8 @@ export function newItemId(now = Date.now()): string {
  * Same wire format, same AAD, same everything — the only difference is that
  * the payload never exists as one contiguous in-memory buffer. A 150 MB
  * video seals through here in slices of about a megabyte while the phone
- * barely notices; the output bytes are indistinguishable from sealItem's.
+ * barely notices; the output bytes are exactly what the retired one-shot
+ * sealer used to produce — one format, two memory footprints.
  */
 
 export interface SealStreamArgs {
