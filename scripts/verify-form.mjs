@@ -203,6 +203,33 @@ out('correcting a code replaces its glyph immediately without stale digits',
   edited.map(cell => cell.value).join('') === '124' &&
   edited.every(cell => cell.glyphs.length <= 1 && cell.glyphs.every(glyph => glyph === cell.value)),
   JSON.stringify(edited));
+await app.keyboard.press('Backspace');
+await digits.nth(1).click();
+await appCtx.grantPermissions(['clipboard-read', 'clipboard-write']);
+await app.evaluate(() => navigator.clipboard.writeText('34'));
+await app.keyboard.press('ControlOrMeta+v');
+const sampleCaret = () => app.locator('[data-slot="otp-input-caret"]').evaluate(caret => new Promise(resolve => {
+  const start = performance.now();
+  let min = 1;
+  let max = 0;
+  const sample = () => {
+    const opacity = Number(getComputedStyle(caret).opacity);
+    min = Math.min(min, opacity);
+    max = Math.max(max, opacity);
+    if (performance.now() - start < 1300) requestAnimationFrame(sample);
+    else resolve({ min, max });
+  };
+  sample();
+}));
+const blinking = await sampleCaret();
+out('the focused caret keeps blinking after clipboard paste',
+  await digits.nth(3).evaluate(input => input === document.activeElement) &&
+  blinking.min < 0.1 && blinking.max > 0.9, JSON.stringify(blinking));
+await app.emulateMedia({ reducedMotion: 'reduce' });
+await app.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+const steady = await sampleCaret();
+out('a live reduced-motion change keeps that caret visible and still',
+  steady.min === 1 && steady.max === 1, JSON.stringify(steady));
 await app.getByTestId('join-code-input').locator('input').first().click();
 await app.keyboard.type('000000');
 

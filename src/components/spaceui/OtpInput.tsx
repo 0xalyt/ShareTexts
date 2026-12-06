@@ -95,13 +95,6 @@ const flatCellState = (
   return 'bg-apple-parchment dark:bg-white/[0.08]';
 };
 
-const BLINK = {
-  duration: 1.1,
-  times: [0, 0.5, 0.5, 1],
-  repeat: Infinity,
-  ease: 'linear' as const,
-};
-
 const SHAKE = [0, -8, 8, -8, 8, 0];
 
 const toSlots = (code: string, length: number) =>
@@ -446,11 +439,13 @@ export function OtpInput({
                   !slot &&
                   !disabled &&
                   focused === index && (
-                    <motion.span
+                    <span
                       aria-hidden
                       data-slot="otp-input-caret"
-                      animate={reduceMotion ? { opacity: 1 } : { opacity: [1, 1, 0, 0] }}
-                      transition={reduceMotion ? { duration: 0 } : BLINK}
+                      // A newly focused cell must not inherit a stopped Motion
+                      // opacity. CSS owns this simple blink; its resting state
+                      // is visible when a live preference disables the loop.
+                      style={{ animation: reduceMotion ? 'none' : 'st-caret-blink 1.1s step-end infinite' }}
                       className={cn(
                         'absolute w-[2px] rounded-full bg-apple-ink dark:bg-white',
                         flat ? 'h-6' : scale.caret,
