@@ -18,6 +18,7 @@ const es: Dict = {
   "home.rating.saving": "Guardando tu valoración…",
   "home.rating.saved": "Gracias. Tu valoración se ha guardado.",
   "home.rating.error": "No se guardó tu valoración. Toca una estrella para reintentar.",
+  "home.rating.limited": "Demasiadas valoraciones. Inténtalo de nuevo más tarde.",
   "home.rating.choose": "Elige una estrella para valorar ShareTexts.",
   "home.rating.handle": "Usuario de X (opcional)",
   "home.rating.public": "Tu usuario y foto pública de X aparecerán aquí. Los usuarios no están verificados. Bórralo y guarda para quitarlo.",

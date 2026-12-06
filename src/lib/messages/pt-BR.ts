@@ -18,6 +18,7 @@ const pt: Dict = {
   "home.rating.saving": "Salvando sua avaliação…",
   "home.rating.saved": "Obrigado. Sua avaliação foi salva.",
   "home.rating.error": "Sua avaliação não foi salva. Toque em uma estrela para tentar novamente.",
+  "home.rating.limited": "Muitas avaliações. Tente novamente mais tarde.",
   "home.rating.choose": "Escolha uma estrela para avaliar o ShareTexts.",
   "home.rating.handle": "Nome no X (opcional)",
   "home.rating.public": "Seu nome e foto pública do X aparecerão aqui. Os nomes não são verificados. Apague e salve para remover.",

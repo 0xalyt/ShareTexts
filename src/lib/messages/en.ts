@@ -14,6 +14,7 @@ const en = {
   "home.rating.saving": "Saving your rating…",
   "home.rating.saved": "Thank you. Your rating is saved.",
   "home.rating.error": "Your rating was not saved. Tap a star to try again.",
+  "home.rating.limited": "Too many ratings. Please try again later.",
   "home.rating.choose": "Choose a star to rate ShareTexts.",
   "home.rating.handle": "X handle (optional)",
   "home.rating.public": "Your handle and public X photo will appear here. Handles aren't verified. Clear it and save to remove it.",

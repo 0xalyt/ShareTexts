@@ -30,6 +30,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.rating.saving": "正在儲存評分…",
   "home.rating.saved": "謝謝，評分已儲存。",
   "home.rating.error": "評分未儲存。請點選星星重試。",
+  "home.rating.limited": "評分次數過多，請稍後再試。",
   "home.rating.choose": "選擇星星，為 ShareTexts 評分。",
   "home.rating.handle": "X 使用者名稱（選填）",
   "home.rating.public": "你的使用者名稱與 X 公開頭像會顯示在這裡。名稱未經驗證。清空並儲存即可移除。",

@@ -30,6 +30,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.rating.saving": "A guardar a avaliação…",
   "home.rating.saved": "Obrigado. A sua avaliação foi guardada.",
   "home.rating.error": "A sua avaliação não foi guardada. Toque numa estrela para tentar novamente.",
+  "home.rating.limited": "Demasiadas avaliações. Tenta novamente mais tarde.",
   "home.rating.choose": "Escolha uma estrela para avaliar o ShareTexts.",
   "home.rating.handle": "Nome no X (opcional)",
   "home.rating.public": "O teu nome e foto pública do X aparecerão aqui. Os nomes não são verificados. Apaga e guarda para remover.",

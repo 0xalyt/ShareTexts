@@ -18,6 +18,7 @@ const ja: Dict = {
   "home.rating.saving": "評価を保存しています…",
   "home.rating.saved": "ありがとうございます。評価を保存しました。",
   "home.rating.error": "評価を保存できませんでした。星を押して再試行してください。",
+  "home.rating.limited": "評価の送信が多すぎます。しばらくしてからお試しください。",
   "home.rating.choose": "星を選んでShareTextsを評価してください。",
   "home.rating.handle": "Xのユーザー名（任意）",
   "home.rating.public": "ユーザー名とXの公開写真がここに表示されます。本人確認は行っていません。削除するには空欄にして保存してください。",

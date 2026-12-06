@@ -39,7 +39,7 @@ async function requestTotal(signal: AbortSignal, vote?: Vote): Promise<Total> {
     method: vote ? 'POST' : 'GET', signal, cache: 'no-store',
     ...(vote ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(vote) } : {}),
   });
-  if (!response.ok) throw new Error('unavailable');
+  if (!response.ok) throw response;
   const total: unknown = await response.json();
   if (!validTotal(total)) throw new Error('invalid total');
   return total;
@@ -81,7 +81,7 @@ export function LandingRating() {
   const handleInput = useRef<HTMLInputElement>(null);
   const [total, setTotal] = useState<Total | null>(null);
   const [hover, setHover] = useState(0);
-  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error' | 'limited'>('idle');
   const [visible, setVisible] = useState(false);
   const submitting = useRef(false);
   const revision = useRef(0);
@@ -150,7 +150,7 @@ export function LandingRating() {
       const next = await requestTotal(controller.signal, vote);
       setTotal(next); setMine(stars); setStatus('saved');
       try { localStorage.setItem(KEY, JSON.stringify(vote)); } catch { /* in-memory token remains stable this visit */ }
-    } catch { if (submitController.current === controller) setStatus('error'); }
+    } catch (error) { if (submitController.current === controller) setStatus(error instanceof Response && error.status === 429 ? 'limited' : 'error'); }
     finally { window.clearTimeout(timeout); submitting.current = false; }
   };
   const number = new Intl.NumberFormat(lang, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
@@ -173,7 +173,7 @@ export function LandingRating() {
         {[1, 2, 3, 4, 5].map(stars => <button key={stars} type="button" aria-label={t('home.rating.star', { count: stars })} aria-pressed={mine === stars} disabled={status === 'saving'} data-filled={stars <= (hover || mine)} onMouseEnter={() => setHover(stars)} onFocus={() => setHover(stars)} onBlur={() => setHover(0)} onClick={() => void rate(stars)}><Star aria-hidden="true" /></button>)}
       </div>
       {mine > 0 && <button className="landing-rating-update" type="button" onClick={() => void rate(mine)} disabled={status === 'saving'}>{t('home.rating.update')}</button>}
-      <p className="landing-rating-status" role="status">{t(status === 'saving' ? 'home.rating.saving' : status === 'saved' ? 'home.rating.saved' : status === 'error' ? 'home.rating.error' : 'home.rating.choose')}</p>
+      <p className="landing-rating-status" role="status">{t(status === 'saving' ? 'home.rating.saving' : status === 'saved' ? 'home.rating.saved' : status === 'limited' ? 'home.rating.limited' : status === 'error' ? 'home.rating.error' : 'home.rating.choose')}</p>
     </div>
   </section>;
 }

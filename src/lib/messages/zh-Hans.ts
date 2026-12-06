@@ -18,6 +18,7 @@ const zh: Dict = {
   "home.rating.saving": "正在保存评分…",
   "home.rating.saved": "谢谢，评分已保存。",
   "home.rating.error": "评分未保存。请点击星星重试。",
+  "home.rating.limited": "评分次数过多，请稍后再试。",
   "home.rating.choose": "选择星星，为 ShareTexts 评分。",
   "home.rating.handle": "X 用户名（可选）",
   "home.rating.public": "你的用户名和 X 公开头像将显示在这里。用户名未经验证。清空并保存即可移除。",

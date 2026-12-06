@@ -18,6 +18,7 @@ const ar: Dict = {
   "home.rating.saving": "جارٍ حفظ تقييمك…",
   "home.rating.saved": "شكرًا. تم حفظ تقييمك.",
   "home.rating.error": "لم يُحفظ تقييمك. اضغط على نجمة للمحاولة مجددًا.",
+  "home.rating.limited": "تقييمات كثيرة. حاول مرة أخرى لاحقًا.",
   "home.rating.choose": "اختر نجمة لتقييم ShareTexts.",
   "home.rating.handle": "اسم المستخدم على X (اختياري)",
   "home.rating.public": "سيظهر اسمك وصورتك العامة على X هنا. الأسماء غير موثقة. امسح الاسم واحفظ لإزالته.",

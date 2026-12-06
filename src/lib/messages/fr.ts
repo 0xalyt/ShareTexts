@@ -18,6 +18,7 @@ const fr: Dict = {
   "home.rating.saving": "Enregistrement de votre note…",
   "home.rating.saved": "Merci. Votre note est enregistrée.",
   "home.rating.error": "Votre note n’a pas été enregistrée. Touchez une étoile pour réessayer.",
+  "home.rating.limited": "Trop de notes. Réessayez plus tard.",
   "home.rating.choose": "Choisissez une étoile pour noter ShareTexts.",
   "home.rating.handle": "Identifiant X (facultatif)",
   "home.rating.public": "Votre identifiant et votre photo publique X apparaîtront ici. Les identifiants ne sont pas vérifiés. Effacez-le et enregistrez pour le retirer.",

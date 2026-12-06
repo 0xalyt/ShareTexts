@@ -68,6 +68,8 @@ try {
     const photo = await avatar('bob');
     assert.equal(photo.status, 200);
     assert.equal(photo.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(photo.headers.get('strict-transport-security'), 'max-age=63072000; includeSubDomains');
+    assert.equal(photo.headers.get('referrer-policy'), 'no-referrer');
     globalThis.fetch = async () => new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } });
     assert.equal((await avatar('bob')).status, 404, 'Never proxy executable/vector payloads');
     globalThis.fetch = async () => new Response(new Uint8Array(65537), { headers: { 'content-type': 'image/jpeg' } });
@@ -83,5 +85,27 @@ try {
   for (let i = 0; i < 14; i++) await post({ id: crypto.randomUUID(), stars: 4, handle: 'person' + i });
   assert.equal((await read()).raters.length, 12, 'Public avatar row storage stays bounded');
   assert.equal((await metrics.fetch(new Request('https://internal/ratings', { method: 'DELETE' }))).status, 405);
-  console.log('[verify-ratings] numeric votes, concurrency, persistence, public opt-in/removal, moderation, bounded safe avatar proxy and rejected payloads passed');
+  const workerFile = join(dir, 'worker.mjs');
+  await build({ entryPoints: ['worker/src/index.ts'], outfile: workerFile, bundle: true, format: 'esm', platform: 'node', alias: { 'cloudflare:workers': resolve('worker/test/cf-shim.ts') }, logLevel: 'silent' });
+  const { default: worker, Registry } = await import(pathToFileURL(workerFile).href);
+  const registry = new Registry(ctx, {});
+  const env = {
+    METRICS: { idFromName: name => name, get: () => metrics },
+    REGISTRY: { idFromName: name => name, get: () => registry },
+  };
+  const apiVote = () => worker.fetch(new Request('https://worker.test/ratings', {
+    method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.244', 'Content-Type': 'application/json', Origin: 'http://localhost:3311' },
+    body: JSON.stringify({ id: crypto.randomUUID(), stars: 5 }),
+  }), env);
+  for (let i = 0; i < 5; i++) assert.equal((await apiVote()).status, 200);
+  const countBeforeLimit = (await read()).count;
+  assert.equal((await apiVote()).status, 429, 'Fresh caller tokens cannot bypass the dedicated five-per-day quota');
+  const realNow = Date.now;
+  try {
+    const now = realNow();
+    Date.now = () => now + 61_000;
+    assert.equal((await apiVote()).status, 429, 'Waiting a minute must not replenish the daily rating allowance');
+    assert.equal((await read()).count, countBeforeLimit, 'Rejected submissions do not change the tally');
+  } finally { Date.now = realNow; }
+  console.log('[verify-ratings] numeric votes, concurrency, persistence, public opt-in/removal, temporary moderation, safe avatar proxy, rejected payloads and daily edge quota passed');
 } finally { await rm(dir, { recursive: true, force: true }); }

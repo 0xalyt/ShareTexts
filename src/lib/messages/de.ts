@@ -18,6 +18,7 @@ const de: Dict = {
   "home.rating.saving": "Bewertung wird gespeichert…",
   "home.rating.saved": "Danke. Deine Bewertung ist gespeichert.",
   "home.rating.error": "Deine Bewertung wurde nicht gespeichert. Tippe zum Wiederholen auf einen Stern.",
+  "home.rating.limited": "Zu viele Bewertungen. Bitte versuche es später erneut.",
   "home.rating.choose": "Wähle einen Stern, um ShareTexts zu bewerten.",
   "home.rating.handle": "X-Nutzername (optional)",
   "home.rating.public": "Dein Nutzername und öffentliches X-Foto erscheinen hier. Nutzernamen sind nicht verifiziert. Zum Entfernen leeren und speichern.",
