@@ -39,7 +39,7 @@ A Temporary Space is a shared shelf that stores text and links server-side for 6
 
 - Free, no sign-up; runs in any modern browser with WebRTC (Chrome, Safari, Firefox, Edge).
 - Works across platforms: iPhone ↔ Windows, Android ↔ Mac, iPhone ↔ Android, any combination.
-- Transfer types: text, links, photos, videos, audio, documents, any file. Files up to 1 TB stream to disk; quality and bytes are never altered. Links render as rich preview cards (server-side Open Graph fetch, SSRF-guarded).
+- Transfer types: text, links, photos, videos, audio, documents, any file. Files up to 1 TB stream to disk; quality and bytes are never altered. Links render as plain cards, with an opt-in text preview on Express deployments.
 - Encrypted in transit via WebRTC (DTLS) with an additional AES-GCM layer; the service issues the room secret, so this is not zero knowledge. Temporary Spaces store content server-side.
 - Nearby discovery shows a device only when you turn Nearby on, for 10 minutes at a time, and only to devices on the same network; it is never a global user list.
 - Stay Connected keeps a room alive until you disconnect it yourself; rejoining is one tap from the landing page, and refreshes/network drops recover automatically.
@@ -51,5 +51,5 @@ A Temporary Space is a shared shelf that stores text and links server-side for 6
 - Command palette: Ctrl/⌘+K on every screen. Actions: Send (create room), Receive (join), Show QR, Reconnect, Copy link, Copy All, Copy pairing code, Disconnect, theme, language, transfer stats, connection diagnostics, Docs/About.
 - Connection states shown in the room header: Connected (green), Reconnecting… (amber), Disconnected + Reconnect button (red). The browser tab mirrors this while the room is open: pill favicon green/amber/red + "● Connected — <device> · ShareTexts" title; the landing tab identity is untouched.
 - Room creation: POST /api/push with Authorization: Bearer <roomSecret> and JSON { roomId, text } pushes a text message into the room from scripts/agents (see the connect screen's curl command).
-- Link previews: GET /api/preview?url=<https-url> returns { url, title, description, image, siteName } or { url, unavailable: true }. SSRF-guarded (public hosts only), cached 10 min, 30 req/min per IP.
+- Link previews (Express only): POST /api/preview with JSON { url } returns { title, description } or 204 when unavailable. Only requested by the user, no URL cache, public addresses only, no redirects, 30 req/min per IP.
 - Diagnostics ring for debugging: window.__sharetextDiag.snapshot() in the browser console records the full connect/transfer journey, including unhandled errors.

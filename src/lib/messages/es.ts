@@ -994,6 +994,10 @@ const es: Dict = {
   "hop.room.accept": "Vincular",
   "hop.room.sentTitle": "Mira tu otro dispositivo",
   "hop.room.sentBody": "Te pregunta si quieres mantener el vínculo. Acepta allí o escanea este código con él.",
+  "room.linkPreview.idle": "Cargar vista previa del enlace",
+  "room.linkPreview.loading": "Cargando vista previa…",
+  "room.linkPreview.shown": "Vista previa cargada",
+  "room.linkPreview.unavailable": "Vista previa no disponible",
 };
 
 export default es;

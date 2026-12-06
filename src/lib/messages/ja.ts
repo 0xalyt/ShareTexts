@@ -993,6 +993,10 @@ const ja: Dict = {
   "hop.room.accept": "リンクする",
   "hop.room.sentTitle": "もう一方のデバイスを確認",
   "hop.room.sentBody": "リンクを保つかどうか尋ねています。そちらで承認するか、このコードをスキャンしてください。",
+  "room.linkPreview.idle": "リンクのプレビューを読み込む",
+  "room.linkPreview.loading": "プレビューを読み込み中…",
+  "room.linkPreview.shown": "プレビューを読み込みました",
+  "room.linkPreview.unavailable": "プレビューを表示できません",
 };
 
 export default ja;

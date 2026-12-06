@@ -3,6 +3,7 @@ import { launchBrowser, URL, sleep, readLiveCode, showPairingCode, gotoPage } fr
 import { tsImport } from 'tsx/esm/api';
 import { browserDiagnostics } from './browser-diagnostics.mjs';
 import { verifySpaceCreate } from './verify-space-create.mjs';
+import { verifyLinkPreviewUi } from './verify-link-preview-ui.mjs';
 
 const { generateTOTP } = await tsImport('../src/lib/totp.ts', import.meta.url);
 
@@ -170,6 +171,10 @@ async function main() {
     console.log(`STEP 5 OK: native clipboard write resolved with exact text; readback unavailable: ${clip.error}`);
   }
   await A.evaluate(() => window.restoreTestClipboard());
+  await verifyLinkPreviewUi(A, B, async (page, text) => {
+    await page.getByTestId('composer').first().fill(text);
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+  });
 
   // --- Large unicode text A -> B ---
   const big = makeUnicodeText(120); // ~120 KB

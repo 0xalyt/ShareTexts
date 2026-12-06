@@ -28,6 +28,7 @@ import { mkdirSync, openSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { pairDevices, sendMessage, waitForText, watchConsole } from './lib/flow.mjs';
 import { launchBrowser, imageInfo } from './lib.mjs';
+import { verifyLinkPreviewUi } from './verify-link-preview-ui.mjs';
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -257,6 +258,11 @@ try {
       out(false, 'link A → B arrived as an anchor', e.message);
     }
     lap('link');
+    try {
+      await verifyLinkPreviewUi(A, B, sendMessage);
+    } catch (error) {
+      out(false, 'link preview UI', error.message);
+    }
 
     // ── 7. reaction (STEP 4) ───────────────────────────────────────────────
     if (REACTIONS) {

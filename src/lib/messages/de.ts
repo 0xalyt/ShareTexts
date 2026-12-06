@@ -994,6 +994,10 @@ const de: Dict = {
   "hop.room.accept": "Verbinden",
   "hop.room.sentTitle": "Sieh auf dein anderes Gerät",
   "hop.room.sentBody": "Es fragt, ob die Geräte verbunden bleiben sollen. Bestätige dort oder scanne diesen Code damit.",
+  "room.linkPreview.idle": "Linkvorschau laden",
+  "room.linkPreview.loading": "Vorschau wird geladen…",
+  "room.linkPreview.shown": "Vorschau geladen",
+  "room.linkPreview.unavailable": "Keine Vorschau verfügbar",
 };
 
 export default de;

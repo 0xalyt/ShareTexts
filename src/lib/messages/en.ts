@@ -1029,6 +1029,10 @@ const en = {
   "hop.room.accept": "Link",
   "hop.room.sentTitle": "Check your other device",
   "hop.room.sentBody": "It is asking whether to stay linked. Accept there, or scan this code with it.",
+  "room.linkPreview.idle": "Load link preview",
+  "room.linkPreview.loading": "Loading preview…",
+  "room.linkPreview.shown": "Preview loaded",
+  "room.linkPreview.unavailable": "Preview unavailable",
 };
 
 export default en;
