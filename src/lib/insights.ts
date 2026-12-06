@@ -226,7 +226,10 @@ export function flushInsights(final = false): boolean {
 
 function handleVisibilityChange(): void {
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-    flushInsights(true);
+    // Flush buffered tap/scroll/friction counters without finalizing visit
+    // outcome or pairing drop-off: users routinely switch tabs during pairing
+    // to copy a code or open ShareTexts on another device.
+    flushInsights(false);
   }
 }
 
