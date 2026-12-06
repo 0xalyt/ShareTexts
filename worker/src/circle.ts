@@ -55,6 +55,7 @@ interface MemberRecord {
    *  classical-only devices. The server carries it blindly — it never needs
    *  to understand it, only to relay it to the inviter. */
   kemPub?: string;
+  hopX25519?: string;
   joinedAt: number;
   invitedBy?: string;
 }
@@ -78,6 +79,7 @@ interface LogEntry {
 
 interface InviteRecord {
   inviteId: string;
+  hopVersion?: 3;
   code: string;
   createdAt: number;
   expiresAt: number;
@@ -240,6 +242,7 @@ export class Circle extends DurableObject<Env> {
         const pending = await this.ctx.storage.list<MemberRecord>({ prefix: 'pending:' });
         return json({ pending: [...pending.values()].map((m) => ({
           deviceId: m.deviceId, signPub: m.signPub, ecdhPub: m.ecdhPub, kemPub: m.kemPub, joinedAt: m.joinedAt,
+          inviteId: m.invitedBy, hopX25519: m.hopX25519,
         })) });
       }
       if (path === '/approve' && method === 'POST') return await this.handleApprove(rawBody, deviceId, existing);
@@ -279,9 +282,10 @@ export class Circle extends DurableObject<Env> {
 
     // The client chooses the join secret and sends only its hash: the server
     // stores an id it cannot reverse, exactly as ADR 0001 says.
-    const body = this.parse<{ inviteId: string }>(rawBody);
+    const body = this.parse<{ inviteId: string; hopVersion?: 3 }>(rawBody);
     const inviteId = String(body?.inviteId || '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(inviteId)) return json({ error: 'BAD_INVITE' }, 400);
+    if (body?.hopVersion !== undefined && body.hopVersion !== 3) return json({ error: 'BAD_INVITE' }, 400);
     if (await this.ctx.storage.get<InviteRecord>(`invite:${inviteId}`)) {
       return json({ error: 'INVITE_EXISTS' }, 409);
     }
@@ -299,16 +303,16 @@ export class Circle extends DurableObject<Env> {
       if (attempt === 4) return json({ error: 'FAILED' }, 500);
     }
     const now = Date.now();
-    const invite: InviteRecord = { inviteId, code, createdAt: now, expiresAt: now + L.inviteTtlMs, usedAt: null };
+    const invite: InviteRecord = { inviteId, code, createdAt: now, expiresAt: now + L.inviteTtlMs, usedAt: null, hopVersion: body?.hopVersion };
     await this.ctx.storage.put(`invite:${inviteId}`, invite);
     await this.ctx.storage.put(`code:${code}`, inviteId);
     await this.armSweep(now + L.sweepMs);
-    return json({ inviteId, code, expiresAt: invite.expiresAt, invitedBy: deviceId, circleId: meta.circleId });
+    return json({ inviteId, code, expiresAt: invite.expiresAt, invitedBy: deviceId, circleId: meta.circleId, hopVersion: invite.hopVersion });
   }
 
   private async handleJoin(request: Request, url: URL, meta: CircleMeta, rawBody: Uint8Array): Promise<Response> {
     const body = this.parse<{
-      inviteId: string; code: string; deviceId: string; signPub: string; ecdhPub: string; kemPub?: string;
+      inviteId: string; code: string; deviceId: string; signPub: string; ecdhPub: string; kemPub?: string; hopX25519?: string;
     }>(rawBody);
     if (!body) return json({ error: 'BAD_BODY' }, 400);
     if (!DEVICE_RE.test(body.deviceId || '')) return json({ error: 'BAD_DEVICE' }, 400);
@@ -318,6 +322,9 @@ export class Circle extends DurableObject<Env> {
     if (body.kemPub !== undefined && !capped(body.kemPub, L.kemChars)) {
       return json({ error: 'BAD_KEYS' }, 400);
     }
+    if (body.hopX25519 !== undefined && (
+      typeof body.hopX25519 !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(body.hopX25519) || !body.kemPub
+    )) return json({ error: 'BAD_KEYS' }, 400);
 
     const inviteId = String(body.inviteId || '').toLowerCase();
     const invite = /^[0-9a-f]{64}$/.test(inviteId)
@@ -328,6 +335,7 @@ export class Circle extends DurableObject<Env> {
     if (!resolved) return json({ error: 'NO_INVITE' }, 404);
     if (resolved.usedAt) return json({ error: 'INVITE_USED' }, 410);
     if (resolved.expiresAt <= Date.now()) return json({ error: 'INVITE_EXPIRED' }, 410);
+    if ((resolved.hopVersion === 3) !== Boolean(body.hopX25519)) return json({ error: 'BAD_KEYS' }, 400);
     // A code alone never approves anything: the joiner still has to be approved
     // by a member, after the four emoji match.
     if (body.code && resolved.code !== String(body.code).toUpperCase()) return json({ error: 'BAD_CODE' }, 403);
@@ -358,6 +366,7 @@ export class Circle extends DurableObject<Env> {
       signPub: body.signPub,
       ecdhPub: body.ecdhPub,
       ...(typeof body.kemPub === 'string' && body.kemPub ? { kemPub: body.kemPub } : {}),
+      ...(body.hopX25519 ? { hopX25519: body.hopX25519 } : {}),
       joinedAt: now,
       invitedBy: resolved.inviteId,
     };
@@ -394,13 +403,21 @@ export class Circle extends DurableObject<Env> {
   }
 
   private async handleApprove(rawBody: Uint8Array, approver: string, meta: CircleMeta): Promise<Response> {
-    const body = this.parse<{ deviceId: string; wrapped: string; sig: string }>(rawBody);
+    const body = this.parse<{ deviceId: string; wrapped: string; sig: string; expectedHop?: { inviteId: string; hopX25519: string; signPub: string; kemPub: string } }>(rawBody);
     if (!body || !DEVICE_RE.test(body.deviceId || '')) return json({ error: 'BAD_DEVICE' }, 400);
     if (!capped(body.wrapped, L.wrapChars) || !capped(body.sig, L.keyChars)) {
       return json({ error: 'BAD_WRAP' }, 400);
     }
     const pending = await this.ctx.storage.get<MemberRecord>(`pending:${body.deviceId}`);
     if (!pending) return json({ error: 'NO_PENDING' }, 404);
+    if (pending.hopX25519 || body.expectedHop || body.wrapped.startsWith('v3.')) {
+      const expected = body.expectedHop;
+      if (!expected || !pending.hopX25519 || !body.wrapped.startsWith('v3.') ||
+          pending.invitedBy !== expected.inviteId || pending.hopX25519 !== expected.hopX25519 ||
+          pending.signPub !== expected.signPub || pending.kemPub !== expected.kemPub) {
+        return json({ error: 'PENDING_CHANGED' }, 409);
+      }
+    }
 
     await this.ctx.storage.put(`member:${pending.deviceId}`, { ...pending, invitedBy: approver });
     await this.ctx.storage.delete(`pending:${pending.deviceId}`);

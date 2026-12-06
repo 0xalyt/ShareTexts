@@ -31,6 +31,8 @@ const out = await build({
     pairing: path.join(root, 'src', 'lib', 'circle', 'pairing.ts'),
     api: path.join(root, 'src', 'lib', 'circle', 'api.ts'),
     seal: path.join(root, 'src', 'lib', 'circle', 'seal.ts'),
+    hybrid: path.join(root, 'src', 'lib', 'circle', 'hybridWrap.ts'),
+    hopFlag: path.join(root, 'src', 'lib', 'hop', 'flag.ts'),
   },
   bundle: true, format: 'esm', platform: 'neutral', outdir: tmp, write: false, logLevel: 'silent',
 });
@@ -39,6 +41,8 @@ const bust = '?t=' + Date.now();
 const P = await import(pathToFileURL(path.join(tmp, 'pairing.js')).href + bust);
 const A_ = await import(pathToFileURL(path.join(tmp, 'api.js')).href + bust);
 const SEAL = await import(pathToFileURL(path.join(tmp, 'seal.js')).href + bust);
+const H = await import(pathToFileURL(path.join(tmp, 'hybrid.js')).href + bust);
+const { parseHopLink } = await import(pathToFileURL(path.join(tmp, 'hopFlag.js')).href + bust);
 
 const b64 = (buf) => Buffer.from(new Uint8Array(buf)).toString('base64url');
 const enc = new TextEncoder();
@@ -226,6 +230,70 @@ const approvalC = await P.approveJoiner({ client: clientA, material, joiner: pen
 check('a classical joiner still gets a v1 wrap in the same circle',
   !approvalC.wrapped.startsWith('v2.') && approvalC.wrapped.split('.').length === 2,
   approvalC.wrapped.slice(0, 12));
+
+// The legacy link has exactly the deployed three-field shape.
+const legacyLink = `#hop=${material.circleId}.${invite.joinSecret}.${b64(Buffer.from(A.dhPub, 'base64url').subarray(26))}`;
+check('a hybrid-capable app still recognizes a deployed inviter link', parseHopLink(legacyLink)?.version === 1);
+
+const xA = await H.newHybridDh();
+const xF = await H.newHybridDh();
+const F = await hybridDevice();
+const clientF = new A_.CircleClient(BASE, F);
+const circleId = material.circleId;
+const secret = A_.newJoinSecret();
+const inviterSign = await H.signingKeyDigest(A.signPub);
+const inviteId = await H.hybridInviteId(circleId, secret, xA.publicKey, inviterSign);
+const issued = await clientA.invite(circleId, inviteId, 3);
+const link = `#hop=v3.${circleId}.${secret}.${xA.publicKey}.${inviterSign}`;
+check('v3 is explicit and fits the in-room link limit', issued.hopVersion === 3 &&
+  parseHopLink(link)?.version === 3 && `https://sharetexts.online/${link}`.length <= 400);
+
+async function failureName(run) {
+  try { await run(); return ''; }
+  catch (error) { return error.code || error.name; }
+}
+
+const stripped = await A_.inviteIdFor(secret);
+check('stripping the v3 link keys cannot make an existing legacy invite',
+  await failureName(() => clientF.join(circleId, { inviteId: stripped, code: '' })) === 'NO_INVITE');
+check('v3 invite rejects a join with hybrid keys omitted',
+  await failureName(() => clientF.join(circleId, { inviteId, code: '' })) === 'BAD_KEYS');
+check('legacy invites do not accept a hybrid Hop wire request',
+  await failureName(() => clientF.join(circleId, { inviteId: wrongInvite.inviteId, code: '', hopX25519: xF.publicKey })) === 'BAD_KEYS');
+await clientF.join(circleId, { inviteId, code: '', hopX25519: xF.publicKey });
+const supplied = (await clientA.pending(circleId)).pending.find(row => row.deviceId === F.deviceId);
+check('v3 pending record keeps the signed join keys with the invite', supplied?.inviteId === inviteId &&
+  supplied.hopX25519 === xF.publicKey && supplied.kemPub === F.kemPub);
+const fields = {
+  circleId, inviteId, inviterDh: xA.publicKey, inviterSign,
+  joinerId: F.deviceId, joinerDh: xF.publicKey, joinerSign: F.signPub, joinerKem: F.kemPub,
+};
+const transcript = await H.hybridTranscript(fields);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const sas1 = await H.hybridEmoji(xA.privateKey, xF.publicKey, secret, transcript);
+const sas2 = await H.hybridEmoji(xF.privateKey, xA.publicKey, secret, transcript);
+check('both v3 peers derive the same four emoji', same(sas1, sas2));
+const differentTranscript = await H.hybridTranscript({ ...fields, joinerKem: b64(evilPair.publicKey) });
+check('replacing the KEM public key changes the v3 pairing transcript',
+  !same([...transcript], [...differentTranscript]));
+const wrapped3 = await H.wrapCircleKeyV3(xA.privateKey, xF.publicKey, F.kemPub, material.keyRaw, transcript);
+const wrapped1 = P.serializeWrap(await SEAL.wrapCircleKey(A.dh, F.dhPub, material.keyRaw, circleId));
+const expectedHop = { inviteId, hopX25519: xF.publicKey, kemPub: F.kemPub, signPub: F.signPub };
+const approvalV3 = { deviceId: F.deviceId, wrapped: wrapped3, sig: await clientA.signLogBody('v3 pairing check'), expectedHop };
+check('a v3 pending request cannot be approved with a legacy wrap',
+  await failureName(() => clientA.approve(circleId, { ...approvalV3, wrapped: wrapped1 })) === 'PENDING_CHANGED');
+check('v3 approval requires the exact pending public keys',
+  await failureName(() => clientA.approve(circleId, { ...approvalV3, expectedHop: { ...expectedHop, kemPub: b64(evilPair.publicKey) } })) === 'PENDING_CHANGED');
+await clientA.approve(circleId, approvalV3);
+const delivered = (await clientF.members(circleId)).wraps.find(row => row.deviceId === F.deviceId);
+check('v3 wrap survives the Worker and opens to the same circle key', Boolean(delivered) &&
+  same([...material.keyRaw], [...await H.unwrapCircleKeyV3(xF.privateKey, xA.publicKey, F.kemPriv, delivered.wrapped, transcript)]));
+check('v3 opening refuses a legacy wrap',
+  await failureName(() => H.unwrapCircleKeyV3(xF.privateKey, xA.publicKey, F.kemPriv, wrapped1, transcript)) !== '');
+check('v3 opening rejects the wrong KEM key',
+  await failureName(() => H.unwrapCircleKeyV3(xF.privateKey, xA.publicKey, evilPair.secretKey, wrapped3, transcript)) === 'OperationError');
+check('v3 opening rejects the wrong transcript',
+  await failureName(() => H.unwrapCircleKeyV3(xF.privateKey, xA.publicKey, F.kemPriv, wrapped3, differentTranscript)) === 'OperationError');
 
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed}/${passed + failed} checks passed`);

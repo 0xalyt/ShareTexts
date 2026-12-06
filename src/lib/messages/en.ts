@@ -978,6 +978,7 @@ const en = {
   "hop.invite.title": "Scan this with your other device",
   "hop.invite.body": "Use its camera. It opens ShareTexts and links the two.",
   "hop.invite.copy": "Copy link instead",
+  "hop.invite.legacy": "Use a link for an older version",
   "hop.invite.waiting": "Waiting for the other device…",
   "hop.invite.left": "Works for {time}",
   "hop.invite.expired": "That code ran out.",

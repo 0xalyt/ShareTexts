@@ -943,6 +943,7 @@ const fr: Dict = {
   "hop.invite.title": "Scannez ceci avec votre autre appareil",
   "hop.invite.body": "Utilisez son appareil photo. Il ouvre ShareTexts et associe les deux.",
   "hop.invite.copy": "Copier le lien à la place",
+  "hop.invite.legacy": "Utiliser un lien pour une ancienne version",
   "hop.invite.waiting": "En attente de l’autre appareil…",
   "hop.invite.left": "Valable {time}",
   "hop.invite.expired": "Ce code a expiré.",

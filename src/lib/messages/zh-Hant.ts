@@ -236,6 +236,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.invite.title": "用另一台裝置掃描",
   "hop.invite.body": "用它的相機掃描。它會開啟 ShareTexts 並把兩台裝置連結起來。",
   "hop.invite.copy": "改為複製連結",
+  "hop.invite.legacy": "使用適用於舊版本的連結",
   "hop.invite.waiting": "正在等待另一台裝置…",
   "hop.invite.left": "{time} 內有效",
   "hop.invite.expired": "這個 QR 碼已過期。",

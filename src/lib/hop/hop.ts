@@ -6,14 +6,12 @@
  * ("My devices"), a link that carries everything the second device needs, the
  * four-emoji check, device names, and a merged timeline.
  *
- * The link is `#hop=<circleId>.<joinSecret>.<inviter's ECDH point>`. All three
- * parts live in the URL fragment, which browsers never send to a server. The
- * join secret proves the scanner saw this screen; the point lets the scanner
- * derive the four emoji before anyone has approved anything.
+ * The versioned invite carries the join secret and the inviter's public
+ * keys in the fragment. Only the invite digest is sent to the mailbox.
  *
  * Lazy by contract: nothing in the entry chunk imports this file.
  */
-import { CircleClient, inviteIdFor, type CircleMember } from '../circle/api';
+import { CircleClient, inviteIdFor, newJoinSecret, type CircleMember, type PendingCircleMember } from '../circle/api';
 import { ensureDeviceIdentity, isCircleCapable, requestPersistence, type DeviceIdentity } from '../circle/keys';
 import { approveJoiner, comparisonEmoji, createCircle, startInvite, unwrapRawFromInviter } from '../circle/pairing';
 import { circleKeyBytes, forgetCircle, listCircles, openStoredCircle, saveCircle } from '../circle/store';
@@ -29,6 +27,7 @@ import { readHopCache, writeHopCache, type HopDevice, type HopLink } from './fla
 import { CircleLive } from '../circle/live';
 import { disablePush, enablePush, pushSupport } from '../circle/push';
 import { hexOf } from '../binaryUtils';
+import { hybridEmoji, hybridInviteId, hybridTranscript, newHybridDh, signingKeyDigest, unwrapCircleKeyV3, wrapCircleKeyV3 } from '../circle/hybridWrap';
 
 /** The mailbox seals a whole item in memory; bigger files belong to a live room. */
 /* The wall is gone. The old 25 MB cap existed because the whole file was
@@ -244,19 +243,38 @@ export interface HopInvite {
   link: string;
   /** Newest pending request that existed before this invite; older ones are stale. */
   baseline: number;
+  hybrid?: Awaited<ReturnType<typeof newHybridDh>> & { signDigest: string };
 }
 
-let inviting: Promise<HopInvite> | null = null;
+const inviting = new Map<boolean, Promise<HopInvite>>();
 
 /** Two callers at once share one invite; otherwise each would create a circle. */
-export function beginInvite(): Promise<HopInvite> {
-  if (!inviting) inviting = makeInvite().finally(() => { inviting = null; });
-  return inviting;
+export function beginInvite(legacy = false): Promise<HopInvite> {
+  const pending = inviting.get(legacy);
+  if (pending) return pending;
+  const other = inviting.get(!legacy);
+  const next = (other ? other.catch(() => {}).then(() => makeInvite(legacy)) : makeInvite(legacy))
+    .finally(() => { inviting.delete(legacy); });
+  inviting.set(legacy, next);
+  return next;
 }
 
-function makeInvite(): Promise<HopInvite> {
+function makeInvite(legacy: boolean): Promise<HopInvite> {
   return guarded(async () => {
     const { identity, client } = await ctx();
+    const dh = legacy ? undefined : await newHybridDh().catch(error => {
+      if (error instanceof DOMException && error.name === 'NotSupportedError') return undefined;
+      throw error;
+    });
+    const hybrid = dh && { ...dh, signDigest: await signingKeyDigest(identity.signPub) };
+    const issue = async (id: string) => {
+      if (!hybrid) return startInvite(client, id);
+      const joinSecret = newJoinSecret();
+      const inviteId = await hybridInviteId(id, joinSecret, hybrid.publicKey, hybrid.signDigest);
+      const { expiresAt, hopVersion } = await client.invite(id, inviteId, 3);
+      if (hopVersion !== 3) throw new HopError('UNREACHABLE');
+      return { inviteId, joinSecret, expiresAt };
+    };
     let circleId = await myCircleId();
     const fresh = async () => {
       const material = await createCircle(client);
@@ -270,7 +288,7 @@ function makeInvite(): Promise<HopInvite> {
     if (!circleId) circleId = await fresh();
     let invite;
     try {
-      invite = await startInvite(client, circleId);
+      invite = await issue(circleId);
     } catch (err) {
       const code = (err as { code?: string })?.code;
       const others = readHopCache()?.devices.length ?? 0;
@@ -278,31 +296,47 @@ function makeInvite(): Promise<HopInvite> {
       if ((code !== 'NO_CIRCLE' && code !== 'NOT_A_MEMBER') || others > 0) throw err;
       await forgetCircle(circleId);
       circleId = await fresh();
-      invite = await startInvite(client, circleId);
+      invite = await issue(circleId);
     }
     const { pending } = await client.pending(circleId).catch(() => ({ pending: [] as CircleMember[] }));
+    const fragment = hybrid
+      ? `v3.${circleId}.${invite.joinSecret}.${hybrid.publicKey}.${hybrid.signDigest}`
+      : `${circleId}.${invite.joinSecret}.${pointOf(identity.dhPub)}`;
     return {
       circleId,
       joinSecret: invite.joinSecret,
       inviteId: invite.inviteId,
       expiresAt: invite.expiresAt,
-      link: `${window.location.origin}/#hop=${circleId}.${invite.joinSecret}.${pointOf(identity.dhPub)}`,
+      link: `${window.location.origin}/#hop=${fragment}`,
       baseline: Math.max(0, ...pending.map((p) => p.joinedAt)),
+      hybrid,
     };
   });
 }
 
 export interface HopJoiner {
-  member: CircleMember;
+  member: PendingCircleMember;
   emoji: string[];
+  hybrid?: { transcript: Uint8Array; dh: string; kem: string };
 }
 
 /** One look at the mailbox: has a device answered this invite yet? */
 export async function findJoiner(invite: HopInvite): Promise<HopJoiner | null> {
   const { identity, client } = await ctx();
   const { pending } = await client.pending(invite.circleId);
-  const member = pending.filter((p) => p.joinedAt > invite.baseline).sort((a, b) => b.joinedAt - a.joinedAt)[0];
+  const member = pending.filter(p => invite.hybrid
+    ? p.inviteId === invite.inviteId && p.hopX25519 && p.kemPub
+    : !p.hopX25519 && (p.inviteId ? p.inviteId === invite.inviteId : p.joinedAt > invite.baseline)
+  ).sort((a, b) => b.joinedAt - a.joinedAt)[0];
   if (!member) return null;
+  if (invite.hybrid && member.hopX25519 && member.kemPub) {
+    const transcript = await hybridTranscript({
+      circleId: invite.circleId, inviteId: invite.inviteId, inviterDh: invite.hybrid.publicKey, inviterSign: invite.hybrid.signDigest,
+      joinerId: member.deviceId, joinerDh: member.hopX25519, joinerSign: member.signPub, joinerKem: member.kemPub,
+    });
+    const emoji = await hybridEmoji(invite.hybrid.privateKey, member.hopX25519, invite.joinSecret, transcript);
+    return { member, emoji, hybrid: { transcript, dh: member.hopX25519, kem: member.kemPub } };
+  }
   const transcript = await transcriptFor(invite.circleId, invite.inviteId, member.deviceId);
   return { member, emoji: await comparisonEmoji(identity.dh, member.ecdhPub, invite.joinSecret, transcript) };
 }
@@ -315,7 +349,16 @@ export function approve(invite: HopInvite, joiner: HopJoiner): Promise<HopDevice
     const keyRaw = await circleKeyBytes(invite.circleId);
     if (!circle || !keyRaw) throw new HopError('UNKNOWN');
     try {
-      await approveJoiner({ client, material: { circleId: invite.circleId, keyRaw, key: circle.key }, joiner: joiner.member, myDh: identity.dh });
+      let hybridWrap;
+      if (invite.hybrid) {
+        if (!joiner.hybrid || joiner.member.inviteId !== invite.inviteId) throw new HopError('MISMATCH');
+        const { transcript, dh, kem } = joiner.hybrid;
+        hybridWrap = {
+          wrapped: await wrapCircleKeyV3(invite.hybrid.privateKey, dh, kem, keyRaw, transcript),
+          expectedHop: { inviteId: invite.inviteId, hopX25519: dh, signPub: joiner.member.signPub, kemPub: kem },
+        };
+      }
+      await approveJoiner({ client, material: { circleId: invite.circleId, keyRaw, key: circle.key }, joiner: joiner.member, myDh: identity.dh, hybridWrap });
     } finally {
       keyRaw.fill(0);
     }
@@ -335,6 +378,7 @@ export interface HopJoin {
 export function joinLink(link: HopLink): Promise<HopJoin> {
   return guarded(async () => {
     const { identity, client } = await ctx();
+    const hybrid = link.version === 3 ? await prepareHybridJoin(link, identity) : null;
     const existing = await myCircleId();
     if (existing && existing !== link.circleId) {
       if ((readHopCache()?.devices.length ?? 0) > 0) throw new HopError('ALREADY_LINKED');
@@ -345,11 +389,12 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
       dropLive();
       await forgetCircle(existing);
     }
-    const inviteId = await inviteIdFor(link.joinSecret);
-    await client.join(link.circleId, { inviteId, code: '' });
-    const inviterSpki = spkiOf(link.point);
-    const transcript = await transcriptFor(link.circleId, inviteId, identity.deviceId);
-    const emoji = await comparisonEmoji(identity.dh, inviterSpki, link.joinSecret, transcript);
+    const inviteId = hybrid?.inviteId ?? await inviteIdFor(link.joinSecret);
+    const inviterSpki = link.version === 1 ? spkiOf(link.point) : '';
+    const emoji = hybrid
+      ? await hybridEmoji(hybrid.dh.privateKey, hybrid.inviterDh, link.joinSecret, hybrid.transcript)
+      : await comparisonEmoji(identity.dh, inviterSpki, link.joinSecret, await transcriptFor(link.circleId, inviteId, identity.deviceId));
+    await client.join(link.circleId, { inviteId, code: '', hopX25519: hybrid?.dh.publicKey });
 
     let cancelled = false;
     const done = guarded(async () => {
@@ -366,8 +411,12 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
         if (!wrap) continue;
         const inviter = state.members.find((m) => m.deviceId === wrap.wrappedBy);
         // The key must come from the device whose screen was scanned.
-        if (!inviter || !sameKey(inviter.ecdhPub, inviterSpki)) throw new HopError('MISMATCH');
-        const raw = await unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId, identity.kemPriv).catch(() => {
+        if (!inviter || (hybrid ? await signingKeyDigest(inviter.signPub) !== hybrid.inviterSign : !sameKey(inviter.ecdhPub, inviterSpki))) {
+          throw new HopError('MISMATCH');
+        }
+        const raw = await (hybrid
+          ? unwrapCircleKeyV3(hybrid.dh.privateKey, hybrid.inviterDh, hybrid.kem, wrap.wrapped, hybrid.transcript)
+          : unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId, identity.kemPriv)).catch(() => {
           throw new HopError('MISMATCH');
         });
         const key = await importCircleKey(raw);
@@ -380,6 +429,20 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
     done.catch(() => {});
     return { emoji, done, cancel: () => { cancelled = true; } };
   });
+}
+
+async function prepareHybridJoin(link: Extract<HopLink, { version: 3 }>, identity: DeviceIdentity) {
+  if (!identity.kemPub || !identity.kemPriv) throw new HopError('UNSUPPORTED');
+  const dh = await newHybridDh().catch(error => {
+    if (error instanceof DOMException && error.name === 'NotSupportedError') throw new HopError('UNSUPPORTED');
+    throw error;
+  });
+  const inviteId = await hybridInviteId(link.circleId, link.joinSecret, link.dh, link.sign);
+  const transcript = await hybridTranscript({
+    circleId: link.circleId, inviteId, inviterDh: link.dh, inviterSign: link.sign,
+    joinerId: identity.deviceId, joinerDh: dh.publicKey, joinerSign: identity.signPub, joinerKem: identity.kemPub,
+  });
+  return { dh, inviteId, transcript, kem: identity.kemPriv, inviterDh: link.dh, inviterSign: link.sign };
 }
 
 async function linked(circleId: string): Promise<HopDevice[]> {

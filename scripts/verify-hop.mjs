@@ -151,7 +151,7 @@ try {
   const qr = A.getByTestId('hop-qr');
   await qr.waitFor({ timeout: SLOW });
   const link = await qr.getAttribute('data-hop-link');
-  ok(/#hop=[0-9a-f-]{36}\.[\w-]{43}\.[\w-]{87}$/.test(link ?? ''), 'the code is a link whose secret stays in the fragment', `${link?.length} chars`);
+  ok(/#hop=v3\.[0-9a-f-]{36}\.[\w-]{43}\.[\w-]{43}\.[\w-]{43}$/.test(link ?? ''), 'the versioned code is a link whose secret stays in the fragment', `${link?.length} chars`);
 
   await A.waitForTimeout(600); // the sheet's entrance must settle before a camera could read it
   const png = PNG.sync.read(await qr.screenshot());
