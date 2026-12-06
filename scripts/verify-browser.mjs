@@ -48,6 +48,8 @@ const GATES = [
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['basics', 'verify-basics.mjs'],
+  ['form', 'verify-form.mjs'],
+  ['tabs', 'verify-tabs.mjs'],
   ['chaos', 'verify-chaos.mjs'],
   ['key-at-rest', 'verify-key-at-rest.mjs'],
   ['hop', 'verify-hop.mjs'],
@@ -63,14 +65,16 @@ const logPath = 'audit/tmp/verify-browser-server.log';
 try { mkdirSync('audit/tmp', { recursive: true }); } catch { /* exists */ }
 const logFd = openSync(logPath, 'a');
 
-// Plain vite, not `npm run dev`: every gate points the app at the local
+// Most gates can use plain Vite: every gate points the app at the local
 // signaling WORKER (VITE_CI_LOCAL_WORKER + VITE_SIGNALING_URL above), so
 // the Express/socket.io half of server.ts is dead weight here — and its
 // tsx compilation plus the watcher's recursive .freebuff scan are exactly
 // what used to starve the server past the 90 s answer window. The app
-// calls zero /api routes in every tested flow; vite.config.ts alone
-// serves everything the gates drive, plugins and all.
-const server = spawn('npx', ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], {
+// calls zero /api routes in those flows. The handoff gate also verifies the
+// Express CSP headers, so it must run the real server, not a headerless Vite
+// substitute. Keep that security check intact.
+const needsHeaders = !only || only.has('handoff');
+const server = spawn('npx', needsHeaders ? ['tsx', 'server.ts'] : ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], {
   shell: process.platform === 'win32',
   env: { ...process.env, PORT },
   stdio: ['ignore', logFd, logFd],

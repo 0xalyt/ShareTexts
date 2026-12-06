@@ -62,7 +62,7 @@ ok(`search chip dark hover not white (${chipHover})`, chipHover !== 'chip-not-fo
 // (sm:hidden) is in the DOM with zero size and is not part of this header.
 const headerHeights = await D.evaluate(() => {
   const header = document.querySelector('header');
-  const controls = header.querySelectorAll('a[href="/docs"], button[aria-haspopup="listbox"], [role="switch"]');
+  const controls = header.querySelectorAll('a[href="/docs"], button[aria-haspopup="menu"], [role="switch"]');
   return Array.from(controls)
     .filter(c => c.getBoundingClientRect().height > 0)
     .map(c => Math.round(c.getBoundingClientRect().height));

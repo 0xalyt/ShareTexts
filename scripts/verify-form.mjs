@@ -7,7 +7,7 @@
  *   /__kit/form      four cards of the SAME form: filled and ready, one bad
  *                    field, a server failure, and the request in flight. Every
  *                    card is the same width, so geometry can be compared.
- *   the real screen  Receive, six digits typed, submitted — the state a person
+ *   the real screen  Receive, six digits typed, auto-submitted — the state a person
  *                    actually reaches, checked for the same promises.
  *
  * The promises:
@@ -54,7 +54,7 @@ const cards = await page.evaluate(() => {
     const slotRect = slot?.getBoundingClientRect();
     const errEl = card.querySelector('[data-testid="receive-field-error"]');
     const errRect = errEl?.getBoundingClientRect();
-    const btn = card.querySelector('[data-testid="receive-join"]');
+    const btn = card.querySelector('[data-testid="receive-join"], [data-testid="receive-paste"]');
     const btnRect = btn?.getBoundingClientRect();
     const inputs = Array.from(card.querySelectorAll('[data-testid="join-code-input"] input'));
     const labelledby = field?.getAttribute('aria-labelledby');
@@ -110,7 +110,7 @@ out('every card keeps a visible label for the field',
 
 /* ── happy path ──────────────────────────────────────────────────────────── */
 out('happy: the code is in, the action is live and says what it does',
-  happy.filled === 6 && happy.button?.disabled === false && happy.button?.text === 'Join' &&
+  happy.filled === 6 && happy.button?.disabled === false && happy.button?.text === 'Paste code' &&
     happy.err === null && happy.invalid.every((v) => v === null),
   `${happy.filled}/6 digits · "${happy.button?.text}" · disabled=${happy.button?.disabled}`);
 
@@ -143,7 +143,7 @@ out('server error: the typed code is kept, because the code was not the problem'
   server.filled === 6, `${server.filled}/6 digits kept`);
 
 out('server error: retry stays available',
-  server.button?.disabled === false && server.button?.text === 'Join',
+  server.button?.disabled === false && server.button?.text === 'Try again',
   `"${server.button?.text}" disabled=${server.button?.disabled}`);
 
 /* ── in flight ───────────────────────────────────────────────────────────── */
@@ -177,7 +177,7 @@ await app.waitForTimeout(400);
 const realChrome = await app.evaluate(() => {
   const field = document.querySelector('[data-testid="join-code-input"]');
   const slot = document.querySelector('[data-testid="receive-error-slot"]');
-  const btn = document.querySelector('[data-testid="receive-join"]');
+  const btn = document.querySelector('[data-testid="receive-join"], [data-testid="receive-paste"]');
   const labelId = field?.getAttribute('aria-labelledby');
   return {
     label: (labelId && document.getElementById(labelId)?.textContent?.trim()) || '',
@@ -189,10 +189,9 @@ out('the real screen shows the field label', realChrome.label.length > 2, `"${re
 out('the real screen reserves the error slot before any error exists',
   realChrome.slotHeight >= 30, `${realChrome.slotHeight}px reserved, ${realChrome.gap}px to the action`);
 
-/* Type a code that cannot exist and submit it: the server rejects it. */
+/* The sixth digit submits automatically; there is no manual Join action. */
 await app.getByTestId('join-code-input').locator('input').first().click();
 await app.keyboard.type('000000');
-await app.getByTestId('receive-join').click({ timeout: 5000 }).catch(() => {});
 
 const gotError = await app
   .getByTestId('receive-field-error')
@@ -207,7 +206,7 @@ if (!gotError) {
   const real = await app.evaluate(() => {
     const errEl = document.querySelector('[data-testid="receive-field-error"]');
     const field = document.querySelector('[data-testid="join-code-input"]');
-    const btn = document.querySelector('[data-testid="receive-join"]');
+    const btn = document.querySelector('[data-testid="receive-join"], [data-testid="receive-paste"]');
     const inputs = Array.from(document.querySelectorAll('[data-testid="join-code-input"] input'));
     const e = errEl.getBoundingClientRect();
     return {
@@ -228,11 +227,11 @@ if (!gotError) {
 
 /* ── in flight returns ───────────────────────────────────────────────────── */
 const back = await app.evaluate(() => {
-  const btn = document.querySelector('[data-testid="receive-join"]');
+  const btn = document.querySelector('[data-testid="receive-join"], [data-testid="receive-paste"]');
   return { text: btn?.textContent?.trim() ?? '', busy: btn?.getAttribute('aria-busy') ?? null };
 });
 out('the action leaves the in-flight state once the answer arrives',
-  back.text === 'Join' && back.busy === null,
+  back.text === 'Paste code' && back.busy === null,
   `"${back.text}" aria-busy=${back.busy}`);
 
 await appCtx.close();

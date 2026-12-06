@@ -51,6 +51,8 @@ export function StandardSwitch({
   checked,
   onChange,
   ariaLabel,
+  describedBy,
+  id,
   testId,
   className,
   disabled,
@@ -58,6 +60,8 @@ export function StandardSwitch({
   checked: boolean;
   onChange: (next: boolean) => void;
   ariaLabel: string;
+  describedBy?: string;
+  id?: string;
   testId?: string;
   className?: string;
   disabled?: boolean;
@@ -131,6 +135,8 @@ export function StandardSwitch({
     <button
       type="button"
       role="switch"
+      id={id}
+      aria-describedby={describedBy}
       aria-checked={checked}
       aria-label={ariaLabel}
       disabled={disabled}

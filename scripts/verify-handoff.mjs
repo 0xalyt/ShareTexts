@@ -248,14 +248,14 @@ try {
           await page.locator('html').getAttribute('dir') === 'ltr');
       }
       if (width >= 768) {
-        const languagePopup = page.locator('.landing-nav button[aria-haspopup="listbox"]');
+        const languagePopup = page.locator('.landing-nav button[aria-haspopup="menu"]');
         await clickStable(page, languagePopup);
         await page.evaluate(() => {
           const data = new DataTransfer();
           data.setData('text/plain', 'Keep paste inside this popup');
           document.activeElement.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
         });
-        check(`${locale}/${width}: paste respects the visible desktop language listbox`,
+        check(`${locale}/${width}: paste respects the visible desktop language menu`,
           await languagePopup.getAttribute('aria-expanded') === 'true' &&
           !await page.evaluate(() => Boolean(window.__stPendingIntentText || window.__stHomeDropFiles)));
         await page.keyboard.press('Escape');
@@ -269,6 +269,17 @@ try {
         return r.left >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1;
       });
       check(`${locale}/${width}: the footer language chooser stays in the viewport`, languageFits);
+      const languageChoices = page.getByTestId('language-sheet').getByRole('menuitemradio');
+      await languageChoices.first().focus();
+      await page.keyboard.press('ArrowDown');
+      check(`${locale}/${width}: language arrows move actual focus, not only a highlight`,
+        await languageChoices.nth(1).evaluate(el => el === document.activeElement));
+      await page.keyboard.press('End');
+      check(`${locale}/${width}: language End reaches the last choice`,
+        await languageChoices.last().evaluate(el => el === document.activeElement));
+      await page.keyboard.press('Home');
+      check(`${locale}/${width}: language Home returns to the first choice`,
+        await languageChoices.first().evaluate(el => el === document.activeElement));
       // LanguageMenu owns its open state outside the parent's sheet flags.
       // A body shortcut must respect that dialog instead of opening Send.
       await page.evaluate(() => {
@@ -543,17 +554,18 @@ try {
   const duration = page.getByTestId('space-create-duration');
   await duration.waitFor();
   check('expiry is visible without optional settings', await duration.isVisible() && !(await page.getByTestId('space-create-optional').getAttribute('open')));
-  const expiry = duration.getByRole('combobox');
-  check('default expiry is selected', await expiry.inputValue() === '86400000');
-  await expiry.focus();
-  await page.keyboard.press('Home');
-  await page.keyboard.press('Enter');
-  check('expiry uses native keyboard selection', await expiry.inputValue() === '21600000');
+  const expiry = duration.getByRole('radio');
+  const selectedExpiry = duration.locator('input[name="space-duration"]:checked');
+  check('default expiry is selected', await selectedExpiry.inputValue() === '86400000');
+  await selectedExpiry.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  check('expiry uses native keyboard selection', await selectedExpiry.inputValue() === '21600000');
   const firstClosingTime = await duration.locator('[aria-live="polite"]').innerText();
-  await expiry.selectOption('604800000');
+  await page.keyboard.press('ArrowLeft');
   check('every lifetime remains available with its closing time',
-    await expiry.locator('option').count() === 7 &&
-    await expiry.inputValue() === '604800000' &&
+    await expiry.count() === 7 &&
+    await selectedExpiry.inputValue() === '604800000' &&
     await duration.locator('[aria-live="polite"]').innerText() !== firstClosingTime);
   await ctx.close();
 

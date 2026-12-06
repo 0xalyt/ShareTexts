@@ -195,6 +195,7 @@ export function ReceiveScreen({
           type="button"
           disabled={isJoining || accepted}
           data-testid="receive-paste"
+          aria-busy={isJoining || undefined}
           className="press w-full min-h-[48px] rounded-[16px] bg-ember-ink text-white font-medium disabled:opacity-50"
           onClick={async () => {
             try {

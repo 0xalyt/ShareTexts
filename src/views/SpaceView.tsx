@@ -31,6 +31,8 @@ import { DUR, fade } from '../lib/motion/tokens';
 import { useI18n } from '../lib/i18n';
 import { FEATURE_SPACE_FILES } from '../lib/space/capabilities';
 import { TactileButton } from '../components/TactileButton';
+import { StandardSwitch } from '../components/StandardSwitch';
+import { haptic } from '../lib/haptics';
 import type { MsgKey } from '../lib/messages/types';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { TriLineGlyph } from '../components/TriLineGlyph';
@@ -568,19 +570,28 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
             Keep the selected lifetime visible before the create action. */}
         <fieldset className="mt-5" data-testid="space-create-duration">
           <legend className="text-[13px] font-medium text-apple-ink dark:text-white/80">{t('space.durationLabel')}</legend>
-          <select
-            aria-label={t('space.durationLabel')}
-            name="space-duration"
-            value={duration}
-            onChange={e => setDuration(Number(e.target.value))}
-            className="mt-2 w-full min-h-[48px] rounded-[12px] border border-apple-divider bg-white px-3 text-[16px] text-apple-ink dark:border-white/10 dark:bg-surface-dark dark:text-white focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            {DURATIONS.map(d => (
-              <option key={d.ms} value={d.ms}>
-                {new Intl.NumberFormat(lang, { style: 'unit', unit: d.ms >= 24 * HOUR ? 'day' : 'hour', unitDisplay: 'long' }).format(d.ms >= 24 * HOUR ? d.ms / (24 * HOUR) : d.ms / HOUR)}
-              </option>
-            ))}
-          </select>
+          <div className="mt-2 grid grid-cols-4 gap-2">
+            {DURATIONS.map(d => {
+              const unit = d.ms >= 24 * HOUR ? 'day' : 'hour';
+              const amount = d.ms >= 24 * HOUR ? d.ms / (24 * HOUR) : d.ms / HOUR;
+              return (
+                <label key={d.ms} className="relative min-w-0 cursor-pointer touch-manipulation select-none">
+                  <input
+                    type="radio"
+                    name="space-duration"
+                    value={d.ms}
+                    checked={duration === d.ms}
+                    onChange={() => { setDuration(d.ms); haptic('select'); }}
+                    aria-label={new Intl.NumberFormat(lang, { style: 'unit', unit, unitDisplay: 'long' }).format(amount)}
+                    className="peer sr-only"
+                  />
+                  <span className="flex min-h-12 items-center justify-center rounded-[12px] border border-apple-divider bg-white px-2 text-[14px] font-medium tabular-nums text-apple-ink dark:border-white/10 dark:bg-white/[0.04] dark:text-white peer-checked:border-apple-ink peer-checked:bg-apple-ink peer-checked:text-white dark:peer-checked:border-white dark:peer-checked:bg-white dark:peer-checked:text-apple-ink peer-focus-visible:ring-2 peer-focus-visible:ring-focus peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-white dark:peer-focus-visible:ring-offset-surface-dark">
+                    {new Intl.NumberFormat(lang, { style: 'unit', unit, unitDisplay: 'narrow' }).format(amount)}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
           <p className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/60" aria-live="polite">
             {t('space.closesIn', { time: remainingShort(duration) })} · {closingTime(lang, Date.now() + duration)}
           </p>
@@ -605,18 +616,19 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
           className="mt-1.5 w-full rounded-[12px] border border-apple-divider dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-3.5 py-2.5 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted/60 dark:placeholder:text-white/30 outline-none focus:ring-2 focus:ring-azure-500/40"
         />
 
-        <label className="mt-5 flex items-center gap-2.5 select-none">
-          <input
-            type="checkbox"
+        <div className="mt-5 flex min-h-12 items-center gap-3">
+          <label htmlFor="space-reminder" id="space-reminder-hint" className={`min-w-0 flex-1 text-[13px] ${support === 'supported' ? 'text-apple-ink dark:text-white/80' : 'text-apple-ink-muted dark:text-white/65'}`}>
+            {support === 'supported' ? t('space.remindLabel') : t('space.remindUnavailable')}
+          </label>
+          <StandardSwitch
+            id="space-reminder"
+            ariaLabel={t('space.remindLabel')}
+            describedBy={support !== 'supported' ? 'space-reminder-hint' : undefined}
             checked={remind && support === 'supported'}
             disabled={support !== 'supported'}
-            onChange={e => setRemind(e.target.checked)}
-            className="w-4 h-4 accent-azure-600"
+            onChange={next => { setRemind(next); haptic('select'); }}
           />
-          <span className={`text-[13px] ${support === 'supported' ? 'text-apple-ink dark:text-white/80' : 'text-apple-ink-muted dark:text-white/65'}`}>
-            {support === 'supported' ? t('space.remindLabel') : t('space.remindUnavailable')}
-          </span>
-        </label>
+        </div>
           </div>
         </details>
 

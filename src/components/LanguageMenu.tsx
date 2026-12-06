@@ -36,20 +36,33 @@ export function LanguageMenu({
   align?: 'left' | 'right';
   inline?: boolean;
 }) {
-  const { lang, setLang, t } = useI18n();
+  const { lang, auto, setLang, useDeviceLanguage, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLUListElement>(null);
   // The list unfolds from the globe that opened it.
   const { panelRef, origin } = useTriggerOrigin(open, btnRef);
   // Keyboard highlight index (-1 = none). Active while navigating.
   const [kbIdx, setKbIdx] = useState(-1);
+  const choices = [{ code: 'auto' as const, native: t('settings.languageAutomatic'), status: 'reviewed' as const }, ...LANGS];
 
   const close = () => {
     setOpen(false);
     setSheetOpen(false);
   };
+
+  useEffect(() => {
+    if (!open && !sheetOpen) return;
+    const frame = requestAnimationFrame(() => {
+      // An older saved language may no longer be in the reviewed choices.
+      const initial = menuRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')
+        ?? menuRef.current?.querySelector<HTMLElement>('[role="menuitemradio"]');
+      initial?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, sheetOpen]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +71,7 @@ export function LanguageMenu({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault();
         setOpen(false);
         btnRef.current?.focus();
       }
@@ -75,35 +89,36 @@ export function LanguageMenu({
   // variant is immune, and the standalone one is clamped to the space under
   // the button instead of a fixed 60vh.
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!open) {
+    if (!open && !sheetOpen) {
       if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         if (inline) {
           setSheetOpen(true);
         } else {
           setOpen(true);
-          setKbIdx(LANGS.findIndex((l) => l.code === lang));
         }
       }
       return;
     }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setKbIdx((i) => (i + 1) % LANGS.length);
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setKbIdx((i) => (i - 1 + LANGS.length) % LANGS.length);
-    } else if (e.key === 'Enter' && kbIdx >= 0) {
-      e.preventDefault();
-      setLang(LANGS[kbIdx].code);
-      close();
-      setKbIdx(-1);
-      btnRef.current?.focus();
-    }
   };
 
-  const choose = (code: (typeof LANGS)[number]['code']) => {
-    setLang(code);
+  const onMenuKeyDown = (e: React.KeyboardEvent<HTMLUListElement>) => {
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    const current = buttons.indexOf(document.activeElement as HTMLElement);
+    let next = -1;
+    if (e.key === 'ArrowDown') next = (current + 1) % buttons.length;
+    else if (e.key === 'ArrowUp') next = (current - 1 + buttons.length) % buttons.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = buttons.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    buttons[next]?.focus();
+  };
+
+  const choose = (code: (typeof LANGS)[number]['code'] | 'auto') => {
+    if (code === 'auto') useDeviceLanguage();
+    else setLang(code);
     close();
     setKbIdx(-1);
     btnRef.current?.focus();
@@ -111,28 +126,18 @@ export function LanguageMenu({
 
   const options = (variant: 'dropdown' | 'sheet') => (
     <>
-      {LANGS.map((l, i) => {
-        const active = l.code === lang;
-        const hovered = kbIdx === i;
+      {choices.map((l, i) => {
+        const active = l.code === 'auto' ? auto : !auto && l.code === lang;
         return (
-          <li key={l.code} role="option" aria-selected={active}>
+          <li key={l.code} role="none">
             <button
               type="button"
+              role="menuitemradio"
+              aria-checked={active}
+              tabIndex={kbIdx === i ? 0 : -1}
               onClick={() => choose(l.code)}
-              onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') {
-                  e.preventDefault();
-                  setKbIdx((idx) => (idx + 1) % LANGS.length);
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setKbIdx((idx) => (idx - 1 + LANGS.length) % LANGS.length);
-                } else if (e.key === 'Enter') {
-                  e.preventDefault();
-                  choose(l.code);
-                }
-              }}
-              onMouseEnter={() => setKbIdx(i)}
-              lang={l.code}
+              onFocus={() => setKbIdx(i)}
+              lang={l.code === 'auto' ? undefined : l.code}
               className={cn(
                 ROW,
                 variant === 'sheet'
@@ -140,16 +145,14 @@ export function LanguageMenu({
                   : 'min-h-[44px] py-2',
                 active
                   ? 'bg-interaction text-apple-ink dark:text-white font-medium'
-                  : hovered
-                    ? 'bg-apple-divider/40 dark:bg-white/[0.06] text-apple-ink dark:text-white'
-                    : 'text-apple-ink dark:text-white/85',
+                  : 'text-apple-ink dark:text-white/85 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-apple-divider/40 dark:[@media(hover:hover)_and_(pointer:fine)]:hover:bg-white/[0.06] focus-visible:bg-apple-divider/40 dark:focus-visible:bg-white/[0.06]',
               )}
             >
               <span className="truncate">{l.native}</span>
               {l.status !== 'reviewed' && (
                 <span
                   data-testid={`language-${l.code}-badge`}
-                  className="ms-auto shrink-0 rounded-full bg-apple-divider/70 px-1.5 py-[2px] text-[9px] font-medium tracking-normal text-apple-ink-muted dark:bg-white/[0.10] dark:text-white/60"
+                  className="ms-auto shrink-0 rounded-full bg-apple-divider/70 px-2 py-[3px] text-[10px] font-medium tracking-normal text-apple-ink-muted dark:bg-white/[0.10] dark:text-white/60"
                 >
                   Beta
                 </span>
@@ -176,7 +179,7 @@ export function LanguageMenu({
           setKbIdx(-1);
         }}
         onKeyDown={onKeyDown}
-        aria-haspopup={inline ? 'dialog' : 'listbox'}
+        aria-haspopup={inline ? 'dialog' : 'menu'}
         aria-expanded={inline ? sheetOpen : open}
         aria-label={t('lang.menu')}
         title={t('lang.menu')}
@@ -195,7 +198,7 @@ export function LanguageMenu({
             and looked like a rendering bug. */}
         {inline ? (
           <>
-            <span className="truncate">{LANGS.find((l) => l.code === lang)?.native ?? 'English'}</span>
+            <span className="truncate">{auto ? t('settings.languageAutomatic') : LANGS.find((l) => l.code === lang)?.native ?? 'English'}</span>
             <svg
               viewBox="0 0 24 24"
               aria-hidden
@@ -250,7 +253,9 @@ export function LanguageMenu({
               </h2>
             </div>
             <ul
-              role="listbox"
+              ref={menuRef}
+              role="menu"
+              onKeyDown={onMenuKeyDown}
               aria-label={t('lang.menu')}
               className="mt-1 flex flex-col"
             >
@@ -274,7 +279,15 @@ export function LanguageMenu({
               align === 'right' ? 'right-0' : 'left-0',
             )}
           >
-            <ul role="listbox" aria-label={t('lang.menu')}>{options('dropdown')}</ul>
+            <ul
+              ref={menuRef}
+              role="menu"
+              onKeyDown={onMenuKeyDown}
+              onBlur={e => {
+                if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+              }}
+              aria-label={t('lang.menu')}
+            >{options('dropdown')}</ul>
           </MotionSurface>
         )}
       </AnimatePresence>

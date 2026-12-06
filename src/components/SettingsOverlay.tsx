@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, X } from 'lucide-react';
 import './ui/task-surfaces.css';
 import { Sheet } from './ui/Sheet';
@@ -77,12 +77,13 @@ function Row({
   );
 }
 
-function Switch({ checked, onChange, label, testId }: { checked: boolean; onChange: (v: boolean) => void; label: string; testId?: string }) {
+function Switch({ checked, onChange, label, testId, describedBy }: { checked: boolean; onChange: (v: boolean) => void; label: string; testId?: string; describedBy?: string }) {
   return (
     <StandardSwitch
       className="min-h-[44px]"
       checked={checked}
       ariaLabel={label}
+      describedBy={describedBy}
       testId={testId}
       onChange={(next) => {
         onChange(next);
@@ -117,6 +118,7 @@ export function SettingsOverlay({
   editDeviceName?: boolean;
 }) {
   const { t, lang, auto, setLang, useDeviceLanguage } = useI18n();
+  const hintId = useId();
   const { choice, setChoice } = useTheme();
   const { session, setDeviceName } = useSession();
   // Sheet owns the trap. Follow the actual column only for its focus handoff.
@@ -289,7 +291,7 @@ export function SettingsOverlay({
                           }}
                           maxLength={40}
                           aria-label={t('settings.deviceName')}
-                          className="min-w-0 flex-1 bg-transparent text-right text-[16px] font-medium text-apple-ink dark:text-white outline-none"
+                          className="min-w-0 flex-1 rounded bg-transparent text-right text-[16px] font-medium text-apple-ink dark:text-white outline-none focus-visible:ring-2 focus-visible:ring-focus"
                           data-testid="settings-device-input"
                         />
                       ) : (
@@ -313,6 +315,7 @@ export function SettingsOverlay({
                     <Row first as="div" className="justify-between pr-3">
                       <span className="text-apple-ink-muted dark:text-white/70">{t('settings.themeMode')}</span>
                       <Segmented<'light' | 'system' | 'dark'>
+                        semantics="radio"
                         label={t('settings.theme')}
                         value={choice}
                         onChange={setChoice}
@@ -352,13 +355,14 @@ export function SettingsOverlay({
                     <Row first as="div" className="justify-between">
                       <span className="flex flex-col">
                         <span>{t('settings.haptics')}</span>
-                        <span className="mt-0.5 text-[12px] text-apple-ink-muted dark:text-white/60">
+                        <span id={`${hintId}-haptics`} className="mt-0.5 text-[12px] text-apple-ink-muted dark:text-white/60">
                           {HAPTICS_IOS ? t('settings.hapticsHintIos') : t('settings.hapticsHint')}
                         </span>
                       </span>
                       <Switch
                         checked={hapticsOn}
                         label={t('settings.haptics')}
+                        describedBy={`${hintId}-haptics`}
                         testId="settings-haptics"
                         onChange={(v) => {
                           setHapticsOn(v);
@@ -401,11 +405,12 @@ export function SettingsOverlay({
                     <Row as="div" className="justify-between">
                       <span className="flex flex-col">
                         <span>{t('nearby.autoTitle')}</span>
-                        <span className="mt-0.5 text-[12px] text-apple-ink-muted dark:text-white/60">{t('nearby.autoHint')}</span>
+                        <span id={`${hintId}-auto`} className="mt-0.5 text-[12px] text-apple-ink-muted dark:text-white/60">{t('nearby.autoHint')}</span>
                       </span>
                       <Switch
                         checked={autoConnect}
                         label={t('nearby.autoTitle')}
+                        describedBy={`${hintId}-auto`}
                         testId="settings-auto-connect"
                         onChange={(v) => {
                           setAutoConnect(v);
@@ -510,7 +515,7 @@ function LanguageRow({ label, selected, onClick, testId, badge, language }: { la
           {badge}
         </span>
       )}
-      {selected && <Check className="h-4 w-4 text-[#f06413]" aria-hidden />}
+      {selected && <Check className="h-4 w-4 text-apple-ink dark:text-white" aria-hidden />}
     </button>
   );
 }

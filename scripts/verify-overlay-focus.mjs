@@ -28,7 +28,9 @@ try {
       // The parent must yield, even if something explicitly focuses its control.
       await trigger.focus();
       await focusInside('language-sheet');
-      const buttons = language.getByRole('button');
+      // Menu choices are radios, but their roving tab stop is still part of
+      // the sheet's focus loop. Exclude the other, untabbable choices.
+      const buttons = language.locator('button:not([disabled]):not([tabindex="-1"])');
       await buttons.first().focus();
       await page.keyboard.press('Shift+Tab');
       assert.ok(await focused(buttons.last()), 'Shift+Tab wraps inside the child');

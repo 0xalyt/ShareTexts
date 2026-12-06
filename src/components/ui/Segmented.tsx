@@ -37,6 +37,7 @@ export function Segmented<T extends string>({
   testId,
   id,
   panelId,
+  semantics = 'tabs',
 }: {
   options: SegmentOption<T>[];
   value: T;
@@ -49,6 +50,8 @@ export function Segmented<T extends string>({
   id?: string;
   /** The panel each tab controls — this is what `aria-controls` needs. */
   panelId?: (v: T) => string;
+  /** Value choices are radios; only navigation between panels is tabs. */
+  semantics?: 'tabs' | 'radio';
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null);
@@ -58,7 +61,7 @@ export function Segmented<T extends string>({
   const measure = useCallback(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    const active = wrap.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    const active = wrap.querySelector<HTMLElement>('[role="tab"][aria-selected="true"], [role="radio"][aria-checked="true"]');
     if (!active) return;
     setThumb({ x: active.offsetLeft, w: active.offsetWidth });
   }, []);
@@ -94,14 +97,14 @@ export function Segmented<T extends string>({
     // Repeated keyboard navigation is immediate, not a sequence to wait for.
     setAnimateThumb(false);
     onChange(options[next].value);
-    const tabs = wrapRef.current?.querySelectorAll<HTMLElement>('[role="tab"]');
+    const tabs = wrapRef.current?.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]');
     tabs?.[next]?.focus();
   };
 
   return (
     <div
       ref={wrapRef}
-      role="tablist"
+      role={semantics === 'radio' ? 'radiogroup' : 'tablist'}
       aria-label={label}
       aria-orientation="horizontal"
       data-testid={testId}
@@ -124,13 +127,14 @@ export function Segmented<T extends string>({
         <button
           key={o.value}
           type="button"
-          role="tab"
+          role={semantics === 'radio' ? 'radio' : 'tab'}
           id={id ? `${id}-tab-${o.value}` : undefined}
           /* Only the selected tab points at a panel: the others have none
              mounted, and aria-controls to a missing id is a broken reference
              that screen readers report as "controls nothing". */
-          aria-controls={o.value === value ? panelId?.(o.value) : undefined}
-          aria-selected={o.value === value}
+          aria-controls={semantics === 'tabs' && o.value === value ? panelId?.(o.value) : undefined}
+          aria-selected={semantics === 'tabs' ? o.value === value : undefined}
+          aria-checked={semantics === 'radio' ? o.value === value : undefined}
           aria-label={o.ariaLabel}
           tabIndex={o.value === value ? 0 : -1}
           onClick={(event) => {

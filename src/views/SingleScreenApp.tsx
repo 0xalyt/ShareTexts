@@ -959,7 +959,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const paste = (event: ClipboardEvent) => {
       // Nested controls (for example the footer language sheet) own their
       // open state, so also check the active modal boundary at event time.
-      if (event.defaultPrevented || creatingRef.current || document.querySelector('[role="dialog"][aria-modal="true"], dialog[open], [aria-haspopup="listbox"][aria-expanded="true"]') ||
+      if (event.defaultPrevented || creatingRef.current || hasOpenLayer() || document.querySelector('dialog[open]') ||
           (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable], [role="textbox"]'))) return;
       const files = Array.from(event.clipboardData?.files ?? []);
       const text = event.clipboardData?.getData('text/plain') ?? '';

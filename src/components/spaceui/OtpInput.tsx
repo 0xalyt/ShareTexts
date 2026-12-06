@@ -414,7 +414,9 @@ export function OtpInput({
                   flat
                     ? 'w-full min-w-0 text-center font-medium tabular-nums caret-transparent outline-none transition-shadow duration-150 h-[52px] min-[360px]:h-14 rounded-[12px] text-[24px]'
                     : 'w-full text-center font-medium tabular-nums caret-transparent outline-none',
-                  'text-apple-ink dark:text-white',
+                  // The overlay paints the glyph; the real value stays available
+                  // to autofill and assistive technology, never as a second glyph.
+                  'text-transparent',
                   !flat && cn(scale.box, scale.text),
                   flat
                     ? flatCellState(
@@ -431,7 +433,7 @@ export function OtpInput({
                 )}
               />
 
-              <span className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden">
+              <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden">
                 <AnimatePresence initial={false} custom={cleared}>
                   {slot && (
                     <motion.span
@@ -465,8 +467,8 @@ export function OtpInput({
                     <motion.span
                       aria-hidden
                       data-slot="otp-input-caret"
-                      animate={{ opacity: [1, 1, 0, 0] }}
-                      transition={BLINK}
+                      animate={reduceMotion ? { opacity: 1 } : { opacity: [1, 1, 0, 0] }}
+                      transition={reduceMotion ? { duration: 0 } : BLINK}
                       className={cn(
                         'absolute w-[2px] rounded-full bg-apple-ink dark:bg-white',
                         flat ? 'h-6' : scale.caret,

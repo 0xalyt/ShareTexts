@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { Infinity as InfinityIcon } from 'lucide-react';
 import { useSession } from '../lib/SessionContext';
 import { useI18n } from '../lib/i18n';
@@ -21,6 +21,7 @@ export function StayConnectedToggle({ className, compact = false }: { className?
   const { session, setStayConnected } = useSession();
   const { t } = useI18n();
   const on = session.stayConnected;
+  const hintId = useId();
 
   return (
     /* A SETTINGS ROW, not a card: it lives inside the details card, and a
@@ -73,8 +74,10 @@ export function StayConnectedToggle({ className, compact = false }: { className?
         checked={on}
         onChange={(next) => setStayConnected(next)}
         ariaLabel={t('stay.title')}
+        describedBy={hintId}
         testId="stay-connected-toggle"
       />
+      <span id={hintId} className="sr-only">{t('stay.hint')}</span>
     </div>
   );
 }

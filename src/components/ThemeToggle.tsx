@@ -36,7 +36,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       type="button"
       role="switch"
       aria-checked={isDark}
-      aria-label={t('settings.darkLight')}
+      aria-label={t('settings.dark')}
       title={t('settings.darkLight')}
       data-testid="theme-toggle"
       onClick={toggle}
@@ -45,7 +45,6 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
         'text-apple-ink/70 dark:text-white/70 hover:text-apple-ink dark:hover:text-white',
         'hover:bg-black/[0.05] dark:hover:bg-white/[0.07] active:scale-[0.97]',
         'transition-[color,background-color,transform] duration-150 ease-out motion-reduce:transition-none',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-apple-ink/25 dark:focus-visible:ring-white/40',
         className,
       )}
     >
@@ -99,9 +98,6 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
           <path d="M20.4 14.2A8.6 8.6 0 0 1 9.8 3.6a8.6 8.6 0 1 0 10.6 10.6Z" />
         </motion.svg>
       </span>
-      {/* The state in words for assistive tech (aria-checked alone leaves
-          "what does on mean?" open on a theme control). */}
-      <span className="sr-only">{isDark ? t('settings.dark') : t('settings.light')}</span>
     </button>
   );
 }

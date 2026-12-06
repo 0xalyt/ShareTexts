@@ -353,12 +353,14 @@
   a,
   [role='button'],
   [role='switch'],
+  [role='radio'],
   [role='tab'] {
     touch-action: manipulation;
   }
   button,
   [role='button'],
   [role='switch'],
+  [role='radio'],
   [role='tab'] {
     -webkit-user-select: none;
     user-select: none;
