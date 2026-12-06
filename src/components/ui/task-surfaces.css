@@ -12,7 +12,7 @@
 /* Task surfaces deliberately share the product's type, neutral canvas and
    motion tokens. Nothing here reaches the landing or reading pages. */
 .st-task, .st-task-sheet, .st-room, .st-space {
-  --task-surface: #fff;
+  --task-surface: var(--color-surface);
   --task-ink: var(--color-apple-ink);
   --task-inset: var(--color-apple-parchment);
   --task-line: var(--color-apple-divider);
@@ -22,11 +22,11 @@
   --task-shadow: var(--st-elev-raised);
 }
 .dark :is(.st-task, .st-task-sheet, .st-room, .st-space) {
-  --task-surface: var(--color-apple-tile-2);
+  --task-surface: var(--color-surface);
   --task-ink: #fff;
-  --task-inset: var(--color-apple-tile-1);
-  --task-line: rgb(255 255 255 / .12);
-  --task-muted: #b0b0b0;
+  --task-inset: var(--color-bg-secondary);
+  --task-line: var(--color-border-strong);
+  --task-muted: var(--color-text-secondary);
   --task-accent: var(--color-text);
   --task-soft: var(--color-interaction);
 }
@@ -76,16 +76,16 @@
 .st-task [data-testid='send-status'] > div { background: var(--task-inset); border-color: var(--task-line); }
 .st-task-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--task-accent); flex-shrink: 0; }
 .st-task-status-dot[data-state='offline'] { background: var(--task-muted); }
-.st-task [data-testid='receive-join']:not(:disabled) { background: var(--color-ember-ink); color: #fff; font-size: var(--text-card); box-shadow: var(--st-elev-raised); }
+.st-task [data-testid='receive-join']:not(:disabled) { background: var(--st-action-fill); color: var(--st-action-ink); font-size: var(--text-card); box-shadow: var(--st-action-shadow); }
 .st-task [data-testid='receive-join']:disabled { cursor: not-allowed; }
 .st-task [data-testid='receive-scan'] { border-radius: 16px; background: var(--task-surface); border-color: var(--task-line); }
 .st-task [data-testid='receive-scan']:disabled { opacity: .5; cursor: wait; }
-.st-task [data-testid='share-link'] { --morph-fill: var(--color-brand); color: #1d1d1f; text-shadow: none; }
+.st-task [data-testid='share-link'] { --morph-fill: var(--st-action-fill); color: var(--st-action-ink); text-shadow: none; }
 .st-task [data-testid='share-link'] .morph-btn__surface { box-shadow: var(--task-shadow); }
 .st-task-sheet .st-task-sheet-heading { display: flex; gap: 12px; align-items: center; min-width: 0; }
 .st-task-sheet .st-task-sheet-title { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.25; text-wrap: balance; }
 .st-task-sheet .st-task-local-note { margin: 10px 0 2px; color: var(--task-muted); font-size: 12px; line-height: 1.5; max-width: 48ch; text-wrap: pretty; }
-.st-task-settings-group > div { background: var(--task-surface); border-color: var(--task-line); box-shadow: var(--task-shadow); }
+.st-task-settings-group > div { background: var(--task-surface); border-color: var(--task-line); box-shadow: none; }
 .st-room-start { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 480px; margin-inline: auto; padding-block: 32px; text-align: center; }
 .st-room-start h2 { max-width: 24ch; margin-top: 24px; font-size: clamp(24px, 2.5vw, 32px); font-weight: 500; line-height: 1.2; letter-spacing: -.025em; color: var(--task-ink); overflow-wrap: anywhere; text-wrap: balance; }
 .st-room-start p { max-width: 34ch; margin-top: 12px; font-size: 15px; line-height: 1.5; color: var(--task-muted); text-wrap: pretty; }
@@ -118,7 +118,7 @@
   .st-space-item:focus-within .st-space-item-actions,
   .st-space-item[data-actions-open] .st-space-item-actions { opacity: 1; pointer-events: auto; }
 }
-.st-space [data-testid='space-send'] { background: var(--color-brand); color: #1d1d1f; border: 1px solid transparent; }
+.st-space [data-testid='space-send'] { background: var(--st-action-fill); color: var(--st-action-ink); border: 1px solid transparent; }
 .st-space [data-testid='space-send']:disabled { background: var(--task-inset); color: var(--task-muted); border-color: var(--task-line); opacity: 1; cursor: not-allowed; }
 
 /* A small physical answer on contact; the arrow hints at its destination.

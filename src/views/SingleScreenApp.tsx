@@ -1889,7 +1889,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       onDragOver={panelMode === 'idle' ? onHomeDragOver : undefined}
       onDragLeave={panelMode === 'idle' ? onHomeDragLeave : undefined}
       onDrop={panelMode === 'idle' ? onHomeDrop : undefined}
-      className="relative isolate flex flex-col h-full overflow-hidden bg-apple-canvas dark:bg-night-900"
+      className="st-canvas relative isolate flex flex-col h-full overflow-hidden bg-apple-canvas dark:bg-night-900"
     >
       {ambientGlow}
       {/* Soft top ambience — a wide, low-alpha ember/violet breath that keeps
@@ -1927,7 +1927,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   /* ---------------------------------------------------------------- */
   const roomPanel = (
     <div
-      className="relative flex flex-col h-full min-h-0 overflow-hidden bg-apple-canvas dark:bg-night-950"
+      className="st-canvas relative flex flex-col h-full min-h-0 overflow-hidden bg-apple-canvas dark:bg-night-950"
       data-testid="room-panel"
     >
       {/* Room header — the pair IS the identity, so the header leads with

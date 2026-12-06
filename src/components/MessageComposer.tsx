@@ -26,7 +26,7 @@ export function MessageComposer({ inputRef, input, onSend, sendDisabled, sendLab
         onClick={onSend}
         disabled={sendDisabled}
         aria-label={sendLabel}
-        className="st-send-button w-[44px] h-[44px] rounded-full flex items-center justify-center shrink-0 text-white bg-ember hover:bg-brand-strong disabled:bg-apple-hairline dark:disabled:bg-white/15 disabled:shadow-none disabled:text-apple-ink-muted/60 dark:disabled:text-white/30 shadow-[0_1px_3px_rgba(240,100,19,0.35)]"
+        className="st-send-button w-[44px] h-[44px] rounded-full flex items-center justify-center shrink-0 disabled:bg-apple-hairline dark:disabled:bg-white/15 disabled:shadow-none disabled:text-apple-ink-muted/60 dark:disabled:text-white/30"
       >
         <ArrowUp className="w-5 h-5" strokeWidth={2.4} aria-hidden />
       </button>

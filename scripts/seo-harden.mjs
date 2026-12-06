@@ -94,7 +94,7 @@ if (needHub) {
   <script type="application/ld+json">
 ${crumbsLd}
   </script>
-  <script src="/guides/theme.js" defer></script>
+  <script src="/guides/theme.js?v=2" defer></script>
 </head>
 <body>
   <header class="header"><div class="header-inner">

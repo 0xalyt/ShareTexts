@@ -75,7 +75,7 @@ html[st-theme-vt]:has(.landing-header) {
   .handoff-art { max-width: 320px; }
 }
 .landing-intro .landing-actions .glossy-btn {
-  --gloss-fill: var(--color-ember);
+  --gloss-fill: var(--st-action-fill);
   --gloss-ring: rgb(0 0 0 / .06);
   --gloss-shell: 0 2px 4px rgb(0 0 0 / .06);
   --gloss-inner: inset 0 1px 0 rgb(255 255 255 / .2);
@@ -85,7 +85,7 @@ html[st-theme-vt]:has(.landing-header) {
   border-radius: 12px;
   font-size: 16px;
   font-weight: 600;
-  color: #1d1d1f;
+  color: var(--st-action-ink);
   text-shadow: none;
   transition: transform 120ms cubic-bezier(.2,.8,.2,1), box-shadow 180ms cubic-bezier(.2,.8,.2,1);
 }

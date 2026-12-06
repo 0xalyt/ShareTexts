@@ -382,7 +382,7 @@ try {
   }
   ok(others.length === 0, 'no console errors on either device', others.slice(0, 3).join(' | ').slice(0, 300));
 } catch (err) {
-  ok(false, 'the walk ran to completion', String(err?.message ?? err).split('\n')[0]);
+  ok(false, 'the walk ran to completion', String(err?.stack ?? err?.message ?? err));
   if (sink.length) console.log(sink.slice(0, 5).join('\n'));
 } finally {
   await browser.close().catch(() => {});

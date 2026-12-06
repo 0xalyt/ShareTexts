@@ -64,10 +64,8 @@ const SIZES = {
   },
 } as const;
 
-// Three cell surfaces, mirroring the reference: filled cells read parchment,
-// the active cell goes white behind a dark inset outline, and status paints
-// the whole row (green = accepted, danger-soft = rejected). Dark-mode alphas
-// stay inside the frozen vocabulary (0.04/0.08/0.12 — verify-visual-system §7).
+// Recessed wells, an explicit focus rim, then a whole-row status surface.
+// Accepted green uses dark ink in both themes; white fails contrast on it.
 const cellState = (
   filled: boolean,
   active: boolean,
@@ -76,10 +74,8 @@ const cellState = (
   if (status === 'success') return 'bg-status-success';
   if (status === 'error') return 'bg-status-danger-soft dark:bg-status-danger/[0.08]';
   if (active)
-    return 'bg-white dark:bg-white/[0.12] shadow-[inset_0_0_0_2px_var(--color-apple-ink)] dark:shadow-[inset_0_0_0_2px_rgba(255,255,255,0.85)]';
-  return filled
-    ? 'bg-apple-parchment dark:bg-white/[0.08]'
-    : 'bg-apple-parchment/60 dark:bg-white/[0.04]';
+    return 'st-code-well-active';
+  return filled ? 'bg-apple-parchment dark:bg-white/[0.08]' : 'st-code-well';
 };
 
 const flatCellState = (
@@ -89,9 +85,8 @@ const flatCellState = (
   if (status === 'success') return 'bg-status-success';
   if (status === 'error') return 'bg-status-danger-soft dark:bg-status-danger/[0.12]';
   if (active)
-    return 'bg-white dark:bg-white/[0.12] shadow-[inset_0_0_0_2px_var(--color-focus)]';
-  // The band: one step off the canvas, no border, no shadow.
-  return 'bg-apple-parchment dark:bg-white/[0.08]';
+    return 'st-code-well-active';
+  return 'st-code-well';
 };
 
 const ROLL_SPRING = { type: 'spring', stiffness: 500, damping: 34 } as const;
@@ -414,7 +409,7 @@ export function OtpInput({
                   flat
                     ? 'w-full min-w-0 text-center font-medium tabular-nums caret-transparent outline-none transition-shadow duration-150 h-[52px] min-[360px]:h-14 rounded-[12px] text-[24px]'
                     : 'w-full text-center font-medium tabular-nums caret-transparent outline-none',
-                  'text-apple-ink dark:text-white',
+                  'st-code-input',
                   !flat && cn(scale.box, scale.text),
                   flat
                     ? flatCellState(
@@ -431,7 +426,7 @@ export function OtpInput({
                 )}
               />
 
-              <span className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden">
+              <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden">
                 <AnimatePresence initial={false} custom={cleared}>
                   {slot && (
                     <motion.span
@@ -446,7 +441,7 @@ export function OtpInput({
                       className={cn(
                         'font-medium tracking-tight leading-none select-none st-code',
                         status === 'success'
-                          ? 'text-white'
+                          ? 'st-code-accepted-ink'
                           : 'text-apple-ink dark:text-white',
                         flat ? 'text-[24px]' : scale.text,
                       )}

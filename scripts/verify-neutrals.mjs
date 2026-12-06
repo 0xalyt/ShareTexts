@@ -72,7 +72,7 @@ PIN(css, '--color-bg-secondary: #141414;', 'dark sunken #141414');
 PIN(css, '--color-surface: #262626;', 'dark raised #262626');
 PIN(css, '--color-border: #333333;', 'dark line #333333');
 PIN(css, '--color-text: #e4e4e4;', 'dark ink #e4e4e4');
-PIN(css, '--color-text-secondary: #888888;', 'dark ink-2 #888888');
+PIN(css, '--color-text-secondary: #aaaaaa;', 'dark ink-2 #aaaaaa (also clears raised surfaces)');
 // chrome surfaces
 PIN(indexHtml, 'content="#fbfbfd" media="(prefers-color-scheme: light)"', 'theme-color light #fbfbfd');
 PIN(indexHtml, 'content="#181818" media="(prefers-color-scheme: dark)"', 'theme-color dark #181818');
@@ -87,6 +87,8 @@ PIN(guideCss, '--bg: #181818;', 'guides dark bg #181818');
 console.log('\n[2] warm-cast scan (near-neutrals must be truly neutral)');
 const scanFiles = [
   'src/index.css',
+  'src/styles/theme-materials.css',
+  'public/guides/theme.css',
   'index.html',
   'public/manifest.json',
   'public/guides/_template.css',
@@ -140,7 +142,8 @@ ok(ratio('c04b09', 'fbfbfd') >= 4.5, 'ember-ink as text on light', `${ratio('c04
 ok(ratio('ffffff', 'c25310') >= 4.5, 'white on light CTA top stop #c25310', `${ratio('ffffff', 'c25310').toFixed(2)}:1`);
 ok(ratio('ffffff', 'b84a0b') >= 4.5, 'white on light CTA mid stop #b84a0b', `${ratio('ffffff', 'b84a0b').toFixed(2)}:1`);
 ok(ratio('ffffff', 'a94008') >= 4.5, 'white on light CTA bottom stop #a94008', `${ratio('ffffff', 'a94008').toFixed(2)}:1`);
-ok(ratio('888888', '181818') >= 4.5, 'dark ink-2 on dark bg', `${ratio('888888', '181818').toFixed(2)}:1`);
+ok(ratio('aaaaaa', '181818') >= 4.5, 'dark ink-2 on dark bg', `${ratio('aaaaaa', '181818').toFixed(2)}:1`);
+ok(ratio('aaaaaa', '303030') >= 4.5, 'dark ink-2 on highest raised surface', `${ratio('aaaaaa', '303030').toFixed(2)}:1`);
 ok(ratio('e4e4e4', '181818') >= 4.5, 'dark ink on dark bg', `${ratio('e4e4e4', '181818').toFixed(2)}:1`);
 ok(ratio('6e6e73', 'fbfbfd') >= 4.5, 'light ink-2 on light bg', `${ratio('6e6e73', 'fbfbfd').toFixed(2)}:1`);
 ok(ratio('f06413', '181818') >= 4.5, 'bright ember text on dark', `${ratio('f06413', '181818').toFixed(2)}:1`);
@@ -152,6 +155,36 @@ const lightToken = (name) => css.match(new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, 
 for (const name of ['--color-apple-ink-muted', '--color-status-success-ink']) {
   const contrast = ratio(lightToken(name), lightToken('--color-message-sent'));
   ok(contrast >= 4.5, `${name} on sent messages`, `${contrast.toFixed(2)}:1`);
+}
+
+// Read the actual shared materials, so a new gradient stop or a softer
+// code-field rim cannot silently lose its contrast on either theme.
+console.log('\n[5] shared action and code-field materials');
+const materials = read('src/styles/theme-materials.css');
+const acceptedInk = materials.match(/--st-field-success-ink:\s*(#[0-9a-f]{6})/i)?.[1];
+ok(!!acceptedInk, 'accepted OTP has explicit readable ink');
+if (acceptedInk) {
+  const successFill = css.match(/--color-status-success:\s*(#[0-9a-f]{6})/i)?.[1];
+  const contrast = ratio(acceptedInk, successFill);
+  ok(contrast >= 4.5, 'accepted OTP digits on success green', `${contrast.toFixed(2)}:1`);
+}
+const materialThemes = [...materials.matchAll(/(?:^|\n)(?::root|html\.dark)\s*\{([^}]+)\}/g)];
+ok(materialThemes.length === 2, 'both shared theme materials exist');
+for (const [index, block] of materialThemes.entries()) {
+  const theme = index === 0 ? 'light' : 'dark';
+  const value = (name) => block[1].match(new RegExp(`${name}:\\s*([^;]+)`))?.[1];
+  const ink = value('--st-action-ink');
+  ok(ink === '#fff', `${theme} brand-orange action retains white ink`);
+  const ramp = [...value('--st-action-fill').matchAll(/#[0-9a-f]{6}/g)].map(m => m[0]);
+  ok(ramp.length >= 3, `${theme} action has a complete contrast-tested ramp`);
+  for (const stop of ramp) {
+    const contrast = ratio(ink, stop);
+    ok(contrast >= 4.5, `${theme} action label on ${stop}`, `${contrast.toFixed(2)}:1`);
+  }
+  for (const fill of [value('--st-field-fill'), index === 0 ? '#fbfbfd' : '#181818']) {
+    const contrast = ratio(value('--st-field-line'), fill);
+    ok(contrast >= 3, `${theme} code-field rim on ${fill}`, `${contrast.toFixed(2)}:1`);
+  }
 }
 
 if (failures) {
