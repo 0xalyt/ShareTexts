@@ -5,8 +5,8 @@
 // ---------------------------------------------------------------------------
 // Base: port of rareui.com/components/otpinput (the real `OtpInput` source,
 // MIT + Commons Clause with attribution — credited in README). The INTERACTION
-// layer is still Rare UI's, shipped faithfully: per-slot hidden inputs behind
-// rolling digits, paste/SMS-autofill fill-forward, the contiguity guard
+// layer is still Rare UI's: per-slot inputs behind visual glyphs,
+// paste/SMS-autofill fill-forward, the contiguity guard
 // (clicking past the first gap lands ON the gap), Backspace-then-step-back,
 // and the error shake.
 //
@@ -16,7 +16,8 @@
 //   · on mount the control EXPANDS from a compact pill into six adjoining
 //     rounded cells inside one capsule — the "key splits into cells" beat;
 //   · the active cell wears a clear dark outline with a blinking caret;
-//   · digits roll in vertically as they are typed;
+//   · digits update immediately: the reference's roll retained stale values
+//     during corrections, so this frequent keyboard action has no transition;
 //   · status='error' shakes the row, tints the cells, and clears+refocuses
 //     (the clear lives here so the wipe and the caret reset land together);
 //   · status='success' turns every cell green.
@@ -27,7 +28,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { cn } from '../../lib/utils';
 
@@ -94,17 +95,11 @@ const flatCellState = (
   return 'bg-apple-parchment dark:bg-white/[0.08]';
 };
 
-const ROLL_SPRING = { type: 'spring', stiffness: 500, damping: 34 } as const;
 const BLINK = {
   duration: 1.1,
   times: [0, 0.5, 0.5, 1],
   repeat: Infinity,
   ease: 'linear' as const,
-};
-
-const ROLL = {
-  initial: { y: '110%' },
-  exit: (cleared: boolean) => ({ y: cleared ? '110%' : '-110%' }),
 };
 
 const SHAKE = [0, -8, 8, -8, 8, 0];
@@ -175,7 +170,6 @@ export function OtpInput({
   const [uncontrolled, setUncontrolled] = useState(() =>
     toSlots(defaultValue, length),
   );
-  const [cleared, setCleared] = useState(false);
   const [focused, setFocused] = useState<number | null>(null);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   // the slot the user deliberately moved to, so a full code only changes on purpose
@@ -198,7 +192,6 @@ export function OtpInput({
   };
 
   const setCharAt = (index: number, char: string) => {
-    setCleared(!char);
     commit(slots.map((slot, i) => (i === index ? char : slot)));
   };
 
@@ -214,7 +207,6 @@ export function OtpInput({
     chars.slice(0, room).forEach((char, i) => {
       next[index + i] = char;
     });
-    setCleared(false);
     commit(next);
     editingAt.current = null;
     focusAt(index + room);
@@ -227,7 +219,6 @@ export function OtpInput({
   useEffect(() => {
     if (status === 'error' && prevStatus.current !== 'error') {
       if (slots.some(Boolean)) {
-        setCleared(true);
         commit(Array.from({ length }, () => ''));
       }
       focusAt(0);
@@ -434,16 +425,8 @@ export function OtpInput({
               />
 
               <span aria-hidden="true" className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden">
-                <AnimatePresence initial={false} custom={cleared}>
                   {slot && (
-                    <motion.span
-                      key={`${index}-${slot}`}
-                      custom={cleared}
-                      variants={ROLL}
-                      initial={reduceMotion ? false : 'initial'}
-                      animate={{ y: 0 }}
-                      exit={reduceMotion ? { opacity: 0 } : 'exit'}
-                      transition={reduceMotion ? { duration: 0 } : ROLL_SPRING}
+                    <span
                       data-slot="otp-input-char"
                       className={cn(
                         'font-medium tracking-tight leading-none select-none st-code',
@@ -454,9 +437,8 @@ export function OtpInput({
                       )}
                     >
                       {mask ? '•' : slot}
-                    </motion.span>
+                    </span>
                   )}
-                </AnimatePresence>
                 {/* PER-CELL CARET: a blinking bar in the active empty cell —
                     the reference's caret. The dark outline already says which
                     cell is live, so no bar slides between slots. */}

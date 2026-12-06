@@ -190,6 +190,19 @@ out('the real screen reserves the error slot before any error exists',
   realChrome.slotHeight >= 30, `${realChrome.slotHeight}px reserved, ${realChrome.gap}px to the action`);
 
 /* The sixth digit submits automatically; there is no manual Join action. */
+const digits = app.getByTestId('join-code-input').locator('input');
+await digits.first().click();
+await app.keyboard.type('134');
+await digits.nth(1).click();
+await app.keyboard.type('2');
+const edited = await app.locator('[data-slot="otp-input-cell"]').evaluateAll(cells => cells.map(cell => ({
+  value: cell.querySelector('input').value,
+  glyphs: [...cell.querySelectorAll('[data-slot="otp-input-char"]')].map(glyph => glyph.textContent),
+})));
+out('correcting a code replaces its glyph immediately without stale digits',
+  edited.map(cell => cell.value).join('') === '124' &&
+  edited.every(cell => cell.glyphs.length <= 1 && cell.glyphs.every(glyph => glyph === cell.value)),
+  JSON.stringify(edited));
 await app.getByTestId('join-code-input').locator('input').first().click();
 await app.keyboard.type('000000');
 
