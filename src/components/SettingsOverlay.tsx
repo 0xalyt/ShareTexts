@@ -194,7 +194,8 @@ export function SettingsOverlay({
   return (
     <Sheet
       open={open}
-      onClose={() => {
+      onClose={onClose}
+      onEscape={() => {
         if (editingName) setEditingName(false);
         else if (languageOpen) setLanguageOpen(false);
         else onClose();
