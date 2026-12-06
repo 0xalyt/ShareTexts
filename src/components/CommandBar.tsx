@@ -129,6 +129,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   useEffect(() => {
     if (open) {
       openerRef.current = document.activeElement as HTMLElement | null;
+      pointerRef.current = null;
       setQuery('');
       setIndex(0);
       setSubOpen(false);
