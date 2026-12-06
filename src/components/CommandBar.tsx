@@ -315,6 +315,19 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     return commands.filter(c => fuzzy(q, `${c.label} ${c.keywords ?? ''} ${c.group}`));
   }, [commands, query]);
 
+  // Keyboard selection, aria-activedescendant and Enter must use the same
+  // grouped order that is painted, not the command factory's insertion order.
+  const groups = useMemo(() => {
+    const map = new Map<string, Cmd[]>();
+    for (const c of filtered) {
+      const arr = map.get(c.group) ?? [];
+      arr.push(c);
+      map.set(c.group, arr);
+    }
+    return [...map.entries()];
+  }, [filtered]);
+  const results = useMemo(() => groups.flatMap(([, cmds]) => cmds), [groups]);
+
   // Keep the selection inside bounds as the filter narrows.
   useEffect(() => { setIndex(i => Math.min(i, Math.max(0, filtered.length - 1))); }, [filtered.length]);
 
@@ -324,9 +337,9 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const cmdListRef = useScrollFade<HTMLDivElement>();
   useEffect(() => {
     if (open && !subOpen && !statsOpen && !diagOpen) {
-      document.getElementById(`command-option-${filtered[index]?.id}`)?.scrollIntoView({ block: 'nearest' });
+      document.getElementById(`command-option-${results[index]?.id}`)?.scrollIntoView({ block: 'nearest' });
     }
-  }, [index, filtered, open, subOpen, statsOpen, diagOpen]);
+  }, [index, results, open, subOpen, statsOpen, diagOpen]);
 
   const runCmd = (cmd: Cmd) => {
     if (cmd.opensSub) { if (cmd.id === 'stats') setStatsOpen(true); else if (cmd.id === 'diagnostics') setDiagOpen(true); else setSubOpen(true); return; }
@@ -352,19 +365,8 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length)); }
     else if (e.key === 'Home') { e.preventDefault(); setIndex(0); }
     else if (e.key === 'End') { e.preventDefault(); setIndex(Math.max(0, filtered.length - 1)); }
-    else if (e.key === 'Enter') { e.preventDefault(); const cmd = filtered[index]; if (cmd) runCmd(cmd); }
+    else if (e.key === 'Enter') { e.preventDefault(); const cmd = results[index]; if (cmd) runCmd(cmd); }
   };
-
-  // Group ordering for display.
-  const groups = useMemo(() => {
-    const map = new Map<string, Cmd[]>();
-    for (const c of filtered) {
-      const arr = map.get(c.group) ?? [];
-      arr.push(c);
-      map.set(c.group, arr);
-    }
-    return [...map.entries()];
-  }, [filtered]);
 
   // Flat index space for arrow keys across groups.
   let flatIdx = -1;
@@ -452,7 +454,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                     aria-expanded="true"
                     aria-controls="commandbar-list"
                     aria-autocomplete="list"
-                    aria-activedescendant={filtered[index] ? `command-option-${filtered[index].id}` : undefined}
+                    aria-activedescendant={results[index] ? `command-option-${results[index].id}` : undefined}
                     autoComplete="off"
                     className="w-full bg-transparent py-4 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted dark:placeholder:text-white/65 outline-none"
                   />
@@ -476,8 +478,8 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                             tabIndex={-1}
                             role="option"
                             aria-selected={active}
-                            onMouseEnter={() => setIndex(filtered.indexOf(cmd))}
-                            onMouseMove={() => setIndex(filtered.indexOf(cmd))}
+                            onMouseEnter={() => setIndex(results.indexOf(cmd))}
+                            onMouseMove={() => setIndex(results.indexOf(cmd))}
                             onClick={() => runCmd(cmd)}
                             className={cn(
                               'w-full flex items-center gap-3 px-3 py-2.5 rounded-[12px] text-[16px] text-left transition-colors duration-100',
