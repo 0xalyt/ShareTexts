@@ -62,6 +62,7 @@ async function readTextCapped(request: Request, maxBytes: number): Promise<{ tex
  *  this window. */
 const STATS_CACHE_MS = 5_000;
 let statsCache: { at: number; payload: Record<string, unknown> } | null = null;
+let ratingsCache: { at: number; payload: unknown } | null = null;
 async function lobbySecret(env: Env): Promise<string | null> {
   if (env.LOBBY_SALT) return env.LOBBY_SALT;
   if (lobbySecretCache) return lobbySecretCache;
@@ -468,6 +469,36 @@ const routes = {
           ...cors,
         },
       });
+    }
+
+    if (path.startsWith('/ratings/avatar/')) {
+      if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
+      if (!(await rateLimited(env, 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again shortly.' }, 429, cors);
+      const response = await env.METRICS.get(env.METRICS.idFromName('metrics')).fetch(new Request('https://internal' + path));
+      const out = new Response(response.body, response);
+      for (const [key, value] of Object.entries(cors)) out.headers.set(key, value);
+      return out;
+    }
+    if (path === '/ratings') {
+      if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method not allowed' }, 405, cors);
+      // Cached reads do not call either Durable Object. No migration or new
+      // binding: ratings use the existing Metrics object's durable storage.
+      if (request.method === 'GET' && ratingsCache && Date.now() - ratingsCache.at < 60_000) return json(ratingsCache.payload, 200, cors);
+      if (!(await rateLimited(env, request.method === 'POST' ? 'rating-write' : 'stats', clientIp(request)))) return json({ error: 'Too many attempts. Try again later.' }, 429, cors);
+      if (request.method === 'POST' && Number(request.headers.get('content-length')) > 128) return json({ error: 'bad request' }, 400, cors);
+      const internalRequest = new Request('https://internal/ratings', request);
+      // Only Metrics can distinguish a new vote from an edit. Supply the
+      // trusted edge identity, not a caller-controlled quota decision.
+      internalRequest.headers.set('X-Rating-IP', clientIp(request));
+      const response = await env.METRICS.get(env.METRICS.idFromName('metrics')).fetch(internalRequest);
+      if (!response.ok) {
+        const out = new Response(response.body, response);
+        for (const [key, value] of Object.entries(cors)) out.headers.set(key, value);
+        return out;
+      }
+      const payload: unknown = await response.json();
+      ratingsCache = { at: Date.now(), payload };
+      return json(payload, 200, { ...cors, 'Cache-Control': 'no-store' });
     }
 
     if (path === '/metrics') {
