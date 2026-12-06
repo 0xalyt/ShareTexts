@@ -135,7 +135,7 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
         }
         return false;
       };
-      if (!containsPhase(el.seekable) || !containsPhase(el.buffered)) return;
+      if (!containsPhase(el.seekable) || (choice !== 'pause' && !containsPhase(el.buffered))) return;
       el.currentTime = phase;
     }
     restoredVideo.current = el;
