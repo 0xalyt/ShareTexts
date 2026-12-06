@@ -120,8 +120,6 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-utilities > button { padding-inline: 0; }
 .landing-hero-film { margin-block: 40px 8px; }
 
-/* A quiet, server-reported total, not a live ticker or a second action. */
-
 /* A constant-speed loop, not an entrance animation. Only transform moves;
    the static alpha mask fades into either theme, including reduced motion. */
 .landing-browsers { min-width: 0; padding-block: 48px; border-block: 1px solid var(--color-apple-divider); }
@@ -251,7 +249,6 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-browser-marquee[data-paused="true"] { overflow-x: auto; scrollbar-width: thin; padding-bottom: 8px; }
 .landing-browser-marquee[data-paused="true"] .landing-browser-track { animation: none; transform: none; }
 .landing-browser-marquee[data-paused="true"] .landing-browser-list[aria-hidden="true"] { display: none; }
-.landing-browser-list img { filter: grayscale(1); opacity: .7; }
 .landing-features { padding-block: 64px; border-top: 1px solid var(--color-apple-divider); }
 .landing-feature-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); margin-top: 32px; border: 1px solid var(--color-apple-divider); border-radius: 24px; overflow: hidden; }
 .landing-feature-grid article { min-width: 0; padding: 24px; }

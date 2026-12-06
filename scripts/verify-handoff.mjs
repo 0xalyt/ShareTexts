@@ -7,7 +7,7 @@ import { launchBrowser, clickStable, resolveEngine, gotoPage } from './lib.mjs';
 import jsQR from 'jsqr';
 import { browserDiagnostics } from './browser-diagnostics.mjs';
 import { verifyHeroPoster } from './verify-hero-poster.mjs';
-import { verifyLandingActivity } from './verify-landing-activity.mjs';
+import { verifyLandingRating } from './verify-landing-rating.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const browser = await launchBrowser();
@@ -48,7 +48,7 @@ try {
   check('loopback retains every other CSP directive', directives(local) === directives(external));
 
   await verifyHeroPoster(browser, BASE);
-  await verifyLandingActivity(browser, BASE);
+  await verifyLandingRating(browser, BASE);
 
   // Isolate capabilities from service-worker caching and the live worker's CORS.
   const noRtc = await browser.newContext({ serviceWorkers: 'block' });
