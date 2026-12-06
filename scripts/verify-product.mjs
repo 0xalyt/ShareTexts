@@ -26,6 +26,7 @@ globalThis.fetch = async (url, options) => { requests.push({ url, ...options });
 
 class Cache {
   entries = new Map();
+  async add(key) { return this.put(key, new Response('precached')); }
   async match(key) { return this.entries.get(new URL(typeof key === 'string' ? key : key.url, origin).href)?.clone(); }
   async put(key, response) { this.entries.set(new URL(typeof key === 'string' ? key : key.url, origin).href, response.clone()); }
   async keys() { return [...this.entries.keys()].map(key => new Request(key)); }
@@ -140,8 +141,14 @@ try {
   }
   assert.equal(await (await requestShell('/?share_id=old-worker')).text(), 'network');
   assert.equal(await shell.match(origin + '/?share_id=old-worker'), undefined, 'legacy handoff IDs are not persisted');
+  let installed;
+  listeners.install({ waitUntil: promise => { installed = promise; } });
+  await installed;
   await shell.put(origin + '/index.html', new Response('offline shell'));
   offline = true;
+  assert.equal(await (await requestShell('/browsers/chrome.svg', 'cors'))?.text(), 'precached', 'browser artwork loads offline without a prior request');
+  assert.equal(await requestShell('/browsers/unlisted.svg', 'cors'), undefined, 'unlisted paths stay outside the shell cache');
+  console.log('PASS service worker: allowlisted browser artwork is available on first offline use');
   assert.equal(await (await requestShell('/launch/')).text(), 'network', 'offline Launch Kit uses its cached page, not the app shell');
   assert.equal(await (await requestShell('/space/join?code=fixture')).text(), 'offline shell');
   assert.equal(await shell.match(origin + '/space/join?code=fixture'), undefined, 'offline invitation does not create a credential-bearing cache key');
