@@ -823,8 +823,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               <audio src={a.url} controls className="w-full" preload="metadata" />
             </div>
           )}
-          {/* Footer: status info on row 1, actions on row 2 */}
-          <div className={cn(
+          {/* Terminal partial results and controls live in the recipient strip. */}
+          {!(isMe && receipt && partialFileDelivery(a.recipients)) && <div className={cn(
             "px-3 py-2.5 border-t",
             "border-apple-divider/30 dark:border-white/[0.06] bg-apple-canvas/30 dark:bg-black/5",
             // A card whose status lives in the media placeholder and that has
@@ -833,7 +833,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             mediaPlaceholderVisible && a.status !== 'complete' && "hidden"
           )}>
             {/* Row 1: status / time — full width, no competing for space */}
-            {!(isMe && receipt && partialFileDelivery(a.recipients)) && <div className="min-w-0">
+            <div className="min-w-0">
               {a.status === 'complete' ? (
                 <span className="text-[12px] font-medium flex items-center gap-1 flex-wrap break-words text-apple-ink-muted">
                   {/* File rows already name the size; media previews keep it
@@ -884,7 +884,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName)}</span>}
                 </span>
               )}
-            </div>}
+            </div>
             {/* Row 2: action buttons — separate row, never fights with text */}
             <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap empty:hidden">
               {complete && (
@@ -918,7 +918,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 <ActionButton icon={<RefreshCw />} label={t('action.retry')} onClick={() => { void retryTransfer(msg.id); }} onBlue={isMe} testId="retry" />
               )}
             </div>
-          </div>
+          </div>}
           {/* Progress bar + live rolling-window speed readout */}
           {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && (
             <div className="px-3 pb-3">
