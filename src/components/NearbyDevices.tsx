@@ -574,10 +574,10 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
     setOverlayBusy(false);
     setOverlayTarget(null);
     if (next.kind === 'error') setFailedDevice(prev.device);
-    if (next.kind === 'connecting' && result.roomId) {
+    if (next.kind === 'connecting' && result.roomId && result.secret) {
       recordRecentDevice(prev.device.id, prev.device.name);
       nearbyPresence.stop(getSocket());
-      void joinWithLink(result.roomId);
+      void joinWithLink(result.roomId, result.secret);
     }
   }), [joinWithLink, t]);
 

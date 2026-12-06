@@ -471,6 +471,25 @@ async function runInstantInvitation() {
   check('the provisional initial code still joins with a fast creator clock', (await fastJoiner.send('join_with_code', { code: initialCode, pid: uuid() })).success);
 }
 
+async function runLinkJoinAuth() {
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'pid-creator-device-00000000' });
+  const missing = await connect(room, roomId);
+  const noSecret = await missing.send('join_with_link', { roomId, pid: 'pid-no-secret-device-000000' });
+  check('link join without the secret is refused', noSecret.success === false && noSecret.code === 'INVALID_SESSION' && noSecret.secret === undefined, noSecret.code);
+  const wrong = await connect(room, roomId);
+  const badSecret = await wrong.send('join_with_link', { roomId, secret: 'A'.repeat(26), pid: 'pid-bad-secret-device-00000' });
+  check('link join with a wrong secret is refused', badSecret.success === false && badSecret.code === 'INVALID_SESSION' && badSecret.secret === undefined, badSecret.code);
+  check('refused link joins take no seat', ctx.storage.map.get('room')?.participants?.length === 1);
+  const joiner = await connect(room, roomId);
+  const joined = await joiner.send('join_with_link', { roomId, secret: created.secret, pid: 'pid-link-device-00000000000' });
+  check('link join with the room secret is seated', joined.success === true && joined.roomId === roomId, joined.error);
+  for (const peer of [creator, missing, wrong, joiner]) peer.close();
+}
+
 async function runRefreshCode() {
   const roomId = uuid();
   const ctx = new FakeCtx();
@@ -1580,6 +1599,7 @@ await runCorsPreflight();
 await runSpaceCors();
 await runRoomProtocol();
 await runInstantInvitation();
+await runLinkJoinAuth();
 await runRefreshCode();
 await runStayConnected();
 await runStayEmptySurvival();
