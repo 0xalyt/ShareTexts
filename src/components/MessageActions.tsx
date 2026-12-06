@@ -151,7 +151,7 @@ export function MessageActions({
         {...enter}
         style={{ transformOrigin: origin }}
         transition={{ duration: reduced ? 0 : DUR.short / 1000, ease: EASE.out }}
-        className="flex items-center gap-0.5 rounded-full border border-black/[0.08] bg-white/95 px-1.5 py-1 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.28)] dark:border-white/12 dark:bg-apple-tile-2/95"
+        className="flex shrink-0 items-center gap-0.5 rounded-full border border-black/[0.08] bg-white/95 px-1.5 py-1 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.28)] dark:border-white/12 dark:bg-apple-tile-2/95"
         role="group"
         aria-label={t('msg.pickReaction')}
       >
@@ -174,7 +174,7 @@ export function MessageActions({
         {...enter}
         style={{ transformOrigin: origin }}
         transition={{ duration: reduced ? 0 : DUR.short / 1000, ease: EASE.out }}
-        className="min-w-[188px] overflow-hidden rounded-2xl border border-black/[0.07] bg-white/97 py-1 shadow-[0_18px_44px_-12px_rgba(0,0,0,0.34)] dark:border-white/12 dark:bg-apple-tile-2/97"
+        className="min-w-[188px] shrink-0 overflow-hidden rounded-2xl border border-black/[0.07] bg-white/97 py-1 shadow-[0_18px_44px_-12px_rgba(0,0,0,0.34)] dark:border-white/12 dark:bg-apple-tile-2/97"
         role="menu"
         aria-label={t('msg.actions')}
       >

@@ -163,11 +163,15 @@ if (await note.getByTestId('note-expand').getAttribute('aria-expanded') === 'fal
 else fail('Show less restores the compact note', 'note stayed expanded');
 
 // Reactions belong to the same keyboard surface; long menus reveal focus.
-await b.setViewportSize({ width: 375, height: 380 });
+await b.setViewportSize({ width: 375, height: 280 });
 const firstNote = b.locator('[data-room-item]').filter({ hasText: 'feed one' });
 await firstNote.getByTestId('item-actions').focus();
 await firstNote.getByTestId('item-actions').press('Enter');
 await b.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'action-reply');
+const menuScrolls = await b.getByTestId('message-actions').evaluate(el => el.scrollHeight > el.clientHeight);
+const startsClipped = await b.getByTestId('action-delete').evaluate(el => el.getBoundingClientRect().bottom > innerHeight - 8);
+if (menuScrolls && startsClipped) pass('short menu actually overflows with a clipped lower action');
+else fail('short menu actually overflows with a clipped lower action', JSON.stringify({ menuScrolls, startsClipped }));
 await b.keyboard.press('End');
 const lastAction = await b.getByTestId('action-delete').evaluate(el => {
   const rect = el.getBoundingClientRect();
