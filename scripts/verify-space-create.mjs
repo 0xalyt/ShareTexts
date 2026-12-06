@@ -8,6 +8,7 @@ export async function verifySpaceCreate(browser) {
     await context.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
     const page = await context.newPage();
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
+    await page.getByTestId('home-tools-toggle').click();
     await page.getByTestId('home-space').click();
     await page.getByTestId('space-sheet-create').click();
     // Leave the default reminder enabled: touching PushManager before

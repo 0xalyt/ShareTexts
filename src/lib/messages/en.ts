@@ -634,7 +634,7 @@ const en = {
   'nearby.gone': 'This device is no longer available',
   'nearby.declined': 'The other device declined or is unavailable',
   'nearby.inviteTitle': '{name} wants to connect',
-  'nearby.inviteBody': 'Start a direct transfer with this device?',
+  'nearby.inviteBody': 'Connect to send things between these two devices?',
   'nearby.accept': 'Accept',
   'nearby.connect': 'Connect',
   'nearby.decline': 'Decline',

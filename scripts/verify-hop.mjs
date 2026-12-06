@@ -132,8 +132,20 @@ try {
 
   /* ── link ─────────────────────────────────────────────────────────────── */
   await openLanding(A);
+  await A.getByTestId('home-tools-toggle').click();
+  await A.getByTestId('home-hop').click();
+  await A.locator('.hop-privacy summary').waitFor();
+  await A.getByTestId('picker-back').waitFor({ state: 'hidden', timeout: 5000 });
+  await A.keyboard.press('Escape');
+  await A.getByTestId('home-hop').waitFor({ state: 'visible' });
+  ok(!await A.getByTestId('nearby-sheet').isVisible(), 'direct My devices closes to home, not an unopened picker');
+  ok(await A.getByTestId('home-hop').evaluate(el => el === document.activeElement), 'direct My devices restores its home trigger');
   await A.getByTestId('home-nearby').click();
   ok((await A.getByTestId('picker-my-devices').textContent()).includes('Link once'), 'an unlinked device is told what linking is for');
+  await A.getByTestId('picker-my-devices').click();
+  await A.getByTestId('picker-back').click();
+  await A.getByTestId('nearby-sheet').waitFor({ state: 'visible' });
+  ok(true, 'picker My devices keeps Back to the picker');
   await A.getByTestId('picker-my-devices').click();
   const privacy = A.locator('.hop-privacy summary');
   await privacy.waitFor();

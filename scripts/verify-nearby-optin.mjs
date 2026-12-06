@@ -48,23 +48,30 @@ try {
       });
     });
     await page.goto(base);
-    await page.getByTestId('home-nearby').click();
-    await page.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible' });
+    await page.getByTestId('home-nearby-visibility').waitFor({ state: 'visible' });
+    // The desktop QR invitation opens a separate room socket and legitimately
+    // emits connect. Settle it before counting Nearby-only announce events.
+    await page.getByTestId('landing-room-qr').scrollIntoViewIfNeeded();
+    await page.locator('[data-testid="landing-room-qr"][data-registered="true"]').waitFor();
   }
   const [a, b] = pages;
   assert.equal(count(0, 'presence_announce'), 0, 'fresh A starts hidden');
   assert.equal(count(1, 'presence_announce'), 0, 'fresh B starts hidden');
   assert.equal(await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).count(), 0);
   assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
-  await a.getByTestId('nearby-visibility-toggle').click();
-  await b.getByTestId('nearby-visibility-toggle').click();
+  await a.getByTestId('home-nearby-visibility').click();
+  await b.getByTestId('home-nearby-visibility').click();
   await until(() => count(0, 'presence_announce') === 1, 'A opting in must announce');
   const deadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);
   assert(Math.abs(deadline - Date.now() - 600_000) < 5000, 'opt-in keeps the ten-minute absolute deadline');
   await until(() => count(1, 'presence_announce') === 1, 'B opting in must send presence_announce without reload');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   await b.getByTestId('nearby-device-row').filter({ hasText: 'Optin A' }).waitFor({ state: 'visible', timeout: 10_000 });
-  console.log('PASS Nearby opt-in: B announces immediately and appears on A without reload');
+  assert.equal(await a.getByTestId('nearby-sheet').isVisible(), false, 'peers appear on home without opening a sheet');
+  console.log('PASS Nearby home: B announces immediately and appears on A without reload or opening discovery');
+  // Home and the expanded view share one discovery engine and deadline.
+  await a.getByTestId('home-nearby').click();
+  await b.getByTestId('home-nearby').click();
   console.log('PASS Nearby ordering: both start hidden, A opts in before B, both list each other');
   await a.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 2000 });
   await b.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 2000 });
@@ -173,7 +180,6 @@ try {
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   await b.keyboard.press('Escape');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).click();
-  await a.getByTestId('nearby-card-connect').click();
   await b.getByTestId('nearby-detect-primary').click();
   for (const page of [a, b]) {
     await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 10_000 });
