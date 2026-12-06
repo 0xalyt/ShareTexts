@@ -342,6 +342,13 @@ const routes = {
       // drive the DO or the Node dev backend directly, never this router.
       const m = path.match(/^\/space\/([0-9a-f-]{36})(\/.*)?$/i);
       if (!m) return json({ error: 'Not found' }, 404, cors);
+      // Only the verified /space/join-code handler may dispatch this DO route.
+      let decodedTail = m[2] || '';
+      try { decodedTail = decodeURIComponent(decodedTail); } catch { /* invalid escapes cannot name a route */ }
+      if (/^\/+code-join\/*$/i.test(decodedTail)) {
+        await request.body?.cancel();
+        return json({ error: 'Not found' }, 404, cors);
+      }
       // /join, /close and /heartbeat authenticate via the bearer header and never
       // read the request body. Cancel it here (clients send a tiny '{}') and
       // rebuild the internal request — an end-to-end-unread body makes the

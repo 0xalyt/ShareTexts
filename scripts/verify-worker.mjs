@@ -1328,15 +1328,27 @@ async function runSpaceCors() {
     method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-device-key': 'cors-device', 'x-device-name': 'Cors device', ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   }), env);
-  const created = await post(`/space/${id}/create`, { durationMs: 21600000 });
+  const created = await post(`/space/${id}/create`, { durationMs: 21600000, code: 'ACDE72QK' });
   check('Space create response carries CORS through the router', created.status === 200 && created.headers.get('access-control-allow-origin') === origin);
   const { token, code } = await created.json();
   const joined = await post(`/space/${id}/join`, {}, token);
   check('Space authenticated join response carries CORS', joined.status === 200 && joined.headers.get('access-control-allow-origin') === origin);
   const denied = await post(`/space/${id}/join`, {}, 'wrong');
   check('Space authorization errors carry CORS', denied.status === 401 && denied.headers.get('access-control-allow-origin') === origin);
+  const internal = await post(`/space/${id}/code-join`, {});
+  check('Space router refuses direct access to the internal code join', internal.status === 404 && !internal.headers.has('x-space-token'));
+  for (const variant of ['/CODE-JOIN', '//code-join', '/code-join/', '/code-join//', '/%63ode-%6Aoin']) {
+    const refused = await post(`/space/${id}${variant}`, {});
+    check(`Space router refuses direct code join path variant ${variant}`, refused.status === 404 && !refused.headers.has('x-space-token'));
+  }
+  const unknown = await post('/space/join-code', { code: 'ACDE72QM' });
+  check('Space router does not issue a credential for an unknown code', unknown.status === 404 && !unknown.headers.has('x-space-token'));
   const codeJoin = await post('/space/join-code', { code });
   check('Space code join exposes its credential header to the allowed frontend', codeJoin.status === 200 && codeJoin.headers.get('access-control-allow-origin') === origin && !!codeJoin.headers.get('x-space-token') && codeJoin.headers.get('access-control-expose-headers') === 'x-space-token');
+  const formattedJoin = await post('/space/join-code', { code: 'acde-72qk' });
+  check('Space router accepts a formatted code and returns the correct Space snapshot', formattedJoin.status === 200 && (await formattedJoin.json()).spaceId === id);
+  const rejoined = await post(`/space/${id}/join`, {}, formattedJoin.headers.get('x-space-token'));
+  check('Space code join credential authorizes a normal rejoin', rejoined.status === 200);
 }
 
 
