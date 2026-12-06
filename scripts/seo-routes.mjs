@@ -228,7 +228,8 @@ function swapBody(html, body) {
   return html.slice(0, start) + body + '\n  ' + html.slice(end);
 }
 
-function emit(route, { head, body, jsonLd = '' }) {
+function emit(route, { head, body, jsonLd = '', readingType = false }) {
+  if (readingType) head = head.replace('<html lang="en">', '<html lang="en" class="reading-type">');
   const html = swapBody(head.replace('</head>', `${SHELL_CSS}${jsonLd}</head>`), body);
   writeFileSync(path.join(seoDir, route), html);
   console.log(`seo-routes: wrote dist/seo/${route} (${(html.length / 1024).toFixed(1)} kB)`);
@@ -242,6 +243,7 @@ function emit(route, { head, body, jsonLd = '' }) {
 }
 
 emit('changelog.html', {
+  readingType: true,
   head: swapMeta(base, { title: 'What’s new — ShareTexts', description: 'Small improvements to sharing between your devices. Read the latest ShareTexts release notes.', canonicalPath: '/changelog' }),
   body: shellBody({ intro: false, main: readFileSync('src/views/changelog-content.html', 'utf8') }),
 });
@@ -347,6 +349,7 @@ ${docsFaqLd}
     </script>`;
 
 emit('docs.html', {
+  readingType: true,
   head: swapMeta(base, {
     title: 'ShareTexts Docs — How Device Sharing Works',
     description: 'How ShareTexts works: connect two devices with Nearby, a 6-digit code, a QR code, or a link, and transfer text, photos, and files — encrypted, in the browser.',

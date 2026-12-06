@@ -1,7 +1,7 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import { MotionConfig } from 'motion/react';
-import App from './App.tsx';
+import App, { prepareReadingRoute } from './App.tsx';
 import { installDiagGlobal, diag } from './lib/diag';
 import { prewarmSignaling, signalingHttpBaseForTelemetry } from './lib/socket';
 import { productEvent } from './lib/telemetry';
@@ -144,7 +144,10 @@ function mount() {
   }
 }
 
-void bootDict.then(mount);
+const readingRoute = document.documentElement.classList.contains('reading-type')
+  ? prepareReadingRoute(location.pathname)
+  : undefined;
+void Promise.all([bootDict, readingRoute?.catch(() => {})]).then(mount);
 
 // PWA: register the service worker in production builds only. Skipped in dev
 // so HMR and the local signaling server are never cached away.

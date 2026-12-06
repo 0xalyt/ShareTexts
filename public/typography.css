@@ -3,6 +3,7 @@
    Keep one definition for the app, static guides and no-JavaScript shells. */
 :root {
   --st-font-sans: "Allo", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --st-font-reading: "Allo Reading", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-optical-sizing: auto;
   /* Explicit roles also work in WebKit versions that ignore automatic opsz. */
   font-variation-settings: "opsz" 16;
@@ -17,6 +18,16 @@
   font-display: swap;
   src: url("/fonts/allo-crisp.woff2") format("woff2");
 }
+@font-face {
+  font-family: "Allo Reading";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: optional;
+  src: url("/fonts/allo-crisp.woff2") format("woff2");
+}
+.reading-type {
+  --st-font-sans: var(--st-font-reading);
+}
 /* Real obliques, fetched only when italic content is painted. */
 @font-face {
   font-family: "Allo";
@@ -30,6 +41,20 @@
   font-style: italic;
   font-weight: 600;
   font-display: swap;
+  src: url("/fonts/AlloSemiBoldOblique.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Allo Reading";
+  font-style: italic;
+  font-weight: 400;
+  font-display: optional;
+  src: url("/fonts/AlloOblique.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Allo Reading";
+  font-style: italic;
+  font-weight: 600;
+  font-display: optional;
   src: url("/fonts/AlloSemiBoldOblique.woff2") format("woff2");
 }
 /* Fixed 500/20/crisp drawing; all eight symbols retain accessible control labels. */

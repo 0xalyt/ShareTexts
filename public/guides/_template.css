@@ -2,7 +2,7 @@
 
 /* ShareText Guide Pages — Design System
  * Matches the main app's Apple-inspired visual language:
- * - Native SF on Apple, locally hosted Inter elsewhere
+ * - Allo, with no late swap during reading
  * - Ember brand (#f06413)
  * - Clean surfaces with subtle depth
  * - Layered dark mode (not inverted)
@@ -109,7 +109,7 @@ html.dark {
 }
 
 body {
-  font-family: var(--st-font-sans);
+  font-family: var(--st-font-reading);
   font-optical-sizing: auto;
   color: var(--text);
   background: var(--bg);

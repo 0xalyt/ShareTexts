@@ -128,10 +128,22 @@ const HELPERS = () => {
       .map(e => (e.tagName + '.' + (e.className || '').toString().slice(0, 40))));
   out('landing: every interactive control has an accessible name', unnamed.length === 0, unnamed.join(' | '));
 
-  // live regions carry TEXT (state not color-only)
-  const live = await page.evaluate(() =>
-    [...document.querySelectorAll('[aria-live], [role="status"], [role="alert"]')].map(e => (e.textContent || '').trim()).filter(Boolean).length);
-  out('landing: live regions carry text', live > 0, `${live} non-empty`);
+  const copy = page.getByTestId('landing-copy-address');
+  const feedback = page.locator('.landing-browser-utility').getByRole('status');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async () => {} },
+  }));
+  const idle = (await feedback.innerText()).trim();
+  await copy.click();
+  const copied = (await feedback.innerText()).trim();
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error('permission denied'); };
+  });
+  await copy.click();
+  const denied = (await feedback.innerText()).trim();
+  out('landing: live regions carry text', !idle && !!copied && !!denied && copied !== denied,
+    `${[copied, denied].filter(Boolean).length}/2 clipboard outcomes have status text`);
 
   // INP: tap → first visual mutation of the create-space sheet.
   // Since §18 the entry is two steps: the Home row opens the Space chooser,
