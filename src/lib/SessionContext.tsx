@@ -21,7 +21,6 @@ import { useRoomRuntime } from './session/RoomRuntime';
 import { participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
 import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded } from './session/deviceIdentity';
-import { sha256Hex } from './session/fileIntegrity';
 import { ensureSocketConnected as waitForSocket, humanJoinError, friendlyJoinCopy } from './session/socketReady';
 import { useCryptoKeyCache } from './session/cryptoCache';
 import { useSeenReceipts } from './session/seenReceipts';
