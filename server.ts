@@ -211,9 +211,13 @@ function summarizeInsights(totals: Record<string, number>) {
     qr_copy: n('insight.tap_qr_copy'),
   };
   const coreClicks = taps.send + taps.receive + taps.nearby + taps.space + taps.hop;
+  const roomsCreated = n('rooms.created');
+  const joinsSucceeded = n('joins.succeeded');
   const codeShown = n('product.code_shown');
   const connected = n('product.connected');
+  const firstItemReceived = n('product.first_item_received');
   const transferCompleted = n('product.transfer_completed');
+  const pairedSessions = joinsSucceeded || Math.floor(connected / 2) || connected;
   return {
     views,
     visits: {
@@ -248,17 +252,18 @@ function summarizeInsights(totals: Record<string, number>) {
       p100: n('insight.scroll_100'),
     },
     funnel: {
-      rooms_created: n('rooms.created'),
-      joins_succeeded: n('joins.succeeded'),
+      rooms_created: roomsCreated,
+      joins_succeeded: joinsSucceeded,
       code_shown: codeShown,
       connected,
+      first_item_received: firstItemReceived,
       transfer_completed: transferCompleted,
       transfer_failed: n('product.transfer_failed'),
       drop_send_waiting: n('insight.drop_send_waiting'),
       drop_receive_code: n('insight.drop_receive_code'),
       drop_connected_idle: n('insight.drop_connected_idle'),
-      connect_rate_pct: n('rooms.created') ? pctMetric(Math.min(n('joins.succeeded'), n('rooms.created')), n('rooms.created')) : pctMetric(Math.min(connected, codeShown), codeShown),
-      transfer_rate_pct: pctMetric(Math.min(transferCompleted, connected), connected),
+      connect_rate_pct: roomsCreated ? pctMetric(Math.min(joinsSucceeded, roomsCreated), roomsCreated) : pctMetric(Math.min(connected, codeShown), codeShown),
+      transfer_rate_pct: pctMetric(Math.min(firstItemReceived, pairedSessions), pairedSessions),
     },
     friction: {
       dead_tap: n('insight.friction_dead_tap'),
