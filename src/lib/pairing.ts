@@ -16,7 +16,7 @@
  *    downgrades to the normal confirmation sheet after an infrastructure
  *    update — secure by default, convenient in the common case.
  *
- * No identifiers beyond the names the user already sees; clear with site
+ * Presence tokens are local to this browser's saved pairings; clear site
  * data and the memory is gone.
  */
 
@@ -66,13 +66,9 @@ export function recordRecentDevice(token: string, name: string): void {
   if (!token || !name) return;
   const list = readAll();
   const now = Date.now();
-  const existing = list.find(d => d.token === token || d.name === name);
+  const existing = list.find(d => d.token === token);
   if (existing) {
     existing.lastConnectedAt = now;
-    // A token match refreshes the token (the name key survives rotation);
-    // a name match during a fresh token adopts the new token so trust and
-    // re-invites keep working after a worker redeploy.
-    existing.token = token;
     existing.name = name;
   } else {
     list.unshift({ token, name, lastConnectedAt: now, pairedAt: now });
@@ -94,17 +90,6 @@ export function forgetRecentDevice(token: string): void {
 export function isTrustedToken(token: string): boolean {
   if (!token) return false;
   return readAll().some(d => d.token === token);
-}
-
-/**
- * Resolve the CURRENT presence token for a remembered device by name.
- * Presence tokens rotate with the worker, so re-inviting from the recents
- * list must match against the live list: the remembered name finds the
- * device's fresh token. Returns null when the device isn't present right now.
- */
-export function resolveLiveToken(name: string, liveDevices: Array<{ id: string; name: string }>): string | null {
-  const hit = liveDevices.find(d => d.name === name);
-  return hit ? hit.id : null;
 }
 
 /** Relative "last connected" label value: minutes or hours or a day count. */
