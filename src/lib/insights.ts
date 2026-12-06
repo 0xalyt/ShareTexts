@@ -80,11 +80,32 @@ function classifyTap(target: Element): InsightEvent | null {
   return null;
 }
 
-function recordVerticalBand(clientY: number): void {
+function findScrollContainer(start: Element): HTMLElement | null {
+  let cur: Element | null = start;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    if (cur instanceof HTMLElement && cur.scrollHeight > cur.clientHeight + 4) {
+      const oy = window.getComputedStyle?.(cur).overflowY;
+      if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+function recordVerticalBand(target: Element, clientY: number): void {
   if (!isLandingPath() || stage !== 'idle') return;
-  const doc = document.documentElement;
-  const scrollH = Math.max(doc?.scrollHeight ?? 0, window.innerHeight || 1);
-  const y = Math.max(0, clientY + (window.scrollY || 0));
+  const scroller = findScrollContainer(target);
+  let scrollH: number;
+  let y: number;
+  if (scroller) {
+    const rect = scroller.getBoundingClientRect();
+    scrollH = Math.max(scroller.scrollHeight, scroller.clientHeight || 1);
+    y = Math.max(0, scroller.scrollTop + (clientY - rect.top));
+  } else {
+    const doc = document.documentElement;
+    scrollH = Math.max(doc?.scrollHeight ?? 0, window.innerHeight || 1);
+    y = Math.max(0, clientY + (window.scrollY || 0));
+  }
   const ratio = y / scrollH;
   if (ratio < 0.25) bump('insight.zone_hero');
   else if (ratio < 0.5) bump('insight.zone_upper');
@@ -126,7 +147,7 @@ function handleClick(e: MouseEvent): void {
   const now = Date.now();
   const tap = classifyTap(target);
   if (tap) bump(tap);
-  recordVerticalBand(e.clientY);
+  recordVerticalBand(target, e.clientY);
   checkRageTap(e.clientX, e.clientY, now);
   if (!tap && deadTapCount < MAX_DEAD_TAPS_PER_LOAD && isDeadTap(target)) {
     deadTapCount++;
