@@ -68,6 +68,16 @@ const joined = async (page) =>
     .then(() => true)
     .catch(() => false);
 
+async function pairingEvents(page) {
+  const events = [];
+  await page.route('**/api/event?*', async route => {
+    const name = route.request().postData();
+    if (name?.startsWith('product.method_')) events.push(name);
+    await route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+  });
+  return events;
+}
+
 const noticeFacts = (page) =>
   page.evaluate(() => {
     const el = document.querySelector('[data-testid="dead-link"]');
@@ -85,9 +95,11 @@ const noticeFacts = (page) =>
   const { ctx, link } = await roomWithLink();
   const bCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const b = await bCtx.newPage();
+  const events = await pairingEvents(b);
   await b.goto(link, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const ok = await joined(b);
   out('a /s/ link opens the room on the other device', ok, link?.replace(BASE, ''));
+  out('short links record the link method once', events.join(',') === 'product.method_link', events.join(','));
   await bCtx.close();
   await ctx.close();
 }
@@ -97,10 +109,12 @@ const noticeFacts = (page) =>
   const { ctx, link } = await roomWithLink();
   const bCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const b = await bCtx.newPage();
+  const events = await pairingEvents(b);
   const qrUrl = `${link}?c=428913`;
   await b.goto(qrUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const ok = await joined(b);
   out('a QR payload (link + ?c=) still joins', ok, qrUrl.replace(BASE, ''));
+  out('QR links record the QR method only, once', events.join(',') === 'product.method_qr', events.join(','));
   await bCtx.close();
   await ctx.close();
 }
@@ -144,10 +158,12 @@ const noticeFacts = (page) =>
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const p = await ctx.newPage();
+  const events = await pairingEvents(p);
   await p.goto(`${BASE}/s/deadbeef`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const shown = await p.getByTestId('dead-link').waitFor({ timeout: 25000 }).then(() => true).catch(() => false);
   const facts = shown ? await noticeFacts(p) : null;
   out('a dead link says the room is gone', facts?.kind === 'dead', facts?.text?.slice(0, 80));
+  out('a dead link still records one link attempt', events.join(',') === 'product.method_link', events.join(','));
 
   let opened = false;
   if (facts?.action) {
@@ -164,12 +180,16 @@ const noticeFacts = (page) =>
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const p = await ctx.newPage();
-  // The resolve rides the signaling socket. Killing it is the closest this
-  // environment gets to "no route": the ack never arrives, the resolve times
-  // out, and the screen has to be honest about which failure this is.
+  // Block the Worker resolve endpoint and the Node signaling socket.
   await p.routeWebSocket(/.*/, (ws) => ws.close());
   await p.route('**/api/**', (r) => r.abort());
-  await p.goto(`${BASE}/s/deadbeef`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  let resolves = 0;
+  await p.route('**/resolve-short', (r) => {
+    resolves++;
+    return r.abort();
+  });
+  const events = await pairingEvents(p);
+  await p.goto(`${BASE}/s/deadbeef?c=428913`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   const shown = await p.getByTestId('dead-link').waitFor({ timeout: 45000 }).then(() => true).catch(() => false);
   const facts = shown ? await noticeFacts(p) : null;
   out('a link we could not resolve says so, and offers a retry',
@@ -178,6 +198,12 @@ const noticeFacts = (page) =>
   out('it never blames the room for a connection failure',
     Boolean(facts) && !/isn't active|isn\u2019t active|not active/i.test(facts.text),
     facts?.text?.slice(0, 90));
+  if (resolves > 0 && facts?.kind === 'unreachable') {
+    await p.getByTestId('dead-link-action').click();
+    await p.getByTestId('dead-link').waitFor({ timeout: 45000 });
+    out('retrying a QR join still records QR once per attempt',
+      events.join(',') === 'product.method_qr,product.method_qr', events.join(','));
+  }
   await ctx.close();
 }
 
@@ -194,6 +220,8 @@ for (const [name, type] of [['webkit', webkit], ['firefox', firefox]]) {
     await a.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 60000 });
     await a.getByRole('button', { name: /^send$/i }).first().click();
     await a.getByTestId('pairing-code').waitFor({ timeout: 30000 });
+    await a.getByRole('tab', { name: /link/i }).click();
+    await a.getByTestId('share-link').waitFor({ timeout: 15000 });
     const link = await a.locator('[title^="http"]').first().getAttribute('title');
     const ctxB = await other.newContext({ viewport: { width: 390, height: 844 } });
     const b = await ctxB.newPage();
