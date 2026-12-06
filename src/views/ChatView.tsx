@@ -1415,6 +1415,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                         onReply={beginReply}
                         onDetails={message => setDetailId(message.id)}
                         onDeleteRequest={message => setDeleteIds([message.id])}
+                        onChooseFiles={() => fileInputRef.current?.click()}
                         receipt={msg.sender === 'me' && (msg.attachment?.recipients || msg.textRecipients) ? (
                         <RecipientStrip
                           message={msg}

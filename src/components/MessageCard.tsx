@@ -22,7 +22,7 @@ type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
 import {
-  X as X, Copy, Check, CheckCheck, Download,
+  X as X, Copy, Check, CheckCheck, Download, Upload,
   Image as ImageIcon, Play, Pause, RefreshCw,
   CircleAlert as AlertCircle, ChevronDown, ChevronUp,
   Share2, ShieldCheck, Terminal, ZoomIn, Ellipsis,
@@ -340,9 +340,10 @@ export interface MessageCardProps {
   onReply?: (message: ChatMessage) => void;
   onDetails?: (message: ChatMessage) => void;
   onDeleteRequest?: (message: ChatMessage) => void;
+  onChooseFiles?: () => void;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, selectMode = false, selected = false, onToggleSelect, onLongPressStart, receipt, onReply, onDetails, onDeleteRequest }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, selectMode = false, selected = false, onToggleSelect, onLongPressStart, receipt, onReply, onDetails, onDeleteRequest, onChooseFiles }) => {
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -641,7 +642,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   aria-label={t('msg.copyMessage')}
                   title={t('msg.copy')}
                   className={cn(
-                    "st-message-utility flex shrink-0 items-center justify-center min-w-11 min-h-11 -my-[15px] -mr-[15px] rounded-full transition-motion active:scale-[0.97]",
+                    "st-message-utility flex shrink-0 items-center justify-center min-w-11 min-h-11 -my-[15px] -mr-1 rounded-full transition-motion active:scale-[0.97]",
                     copied
                       ? "text-status-success"
                       : "text-apple-ink-muted hover:text-apple-ink dark:hover:text-white hover:bg-apple-divider/60 dark:hover:bg-apple-tile-3"
@@ -909,7 +910,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               {(!a.recipients || a.recipients.length === 1) && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
                 <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { if (a.recipients?.length === 1) cancelRecipient(msg.id, a.recipients[0].recipientId); else void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
               )}
-              {!a.recipients && !(isMe && a.note === 'source-unavailable') && (a.status === 'failed' || (a.status === 'cancelled' && isMe) || (a.status === 'interrupted' && isMe)) && (
+              {/* Classic cancellation deliberately releases the original bytes.
+                  Do not promise a retry that can only report source-unavailable. */}
+              {!a.recipients && isMe && a.status === 'cancelled' && onChooseFiles && (
+                <ActionButton icon={<Upload />} label={t('room.chooseFiles')} onClick={onChooseFiles} viaClick testId="choose-files-again" />
+              )}
+              {!a.recipients && !(isMe && a.note === 'source-unavailable') && (a.status === 'failed' || (a.status === 'interrupted' && isMe)) && (
                 <ActionButton icon={<RefreshCw />} label={t('action.retry')} onClick={() => { void retryTransfer(msg.id); }} onBlue={isMe} testId="retry" />
               )}
             </div>
