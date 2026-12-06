@@ -7,7 +7,7 @@
  * four times would mean four chances to disagree about it, so it lives here.
  *
  * Nothing in here re-implements the product: every step calls the shipped
- * module through Vite, in a browser, against the deployed Worker. That is also
+ * module through Vite, in a browser, against the local Worker. That is also
  * why the gates measure CORS, IndexedDB and WebCrypto as shipped rather than a
  * Node-friendly imitation of them.
  */
@@ -17,7 +17,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { resolveChrome } from '../lib.mjs';
 
-export const CIRCLE = process.env.CIRCLE_URL || 'https://sharetext-signaling.alighttt.workers.dev';
+export const CIRCLE = process.env.CIRCLE_URL || process.env.VITE_SIGNALING_URL || 'http://localhost:8787';
 
 /**
  * Start the app's own dev server on a gate-owned port. The shell exports
@@ -28,7 +28,7 @@ export async function startDevServer(port, label) {
   const logFd = openSync(`audit/tmp/${label}-server.log`, 'a');
   const server = spawn('npm', ['run', 'dev'], {
     shell: true,
-    env: { ...process.env, PORT: String(port) },
+    env: { ...process.env, PORT: String(port), VITE_SIGNALING_URL: CIRCLE },
     stdio: ['ignore', logFd, logFd],
   });
   const BASE = `http://localhost:${port}`;
@@ -66,6 +66,8 @@ export async function launch() {
 
 async function openDevice(browser, base) {
   const context = await browser.newContext();
+  await context.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
+  await context.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, socket => socket.close());
   const page = await context.newPage();
   // The tests only ever evaluate() module imports — they need an origin,
   // not the app. Navigating to `/` makes vite pre-transform the ENTIRE app
@@ -171,7 +173,7 @@ export async function pairDevices({ browser, base }) {
     const seal = await import('/src/lib/circle/seal.ts');
     const store = await import('/src/lib/circle/store.ts');
     const id = await keys.ensureDeviceIdentity();
-    const raw = await pairing.unwrapRawFromInviter(id.dh, inviterDhPub, wrapped, circleId);
+    const raw = await pairing.unwrapRawFromInviter(id.dh, inviterDhPub, wrapped, circleId, id.kemPriv);
     const key = await seal.importCircleKey(raw);
     // saveCircle seals the copy and wipes `raw`.
     await store.saveCircle({ circleId, epoch, createdAt: Date.now(), key, keyRaw: raw });

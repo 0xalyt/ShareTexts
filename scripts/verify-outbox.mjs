@@ -2,7 +2,7 @@
 /**
  * verify-outbox — an item survives the tab, and arrives exactly once.
  *
- * Two real browser profiles, the production modules, the deployed Worker:
+ * Two real browser profiles, the production modules, the local Worker:
  *
  *   1. A queues three items while B is closed; A reloads; A goes offline and
  *      comes back; B opens later and gets all three, once, in order.
@@ -94,7 +94,7 @@ try {
     return { ...B, page, openedAt: at };
   })();
 
-  const arrival = await B.page.evaluate(async (circleId) => {
+  const arrival = await B.page.evaluate(async ({ circleId, CIRCLE }) => {
     const inbox = await import('/src/lib/circle/inbox.ts');
     const store = await import('/src/lib/circle/store.ts');
     const keys = await import('/src/lib/circle/keys.ts');
@@ -104,7 +104,7 @@ try {
     const items = await inbox.inboxItems(circleId);
     const diag = { circles: (await store.listCircles()).length, me: (await keys.ensureDeviceIdentity()).deviceId };
     try {
-      const client = new api.CircleClient('https://sharetext-signaling.alighttt.workers.dev', await keys.ensureDeviceIdentity());
+      const client = new api.CircleClient(CIRCLE, await keys.ensureDeviceIdentity());
       const mail = await client.items(circleId);
       diag.mail = mail.items.map((m) => `${m.fromDevice}:${m.acked.length}`);
     } catch (e) {
@@ -118,7 +118,7 @@ try {
       ids: items.map((i) => i.itemId),
       errors: res.map((r) => r.error).filter(Boolean),
     };
-  }, circleId);
+  }, { circleId, CIRCLE });
 
   ok('a device that opens later gets every queued item', arrival.texts.length === 4,
     `${arrival.texts.length} items in ${arrival.ms} ms · ${JSON.stringify(arrival.diag)}${arrival.errors.length ? ` · errors ${arrival.errors.join(',')}` : ''}`);
