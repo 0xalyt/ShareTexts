@@ -2450,7 +2450,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               undifferentiated stack of eight. The split needs no words, so
               it survives every one of the nine locales unchanged. */}
           <ListRow title={t('nav.saved')} leading={<Bookmark className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => { setShowMore(false); openSaved(moreTriggerRef.current); }} testId="more-saved" />
-          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={() => { setShowMore(false); setCmdOpen(true); }} testId="more-search" />
+          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={() => {
+            setShowMore(false);
+            requestAnimationFrame(() => {
+              // The palette must inherit a persistent page opener, not this
+              // disappearing menu row, including when it hands off to a sheet.
+              moreTriggerRef.current?.focus({ preventScroll: true });
+              setCmdOpen(true);
+            });
+          }} testId="more-search" />
           {/* aria-current marks where you already are, so the menu answers
               "which page is this?" without a visual badge. */}
           <ListRow title={t('nav.docs')} href="/docs" current={here === '/docs'} leading={<BookOpen className="h-4 w-4" strokeWidth={1.6} aria-hidden />} />
