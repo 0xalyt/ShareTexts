@@ -479,6 +479,12 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
 
   const create = async () => {
     if (busy) return;
+    if (code && (!isValidSpaceCode(code) || codeState === 'taken')) {
+      setError(t(codeState === 'taken' ? 'space.codeTaken' : 'space.codeInvalid'));
+      codeRef.current?.focus();
+      codeRef.current?.select();
+      return;
+    }
     setBusy(true);
     setError(null);
     const reminderPermission = remind && support === 'supported' ? requestReminderPermission() : Promise.resolve(false);

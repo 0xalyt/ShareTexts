@@ -1157,6 +1157,39 @@ async function runSpace() {
   const reCr = await space.fetch(H());
   check('DO re-create is 409', reCr.status === 409);
 
+  // Registry collisions are HTTP 200 with { ok:false }, not transport errors.
+  // A refused custom code must not create an unreachable second shelf.
+  const collisionSpace = mk();
+  const collisionId = uuid();
+  const collisionCreate = () => collisionSpace.fetch(new Request('https://internal/space/' + collisionId + '/create', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ durationMs: dur, code: crj.code }),
+  }));
+  const collision = await collisionCreate();
+  const collisionBody = await collision.json();
+  check('DO taken custom code is 409 even when Registry transport succeeds', collision.status === 409 && collisionBody.codeTaken === true);
+  const retry = await collisionSpace.fetch(new Request('https://internal/space/' + collisionId + '/create', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ durationMs: dur }),
+  }));
+  check('DO rejected custom code leaves the same space id available for retry', retry.status === 200);
+  const lookup = await regDo.fetch(new Request('https://internal/space-code/lookup', { method: 'POST', body: JSON.stringify({ code: crj.code }) }));
+  check('DO collision preserves the original code owner', (await lookup.json()).spaceId === sid);
+
+  const attempts = [];
+  const collisionRegistry = { idFromName: n => n, get: () => ({ fetch: async req => {
+    if (new URL(req.url).pathname === '/space-code/register') {
+      attempts.push((await req.clone().json()).code);
+      if (attempts.length === 1) return Response.json({ ok: false });
+    }
+    return regDo.fetch(req);
+  } }) };
+  const generated = new Space(new FakeCtx(), { ...env, REGISTRY: collisionRegistry });
+  const generatedResponse = await generated.fetch(new Request('https://internal/space/' + uuid() + '/create', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ durationMs: dur }),
+  }));
+  const generatedBody = await generatedResponse.json();
+  check('DO generated code retries a Registry collision instead of returning an unregistered code', generatedResponse.status === 200 && attempts.length === 2 && generatedBody.code === attempts[1]);
+
   const T = crj.token, M = crj.manageKey;
   const join = (t) => space.fetch(new Request('https://internal/space/' + sid + '/join', { method: 'POST', headers: { ...bearer(t), 'content-type': 'application/json' }, body: '{}' }));
   const creatorJoin = await join(M);

@@ -536,8 +536,8 @@ export class Space extends DurableObject<Env> {
         return json({ error: 'Codes use 8 letters/numbers — no 0, O, 1, I, L, 5, S or B.' }, 400);
       }
       const reg = await this.registryRequest('/space-code/register', { code: rawCode, spaceId: this.urlSpaceId, expiresAt });
-      if (!reg.ok) {
-        const out = (await reg.json().catch(() => ({}))) as { suggestion?: string };
+      const out = (await reg.json().catch(() => ({}))) as { ok?: boolean; suggestion?: string };
+      if (!reg.ok || out.ok !== true) {
         return json({ error: 'This code is already in use. Try another one.', codeTaken: true, suggestion: out.suggestion }, 409);
       }
       code = rawCode;
@@ -573,7 +573,8 @@ export class Space extends DurableObject<Env> {
       for (let attempt = 0; attempt < 10; attempt++) {
         const candidate = generateSpaceCode();
         const reg = await this.registryRequest('/space-code/register', { code: candidate, spaceId, expiresAt });
-        if (reg.ok) { code = candidate; break; }
+        const out = (await reg.json().catch(() => ({}))) as { ok?: boolean };
+        if (reg.ok && out.ok === true) { code = candidate; break; }
       }
     }
     await this.ctx.storage.put('access-token', token);
