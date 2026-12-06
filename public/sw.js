@@ -11,7 +11,7 @@
  *   - Content-hashed assets: cache-first. API and cross-origin requests
  *     are never intercepted.
  */
-const CACHE = 'sharetexts-v34';
+const CACHE = 'sharetexts-v35';
 const SHARE_CACHE = 'sharetexts-share-inbox-v1';
 
 async function receiveShare(request) {
@@ -72,6 +72,14 @@ const SHELL = [
   '/apple-touch-icon.png',
   '/og/sharetext-og-icon-v6.jpg',
   '/demo/photo-4x3.jpg',
+  '/browsers/brave.svg',
+  '/browsers/chrome.svg',
+  '/browsers/edge.svg',
+  '/browsers/firefox.svg',
+  '/browsers/opera.svg',
+  '/browsers/safari.svg',
+  '/browsers/samsung-internet.svg',
+  '/browsers/vivaldi.svg',
 ];
 
 // The build writes dist/precache.json from the Vite manifest: every dynamic
