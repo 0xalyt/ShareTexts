@@ -1,14 +1,15 @@
 # ShareTexts product film
 
-## V11 landing film and V10 vertical launch edit
+## V12 landing film and V10 vertical launch edit
 
 The landing plays a 16-second film for someone who needs a file on the other
-device right now. A full-bleed mountain photo introduces the weekend plan; the
-phone releases it, and the camera follows it into the actual ShareTexts receipt.
+device right now. The supplied ShareTexts icon introduces a phone with a photo
+ready to move. The camera follows it into the actual ShareTexts receipt.
 Text and a link, an itinerary PDF, a ZIP and a moving video build on the first
-handoff. The received items resolve together under the ShareTexts mark, then the
-same full-bleed image bridges the end to the start. The poster is the settled
-result, not the opening landscape. There are no baked-in editorial captions.
+handoff. The received items resolve together, then give way to Garv’s supplied
+mark before the stage returns to the same opening pose. The poster shows the
+phone and the actual received photo side by side. No caption is needed to tell
+the story on the poster or in motion.
 
 The separate 30-second vertical cut keeps the approved V7 story. It starts with a
 photo on the wrong screen, introduces ShareTexts through real code pairing and a
@@ -23,11 +24,14 @@ Authoring lives in `src/film/LandingFilm.tsx` (`film.html?mode=landing`) and
 `StoryFilm.tsx` (`film.html?mode=story&framing=vertical`). None of it enters the
 public application bundle. The 9:16 edit stacks the actual pairing panels, changes
 camera targets and sizes receipts for portrait; it is not a crop of the desktop.
-Allo (ROND 0, display opsz 32) and the native ShareTexts symbol stay in use.
+Allo (ROND 0, display opsz 32) stays in use. The opening icon plate is editorial,
+not an OS capture; room and receipt screens are real. The isolated authoring
+image `sharetexts-end-mark.png` is cropped and downsized from Garv’s supplied icon.
 Encoded copy is English; runtime controls and the hidden description stay localized.
 
-The landing set uses ivory and limestone in light mode, graphite and soft black
-in dark mode, and orange only where it already belongs to the product. Allo does
+The light cut uses broad ivory lighting, warm metal and shallower device angles.
+The dark cut uses a localized graphite light behind the receiver, cooler metal
+and deeper device angles. Orange stays with the product and supplied icon. Allo does
 the wordmark and the native UI type. The main visual action is always the item
 in flight; camera follow and receiver settle are secondary. The unbranded phone
 and browser are editorial 2.5D framing with a consistent light direction and
@@ -59,21 +63,22 @@ FILM_EDIT=vertical FILM_THEME=dark node scripts/render-story-film.mjs render
 The fixture generator preserves existing captured payloads and creates the original
 PDF artwork under ignored `film/out/`. The current backdrop is neutral CSS lighting,
 without large live filters or the earlier blue/orange texture fields.
-Both theme captures require `captureVersion: 4`; the editor uses semantic states
-and measured screen/action anchors, not recorder wall-clock times.
+Both theme captures use semantic states and measured screen/action anchors, not
+recorder wall-clock times. The capture accepts each file offer in the receiving
+client before recording its receipt and closes the optional device-link prompt.
 
 Native sources are captured into `film/out/story-v8-native-{light,dark}`. In
 addition to the original PDF, the fixture generator builds a real ZIP containing
 the itinerary and notes. Both are actually sent and received; their measured
 joint crop excludes unrelated messages.
 
-Landing families are `sharetexts-landing-v11-{light,dark}`; phone adds `-mobile`.
+Landing families are `sharetexts-landing-v12-{light,dark}`; phone adds `-mobile`.
 Inline files are 16 seconds/60 fps, H.264/yuv420p/bt709, square pixels, fast-start
 and include a stereo AAC score. Playback starts muted; the localized sound button
 unmutes the same stream without reloading or seeking. Reduced-motion and Save-Data
 still stay on the poster until Play. Desktop is 1440×810; phone is independently
 composed at 960×720. Two-pass 1280 kbps video plus 112 kbps audio keep each file
-below 3 MB; the 14 s posters stay below 150 KB.
+below 3 MB; the 2.92 s posters stay below 150 KB.
 The renderer captures at decoded delivery resolution rather than upscaling an
 editorial preview. The portrait launch families are `sharetexts-launch-v10-{light,dark}`,
 30 seconds/60 fps at 1080×1920, 2500 kbps. These social exports are not loaded by
@@ -93,11 +98,11 @@ contexts so the arrival does not produce a coplanar seam.
 
 | Element | Starts | Duration | Motion and relationship |
 | --- | --- | --- | --- |
-| Photo | 1.08 s | 0.86 s | Highest arc, camera follows, then a long first-receipt hold. |
+| Photo | 1.34 s | 0.80 s | A short following move settles to the two-device poster pose. |
 | Text and link | 4.36 s | 0.50 s | Lower, faster pass; the real Copy action gets its own beat. |
 | PDF and ZIP | 6.74 s | 0.62 s | Joint crop keeps both real receipts together. |
 | Video | 9.12 s | 0.67 s | Cut on arrival; received Artemis footage moves from 10.12 s. |
-| Final composition | 12.52 s | through 15.41 s | Staggered receipt reveal, mark, then the photo bridges the loop. |
+| Final composition | 11.96 s | through 15.30 s | Staggered receipt reveal, then the supplied icon and Allo wordmark. |
 
 Visual and audio cues share `landing-cut.mjs`. The original synthesis in
 `landing-score.mjs` puts the send click on the left, moves filtered air across
@@ -106,6 +111,21 @@ the right. The final receipts resolve into one chord. No recordings or samples
 are used. Inspect departure, arrival, the 16→0 s seam, and audio-on playback.
 
 ### Reference study
+
+- [CreatorOly portfolio](https://creatoroly.com/projects/): the Clyro cut centers
+  the destination before pushing into it. Reworked the following move and its
+  stop rather than borrowing the reference's transitions or UI. The 1920×1080
+  reference at 8.4 s measured 36.8% lavender-grey, 19.6% off-white and 21.9%
+  screen blue with Ibelick's [extract-taste](https://github.com/ibelick/skills/tree/main/skills/extract-taste).
+- [Leo's product-film study](https://x.com/i/article/2128126426759208960):
+  both links in brief 2 are the same article. Applied its focus on the viewer's
+  job, a centered subject, restrained palette, and motion that demonstrates a
+  feature. Apple's iPhone page was measured for neutral stage and edge lighting;
+  no artwork or type was reused. AlterSend's site did not resolve.
+- [AwesomePost](https://awesomepost.app/), [andaui](https://x.com/andaui/status/2116184809470845240)
+  and [mishanaer](https://x.com/mishanaer/status/2118042559553646730):
+  used matched device/stage lighting, physical edge detail and reproducible
+  browser-driven action beats; no external runtime was added.
 
 - [Bitmap launch audio](https://x.com/bitmapstudio/status/2125257448344911958)
   and [storyboard comparison](https://x.com/bitmapstudio/status/2124906133660094712):

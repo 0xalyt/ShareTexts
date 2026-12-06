@@ -36,6 +36,12 @@ try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   }
   const source = pages.phone, receiver = pages.laptop;
+  const acceptIncomingFile = async name => {
+    await receiver.waitForFunction(name =>
+      document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') === name,
+    name, { timeout: 15000 });
+    await receiver.getByTestId('incoming-file-accept').click();
+  };
   const dismissReceipt = async () => {
     const dismiss = receiver.getByTestId('transfer-pill-dismiss');
     if (await dismiss.isVisible()) await dismiss.click();
@@ -63,6 +69,10 @@ try {
   }));
   // Let the room's one-time connected toast complete before rolling.
   await new Promise(resolve => setTimeout(resolve, 3300));
+  for (const page of Object.values(pages)) {
+    const offer = page.getByTestId('hop-room-later');
+    if (await offer.isVisible()) await offer.click();
+  }
 
   // Device-resolution checkpoints preserve native type and avoid overlapping
   // screenshots competing with the action whose outcome they must capture.
@@ -145,6 +155,7 @@ try {
   await at(Math.max(5.6, Date.now() / 1000 - start + 1));
   await state('phone', 'file-staged');
   await click('phone', 'send-files', source.getByRole('button', { name: 'Send', exact: true }));
+  await acceptIncomingFile('Weekend plans.pdf');
   await row(receiver, 'Weekend plans.pdf').getByTestId('transfer-download').waitFor({ timeout: 15000 });
   await anchor('phone', 'file', row(source, 'Weekend plans.pdf'));
   await anchor('laptop', 'file', row(receiver, 'Weekend plans.pdf'));
@@ -160,6 +171,7 @@ try {
   await source.locator('input[type=file]').last().setInputFiles(path.join(FIXTURES, 'Weekend assets.zip'));
   await state('phone', 'archive-staged');
   await click('phone', 'send-archive', source.getByRole('button', { name: 'Send', exact: true }));
+  await acceptIncomingFile('Weekend assets.zip');
   await row(receiver, 'Weekend assets.zip').getByRole('button', { name: 'Download', exact: true }).waitFor();
   await dismissReceipt();
   await anchor('laptop', 'pdf-paired', row(receiver, 'Weekend plans.pdf'));
@@ -175,10 +187,12 @@ try {
   await at(6.9);
   await state('phone', 'photo-staged');
   await click('phone', 'send-photo', source.getByRole('button', { name: 'Send', exact: true }));
+  await acceptIncomingFile('Cover photo.jpg');
   await receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }).waitFor();
   await dismissReceipt();
   await anchor('laptop', 'photo', receiver.locator('[class~="group/msg"]').filter({ has: receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }) }));
   await anchor('laptop', 'photo-image', receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }));
+  await source.getByRole('button', { name: 'View Cover photo.jpg', exact: true }).waitFor();
   await state('phone', 'photo-sent');
   await state('laptop', 'photo-received');
   // The photograph is visibly a separate, received item BEFORE opening it.
@@ -201,6 +215,7 @@ try {
   await at(Math.max(9.7, Date.now() / 1000 - start + 1));
   await state('phone', 'video-staged');
   await click('phone', 'send-video', source.getByRole('button', { name: 'Send', exact: true }));
+  await acceptIncomingFile('Launch — NASA.mp4');
   const video = receiver.locator('[class~="group/msg"] video').last();
   await video.waitFor({ timeout: 15000 });
   await video.evaluate(element => element.closest('[class~="group/msg"]').scrollIntoView({ block: 'center', behavior: 'instant' }));

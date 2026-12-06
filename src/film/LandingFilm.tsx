@@ -1,8 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { flushSync } from 'react-dom';
-import { ShareTextsLogo } from '../components/ShareTextsLogo';
 import { landingDuration, landingEdit, landingTransfers } from '../../film/landing-cut.mjs';
-import { Phone } from './story-kit/phone';
+import endMark from '../../film/sharetexts-end-mark.png';
 import { LookContext } from './story-kit/looks';
 import { Frame, Native, VideoCard, type Meta } from './StoryFilm';
 import './landing-film.css';
@@ -17,7 +16,7 @@ const pose = (x: number, y: number, scale = 1, ry = 0, rz = 0): CSSProperties =>
 const staged = ['photo-staged', 'text-composed', 'archive-staged', 'video-staged'];
 const sent = ['photo-sent', 'text-sent', 'archive-sent', 'video-sent'];
 const received = ['photo-received', 'text-received', 'archive-received', 'playback-0'];
-const flightHeights = [326, 173, 244, 290];
+const flightHeights = [242, 134, 164, 196];
 
 export function LandingFilm() {
   const params = new URLSearchParams(location.search);
@@ -26,7 +25,7 @@ export function LandingFilm() {
   const W = compact ? 1440 : 1920;
   const root = `/film/out/story-v8-native-${dark ? 'dark' : 'light'}`;
   const [meta, setMeta] = useState<Meta | null>(null);
-  const [time, setTime] = useState(0);
+  const [playhead, setTime] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -63,12 +62,13 @@ export function LandingFilm() {
   }, [meta]);
 
   if (!meta) return null;
+  const time = playhead >= landingEdit.loop ? 0 : playhead;
   const phase = landingTransfers.findIndex((_, i) => i === 3 || time < landingTransfers[i + 1].send - .34);
   const { send, land } = landingTransfers[phase];
   const travel = ramp(time, send, land);
   const arc = Math.sin(Math.PI * travel);
   const inFlight = time >= send && time < land;
-  const resolve = ramp(time, landingEdit.resolve, 13.36);
+  const resolve = ramp(time, landingEdit.resolve, 12.74);
   const landed = time >= land;
   const display = phase - Number(!landed);
   const photo = meta.anchors['laptop-photo-image'];
@@ -76,26 +76,28 @@ export function LandingFilm() {
   const files = meta.anchors['laptop-files'];
   const movie = meta.anchors['laptop-video-card'];
   const crops = [photo, { ...text, width: text.width + 32, height: text.height + 24 }, files, movie];
-  const width = compact ? 946 : 1144;
+  const width = compact ? 930 : 1136;
   const cell = (width - 64) / 2;
   const receiverHeight = compact ? 614 : 624;
   const shotWidth = (i: number) => Math.min(width * (i === 0 ? .79 : .91), (receiverHeight - 30) * crops[i].width / crops[i].height);
-  const phoneX = W * (compact ? .18 : .22);
-  const receiverX = W * (compact ? .645 : .65);
+  const phoneX = W * (compact ? .167 : .208);
+  const receiverX = W * (compact ? .638 : .643);
   const startX = phoneX + 86;
   const startY = phase === 0 || phase === 3 ? 658 : 704;
   const endY = 538;
   const takeoff = ramp(time, send - .16, send) * (1 - ramp(time, send, send + .18));
-  const cameraToReceiver = ramp(time, send - .04, land + .40);
-  const cameraOut = ramp(time, land + .75, phase === 3 ? landingEdit.resolve + .7 : landingTransfers[phase + 1].send - .34);
+  const cameraToReceiver = ramp(time, send + .12, land + .46);
+  const cameraOut = ramp(time, land + (phase === 0 ? .48 : .68), phase === 0 ? 2.9 : phase === 3 ? landingEdit.resolve + .4 : landingTransfers[phase + 1].send - .34);
   const push = cameraToReceiver * (1 - cameraOut);
-  const firstShot = (1 - ramp(time, .40, 1.42)) * Number(phase === 0);
-  const zoom = 1 + firstShot * (compact ? .31 : .37) + push * (compact ? .19 : .29) - resolve * (compact ? .05 : .04);
-  const cameraX = (W / 2 - phoneX - 226) * firstShot - push * (compact ? 111 : 206);
-  const cameraY = -firstShot * 76 + push * 18 + resolve * 76;
-  const landingScale = landed ? 1 + .025 * Math.sin((time - land) * 19) * Math.exp(-(time - land) * 10) : 1;
-  const logo = ramp(time, 13.04, 13.66);
-  const seam = 1 - ramp(time, .02, .38) + ramp(time, landingEdit.loop, 15.93);
+  const opening = 1 - ramp(time, .19, .70);
+  const firstShot = 1 - ramp(time, .48, 1.42);
+  const zoom = 1 + firstShot * (compact ? .14 : .24) + push * (compact ? .14 : .23) - resolve * .03;
+  const cameraX = mix((compact ? 86 : 168) * firstShot, (W / 2 - phoneX) * zoom, opening) - push * (receiverX - W / 2) * zoom;
+  const cameraY = -firstShot * 37 + push * 12 + resolve * 17;
+  const landingScale = 1 + .017 * ramp(time, land - .06, land + .08) * (1 - ramp(time, land + .08, land + .36));
+  const loop = ramp(playhead, landingEdit.loop, 15.96);
+  const logo = ramp(playhead, landingEdit.brand, landingEdit.brand + .38) * (1 - loop);
+  const worldOpacity = 1 - ramp(playhead, landingEdit.brand - .12, landingEdit.brand + .24) + loop;
   const message = (i: number, w: number, playing = false, copied = false) => i === 3
     ? <VideoCard root={root} card={movie} video={meta.anchors['laptop-video']} width={w} playing={playing} />
     : <Native root={root} state={copied ? 'text-copied' : received[i]} crop={crops[i]} width={w} height={w * crops[i].height / crops[i].width} />;
@@ -103,11 +105,14 @@ export function LandingFilm() {
   return <LookContext.Provider value={{ theme: dark ? 'dark' : 'light', palette: 'accent', fidelity: 'realistic', layout: compact ? 'compact' : 'wide' }}>
     <div className={`sf-stage ss-stage sh-stage${dark ? ' sf-dark' : ''}`} style={{ width: W }} data-theme={dark ? 'dark' : 'light'} data-film-time={time}>
       <div className="sh-light" />
-      <div className="sh-world" style={{ transform: `translate3d(${cameraX}px,${cameraY}px,0) scale(${zoom})` }}>
-        <div className="sh-phone" style={pose(phoneX - arc * 32 - resolve * 12, 563 + arc * 29 + resolve * 26, (compact ? .79 : .88) * (1 - takeoff * .023 - resolve * .09), 17 - arc * 8, -7 + resolve * 3)}>
-          <Phone width={430} frame="soft" dark={dark}><Native root={root} actor="phone" state={time < send ? staged[phase] : sent[phase]} width={393} height={757} /></Phone>
+      <div className="sh-world" style={{ opacity: worldOpacity, transform: `translate3d(${cameraX}px,${cameraY}px,0) scale(${zoom})` }}>
+        <div className="sh-phone" style={pose(phoneX - arc * 15, 546 + arc * 11, (compact ? .77 : .85) * (1 - takeoff * .016 - resolve * .06), (dark ? 18 : 12) - arc * 8, dark ? -6 : -4)}>
+          <div className="sh-handset">
+            <Native root={root} actor="phone" state={time < send ? staged[phase] : sent[phase]} width={393} height={757} />
+            {opening > 0 && <div className="sh-launch" style={{ opacity: opening }}><img src={endMark} alt="" /></div>}
+          </div>
         </div>
-        <div className="sh-receiver" style={pose(receiverX + arc * 22, 512 - arc * 12, landingScale, -12 + push * 11 + resolve * 4, 3 - push * 2.6)}>
+        <div className="sh-receiver" style={{ ...pose(receiverX + arc * 9, 512 - arc * 5, landingScale, (dark ? -9 : -5) * (1 - push), (dark ? 2 : 1) * (1 - push)), opacity: 1 - opening }}>
           <Frame width={width}>
             <div className="sh-screen" style={{ width, height: receiverHeight }}>
               {display < 0 && <Native root={root} state="initial" width={width} height={receiverHeight} />}
@@ -116,20 +121,19 @@ export function LandingFilm() {
               </div>}
               {resolve > 0 && <div className="sh-grid" style={{ width }}>
                 {[0, 1, 2, 3].map((i, row) => {
-                  const p = ramp(time, landingEdit.resolve + landingEdit.receiptOffsets[row], 13.08 + landingEdit.receiptOffsets[row]);
-                  return <div key={i} style={{ opacity: p, transform: `translate3d(0,${(1 - p) * 38}px,0)` }}>{message(i, cell)}</div>;
+                  const p = ramp(time, landingEdit.resolve + landingEdit.receiptOffsets[row], 12.60 + landingEdit.receiptOffsets[row]);
+                  return <div key={i} style={{ opacity: p, transform: `translate3d(0,${(1 - p) * 22}px,0)` }}>{message(i, cell)}</div>;
                 })}
               </div>}
             </div>
           </Frame>
         </div>
         {inFlight && <div className="sh-flight" style={{
-          ...pose(mix(startX, receiverX + arc * 22, travel), mix(startY, endY, travel) - arc * flightHeights[phase] * (compact ? .88 : 1), mix(phase === 0 ? .31 : .21, 1, travel), mix(18, -1, travel), -arc * (phase === 1 ? 4 : 12)),
+          ...pose(mix(startX, receiverX + arc * 9, travel), mix(startY, endY, travel) - arc * flightHeights[phase] * (compact ? .88 : 1), mix(phase === 0 ? .31 : .21, 1, travel), mix(12, -1, travel), -arc * (phase === 1 ? 3 : 6)),
           opacity: ramp(time, send, send + .10) * (1 - ramp(time, land - .055, land)),
         }}>{message(phase, shotWidth(phase))}</div>}
       </div>
-      {logo > 0 && <div className="sh-mark" style={{ opacity: logo, transform: `translate3d(0,${(1 - logo) * 18}px,0)` }}><ShareTextsLogo size={64} />ShareTexts</div>}
-      {seam > 0 && <div className="sh-seam" style={{ opacity: seam }}><img src="/film/out/story-fixtures/Cover%20photo.jpg" draggable={false} /></div>}
+      {logo > 0 && <div className="sh-mark" style={{ opacity: logo, transform: `scale(${.96 + .04 * logo})` }}><img src={endMark} alt="" />ShareTexts</div>}
     </div>
   </LookContext.Provider>;
 }

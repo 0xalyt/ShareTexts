@@ -46,7 +46,7 @@ export function writeLandingScore(file) {
   chord(3.7, 3.36, [55, 110, 164.81], .038);
   chord(6.75, 3.36, [87.31, 130.81, 174.61], .041);
   chord(9.45, 3.88, [49, 98, 146.83], .041);
-  chord(12.48, 3.18, [65.41, 130.81, 196, 261.63], .058);
+  chord(landingEdit.brand - .15, 2.10, [65.41, 130.81, 196, 261.63], .058);
   knock(.05, .19, -.19);
   pluck(.11, 196, .16, -.26, .89);
   for (const { send, land, note } of landingTransfers) {

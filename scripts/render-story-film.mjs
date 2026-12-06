@@ -16,7 +16,7 @@ const phone = process.env.FILM_FRAMING === 'phone';
 const edit = process.env.FILM_EDIT || 'landing';
 if (!['landing', 'vertical'].includes(edit)) throw Error('FILM_EDIT must be landing or vertical');
 const vertical = edit === 'vertical';
-const family = `${vertical ? 'launch-v10' : 'landing-v11'}-${theme}${!vertical && phone ? '-mobile' : ''}`;
+const family = `${vertical ? 'launch-v10' : 'landing-v12'}-${theme}${!vertical && phone ? '-mobile' : ''}`;
 const out = path.resolve(`film/out/${family}`);
 // A preview must not overwrite the delivery family before design approval.
 const web = process.env.FILM_PREVIEW ? path.join(out, 'preview') : path.resolve('public/film');
@@ -29,7 +29,7 @@ if (![24, 30, 60].includes(fps)) throw Error('FILM_FPS must be 24, 30 or 60');
 // All other source frames must already exist; never silently encode holes.
 const range = process.env.FILM_RANGE?.split(':').map(Number) || [0, duration];
 if (range.length !== 2 || range.some(t => !Number.isFinite(t)) || range[0] < 0 || range[1] > duration || range[0] >= range[1]) throw Error('FILM_RANGE must be start:end seconds within 0:30');
-const probes = vertical ? [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 23.65, 23.9, 24, 24.15, 24.3, 24.4, 25.7, 27.3, 28.8, 29.8] : [0, .66, 1.08, 1.53, 1.88, 1.94, 2.6, 4.58, 4.86, 5.5, 7.05, 7.36, 9.45, 10.18, 11.7, 12.8, 14, 15.8, 15.98];
+const probes = vertical ? [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 23.65, 23.9, 24, 24.15, 24.3, 24.4, 25.7, 27.3, 28.8, 29.8] : [0, .66, 1.34, 1.68, 2.14, 2.6, landingPosterTime, 4.58, 4.86, 5.5, 7.05, 7.36, 9.45, 10.18, 11.7, 12.8, 14, 15.8, 15.98];
 // Bounded previews must never reuse frames captured at a different FPS.
 const frames = path.join(out, `frames-${fps}fps`);
 mkdirSync(out, { recursive: true });

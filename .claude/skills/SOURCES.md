@@ -6,6 +6,10 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 
 | Skill | Upstream repository URL + path | License | Clone commit SHA |
 |---|---|---|---|
+| ambition | https://github.com/sorrycc/skills — `skills/ambition` | MIT | `6a615802624ca3dd38733b193ba4d42a433a09a5` |
+| be-delusional | https://github.com/DannyMac180/skills — `be-delusional` | MIT | `d0ec029b8eccb4ac4acbc0dbafe42ff8d6b4ca34` |
+| extract-taste | https://github.com/ibelick/skills — `skills/extract-taste` | MIT | `aa3806d9817883d1c9d7a0a31d14d22d2da06571` |
+| fix-layout-shift | https://github.com/emilkowalski/skills — `skills/fix-layout-shift` | MIT | `f2a50de0df80919bea4a498af1c7d2b38bce5ebf` |
 | animate | https://github.com/emilkowalski/skills — `skills/animate` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | animation-performance | https://github.com/emilkowalski/skills — `skills/animation-performance` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | animation-vocabulary | https://github.com/emilkowalski/skills — `skills/animation-vocabulary` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
