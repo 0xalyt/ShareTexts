@@ -532,9 +532,17 @@ async function runPassOnce(now: number): Promise<OutboxRun> {
         continue;
       }
 
-      const reader = await payloadReader(item.itemId);
+      // Inside its own try: a rejecting IndexedDB read must poison only THIS
+      // item. Before, the throw escaped the per-item handling below and
+      // aborted the whole pass — one corrupted store blocked every later send.
+      let reader: Awaited<ReturnType<typeof payloadReader>> = null;
+      try {
+        reader = await payloadReader(item.itemId);
+      } catch {
+        reader = null;
+      }
       if (!reader) {
-        await putItem({ ...item, state: 'failed', error: 'NO_PAYLOAD' });
+        await putItem({ ...item, state: 'failed', error: 'NO_PAYLOAD' }).catch(() => {});
         failed += 1;
         continue;
       }

@@ -552,7 +552,7 @@ export class Space extends DurableObject<Env> {
     if (code) await this.ctx.storage.put('space-code', code);
     // Creator joins as the first member under their manage identity.
     await this.registerMember(this.space.creatorId, sanitizeMemberName(request.headers.get('x-device-name')), now);
-    log('space created', spaceId.slice(0, 8), 'code', code, 'closes', new Date(this.space.expiresAt).toISOString());
+    log('space created', spaceId.slice(0, 8), code ? 'with-code' : 'no-code', 'closes', new Date(this.space.expiresAt).toISOString());
     return json({
       spaceId, token, manageKey: manage, name: this.space.name, code,
       createdAt: this.space.createdAt, expiresAt: this.space.expiresAt, reminderAt,
@@ -710,7 +710,7 @@ export class Space extends DurableObject<Env> {
     await this.ctx.storage.put('item:' + itemId, meta);
     await this.ctx.storage.delete('pending:' + itemId);
     this.broadcast('item_added', { item: meta });
-    log('direct upload complete', meta.name, meta.size);
+    log('direct upload complete', meta.size);
     return json({ item: meta });
   }
 
@@ -780,7 +780,7 @@ export class Space extends DurableObject<Env> {
       await this.ctx.storage.put('item:' + itemId, meta);
       await this.ctx.storage.delete('upload:' + itemId);
       this.broadcast('item_added', { item: meta });
-      log('multipart complete', meta.name, meta.size, ourParts.length, 'parts');
+      log('multipart complete', meta.size, ourParts.length, 'parts');
       return json({ item: meta });
     } catch (e) {
       log('multipart complete failed', itemId, e instanceof Error ? e.message : e);
