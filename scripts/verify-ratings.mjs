@@ -91,6 +91,11 @@ try {
   await post({ id: first, stars: 4, handle: 'same' });
   await post({ id: second, stars: 4, handle: 'same' });
   assert.deepEqual((await read()).raters, ['same'], 'Repeated public handles are shown once');
+  await post({ id: second, stars: 4, handle: '' });
+  assert.deepEqual((await read()).raters, ['same'], 'Another browser cannot claim and then remove an existing approved public profile');
+  assert.equal(values.get('ratings:public')[0].id, first, 'The original opt-in retains its browser identity');
+  await post({ id: first, stars: 4, handle: '' });
+  assert.deepEqual((await read()).raters, [], 'The original browser can still remove its own approved profile');
   for (let i = 0; i < 14; i++) await post({ id: crypto.randomUUID(), stars: 4, handle: 'person' + i });
   assert.equal((await read()).raters.length, 12, 'Public avatar row storage stays bounded');
   assert.equal((await metrics.fetch(new Request('https://internal/ratings', { method: 'DELETE' }))).status, 405);

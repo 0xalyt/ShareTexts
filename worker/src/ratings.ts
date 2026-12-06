@@ -91,8 +91,10 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
       const previous = await transaction.get<number>(key);
       const tally = await transaction.get<{ sum: number; count: number }>(TOTAL_KEY) ?? { sum: 0, count: 0 };
       const next = { sum: tally.sum - (previous ?? 0) + stars, count: tally.count + (previous === undefined ? 1 : 0) };
-        const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => approved.has(rater.handle) && rater.id !== id && rater.handle !== handle);
-        if (handle) raters.unshift({ id, handle });
+      // Another browser typing an approved handle must not replace the
+      // existing opt-in's token and gain the ability to remove that entry.
+      const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => approved.has(rater.handle) && rater.id !== id);
+      if (handle && !raters.some(rater => rater.handle === handle)) raters.unshift({ id, handle });
       raters.splice(12);
       await transaction.put({ [key]: stars, [TOTAL_KEY]: next, [PUBLIC_KEY]: raters });
       return { count: next.count, average: next.sum / next.count, raters: visible(raters).map(rater => rater.handle) };
