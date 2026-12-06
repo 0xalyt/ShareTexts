@@ -25,7 +25,8 @@
 import {
   buildAad, deriveItemKey, openChunk, sealChunk, randomBytes,
 } from './seal';
-import { Sha256Stream, hexOf } from '../sha256';
+import { Sha256Stream } from '../sha256';
+import { hexOf } from '../binaryUtils';
 
 /**
  * Plaintext per chunk. The Worker caps one sealed chunk at 1 MiB; 4 KiB of

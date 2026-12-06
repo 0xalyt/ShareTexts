@@ -17,7 +17,8 @@
  */
 
 import { initFile, uploadStatus, spaceApiBase, localCreds, headers } from './api';
-import { Sha256Stream, hexOf } from '../sha256';
+import { Sha256Stream } from '../sha256';
+import { hexOf } from '../binaryUtils';
 import type { SpaceItem } from './types';
 
 export type UploadPhase = 'preparing' | 'uploading' | 'verifying' | 'ready' | 'failed' | 'cancelled' | 'paused';
