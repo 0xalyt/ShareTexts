@@ -1211,7 +1211,7 @@ export class Room extends DurableObject<Env> {
 
   private async handleJoinWithCode(cid: string, id?: string, payload?: { code?: unknown; pid?: unknown; v?: unknown; signPub?: unknown }) {
     const r = await this.loadRoom();
-    if (!r || r.participants.some((p) => p.cid === cid)) {
+    if (!r) {
       return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
     }
     const code = payload?.code;
@@ -1235,7 +1235,6 @@ export class Room extends DurableObject<Env> {
       await this.metric('joins.failed:invalid_code');
       return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
     }
-    r.codeFails = 0;
     let pid = this.pidFrom(payload);
     let signPub: string | undefined;
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
@@ -1246,6 +1245,12 @@ export class Room extends DurableObject<Env> {
       }
       pid = await deviceIdFromSignPub(signPub);
     }
+    const seated = r.participants.find(p => p.cid === cid);
+    if (seated && seated.pid === pid) {
+      return this.ackOk(cid, id, { roomId: r.roomId, createdAt: r.codeAnchor, stayConnected: !!r.stayConnected, participantId: seated.pid, myParticipantId: seated.pid, roster: this.rosterSnapshot(r), ...this.credentialAck(r, seated) });
+    }
+    if (seated) return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
+    r.codeFails = 0;
     const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub);
     if (slot === 'full') {
       await this.metric('joins.failed:room_full');

@@ -736,8 +736,8 @@ try {
     }
     const writerReleases = [], writtenOffsets = [];
     const writable = { close: async () => {}, write: async command => { writtenOffsets.push(command.position); } };
-    const pendingDiskHandle = { createWritable: () => new Promise(resolve => { writerReleases.push(() => resolve(writable)); }), remove: async () => {} };
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => pendingDiskHandle }) } } });
+    const pendingDiskHandle = { createWritable: () => new Promise(resolve => { writerReleases.push(() => resolve(writable)); }) };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => pendingDiskHandle, removeEntry: async () => {} }) } } });
     const initializingReceiver = new PeerManager('initializing-disk', 'secret', false, key);
     initializingReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
     initializingReceiver.routeControl({ type: 'hello', features: ['file-offer-v1'] });
