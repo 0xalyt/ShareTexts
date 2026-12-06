@@ -8,7 +8,11 @@ export async function verifyLandingActivity(browser, base) {
     ['missing', undefined, false], ['invalid', '123', false],
     ['unavailable', null, false],
   ]) {
-    const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' });
+    const context = await browser.newContext({
+      serviceWorkers: 'block',
+      reducedMotion: 'reduce',
+      viewport: { width: 390, height: 844 },
+    });
     try {
       // Stub the probe even if the local backend is unavailable. Nothing in
       // this test is allowed to reach a production service.
@@ -32,16 +36,18 @@ export async function verifyLandingActivity(browser, base) {
       await page.goto(base, { waitUntil: 'domcontentloaded' });
       await page.getByTestId('home-send').waitFor();
       const activity = page.getByTestId('landing-activity');
-      await page.setViewportSize({ width: 390, height: 844 });
       const story = page.locator('.landing-story');
-      const initialTop = await story.evaluate(el => el.offsetTop);
+      await story.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const storyTop = () => story.evaluate(el => el.getBoundingClientRect().top);
+      const initialTop = await storyTop();
       releaseProbe();
       if (visible) {
         await activity.waitFor();
         assert.equal(await activity.locator('strong').innerText(), new Intl.NumberFormat('en').format(value));
         assert.match(await activity.innerText(), /rooms created/);
         assert.equal(requests, 1, 'the total reuses the single boot probe');
-        assert.equal(await story.evaluate(el => el.offsetTop), initialTop, 'the delayed total does not move the next section');
+        assert.equal(await storyTop(), initialTop, 'the delayed total does not move the next section');
       } else {
         // Invalid/missing probes can trigger the transport's existing retry.
         // Allow it to settle before observing that no placeholder is shown.
