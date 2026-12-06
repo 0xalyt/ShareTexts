@@ -2,6 +2,8 @@
 
 Written 2026-11-30, updated 2026-12-06 after the hardening and zero-knowledge work landed. Sources are linked inline. No usage numbers are quoted because none are public yet; where a number matters, the plan says how to measure it.
 
+See [Positioning, proof and ad engineering](positioning-proof-and-ads.md) for the second brief’s competitor comparisons, on-site proof, and distribution scripts.
+
 ## 1. What ShareTexts is for
 
 - **Product:** a browser page that moves text, links, photos, videos and files between any two devices. No app, no account.

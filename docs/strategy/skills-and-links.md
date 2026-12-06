@@ -92,3 +92,9 @@ One line each: what I took from it and where it went. "Other session" means the 
 - [Ibelick skills](https://github.com/ibelick/skills) — Loaded the photography and metadata skills.
 - [Marked connector](https://marked.dev/api/mcp) — Dropped by Garv; not opened or installed.
 - [Marked authorization callback](https://marked.dev/auth/connected) — Part of the dropped connector; not opened.
+
+## Second brief sources
+
+- [Field Notes by Brycent: I Studied Three $1B Startups](https://youtu.be/sTcizRL5-8c) — Transcript read; Cursor’s local adoption, Lovable’s visible results, and Higgsfield’s creator experiments inform [section 3](positioning-proof-and-ads.md#3-what-the-video-taught-us-field-notes-by-brycent-i-studied-three-1b-startups-youtubestcizrl5-8c) of the positioning plan.
+- [Raj Shamani FO589 on Spotify](https://open.spotify.com/episode/4BP5p7B1OHEK25qxSN0a1Y) — No Spotify transcript; read the transcript of [the same episode’s YouTube upload](https://youtu.be/8ol3j7o1U7o). [Section 6](positioning-proof-and-ads.md#6-the-podcast-studied-last-raj-shamani-fo589-with-sachin-puri-newfold-digital-bluehost-hostgator) applies its lesson on agent traffic to both comparison FAQs.
+- [AlterSend findings](https://app.devin.ai/attachments/182a99c7-8ab4-4962-af80-2521820916f5/altersend-findings.md) — Batch consent and saving, the receive-only browser flow, and native sharing limits inform the competitor comparison in [section 1](positioning-proof-and-ads.md#1-who-we-are-up-against-and-where-we-honestly-win).
