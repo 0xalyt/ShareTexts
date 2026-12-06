@@ -12,6 +12,7 @@ import { nearbyPresence } from './nearby';
 import { productEvent } from './telemetry';
 import { sanitizeDeviceName } from './utils';
 import { recordConnection, recordPartnerSeen } from './pairing';
+import { revokeAttachmentUrl } from './attachmentUrls';
 // Round 03 decomposition: focused session modules (behavior moved verbatim).
 import { sanitizeStoredMessages, type StoredSession } from './session/persistence';
 import { useRoomRuntime } from './session/RoomRuntime';
@@ -1539,7 +1540,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     for (const m of messagesRef.current) {
       if (m.attachment?.url) {
-        try { URL.revokeObjectURL(m.attachment.url); } catch { /* noop */ }
+        try { revokeAttachmentUrl(m.attachment.url); } catch { /* noop */ }
       }
     }
     // 5. Clear localStorage FIRST — this prevents auto-resume on next load.

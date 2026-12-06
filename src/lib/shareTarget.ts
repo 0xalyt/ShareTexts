@@ -22,22 +22,26 @@ export function takeSharedItems(id: string): Promise<SharedItems> {
   const existing = reads.get(id);
   if (existing) return existing;
   const read = (async () => {
-    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid share');
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) throw new Error('Invalid share');
     const cache = await caches.open(CACHE);
     const base = `${location.origin}/__share/${id}/`;
     try {
-    const manifest = await cache.match(base + 'meta');
-    if (!manifest) throw new Error('Share expired');
-    const meta = await manifest.json() as { at: number; text: string; files: { name: string; type: string }[] };
-    if (Date.now() - meta.at > 10 * 60_000) {
-      throw new Error('Share expired');
-    }
-    const files = await Promise.all(meta.files.map(async (file, i) => {
-      const response = await cache.match(base + i);
-      if (!response) throw new Error('Missing shared file');
-      return new File([await response.blob()], file.name, { type: file.type });
-    }));
-    return { text: meta.text, files };
+      const manifest = await cache.match(base + 'meta');
+      if (!manifest) throw new Error('Share expired');
+      const meta = await manifest.json() as { at: number; text: string; files: { name: string; type: string }[] } | null;
+      if (!meta || !Number.isFinite(meta.at) || Date.now() - meta.at >= 10 * 60_000) {
+        throw new Error('Share expired');
+      }
+      if (typeof meta.text !== 'string' || !Array.isArray(meta.files) ||
+          !meta.files.every(file => file && typeof file.name === 'string' && file.name && typeof file.type === 'string')) {
+        throw new Error('Invalid share');
+      }
+      const files = await Promise.all(meta.files.map(async (file, i) => {
+        const response = await cache.match(base + i);
+        if (!response) throw new Error('Missing shared file');
+        return new File([await response.blob()], file.name, { type: file.type });
+      }));
+      return { text: meta.text, files };
     } finally {
       await Promise.all((await cache.keys()).filter(r => r.url.startsWith(base)).map(r => cache.delete(r)));
     }

@@ -62,6 +62,8 @@ export function SendScreen({
   onCopyCode,
   shareUrl,
   onShareLink,
+  canShareLink,
+  copiedLink,
 }: {
   secret?: string;
   createdAt?: number;
@@ -73,8 +75,9 @@ export function SendScreen({
   onNewCode?: () => void;
   onCopyCode: () => void;
   shareUrl: string;
-  /** Async where the platform has a share sheet — the morph waits for it. */
   onShareLink: () => void | Promise<void>;
+  canShareLink: boolean;
+  copiedLink: boolean;
 }) {
   const { t } = useI18n();
 
@@ -262,14 +265,12 @@ export function SendScreen({
               {shareUrl}
             </p>
           </div>
-          {/* The morph pill: sharing is an action with a real answer — the
-              native sheet (or the clipboard) settles it, so the button folds
-              into a loader and opens back up as "Copied". Platform state is
-              untouched: same handler, same testid, same label string. */}
           <MorphButton
-            label={t('create.shareLink')}
+            label={t(canShareLink ? 'action.systemShare' : 'space.copyLink')}
             doneLabel={t('create.copied')}
-            icon={<Share2 className="w-4 h-4" aria-hidden />}
+            state={copiedLink ? 'done' : 'idle'}
+            icon={canShareLink ? <Share2 className="w-4 h-4" aria-hidden /> : <Copy className="w-4 h-4" aria-hidden />}
+            disabled={!shareUrl}
             onPress={onShareLink}
             radius={12}
             className="mt-3 w-full min-h-[44px] text-[16px] [@media(max-height:520px)]:mt-2 [@media(max-height:520px)]:text-[13px]"
@@ -325,13 +326,13 @@ export function SendScreen({
               <WifiOff className="mt-0.5 w-4 h-4 shrink-0 text-status-danger-ink dark:text-status-danger-ink-dark" aria-hidden />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] leading-snug text-apple-ink dark:text-white/85">{shownError.text}</p>
-                <button
+                {onRetry && <button
                   onClick={onRetry}
                   className="press mt-2 min-h-[44px] min-w-[44px] text-[13px] font-medium text-[#c2410c] dark:text-[#ffb340] underline underline-offset-2"
                   data-testid="send-retry"
                 >
                   {t('common.tryAgain')}
-                </button>
+                </button>}
               </div>
             </div>
           )}

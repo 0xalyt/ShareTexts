@@ -109,7 +109,7 @@ export function MessageActions({
   const rows = [
     { key: 'copy', icon: <Copy className="w-4 h-4" />, label: t('msg.copy'), run: onCopy },
     ...(onSave ? [{ key: 'save', icon: <Download className="w-4 h-4" />, label: t('action.download'), run: onSave }] : []),
-    ...(onShare ? [{ key: 'share', icon: <Share2 className="w-4 h-4" />, label: t('msg.share'), run: onShare }] : []),
+    ...(onShare ? [{ key: 'share', icon: <Share2 className="w-4 h-4" />, label: t('action.systemShare'), run: onShare }] : []),
     { key: 'select', icon: <CheckSquare className="w-4 h-4" />, label: t('msg.select'), run: onSelect },
     ...(canDelete && onDelete
       ? [{ key: 'delete', icon: <Trash2 className="w-4 h-4" />, label: t('msg.deleteLocal'), run: onDelete, destructive: true, hint: t('msg.deleteLocalHint') }]

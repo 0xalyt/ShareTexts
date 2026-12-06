@@ -35,6 +35,7 @@ import type { MsgKey } from '../lib/messages/types';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { TriLineGlyph } from '../components/TriLineGlyph';
 import { ShareMenu } from '../components/ShareMenu';
+import { canSystemShare, trySystemShare } from '../lib/systemShare';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
 import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
@@ -765,14 +766,19 @@ function ShareSheet({ open, spaceId, token, code, onClose }: { open: boolean; sp
   };
   // Native share is the fastest exit where the platform offers it; the
   // sheet never forces it — copy and QR are always here as equivalents.
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const shareData = { title: 'ShareTexts', text: code ? t('space.codeDisplayLabel') + ': ' + formatSpaceCode(code) : undefined, url: link };
   const nativeShare = async () => {
-    try {
-      await navigator.share({ title: 'ShareTexts', text: code ? t('space.codeDisplayLabel') + ': ' + formatSpaceCode(code) : undefined, url: link });
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) setCopyFailed('link');
-    }
+    if (!await trySystemShare(shareData)) await copy('link');
   };
+  const shareButton = canSystemShare(shareData) && (
+    <button
+      onClick={() => void nativeShare()}
+      className="flex-[1_1_120px] px-3 py-2 min-h-[44px] rounded-[12px] inline-flex items-center justify-center gap-2 text-[13px] font-medium text-apple-ink dark:text-white/80 bg-white dark:bg-white/[0.05] border border-apple-divider dark:border-white/[0.1] hover:border-apple-ink/25 dark:hover:border-white/25 transition-colors"
+      data-testid="space-share-native"
+    >
+      <Share2 className="w-4 h-4 shrink-0" aria-hidden /> {t('action.systemShare')}
+    </button>
+  );
   return (
     <OverlaySheet open={open} onClose={onClose} label={t('space.share')} maxWidth={420} testId="space-share">
       <h2 className="text-[17px] font-medium text-apple-ink dark:text-white">{t('space.share')}</h2>
@@ -803,15 +809,7 @@ function ShareSheet({ open, spaceId, token, code, onClose }: { open: boolean; sp
               >
                 <QrCode className="w-4 h-4 shrink-0" aria-hidden /> {t(showQr ? 'space.hideQr' : 'space.showQr')}
               </button>
-              {canNativeShare && (
-                <button
-                  onClick={() => void nativeShare()}
-                  className="flex-[1_1_120px] px-3 py-2 min-h-[44px] rounded-[12px] inline-flex items-center justify-center gap-2 text-[13px] font-medium text-apple-ink dark:text-white/80 bg-white dark:bg-white/[0.05] border border-apple-divider dark:border-white/[0.1] hover:border-apple-ink/25 dark:hover:border-white/25 transition-colors"
-                  data-testid="space-share-native"
-                >
-                  <Share2 className="w-4 h-4 shrink-0" aria-hidden /> {t('space.share')}
-                </button>
-              )}
+              {shareButton}
             </div>
             {showQr && (
               <div id="space-invite-qr" className="mt-4 flex justify-center rounded-[16px] bg-white p-4">
@@ -822,7 +820,10 @@ function ShareSheet({ open, spaceId, token, code, onClose }: { open: boolean; sp
             )}
           </>
         ) : (
-          <p className="mt-1.5 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('space.shareHint')}</p>
+          <>
+            <p className="mt-1.5 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('space.shareHint')}</p>
+            {shareButton && <div className="mt-2 flex">{shareButton}</div>}
+          </>
         )}
         <button
           onClick={() => void copy('link')}
@@ -936,19 +937,6 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
     setComposer('');
     client.addTextItem(text, isUrlLike(text) ? 'link' : 'text')
       .catch(() => { setComposer(text); showNotice(t('space.errAdd')); });
-  };
-
-  const shareSpace = async () => {
-    const link = spaceShareLink(spaceId, localToken);
-    if (typeof navigator !== 'undefined' && 'share' in navigator) {
-      try { await navigator.share({ text: link }); return; } catch { /* cancelled → try clipboard */ }
-    }
-    try {
-      await navigator.clipboard.writeText(link);
-      showNotice(t('space.copied'));
-    } catch {
-      showNotice(t('composer.copyFailed'));
-    }
   };
 
   if (conn === 'closed') {
