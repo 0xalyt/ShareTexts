@@ -284,7 +284,7 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-footer-top { display: grid; grid-template-columns: 2fr repeat(3,minmax(0,1fr)); gap: 32px; }
 .landing-footer-brand p { max-width: 28ch; margin-top: 16px; font-size: 16px; line-height: 1.6; color: var(--color-apple-ink-muted); }
 .landing-footer-top h3 { font-size: 16px; font-weight: 600; margin-bottom: 8px; }
-.landing-footer-top :is(a,button) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; font-size: 14px; color: var(--color-apple-ink-muted); overflow-wrap: anywhere; }
+.landing-footer-top :is(a,button) { display: inline-flex; align-items: center; justify-content: flex-start; min-width: 44px; min-height: 44px; max-width: 100%; padding: 0; text-align: start; font-size: 14px; color: var(--color-apple-ink-muted); overflow-wrap: anywhere; }
 .landing-footer-top :is(a,button):hover { color: var(--color-apple-ink); text-decoration: underline; text-underline-offset: 4px; }
 .landing-footer-wordmark { font-size: clamp(48px,14vw,168px); line-height: 1.2; letter-spacing: -.055em; font-weight: 500; margin-block: 48px 32px; text-align: center; user-select: none; }
 .landing-footer-credit { display: inline-flex; align-items: center; min-height: 44px; color: var(--color-apple-ink-muted); text-decoration: underline; text-underline-offset: 4px; }
@@ -306,11 +306,11 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-rating-score { font-size: 48px; line-height: 1.2; font-weight: 500; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
 .landing-rating-score small { font-size: 16px; letter-spacing: 0; color: var(--color-apple-ink-muted); margin-inline-start: 8px; }
 .landing-stars { display: flex; margin-block: 16px 8px; }
-.landing-stars button { display: grid; place-items: center; min-width: 48px; min-height: 48px; color: var(--color-apple-ink-muted); border-radius: 8px; }
+.landing-stars button { display: grid; place-items: center; min-width: 48px; min-height: 48px; color: var(--color-apple-ink-muted); border-radius: 8px; transition: transform var(--st-t-press) var(--ease-out); }
 .landing-stars button[data-filled="true"] { color: var(--color-ember-ink); }
 .landing-stars svg { width: 32px; height: 32px; }
 .landing-stars button[data-filled="true"] svg { fill: currentColor; }
-.landing-stars button:disabled { cursor: wait; opacity: .6; }
+.landing-stars button:disabled { cursor: wait; }
 .landing-rating-status { min-height: 48px; max-width: 36ch; }
 @media (min-width:1024px) { .landing-footer-inner { padding-inline: 32px; } }
 @media (min-width:1536px) { .landing-footer-inner { padding-inline: 48px; } }

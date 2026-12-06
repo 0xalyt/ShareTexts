@@ -11,9 +11,12 @@ const writes = new WeakMap<DurableObjectStorage, Promise<unknown>>();
 /** Optional public identity is separate from the numeric browser vote. Never
  * return browser IDs. An operator can hide an abusive handle without editing
  * stored votes via the comma-separated RATING_BLOCKED_HANDLES Worker variable. */
-export async function ratings(request: Request, storage: DurableObjectStorage, blocklist = '', allowNewVote: () => Promise<boolean> = async () => false): Promise<Response> {
+export async function ratings(request: Request, storage: DurableObjectStorage, blocklist = '', approvedHandles = '', allowNewVote: () => Promise<boolean> = async () => false): Promise<Response> {
   const blocked = new Set(blocklist.toLowerCase().split(',').map(value => value.trim().replace(/^@/, '')));
-  const visible = (raters: Rater[]) => raters.filter(rater => !blocked.has(rater.handle));
+  // A typed handle does not prove ownership or consent. Fail closed when the
+  // operator's public-profile allowlist is absent, including for old rows.
+  const approved = new Set(approvedHandles.toLowerCase().split(',').map(value => value.trim().replace(/^@/, '')).filter(value => HANDLE.test(value)));
+  const visible = (raters: Rater[]) => raters.filter(rater => approved.has(rater.handle) && !blocked.has(rater.handle));
   const url = new URL(request.url);
   if (url.pathname.startsWith('/ratings/avatar/')) {
     if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405);
@@ -76,7 +79,8 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
     || (body.handle !== undefined && (typeof body.handle !== 'string' || (body.handle !== '' && !HANDLE.test(body.handle))))) return json({ error: 'bad request' }, 400);
   const id = body.id.toLowerCase();
   const stars = body.stars;
-  const handle = typeof body.handle === 'string' ? body.handle.toLowerCase() : '';
+  const candidate = typeof body.handle === 'string' ? body.handle.toLowerCase() : '';
+  const handle = approved.has(candidate) ? candidate : '';
   if (handle && blocked.has(handle)) return json({ error: 'bad request' }, 400);
   const write = (writes.get(storage) ?? Promise.resolve()).then(async () => {
     const key = 'ratings:vote:' + id;
@@ -87,8 +91,8 @@ export async function ratings(request: Request, storage: DurableObjectStorage, b
       const previous = await transaction.get<number>(key);
       const tally = await transaction.get<{ sum: number; count: number }>(TOTAL_KEY) ?? { sum: 0, count: 0 };
       const next = { sum: tally.sum - (previous ?? 0) + stars, count: tally.count + (previous === undefined ? 1 : 0) };
-      const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => rater.id !== id && rater.handle !== handle);
-      if (handle) raters.unshift({ id, handle });
+        const raters = (await transaction.get<Rater[]>(PUBLIC_KEY) ?? []).filter(rater => approved.has(rater.handle) && rater.id !== id && rater.handle !== handle);
+        if (handle) raters.unshift({ id, handle });
       raters.splice(12);
       await transaction.put({ [key]: stars, [TOTAL_KEY]: next, [PUBLIC_KEY]: raters });
       return { count: next.count, average: next.sum / next.count, raters: visible(raters).map(rater => rater.handle) };

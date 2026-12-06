@@ -34,7 +34,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.rating.limited": "Demasiadas avaliações. Tenta novamente mais tarde.",
   "home.rating.choose": "Escolha uma estrela para avaliar o ShareTexts.",
   "home.rating.handle": "Nome no X (opcional)",
-  "home.rating.public": "O teu nome e foto pública do X aparecerão aqui. Os nomes não são verificados. Apaga e guarda para remover.",
+  "home.rating.public": "Só aparecem perfis aprovados. A tua avaliação conta com ou sem nome de utilizador. Apaga e guarda para remover um perfil.",
   "home.rating.invalidHandle": "Usa 1 a 15 letras, números ou sublinhados.",
   "home.rating.update": "Guardar alterações",
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",

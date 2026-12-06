@@ -29,7 +29,7 @@ export class Metrics extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === '/ratings' || url.pathname.startsWith('/ratings/avatar/')) {
-      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES, async () => {
+      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES, this.env.RATING_APPROVED_HANDLES, async () => {
         const ip = request.headers.get('X-Rating-IP') ?? 'unknown';
         if (ip === 'unknown') return true; // Same local/IP-less policy as the edge.
         try {

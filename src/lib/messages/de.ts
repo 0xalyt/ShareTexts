@@ -21,7 +21,7 @@ const de: Dict = {
   "home.rating.limited": "Zu viele Bewertungen. Bitte versuche es später erneut.",
   "home.rating.choose": "Wähle einen Stern, um ShareTexts zu bewerten.",
   "home.rating.handle": "X-Nutzername (optional)",
-  "home.rating.public": "Dein Nutzername und öffentliches X-Foto erscheinen hier. Nutzernamen sind nicht verifiziert. Zum Entfernen leeren und speichern.",
+  "home.rating.public": "Hier erscheinen nur freigegebene Profile. Deine Bewertung zählt mit oder ohne Nutzernamen. Zum Entfernen leeren und speichern.",
   "home.rating.invalidHandle": "Nutze 1–15 Buchstaben, Zahlen oder Unterstriche.",
   "home.rating.update": "Änderungen speichern",
   "activity.complete": "Übertragung abgeschlossen",

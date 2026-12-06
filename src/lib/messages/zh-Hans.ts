@@ -21,7 +21,7 @@ const zh: Dict = {
   "home.rating.limited": "评分次数过多，请稍后再试。",
   "home.rating.choose": "选择星星，为 ShareTexts 评分。",
   "home.rating.handle": "X 用户名（可选）",
-  "home.rating.public": "你的用户名和 X 公开头像将显示在这里。用户名未经验证。清空并保存即可移除。",
+  "home.rating.public": "这里只显示已获批准的个人资料。无论是否填写用户名，评分都会计入。清空并保存即可移除资料。",
   "home.rating.invalidHandle": "请使用 1–15 个英文字母、数字或下划线。",
   "home.rating.update": "保存更改",
   "activity.complete": "传输完成",

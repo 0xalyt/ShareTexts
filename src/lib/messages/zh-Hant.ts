@@ -33,7 +33,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.rating.limited": "評分次數過多，請稍後再試。",
   "home.rating.choose": "選擇星星，為 ShareTexts 評分。",
   "home.rating.handle": "X 使用者名稱（選填）",
-  "home.rating.public": "你的使用者名稱與 X 公開頭像會顯示在這裡。名稱未經驗證。清空並儲存即可移除。",
+  "home.rating.public": "這裡只顯示已獲核准的個人資料。無論是否填寫使用者名稱，評分都會計入。清空並儲存即可移除資料。",
   "home.rating.invalidHandle": "請使用 1–15 個英文字母、數字或底線。",
   "home.rating.update": "儲存變更",
   'install.body': "下次從主畫面直接開啟 ShareTexts。",

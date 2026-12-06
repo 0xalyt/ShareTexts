@@ -24,7 +24,8 @@ try {
     },
   };
   const ctx = { storage };
-  let metrics = new Metrics(ctx, {});
+  const approvedFixtures = { RATING_APPROVED_HANDLES: ['alice', 'bob', 'charlie', 'abuse', 'same', ...Array.from({ length: 14 }, (_, i) => 'person' + i)].join(',') };
+  let metrics = new Metrics(ctx, { RATING_BLOCKED_HANDLES: 'github' });
   const read = () => metrics.fetch(new Request('https://internal/ratings')).then(response => response.json());
   const post = body => metrics.fetch(new Request('https://internal/ratings', { method: 'POST', headers: { 'X-Rating-New-Allowed': '1' }, body: typeof body === 'string' ? body : JSON.stringify(body) }));
   const first = crypto.randomUUID();
@@ -32,7 +33,8 @@ try {
   assert.deepEqual(await read(), { count: 0, average: null, raters: [] });
   assert.deepEqual(await (await post({ id: first, stars: 5 })).json(), { count: 1, average: 5, raters: [] });
   assert.deepEqual(await (await post({ id: first, stars: 2 })).json(), { count: 1, average: 2, raters: [] });
-  assert.deepEqual(await (await post({ id: second, stars: 4 })).json(), { count: 2, average: 3, raters: [] });
+  assert.deepEqual(await (await post({ id: second, stars: 4, handle: 'github' })).json(), { count: 2, average: 3, raters: [] }, 'An unapproved handle counts as a vote but is never public');
+  assert.equal((await metrics.fetch(new Request('https://internal/ratings/avatar/github'))).status, 404, 'Unapproved handles cannot use the avatar proxy');
   assert.deepEqual(await (await post({ id: first.toUpperCase(), stars: 4 })).json(), { count: 2, average: 4, raters: [] });
   await Promise.all(Array.from({ length: 10 }, () => post({ id: crypto.randomUUID(), stars: 4 })));
   metrics = new Metrics(ctx, {});
@@ -41,23 +43,28 @@ try {
     assert.equal((await post(body)).status, 400, JSON.stringify(body));
   }
   assert.deepEqual(await read(), { count: 12, average: 4, raters: [] }, 'Rejected votes do not affect aggregate');
+  values.set('ratings:public', [{ id: first, handle: 'github' }]);
+  assert.deepEqual((await read()).raters, [], 'A missing allowlist also hides legacy public handles');
+  assert.equal((await metrics.fetch(new Request('https://internal/ratings/avatar/github'))).status, 404, 'A stored handle does not bypass approval');
+  metrics = new Metrics(ctx, approvedFixtures);
   assert.deepEqual(await (await post({ id: first, stars: 4, handle: 'Alice' })).json(), { count: 12, average: 4, raters: ['alice'] });
+  assert.ok(!values.get('ratings:public').some(rater => rater.handle === 'github'), 'Writes discard unapproved profile data');
   assert.deepEqual(await (await post({ id: first, stars: 4, handle: 'bob' })).json(), { count: 12, average: 4, raters: ['bob'] });
   for (const handle of ['https://evil.test', '<script>', 'x'.repeat(16), '@alice', 42, null]) assert.equal((await post({ id: first, stars: 4, handle })).status, 400);
   assert.equal(JSON.stringify(await read()).includes(first), false, 'Public snapshots must never expose browser identity tokens');
-  metrics = new Metrics(ctx, { RATING_BLOCKED_HANDLES: 'BOB, @abuse' });
+  metrics = new Metrics(ctx, { ...approvedFixtures, RATING_BLOCKED_HANDLES: 'BOB, @abuse' });
   assert.deepEqual((await read()).raters, [], 'Blocklist hides already submitted identities');
   assert.equal((await post({ id: first, stars: 4, handle: 'abuse' })).status, 400);
   const third = crypto.randomUUID();
   assert.deepEqual((await (await post({ id: third, stars: 3, handle: 'charlie' })).json()).raters, ['charlie'], 'An unrelated vote never exposes a blocked handle');
-  metrics = new Metrics(ctx, {});
+  metrics = new Metrics(ctx, approvedFixtures);
   assert.deepEqual((await read()).raters, ['charlie', 'bob'], 'A temporary block hides rather than deletes another browser opt-in');
   await post({ id: third, stars: 3, handle: '' });
-  metrics = new Metrics(ctx, { RATING_BLOCKED_HANDLES: 'bob' });
+  metrics = new Metrics(ctx, { ...approvedFixtures, RATING_BLOCKED_HANDLES: 'bob' });
   const avatar = handle => metrics.fetch(new Request('https://internal/ratings/avatar/' + handle));
   assert.equal((await avatar('bob')).status, 404);
   assert.equal((await avatar('https://evil.test')).status, 404);
-  metrics = new Metrics(ctx, {});
+  metrics = new Metrics(ctx, approvedFixtures);
   const originalFetch = globalThis.fetch;
   try {
     globalThis.fetch = async (url, options) => {
@@ -92,6 +99,7 @@ try {
   const { default: worker, Registry } = await import(pathToFileURL(workerFile).href);
   const registry = new Registry(ctx, {});
   const env = {
+    RATING_APPROVED_HANDLES: 'api_fixture',
     METRICS: { idFromName: name => name, get: () => metrics },
     REGISTRY: { idFromName: name => name, get: () => registry },
   };
@@ -123,5 +131,5 @@ try {
     assert.equal((await apiVote()).status, 429, 'Waiting a minute must not replenish the daily rating allowance');
     assert.equal((await read()).count, countBeforeLimit, 'Rejected submissions do not change the tally');
   } finally { Date.now = realNow; }
-  console.log('[verify-ratings] numeric votes, concurrency, persistence, public opt-in/removal, temporary moderation, safe avatar proxy, rejected payloads and daily edge quota passed');
+  console.log('[verify-ratings] numeric votes, concurrency, persistence, approved-profile opt-in/removal, unapproved vote privacy, temporary moderation, safe avatar proxy, rejected payloads and daily edge quota passed');
 } finally { await rm(dir, { recursive: true, force: true }); }

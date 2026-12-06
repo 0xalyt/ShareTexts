@@ -21,7 +21,7 @@ const es: Dict = {
   "home.rating.limited": "Demasiadas valoraciones. Inténtalo de nuevo más tarde.",
   "home.rating.choose": "Elige una estrella para valorar ShareTexts.",
   "home.rating.handle": "Usuario de X (opcional)",
-  "home.rating.public": "Tu usuario y foto pública de X aparecerán aquí. Los usuarios no están verificados. Bórralo y guarda para quitarlo.",
+  "home.rating.public": "Solo se muestran perfiles aprobados. Tu valoración cuenta con o sin usuario. Bórralo y guarda para quitar un perfil.",
   "home.rating.invalidHandle": "Usa entre 1 y 15 letras, números o guiones bajos.",
   "home.rating.update": "Guardar cambios",
   "activity.complete": "Transferencia completada",

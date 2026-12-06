@@ -1,6 +1,5 @@
 import { BrandLockup } from '../BrandLockup';
 import { LanguageMenu } from '../LanguageMenu';
-import { XProfileLink } from '../XProfileLink';
 import { InstallLink } from '../InstallLink';
 import { useI18n } from '../../lib/i18n';
 import type { MsgKey } from '../../lib/messages/types';
@@ -26,7 +25,7 @@ export function LandingFooter({ onJoin }: { onJoin: () => void }) {
         <p>© {new Date().getFullYear()} ShareTexts</p>
         <p>{t('footer.noApp')} · {t('footer.noAccount')} · {t('footer.devices')}</p>
         <a className="landing-footer-credit" href="https://unavatar.io" target="_blank" rel="noopener noreferrer">{t('footer.photos')}</a>
-        <div><LanguageMenu inline /><XProfileLink /><InstallLink /></div>
+        <div><LanguageMenu inline /><InstallLink /></div>
       </div>
     </div>
   </footer>;

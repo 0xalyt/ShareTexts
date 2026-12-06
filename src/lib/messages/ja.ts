@@ -21,7 +21,7 @@ const ja: Dict = {
   "home.rating.limited": "評価の送信が多すぎます。しばらくしてからお試しください。",
   "home.rating.choose": "星を選んでShareTextsを評価してください。",
   "home.rating.handle": "Xのユーザー名（任意）",
-  "home.rating.public": "ユーザー名とXの公開写真がここに表示されます。本人確認は行っていません。削除するには空欄にして保存してください。",
+  "home.rating.public": "承認されたプロフィールのみ表示されます。ユーザー名の有無にかかわらず評価は集計されます。削除するには空欄にして保存してください。",
   "home.rating.invalidHandle": "英数字とアンダースコアを1〜15文字で入力してください。",
   "home.rating.update": "変更を保存",
   "activity.complete": "転送完了",

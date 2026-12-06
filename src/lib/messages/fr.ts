@@ -21,7 +21,7 @@ const fr: Dict = {
   "home.rating.limited": "Trop de notes. Réessayez plus tard.",
   "home.rating.choose": "Choisissez une étoile pour noter ShareTexts.",
   "home.rating.handle": "Identifiant X (facultatif)",
-  "home.rating.public": "Votre identifiant et votre photo publique X apparaîtront ici. Les identifiants ne sont pas vérifiés. Effacez-le et enregistrez pour le retirer.",
+  "home.rating.public": "Seuls les profils approuvés sont affichés. Votre note compte avec ou sans identifiant. Effacez-le et enregistrez pour retirer un profil.",
   "home.rating.invalidHandle": "Utilisez 1 à 15 lettres, chiffres ou traits de soulignement.",
   "home.rating.update": "Enregistrer",
   "activity.complete": "Transfert terminé",
