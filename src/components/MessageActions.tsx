@@ -26,6 +26,8 @@ export interface MessageActionsProps {
   onClose: () => void;
   /** Where the press happened, for the enter animation's origin. */
   anchor: { x: number; y: number } | null;
+  /** Content starts below the room's header and device navigation. */
+  minTop?: number;
   onReact: (emoji: string) => void;
   onCopy: () => void;
   onSave?: () => void;
@@ -46,6 +48,7 @@ export function MessageActions({
   open,
   onClose,
   anchor,
+  minTop = 8,
   onReact,
   onCopy,
   onSave,
@@ -139,8 +142,8 @@ export function MessageActions({
         // Anchored to the press, clamped so it can never leave the screen on
         // a 320px phone. The strip sits above the menu by stacking order.
         left: Math.max(8, Math.min(anchor?.x ?? 16, (typeof window !== 'undefined' ? window.innerWidth : 390) - 300)),
-        top: Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - Math.min(560, rows.length * 44 + 116))),
-        maxHeight: 'calc(100dvh - 16px)',
+        top: Math.max(minTop, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - Math.min(560, rows.length * 44 + 116))),
+        maxHeight: `calc(100dvh - ${minTop + 8}px)`,
         overflowY: 'auto',
         transformOrigin: origin,
       }}
@@ -151,7 +154,7 @@ export function MessageActions({
         {...enter}
         style={{ transformOrigin: origin }}
         transition={{ duration: reduced ? 0 : DUR.short / 1000, ease: EASE.out }}
-        className="flex shrink-0 items-center gap-0.5 rounded-full border border-black/[0.08] bg-white/95 px-1.5 py-1 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.28)] dark:border-white/12 dark:bg-apple-tile-2/95"
+        className="flex shrink-0 items-center gap-0.5 rounded-full border border-black/[0.08] bg-white px-1.5 py-1 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.28)] dark:border-white/12 dark:bg-apple-tile-2"
         role="group"
         aria-label={t('msg.pickReaction')}
       >
@@ -174,7 +177,7 @@ export function MessageActions({
         {...enter}
         style={{ transformOrigin: origin }}
         transition={{ duration: reduced ? 0 : DUR.short / 1000, ease: EASE.out }}
-        className="min-w-[188px] shrink-0 overflow-hidden rounded-2xl border border-black/[0.07] bg-white/97 py-1 shadow-[0_18px_44px_-12px_rgba(0,0,0,0.34)] dark:border-white/12 dark:bg-apple-tile-2/97"
+        className="min-w-[188px] shrink-0 overflow-hidden rounded-2xl border border-black/[0.07] bg-white py-1 shadow-[0_18px_44px_-12px_rgba(0,0,0,0.34)] dark:border-white/12 dark:bg-apple-tile-2"
         role="menu"
         aria-label={t('msg.actions')}
       >

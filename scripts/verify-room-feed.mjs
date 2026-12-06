@@ -168,6 +168,20 @@ const firstNote = b.locator('[data-room-item]').filter({ hasText: 'feed one' });
 await firstNote.getByTestId('item-actions').focus();
 await firstNote.getByTestId('item-actions').press('Enter');
 await b.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'action-reply');
+const menuPaint = await b.getByTestId('message-actions').evaluate(el => {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const alphas = Array.from(el.children).map(child => {
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = getComputedStyle(child).backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return ctx.getImageData(0, 0, 1, 1).data[3];
+  });
+  const roomTop = document.querySelector('.st-room-surface-scroll').getBoundingClientRect().top;
+  return { alphas, belowHeader: el.getBoundingClientRect().top >= roomTop };
+});
+if (menuPaint.alphas.every(alpha => alpha === 255) && menuPaint.belowHeader) pass('opaque action surfaces stay below the room header');
+else fail('opaque action surfaces stay below the room header', JSON.stringify(menuPaint));
 const menuScrolls = await b.getByTestId('message-actions').evaluate(el => el.scrollHeight > el.clientHeight);
 const startsClipped = await b.getByTestId('action-delete').evaluate(el => el.getBoundingClientRect().bottom > innerHeight - 8);
 if (menuScrolls && startsClipped) pass('short menu actually overflows with a clipped lower action');

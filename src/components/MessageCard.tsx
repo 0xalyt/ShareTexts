@@ -448,9 +448,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // menu; it no longer arms selection mode. Selection is one row inside the
   // menu now — a hold should react, not start a destructive multi-select.
   const [actionsOpen, setActionsOpen] = useState(false);
+  const itemRef = useRef<HTMLDivElement>(null);
   const [actionsAnchor, setActionsAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [actionsMinTop, setActionsMinTop] = useState(8);
   const openActions = (e?: { clientX: number; clientY: number }) => {
     if (selectMode) return;
+    const content = itemRef.current?.closest('.st-room')?.querySelector('.st-room-surface-scroll');
+    setActionsMinTop(Math.max(8, (content?.getBoundingClientRect().top ?? 0) + 8));
     setActionsAnchor(e ? { x: e.clientX, y: e.clientY } : null);
     setActionsOpen(true);
     // Android only; iOS Safari has no vibrate, and nothing pretends it does.
@@ -522,6 +526,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   if (!a) {
     return (
       <div
+        ref={itemRef}
         data-transfer-message={msg.id}
         data-room-item
         role="article"
@@ -542,6 +547,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           open={actionsOpen}
           onClose={() => setActionsOpen(false)}
           anchor={actionsAnchor}
+          minTop={actionsMinTop}
           onReact={(emoji) => reactToMessage(msg.id, emoji)}
           onCopy={() => { void handleCopy(msg.text); }}
           onSave={a?.url ? () => handleDownload(a.url as string, a.name) : undefined}
@@ -689,6 +695,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
   return (
     <div
+      ref={itemRef}
       data-transfer-message={msg.id}
       data-room-item
       role="article"
@@ -709,6 +716,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         open={actionsOpen}
         onClose={() => setActionsOpen(false)}
         anchor={actionsAnchor}
+        minTop={actionsMinTop}
         onReact={(emoji) => reactToMessage(msg.id, emoji)}
         onCopy={() => { void copyAttachment(a); }}
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
