@@ -258,6 +258,12 @@ try {
         check(`${locale}/${width}: paste respects the visible desktop language menu`,
           await languagePopup.getAttribute('aria-expanded') === 'true' &&
           !await page.evaluate(() => Boolean(window.__stPendingIntentText || window.__stHomeDropFiles)));
+        await clickStable(page, languagePopup);
+        check(`${locale}/${width}: the same language trigger closes instead of reopening`,
+          await languagePopup.getAttribute('aria-expanded') === 'false');
+        await clickStable(page, languagePopup);
+        check(`${locale}/${width}: language can immediately reopen after trigger dismissal`,
+          await languagePopup.getAttribute('aria-expanded') === 'true');
         await page.keyboard.press('Escape');
       }
       const language = page.getByTestId('landing-footer').locator('button[aria-haspopup="dialog"]');

@@ -170,11 +170,17 @@ export function LanguageMenu({
       <button
         ref={btnRef}
         type="button"
+        onPointerDown={(event) => {
+          // Keep focus in the open menu until click closes it. Otherwise blur
+          // closes first, and the trigger's click immediately opens it again.
+          if (open && event.button === 0) event.preventDefault();
+        }}
         onClick={() => {
           if (inline) {
             setSheetOpen(true);
           } else {
             setOpen((o) => !o);
+            if (open) btnRef.current?.focus({ preventScroll: true });
           }
           setKbIdx(-1);
         }}
