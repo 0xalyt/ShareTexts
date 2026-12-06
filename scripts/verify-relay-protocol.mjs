@@ -607,8 +607,8 @@ try {
   try {
     for (const remotelyCancelled of [false, true]) {
       let releaseOpen, closed = 0, removed = 0;
-      const diskHandle = { createWritable: () => new Promise(resolve => { releaseOpen = () => resolve({ close: async () => { closed++; } }); }), remove: async () => { removed++; } };
-      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => diskHandle }) } } });
+      const diskHandle = { createWritable: () => new Promise(resolve => { releaseOpen = () => resolve({ close: async () => { closed++; } }); }) };
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => diskHandle, removeEntry: async () => { removed++; } }) } } });
       const diskReceiver = new PeerManager('disk', 'secret', false, key);
       diskReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
       const diskId = crypto.randomUUID();
@@ -624,8 +624,8 @@ try {
     }
     const writerReleases = [], writtenOffsets = [];
     const writable = { close: async () => {}, write: async command => { writtenOffsets.push(command.position); } };
-    const pendingDiskHandle = { createWritable: () => new Promise(resolve => { writerReleases.push(() => resolve(writable)); }), remove: async () => {} };
-    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => pendingDiskHandle }) } } });
+    const pendingDiskHandle = { createWritable: () => new Promise(resolve => { writerReleases.push(() => resolve(writable)); }) };
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => pendingDiskHandle, removeEntry: async () => {} }) } } });
     const initializingReceiver = new PeerManager('initializing-disk', 'secret', false, key);
     initializingReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
     initializingReceiver.routeControl({ type: 'hello', features: ['file-offer-v1'] });

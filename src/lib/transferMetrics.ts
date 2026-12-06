@@ -31,7 +31,6 @@ export interface TransferRecord {
   /** 'text' transfers are recorded only when large (chunked); files always. */
   kind: 'file' | 'text';
   direction: 'sent' | 'received';
-  name?: string;          // filename (never content)
   bytes: number;
   startedAt: number;
   endedAt?: number;
@@ -102,7 +101,7 @@ export function finishTransferRecord(
   direction: 'sent' | 'received',
   bytes: number,
   outcome: TransferRecord['outcome'] = 'ok',
-  extra?: { verified?: boolean; name?: string; kind?: TransferRecord['kind'] },
+  extra?: { verified?: boolean; kind?: TransferRecord['kind'] },
 ) {
   const started = live.get(transferId);
   live.delete(transferId);
@@ -119,7 +118,6 @@ export function finishTransferRecord(
     transferId,
     kind: extra?.kind ?? started?.kind ?? 'file',
     direction,
-    name: extra?.name ?? started?.name,
     bytes,
     startedAt: started?.startedAt ?? endedAt,
     endedAt,
@@ -134,7 +132,7 @@ export function finishTransferRecord(
     chunks: undefined,
   };
 
-  const ring = readJSON<TransferRecord[]>(RING_KEY, []);
+  const ring = getTransferRing();
   ring.push(rec);
   while (ring.length > RING_MAX) ring.shift();
   writeJSON(RING_KEY, ring);
@@ -157,7 +155,12 @@ export function setCurrentTransport(t: 'direct' | 'local' | 'relay') {
 }
 
 export function getTransferRing(): TransferRecord[] {
-  return readJSON<TransferRecord[]>(RING_KEY, []);
+  const stored = readJSON<(TransferRecord & { name?: string })[]>(RING_KEY, []);
+  if (!Array.isArray(stored)) return [];
+  const records = stored.filter(record => !!record && typeof record === 'object');
+  const ring = records.map(({ name: _name, ...record }) => record);
+  if (records.some(record => 'name' in record)) writeJSON(RING_KEY, ring);
+  return ring;
 }
 
 export function getMetricsTotals(): MetricsTotals {

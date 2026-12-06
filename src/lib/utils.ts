@@ -48,9 +48,9 @@ export function sanitizeUrl(raw: string): string | null {
  */
 export function sanitizeFilename(name: string): string {
   return name
-    .replace(/[\x00-\x1F\x7F]/g, '') // control chars
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '') // control chars and directional overrides
     .replace(/[/\\]/g, '') // path separators
-    .replace(/^\./, '') // leading dots (hidden files)
+    .replace(/^\.+/, '') // leading dots (hidden files)
     .slice(0, 255) // max filename length
     || 'unnamed';
 }

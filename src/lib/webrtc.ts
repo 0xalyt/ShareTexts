@@ -24,8 +24,7 @@ let compatibleIceServers: RTCIceServer[] | undefined;
  * ICE servers: Google STUN for direct NAT traversal, plus a free public TURN
  * relay (openrelay.metered.ca) so restrictive networks (symmetric NAT, hotel
  * Wi-Fi, some mobile carriers) can still connect when STUN alone can't. The
- * relay is used only as a last resort — data still flows end-to-end encrypted
- * regardless of path.
+ * relay is used only as a last resort — transfer data is encrypted in transit.
  *
  * Self-host a TURN server (e.g. coturn) and point VITE_ICE_SERVERS at it as
  * JSON: [{"urls":"turn:turn.example.com:3478","username":"u","credential":"p"}]
@@ -40,7 +39,6 @@ function iceServers(): RTCIceServer[] {
   } catch { /* fall back to defaults */ }
   return [
     { urls: 'stun:stun.l.google.com:19302' },
-    { urls: 'stun:stun1.l.google.com:19302' },
     {
       urls: [
         'turn:openrelay.metered.ca:80',
@@ -112,6 +110,7 @@ const OPFS_THRESHOLD = 64 * 1024 * 1024;
 
 interface OpfsSink {
   handle: FileSystemFileHandle;
+  remove: () => Promise<void>;
   writable: FileSystemWritableFileStream;
   bitmap: Uint8Array; // 1 = chunk sequence already written
 }
@@ -131,16 +130,23 @@ function canStreamToOpfs(): boolean {
 
 async function openOpfsSink(transferId: string, totalChunks: number): Promise<OpfsSink> {
   const dir = await navigator.storage.getDirectory();
-  const handle = await dir.getFileHandle(`sharetext-${transferId}.bin`, { create: true });
-  const writable = await handle.createWritable();
-  return { handle, writable, bitmap: new Uint8Array(totalChunks) };
+  const name = `sharetext-${transferId}-${crypto.randomUUID()}.bin`;
+  const handle = await dir.getFileHandle(name, { create: true });
+  const remove = () => dir.removeEntry(name);
+  try {
+    const writable = await handle.createWritable();
+    return { handle, writable, remove, bitmap: new Uint8Array(totalChunks) };
+  } catch (error) {
+    await remove().catch(() => {});
+    throw error;
+  }
 }
 
 /** Clean up a completed/cancelled OPFS sink — close the stream, delete the file. */
 async function closeOpfsSink(sink: OpfsSink | null | undefined) {
   if (!sink) return;
   try { await sink.writable.close(); } catch { /* already closed */ }
-  try { await (sink.handle as any).remove({ recursive: false }); } catch { /* already gone */ }
+  try { await sink.remove(); } catch { /* already gone */ }
 }
 
 /**
@@ -1297,6 +1303,7 @@ export class PeerManager {
     // An initializing disk writer has no opfs value yet; a quota fallback
     // may stay in RAM. Repeated metadata must preserve either in-flight sink.
     if (!existing || existing.total !== totalChunks) {
+      if (existing) void existing.ready.then(() => closeOpfsSink(existing.opfs));
       let resolveReady!: () => void;
       const ready = new Promise<void>(r => { resolveReady = r; });
       const rec: PartialReceive = useOpfs
@@ -1348,7 +1355,7 @@ export class PeerManager {
         .sort((a, b) => a[1].updatedAt - b[1].updatedAt)[0];
       if (oldest) {
         const [id, rec] = oldest;
-        if (rec.opfs && rec.received < rec.total) void closeOpfsSink(rec.opfs);
+        if (rec.received < rec.total) void rec.ready.then(() => closeOpfsSink(rec.opfs));
         partialReceives.delete(id);
       }
     }
@@ -1988,8 +1995,8 @@ export class PeerManager {
     prog.total = numChunks;
     prog.updatedAt = Date.now();
     sendProgress.set(transferId, prog);
-    diag('transfer.start', true, `${file.name} (${file.size}b, chunks=${numChunks}) from ${start}/${numChunks}`);
-    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', name: file.name, bytes: file.size });
+    diag('transfer.start', true, `${file.size}b, chunks=${numChunks}, from ${start}/${numChunks}`);
+    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', bytes: file.size });
     // If the channel's flow control wedges (bufferedAmount stuck), fall back
     // to the relay for the rest of this transfer instead of hanging forever.
     let wedged = false;
@@ -2126,7 +2133,7 @@ export class PeerManager {
       }
       if (await this.supportsFileAcks()) await this.queryFileProgress(transferId, signal, numChunks);
       if (signal.aborted) throw cancellation();
-      diag('transfer.complete', true, file.name);
+      diag('transfer.complete', true);
       finishTransferRecord(transferId, 'sent', file.size);
       productEvent('product.transfer_completed');
       productEvent('product.activation');

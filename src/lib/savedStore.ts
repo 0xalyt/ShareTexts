@@ -33,6 +33,7 @@
  */
 
 import { pureLinkUrl } from './linkUrl';
+import { sanitizeFilename } from './utils';
 import type { ChatMessage } from '../types';
 
 const DB_NAME = 'sharetext-saved';
@@ -166,15 +167,21 @@ function openDb(): Promise<IDBDatabase> {
         st.createIndex(INDEX_ORIGIN, 'originKey', { unique: false });
       }
     };
+    let blocked = false;
     req.onsuccess = () => {
       const db = req.result;
+      if (blocked) { db.close(); return; }
       // Future upgrades from another tab: drop this handle so the next
       // caller re-opens instead of writing into a stale version.
       db.onversionchange = () => { db.close(); dbPromise = null; };
+      db.onclose = () => { if (dbPromise === p) dbPromise = null; };
       resolve(db);
     };
     req.onerror = () => reject(toStoreError(req.error));
-    req.onblocked = () => reject(new SavedStoreError('unavailable', 'database open blocked'));
+    req.onblocked = () => {
+      blocked = true;
+      reject(new SavedStoreError('unavailable', 'database open blocked'));
+    };
   }).catch((e) => {
     dbPromise = null; // next call may retry a fresh open
     throw toStoreError(e);
@@ -327,7 +334,7 @@ export async function saveMessageItem(msg: ChatMessage): Promise<SavedItem> {
       createdAt,
       sender,
       text: caption || undefined,
-      filename: a.name || undefined,
+      filename: a.name ? sanitizeFilename(a.name) : undefined,
       mimeType: a.mimeType || blob.type || undefined,
       size: typeof a.size === 'number' && a.size > 0 ? a.size : blob.size,
       blob,

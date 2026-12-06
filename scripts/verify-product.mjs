@@ -26,8 +26,9 @@ globalThis.fetch = async (url, options) => { requests.push({ url, ...options });
 
 class Cache {
   entries = new Map();
-  async match(key) { return this.entries.get(typeof key === 'string' ? key : key.url)?.clone(); }
-  async put(key, response) { this.entries.set(typeof key === 'string' ? key : key.url, response.clone()); }
+  async add(key) { return this.put(key, new Response('precached')); }
+  async match(key) { return this.entries.get(new URL(typeof key === 'string' ? key : key.url, origin).href)?.clone(); }
+  async put(key, response) { this.entries.set(new URL(typeof key === 'string' ? key : key.url, origin).href, response.clone()); }
   async keys() { return [...this.entries.keys()].map(key => new Request(key)); }
   async delete(key) { return this.entries.delete(typeof key === 'string' ? key : key.url); }
 }
@@ -36,9 +37,14 @@ globalThis.caches = { open: async () => inbox };
 const temporary = mkdtempSync(path.join(tmpdir(), 'sharetexts-product-'));
 try {
   const output = await build({
-    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/telemetry';`, resolveDir: process.cwd(), loader: 'ts' },
-    bundle: true, format: 'esm', platform: 'neutral', write: false,
-    define: { 'import.meta.env.DEV': 'false' },
+    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/telemetry'; export * from './src/lib/space/live';`, resolveDir: process.cwd(), loader: 'ts' },
+    bundle: true, format: 'esm', platform: 'browser', write: false,
+    define: {
+      'import.meta.env.DEV': 'false',
+      'import.meta.env.VITE_CI_LOCAL_WORKER': '"1"',
+      'import.meta.env.VITE_SIGNALING_URL': '"http://localhost:8787"',
+      'import.meta.env.VITE_SOCKET_URL': 'undefined',
+    },
   });
   const file = path.join(temporary, 'product.mjs');
   writeFileSync(file, output.outputFiles[0].contents);
@@ -103,7 +109,50 @@ try {
 
   const listeners = {};
   const self = { location: { origin }, addEventListener: (type, fn) => { listeners[type] = fn; } };
-  vm.runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches, crypto, Request, Response, URL, File, Set, Date, console, fetch: globalThis.fetch });
+  const shell = new Cache();
+  let offline = false;
+  const shellFetch = async () => {
+    if (offline) throw new Error('offline');
+    const response = new Response('network', { headers: { 'content-type': 'text/html' } });
+    Object.defineProperty(response, 'type', { value: 'basic' });
+    return response;
+  };
+  const mockCaches = { open: async key => key === 'sharetexts-share-inbox-v1' ? inbox : shell };
+  vm.runInNewContext(readFileSync('public/sw.js', 'utf8'), { self, caches: mockCaches, crypto, Request, Response, URL, File, Set, Date, console, fetch: shellFetch });
+  const requestShell = async (path, mode = 'navigate', headers = {}) => {
+    const request = { url: origin + path, mode, method: 'GET', headers: new Headers(headers) };
+    const waits = [];
+    let response;
+    listeners.fetch({ request, waitUntil: p => waits.push(p), respondWith: p => { response = p; } });
+    const result = await response;
+    await Promise.all(waits);
+    return result;
+  };
+  const apiPath = '/space/00000000-0000-0000-0000-000000000000/items/private/download';
+  await shell.put(origin + apiPath, new Response('old private bytes'));
+  assert.equal(await requestShell(apiPath, 'cors', { authorization: 'Bearer fixture' }), undefined, 'never serve previous private Cache Storage entries');
+  assert.equal(await requestShell(apiPath), undefined, 'a direct API navigation must not get the app shell');
+  assert.equal(await requestShell('/api/preview?url=fixture', 'cors'), undefined, 'preview URLs bypass Cache Storage');
+  assert.equal(await (await requestShell('/docs')).text(), 'network');
+  assert.equal(await (await shell.match(origin + '/docs')).text(), 'network', 'public pages still revalidate to their own cache entry');
+  for (const path of ['/launch/', '/launch/index.html']) {
+    assert.equal(await (await requestShell(path)).text(), 'network');
+    assert.equal(await (await shell.match(origin + path)).text(), 'network', 'Launch Kit gets its own cache entry');
+  }
+  assert.equal(await (await requestShell('/?share_id=old-worker')).text(), 'network');
+  assert.equal(await shell.match(origin + '/?share_id=old-worker'), undefined, 'legacy handoff IDs are not persisted');
+  let installed;
+  listeners.install({ waitUntil: promise => { installed = promise; } });
+  await installed;
+  await shell.put(origin + '/index.html', new Response('offline shell'));
+  offline = true;
+  assert.equal(await (await requestShell('/browsers/chrome.svg', 'cors'))?.text(), 'precached', 'browser artwork loads offline without a prior request');
+  assert.equal(await requestShell('/browsers/unlisted.svg', 'cors'), undefined, 'unlisted paths stay outside the shell cache');
+  console.log('PASS service worker: allowlisted browser artwork is available on first offline use');
+  assert.equal(await (await requestShell('/launch/')).text(), 'network', 'offline Launch Kit uses its cached page, not the app shell');
+  assert.equal(await (await requestShell('/space/join?code=fixture')).text(), 'offline shell');
+  assert.equal(await shell.match(origin + '/space/join?code=fixture'), undefined, 'offline invitation does not create a credential-bearing cache key');
+  console.log('PASS service worker: private requests bypass Cache Storage; public pages including the Launch Kit work offline; offline invites keep the shell without caching invitation URLs');
   const share = async form => {
     let pending;
     const request = new Request(origin + '/share-target', { method: 'POST', body: form });
@@ -117,7 +166,12 @@ try {
   form.append('files', new File(['a note'], 'note.txt', { type: 'text/plain' }));
   const arrival = await share(form);
   assert.equal(arrival.status, 303);
-  const id = new URL(arrival.headers.get('location')).searchParams.get('share_id');
+  const shareParams = response => {
+    const url = new URL(response.headers.get('location'));
+    assert.equal(url.search, '', 'handoff data never appears in the network URL');
+    return new URLSearchParams(url.hash.slice(1));
+  };
+  const id = shareParams(arrival).get('share_id');
   assert(id, 'successful share redirects with an opaque local handoff id');
   const first = product.takeSharedItems(id);
   assert.equal(product.takeSharedItems(id), first, 'StrictMode reads share a single promise');
@@ -132,7 +186,7 @@ try {
   await assert.rejects(product.takeSharedItems('../bad-id'));
 
   const canceled = await share(form);
-  const canceledId = new URL(canceled.headers.get('location')).searchParams.get('share_id');
+  const canceledId = shareParams(canceled).get('share_id');
   assert.equal(await product.stageSharedItems(canceledId, () => false), false);
   assert.equal(window.__stHomeDropFiles, undefined, 'a canceled cache read cannot restage files');
   assert.equal(window.__stPendingIntentText, undefined, 'a canceled cache read cannot restage text');
@@ -145,11 +199,11 @@ try {
   assert.equal((await inbox.keys()).length, 0);
   const excess = new FormData();
   for (let i = 0; i < 21; i++) excess.append('files', new File(['x'], `${i}.txt`));
-  assert(new URL((await share(excess)).headers.get('location')).searchParams.has('share_error'));
-  assert(new URL((await share(new FormData())).headers.get('location')).searchParams.has('share_error'));
+  assert(shareParams(await share(excess)).has('share_error'));
+  assert(shareParams(await share(new FormData())).has('share_error'));
   const emptyFile = new FormData();
   emptyFile.append('files', new File([], 'empty.txt', { type: 'text/plain' }));
-  assert(new URL((await share(emptyFile)).headers.get('location')).searchParams.has('share_error'), 'empty files must not enter a transfer that cannot complete');
+  assert(shareParams(await share(emptyFile)).has('share_error'), 'empty files must not enter a transfer that cannot complete');
   assert.equal((await inbox.keys()).length, 0, 'rejected shares leave no files behind');
   const originalPut = inbox.put.bind(inbox);
   inbox.put = async (key, response) => {
@@ -157,10 +211,42 @@ try {
     await new Promise(resolve => setTimeout(resolve, 10));
     return originalPut(key, response);
   };
-  assert(new URL((await share(form)).headers.get('location')).searchParams.has('share_error'));
+  assert(shareParams(await share(form)).has('share_error'));
   assert.equal((await inbox.keys()).length, 0, 'quota failure waits for pending writes before cleanup');
   inbox.put = originalPut;
   console.log('PASS share target: POST, byte fidelity, MIME/name, text, empty files, consume-once cache, expiry, limits and failure cleanup');
+
+  let ws;
+  const statuses = [];
+  const events = [];
+  Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: class {
+    sent = [];
+    closed = false;
+    constructor() { ws = this; }
+    send(frame) { this.sent.push(JSON.parse(frame)); }
+    close() { this.closed = true; }
+  } });
+  const dispose = product.connectSpaceLive('space', 'credential', 'device', {
+    onEvent: event => events.push(event.event),
+    onStatus: state => statuses.push(state),
+  });
+  const spaceFrame = event => ws.onmessage({ data: JSON.stringify({ type: 'event', event, payload: {} }) });
+  ws.onopen();
+  assert.deepEqual(statuses, ['connecting'], 'WebSocket open is not authorized live status');
+  spaceFrame('space_sync');
+  assert.equal(statuses.at(-1), 'live');
+  spaceFrame('space_auth_failed');
+  assert.equal(statuses.at(-1), 'connecting');
+  assert.equal(ws.sent.length, 2, 'recover lost authorization once on the current connection');
+  spaceFrame('space_sync');
+  assert.equal(statuses.at(-1), 'live', 'a successful rejoin restores the live session');
+  spaceFrame('space_auth_failed');
+  ws.onclose({ code: 4001, reason: 'unauthorized' });
+  assert.equal(events.filter(event => event === 'space_auth_failed').length, 1);
+  assert(ws.closed, 'terminal auth failure stops the connection');
+  assert(!statuses.includes('offline'), 'terminal auth failure does not schedule reconnect');
+  dispose();
+  console.log('PASS Space live: authenticated status, hibernation rejoin, and terminal rejection without reconnect');
 } finally {
   rmSync(temporary, { recursive: true, force: true });
 }

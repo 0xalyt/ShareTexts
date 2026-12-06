@@ -605,8 +605,8 @@ function TransferStatsPanel({ onBack }: { onBack: () => void }) {
                 <span className="text-[12px] font-medium text-apple-ink dark:text-white/85 shrink-0 w-9">
                   {r.direction === 'sent' ? '↑' : '↓'}
                 </span>
-                <span className="flex-1 min-w-0 truncate text-[12px] text-apple-ink dark:text-white/80" title={r.name}>
-                  {r.name || (r.kind === 'text' ? 'Text' : 'File')}
+                <span className="flex-1 min-w-0 truncate text-[12px] text-apple-ink dark:text-white/80">
+                  {r.kind === 'text' ? 'Text' : 'File'}
                 </span>
                 <span className="text-[12px] text-apple-ink-muted dark:text-white/65 tnum shrink-0">{formatBytes(r.bytes, 0)}</span>
                 <span className="text-[12px] text-apple-ink-muted dark:text-white/65 tnum shrink-0 w-[72px] text-right">{speed(r.avgBytesPerSec)}</span>
