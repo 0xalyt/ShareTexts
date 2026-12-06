@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
 
 /** Pack intrinsic-height cards into small grid tracks without moving or
- * remounting them. DOM, reading and keyboard order stay chronological. */
+ * remounting them. DOM, reading and keyboard order keep the existing arrival order. */
 export function useMasonryGrid() {
   const [grid, setGrid] = useState<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
