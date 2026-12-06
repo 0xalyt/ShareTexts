@@ -1,7 +1,7 @@
 [
   {
     "question": "Do I need an account or an app?",
-    "answer": "No. Open ShareTexts in a supported browser on each device."
+    "answer": "No. Open ShareTexts in an up-to-date browser on each device."
   },
   {
     "question": "How do I transfer files from my phone to my computer without an app?",
@@ -29,6 +29,6 @@
   },
   {
     "question": "Are there file size limits?",
-    "answer": "Limits depend on the sharing mode, browser, available storage, and network. Hop accepts files up to 190 MB. For larger files, use a live room and keep both devices connected."
+    "answer": "Hop accepts files up to 190 MiB. Live transfers depend on the browser, available storage, and connection. If a large file stalls, try a small one first."
   }
 ]

@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { PageHeader } from '../components/PageHeader';
-import { PlatformStrip } from '../components/marketing/PlatformStrip';
 import { SiteFooter } from '../components/marketing/SiteFooter';
 import { useI18n } from '../lib/i18n';
 import { ReadingLanguageNote } from '../components/ReadingLanguageNote';
@@ -29,7 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'hop', label: 'Linked Devices (Hop)', icon: <Monitor className="w-4 h-4" />, group: 'user' },
   { id: 'troubleshooting', label: 'Troubleshooting', icon: <RefreshCw className="w-4 h-4" />, group: 'user' },
   { id: 'privacy', label: 'Privacy & Security', icon: <Shield className="w-4 h-4" />, group: 'user' },
-  { id: 'devices', label: 'Supported Devices', icon: <Smartphone className="w-4 h-4" />, group: 'user' },
+  { id: 'devices', label: 'Browsers & Devices', icon: <Smartphone className="w-4 h-4" />, group: 'user' },
   { id: 'faq', label: 'FAQ', icon: <AlertCircle className="w-4 h-4" />, group: 'user' },
   // ── Developer Documentation ─────────────────────────────────
   { id: 'developer', label: 'Developer Guide', icon: <Terminal className="w-4 h-4" />, group: 'developer' },
@@ -100,7 +99,6 @@ function OverviewSection() {
         <a className="reading-text-link" href="/#main-content">Open ShareTexts <ArrowRight size={16} aria-hidden /></a>
       </div>
       <p>Stuck at a code or a progress bar? <a href="#troubleshooting">Find the next step in troubleshooting.</a> For device-specific instructions, <a href="/guides">browse the guides.</a></p>
-      <PlatformStrip />
     </div>
   );
 }
@@ -136,7 +134,7 @@ function PairingSection() {
 }
 
 function NearbySection() {
-  return <Chapter title="Find a device with Nearby" intro="Nearby can save you typing a code. It is optional and depends on both devices' network and service configuration.">
+  return <Chapter title="Find a device with Nearby" intro="Nearby lets you pick a device without typing a code. Start with both devices on the same network.">
     <Steps items={[
       { title: 'Make the receiving device visible', text: 'Open ShareTexts on the device you want to send to. Turn Nearby on for 10 minutes. Opening the website alone does not make a device visible.' },
       { title: 'Select it on the sending device', text: 'Open ShareTexts on the other device, on the same network. Look for the receiving device in Nearby and select it.' },
@@ -174,7 +172,7 @@ function HopSection() {
     <h3>Send after linking</h3>
     <p>Open Hop to send text or a file to your linked devices. A device can collect waiting items when it returns online. Check the delivery state rather than assuming an offline device has received the item.</p>
     <h3>What waits on the server</h3>
-    <p>The browser encrypts Hop content before uploading it. Encrypted copies wait in a server mailbox with a 30-day item lifetime. Hop is not permanent storage. Device keys and local copies stay in your browser, so clearing site data can require linking again.</p>
+    <p>Your browser encrypts each item before sending it. An encrypted copy can wait up to 30 days for your other devices. Clearing ShareTexts data from your browser may mean you need to link the device again.</p>
     <p><a href="#privacy">Compare all storage modes</a> · <a href="#troubleshooting">Fix a linking problem</a></p>
   </Chapter>;
 }
@@ -197,11 +195,11 @@ function TroubleshootingSection() {
 function PrivacySection() {
   return <Chapter title="Know where your content stays" intro="Encryption and storage are different questions. Choose the sharing mode that fits what you are sending.">
     <h3>Live rooms: share while both devices are open</h3>
-    <p>Transfers are encrypted in transit, directly when possible or through an encrypted relay. The service issues the room secret and could derive the same encryption key. This is not a zero-knowledge system. Live-room content is not kept as a server-side message history.</p>
+    <p>Transfers are encrypted while they travel. When devices cannot connect directly, ShareTexts passes the encrypted data between them and may hold parts briefly while a device reconnects. The service has the room secret and could read data it passes along. It does not keep a room history you can open later.</p>
     <h3>Temporary Spaces: stored for later</h3>
     <p>Space content is stored on the server for the chosen lifetime, from 6 hours to 7 days, or until the creator closes it. Anyone with a working space code or link can join. Closure ends access; deletion runs afterward.</p>
-    <h3>Hop: an encrypted mailbox for linked devices</h3>
-    <p>Your browser encrypts items before uploading them. The server stores encrypted copies and delivery information with a 30-day item lifetime, not the content's decryption key.</p>
+    <h3>Hop: items wait for linked devices</h3>
+    <p>Your browser encrypts each item before sending it. ShareTexts stores the encrypted copy and delivery information but does not have the key to read the item. Waiting items expire after 30 days.</p>
     <h3>Saved Items: a copy in this browser</h3>
     <p>Saving is an explicit action. These copies do not sync to your other devices and have no automatic expiry. Remove them from Saved Items or clear site data. Someone using the same browser profile may be able to read them.</p>
     <p>Closing a room or space does not erase downloaded or saved copies on another device. Keep invitations private and approve only devices you recognize.</p>
@@ -210,8 +208,8 @@ function PrivacySection() {
 }
 
 function DevicesSection() {
-  return <Chapter title="Choose a browser that can connect" intro="Use an up-to-date Chrome, Safari, Firefox, or Edge browser. Devices do not need to run the same system.">
-    <p>ShareTexts is designed for iPhone, iPad, Android, Windows, macOS, Linux, and ChromeOS. A browser must support the connection and storage features used by the mode you choose. Not every browser, extension, or private-browsing setup behaves the same.</p>
+  return <Chapter title="Choose a browser for sharing" intro="Open ShareTexts in an up-to-date browser on both devices. They do not need to run the same system.">
+    <p>Automated tests use the browser engines behind Chrome, Firefox, and Safari. They do not cover every browser or physical device. Try a short note or small file first, especially in private browsing or on a work network.</p>
     <h3>Open links in your main browser</h3>
     <p>A browser inside a social or messaging app may block transfers or downloads. Open the ShareTexts link in your regular browser if a connection fails there.</p>
     <h3>Allow only the permissions you need</h3>
@@ -254,10 +252,10 @@ function APISection() {
   -H "X-File-Name: notes.txt" \\
   -H "X-File-Mime: text/plain" \\
   --data-binary @notes.txt`} />
-    <p>Text is limited to 256 KB and files to 8 MB on this endpoint. These are push API limits, not live browser-transfer limits. Requests are rate-limited; wait before retrying a 429 response.</p>
+    <p>The API truncates text after 262,144 JavaScript string code units and accepts files up to 8 MiB. These are push API limits, not live browser-transfer limits. Wait before retrying a 429 response.</p>
     <h3>Read the response</h3>
     <CodeBlock language="json" code={'{ "ok": true, "messageId": "example-message-id" }'} />
-    <p>A 401 response means the credential is missing or wrong; 404 means the room is unavailable. A 413 response means the request is too large. Do not retry an unauthorized request in a loop.</p>
+    <p>A 401 response means the credential is missing or wrong; 404 means the room is unavailable. A 400 response can mean the request is malformed or the file is outside the size limit. Do not retry an unauthorized request in a loop.</p>
     <p>Requests pass through the service. Do not treat the push API as a channel that hides content from the server.</p>
   </Chapter>;
 }

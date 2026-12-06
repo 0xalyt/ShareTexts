@@ -137,7 +137,7 @@
           "name": "Is it private?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Live-room transfers are encrypted in transit. The service issues the room secret, so this is not zero knowledge. Live-room content is not stored server-side; Temporary Spaces store text and links until closed or expired. Saved items stay in your browser. It has not been independently audited, and the code is public."
+            "text": "Live transfers are encrypted while they travel. If devices cannot connect directly, ShareTexts passes the encrypted data between them and could read the data it passes along. There is no room history to open later."
           }
         },
         {
@@ -145,7 +145,7 @@
           "name": "Can I send to more than one device?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "A room connects one sender to one receiver at a time. Send to a second device by joining with the same code from that device."
+            "text": "More than two devices can join a live room. Check the device list before sending something private."
           }
         },
         {
@@ -195,14 +195,14 @@
       <p>For nearby Apple devices, the system’s built-in sharing can work without an internet connection and move large videos quickly.</p>
 
       <h2>Where a browser wins</h2>
-      <p>A browser page runs on Windows, Android and Apple devices, needs no install, and can carry text, files and links.</p>
+      <p>Use ShareTexts to send text, links or files without installing an app. The devices do not need the same operating system.</p>
 
       <h2>How the two compare</h2>
       <table style="width:100%; border-collapse:collapse; font-size:15px; margin-bottom:16px;">
         <thead><tr><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">Case</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">Apple device sharing</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">ShareTexts</th></tr></thead>
         <tbody>
-          <tr style="border-top:none"><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">iPhone → Windows PC</th><td style="padding:10px 12px; color:#6e6e73;">Not available</td><td style="padding:10px 12px;">Works in any browser</td></tr>
-          <tr><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">Android → iPhone</th><td style="padding:10px 12px; color:#6e6e73;">Not available</td><td style="padding:10px 12px;">Works in any browser</td></tr>
+          <tr style="border-top:none"><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">iPhone → Windows PC</th><td style="padding:10px 12px; color:#6e6e73;">Not available</td><td style="padding:10px 12px;">Try it in your browser</td></tr>
+          <tr><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">Android → iPhone</th><td style="padding:10px 12px; color:#6e6e73;">Not available</td><td style="padding:10px 12px;">Try it in your browser</td></tr>
           <tr><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">Apple → Apple, offline</th><td style="padding:10px 12px; color:#6e6e73;">Works, no network</td><td style="padding:10px 12px;">Needs internet</td></tr>
           <tr><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">Install required</th><td style="padding:10px 12px; color:#6e6e73;">Built into iOS and macOS</td><td style="padding:10px 12px;">No install; optional Home Screen app</td></tr>
           <tr><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">Text and links</th><td style="padding:10px 12px; color:#6e6e73;">Links only, via a shared app</td><td style="padding:10px 12px;">Text, links and code</td></tr>
@@ -211,10 +211,10 @@
       </table>
 
       <h2>What it costs you</h2>
-      <p>Both devices need an internet connection, where Apple’s built-in sharing can work offline over its own radio. The first transfer needs a code typed on the second device. A browser tab has to stay open, and iOS pauses a backgrounded tab.</p>
+      <p>Both devices need an internet connection, where Apple’s built-in sharing can work offline over its own radio. Use the current code, scan the QR code, or open the room link. Keep both tabs visible during a transfer.</p>
 
       <h2>Privacy, plainly</h2>
-      <p>Live-room transfers are encrypted in transit, directly when possible, with an encrypted relay fallback. Live-room content is not stored server-side. Temporary Spaces separately store text and links until closed or expired; saved items stay in your browser. The service issues the room secret, so this is not zero knowledge. Room codes are short-lived. This is not a claim that it is audited or certified — the protocol is open in the repository if you want to read it.</p>
+      <p>Live transfers are encrypted while they travel. If devices cannot connect directly, ShareTexts passes the encrypted data between them and could read the data it passes along. There is no room history to open later.</p>
 
       <h2>Questions people ask</h2>
       <h3 style="font-size:16px; margin:20px 0 6px;">How fast are large transfers?</h3>
@@ -222,9 +222,9 @@
       <h3 style="font-size:16px; margin:20px 0 6px;">Does it need internet?</h3>
       <p>Yes. The two browsers need a route to each other, which today means both have a connection.</p>
       <h3 style="font-size:16px; margin:20px 0 6px;">Is it private?</h3>
-      <p>Live-room transfers are encrypted in transit. The service issues the room secret, so this is not zero knowledge. Live-room content is not stored server-side; Temporary Spaces store text and links until closed or expired. Saved items stay in your browser. It has not been independently audited, and the code is public.</p>
+      <p>Live transfers are encrypted while they travel. If devices cannot connect directly, ShareTexts passes the encrypted data between them and could read the data it passes along. There is no room history to open later.</p>
       <h3 style="font-size:16px; margin:20px 0 6px;">Can I send to more than one device?</h3>
-      <p>A room connects one sender to one receiver at a time. Send to a second device by joining with the same code from that device.</p>
+      <p>More than two devices can join a live room. Check the device list before sending something private.</p>
       <h3 style="font-size:16px; margin:20px 0 6px;">Does it work on the same Wi-Fi only?</h3>
       <p>No. Devices on different networks work too, as long as both have internet.</p>
 
