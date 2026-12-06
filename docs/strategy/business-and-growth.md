@@ -8,21 +8,21 @@ Written 2026-11-30, updated 2026-12-06 after the hardening and zero-knowledge wo
 - **Job:** "I have it here, I need it there, now." Garv's own words: *What do I want to send? Where do I want to send it? Done.*
 - **Who has the problem worst:** people whose devices come from different companies (iPhone + Windows PC, Android + Mac, any phone + a work or borrowed computer), people at a shared computer (print shops, cyber cafés, libraries, school labs, offices), and small groups that need to pass things around for a few days.
 
-## 2. The market has moved: what AirDrop and Quick Share now do
+## 2. What Apple’s built-in sharing and Quick Share now do
 
 | | Apple's built-in sharing | Quick Share (Google/Samsung) | LocalSend | PairDrop | ShareTexts |
 |---|---|---|---|---|---|
 | Install needed | Built in (Apple only) | Built in (Android, Chromebook); app on Windows | App on every device | None (browser) | None (browser) |
-| Works across Apple/Android | Only with recent Pixel/Samsung etc. sending to it | Since Nov 2025 on Pixel 8a+ and some Samsung, Oppo, OnePlus, Vivo, Xiaomi, Honor, Motorola phones | Yes | Yes | Yes |
+| Works across Apple/Android | Can receive from supported Android phones | Introduced Nov 2025; now on Pixel 8a+ and certain Samsung, Oppo, OnePlus, Vivo, Xiaomi, Honor, Transsion and Motorola phones | Yes | Yes | Yes |
 | Mac / Linux / any PC | Mac only | Windows app only | Yes, with app | Yes | Yes |
 | Devices far apart | No | No | No (same network) | Yes, with pairing | Yes |
 | Text and links as first-class | Weak | Weak | Yes | Yes | Yes |
 | Groups / keep for later | No | No | No | No | Temporary Spaces, up to 7 days |
 | Strangers need setup | "Everyone for 10 minutes" toggle, accept prompt | Receive mode + accept | Same network | Same network or code | Code, QR or link |
 
-Sources: [Google, Quick Share works with AirDrop (Nov 20 2025)](https://blog.google/products-and-platforms/platforms/android/quick-share-airdrop/), [android.com supported devices](https://www.android.com/quick-share/with-iphone/), [Pixel help](https://support.google.com/pixelphone/answer/9286773), [MacRumors on the 10-minute limit](https://www.macrumors.com/2022/12/07/airdrop-everyone-limit-ios-16-2/), [iOS 26.2 AirDrop codes thread](https://forums.macrumors.com/threads/ios-26-2-adds-temporary-airdrop-access-with-shareable-codes.2471348/), [Big Iron: LocalSend vs PairDrop](https://www.bigiron.cc/guides/localsend-vs-pairdrop-replacing-airdrop-in-a-mixed-household), [Snapdrop sold to LimeWire, users move to PairDrop](https://github.com/SnapDrop/snapdrop/issues/651).
+Sources: [Google’s Nov 20, 2025 Quick Share announcement](https://blog.google/products-and-platforms/platforms/android/quick-share-airdrop/), [Android supported devices](https://www.android.com/quick-share/with-iphone/), [Pixel help](https://support.google.com/pixelphone/answer/9286773), [MacRumors on the 10-minute limit](https://www.macrumors.com/2022/12/07/airdrop-everyone-limit-ios-16-2/), [iOS 26.2 temporary sharing code discussion](https://forums.macrumors.com/threads/ios-26-2-adds-temporary-airdrop-access-with-shareable-codes.2471348/), [Big Iron: LocalSend vs PairDrop](https://www.bigiron.cc/guides/localsend-vs-pairdrop-replacing-airdrop-in-a-mixed-household), [Snapdrop sold to LimeWire, users move to PairDrop](https://github.com/SnapDrop/snapdrop/issues/651).
 
-**What this means.** The "iPhone can't send to Android" story is ending for new flagship phones standing next to each other. Beating AirDrop at that is not the fight. The fights ShareTexts can win:
+**What this means.** Supported devices already have a good nearby option. ShareTexts can win where built-in sharing does not fit:
 
 1. **Any device that has a browser**, including the Windows/Linux PC, the Chromebook, the old phone, the work laptop where you can't install anything, and the shop computer.
 2. **Not in the same room.** Built-in sharing needs the devices nearby. ShareTexts works over the internet.
@@ -75,7 +75,7 @@ Based on the [YC first-100-customers notes](https://x.com/itsalexvacca/status/21
 - **X, build in public:** one short screen recording per week of one real moment (the device appearing, a photo landing). No threads of claims.
 - **Search:** comparison and how-to guides already exist; add Quick Share (done in this PR). The speed/SEO session owns the technical side.
 
-**What not to do:** buy followers or reviews, post fake testimonials or ratings, use Apple artwork or the AirDrop name in the product, spam communities.
+**What not to do:** buy followers or reviews, post fake testimonials or ratings, use Apple artwork or branding in the product, spam communities.
 
 ## 7. Measuring it (honestly)
 
@@ -101,7 +101,7 @@ Following [nurijanian's eight-category pass](https://x.com/nurijanian/status/207
 
 ## 9. Suggestions for Garv, in order
 
-1. **Decide on the Cloudflare paid plan before any public launch.** Free-plan limits stop the app for everyone when usage spikes.
+1. **Check the existing Cloudflare quota before any public launch.** If the free plan cannot handle the expected peak, stagger outreach instead of adding a paid service.
 2. **Decide whether copy may say "end-to-end encrypted" for linked devices** (proven by `npm run verify:zk`), and keep rooms worded as "encrypted in transit" until rooms get the same key design.
 3. **Get the first 100 users by hand** with the list in section 6, starting with five print shops or cyber cafés.
 4. **Approve the `ref` counter** in section 7 so the launch can be measured.
