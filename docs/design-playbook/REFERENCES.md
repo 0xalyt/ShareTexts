@@ -44,17 +44,18 @@ All live in `.claude/skills/<name>/SKILL.md`. Some ask before installing tools (
 
 | Task | Skills |
 |---|---|
-| Any UI change | `impeccable`, `make-interfaces-feel-better`, `web-design-guidelines`, `emil-design-eng` |
+| Any UI change | `impeccable`, `make-interfaces-feel-better`, `web-design-guidelines`, `emil-design-eng`, `fix-layout-shift` |
 | New page or section | `frontend-design`, `hallmark`, `design-taste-frontend`, `landing-page-design`, `ui-ux-pro-max` |
 | Motion | `animation-vocabulary`, `animate`, `choreograph`, `gestures`, `animation-performance`, `review-animations`, `remove-animations`, `find-animation-opportunities`, `improve-animations` |
 | Apple feel | `apple-design` |
-| Learning a reference site | `learn-taste`, `reverse-engineer-anything`, `reanimate`, `scrapling-official` |
+| Learning a reference site | `learn-taste`, `reverse-engineer-anything`, `reanimate`, `scrapling-official`, `extract-taste` |
 | React code | `vercel-react-best-practices`, `vercel-composition-patterns`, `vercel-react-view-transitions` |
 | Less code | `ponytail`, `ponytail-review` |
 | Copy | `humanizer`, `writing-guidelines` |
-| Planning | `grill-with-docs`, `grilling`, `domain-modeling`, `research`, `to-spec` |
-| Quality | `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `webapp-testing`, `code-review`, `find-bugs`, `security-review`, `break-ui` |
+| Planning | `grill-with-docs`, `grilling`, `domain-modeling`, `research`, `to-spec`, `be-ambitious`, `be-delusional`, `move-37`, `be-superintelligent`, `software-craft-glossary` |
+| Quality | `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `webapp-testing`, `code-review`, `find-bugs`, `security-review`, `break-ui`, `security-audit`, `pqc-audit`, `theory-of-mind` |
 | Films, demos, diagrams | `stageshow`, `dimensional-drawing`, `dimensional-drawing-motion`, `diagram-design` |
+| Search and AI answers | `openaeo` |
 
 Not installed, and why: `senlindesign/taste-skill` (no licence file), Graphify and Craft Anything (tools, not skills; install with their own CLIs if you want them: https://github.com/Graphify-Labs/graphify, https://github.com/storytold/craft-anything), Vidscribe (Apple Silicon only: https://github.com/SamuelZ12/vidscribe), Supabase skills (ShareTexts does not use Supabase), Last30Days (sends queries and person lookups to third-party APIs and stores keys in your keychain; install it for yourself if you want it: https://github.com/mvanhorn/last30days-skill). Uizze (http://uizze.com) and ThinkUI (http://thinkui.xyz) are websites, not repos; browse them for anti-slop examples.
 
