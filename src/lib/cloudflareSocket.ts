@@ -432,7 +432,7 @@ export class CloudflareSocket implements SignalingSocket {
       if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
       cb?.(res);
     } catch {
-      cb?.({ success: false, error: "Couldn't reach ShareTexts." });
+      cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
     }
   }
 
