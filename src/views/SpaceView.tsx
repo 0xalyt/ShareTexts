@@ -451,6 +451,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
   const setCodeTyped = (raw: string) => {
     const next = normalizeSpaceCode(raw).slice(0, CODE_LENGTH);
     setCode(next);
+    setError(null);
     if (!next) setCodeState('idle');
   };
 
@@ -474,6 +475,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
 
   const generateCode = () => {
     setCode(generateSpaceCode());
+    setError(null);
     setCodeState('checking');
   };
 
