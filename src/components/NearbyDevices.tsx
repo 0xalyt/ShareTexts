@@ -724,7 +724,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     </section>
   );
 
-  const homePanel = <div role="region" className="mb-4 w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]" aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
+  const homePanel = <div role="region" className="min-h-32 w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]" aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">
       <button type="button" data-testid="home-nearby" onClick={onOpen}
         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[16px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">

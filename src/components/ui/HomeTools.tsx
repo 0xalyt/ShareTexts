@@ -19,7 +19,7 @@ export function HomeTools({ deviceHint, unread, savedLabel, onDevices, onSaved, 
         <ListRow title={t('hop.title')} subtitle={deviceHint} leading={<MonitorSmartphone className="h-4 w-4" aria-hidden />}
           onClick={onDevices} testId="home-hop" />
         <ListRow title={savedLabel} leading={<Bookmark className="h-4 w-4" aria-hidden />} onClick={event => onSaved(event.currentTarget)} testId="home-saved" />
-        <ListRow title={t('space.entryTitle')} subtitle={t('space.entryHint')} trailing={<span className="text-[12px] text-apple-ink-muted dark:text-white/60">{t('space.retention')}</span>}
+        <ListRow title={t('space.entryTitle')} subtitle={t('space.entryHint')} wrapSubtitle
           leading={<Clock3 className="h-4 w-4" aria-hidden />} onClick={onSpaces} testId="home-space" />
         <ListRow title={t('settings.title')} leading={<Settings className="h-4 w-4" aria-hidden />} onClick={onSettings} testId="home-settings" />
       </div>

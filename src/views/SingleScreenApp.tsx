@@ -1373,7 +1373,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <p className="landing-lede order-2">
                 {t('home.subtitle')}
               </p>
-              <div ref={setNearbyHomeHost} className="order-3 min-h-32 w-full max-w-[480px] self-center" data-testid="home-nearby-host" />
+              <div ref={setNearbyHomeHost} className="order-3 mt-6 min-h-32 w-full max-w-[480px] self-center" data-testid="home-nearby-host" />
               <div className="landing-actions order-4 grid w-full grid-cols-2 gap-3">
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain

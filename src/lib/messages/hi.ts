@@ -539,7 +539,7 @@ const hi: Dict = {
   'nearby.gone': 'यह डिवाइस अब उपलब्ध नहीं है',
   'nearby.declined': 'दूसरे डिवाइस ने अस्वीकार किया या उपलब्ध नहीं है',
   'nearby.inviteTitle': '{name} कनेक्ट होना चाहता है',
-  'nearby.inviteBody': 'इस डिवाइस के साथ सीधा ट्रांसफ़र शुरू करें?',
+  'nearby.inviteBody': 'इन दोनों डिवाइस के बीच चीज़ें भेजने के लिए कनेक्ट करें?',
   'nearby.accept': 'स्वीकार करें',
   'nearby.connect': 'कनेक्ट करें',
   'nearby.decline': 'अस्वीकार करें',

@@ -539,7 +539,7 @@ const ja: Dict = {
   'nearby.gone': 'このデバイスは利用できなくなりました',
   'nearby.declined': '相手のデバイスが拒否したか、利用できません',
   'nearby.inviteTitle': '{name} が接続を求めています',
-  'nearby.inviteBody': 'このデバイスと直接転送を開始しますか？',
+  'nearby.inviteBody': 'この2台のデバイスをつないで、やり取りしますか？',
   'nearby.accept': '受け入れる',
   'nearby.connect': '接続',
   'nearby.decline': '拒否',
