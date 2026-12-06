@@ -904,6 +904,8 @@ const fr: Dict = {
   'footer.trust': 'Gratuit. Sans compte. Dans votre navigateur.',
   'footer.language': 'Langue',
   "settings.feedback": "Remarques",
+  'settings.shareProduct': 'Partager ShareTexts',
+  'settings.shareProductText': 'Envoyez ce que vous voulez d’un appareil à l’autre, directement dans votre navigateur.',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

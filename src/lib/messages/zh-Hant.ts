@@ -45,6 +45,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "room.navigateItems": "上一個 / 下一個項目",
   "room.openActions": "開啟項目操作",
   "room.shortcutHint": "聚焦項目後可用 R、I、S 或 Enter。選取項目後按 Delete。用 Ctrl / ⌘ + A 全選。",
+  'settings.shareProduct': '分享 ShareTexts',
+  'settings.shareProductText': '直接用瀏覽器，在你的裝置之間傳送任何內容。',
   'install.body': "下次從主畫面直接開啟 ShareTexts。",
   'install.iosBody': "在 Safari 中點一下分享，再選擇「加入主畫面」和「新增」。",
   'install.manual': "加入主畫面",

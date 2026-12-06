@@ -11,6 +11,8 @@
 import { SPACE_CREDS_KEY, SPACE_DEVICE_KEY, spaceShareLink, parseSpaceShare } from './constants';
 import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
+import { hexOf } from '../binaryUtils';
+import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
 import type { CreateResult, FileInitResult, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
 
 /** Per-space human code, remembered so the creator can re-show it. */
@@ -32,7 +34,7 @@ export function spaceDeviceKey(): string {
     if (!k) {
       const bytes = new Uint8Array(12);
       crypto.getRandomValues(bytes);
-      k = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+      k = hexOf(bytes);
       localStorage.setItem(SPACE_DEVICE_KEY, k);
     }
     return k;
@@ -44,19 +46,10 @@ export function spaceDeviceKey(): string {
 /** Display name sent with membership writes (reuses live-room device names). */
 export function deviceName(): string {
   try {
-    const raw = localStorage.getItem('sharetext.deviceName');
+    const raw = localStorage.getItem(DEVICE_NAME_KEY);
     if (raw) return raw.slice(0, 40);
   } catch { /* noop */ }
-  if (typeof navigator !== 'undefined') {
-    const ua = navigator.userAgent;
-    if (/iPhone/i.test(ua)) return 'iPhone';
-    if (/iPad/i.test(ua)) return 'iPad';
-    if (/Android/i.test(ua)) return 'Android Phone';
-    if (/Windows/i.test(ua)) return 'Windows PC';
-    if (/Macintosh|Mac OS X/i.test(ua)) return 'MacBook';
-    if (/Linux/i.test(ua)) return 'Linux PC';
-  }
-  return 'Device';
+  return platformDefaultName();
 }
 
 // ── local credential store ────────────────────────────────────────────────

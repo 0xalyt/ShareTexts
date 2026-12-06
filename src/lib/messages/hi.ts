@@ -903,6 +903,8 @@ const hi: Dict = {
   'footer.trust': 'मुफ़्त। कोई खाता नहीं। आपके ब्राउज़र में।',
   'footer.language': 'भाषा',
   "settings.feedback": "फ़ीडबैक",
+  'settings.shareProduct': 'ShareTexts शेयर करें',
+  'settings.shareProductText': 'अपने डिवाइसों के बीच कुछ भी सीधे ब्राउज़र से भेजें।',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

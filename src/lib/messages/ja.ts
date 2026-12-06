@@ -903,6 +903,8 @@ const ja: Dict = {
   'footer.trust': '無料。アカウント不要。ブラウザで動く。',
   'footer.language': '言語',
   "settings.feedback": "フィードバック",
+  'settings.shareProduct': 'ShareTextsを共有',
+  'settings.shareProductText': 'ブラウザーから直接、自分のデバイス間で何でも送れます。',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

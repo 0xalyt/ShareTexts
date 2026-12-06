@@ -415,14 +415,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // path auto-joins once the signaling socket is up. One attempt per code —
   // the effect re-runs only when the path changes, and a failed join shows
   // the normal idle screen where the user can enter a code manually.
-  const joinedShortCodeRef = useRef<string | null>(null);
+  const joinedShortCodeRef = useRef<{ code: string; method: 'link' | 'qr' } | null>(null);
   /** One attempt at the /s/<code> join. Shared by the mount effect and the
    *  notice's single action, so a retry is the same code path as the first
    *  try rather than a second, subtly different one. */
   const attemptLinkJoin = useCallback(
-    (code: string) => {
+    (code: string, method: 'link' | 'qr') => {
       setPanelMode('connecting');
-      return joinWithShortCode(code)
+      return joinWithShortCode(code, method)
         .then((res) => {
           if (window.location.pathname === `/s/${code}`) window.history.replaceState({}, '', '/');
           if (res.success) {
@@ -459,8 +459,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const m = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i);
     if (!m) return;
     const code = m[1].toLowerCase();
-    if (joinedShortCodeRef.current === code) return;
-    joinedShortCodeRef.current = code;
+    if (joinedShortCodeRef.current?.code === code) return;
+    const method = new URLSearchParams(window.location.search).has('c') ? 'qr' : 'link';
+    joinedShortCodeRef.current = { code, method };
     const currentRoom = session.roomId ?? loadStoredSession()?.roomId;
     if (currentRoom && shortCodeOf(currentRoom) === code) {
       window.history.replaceState({}, '', '/');
@@ -468,9 +469,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     }
     // Link vs QR, never the code itself: the diagnostics ring is copyable and
     // must stay identifier-free.
-    diag('link.opened', true, new URLSearchParams(window.location.search).has('c') ? 'qr' : 'link');
+    diag('link.opened', true, method);
     diag('link.parsed', true);
-    void attemptLinkJoin(code);
+    void attemptLinkJoin(code, method);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [window.location.pathname]);
   // Set when the creator deliberately backs out of the connecting screen.
@@ -868,7 +869,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Same resurrection guard for joins: a code accepted server-side AFTER the
   // user backed out must not re-assert the room over the landing.
   const joinAbortRef = useRef(0);
-  const handleCodeComplete = useCallback(async (code: string) => {
+  const handleCodeComplete = useCallback(async (code: string, method: 'code' | 'qr' = 'code') => {
     if (joiningRef.current) return;
     if (isJoining) return;
     joiningRef.current = true;
@@ -876,7 +877,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setIsJoining(true);
     setJoinError(null);
     try {
-      const res = await joinWithCode(code);
+      const res = await joinWithCode(code, method);
       if (thisJoin !== joinAbortRef.current) return; // user backed out mid-join; the newer flow owns the UI
       if (!res.success) {
         // REJECTED: the capsule takes over the telling — OtpInput shakes,
@@ -1096,10 +1097,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     try {
       const url = new URL(text);
       const code = url.searchParams.get('c');
-      if (code) { setShowQRScan(false); handleCodeComplete(code); }
-      else if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim()); }
+      if (code) { setShowQRScan(false); handleCodeComplete(code, 'qr'); }
+      else if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim(), 'qr'); }
     } catch {
-      if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim()); }
+      if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim(), 'qr'); }
     }
   }, [handleCodeComplete]);
   const shareLink = async () => { if (navigator.share) { try { await navigator.share({ title: 'ShareTexts', url: shareUrl }); return; } catch {} } await copyLink(); };
@@ -1361,9 +1362,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     type="button"
                     data-testid="dead-link-action"
                     onClick={() => {
-                      const code = joinedShortCodeRef.current;
+                      const invitation = joinedShortCodeRef.current;
                       setDeadLink(null);
-                      if (deadLink === 'unreachable' && code) void attemptLinkJoin(code);
+                      if (deadLink === 'unreachable' && invitation) void attemptLinkJoin(invitation.code, invitation.method);
                       else handleReceive();
                     }}
                     className="press ms-auto shrink-0 min-h-[44px] min-w-[44px] text-[13px] font-medium text-ember-ink dark:text-azure-400 underline decoration-ember-ink/30 dark:decoration-azure-400/30 underline-offset-2 motion-reduce:transition-none"

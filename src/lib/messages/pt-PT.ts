@@ -41,6 +41,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "room.navigateItems": "Item anterior / seguinte",
   "room.openActions": "Abrir ações do item",
   "room.shortcutHint": "Foque um item para usar R, I, S ou Enter. Selecione itens e prima Delete. Use Ctrl / ⌘ + A para selecionar tudo.",
+  'settings.shareProduct': 'Partilhar o ShareTexts',
+  'settings.shareProductText': 'Envia o que quiseres entre os teus dispositivos, diretamente no navegador.',
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",
