@@ -20,6 +20,7 @@ globalThis.location = window.location;
 globalThis.localStorage = {
   getItem: key => store.get(key) ?? null,
   setItem: (key, value) => store.set(key, String(value)),
+  removeItem: key => store.delete(key),
 };
 Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Chromium', maxTouchPoints: 0 } });
 globalThis.fetch = async (url, options) => { requests.push({ url, ...options }); return new Response(); };
@@ -36,7 +37,7 @@ globalThis.caches = { open: async () => inbox };
 const temporary = mkdtempSync(path.join(tmpdir(), 'sharetexts-product-'));
 try {
   const output = await build({
-    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/telemetry';`, resolveDir: process.cwd(), loader: 'ts' },
+    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/telemetry'; export * from './src/lib/insights';`, resolveDir: process.cwd(), loader: 'ts' },
     bundle: true, format: 'esm', platform: 'neutral', write: false,
     define: { 'import.meta.env.DEV': 'false' },
   });
@@ -82,6 +83,33 @@ try {
   product.productEvent('product.first_item_received');
   assert.equal(requests.filter(r => r.body === 'product.first_item_received').length, 1, 'receive funnel is once per load');
   assert(requests.every(r => !JSON.stringify(r).includes('room-private')), 'room ids never enter telemetry');
+
+  // Private usage insights: batched flush, drop-off + quick-back + code error,
+  // allowlist enforcement, and DNT/GPC/opt-out suppression.
+  const beforeInsights = requests.length;
+  const stopInsights = product.initInsights();
+  product.noteInsightStage('sending');
+  product.noteInsightStage('idle'); // quick back -> drop_send_waiting + friction_quick_back
+  product.noteInsightAction('code_error');
+  assert.equal(product.flushInsights(true), true, 'batched insights flush in one request');
+  const insightReqs = requests.slice(beforeInsights);
+  assert.equal(insightReqs.length, 1, 'multiple insight counters coalesce into a single POST /api/event');
+  const batchPayload = JSON.parse(insightReqs[0].body);
+  assert.equal(batchPayload.counts['insight.drop_send_waiting'], 1);
+  assert.equal(batchPayload.counts['insight.friction_quick_back'], 1);
+  assert.equal(batchPayload.counts['insight.friction_code_error'], 1);
+  assert.equal(batchPayload.counts['insight.visit_engaged_action'], 1);
+  assert.equal(product.sendEventBatch({ 'insight.unknown_pii': 1 }), false, 'non-allowlisted insight keys are dropped');
+  stopInsights();
+  product.setInsightsOptOut(true);
+  assert.equal(product.sendEventBatch({ 'insight.tap_send': 1 }), false, 'local opt-out suppresses insight batches');
+  product.setInsightsOptOut(false);
+  navigator.doNotTrack = '1';
+  assert.equal(product.sendEventBatch({ 'insight.tap_send': 1 }), false, 'DNT=1 suppresses insight batches');
+  delete navigator.doNotTrack;
+  navigator.globalPrivacyControl = true;
+  assert.equal(product.sendEventBatch({ 'insight.tap_send': 1 }), false, 'GPC suppresses insight batches');
+  delete navigator.globalPrivacyControl;
   let stateChanges = 0;
   window.addEventListener(product.INSTALL_STATE_EVENT, () => { stateChanges += 1; });
   assert.equal(await product.promptInstall(), true, 'the explicit action calls the browser');
