@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { type Env } from './types';
+import { json, type Env } from './types';
 
 /**
  * Lobby — the landing-page presence pool for the Cloudflare transport.
@@ -97,10 +97,7 @@ export class Lobby extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
-      return new Response(JSON.stringify({ error: 'expected websocket upgrade' }), {
-        status: 400,
-        headers: { 'content-type': 'application/json' },
-      });
+      return json({ error: 'expected websocket upgrade' }, 400);
     }
     const url = new URL(request.url);
     const cid = url.searchParams.get('cid') ?? crypto.randomUUID();

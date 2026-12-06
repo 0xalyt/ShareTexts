@@ -1,0 +1,150 @@
+# ShareTexts Threat Model
+
+Current as of 2026-12-06. This describes the deployed Cloudflare Worker design,
+not the privacy story we wish it had. The Node fallback has a similar room
+trust shape but different operational details.
+
+## Assets
+
+- Room secrets: 128-bit bearer credentials from which room content keys are derived.
+- Room pairing codes: six-digit TOTP codes whose successful use discloses the room secret.
+- Circle keys: the circle key `K`, derived item keys, and device private keys.
+  These are client assets; the current server design never receives `K`.
+- Space credentials: the 192-bit access token, 192-bit manage key, and 8-character codes.
+- User content: room text/files, Space text/files, Circle ciphertext payloads, filenames/names.
+- Metadata: room/circle/device ids, rosters, push endpoints/keys, ciphertext sizes,
+  timestamps, ack state, and client IP addresses visible to the service.
+
+## Actors
+
+1. **Casual snooper** — on the same network, or sees a link/code incidentally.
+2. **Active network attacker** — can interfere with traffic but does not control ShareTexts or Cloudflare.
+3. **Malicious peer** — a legitimate member who abuses the access they were given.
+4. **Abusive tenant** — a client trying to consume compute, storage or bandwidth.
+5. **Compromised server operator** — can inspect or alter the Worker, Durable
+   Object storage, R2, logs, or the client code served to browsers.
+
+## Trust boundaries
+
+- **Browser ↔ Worker:** TLS protects the network leg. Origin checks and CORS reduce
+  cross-site browser abuse, but they are not authentication; non-browser clients
+  do not meaningfully have an Origin.
+- **Worker ↔ Durable Object:** internal Cloudflare traffic is trusted. The DO performs
+  object-level authorization because the edge router does not know room secrets,
+  circle device keys or space bearer tokens.
+- **DO storage:** durable and authoritative. Room state, gap ciphertext, circle
+  mailbox state, space metadata and active Space access tokens persist there
+  until swept or deleted.
+- **R2:** stores Space file bytes. Circle chunks are in DO storage, not R2. Space
+  cleanup deletes listed object keys; deletion is retryable so a failed delete
+  does not orphan bytes behind erased metadata.
+- **Client code boundary:** browser crypto is only as trustworthy as the code and
+  origin serving it. A service that can change the delivered JavaScript can defeat
+  client-side secrecy even when stored server data is zero-knowledge.
+
+## What the server can read
+
+### Rooms
+
+The room secret is stored in plaintext in the Room DO and copied to the Registry
+for code/link resolution. On the Cloudflare path the creating client normally
+generates it and sends it in `create_room`; the Worker accepts, stores and returns
+it. A legacy fallback can still mint one server-side. Either way, the service
+possesses the secret.
+
+Direct WebRTC payloads do not pass through the Worker. Relayed payloads are
+browser-produced AES-GCM ciphertext, but the server can derive the same key. The
+implementation forwards ciphertext and does not intentionally read or log plaintext,
+but a compromised or dishonest server could decrypt relayed room content in theory.
+Rooms are encrypted in transit, not end-to-end encrypted.
+
+The server can read room ids, roster metadata, signaling messages, rates, sizes,
+timings and ciphertext. Offline/Stay Connected relay frames may be held in DO
+storage until delivery or room deletion.
+
+### Circles
+
+Circles are server-blind by design. Items are sealed client-side; the server stores
+wrapped keys it cannot unwrap, signed membership statements and opaque ciphertext
+chunks. `scripts/verify-zero-knowledge.mjs` proves the current server-side durable
+state does not contain the plaintext canary, circle key, join secret or device
+private keys.
+
+The server can still read circle ids, device ids, public keys, ciphertext sizes,
+timing, ack state, invite metadata, push endpoints and push text. It can delete,
+reorder or withhold data. It cannot undetectably add a member if clients verify
+signatures and the four-emoji pairing comparison, and it cannot read current item
+plaintext with the current client/server code. A maliciously altered future client
+is outside what the storage proof covers.
+
+### Spaces
+
+Spaces are server-backed by design. Text items are stored in DO storage and file
+bytes in R2 without application-level end-to-end encryption. The service can read
+them. Access tokens authorize API use; they are not a secrecy boundary against
+the service operator.
+
+The manage key is stored only as a SHA-256 hash. The access token is different:
+while a space is active, its plaintext is stored under `access-token` so join-by-code
+can hand it to a joining device. It is deleted when expiry or a creator close begins.
+
+## Bearer links and codes
+
+### Room pairing codes
+
+A correct six-digit TOTP joins the room, and the join acknowledgement returns the
+room secret. Codes rotate every 90 seconds and validation accepts ±3 steps, so
+several counter values are valid at once. Mitigations are per-room failure limits
+(10 failures/minute), per-IP lookup limits (20/minute on the Worker), expiry, and
+the need to guess a currently valid code. This is suitable for short-lived human
+pairing, not as a long-lived access-control secret.
+
+### `/s/<8-hex>` room links
+
+The 8 hex characters are a stable 32-bit alias derived from the room id. Resolving
+the alias returns the room id and room secret while the room is live. Anyone who
+sees the link receives full room credentials; that is the product's sharing model.
+
+Random room ids make the live population sparse inside the 32-bit alias space, and
+`/resolve-short` is limited to 20 attempts/minute/IP. Those controls make casual
+scanning impractical, but they do not make leaked links safe and they do not impose
+a global scan budget. A distributed botnet can multiply per-IP attempts. Residual
+risk: link disclosure, distributed guessing, and credential reuse for the room's lifetime.
+
+### 8-character Space codes
+
+Random Space codes use 8 characters from a 27-character alphabet, about 2.8×10^11
+possibilities. Join-by-code does more than identify the space: it returns the active
+access token (`x-space-token`) so the device can rejoin. The code is therefore a
+bearer capability while the space is open.
+
+Mitigations are the large random code space, per-IP code lookup limits (30/minute),
+no-oracle join responses, expiry, and unregistration at close. User-chosen codes can
+be much weaker than random codes. Distributed guessing and deliberate code sharing
+or disclosure remain residual risks.
+
+## Abuse economics
+
+The Worker caps request sizes, frame sizes, frame rates, circle item/chunk counts
+and bytes, space membership/subscription counts, upload sizes, room roster size (64),
+and per-IP request rates. Spaces and circle items expire. These controls raise the
+cost of simple abuse and bound the blast radius of a single tenant.
+
+Known gap: limits are primarily per IP and per object. There is no aggregate global
+quota for room creation, space storage, circle storage, or bandwidth across all
+tenants beyond Cloudflare/account-level limits. A distributed abusive tenant can
+amplify cost even while each IP stays under its own limit. Malicious legitimate
+members can consume the quota of objects they belong to until caps stop them.
+
+## Compromised server operator
+
+A compromised server operator can read room secrets and Space content, censor or
+corrupt every surface, and read Circle metadata. With current deployed Circle
+crypto and unmodified clients, they cannot read Circle item contents merely by
+inspecting stored server state. If they can alter the client code users run, even
+that protection collapses.
+
+## Non-goals
+
+This design does not provide anonymity, traffic-analysis resistance, guaranteed
+availability against the operator, or protection for a compromised endpoint device.

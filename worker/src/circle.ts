@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
-import { json, type Env } from './types';
+import { json, utf8ByteLength, type Env } from './types';
 import { CIRCLE_LIMITS as L } from './limits';
 import { sendPush, type PushSub } from './vapid';
 
@@ -108,6 +108,8 @@ interface StoredPushSub extends PushSub {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEVICE_RE = /^[a-z0-9]{8,40}$/i;
 const MAX_STRING = 8192;
+/** A signed live-line auth frame is a few hundred bytes; 4 KiB is generous. */
+const LIVE_AUTH_FRAME_MAX = 4 * 1024;
 
 /** base64url OR base64 — browsers send url-safe alphabets, and a key that
  *  decodes differently on the two sides of the wire is a silent auth bug. */
@@ -213,8 +215,8 @@ export class Circle extends DurableObject<Env> {
       if (!existing) return json({ error: 'NO_CIRCLE' }, 404);
       this.meta = existing;
 
-      // The live line authenticates from the query because browser WebSockets
-      // cannot carry the signature headers every other route uses.
+      // The live line authenticates from its first frame because browser
+      // WebSockets cannot carry the signature headers every other route uses.
       if (path === '/live' && method === 'GET') {
         return await this.handleLive(request, url);
       }
@@ -659,6 +661,9 @@ export class Circle extends DurableObject<Env> {
         'x-st-chunks': String(item.chunks),
         'x-st-epoch': String(item.epoch),
         'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'strict-transport-security': 'max-age=63072000; includeSubDomains',
       },
     });
   }
@@ -731,6 +736,10 @@ export class Circle extends DurableObject<Env> {
     const state = this.socketState(ws);
     if (state?.deviceId) return; // an authenticated line takes no commands — events are server-pushed only
     if (typeof message !== 'string') { this.refuseSocket(ws, 'UNAUTHENTICATED'); return; }
+    if (utf8ByteLength(message, LIVE_AUTH_FRAME_MAX) > LIVE_AUTH_FRAME_MAX) {
+      this.refuseSocket(ws, 'FRAME_TOO_LARGE');
+      return;
+    }
 
     // The first frame must be the auth proof: the same signed string every
     // other route carries in headers (method, path, body hash, time, nonce),

@@ -3,9 +3,13 @@
 The application-layer protocol two ShareTexts peers speak over WebRTC (with a
 signaling-relay fallback). Payloads are AES-GCM encrypted with a key derived
 from the room secret (`src/lib/crypto.ts`). Direct WebRTC legs never expose
-bytes to the server. The server issues and holds the room secret, so it could
-derive keys for relayed traffic — "end-to-end" is therefore not claimed;
-see `docs/claims.md` for the ledger and the open issue draft.
+bytes to the server. On the Cloudflare path the creating client generates the
+128-bit base32 room secret (`src/lib/invitation.ts`) and sends it in
+`create_room`; the Worker accepts, stores and returns it (and can still mint
+a fallback for a legacy client that omits a valid one). The server therefore
+possesses the secret either way and could derive keys for relayed traffic —
+"end-to-end" is not claimed; see `docs/claims.md` for the ledger and the open
+issue draft.
 
 ## Channels
 
@@ -119,6 +123,32 @@ Direct path = WebRTC DataChannel. If it wedges or closes mid-transfer, the
 remaining chunks go through the signaling relay (socket.io `relay_message` /
 worker room socket) automatically — the transfer degrades in speed, never in
 correctness.
+
+## Temporary Space credentials and upload integrity
+
+Temporary Spaces are a separate server-backed surface, not a room. Create
+returns a 192-bit access token and a 192-bit manage key. Requests present one
+as a bearer credential and the Worker authorizes it by comparing SHA-256
+hashes. The manage key is stored only as that hash. The access token is not:
+while the space is active its plaintext is stored in the Space Durable Object
+under `access-token` so join-by-code can hand it to a joining device. It is
+deleted when expiry or creator close begins. In short, hashes protect the
+manage key at rest, but they do not make the active access token unavailable
+to the server.
+
+Space file integrity is narrower than the client comments once implied:
+
+- Direct upload passes the client-supplied SHA-256 to R2 when one was
+  supplied, so that path validates the received bytes only when a hash exists;
+  the hash-supplied path also checks the stored object size. Without a
+  supplied hash there is no hash validation.
+- Multipart completion validates the server-recorded part numbers/etags and
+  the assembled object size before marking an item `READY`. It does not verify
+  the client-supplied SHA-256 before `READY`.
+
+A Space `sha256` is therefore useful metadata and, on the direct path, an
+upload integrity check; it is not a server-verified end-to-end content proof
+on every upload path.
 
 ## Measurability
 

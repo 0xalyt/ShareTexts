@@ -152,9 +152,11 @@ export class Stats extends DurableObject<Env> {
           await this.ctx.storage.delete(key);
           await this.ctx.storage.put('users', Math.max(0, users - prev));
         }
-      } else if (count !== prev || typeof entry === 'number' || !entry) {
+      } else {
         // The timestamp is the zombie cure's clock: rooms re-report every
         // alarm wake, and the sweep reaps entries that stop refreshing.
+        // Renew it even when the count is unchanged; silence, not change,
+        // is what proves a room is still alive.
         await this.ctx.storage.put(key, { count, at: Date.now() });
         await this.ctx.storage.put('users', Math.max(0, users - prev + count));
       }

@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { validateTOTP, base32Encode, TOTP_PERIOD } from './totp';
-import { json, dayKey, type Env } from './types';
+import { json, dayKey, utf8ByteLength, type Env } from './types';
 
 /**
  * Room — one Durable Object per temporary room. Coordinates exactly two peers:
@@ -273,6 +273,102 @@ function validateSignal(signal: unknown): unknown | null {
   if (typeof t !== 'string') return null;
   if (!['offer', 'answer', 'candidate', 'endOfCandidates'].includes(t)) return null;
   return signal;
+}
+
+/** End index (one past the closing quote) of a JSON string token. */
+function jsonStringEnd(frame: string, start: number): number | null {
+  for (let i = start + 1; i < frame.length; i++) {
+    if (frame[i] === '\\') {
+      i++;
+    } else if (frame[i] === '"') {
+      return i + 1;
+    }
+  }
+  return null;
+}
+
+function skipJsonWhitespace(frame: string, at: number): number {
+  let i = at;
+  while (i < frame.length && /\s/.test(frame[i])) i++;
+  return i;
+}
+
+/** Skip one JSON value without building it. Only structure and strings are
+ *  interpreted; that is enough to keep a nested `"event"` string from being
+ *  mistaken for the frame's top-level command. */
+function skipJsonValue(frame: string, start: number): number | null {
+  let depth = 0;
+  for (let i = start; i < frame.length;) {
+    const ch = frame[i];
+    if (ch === '"') {
+      const end = jsonStringEnd(frame, i);
+      if (end === null) return null;
+      i = end;
+      if (depth === 0) return i;
+      continue;
+    }
+    if (ch === '{' || ch === '[') {
+      depth++;
+      i++;
+      continue;
+    }
+    if (ch === '}' || ch === ']') {
+      if (depth === 0) return i;
+      depth--;
+      i++;
+      if (depth === 0) return i;
+      continue;
+    }
+    if (depth === 0 && ch === ',') return i;
+    i++;
+  }
+  return null;
+}
+
+/** The effective top-level `event` string, read lexically before JSON.parse.
+ *  Large frames may continue only when this proves they are relay frames — a
+ *  signal larger than SIGNAL_MAX is rejected before its payload is ever
+ *  parsed. The scan keeps walking after the first `event` key because JSON
+ *  duplicate keys overwrite earlier ones. Escaped top-level keys or event
+ *  values fail closed: the client's own envelope strings are plain ASCII, and
+ *  an ambiguous escape is not worth accepting at this boundary. */
+function topLevelEvent(frame: string): string | null {
+  let i = skipJsonWhitespace(frame, 0);
+  if (frame[i] !== '{') return null;
+  i++;
+  let event: string | null = null;
+  for (;;) {
+    i = skipJsonWhitespace(frame, i);
+    if (frame[i] === '}') return event;
+    if (frame[i] !== '"') return null;
+    const keyEnd = jsonStringEnd(frame, i);
+    if (keyEnd === null) return null;
+    const key = frame.slice(i + 1, keyEnd - 1);
+    if (key.includes('\\')) return null;
+    i = skipJsonWhitespace(frame, keyEnd);
+    if (frame[i] !== ':') return null;
+    i = skipJsonWhitespace(frame, i + 1);
+    let end: number | null;
+    if (key === 'event') {
+      if (frame[i] !== '"') return null;
+      end = jsonStringEnd(frame, i);
+      if (end === null) return null;
+      const value = frame.slice(i + 1, end - 1);
+      if (value.includes('\\')) return null;
+      event = value;
+    } else {
+      end = skipJsonValue(frame, i);
+      if (end === null) return null;
+    }
+    i = skipJsonWhitespace(frame, end);
+    if (frame[i] === ',') {
+      i++;
+    } else if (frame[i] === '}') {
+      return event;
+    } else {
+      return null;
+    }
+  }
 }
 
 /**
@@ -687,6 +783,26 @@ export class Room extends DurableObject<Env> {
 
   // Invoked by the runtime on inbound frames (public by contract).
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    if (typeof message === 'string') {
+      const frameBytes = utf8ByteLength(message, RELAY_TEXT_MAX);
+      if (frameBytes > RELAY_TEXT_MAX) {
+        this.pushError(ws, 'FRAME_TOO_LARGE', 'Text frames must stay under 512 KB.');
+        return;
+      }
+      if (frameBytes > SIGNAL_MAX) {
+        const event = topLevelEvent(message);
+        if (event !== 'relay_message') {
+          const signal = event === 'signal';
+          this.pushError(
+            ws,
+            signal ? 'SIGNAL_TOO_LARGE' : 'FRAME_TOO_LARGE',
+            signal ? 'Signaling messages must stay under 64 KB.' : 'Only relay messages may exceed 64 KB.',
+          );
+          return;
+        }
+      }
+    }
+
     let binaryTarget: unknown;
     let targetHint = false;
     let replacedHint = false;

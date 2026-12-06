@@ -4,10 +4,11 @@
  * Format: 8 characters from an unambiguous 27-char alphabet (no 0/O, 1/I/L,
  * 5/S, 8/B), grouped for reading: ABCD-72QK. 27^8 ≈ 2.8e11 combinations —
  * with per-IP rate limiting and a no-oracle lookup (unknown, wrong-shape and
- * expired codes all answer identically), guessing a live code is not
- * practical. The code only ever IDENTIFIES a space: joining still requires
- * the space's 192-bit access token (the code is discovery; the token is
- * authorization).
+ * expired codes all answer identically), guessing a live code is costly —
+ * though per-IP limits are not a global scan budget. The code is a bearer
+ * capability while the space is open:
+ * join-by-code resolves it and the Space hands out the 192-bit access token
+ * so the joining device can rejoin later.
  *
  * This module is the single source of truth for the format. The Worker
  * (worker/src/spaceCode.ts) carries an identical copy — Workers can't import

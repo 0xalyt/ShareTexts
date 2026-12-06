@@ -14,9 +14,11 @@ import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './space
  *
  * Access model (per-device):
  *   · CREATE returns one ACCESS TOKEN (member credential) and one MANAGE KEY
- *     (creator credential). Both are 192-bit random, stored ONLY as SHA-256
- *     hashes; every request presents one via Bearer auth and is authorized
- *     against the hash.
+ *     (creator credential). Both are 192-bit random; every request presents
+ *     one via Bearer auth and is authorized against its SHA-256 hash. While
+ *     the space is active the plaintext access token is ALSO stored under
+ *     'access-token' so join-by-code can hand it to a joiner; it is deleted
+ *     when expiry begins. The manage key is stored only as a hash.
  *   · Each DEVICE derives its participantId from its token's hash PLUS its
  *     own stable local seed (x-device-key header — NOT a secret, never
  *     stored): pid = sha256(tokenHash + '.' + deviceKey). Two devices that
@@ -57,6 +59,8 @@ const NAME_MAX = 80;
 const FILENAME_MAX = 200;
 const MEMBERS_SOFT_CAP = 200;                 // abuse bound, not a product limit
 const SUBS_MAX = 20;
+const PUSH_ENDPOINT_MAX = 512;
+const PUSH_KEY_MAX = 256;
 const CLEANUP_DELAY_MS = 5_000;
 
 /** One reminder per space, sized to the lifetime (centralized, tunable). */
@@ -126,6 +130,30 @@ export function sanitizeMemberName(raw: unknown): string {
   let name = typeof raw === 'string' ? raw.normalize('NFKC').replace(/[\u0000-\u001f\u007f<>]/g, '').trim() : '';
   if (name.length > 40) name = name.slice(0, 40);
   return name || 'A device';
+}
+
+/** Browser push services may use vendor-specific hosts, so Space cannot copy
+ *  Circle's short allowlist. This still rejects the SSRF-shaped endpoints:
+ *  non-HTTPS, credentials in the URL, bare intranet names, and IP literals. */
+function isPlausiblePushEndpoint(endpoint: string): boolean {
+  if (!endpoint || endpoint.length > PUSH_ENDPOINT_MAX) return false;
+  // `new URL` drops an empty userinfo marker (`https://@host`), so check the
+  // authority text as written as well as the parsed username/password below.
+  const authority = /^https:\/\/([^/?#]*)/i.exec(endpoint)?.[1];
+  if (authority === undefined || authority.includes('@')) return false;
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:') return false;
+  if (url.username || url.password) return false;
+  const host = url.hostname.toLowerCase();
+  if (!host.includes('.')) return false;
+  if (host.includes(':') || host.startsWith('[') || host.endsWith(']')) return false;
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host)) return false;
+  return true;
 }
 
 interface SpaceState {
@@ -863,26 +891,42 @@ export class Space extends DurableObject<Env> {
     if (item.addedBy !== participantId && !isCreator) {
       return json({ error: "Only the device that added this — or the space's creator — can remove it." }, 403);
     }
-    await this.deleteItem(item);
+    if (!(await this.deleteItem(item))) {
+      return json({ error: "Couldn't remove that yet. Try again." }, 502);
+    }
     this.broadcast('item_deleted', { itemId });
     return json({ ok: true });
   }
 
-  private async deleteItem(item: ItemMeta) {
-    if (item.r2Key && this.env.SPACE_BUCKET) {
-      try { await this.env.SPACE_BUCKET.delete(item.r2Key); } catch { /* cleanup phase retries */ }
+  private async deleteItem(item: ItemMeta): Promise<boolean> {
+    if (item.r2Key) {
+      if (!this.env.SPACE_BUCKET) {
+        log('item delete kept metadata: storage is not configured', item.id);
+        return false;
+      }
+      try {
+        await this.env.SPACE_BUCKET.delete(item.r2Key);
+      } catch (e) {
+        // cleanup phase retries: keep the metadata so a retry here, or the
+        // expiry cleanup pass later, can still find the object bytes by
+        // following item.r2Key.
+        log('item delete failed; metadata kept for retry', item.id, e instanceof Error ? e.message : e);
+        return false;
+      }
     }
     await this.ctx.storage.delete('item:' + item.id);
+    return true;
   }
 
   private async handleSubscribe(request: Request, participantId: string): Promise<Response> {
     let body: { endpoint?: unknown; keys?: unknown };
     try { body = await request.json() as typeof body; } catch { return json({ error: 'Bad request' }, 400); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Bad request' }, 400);
     const endpoint = typeof body.endpoint === 'string' ? body.endpoint : '';
     const keys = (body.keys ?? {}) as { p256dh?: unknown; auth?: unknown };
     const p256dh = typeof keys.p256dh === 'string' ? keys.p256dh : '';
     const auth = typeof keys.auth === 'string' ? keys.auth : '';
-    if (!endpoint.startsWith('https://') || !p256dh || !auth) {
+    if (!isPlausiblePushEndpoint(endpoint) || !p256dh || p256dh.length > PUSH_KEY_MAX || !auth || auth.length > PUSH_KEY_MAX) {
       return json({ error: 'Bad subscription.' }, 400);
     }
     const subs = await this.ctx.storage.list<SubRecord>({ prefix: 'sub:' });

@@ -19,6 +19,43 @@ let lobbySecretCache: string | null = null;
  *  scope:ip. `exhausted` caches a Registry "no" until the window resets. */
 const rateLeases = new Map<string, { tokens: number; used: number; resetAt: number; exhausted: boolean }>();
 const RATE_LEASES_MAX = 10_000;
+const EVENT_BODY_MAX = 2 * 1024; // product telemetry is one short event name
+
+/** Read a small text body without first materializing an unbounded one.
+ *  `tooLarge` is distinct from an unreadable stream so the route can answer
+ *  413 instead of blaming the event name. */
+async function readTextCapped(request: Request, maxBytes: number): Promise<{ text: string; tooLarge: boolean } | null> {
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > maxBytes) return { text: '', tooLarge: true };
+  if (!request.body) return { text: '', tooLarge: false };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        try { await reader.cancel(); } catch { /* already closing */ }
+        return { text: '', tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return null;
+  } finally {
+    try { reader.releaseLock(); } catch { /* already released */ }
+  }
+  const out = new Uint8Array(bytes);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return { text: new TextDecoder().decode(out), tooLarge: false };
+}
 
 /** /stats is an approximate public counter polled by every open landing
  *  page; one Stats read is shared by every poll this isolate serves within
@@ -228,7 +265,16 @@ const routes = {
       const code = url.searchParams.get('code') || '';
       const stub = env.REGISTRY.get(env.REGISTRY.idFromName('space-codes'));
       const res = await stub.fetch(new Request('https://internal/space-code/check?code=' + encodeURIComponent(code)));
-      return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', ...cors } });
+      return new Response(res.body, {
+        status: res.status,
+        headers: {
+          'content-type': 'application/json',
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+          'strict-transport-security': 'max-age=63072000; includeSubDomains',
+          ...cors,
+        },
+      });
     }
 
     // Join by human code: resolve the code in the Registry (no oracle —
@@ -248,8 +294,12 @@ const routes = {
       if (!(await rateLimited(env, 'space-code', clientIp(request)))) {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
-      let body: { code?: unknown };
-      try { body = (await request.json()) as typeof body; } catch { body = {}; }
+      let parsed: unknown;
+      try { parsed = await request.json(); } catch { parsed = null; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return json({ error: 'No space with that code is open right now.' }, 404, cors);
+      }
+      const body = parsed as { code?: unknown };
       if (typeof body.code !== 'string') {
         return json({ error: 'No space with that code is open right now.' }, 404, cors);
       }
@@ -392,15 +442,25 @@ const routes = {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
       const CLIENT_EVENTS = /^product\.(page_view|code_shown|connected|first_item_received|second_session|first_interaction|activation|transfer_completed|transfer_failed|method_nearby|method_code|method_qr|method_link|qr_opened|docs_opened|diagnostics_opened|space_created|space_joined|space_item_uploaded)$/;
-      let name = '';
-      try { name = (await request.text()).trim(); } catch { /* keep empty */ }
+      const body = await readTextCapped(request, EVENT_BODY_MAX);
+      if (body?.tooLarge) return json({ error: 'Too large' }, 413, cors);
+      // keep empty when the body cannot be accepted; validation rejects it below
+      const name = body?.text.trim() ?? '';
       if (!CLIENT_EVENTS.test(name)) return json({ error: 'Bad request' }, 400, cors);
       const stub = env.METRICS.get(env.METRICS.idFromName('metrics'));
       await stub.fetch(new Request('https://internal/event', {
         method: 'POST',
         body: JSON.stringify({ name }),
       }));
-      return new Response(null, { status: 204, headers: cors });
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'x-content-type-options': 'nosniff',
+          'referrer-policy': 'no-referrer',
+          'strict-transport-security': 'max-age=63072000; includeSubDomains',
+          ...cors,
+        },
+      });
     }
 
     if (path === '/metrics') {
@@ -567,7 +627,16 @@ async function push(request: Request, env: Env, cors: Record<string, string>): P
         body,
       })
     );
-    return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json', ...cors } });
+    return new Response(res.body, {
+      status: res.status,
+      headers: {
+        'content-type': 'application/json',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'strict-transport-security': 'max-age=63072000; includeSubDomains',
+        ...cors,
+      },
+    });
   } catch {
     return json({ error: "Couldn't reach the room." }, 503, cors);
   }
@@ -644,13 +713,20 @@ async function lookup(request: Request, env: Env, cors: Record<string, string>):
   if (!(await rateLimited(env, 'lookup', clientIp(request)))) {
     return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
   }
-  let body: { code?: unknown };
+  let parsed: unknown;
   try {
-    body = (await request.json()) as typeof body;
+    parsed = await request.json();
   } catch {
     return json({ error: 'Invalid or expired code' }, 404, cors);
   }
-  if (typeof body.code !== 'string' || !/^\d{6}$/.test(body.code)) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return json({ error: 'Bad request' }, 400, cors);
+  }
+  const body = parsed as { code?: unknown };
+  if (typeof body.code !== 'string') {
+    return json({ error: 'Bad request' }, 400, cors);
+  }
+  if (!/^\d{6}$/.test(body.code)) {
     return json({ error: 'Invalid or expired code' }, 404, cors);
   }
   const days = new Set([dayKey(), dayKey(Date.now() - 24 * 60 * 60 * 1000)]);
@@ -675,13 +751,20 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
   if (!(await rateLimited(env, 'resolve-short', clientIp(request)))) {
     return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
   }
-  let body: { code?: unknown };
+  let parsed: unknown;
   try {
-    body = (await request.json()) as typeof body;
+    parsed = await request.json();
   } catch {
     return json({ error: 'Invalid link' }, 404, cors);
   }
-  if (typeof body.code !== 'string' || !/^[0-9a-f]{8}$/i.test(body.code)) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return json({ error: 'Bad request' }, 400, cors);
+  }
+  const body = parsed as { code?: unknown };
+  if (typeof body.code !== 'string') {
+    return json({ error: 'Bad request' }, 400, cors);
+  }
+  if (!/^[0-9a-f]{8}$/i.test(body.code)) {
     return json({ error: 'Invalid link' }, 404, cors);
   }
   const days = new Set([dayKey(), dayKey(Date.now() - 24 * 60 * 60 * 1000)]);
