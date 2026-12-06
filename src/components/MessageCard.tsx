@@ -833,7 +833,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             mediaPlaceholderVisible && a.status !== 'complete' && "hidden"
           )}>
             {/* Row 1: status / time — full width, no competing for space */}
-            <div className="min-w-0">
+            {!(isMe && receipt && partialFileDelivery(a.recipients)) && <div className="min-w-0">
               {a.status === 'complete' ? (
                 <span className="text-[12px] font-medium flex items-center gap-1 flex-wrap break-words text-apple-ink-muted">
                   {/* File rows already name the size; media previews keep it
@@ -884,7 +884,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName)}</span>}
                 </span>
               )}
-            </div>
+            </div>}
             {/* Row 2: action buttons — separate row, never fights with text */}
             <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap empty:hidden">
               {complete && (
