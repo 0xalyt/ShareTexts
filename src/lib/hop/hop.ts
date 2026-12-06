@@ -28,7 +28,7 @@ import { DEVICE_NAME_KEY } from '../session/deviceIdentity';
 import { readHopCache, writeHopCache, type HopDevice, type HopLink } from './flag';
 import { CircleLive } from '../circle/live';
 import { disablePush, enablePush, pushSupport } from '../circle/push';
-import { hexOf } from '../sha256';
+import { hexOf } from '../binaryUtils';
 
 /** The mailbox seals a whole item in memory; bigger files belong to a live room. */
 /* The wall is gone. The old 25 MB cap existed because the whole file was
