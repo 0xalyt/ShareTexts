@@ -57,13 +57,6 @@ function classifyPair(localType: string | undefined, remoteType: string | undefi
   return 'nat-p2p'; // srflx/prflx on either side — real P2P through NAT
 }
 
-function routeLabel(r: IceRoute): string {
-  if (r === 'relay') return 'Relayed (TURN)';
-  if (r === 'direct') return 'Direct P2P (same network)';
-  if (r === 'nat-p2p') return 'Direct P2P (NAT traversed)';
-  return 'Unknown route';
-}
-
 export function describeRoute(r: IceRoute | 'local' | 'direct' | 'relay' | 'unknown'): string {
   if (r === 'local') return 'Direct P2P (same network)';
   if (r === 'direct') return 'Direct P2P (NAT traversed)';
