@@ -153,7 +153,7 @@ self.addEventListener('fetch', (event) => {
       request.destination === 'audio' || (url.pathname.startsWith('/film/') && url.pathname.endsWith('.mp4'))) return;
 
   if (request.mode === 'navigate') {
-    const publicPage = /^\/(?:index\.html|about|docs|privacy|terms|changelog|browser-sharing|iphone-to-windows|android-to-iphone|guides(?:\/[\w-]+\.html)?)?\/?$/.test(url.pathname);
+    const publicPage = /^\/(?:index\.html|about|docs|privacy|terms|changelog|browser-sharing|iphone-to-windows|android-to-iphone|launch(?:\/index\.html)?|guides(?:\/[\w-]+\.html)?)?\/?$/.test(url.pathname);
     const privateRoute = /^\/(?:s\/[0-9a-f]{8}|space\/(?:[0-9a-f-]{36}|create|join))\/?$/i.test(url.pathname);
     if (!publicPage && !privateRoute) return;
     const cache = caches.open(CACHE).catch(() => undefined);
