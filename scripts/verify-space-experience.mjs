@@ -146,6 +146,7 @@ try {
   // inside the Space sheet, one level down behind the Home row. Same check,
   // one extra tap — the sheet is the new "landing offers the space".
   await A.page.goto(URL + '/', { waitUntil: 'domcontentloaded' });
+  await A.page.getByTestId('home-tools-toggle').click();
   await A.page.getByTestId('home-space').click();
   await A.page.waitForSelector('[data-testid="space-sheet"]', { timeout: 15000 });
   const reopenBtn = A.page.locator('[data-testid="space-sheet"] button').filter({ has: A.page.getByText(spaceName, { exact: true }) }).first();
