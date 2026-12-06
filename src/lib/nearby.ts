@@ -95,6 +95,9 @@ export function isPresenceHidden(): boolean {
 export function setPresenceHidden(hidden: boolean): void {
   if (hidden) stopVisible();
   else startVisibleFor();
+  // The home control and Settings operate the same mounted discovery engine.
+  // A storage event does not fire in the tab that wrote the preference.
+  window.dispatchEvent(new Event('sharetext:nearby-visibility'));
 }
 
 export function getOrCreateDeviceId(): string {

@@ -100,6 +100,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "saved.emptyCta": "知道了",
   "details.relay": "透過伺服器連線。",
   "nearby.hint": "在另一台裝置上開啟 ShareTexts 並開啟 Nearby。",
+  'nearby.inviteBody': '連接這兩台裝置來分享東西？',
   "nearby.autoHint": "自動重新連線已配對的裝置。新裝置需要你同意。",
   "nearby.hiddenTitle": "讓其他裝置找到這台裝置",
   "nearby.hiddenHint": "網路中的其他裝置還找不到這台裝置。",

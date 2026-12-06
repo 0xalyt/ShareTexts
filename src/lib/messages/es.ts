@@ -540,7 +540,7 @@ const es: Dict = {
   'nearby.gone': 'Este dispositivo ya no está disponible',
   'nearby.declined': 'El otro dispositivo rechazó o no está disponible',
   'nearby.inviteTitle': '{name} quiere conectarse',
-  'nearby.inviteBody': '¿Iniciar una transferencia directa con este dispositivo?',
+  'nearby.inviteBody': '¿Conectar para enviar cosas entre estos dos dispositivos?',
   'nearby.accept': 'Aceptar',
   'nearby.connect': 'Conectar',
   'nearby.decline': 'Rechazar',

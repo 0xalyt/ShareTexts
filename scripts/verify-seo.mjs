@@ -206,6 +206,7 @@ async function browserChecks() {
     requests.has('/fonts/allo-crisp-latin.woff2') && !requests.has('/fonts/allo-crisp.woff2'));
   const requestedSpace = () => [...requests].some(path => /^\/assets\/SpaceView-.*\.js$/.test(path));
   ok('home does not request the Space UI before opening it', !requestedSpace());
+  await page.getByTestId('home-tools-toggle').click();
   const spaceRequest = page.waitForRequest(request => /^\/assets\/SpaceView-.*\.js$/.test(new URL(request.url()).pathname), { timeout: 5000 }).catch(() => null);
   await page.getByTestId('home-space').click();
   ok('opening the Space chooser warms the forms before choosing one', !!await spaceRequest);

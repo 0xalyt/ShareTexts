@@ -539,7 +539,7 @@ const ar: Dict = {
   'nearby.gone': 'هذا الجهاز لم يعد متاحًا',
   'nearby.declined': 'رفض الجهاز الآخر أو غير متاح',
   'nearby.inviteTitle': '{name} يريد الاتصال',
-  'nearby.inviteBody': 'بدء نقل مباشر مع هذا الجهاز؟',
+  'nearby.inviteBody': 'هل تريد الاتصال لإرسال أشياء بين هذين الجهازين؟',
   'nearby.accept': 'قبول',
   'nearby.connect': 'اتصال',
   'nearby.decline': 'رفض',
