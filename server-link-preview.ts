@@ -2,6 +2,8 @@ import { lookup } from 'node:dns/promises';
 import { get as httpGet, type IncomingMessage } from 'node:http';
 import { get as httpsGet, type RequestOptions } from 'node:https';
 import { BlockList, isIP } from 'node:net';
+import { pipeline } from 'node:stream';
+import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Parser } from 'htmlparser2';
 
 const nonPublic = new BlockList();
@@ -82,15 +84,26 @@ async function readPreview(
       Host: url.host,
       'User-Agent': 'Mozilla/5.0 (compatible; ShareTextsBot/1.0; +https://sharetexts.online)',
       Accept: 'text/html,application/xhtml+xml',
+      'Accept-Encoding': 'gzip, deflate, br',
     },
   });
   try {
     const status = response.statusCode ?? 0;
     const type = response.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
     if (status < 200 || status >= 300 || (type !== 'text/html' && type !== 'application/xhtml+xml')) return null;
+    const encoding = response.headers['content-encoding']?.trim().toLowerCase();
+    let body;
+    switch (encoding) {
+      case 'gzip': body = pipeline(response, createGunzip(), () => {}); break;
+      case 'deflate': body = pipeline(response, createInflate(), () => {}); break;
+      case 'br': body = pipeline(response, createBrotliDecompress(), () => {}); break;
+      case 'identity':
+      case undefined: body = response; break;
+      default: return null;
+    }
     const chunks: Buffer[] = [];
     let total = 0;
-    for await (const bytes of response) {
+    for await (const bytes of body) {
       const chunk = bytes.subarray(0, MAX_BYTES - total);
       chunks.push(chunk);
       total += chunk.byteLength;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
+import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
 import { fetchPreview } from '../server-link-preview';
 import { previewTarget } from '../src/lib/previewTarget';
 
@@ -40,7 +41,7 @@ for (const addresses of [
   assert.equal(dials, 0, 'private, mixed, invalid and empty DNS results never reach transport');
 }
 
-function page(statusCode: number, headers: IncomingMessage['headers'], html = '') {
+function page(statusCode: number, headers: IncomingMessage['headers'], html: string | Buffer = '') {
   return Object.assign(Readable.from([Buffer.from(html)]), { statusCode, headers }) as unknown as IncomingMessage;
 }
 
@@ -74,6 +75,15 @@ assert.deepEqual(await fetchPreview(link, async () => [publicAnswer], async () =
   title: 'Bounded metadata', description: null,
 }, 'read valid attributes in a large, incomplete document without scanning past the cap');
 assert.ok(performance.now() - started < 1000, 'bounded HTML parsing should finish in under one second');
+
+for (const [encoding, compress] of [
+  ['gzip', gzipSync], ['deflate', deflateSync], ['br', brotliCompressSync],
+] as const) {
+  assert.deepEqual(await fetchPreview(link, async () => [publicAnswer], async () =>
+    page(200, { 'content-type': 'text/html', 'content-encoding': encoding }, compress(malformed))), {
+    title: 'Bounded metadata', description: null,
+  }, `decode ${encoding} without parsing beyond the decompressed byte cap`);
+}
 
 for (const location of ['/another-article', 'http://169.254.169.254/internal']) {
   let dials = 0;
