@@ -42,7 +42,7 @@ interface SessionContextValue {
   isLandingPreview: boolean;
   promoteLandingPreview: () => void;
   joinWithCode: (code: string, method?: 'code' | 'qr') => Promise<{ success: boolean; error?: string }>;
-  joinWithLink: (roomId: string) => Promise<{ success: boolean; error?: string }>;
+  joinWithLink: (roomId: string, secret: string) => Promise<{ success: boolean; error?: string }>;
   joinWithShortCode: (code: string, method?: 'link' | 'qr') => Promise<{
     success: boolean;
     error?: string;
@@ -1143,7 +1143,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return lastJoin;
 };
 
-  const joinResolvedRoom = async (roomId: string) => {
+  const joinResolvedRoom = async (roomId: string, secret: string) => {
     if (landingPreviewRef.current) abandonSession();
     productEvent('product.first_interaction');
     const linkOnce = () => new Promise<{ success: boolean; error?: string }>((resolve) => {
@@ -1152,7 +1152,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
-      getSocket().emit('join_with_link', { roomId, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+      getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
         clearTimeout(timeout);
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
@@ -1171,9 +1171,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return res;
   };
 
-  const joinWithLink = (roomId: string) => {
+  const joinWithLink = (roomId: string, secret: string) => {
     productEvent('product.method_link');
-    return joinResolvedRoom(roomId);
+    return joinResolvedRoom(roomId, secret);
   };
 
   /**
@@ -1210,7 +1210,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     if (generation !== creationGeneration.current) return { success: false };
     diag('link.resolved', true);
-    const joined = await joinResolvedRoom(res.roomId);
+    const joined = await joinResolvedRoom(res.roomId, res.secret);
     diag('link.joined', !!joined.success, joined.success ? 'ok' : 'refused');
     return joined.success ? joined : { ...joined, reason: 'not_found' as const };
   };

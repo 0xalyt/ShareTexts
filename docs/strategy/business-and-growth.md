@@ -4,7 +4,7 @@ Written 2026-11-30, updated 2026-12-06 after the hardening and zero-knowledge wo
 
 ## 1. What ShareTexts is for
 
-- **Product:** a browser page that moves text, links, photos, videos and files between any two devices. No app, no account.
+- **Product:** a browser page for moving text, links, photos, videos and files between devices. No app, no account.
 - **Job:** "I have it here, I need it there, now." Garv's own words: *What do I want to send? Where do I want to send it? Done.*
 - **Who has the problem worst:** people whose devices come from different companies (iPhone + Windows PC, Android + Mac, any phone + a work or borrowed computer), people at a shared computer (print shops, cyber cafés, libraries, school labs, offices), and small groups that need to pass things around for a few days.
 
@@ -14,7 +14,7 @@ Written 2026-11-30, updated 2026-12-06 after the hardening and zero-knowledge wo
 |---|---|---|---|---|---|
 | Install needed | Built in (Apple only) | Built in (Android, Chromebook); app on Windows | App on every device | None (browser) | None (browser) |
 | Works across Apple/Android | Can receive from supported Android phones | Introduced Nov 2025; now on Pixel 8a+ and certain Samsung, Oppo, OnePlus, Vivo, Xiaomi, Honor, Transsion and Motorola phones | Yes | Yes | Yes |
-| Mac / Linux / any PC | Mac only | Windows app only | Yes, with app | Yes | Yes |
+| Desktop access | Mac | Select PCs with the Windows app | With the app | In a browser | In a browser; see [Browsers and devices](/public/guides/supported-devices.html) |
 | Devices far apart | No | No | No (same network) | Yes, with pairing | Yes |
 | Text and links as first-class | Weak | Weak | Yes | Yes | Yes |
 | Groups / keep for later | No | No | No | No | Temporary Spaces, up to 7 days |
@@ -24,18 +24,18 @@ Sources: [Google’s Nov 20, 2025 Quick Share announcement](https://blog.google/
 
 **What this means.** Supported devices already have a good nearby option. ShareTexts can win where built-in sharing does not fit:
 
-1. **Any device that has a browser**, including the Windows/Linux PC, the Chromebook, the old phone, the work laptop where you can't install anything, and the shop computer.
+1. **No installation.** Use a browser to share between devices that run different operating systems. Try a small transfer first on older devices or a restricted network.
 2. **Not in the same room.** Built-in sharing needs the devices nearby. ShareTexts works over the internet.
 3. **Text first.** People also move links, one-time codes, addresses and paragraphs. Tools already target [sending text from a phone to a computer without an app](https://clipboard.shuttlelab.org/tools/phone-to-computer/). Treat the size of that audience as a hypothesis to test.
 4. **More than two people, and later.** A Temporary Space lets a group leave notes and links for up to seven days, even when people are not online together.
 
-**Where ShareTexts stands on privacy, said plainly.** LocalSend, PairDrop, Wormhole and the built-in tools all advertise "end-to-end encrypted". Since 6 Dec 2026, ShareTexts' linked devices are proven server-blind: a scan of everything the server stores finds only ciphertext (`npm run verify:zk`, `docs/claims.md` P1, Circle scope only). Rooms are still encrypted in transit only, and relayed room traffic uses a key the server can derive. Copy still may not say "end-to-end" until Garv approves it for linked devices. So the remaining gap is rooms, plus permission to say what is already true for linked devices.
+**Where ShareTexts stands on privacy.** The linked-device storage check (`npm run verify:zk`) covers Circle content, not the rest of the service or the data the service uses to route and deliver items. Live-room transfers are encrypted in transit; the service can derive the key used for relayed traffic. Temporary Space content is stored on the server and the service can read it.
 
 ## 3. Positioning
 
-- **Category we claim:** the share button that works on every device. Not "file transfer", not "chat".
+- **Category we claim:** browser-based sharing between devices.
 - **One line (use everywhere):** *Send anything to your other device. No app. No account.* (matches the hero and its "No app. No account." line on main; keep it stable for a year so it sticks.)
-- **Reason to believe, in order:** opens on anything with a browser; the other device shows up or you type six digits; text, links and files land as things you can use, not as chat bubbles.
+- **Reason to believe, in order:** open a browser; look for a device that has turned on Nearby, or use a code, QR scan or link; then send text, links or files.
 - **Against built-in sharing:** never attack it. "Use it when both phones support it. Use ShareTexts for everything else." Honesty is the brand, and it is what wins comparison searches.
 - **Not WhatsApp for the web.** People say this because the room looks like a thread. The room session is changing the surface; the words should help too: say *send* and *device*, avoid *chat*, *message*, *conversation*.
 
@@ -50,7 +50,7 @@ Sources: [Google’s Nov 20, 2025 Quick Share announcement](https://blog.google/
 
 Garv's rule stands: ShareTexts is free for everyone, and the team adds no paid services. So:
 
-1. **Now: free, no ads, no tracking.** Ads would break the trust story above. The real constraint is the Cloudflare free plan's daily Durable Object allowance (`sharetexts.md`): when it runs out, the app stops for everyone until 00:00 UTC. Usage growth is therefore a reliability risk before it is a revenue question. HANDOVER.md also lists daily usage caps (rooms, Spaces, bytes per day) as open design work; the cost decision and that design should happen together.
+1. **Now: free, no ads.** ShareTexts collects aggregate usage counts; see [Observability](../observability.md). The Cloudflare free plan's daily Durable Object allowance can limit availability until the quota resets. Usage growth is therefore a reliability risk before it is a revenue question. HANDOVER.md also lists daily usage caps (rooms, Spaces, bytes per day) as open design work; the cost decision and that design should happen together.
 2. **Cost decision for Garv (not taken):** Cloudflare's Workers Paid plan raises those limits. Decide before any launch push, because a launch day that hits the cap is the worst first impression possible.
 3. **Free ways to cover costs later:** a "Support ShareTexts" link (GitHub Sponsors is free to set up), and a short "Who made this" note on About. Optional, never nagging.
 4. **If revenue is ever wanted, the paid problem is organisations, not people.** "A clever product gets attention. A product that solves an expensive problem gets a budget." The expensive problem: staff and customers moving work files through personal WhatsApp and email on shared computers. A future paid tier would be a managed "drop point" for a shop, school or office (fixed QR at the counter, files go to that screen only, auto-cleared). Validate by talking to 10 such places before building anything.
@@ -79,8 +79,8 @@ Based on the [YC first-100-customers notes](https://x.com/itsalexvacca/status/21
 
 ## 7. Measuring it (honestly)
 
-- **North star:** devices that complete at least one transfer in a week. `activation` and `transfer_completed` already exist.
-- **Retention:** `second_session` (a browser comes back). This is the number that says whether the "first name that comes to mind" goal is working.
+- **North star (proposed):** devices that complete at least one transfer in a week. Existing `activation` and `transfer_completed` counters count events, not unique devices.
+- **Retention signal:** `second_session` counts browser return events. It is not a retention rate.
 - **Missing: where people came from.** Today there is no referrer or campaign signal. Proposal for Garv (needs a Worker change, so Garv deploys it): accept an optional `ref` value from a small fixed list (`hn`, `ph`, `reddit`, `x`, `qr-counter`, `friend`) on `page_view`, store only the counter, never the URL or referrer. Until then, use per-channel links and count arrivals by hand.
 - **Fixed in this PR:** a short link used to count twice as a link join; QR joins now count as QR, so the method split is usable.
 
@@ -102,7 +102,7 @@ Following [nurijanian's eight-category pass](https://x.com/nurijanian/status/207
 ## 9. Suggestions for Garv, in order
 
 1. **Check the existing Cloudflare quota before any public launch.** If the free plan cannot handle the expected peak, stagger outreach instead of adding a paid service.
-2. **Decide whether copy may say "end-to-end encrypted" for linked devices** (proven by `npm run verify:zk`), and keep rooms worded as "encrypted in transit" until rooms get the same key design.
+2. **Keep privacy copy specific to each sharing mode.** Describe the Circle storage check separately from live-room encryption in transit.
 3. **Get the first 100 users by hand** with the list in section 6, starting with five print shops or cyber cafés.
 4. **Approve the `ref` counter** in section 7 so the launch can be measured.
 5. **Keep the one line for a year:** "Send anything to your other device. No app. No account."
