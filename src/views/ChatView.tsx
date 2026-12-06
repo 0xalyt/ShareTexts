@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import '../components/ui/task-surfaces.css';
+import '../components/room-surface.css';
+import { useMasonryGrid } from '../lib/useMasonryGrid';
 import { DUR, EASE } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { usePointerMotionIntent } from '../lib/motionIntent';
@@ -20,7 +22,7 @@ import {
   X as X, Plus, Copy, Check, Play, CircleAlert as AlertCircle,
   ChevronDown, ArrowUp, ShieldCheck, Pencil,
   ArrowLeftRight as ArrowRightLeft, Info,
-  RefreshCw, Link as Link2, FileText, Download,
+  RefreshCw, Link as Link2, FileText, Download, Trash2, CheckSquare, Keyboard, Reply,
 } from 'lucide-react';
 import { ClipboardPaste } from 'lucide-react';
 import { FileTypeIcon } from '../components/FileTypeIcon';
@@ -32,7 +34,9 @@ import { ConfirmSheet } from '../components/ConfirmSheet';
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 import { Tooltip } from '../components/spaceui/tooltip';
 import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
-import { Attachment } from '../types';
+import { Attachment, type ChatMessage } from '../types';
+import { RoomItemDetails } from '../components/RoomItemDetails';
+import { roomReplyQuote } from '../lib/roomSurface';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
 import { RoomTransferPill } from '../components/RoomTransferPill';
@@ -45,7 +49,7 @@ import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
 import { clearDraft } from '../lib/draftStore';
 import { useRoomDraft } from '../lib/useRoomDraft';
-import { messageInDeviceTab, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
+import { messageInDeviceTab, roomDeviceLabel, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
 import { DeviceTabs } from '../components/DeviceTabs';
 import { DevicePicker, RecipientSummary } from '../components/DevicePicker';
 import { composerIntentGeneration } from '../lib/composerIntent';
@@ -84,9 +88,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // lands later still speaks the CURRENT language.
   const tRef = useRef(t);
   tRef.current = t;
-  const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab } = useSession();
+  const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, deleteLocalMessage } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
   const activeDevice = peers.find(peer => peer.id === activeDeviceId);
+  const deviceLabel = (id: string | null | undefined, fallback = t('picker.unknownDevice')) => roomDeviceLabel(peers, id, fallback);
+  const ownLabel = deviceLabel(peers.find(peer => peer.isSelf)?.id, session.deviceName);
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
   const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -139,6 +145,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   }, []);
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showConnectionDetails, setShowConnectionDetails] = useState(false);
+  const [hopOfferContainer, setHopOfferContainer] = useState<HTMLDivElement | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // Phone shares can be rejected while this restored room is already open.
   // Reuse the visible composer's alert rather than an off-screen home alert.
@@ -151,6 +158,22 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const [selectMode, setSelectMode] = useState(false);
   const [selection, setSelection] = useState<Set<string>>(new Set());
   const [selectionCopied, setSelectionCopied] = useState(false);
+  const [reply, setReply] = useState<ChatMessage | null>(null);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [deleteIds, setDeleteIds] = useState<string[]>([]);
+  const [showRoomShortcuts, setShowRoomShortcuts] = useState(false);
+  const beginReply = (message: ChatMessage) => {
+    setReply(message);
+    textareaRef.current?.focus({ preventScroll: true });
+  };
+  // Quotes and selection belong to the destination where they were chosen.
+  // Changing device tabs must not accidentally carry context to another peer.
+  useEffect(() => {
+    setReply(null);
+    setDetailId(null);
+    setDeleteIds([]);
+    exitSelectMode();
+  }, [draftKey]);
   const enterSelectMode = (firstId?: string) => {
     setSelectMode(true);
     setSelection(firstId ? new Set([firstId]) : new Set());
@@ -226,6 +249,35 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // an incoming message can offer a "jump to newest" pill instead of yanking
   // the scroll position (the small thing chat apps get right).
   const scrollRef = useRef<HTMLDivElement>(null);
+  const shelfRef = useMasonryGrid();
+  useEffect(() => {
+    const shortcuts = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || hasOpenLayer()) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (selectMode && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+        event.preventDefault(); setSelection(new Set(messages.map(message => message.id))); return;
+      }
+      if (event.ctrlKey || event.metaKey) return;
+      if (selectMode && (event.key === 'Delete' || event.key === 'Backspace') && selection.size) {
+        event.preventDefault(); setDeleteIds(messages.filter(message => selection.has(message.id)).map(message => message.id)); return;
+      }
+      if (event.key === '/') { event.preventDefault(); textareaRef.current?.focus({ preventScroll: true }); return; }
+      if (event.key === '?') { event.preventDefault(); setShowRoomShortcuts(true); return; }
+      if (target?.closest('button, a, audio, video')) return;
+      if (!['j', 'k'].includes(event.key.toLowerCase())) return;
+      const items = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll<HTMLElement>('[data-room-item]') ?? []);
+      if (!items.length) return;
+      event.preventDefault();
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const next = at < 0 ? (event.key.toLowerCase() === 'j' ? 0 : items.length - 1)
+        : Math.max(0, Math.min(items.length - 1, at + (event.key.toLowerCase() === 'j' ? 1 : -1)));
+      items[next].focus({ preventScroll: true });
+      items[next].scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    };
+    window.addEventListener('keydown', shortcuts);
+    return () => window.removeEventListener('keydown', shortcuts);
+  }, [messages, selectMode, selection]);
   // iOS rubber band on the thread (see lib/useOverscroll): pull past the last
   // message and the list answers with resistance instead of hitting a wall.
   useOverscroll(scrollRef);
@@ -259,7 +311,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const disconnected = activeDeviceId || peers.length > 0
     ? !destinationReady
     : !session.partnerConnected && session.connectionType === 'disconnected';
-  const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : others.length === 1 ? others[0].name : peers.length === 0 ? session.partnerName : undefined;
+  const disconnectedDeviceName = activeDeviceId ? deviceLabel(activeDeviceId, activeDevice?.name) : others.length === 1 ? deviceLabel(others[0].id) : peers.length === 0 ? session.partnerName : undefined;
   // Truthful attribution for the disconnect banner: when THIS device loses
   // its network, the honest sentence is "your device is offline" — not the
   // false claim that the peer left. navigator.onLine + live events, so the
@@ -311,7 +363,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     (!activeDeviceId || peer.id === activeDeviceId) && (session.peerTypingById?.[peer.id] ?? 0) > now);
   const peerTyping = typingPeers.length > 0;
   const peerTypingLabel = isMultiRoom
-    ? typingPeers.map(peer => t('chat.typingName', { name: peer.name })).join(' · ')
+    ? typingPeers.map(peer => t('chat.typingName', { name: deviceLabel(peer.id) })).join(' · ')
     : undefined;
   const typingSender = useRef<ReturnType<typeof createTypingSender> | null>(null);
   if (!typingSender.current) {
@@ -345,12 +397,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     setComposerTouched(false);
     setShowAttachmentMenu(false);
   }, [activeDeviceId]);
-  const lastOwnId = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].sender === 'me') return messages[i].id;
-    }
-    return null;
-  }, [messages]);
   const yesterdayKey = dateKeyOf(now - 86_400_000);
   // Keep the composer exactly as tall as its content (1 line = 44px), growing
   // smoothly up to 30vh. Without this the textarea sits at its default
@@ -430,9 +476,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // — never yank
     // the scroll position out from under them.
     if (!disconnected && atBottomRef.current) {
-      scrollingToEndRef.current = !quietMotion;
+      scrollingToEndRef.current = false;
       const el = scrollRef.current;
-      el?.scrollTo({ top: el.scrollHeight, behavior: quietMotion ? 'instant' : 'smooth' });
+      el?.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
     }
   }, [messages, disconnected, quietMotion]);
   // Honest seen receipts: THIS component is the room viewer. Register on
@@ -465,7 +511,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       const status = message.attachment?.status ?? 'text';
       if (announcedStatuses.current.get(message.id) === status) continue;
       announcedStatuses.current.set(message.id, status);
-      const name = message.senderDeviceName || session.partnerName;
+      const name = deviceLabel(message.senderParticipantId, message.senderDeviceName || session.partnerName || t('picker.unknownDevice'));
       if (status === 'complete') {
         const file = message.attachment!;
         const item = file.type === 'image' ? tr('chat.photoReceived') : file.type === 'video' ? tr('chat.videoReceived') : file.type === 'audio' ? tr('chat.audioReceived') : tr('chat.fileReceived', { name: file.name });
@@ -518,6 +564,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         // simultaneously open the disconnect confirmation (that punished a
         // simple dismissal with a destructive dialog).
         const ivOpen = !!(window as Window & { __stImageViewerOpen?: boolean }).__stImageViewerOpen;
+        // A foreground sheet/menu owns this key. In particular, cancelling a
+        // delete confirmation must leave the underlying selection intact.
+        if (ivOpen || hasOpenLayer()) return;
         const hadLayer =
           showAttachmentMenu || showConnectionDetails || showSettings || selectMode || ivOpen ||
           // A sheet owned by a sibling view is open; this view's state cannot
@@ -528,6 +577,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           closeFormatting();
           return;
         }
+        if (!hadLayer && reply) { e.preventDefault(); setReply(null); return; }
         setShowAttachmentMenu(false);
         setShowConnectionDetails(false);
         setShowSettings(false);
@@ -542,7 +592,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // exitSelectMode is deliberately omitted: it's recreated every render but
     // only calls stable setters, so any render's copy behaves identically —
     // including it would resubscribe this listener on every keystroke.
-  }, [selectMode, confirmDisconnect, showSettings, showAttachmentMenu, showConnectionDetails, showFormat, closeFormatting]);
+  }, [selectMode, confirmDisconnect, showSettings, showAttachmentMenu, showConnectionDetails, showFormat, closeFormatting, reply]);
 
   /* --- mobile back button = Esc -------------------------------
      While seated in a room, the Android back gesture/gesture-bar pops a
@@ -858,20 +908,22 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     try {
     let queued = false;
     const onQueued = () => { queued = true; };
+    const text = reply ? `${roomReplyQuote(reply)}\n\n${inputText}` : inputText;
     if (attachments.length > 0) {
       // Each staged file goes as its own transfer (its own bubble + progress
       // + resume), so 20 files become 20 reliable transfers — not one giant
       // multi-blob message that would restart from zero on any hiccup.
       attachments.forEach((a, i) => {
         const { file, ...attachmentMeta } = a;
-        void sendMessage(inputText, attachmentMeta, file, i, onQueued);
+        void sendMessage(text, attachmentMeta, file, i, onQueued);
       });
     } else {
-      void sendMessage(inputText, undefined, undefined, 0, onQueued);
+      void sendMessage(text, undefined, undefined, 0, onQueued);
     }
     if (!queued) return;
     typingSender.current?.stop();
     setInputText('');
+    setReply(null);
     setAttachments([]);
     setShowFormat(false);
     // A device tab stays addressed until the user chooses another tab.
@@ -903,12 +955,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Copy the selected messages verbatim, in chronological order. Uses the
   // same execCommand fallback as per-message copy.
   const copySelected = async () => {
-    const texts = messages.filter(m => selection.has(m.id)).map(m => m.text).filter(x => x.trim());
+    const texts = messages.filter(m => selection.has(m.id)).map(m => m.text || m.attachment?.name || '').filter(x => x.trim());
     if (texts.length === 0) return;
     try {
       await navigator.clipboard.writeText(texts.join('\n\n'));
     } catch {
       setErrorMsg(t('composer.copyFailed'));
+      return;
     }
     setSelectionCopied(true);
     setTimeout(() => { setSelectionCopied(false); exitSelectMode(); }, 600);
@@ -1024,7 +1077,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </span>
           <span className="hidden sm:flex flex-col items-start min-w-0 leading-tight">
             <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-[160px]">
-              {session.deviceName}
+              {ownLabel}
             </span>
             <span className="flex items-center gap-1 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
               <span className={cn(
@@ -1072,7 +1125,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             >
               {showRoomCount
                 ? <><span className="sm:hidden">{t('room.connectedCompact', { count: connected })}</span><span className="hidden sm:inline">{connectedLabel}</span></>
-                : (others[0]?.name || session.partnerName || t('chat.pairedDevice'))}
+                : deviceLabel(others[0]?.id, session.partnerName || t('chat.pairedDevice'))}
             </motion.span>
             {!showRoomCount && <><span
               aria-hidden
@@ -1127,6 +1180,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             <span className="hidden sm:inline">{t('common.disconnect')}</span>
           </button>
         </div>
+      </div>
+      </>)}
         <OverlaySheet
           open={showConnectionDetails}
           onClose={() => setShowConnectionDetails(false)}
@@ -1161,10 +1216,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <button
                       onClick={startEditName}
                       title={t('pair.renameTitle')}
-                      aria-label={t('pair.renameAria', { name: session.deviceName })}
+                      aria-label={t('pair.renameAria', { name: ownLabel })}
                       className="group min-h-[44px] min-w-[44px] flex items-center justify-center gap-1 text-[12px] font-medium text-apple-ink dark:text-white hover:text-apple-ink/80 max-w-full"
                     >
-                      <span className="truncate max-w-[96px]">{session.deviceName}</span>
+                      <span className="truncate max-w-[96px]">{ownLabel}</span>
                       <Pencil className="w-2.5 h-2.5 opacity-40 group-hover:opacity-100 transition-opacity shrink-0" />
                     </button>
                   )}
@@ -1176,7 +1231,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   return <div key={peer.id} data-testid="details-peer" data-connected={connected} className="flex flex-col items-center gap-1 rounded-[12px] bg-apple-parchment border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
                   <Icon className={cn('w-5 h-5', connected ? 'text-status-success' : 'text-apple-ink-muted')} />
                   <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-full">
-                    {peer.name || t('chat.pairedDevice')}
+                    {deviceLabel(peer.id, t('chat.pairedDevice'))}
                   </span>
                   <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">{t(connected ? 'picker.ready' : peer.link === 'offline' ? 'picker.offline' : peer.link === 'failed' ? 'picker.failed' : peer.link === 'none' ? 'picker.idle' : 'picker.connecting')}</span>
                 </div>;
@@ -1184,6 +1239,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               </div>
               <PairingMini secret={session.secret} createdAt={session.createdAt} className="mt-4" />
               <StayConnectedToggle className="mt-3" />
+              <div ref={setHopOfferContainer} />
               <RoomRail className="mt-4 border-t border-apple-divider/60 pt-4 lg:hidden" />
               <div className="mt-3 text-[13px] text-apple-ink-muted dark:text-white/60 leading-relaxed">
                 {session.connectionType === 'relay' ? t('details.relay') :
@@ -1219,8 +1275,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               )}
           </div>
         </OverlaySheet>
-      </div>
-      </>)} {/* Connected toast — the "alert" when the other device arrives. */}
+      {/* Connected toast — the "alert" when the other device arrives. */}
       <OfflineBanner inline />
       <DeviceTabs onAddDevice={() => setInviteOpen(true)} />
       <OverlaySheet open={inviteOpen} onClose={() => setInviteOpen(false)} label={t('tabs.add')} maxWidth={420} testId="add-device-sheet">
@@ -1267,8 +1322,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             </div>
           </div>
         )}
-      <HopRoomOffer ready={partnerLinkHealthy && session.messages.length > 0} partnerName={session.partnerName} />
       {/* Messages */}
+      {!isMultiRoom && <HopRoomOffer ready={partnerLinkHealthy && session.messages.length > 0} partnerName={session.partnerName} offerContainer={hopOfferContainer} />}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         requestAnimationFrame(() => {
@@ -1293,7 +1348,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         onKeyDown={event => {
           if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) scrollingToEndRef.current = false;
         }}
-        className="room-scroll h-full overflow-y-auto p-4 sm:p-6 relative"
+        className="room-scroll st-room-surface-scroll h-full overflow-y-auto p-4 sm:p-6 relative"
         onDragEnter={handleDragEnter}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -1304,74 +1359,75 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             thread's link and re-syncs it, in place. Only at scrollTop 0, so
             scrolling back through a conversation never triggers it. */}
         <PullToRefresh scroller={pullEl} onRefresh={pullRefresh} />
-        {/* min-h-full, not h-full: a short thread should SIT ON the composer
-            instead of hanging from the top of the pane with a dead plane
-            underneath. min-height (not a fixed height) is what keeps the
-            first message reachable once the thread overflows. */}
+        {/* A sharing board uses the room's width. Items keep DOM/time order,
+            while container queries choose the number of aligned columns. */}
         <div className="contents"
           role="tabpanel"
           id="device-thread"
           key={activeDeviceId ?? 'all'}
           aria-labelledby={activeDeviceId ? `device-tabs-tab-${activeDeviceId}` : 'device-tabs-tab-all'}
         >
-        <div className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}>
+        <div className={cn("st-room-board w-full flex flex-col min-h-full", selectMode && "pb-24")}>
+        <div className="st-room-tools shrink-0 mb-4">
+          <h2 className="text-[16px] font-medium text-apple-ink dark:text-white">{t('room.sharedHere')}</h2>
+          <div className="flex items-center">
+            {messages.length > 0 && !selectMode && <button type="button" className="st-room-tool" onClick={() => enterSelectMode()}><CheckSquare className="h-4 w-4" />{t('msg.select')}</button>}
+            {panelMode === 'embedded' && <button type="button" data-testid="connection-details" className="st-room-item-action" onClick={() => setShowConnectionDetails(true)} aria-label={t('details.aria')} title={t('details.aria')} aria-haspopup="dialog"><Info className="h-4 w-4" aria-hidden /></button>}
+            <button type="button" className="st-room-item-action" onClick={() => setShowRoomShortcuts(true)} aria-label={t('room.shortcuts')}><Keyboard className="h-4 w-4" /></button>
+          </div>
+        </div>
         <div
-          className="flex flex-1 flex-col"
+          ref={shelfRef}
+          className="st-room-shelf"
           role="log"
           aria-live="polite"
           aria-relevant="additions"
-          aria-label={t('chat.threadAria')}
+          aria-label={t('room.sharedHere')}
         >
           {messages.length === 0 ? (
-            <div data-testid="room-empty" className="flex-1" />
+            <div data-testid="room-empty" className="flex flex-col items-start px-1 py-8">
+              <ArrowRightLeft className="h-8 w-8 text-apple-ink-muted mb-4" aria-hidden />
+              <h3 className="text-[20px] font-medium text-apple-ink dark:text-white text-balance">{t('room.emptyTitle')}</h3>
+              <p className="text-[14px] text-apple-ink-muted mt-2 max-w-[28ch]">{t('room.emptyHint')}</p>
+              <button type="button" className="st-room-tool mt-4 bg-apple-parchment dark:bg-apple-tile-2" onClick={() => fileInputRef.current?.click()}><Plus className="h-4 w-4" />{t('room.chooseFiles')}</button>
+            </div>
           ) : (
             <>
-              {/* Pushes a short thread to the bottom of the pane. It collapses
-                  to 0 the moment the content is taller than the viewport, so
-                  it can never clip the first message. */}
-              <div aria-hidden className="grow" />
               <AnimatePresence initial={false}>
                 {roomMessageGroups(messages, isMultiRoom).map(group => {
                   const { msg: first, idx: firstIndex } = group[0];
                   const sepKey = dateKeyOf(first.timestamp);
-                  const showSep = firstIndex === 0 || dateKeyOf(messages[firstIndex - 1].timestamp) !== sepKey;
+                  const showSep = !!sepKey && (firstIndex === 0 || dateKeyOf(messages[firstIndex - 1].timestamp) !== sepKey);
                   const sepLabel = sepKey === todayKey ? t('time.today') : sepKey === yesterdayKey ? t('time.yesterday') : fmtDayHeading(lang, first.timestamp);
                   return (
                   <React.Fragment key={first.id}>
                     {showSep && (
-                      <div aria-hidden="true" data-testid="room-day-separator" className="flex justify-center mt-4 mb-1">
-                        <span className="px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] text-[12px] font-medium tracking-wide text-apple-ink-muted dark:text-white/60">
+                      <div aria-hidden="true" data-testid="room-day-separator" className="st-room-day flex">
+                        <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/60">
                           {sepLabel}
                         </span>
                       </div>
                     )}
                   <RoomFileGroup messages={group.map(item => item.msg)}>
                   {group.map(({ msg, idx }) => {
-                  const prev = idx > 0 ? messages[idx - 1] : undefined;
-                  // §19 grouping: a run of messages from one sender is one
-                  // block. A five-minute silence breaks the block even when
-                  // the sender has not changed, because the time has.
-                  const silentFor = prev ? (msg.timestamp - prev.timestamp) / 60000 : Infinity;
-                  const showMeta = !prev || prev.sender !== msg.sender || silentFor >= 5;
-                  const isLastOwn = msg.id === lastOwnId;
                   return (
                     <React.Fragment key={msg.id}>
                       <MessageCard
                         msg={msg}
                         isLatest={idx === messages.length - 1}
-                        showMeta={showMeta}
-                        showStateWord={isLastOwn}
-                        isGroupStart={idx === 0 || messages[idx - 1].sender !== msg.sender}
-                        isGroupEnd={idx === messages.length - 1 || messages[idx + 1].sender !== msg.sender}
                         selectMode={selectMode}
                         selected={selection.has(msg.id)}
                         onToggleSelect={() => toggleSelected(msg.id)}
                         onLongPressStart={enterSelectMode}
+                        onReply={beginReply}
+                        onDetails={message => setDetailId(message.id)}
+                        onDeleteRequest={message => setDeleteIds([message.id])}
+                        onChooseFiles={() => fileInputRef.current?.click()}
                         receipt={msg.sender === 'me' && (msg.attachment?.recipients || msg.textRecipients) ? (
                         <RecipientStrip
                           message={msg}
                           recipients={(msg.attachment?.recipients ?? msg.textRecipients)!}
-                          nameOf={(id) => peers.find(p => p.id === id)?.name ?? t('picker.unknownDevice')}
+                          nameOf={(id) => deviceLabel(id)}
                           onRetry={(mid, rid) => { void retryRecipient(mid, rid); }}
                           onCancel={cancelRecipient}
                           focusedDeviceId={activeDeviceId}
@@ -1423,18 +1479,26 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               role="toolbar"
               aria-label={t('select.title')}
               data-testid="selection-bar"
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-1.5 py-1.5 rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 shadow-float"
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex max-w-[calc(100%-24px)] items-center gap-1 px-1.5 py-1.5 rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 shadow-float"
             >
-              <span className="pl-2.5 pr-1 text-[13px] font-medium whitespace-nowrap">
+              <span className="min-w-0 truncate pl-2.5 pr-1 text-[13px] font-medium whitespace-nowrap">
                 {selectionCopied ? t('select.copied') : t('select.selectedCount', { count: selection.size })}
               </span>
               <button
                 type="button"
+                onClick={() => setDeleteIds(messages.filter(message => selection.has(message.id)).map(message => message.id))}
+                disabled={selection.size === 0}
+                aria-label={t('room.deleteSelected')}
+                className="flex items-center justify-center w-11 h-11 rounded-full hover:bg-white/15 dark:hover:bg-black/10 disabled:opacity-40"
+              ><Trash2 className="w-4 h-4" /></button>
+              <button
+                type="button"
                 onClick={copySelected}
                 disabled={selection.size === 0}
-                className="flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-full bg-white/15 dark:bg-black/10 text-[12px] font-medium disabled:opacity-40 active:scale-[0.97] transition-motion"
+                aria-label={t('select.copySelected')}
+                className="flex shrink-0 items-center justify-center gap-1.5 px-3 py-2 min-w-11 min-h-[44px] rounded-full bg-white/15 dark:bg-black/10 text-[12px] font-medium disabled:opacity-40 active:scale-[0.97] transition-motion"
               >
-                <Copy className="w-3.5 h-3.5" /> {t('select.copySelected')}
+                <Copy className="w-3.5 h-3.5" /><span className="hidden sm:inline">{t('select.copySelected')}</span>
               </button>
               <button
                 type="button"
@@ -1470,6 +1534,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             closeFormatting();
           }
         }} inert={!draftReady || undefined} aria-busy={!draftReady} className="max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col gap-2">
+          {reply && <div data-testid="room-reply" className="flex items-center gap-3 px-3 py-2 rounded-xl bg-apple-parchment dark:bg-apple-tile-2">
+            <Reply className="h-4 w-4 shrink-0 text-apple-ink-muted" aria-hidden />
+            <div className="min-w-0 flex-1"><p className="text-[12px] font-medium text-apple-ink-muted">{t('room.reply')}</p><p className="text-[14px] truncate">{reply.attachment?.name || reply.text}</p></div>
+            <button type="button" className="st-room-item-action" onClick={() => { setReply(null); textareaRef.current?.focus({ preventScroll: true }); }} aria-label={t('room.cancelReply')}><X className="h-4 w-4" /></button>
+          </div>}
           {/* Multi-device recipient row — visible the moment the room has
               more than one other device. The user always knows WHERE content
               will go BEFORE pressing send; one-recipient rooms never see it. */}
@@ -1732,7 +1801,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 // The destination is the only hint a quiet two-device room
                 // needs. Multi-device rooms keep a neutral short invitation.
                 placeholder: activeDevice || (!isMultiRoom && session.partnerName)
-                  ? t('composer.to', { name: activeDevice?.name ?? session.partnerName })
+                  ? t('composer.to', { name: deviceLabel(activeDeviceId, activeDevice?.name ?? session.partnerName ?? t('picker.unknownDevice')) })
                   : t('composer.placeholderShort'),
                 'aria-label': t('composer.aria'),
                 'aria-describedby': disconnected ? 'room-offline-notice' : undefined,
@@ -1768,6 +1837,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       {/* Keep the parent sheet mounted so Saved can return focus to its
           opener, just like Settings' other nested sheets. */}
       <SettingsOverlay open={showSettings} onClose={() => setShowSettings(false)} onOpenSaved={() => setShowSaved(true)} />
+      <RoomItemDetails message={messages.find(message => message.id === detailId)} onClose={() => setDetailId(null)} />
+      <OverlaySheet open={showRoomShortcuts} onClose={() => setShowRoomShortcuts(false)} label={t('room.shortcuts')} testId="room-shortcuts">
+        <div className="p-6 text-apple-ink dark:text-white">
+          <h2 className="text-[20px] font-medium mb-6 pr-12">{t('room.shortcuts')}</h2>
+          <dl className="st-room-details">
+            <dt>/</dt><dd>{t('room.focusComposer')}</dd>
+            <dt>J / K</dt><dd>{t('room.navigateItems')}</dd>
+            <dt>R</dt><dd>{t('room.reply')}</dd>
+            <dt>I</dt><dd>{t('room.details')}</dd>
+            <dt>S</dt><dd>{t('msg.select')}</dd>
+            <dt>Enter</dt><dd>{t('room.openActions')}</dd>
+            <dt>Esc</dt><dd>{t('common.close')}</dd>
+          </dl>
+          <p className="mt-6 text-[13px] text-apple-ink-muted">{t('room.shortcutHint')}</p>
+        </div>
+      </OverlaySheet>
+      <ConfirmSheet open={deleteIds.length > 0} title={deleteIds.length === 1 ? t('msg.deleteLocal') : t('room.deleteCount', { count: deleteIds.length })} body={t('msg.deleteLocalHint')} confirmLabel={t('msg.deleteLocal')} cancelLabel={t('cancel')}
+        onCancel={() => setDeleteIds([])} onConfirm={() => { deleteIds.forEach(deleteLocalMessage); setDeleteIds([]); exitSelectMode(); textareaRef.current?.focus({ preventScroll: true }); }} />
       <React.Suspense fallback={null}>
         <SavedItemsOverlay open={showSaved} onClose={() => setShowSaved(false)} />
       </React.Suspense>

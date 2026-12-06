@@ -9,6 +9,7 @@ import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
 import { useScrollFade } from '../lib/useScrollFade';
 import type { PeerDevice } from '../types';
+import { roomDeviceLabel } from '../lib/roomTabs';
 
 /**
  * DevicePicker — multi-device recipient selection.
@@ -117,8 +118,8 @@ export function DevicePicker({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return others;
-    return others.filter(p => p.name.toLowerCase().includes(q));
-  }, [others, query]);
+    return others.filter(p => roomDeviceLabel(peers, p.id, p.name).toLowerCase().includes(q));
+  }, [others, peers, query]);
   const selectable = others.filter(p => p.link !== 'offline');
   const showSearch = others.length > 6;
   const showSelectAll = selectable.length > 1;
@@ -222,7 +223,7 @@ export function DevicePicker({
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium text-neutral-800 dark:text-neutral-100">
-                      {p.name}
+                      {roomDeviceLabel(peers, p.id, p.name)}
                     </span>
                     {p.isSelf && (
                       <span className="rounded-full bg-black/6 px-1.5 py-0.5 text-[12px] text-neutral-500 dark:bg-white/10 dark:text-neutral-400">
@@ -288,7 +289,7 @@ export function RecipientSummary({
   onRemove: (id: string) => void;
 }) {
   const { t } = useI18n();
-  const nameOf = (id: string) => peers.find(p => p.id === id)?.name ?? t('picker.unknownDevice');
+  const nameOf = (id: string) => roomDeviceLabel(peers, id, t('picker.unknownDevice'));
   const shown = selected.slice(0, 2);
   const rest = selected.length - shown.length;
 
