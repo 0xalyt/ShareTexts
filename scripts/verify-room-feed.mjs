@@ -199,6 +199,29 @@ await b.keyboard.press('Enter');
 await firstNote.locator('.st-message-reactions button').first().waitFor();
 pass('keyboard can add the first reaction without a pointer');
 
+// Cancelled media is a compact recovery item, not an empty preview slot.
+await a.setViewportSize({ width: 1440, height: 900 });
+for (const type of ['image', 'video']) {
+  await a.locator(`input[type="file"][accept="${type}/*"]`).setInputFiles({
+    name: type === 'image' ? 'cancelled-photo.png' : 'cancelled-video.mp4',
+    mimeType: type === 'image' ? 'image/png' : 'video/mp4',
+    // Only the offer is cancelled; no decoder or playback claim is tested.
+    buffer: type === 'image'
+      ? Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')
+      : Buffer.from('AAAAHGZ0eXBpc29tAAACAGlzb21pc28yYXZjMQ==', 'base64'),
+  });
+  await a.getByTestId('send').click();
+  const cancel = a.getByTestId('cancel-transfer').last();
+  await cancel.waitFor();
+  const id = await cancel.evaluate(el => el.closest('[data-room-item]').getAttribute('data-transfer-message'));
+  await cancel.click();
+  const card = a.locator(`[data-transfer-message="${id}"]`);
+  await card.getByTestId('choose-files-again').waitFor();
+  const bounds = await card.boundingBox();
+  if (bounds.height <= 260) pass(`cancelled ${type} keeps recovery without a large empty card`, `${Math.round(bounds.height)}px`);
+  else fail(`cancelled ${type} keeps recovery without a large empty card`, `${Math.round(bounds.height)}px`);
+}
+
 await ctxA.close();
 await ctxB.close();
 await browser.close();

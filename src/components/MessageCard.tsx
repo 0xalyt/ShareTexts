@@ -685,14 +685,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // other device holds the file — "Sent" is truthful), partner files we
   // received become 'restoring' (re-requested from the peer on reconnect).
   const lost = a.status === 'complete' && !a.url;
-  const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
+  const compactMedia = a.status === 'cancelled';
+  const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || compactMedia || (a.type === 'image' && decodeFailed);
   // The live byte readout already owns the total in these states.
   const liveTransfer = a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming';
   const sizeInStatus = a.size > 0 && liveTransfer;
   // Media cards render the live status INSIDE the image/video placeholder;
   // the footer must not say it a second time on the same card.
-  const mediaPlaceholderVisible = !complete
-    && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
+  const mediaPlaceholderVisible = !complete && !compactMedia && (isImage || isVideo) && !lost;
   return (
     <div
       ref={itemRef}
@@ -748,7 +748,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             </div>
           )}
           {/* Image — tap to view full quality */}
-          {isImage && !lost && (
+          {isImage && !lost && !compactMedia && (
             <div className={cn("relative w-full overflow-hidden bg-black/5 dark:bg-white/5", msg.text && "border-t border-white/10 dark:border-apple-tile-3/50")}>
               {complete ? (
                 <button
@@ -788,7 +788,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             </div>
           )}
           {/* Video — plays inline */}
-          {isVideo && !lost && (
+          {isVideo && !lost && !compactMedia && (
             <div className="relative w-full aspect-video bg-black/90 flex items-center justify-center overflow-hidden">
               {complete ? (
                 <motion.video
