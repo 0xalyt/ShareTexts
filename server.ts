@@ -751,7 +751,8 @@ function presenceToken(deviceId: string): string {
 function sanitizePresenceName(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   const clean = s
-    .replace(/[\x00-\x1F\x7F]/g, '') // control chars (incl. newlines — names render as text)
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '')
     .replace(/[<>]/g, '')            // angle brackets: names must never read as markup
     .trim()
     .replace(/\s+/g, ' ')

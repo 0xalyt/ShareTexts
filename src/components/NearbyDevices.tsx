@@ -11,7 +11,7 @@ import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { nearbyPresence, isPresenceHidden, setPresenceHidden, visibleUntil, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
-import { getRecentDevices, recordRecentDevice, isTrustedToken, forgetRecentDevice, resolveLiveToken, lastSeenParts } from '../lib/pairing';
+import { getRecentDevices, recordRecentDevice, isTrustedToken, forgetRecentDevice, lastSeenParts } from '../lib/pairing';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
@@ -598,14 +598,10 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
   }, [phase.kind, onRecovery]);
 
   /* --- derived ------------------------------------------------------------ */
-  // A remembered device is "nearby" when its remembered name matches a live
-  // presence row (presence tokens rotate with the worker; names are what
-  // people recognize). LIVE recents already render in the Nearby rows above
-  // (trusted, with a one-tap Send) — the Recent section lists only the ones
-  // NOT present right now, honestly marked "last seen …", never fake-live.
+  // Live recents already have a Nearby row. A matching display name is not
+  // proof of identity after a presence token changes.
   const recentRows = useMemo(() => recents
-    .map(r => ({ ...r, liveToken: resolveLiveToken(r.name, devices) }))
-    .filter(r => r.liveToken === null)
+    .filter(r => !devices.some(d => d.id === r.token))
     .slice(0, 4), [recents, devices]);
   const busyId = phase.kind === 'inviting' ? phase.device.id : null;
   // A withdrawn device still needs a recovery surface. Retain its last
@@ -747,7 +743,7 @@ export function NearbyDevices({ onStatus, onPairingStart, onUseCode, onRecovery,
                 /* UNAVAILABLE = sunk: the same block, dropped INTO the
                    page. Tone alone says “not here right now”. */
                 <div
-                  key={r.token + r.name}
+                  key={r.token}
                   className="group flex items-center gap-3 px-3.5 py-3 min-h-[52px] rounded-[16px] text-left st-tile opacity-90 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                 >
                   <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-apple-divider/40 dark:bg-white/[0.06] text-apple-ink-muted dark:text-white/65">

@@ -1481,6 +1481,9 @@ async function runLobbyWithdrawal() {
   await wake.webSocketMessage(peer.server, JSON.stringify({ v: 1, id: 'reannounce', event: 'presence_announce', payload: { deviceId, name: 'Nearby again' } }));
   check('Lobby same-socket re-announce after wake is ACKed', peer.inbox.some(frame => frame.id === 'reannounce' && frame.ok && frame.success));
   check('Lobby same-socket re-announce is listed', !!await peer.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.some(device => device.name === 'Nearby again')));
+  check('Lobby Unicode announce is ACKed', (await peer.send('presence_announce', { deviceId, name: ' Ｍｙ　＜ＰＣ＞\u202e\u0085 هاتف ' })).success);
+  check('Lobby normalizes lookalikes and strips controls while preserving RTL letters',
+    !!await peer.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.some(device => device.name === 'My PC هاتف')));
   peer.server.close();
   await wake.webSocketClose(peer.server);
   check('Lobby announced socket close removes membership and identity',
