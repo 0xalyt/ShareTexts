@@ -40,7 +40,7 @@ const MARKERS: Record<Exclude<FormatKind, 'list'>, string> = {
 /** Does this text contain anything the renderer would change? */
 export function hasRichMarkup(text: string): boolean {
   if (!text) return false;
-  return /\*\*|~~|`|\[[^\]\n]+\]\(|(^|\n)\s*[-•]\s+|\*(?=\S)[^*\n]*\S\*/.test(text);
+  return /\*\*|~~|`|\[[^\]\n]+\]\(|(^|\n)\s*[-•]\s+|(^|\n)>|\*(?=\S)[^*\n]*\S\*/.test(text);
 }
 
 type Node = React.ReactNode;
@@ -110,6 +110,23 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
   if (!hasRichMarkup(text) && !lines.some(line => pureLinkUrl(line))) return text;
   const out: Node[] = [];
   let bullets: string[] = [];
+  let quotes: string[] = [];
+
+  const flushQuotes = (idx: number) => {
+    if (!quotes.length) return;
+    const content: Node[] = [];
+    quotes.forEach((line, i) => {
+      const url = pureLinkUrl(line);
+      if (url) content.push(renderAnchor(line, url, `${keyBase}-qurl-${idx}-${i}`));
+      else renderInline(line, `${keyBase}-q-${idx}-${i}`, content);
+      if (i < quotes.length - 1) content.push('\n');
+    });
+    out.push(React.createElement('blockquote', {
+      key: `${keyBase}-quote-${idx}`,
+      className: 'st-room-quote mb-2 rounded-lg border-s-2 border-apple-divider bg-apple-parchment px-3 py-2 text-[14px] leading-relaxed text-apple-ink-muted dark:border-white/15 dark:bg-white/[0.04] dark:text-white/75',
+    }, ...content));
+    quotes = [];
+  };
 
   const flushBullets = (idx: number) => {
     if (bullets.length === 0) return;
@@ -124,6 +141,14 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
   };
 
   lines.forEach((line, i) => {
+    // Nested reply context is flattened, not recursively parsed from peers.
+    const quote = line.match(/^(?:> ?)+(.*)$/);
+    if (quote) {
+      flushBullets(i);
+      quotes.push(quote[1]);
+      return;
+    }
+    flushQuotes(i);
     const url = pureLinkUrl(line);
     if (url) {
       flushBullets(i);
@@ -146,6 +171,7 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
     // controls the rhythm; the last line does not need one.
     if (i < lines.length - 1) out.push('\n');
   });
+  flushQuotes(lines.length);
   flushBullets(lines.length);
 
   return out;

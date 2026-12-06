@@ -24,7 +24,12 @@ assert.equal(roomMessageGroups([badFile, { ...badFile, id: 'two' }], false).leng
 const replyText = `${roomReplyQuote(item)}\n\nhttps://example.org/shared-reference`;
 const replyMarkup = renderToStaticMarkup(createElement('div', null, renderRichText(replyText)));
 assert.match(replyMarkup, /href="https:\/\/example.org\/shared-reference"/, 'A URL-only reply remains openable');
-assert.match(replyMarkup, /&gt; Hello/, 'Link rendering preserves the quoted context');
+assert.match(replyMarkup, /<blockquote\b[^>]*>Hello<\/blockquote>/, 'Reply context is a quoted item, not raw Markdown syntax');
+assert.doesNotMatch(replyMarkup, /&gt; Hello/, 'Quote markers do not leak into the rendered item');
+const nestedQuote = renderToStaticMarkup(createElement('div', null, renderRichText('> > https://example.org/original\n> last reply\n\nNew reply')));
+assert.match(nestedQuote, /<blockquote\b[^>]*><a[^>]*href="https:\/\/example.org\/original"/, 'Nested reply context stays quoted and openable without recursive parsing');
+assert.doesNotMatch(nestedQuote, /&gt;/, 'Nested protocol quote markers are presentation, not visible content');
+assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> javascript:alert(1)\n> <img src=x onerror=alert(1)>'))), /href=|<img/, 'Quoted peer content stays escaped with the same URL allowlist');
 assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\njavascript:alert(1)'))), /href=/, 'Reply links keep the HTTP(S) allowlist');
 assert.match(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\nwww.example.org'))), /href="https:\/\/www.example.org/, 'www reply links use the existing HTTPS policy');
 console.log('PASS room surface: safe untrusted dates and openable quoted replies');
