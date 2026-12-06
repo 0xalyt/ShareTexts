@@ -162,6 +162,25 @@ await note.getByTestId('note-expand').click();
 if (await note.getByTestId('note-expand').getAttribute('aria-expanded') === 'false') pass('Show less restores the compact note');
 else fail('Show less restores the compact note', 'note stayed expanded');
 
+// Reactions belong to the same keyboard surface; long menus reveal focus.
+await b.setViewportSize({ width: 375, height: 380 });
+const firstNote = b.locator('[data-room-item]').filter({ hasText: 'feed one' });
+await firstNote.getByTestId('item-actions').focus();
+await firstNote.getByTestId('item-actions').press('Enter');
+await b.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'action-reply');
+await b.keyboard.press('End');
+const lastAction = await b.getByTestId('action-delete').evaluate(el => {
+  const rect = el.getBoundingClientRect();
+  return { focused: document.activeElement === el, visible: rect.top >= 8 && rect.bottom <= innerHeight - 7 };
+});
+if (lastAction.focused && lastAction.visible) pass('End reveals the focused action in a short menu');
+else fail('End reveals the focused action in a short menu', JSON.stringify(lastAction));
+await b.keyboard.press('Home');
+await b.waitForFunction(() => document.activeElement?.getAttribute('data-testid')?.startsWith('tapback-'));
+await b.keyboard.press('Enter');
+await firstNote.locator('.st-message-reactions button').first().waitFor();
+pass('keyboard can add the first reaction without a pointer');
+
 await ctxA.close();
 await ctxB.close();
 await browser.close();

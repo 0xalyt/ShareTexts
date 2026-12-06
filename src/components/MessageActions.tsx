@@ -76,22 +76,22 @@ export function MessageActions({
   useEffect(() => {
     if (!open) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const items = (): HTMLElement[] => Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-    const focusFrame = requestAnimationFrame(() => items()[0]?.focus({ preventScroll: true }));
+    const items = (): HTMLElement[] => Array.from(rootRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []);
+    const focusFrame = requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); onCloseRef.current(); restoreFocus(); return; }
       // Tab means "I'm done": close and let focus go where Tab takes it.
       if (e.key === 'Tab') { onCloseRef.current(); return; }
       const list = items();
       const at = list.indexOf(document.activeElement as HTMLElement);
-      const next = e.key === 'ArrowDown' ? (at + 1) % list.length
-        : e.key === 'ArrowUp' ? (at - 1 + list.length) % list.length
+      const next = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? (at + 1) % list.length
+        : e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? (at - 1 + list.length) % list.length
         : e.key === 'Home' ? 0
         : e.key === 'End' ? list.length - 1
         : -1;
       if (next < 0 || !list.length) return;
       e.preventDefault();
-      list[next].focus({ preventScroll: true });
+      list[next].focus();
     };
     const onDown = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) onCloseRef.current();
@@ -160,7 +160,7 @@ export function MessageActions({
             key={emoji}
             type="button"
             onPointerDown={(e) => { e.preventDefault(); onReact(emoji); onClose(); }}
-            onClick={(e) => { if (e.detail === 0) { onReact(emoji); onClose(); } }}
+            onClick={(e) => { if (e.detail === 0) { onReact(emoji); onClose(); restoreFocus(); } }}
             aria-label={t('msg.reactWith', { emoji })}
             data-testid={`tapback-${emoji}`}
             className="flex h-11 w-11 items-center justify-center rounded-full text-[19px] leading-none transition-transform active:scale-[0.97] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
