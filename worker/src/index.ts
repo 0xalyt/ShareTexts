@@ -345,7 +345,7 @@ const routes = {
       // Only the verified /space/join-code handler may dispatch this DO route.
       let decodedTail = m[2] || '';
       try { decodedTail = decodeURIComponent(decodedTail); } catch { /* invalid escapes cannot name a route */ }
-      if (/^\/code-join\/*$/i.test(decodedTail)) {
+      if (/^\/+code-join\/*$/i.test(decodedTail)) {
         await request.body?.cancel();
         return json({ error: 'Not found' }, 404, cors);
       }
