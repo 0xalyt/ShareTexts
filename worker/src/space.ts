@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { json, type Env } from './types';
 import { sendSpaceReminderPush } from './vapid';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
+import { Sha256Stream, hexOf } from '../../src/lib/sha256';
 
 /**
  * Space — one Durable Object per Temporary Space: authoritative metadata,
@@ -9,8 +10,17 @@ import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './space
  *
  * Architectural statement (F14): a Temporary Space is a SERVER-BACKED shared
  * space, not "a WebRTC room that happens to stay open". Contents live in R2
- * (files) and DO storage (text), independent of any browser. The creator
+ * (large files, when a bucket is bound) and DO storage (text, plus direct file
+ * uploads as the built-in fallback), independent of any browser. The creator
  * closing their tab must not affect the space.
+ *
+ * DO-native file storage is the fallback, not the pretend-R2: it is slower
+ * than object storage and bills per GB-month. The cost is therefore bounded
+ * three ways — one direct upload may not exceed DIRECT_UPLOAD_MAX, one space
+ * may not retain more than SPACE_FILE_BYTES_MAX in DO chunks, and every space
+ * still dies within 7 days with full chunk cleanup. Multipart and larger
+ * files remain honestly locked until R2 is available; they are not smuggled
+ * into DO storage.
  *
  * Access model (per-device):
  *   · CREATE returns one ACCESS TOKEN (member credential) and one MANAGE KEY
@@ -33,10 +43,12 @@ import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './space
  * clients are told, and cleanup runs as a retryable background phase.
  *
  * Storage layout (DO KV — matches Room/Registry patterns and the Node shim):
- *   space            → SpaceState
- *   item:<id>        → ItemMeta (text bodies ≤ TEXT_MAX live here; files point at R2)
+ *   space            → SpaceState (including filebytes, the exact DO-file total)
+ *   item:<id>        → ItemMeta (text bodies ≤ TEXT_MAX live here; file bytes
+ *                       live in R2 or in fchunk keys, marked by ItemMeta.storage)
  *   pending:<id>     → ItemMeta staged for a direct upload (not yet listed)
  *   upload:<itemId>  → MultipartState (in-flight multipart uploads)
+ *   fchunk:<id>:<n>  → ArrayBuffer, one 1 MiB DO-storage file chunk
  *   sub:<n>          → PushSubscription (bounded per space)
  *   member:<id>      → MemberRecord (per-device names)
  *
@@ -52,6 +64,8 @@ export const SPACE_DURATIONS: number[] = [
 ];
 const TEXT_MAX = 512 * 1024;                  // text items live in DO state
 const DIRECT_UPLOAD_MAX = 90 * 1024 * 1024;   // under the 100 MB worker body cap
+const SPACE_CHUNK_BYTES = 1024 * 1024;        // matches Circle's sealed-chunk size
+const SPACE_FILE_BYTES_MAX = 256 * 1024 * 1024; // DO-held file bytes per space
 const R2_PART_MIN = 8 * 1024 * 1024;          // 8 MiB parts → ≤10k parts ≈ 80 GiB; grows for bigger files
 const R2_PART_CAP = 512 * 1024 * 1024;
 const R2_OBJECT_CAP = 4.5 * 1024 * 1024 * 1024 * 1024; // honest R2 ceiling (~5 TiB)
@@ -62,6 +76,7 @@ const SUBS_MAX = 20;
 const PUSH_ENDPOINT_MAX = 512;
 const PUSH_KEY_MAX = 256;
 const CLEANUP_DELAY_MS = 5_000;
+const mibLabel = (bytes: number): string => `${Math.round(bytes / (1024 * 1024))} MiB`;
 
 /** One reminder per space, sized to the lifetime (centralized, tunable). */
 export function reminderOffsetFor(durationMs: number): number {
@@ -168,6 +183,7 @@ interface SpaceState {
   creatorId: string;        // the creator's token-identity participant id
   members: Record<string, { name: string; joinedAt: number; lastSeen: number }>;
   itemSeq: number;          // monotonic counter for delta sync
+  filebytes?: number;       // exact bytes held in fchunk DO storage (not R2)
   reminderAt: number;
   reminderSent: boolean;
 }
@@ -195,7 +211,10 @@ interface ItemMeta {
   addedBy: string;         // participantId (device-scoped)
   addedByName: string;
   text?: string;           // text items
-  r2Key?: string;          // files: spaces/<spaceId>/<itemId>/object
+  r2Key?: string;          // R2 files: spaces/<spaceId>/<itemId>/object
+  storage?: 'r2' | 'do';   // absent only on rows written before the marker
+  chunks?: number;         // DO files: number of fchunk keys when READY
+  bytes?: number;          // DO files: exact bytes accounted in SpaceState.filebytes
   sha256?: string;
   state: 'READY' | 'UPLOADING';
 }
@@ -224,6 +243,23 @@ interface SubRecord {
 interface ConnMeta { authorized: boolean; participantId: string | null; }
 
 interface WireMsg { v?: unknown; id?: string; event?: string; payload?: any; }
+
+class DirectUploadError extends Error {
+  constructor(readonly kind: 'size' | 'cap' | 'integrity', message: string) {
+    super(message);
+  }
+}
+
+/** DO storage returns the exact ArrayBuffer we wrote. The view fallback keeps
+ *  local shims and future runtime representations honest without copying. */
+function storedBytes(value: unknown): Uint8Array | null {
+  if (value instanceof Uint8Array) return value;
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer as ArrayBuffer, value.byteOffset, value.byteLength);
+  }
+  return null;
+}
 
 const PROTOCOL_VERSION = 1;
 
@@ -561,6 +597,7 @@ export class Space extends DurableObject<Env> {
       creatorId,      // token identity — manage key only authorizes
       members: {},
       itemSeq: 0,
+      filebytes: 0,
       reminderAt,
       reminderSent: false,
     };
@@ -688,13 +725,33 @@ export class Space extends DurableObject<Env> {
     const meta: ItemMeta = {
       id: itemId, seq: 0, kind: 'file', name, mime, size, createdAt: now,
       addedBy: participantId, addedByName: member?.name || 'A device',
-      r2Key: `spaces/${space.spaceId}/${itemId}/object`, sha256, state: 'UPLOADING',
+      sha256, state: 'UPLOADING',
     };
     if (size <= DIRECT_UPLOAD_MAX) {
+      if (this.env.SPACE_BUCKET) {
+        meta.storage = 'r2';
+        meta.r2Key = `spaces/${space.spaceId}/${itemId}/object`;
+      } else {
+        // The fallback budget is checked before staging, then enforced again
+        // byte-by-byte while the body streams: an init-time pass must never be
+        // a licence to overshoot the space once other uploads interleave.
+        if ((space.filebytes ?? 0) + size > SPACE_FILE_BYTES_MAX) {
+          return json({
+            error: `This space's built-in file storage is full (${mibLabel(SPACE_FILE_BYTES_MAX)} per space). Remove a file, then try again.`,
+          }, 507);
+        }
+        meta.storage = 'do';
+      }
       await this.ctx.storage.put('pending:' + itemId, meta);
       return json({ itemId, mode: 'direct' as const, item: meta });
     }
-    if (!this.env.SPACE_BUCKET) return json({ error: 'Storage is not configured.' }, 503);
+    if (!this.env.SPACE_BUCKET) {
+      return json({
+        error: `Files over ${mibLabel(DIRECT_UPLOAD_MAX)} need the larger object store, which is not configured on this deployment yet. Files up to ${mibLabel(DIRECT_UPLOAD_MAX)} still work.`,
+      }, 413);
+    }
+    meta.storage = 'r2';
+    meta.r2Key = `spaces/${space.spaceId}/${itemId}/object`;
     const partSize = this.partSizeFor(size);
     const mpu = await this.env.SPACE_BUCKET.createMultipartUpload(meta.r2Key!);
     const state: MultipartState = {
@@ -707,38 +764,204 @@ export class Space extends DurableObject<Env> {
     return json({ itemId, mode: 'multipart' as const, partSize, partCount, item: meta });
   }
 
-  /** Small-file path: one request body streams straight into R2. */
+  /** Delete every chunk belonging to one item and reverse its byte cost in the
+   *  same transaction. Enumeration is deliberate for partial uploads; READY
+   *  items pass their originally counted bytes so one corrupt/missing chunk can
+   *  never strand the rest of the item's cost. Because the existence check,
+   *  deletion, and counter update are atomic together, a double-clicked delete
+   *  or an abort racing the upload cannot decrement the same bytes twice. */
+  private async deleteFileChunks(itemId: string, countedBytes?: number): Promise<number> {
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const chunks = await this.ctx.storage.list({ prefix: `fchunk:${itemId}:` });
+      const keys = [...chunks.keys()];
+      if (keys.length === 0) return { removed: 0, nextBytes: null as number | null };
+      let bytes = 0;
+      for (const value of chunks.values()) bytes += storedBytes(value)?.byteLength ?? 0;
+      for (let i = 0; i < keys.length; i += 100) {
+        await this.ctx.storage.delete(keys.slice(i, i + 100));
+      }
+      const stored = await this.ctx.storage.get<SpaceState>('space');
+      if (!stored) return { removed: bytes, nextBytes: null as number | null };
+      const current = this.space ?? stored;
+      const nextState = {
+        ...current,
+        filebytes: Math.max(0, (stored.filebytes ?? 0) - (countedBytes ?? bytes)),
+      };
+      await this.ctx.storage.put('space', nextState);
+      return { removed: bytes, nextBytes: nextState.filebytes };
+    });
+    if (this.space && outcome.nextBytes !== null) this.space.filebytes = outcome.nextBytes;
+    return outcome.removed;
+  }
+
+  /** Best-effort partial-upload hygiene, awaited before the error leaves the
+   *  DO. The amount removed is what matters to the counter — not the amount
+   *  the uploader hoped one day to write. */
+  private async cleanPartialFileChunks(itemId: string): Promise<void> {
+    try {
+      await this.deleteFileChunks(itemId);
+    } catch (e) {
+      log('partial file chunk cleanup failed', itemId, e instanceof Error ? e.message : e);
+    }
+  }
+
+  /** Write one chunk and its byte cost in the same storage transaction. The
+   *  cap check lives inside that transaction, so two uploads streaming at once
+   *  cannot both observe the same headroom and overshoot it; either the chunk
+   *  and counter exist together or neither does. */
+  private async putFileChunkWithAccounting(key: string, bytes: ArrayBuffer): Promise<void> {
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const stored = await this.ctx.storage.get<SpaceState>('space');
+      if (!stored) return { ok: false as const, reason: 'gone' as const, nextBytes: 0 };
+      const used = stored.filebytes ?? 0;
+      if (used + bytes.byteLength > SPACE_FILE_BYTES_MAX) {
+        return { ok: false as const, reason: 'cap' as const, nextBytes: used };
+      }
+      await this.ctx.storage.put(key, bytes);
+      const current = this.space ?? stored;
+      const nextState = { ...current, filebytes: used + bytes.byteLength };
+      await this.ctx.storage.put('space', nextState);
+      return { ok: true as const, reason: 'stored' as const, nextBytes: nextState.filebytes };
+    });
+    if (!outcome.ok) {
+      throw new DirectUploadError(
+        outcome.reason === 'cap' ? 'cap' : 'size',
+        outcome.reason === 'cap'
+          ? `This space's built-in file storage filled while the upload was arriving (${mibLabel(SPACE_FILE_BYTES_MAX)} per space). Remove a file, then try again.`
+          : 'This space is no longer available.',
+      );
+    }
+    if (this.space) this.space.filebytes = outcome.nextBytes;
+  }
+
+  /** Stream one direct upload into 1 MiB DO-storage chunks. The body is read
+   *  slice-by-slice and each slice is written before the next read: at no point
+   *  does the Worker materialize the file. Memory cost is one assembly chunk
+   *  plus the runtime's own network buffering, whether the file is 1 MiB or 90. */
+  private async storeDirectInDo(request: Request, meta: ItemMeta): Promise<{ bytes: number; chunks: number; digest: string }> {
+    if (!request.body) throw new DirectUploadError('size', 'Empty upload.');
+    const reader = request.body.getReader();
+    const assembly = new Uint8Array(SPACE_CHUNK_BYTES);
+    const hasher = new Sha256Stream();
+    let fill = 0;
+    let chunkIndex = 0;
+    let total = 0;
+
+    const flush = async (): Promise<void> => {
+      if (fill === 0) return;
+      // A fresh, dedicated buffer: never retain or mutate memory owned by the
+      // request stream, and never store a 1 MiB backing buffer for a short tail.
+      const out = assembly.slice(0, fill).buffer;
+      await this.putFileChunkWithAccounting(`fchunk:${meta.id}:${chunkIndex}`, out);
+      chunkIndex += 1;
+      fill = 0;
+    };
+
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        let offset = 0;
+        while (offset < value.byteLength) {
+          if (total >= meta.size) {
+            throw new DirectUploadError('size', 'More bytes arrived than the file size declared at the start. Start the upload again.');
+          }
+          const uncommitted = (this.space?.filebytes ?? 0) + fill;
+          const capRemaining = SPACE_FILE_BYTES_MAX - uncommitted;
+          if (capRemaining <= 0) {
+            throw new DirectUploadError(
+              'cap',
+              `This space's built-in file storage filled while the upload was arriving (${mibLabel(SPACE_FILE_BYTES_MAX)} per space). Remove a file, then try again.`,
+            );
+          }
+          const take = Math.min(
+            value.byteLength - offset,
+            SPACE_CHUNK_BYTES - fill,
+            meta.size - total,
+            capRemaining,
+          );
+          const slice = value.subarray(offset, offset + take);
+          assembly.set(slice, fill);
+          hasher.update(slice);
+          fill += take;
+          total += take;
+          offset += take;
+          if (fill === SPACE_CHUNK_BYTES) await flush();
+        }
+      }
+      if (total !== meta.size) {
+        throw new DirectUploadError('size', "The file didn't upload completely. Try again.");
+      }
+      await flush(); // the short final chunk, if any
+      const digest = hexOf(hasher.final());
+      if (meta.sha256 && digest !== meta.sha256) {
+        throw new DirectUploadError('integrity', "The uploaded bytes didn't match their integrity check. Try again.");
+      }
+      return { bytes: total, chunks: chunkIndex, digest };
+    } catch (e) {
+      try { await reader.cancel(); } catch { /* the network side is already gone */ }
+      await this.cleanPartialFileChunks(meta.id);
+      throw e;
+    } finally {
+      try { reader.releaseLock(); } catch { /* already released */ }
+    }
+  }
+
+  /** Small-file path: one streaming request body. With R2 it streams into the
+   *  bucket; without one it streams into bounded DO chunks instead of failing. */
   private async handleDirectUpload(request: Request, participantId: string): Promise<Response> {
-    if (!this.env.SPACE_BUCKET) return json({ error: 'Storage is not configured.' }, 503);
     const itemId = new URL(request.url).searchParams.get('itemId') || '';
     const meta = await this.ctx.storage.get<ItemMeta>('pending:' + itemId);
     if (!meta) return json({ error: 'Unknown upload.' }, 404);
     if (meta.addedBy !== participantId) return json({ error: 'Unauthorized' }, 401);
     if (meta.size > DIRECT_UPLOAD_MAX) return json({ error: 'Use a multipart upload for this size.' }, 400);
     if (!request.body) return json({ error: 'Empty upload.' }, 400);
-    try {
-      await this.env.SPACE_BUCKET.put(meta.r2Key!, request.body, {
-        httpMetadata: { contentType: meta.mime },
-        sha256: meta.sha256 ? hexToBytes(meta.sha256) : undefined,
-      });
-    } catch (e) {
-      log('direct upload failed', meta.name, e instanceof Error ? e.message : e);
-      return json({ error: "Couldn't store that file. Try again." }, 502);
-    }
-    // Integrity check when the client supplied a hash.
-    if (meta.sha256) {
-      const head = await this.env.SPACE_BUCKET.head(meta.r2Key!);
-      if (!head || head.size !== meta.size) {
-        await this.env.SPACE_BUCKET.delete(meta.r2Key!);
-        return json({ error: "The file didn't upload completely. Try again." }, 502);
+
+    // Rows staged before the storage marker existed can still complete through
+    // the fallback when no bucket is bound; explicit R2 rows stay R2 rows.
+    const useDo = meta.storage === 'do' || (!meta.storage && !this.env.SPACE_BUCKET);
+    if (useDo) {
+      try {
+        const stored = await this.storeDirectInDo(request, meta);
+        meta.storage = 'do';
+        meta.chunks = stored.chunks;
+        meta.bytes = stored.bytes;
+      } catch (e) {
+        if (e instanceof DirectUploadError) {
+          return json({ error: e.message }, e.kind === 'cap' ? 507 : e.kind === 'size' ? 400 : 502);
+        }
+        log('DO direct upload failed', meta.name, e instanceof Error ? e.message : e);
+        return json({ error: "Couldn't store that file. Try again." }, 502);
       }
+    } else {
+      if (!this.env.SPACE_BUCKET || !meta.r2Key) return json({ error: 'Storage is not configured.' }, 503);
+      try {
+        await this.env.SPACE_BUCKET.put(meta.r2Key, request.body, {
+          httpMetadata: { contentType: meta.mime },
+          sha256: meta.sha256 ? hexToBytes(meta.sha256) : undefined,
+        });
+      } catch (e) {
+        log('direct upload failed', meta.name, e instanceof Error ? e.message : e);
+        return json({ error: "Couldn't store that file. Try again." }, 502);
+      }
+      // Integrity check when the client supplied a hash.
+      if (meta.sha256) {
+        const head = await this.env.SPACE_BUCKET.head(meta.r2Key);
+        if (!head || head.size !== meta.size) {
+          await this.env.SPACE_BUCKET.delete(meta.r2Key);
+          return json({ error: "The file didn't upload completely. Try again." }, 502);
+        }
+      }
+      meta.storage = 'r2';
     }
+
     meta.seq = await this.nextSeq();
     meta.state = 'READY';
     await this.ctx.storage.put('item:' + itemId, meta);
     await this.ctx.storage.delete('pending:' + itemId);
     this.broadcast('item_added', { item: meta });
-    log('direct upload complete', meta.size);
+    log('direct upload complete', meta.size, meta.storage === 'do' ? 'do-chunks' : 'r2');
     return json({ item: meta });
   }
 
@@ -803,7 +1026,8 @@ export class Space extends DurableObject<Env> {
       const meta: ItemMeta = {
         id: itemId, seq: await this.nextSeq(), kind: 'file', name: state.name, mime: state.mime,
         size: state.size, createdAt: now, addedBy: participantId,
-        addedByName: member?.name || 'A device', r2Key: key, sha256: state.sha256, state: 'READY',
+        addedByName: member?.name || 'A device', r2Key: key, storage: 'r2' as const,
+        sha256: state.sha256, state: 'READY',
       };
       await this.ctx.storage.put('item:' + itemId, meta);
       await this.ctx.storage.delete('upload:' + itemId);
@@ -828,6 +1052,10 @@ export class Space extends DurableObject<Env> {
         await this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId).abort();
       } catch { /* already gone */ }
     }
+    // A direct DO upload can also be cancelled. Normally the failed stream's
+    // own catch has already cleaned these; enumerating here is the second lock
+    // that keeps an abort from leaving counted orphan bytes behind.
+    await this.deleteFileChunks(itemId);
     await this.ctx.storage.delete('upload:' + itemId);
     await this.ctx.storage.delete('pending:' + itemId);
     return json({ ok: true });
@@ -855,31 +1083,65 @@ export class Space extends DurableObject<Env> {
     return json({ error: 'Unknown upload.' }, 404);
   }
 
-  /** Downloads stream straight from R2. Authorization is per-request — a
-   *  download can never outlive the space, because every request is
-   *  re-checked against the live expiry. */
+  /** Downloads stream straight from the backing store. Authorization is
+   *  per-request — a download can never outlive the space, because every
+   *  request is re-checked against the live expiry. DO-backed files stream one
+   *  chunk at a time; they are never reassembled in Worker memory. */
   private async handleDownload(path: string, now: number): Promise<Response> {
     if (!this.space || this.space.state !== 'ACTIVE' || now >= this.space.expiresAt) {
       return json({ error: 'Gone', closed: true }, 410);
     }
     const itemId = path.split('/')[2];
     const item = await this.ctx.storage.get<ItemMeta>('item:' + itemId);
-    if (!item || item.kind !== 'file' || !item.r2Key || !this.env.SPACE_BUCKET) {
-      return json({ error: 'Not found' }, 404);
+    if (!item || item.kind !== 'file') return json({ error: 'Not found' }, 404);
+
+    const safeName = (item.name || 'file').replace(/["\\\r\n]/g, '');
+    const headers = {
+      'content-type': item.mime,
+      'content-length': String(item.size),
+      // Always download-only: uploaded content is never executed on our origin.
+      'content-disposition': `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(item.name || 'file')}`,
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'private, no-store',
+    };
+
+    if (item.storage === 'do') {
+      const chunkCount = item.chunks ?? Math.ceil(item.size / SPACE_CHUNK_BYTES);
+      const storage = this.ctx.storage;
+      // Probe the first chunk before committing to a 200: a stream cannot turn
+      // into a 404 after headers have left. Later chunks are validated as they
+      // are pulled; because every chunk write is transactionally tied to the
+      // upload, a missing later key means corruption rather than an incomplete
+      // upload, and the stream fails instead of silently truncating the file.
+      const first = storedBytes(await storage.get(`fchunk:${itemId}:0`));
+      const firstExpected = Math.min(SPACE_CHUNK_BYTES, item.size);
+      if (!first || first.byteLength !== firstExpected) return json({ error: 'Not found' }, 404);
+      let next = 0;
+      let firstPending = true;
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          if (next >= chunkCount) {
+            controller.close();
+            return;
+          }
+          const bytes = firstPending ? first : storedBytes(await storage.get(`fchunk:${itemId}:${next}`));
+          const expected = Math.min(SPACE_CHUNK_BYTES, item.size - next * SPACE_CHUNK_BYTES);
+          if (!bytes || bytes.byteLength !== expected) {
+            controller.error(new Error('stored file chunk is missing or corrupt'));
+            return;
+          }
+          firstPending = false;
+          controller.enqueue(bytes);
+          next += 1;
+        },
+      });
+      return new Response(body, { headers });
     }
+
+    if (!item.r2Key || !this.env.SPACE_BUCKET) return json({ error: 'Not found' }, 404);
     const obj = await this.env.SPACE_BUCKET.get(item.r2Key);
     if (!obj) return json({ error: 'Not found' }, 404);
-    const safeName = (item.name || 'file').replace(/["\\\r\n]/g, '');
-    return new Response(obj.body, {
-      headers: {
-        'content-type': item.mime,
-        'content-length': String(item.size),
-        // Always download-only: uploaded content is never executed on our origin.
-        'content-disposition': `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(item.name || 'file')}`,
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'private, no-store',
-      },
-    });
+    return new Response(obj.body, { headers });
   }
 
   private async handleDelete(path: string, request: Request, participantId: string): Promise<Response> {
@@ -899,7 +1161,17 @@ export class Space extends DurableObject<Env> {
   }
 
   private async deleteItem(item: ItemMeta): Promise<boolean> {
-    if (item.r2Key) {
+    if (item.storage === 'do') {
+      try {
+        // Accounting follows the bytes that were counted at publish time, not
+        // the keys that happen to remain readable now; a corrupt/missing chunk
+        // must not leave its byte cost behind after the item is removed.
+        await this.deleteFileChunks(item.id, item.bytes ?? item.size);
+      } catch (e) {
+        log('DO file delete failed; metadata kept for retry', item.id, e instanceof Error ? e.message : e);
+        return false;
+      }
+    } else if (item.r2Key) {
       if (!this.env.SPACE_BUCKET) {
         log('item delete kept metadata: storage is not configured', item.id);
         return false;
@@ -1093,7 +1365,15 @@ export class Space extends DurableObject<Env> {
         await this.env.SPACE_BUCKET.delete(keys.slice(i, i + 900));
       }
     }
-    // 3. All DO state — metadata, items, subs, everything.
+    // 3. DO-native file chunks, including chunks left by an upload that never
+    // reached READY. deleteAll below would catch them too; naming the pass keeps
+    // the byte-bearing cleanup explicit and auditable.
+    const fileChunks = await this.ctx.storage.list({ prefix: 'fchunk:' });
+    const chunkKeys = [...fileChunks.keys()];
+    for (let i = 0; i < chunkKeys.length; i += 100) {
+      await this.ctx.storage.delete(chunkKeys.slice(i, i + 100));
+    }
+    // 4. All DO state — metadata, items, subs, everything.
     await this.ctx.storage.deleteAll();
     this.space = null;
     log('space cleaned up', s.spaceId.slice(0, 8));
