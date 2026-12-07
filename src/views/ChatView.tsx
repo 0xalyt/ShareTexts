@@ -29,6 +29,9 @@ import { AnimatedIcon } from '../components/AnimatedIcon';
 import { DisconnectGlyph } from '../components/TransferIcons';
 import { IconButton3D } from '../components/IconButton3D';
 import { ConfirmSheet } from '../components/ConfirmSheet';
+import { FolderArchiveSheet, type FolderArchivePhase } from '../components/FolderArchiveSheet';
+import { entriesFromDirectoryInput, folderNameFromInput, folderPickerSupport, pickDirectoryHandle, scanDirectoryHandle } from '../lib/folderIntake';
+import type { FolderArchiveEntryInput, FolderArchivePlan, FolderArchiveSession } from '../lib/folderArchiveTypes';
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 import { Tooltip } from '../components/spaceui/tooltip';
 import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
@@ -60,6 +63,17 @@ const SavedItemsOverlay = React.lazy(() => import('../components/SavedItemsOverl
 /** Shortcut hint glyph for tooltips and kbd chips — ⌘ on Apple platforms,
  *  Ctrl everywhere else (the handlers accept either). */
 const modKey = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? '⌘' : 'Ctrl';
+const ATTACHMENT_FILE_LIMIT_BYTES = 4 * 1024 * 1024 * 1024;
+
+type FolderJob = {
+  phase: FolderArchivePhase;
+  session: FolderArchiveSession | null;
+  plan: FolderArchivePlan | null;
+  scanIssues: string[];
+  progress: { done: number; total: number };
+  controller: AbortController | null;
+};
+
 /** A coarse pointer means a phone keyboard: Return makes a new line there and
  *  the orange circle sends (DESIGN §19). Desktop keeps Enter-to-send. */
 const isTouchDevice = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
@@ -239,7 +253,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const audioInputRef = useRef<HTMLInputElement>(null);
+  const directoryInputRef = useRef<HTMLInputElement>(null);
   const plusButtonRef = useRef<HTMLButtonElement>(null);
+  const folderSupport = useMemo(() => folderPickerSupport(), []);
+  const [folderJob, setFolderJob] = useState<FolderJob | null>(null);
+  const folderJobRef = useRef<FolderJob | null>(null);
+  const folderBuildRunningRef = useRef(false);
+  useEffect(() => { folderJobRef.current = folderJob; }, [folderJob]);
+  useEffect(() => () => { folderJobRef.current?.controller?.abort(); }, []);
   // Object URLs for staged image previews, keyed by attachment id; revoked
   // when the set changes (or on unmount) so we never leak blob URLs.
   const previewUrls = useMemo(() => {
@@ -597,7 +618,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const MAX_ATTACHMENTS = 20;
   // Stage one or more files (menu pick or drag-drop) into the composer strip.
   // Per-file limits with honest messages: images above 100 MB can't preview
-  // in the browser but still arrive as files; anything over 2 GB is rejected
+  // in the browser but still arrive as files; anything over 4 GiB is rejected
   // up-front instead of failing mid-transfer.
   // Drop-to-send handoff: files dropped on the idle home screen were parked
   // here by SingleScreenApp right before the room was created. Consume once,
@@ -633,7 +654,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         kind = 'file';
         notice = t('attach.largeImage', { name: file.name });
       }
-      if (file.size > 4 * 1024 * 1024 * 1024) {
+      if (file.size > ATTACHMENT_FILE_LIMIT_BYTES) {
         notice = t('attach.tooLarge', { name: file.name });
         continue;
       }
@@ -653,6 +674,120 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       setShowAttachmentMenu(false);
     }
   }, [attachments.length, t]);
+
+  /** The folder picker is only an intake. This function turns its file list
+   *  into the pre-generation report; archive bytes are not read here. */
+  const prepareFolderArchive = useCallback(async (
+    entries: FolderArchiveEntryInput[],
+    folderName: string,
+    scanIssues: string[] = [],
+    controller: AbortController | null = null,
+  ) => {
+    try {
+      if (controller?.signal.aborted) return;
+      const archive = await import('../lib/folderArchive.js');
+      if (controller?.signal.aborted) return;
+      const archiveName = archive.archiveFileName(folderName);
+      const session = archive.createFolderArchiveSession(entries, {
+        maxFileBytes: ATTACHMENT_FILE_LIMIT_BYTES,
+        maxArchiveBytes: ATTACHMENT_FILE_LIMIT_BYTES,
+        archiveName,
+      });
+      const plan = session.review();
+      setFolderJob({
+        phase: 'review',
+        session,
+        plan,
+        scanIssues,
+        progress: { done: 0, total: plan.includedBytes },
+        controller,
+      });
+    } catch {
+      setErrorMsg(tRef.current('folder.readFailed'));
+      setFolderJob(null);
+    }
+  }, []);
+
+  const cancelFolderArchive = useCallback(() => {
+    setFolderJob((current) => {
+      current?.controller?.abort();
+      return null;
+    });
+  }, []);
+
+  const pickFolder = useCallback(async () => {
+    if (folderJob) return;
+    setComposerTouched(true);
+    if (folderSupport === 'webkitdirectory') {
+      directoryInputRef.current?.click();
+      return;
+    }
+    if (folderSupport !== 'file-system-access') return;
+    try {
+      const root = await pickDirectoryHandle();
+      if (!root) return;
+      const controller = new AbortController();
+      setFolderJob({
+        phase: 'scanning',
+        session: null,
+        plan: null,
+        scanIssues: [],
+        progress: { done: 0, total: 0 },
+        controller,
+      });
+      try {
+        const scan = await scanDirectoryHandle(root, { signal: controller.signal });
+        await prepareFolderArchive(
+          scan.entries,
+          root.name || 'folder',
+          scan.issues.map((issue) => issue.path),
+          controller,
+        );
+      } catch (error) {
+        if ((error as Error | null)?.name !== 'AbortError') setErrorMsg(tRef.current('folder.readFailed'));
+        setFolderJob(null);
+      }
+    } catch {
+      setErrorMsg(tRef.current('folder.readFailed'));
+    }
+  }, [folderJob, folderSupport, prepareFolderArchive]);
+
+  const handleDirectorySelect = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (!files) {
+      event.target.value = '';
+      return;
+    }
+    const entries = entriesFromDirectoryInput(files);
+    void prepareFolderArchive(entries, folderNameFromInput(files));
+    event.target.value = ''; // allow picking the same folder again
+  }, [prepareFolderArchive]);
+
+  const confirmFolderArchive = useCallback(async () => {
+    const job = folderJob;
+    if (!job?.session || job.phase !== 'review' || folderBuildRunningRef.current) return;
+    folderBuildRunningRef.current = true;
+    const controller = new AbortController();
+    setFolderJob({ ...job, phase: 'building', controller, progress: { done: 0, total: job.plan?.includedBytes ?? 0 } });
+    try {
+      const archive = await job.session.build({
+        signal: controller.signal,
+        onProgress(done, total) {
+          setFolderJob((current) => current?.session === job.session
+            ? { ...current, progress: { done, total } }
+            : current);
+        },
+      });
+      addFiles([archive], 'file');
+      setFolderJob(null);
+    } catch (error) {
+      if ((error as Error | null)?.name !== 'AbortError') setErrorMsg(tRef.current('folder.failed'));
+      setFolderJob(null);
+    } finally {
+      folderBuildRunningRef.current = false;
+    }
+  }, [folderJob, addFiles]);
+
   useEffect(() => {
     // Shares can arrive after the restored room mounted. Wait for its saved
     // draft first, so asynchronous restoration cannot overwrite the intake.
@@ -1528,6 +1663,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             <input type="file" ref={videoInputRef} accept="video/*" multiple className="hidden" onChange={(e) => handleFileSelect(e, 'video')} />
             <input type="file" ref={audioInputRef} accept="audio/*" multiple className="hidden" onChange={(e) => handleFileSelect(e, 'audio')} />
             <input type="file" ref={fileInputRef} multiple className="hidden" onChange={(e) => handleFileSelect(e, 'file')} />
+            {folderSupport === 'webkitdirectory' && (
+              <input
+                type="file"
+                ref={directoryInputRef}
+                multiple
+                className="hidden"
+                onChange={handleDirectorySelect}
+                {...({ webkitdirectory: '' } as Record<string, string>)}
+              />
+            )}
           </div>
           {/* Composer — one calm row: a circular + beside the input pill.
               The pill (and the + with it) sits above the attachment panel's
@@ -1752,6 +1897,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             isOpen={showAttachmentMenu}
             onFormatting={() => setShowFormat(true)}
             onClose={() => setShowAttachmentMenu(false)}
+            folderAvailable={folderSupport !== 'none'}
+            onSelectFolder={() => void pickFolder()}
             onSelectType={(type) => {
               // Trigger the matching hidden input in ChatView
               if (type === 'image') imageInputRef.current?.click();
@@ -1771,6 +1918,15 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       <React.Suspense fallback={null}>
         <SavedItemsOverlay open={showSaved} onClose={() => setShowSaved(false)} />
       </React.Suspense>
+      <FolderArchiveSheet
+        open={Boolean(folderJob)}
+        phase={folderJob?.phase ?? 'scanning'}
+        plan={folderJob?.plan ?? null}
+        scanIssues={folderJob?.scanIssues ?? []}
+        progress={folderJob?.progress ?? { done: 0, total: 0 }}
+        onConfirm={() => void confirmFolderArchive()}
+        onCancel={cancelFolderArchive}
+      />
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <ConfirmSheet
         open={confirmDisconnect}
