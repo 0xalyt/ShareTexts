@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <script src="/guides/theme.js?v=2"></script>
   <title>How to Send Text Between Devices — ShareTexts</title>
   <meta name="description" content="Send text, links, code, and copied content between devices. No app, no account. Paste on one device, it appears on the other." />
   <meta name="robots" content="index, follow" />
@@ -36,28 +37,37 @@
     <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=21" />
+  <link rel="stylesheet" href="/guides/theme.css" />
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; color: #1d1d1f; background: #ffffff; line-height: 1.6; -webkit-font-smoothing: antialiased; }
-    @media (prefers-color-scheme: dark) { body { color: #e4e4e4; background: #181818; } .card { background: #262626 !important; border-color: rgba(228,228,228,.1) !important; } .muted { color: rgba(228,228,228,.55) !important; } .accent { color: #fb9243 !important; } .callout { background: rgba(240,100,19,.08) !important; border-color: rgba(251,146,67,.2) !important; } header { background: rgba(24,24,24,.92) !important; border-color: rgba(228,228,228,.08) !important; } .related-links a { background: #262626; color: #e4e4e4; border-color: rgba(228,228,228,.08); } footer { border-color: rgba(228,228,228,.08) !important; } }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; color: #1d1d1f; background: #fbfbfd; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+    html.dark body { color: #e4e4e4; background: #181818; }
+    html.dark .card { background: #262626 !important; border-color: rgba(228,228,228,.1) !important; }
+    html.dark .muted { color: #aaaaaa !important; }
+    html.dark .accent { color: #fb9243 !important; }
+    html.dark .callout { background: rgba(240,100,19,.08) !important; border-color: rgba(251,146,67,.2) !important; }
+    html.dark header { background: rgba(24,24,24,.92) !important; border-color: rgba(228,228,228,.08) !important; }
+    html.dark .related-links a { background: #262626; color: #e4e4e4; border-color: rgba(228,228,228,.08); }
+    html.dark footer { border-color: rgba(228,228,228,.08) !important; }
+    @media (prefers-color-scheme: dark) { html:not(.light):not(.dark) body { color: #e4e4e4; background: #181818; } html:not(.light):not(.dark) .card { background: #262626 !important; border-color: rgba(228,228,228,.1) !important; } html:not(.light):not(.dark) .muted { color: #aaaaaa !important; } html:not(.light):not(.dark) .accent { color: #fb9243 !important; } html:not(.light):not(.dark) .callout { background: rgba(240,100,19,.08) !important; border-color: rgba(251,146,67,.2) !important; } html:not(.light):not(.dark) header { background: rgba(24,24,24,.92) !important; border-color: rgba(228,228,228,.08) !important; } html:not(.light):not(.dark) .related-links a { background: #262626; color: #e4e4e4; border-color: rgba(228,228,228,.08); } html:not(.light):not(.dark) footer { border-color: rgba(228,228,228,.08) !important; } }
     .container { max-width: 720px; margin: 0 auto; padding: 0 24px; }
     header { border-bottom: 1px solid rgba(29,29,31,.08); padding: 16px 24px; position: sticky; top: 0; background: rgba(251,251,253,.92); backdrop-filter: blur(12px); z-index: 40; }
     .hdr-inner { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
     .hdr-inner svg { width: 20px; height: 20px; }
     .hdr-inner span { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
-    .back { font-size: 13px; font-weight: 500; color: #6e6e73; text-decoration: none; margin-left: auto; }
+    .back { font-size: 13px; font-weight: 500; color: var(--guide-muted, #6e6e73); text-decoration: none; margin-left: auto; }
     .back:hover { color: #1d1d1f; }
     article { padding: 48px 0 80px; }
     h1 { font-size: 32px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; margin-bottom: 12px; }
-    .subtitle { font-size: 17px; color: #6e6e73; max-width: 560px; margin-bottom: 32px; }
+    .subtitle { font-size: 17px; color: var(--guide-muted, #6e6e73); max-width: 560px; margin-bottom: 32px; }
     h2 { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin: 40px 0 16px; }
     p { margin-bottom: 16px; font-size: 16px; }
-    .muted { color: #6e6e73; } .accent { color: #f06413; }
+    .muted { color: var(--guide-muted, #6e6e73); } .accent { color: #f06413; }
     .steps { counter-reset: step; list-style: none; padding: 0; }
     .steps li { counter-increment: step; display: flex; gap: 16px; margin-bottom: 24px; align-items: flex-start; }
     .steps li::before { content: counter(step); min-width: 36px; height: 36px; border-radius: 50%; background: rgba(240,100,19,.08); color: #f06413; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
     .steps li h3 { margin: 0 0 4px; font-size: 16px; }
-    .steps li p { margin: 0; font-size: 15px; color: #6e6e73; }
+    .steps li p { margin: 0; font-size: 15px; color: var(--guide-muted, #6e6e73); }
     .callout { background: rgba(240,100,19,.04); border: 1px solid rgba(240,100,19,.12); border-radius: 12px; padding: 16px 20px; margin: 24px 0; }
     .callout p { margin: 0; font-size: 15px; }
     .card { background: #ffffff; border: 1px solid rgba(29,29,31,.06); border-radius: 14px; padding: 20px 24px; margin-bottom: 16px; }
@@ -69,7 +79,7 @@
     .related-links { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .related-links a { display: block; padding: 14px 18px; background: #ffffff; border: 1px solid rgba(29,29,31,.06); border-radius: 12px; text-decoration: none; font-size: 14px; font-weight: 500; color: #1d1d1f; transition: all .15s; }
     .related-links a:hover { border-color: #f06413; transform: translateY(-1px); }
-    footer { border-top: 1px solid rgba(29,29,31,.08); padding: 24px; text-align: center; font-size: 13px; color: #6e6e73; }
+    footer { border-top: 1px solid rgba(29,29,31,.08); padding: 24px; text-align: center; font-size: 13px; color: var(--guide-muted, #6e6e73); }
     @media (max-width: 600px) { h1 { font-size: 26px; } h2 { font-size: 20px; } .related-links { grid-template-columns: 1fr; } }
       /* ── Tap targets (40px, both axes) ────────────────────────────────────────────────────────
        Every link clears 40px in BOTH dimensions, and no line moves:
@@ -90,8 +100,8 @@
     .st-crumb a { display: inline-flex; align-items: center; min-height: 40px; color: var(--brand, #d9560e); text-decoration: none; font-weight: 500; }
     .st-crumb a:hover { text-decoration: underline; }
     .st-crumb [aria-current] { display: inline-flex; align-items: center; min-height: 40px; color: var(--text-secondary, #6e6e73); }
-    html.dark .st-crumb [aria-current] { color: #888888; }
-    @media (prefers-color-scheme: dark) { html:not(.light):not(.dark) .st-crumb [aria-current] { color: #888888; } }
+    html.dark .st-crumb [aria-current] { color: #aaaaaa; }
+    @media (prefers-color-scheme: dark) { html:not(.light):not(.dark) .st-crumb [aria-current] { color: #aaaaaa; } }
   </style>
   <script type="application/ld+json">
 {

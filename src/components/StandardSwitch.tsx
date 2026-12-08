@@ -152,7 +152,7 @@ export function StandardSwitch({
       }}
       onFocus={(e) => {
         if (e.currentTarget.matches(':focus-visible')) {
-          e.currentTarget.style.boxShadow = '0 0 0 3px rgba(52,199,89,0.45)';
+          e.currentTarget.style.boxShadow = '0 0 0 2px var(--color-focus)';
         }
       }}
       onBlur={(e) => { e.currentTarget.style.boxShadow = 'none'; }}

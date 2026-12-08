@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, QrCode } from 'lucide-react';
 import { OtpInput } from '../spaceui/OtpInput';
+import { LogoTraceLoader } from '../LogoTraceLoader';
 import { haptic } from '../../lib/haptics';
 import { useI18n } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
@@ -181,21 +182,23 @@ export function ReceiveScreen({
           disabled={!full || isJoining || accepted}
           aria-busy={isJoining || undefined}
           className={cn(
-            'press w-full min-h-[52px] rounded-[16px] text-[16px] font-medium transition-colors [@media(max-height:520px)]:min-h-[44px]',
+            'press w-full min-h-[52px] inline-flex items-center justify-center gap-2 rounded-[16px] text-[16px] font-medium [@media(max-height:520px)]:min-h-[44px]',
             // Disabled is a NEUTRAL fill, not a faded ember: white on 40% orange
             // measured 3.21:1, and a grey button is unmistakably not tappable.
-            full && !isJoining
-              ? 'bg-ember-ink text-white'
+            full || isJoining
+              ? 'st-receive-action'
               : 'bg-apple-parchment dark:bg-white/[0.10] text-apple-ink dark:text-white/70',
           )}
           data-testid="receive-join"
         >
+          {isJoining && <span aria-hidden="true" className="inline-flex"><LogoTraceLoader size={16} strokeWidth={7} /></span>}
           {isJoining ? t('receive.joining') : t('common.tryAgain')}
         </button> : <button
           type="button"
           disabled={isJoining || accepted}
+          aria-busy={isJoining || undefined}
           data-testid="receive-paste"
-          className="press w-full min-h-[48px] rounded-[16px] bg-ember-ink text-white font-medium disabled:opacity-50"
+          className="press st-receive-action w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-[16px] font-medium"
           onClick={async () => {
             try {
               const text = (await navigator.clipboard.readText()).replace(/[\s-]/g, '');
@@ -205,7 +208,10 @@ export function ReceiveScreen({
               onComplete(text);
             } catch { setPasteError(true); fieldRef.current?.querySelector('input')?.focus(); }
           }}
-        >{isJoining ? t('receive.joining') : t('receive.paste')}</button>}
+        >
+          {isJoining && <span aria-hidden="true" className="inline-flex"><LogoTraceLoader size={16} strokeWidth={7} /></span>}
+          {isJoining ? t('receive.joining') : t('receive.paste')}
+        </button>}
         {pasteError && <p role="status" className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/70">{t('receive.pasteHint')}</p>}
 
         <button

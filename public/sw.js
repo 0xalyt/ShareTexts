@@ -54,6 +54,10 @@ const SHELL = [
   '/',
   '/index.html',
   '/typography.css',
+  // Shared, unhashed guide chrome must refresh like branding, not stay in
+  // the hashed-asset cache forever for returning/offline readers.
+  '/guides/theme.js',
+  '/guides/theme.css',
   '/manifest.json',
   '/favicon.ico',
   '/favicon.svg',

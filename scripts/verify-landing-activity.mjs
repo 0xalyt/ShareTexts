@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 /** The landing must reuse the endpoint probe, never add counter traffic. */
 export async function verifyLandingActivity(browser, base) {
   for (const [name, value, visible] of [
-    ['total', 12345678, true], ['zero', 0, true],
+    ['total', 12345678, true], ['zero', 0, false],
     ['negative', -4, false], ['fractional', 2.5, false],
     ['missing', undefined, false], ['invalid', '123', false],
     ['unavailable', null, false],

@@ -18,7 +18,7 @@
     "test:nearby": "npm run build && node scripts/verify-nearby.mjs",
     "test:fidelity": "node scripts/text-fidelity.mjs",
     "worker:test-live": "node scripts/verify-worker-live.mjs",
-    "test:theme": "node scripts/verify-theme.mjs",
+    "test:theme": "node scripts/verify-browser.mjs theme",
     "verify:neutrals": "node scripts/verify-neutrals.mjs",
     "test:mobile": "node scripts/verify-mobile-ui.mjs",
     "test:seen": "node scripts/verify-seen.mjs",

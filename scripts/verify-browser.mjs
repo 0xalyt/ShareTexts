@@ -32,6 +32,7 @@ process.env.VITE_SIGNALING_URL = localWorker;
 const PORT = process.env.VERIFY_BROWSER_PORT || String(await freePort());
 const BASE = `http://localhost:${PORT}`;
 const GATES = [
+  ['theme', 'verify-theme.mjs'],
   ['overlay-focus', 'verify-overlay-focus.mjs'],
   ['handoff', 'verify-handoff.mjs'],
   ['typing', 'verify-typing.mjs'],

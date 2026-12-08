@@ -21,9 +21,9 @@
 }
 .dark .reading-page {
   --reading-ink: #e4e4e4;
-  --reading-muted: #a3a3a3;
-  --reading-line: #333;
-  --reading-surface: #202020;
+  --reading-muted: var(--color-text-secondary);
+  --reading-line: var(--color-border-strong);
+  --reading-surface: var(--color-surface);
 }
 .reading-page :is(a, button, select):focus-visible {
   outline: 2px solid var(--color-focus);
@@ -111,7 +111,7 @@
 }
 .docs-content > div > div:first-child > p { max-width: 58ch; color: var(--reading-muted); line-height: 1.65; }
 .docs-content :is(p, li) { text-wrap: pretty; }
-.docs-content .st-card { box-shadow: none; border: 1px solid var(--reading-line); background: transparent; }
+.docs-content .st-card { box-shadow: none; border: 1px solid var(--reading-line); background: var(--reading-surface); }
 .guide-start { padding: 28px 32px; border-radius: 16px; background: var(--reading-surface); }
 .guide-start ol { display: grid; gap: 24px; list-style: none; }
 .guide-start li { display: flex; gap: 20px; }
