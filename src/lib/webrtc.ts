@@ -1007,6 +1007,9 @@ export class PeerManager {
   private pauseSends = new Set<string>();
   /** A chat message we sent was confirmed received by the peer (true ack). */
   public onReceipt: ((messageId: string) => void) | null = null;
+  /** The peer's ordered-text receiver is missing a sequence at or after this
+   *  point and asks the sender's durable outbox to replay that stream. */
+  public onMessageResync: ((afterSeq: number) => void) | null = null;
   /** A chat message we sent was SEEN by the peer — their room is open with
    *  it on screen (true read receipt, distinct from mere arrival). */
   public onSeen: ((messageId: string) => void) | null = null;
@@ -1181,6 +1184,24 @@ export class PeerManager {
     if (this.destroyed) return false;
     return (this.dc?.readyState === 'open' && this.pc?.connectionState === 'connected')
       || (this.isRelayFallback && this.getTransport().connected);
+  }
+
+  /**
+   * A data channel whose state is strong enough to be worth one attempt.
+   * This is deliberately NOT a delivery guarantee: browsers can keep SCTP
+   * open for seconds after the peer is gone. The reliable-text layer owns
+   * acknowledgement/retry; this predicate merely stops the transport from
+   * knowingly choosing a disconnected or half-closed direct pipe.
+   */
+  public hasConfidentDirectChannel(): boolean {
+    if (this.destroyed || this.dc?.readyState !== 'open') return false;
+    // A null PC with an already-open channel is not a real browser state; it
+    // is how focused transfer-protocol tests inject a channel. Treating it as
+    // absent would needlessly force every control frame onto the relay there.
+    // In the real manager an open channel cannot predate its PeerConnection.
+    if (!this.pc) return true;
+    if (this.pc.connectionState !== 'connected') return false;
+    return this.pc.iceConnectionState === 'connected' || this.pc.iceConnectionState === 'completed';
   }
 
   private notifyDirectDisconnect() {
@@ -1543,6 +1564,12 @@ export class PeerManager {
         return;
       case 'receipt':
         if (typeof inner.messageId === 'string' && this.onReceipt) this.onReceipt(inner.messageId);
+        return;
+      case 'message_resync':
+        if (typeof inner.afterSeq === 'number' && Number.isSafeInteger(inner.afterSeq)
+            && inner.afterSeq >= 0 && inner.afterSeq <= 1_000_000_000) {
+          this.onMessageResync?.(inner.afterSeq);
+        }
         return;
       case 'seen':
         if (typeof inner.messageId === 'string' && this.onSeen) this.onSeen(inner.messageId);
@@ -2234,7 +2261,7 @@ export class PeerManager {
    * of guessing (the receiver simply never uses features the peer lacks).
    */
   public static readonly TRANSFER_PROTOCOL = 2;
-  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1', 'file-offer-v1'] as const;
+  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1'] as const;
 
   /**
    * Announce this device's name + capabilities (reads localStorage at send
@@ -2280,14 +2307,22 @@ export class PeerManager {
     } catch { /* hello is best-effort */ }
   }
 
-  public async send(text: string) {
+  /**
+   * Send an encrypted structured payload. The return value names the plane
+   * that accepted the LAST chunk — a handoff truth, never delivery proof.
+   * Reliable text uses that distinction to prefer the worker-backed relay
+   * after an acknowledgement timeout instead of repeatedly writing into a
+   * dead-but-open SCTP pipe.
+   */
+  public async send(text: string, options: { preferRelay?: boolean } = {}): Promise<'dc' | 'relay' | 'none'> {
     const key = await this.waitForCrypto();
-    if (!key) return;
+    if (!key) return 'none';
 
     const encrypted = await encryptText(text, key);
     const transferId = crypto.randomUUID();
 
     const numChunks = Math.ceil(encrypted.length / CHUNK_SIZE);
+    let used: 'dc' | 'relay' | 'none' = 'none';
 
     for (let i = 0; i < numChunks; i++) {
       const payload = encrypted.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
@@ -2303,12 +2338,12 @@ export class PeerManager {
       const serialized = JSON.stringify(packet);
 
       let sentViaDc = false;
-      if (this.dc && this.dc.readyState === 'open') {
+      if (!options.preferRelay && this.hasConfidentDirectChannel() && this.dc) {
         if (this.dc.bufferedAmount > 2 * 1024 * 1024) {
           const drained = await this.waitForBufferLow(1024 * 1024, 8000);
           if (!drained) this.isRelayFallback = true;
         }
-        if (this.dc.readyState === 'open') {
+        if (this.hasConfidentDirectChannel()) {
           try { this.dc.send(serialized); sentViaDc = true; } catch { /* fall through to relay */ }
         }
       }
@@ -2316,8 +2351,12 @@ export class PeerManager {
         this.isRelayFallback = true;
         if (this.onConnectionTypeChange) this.onConnectionTypeChange('relay');
         await this.sendRelay(serialized);
+        used = 'relay';
+      } else {
+        used = 'dc';
       }
     }
+    return used;
   }
 
   /**
@@ -2355,7 +2394,11 @@ export class PeerManager {
    *  this never throws — but a failure is no longer invisible: critical
    *  control types log loudly, and a lost ack gets exactly one deferred
    *  retry (acks are idempotent and monotone, the receiver takes the max). */
-  private async sendControl(payload: { type: string; [k: string]: unknown }, retried = false): Promise<boolean> {
+  private async sendControl(
+    payload: { type: string; [k: string]: unknown },
+    retried = false,
+    options: { preferRelay?: boolean } = {},
+  ): Promise<boolean> {
     const ackKey = payload.type === 'ack' ? `${payload.transferId}:${payload.requestId ?? ''}` : null;
     // An identical ack is already heading out — the intent is satisfied, so
     // this is not a failure even though nothing new touches the wire.
@@ -2364,11 +2407,6 @@ export class PeerManager {
     try {
       const key = await this.waitForCrypto();
       const encrypted = await encryptText(JSON.stringify(payload), key);
-      // Preferred path: the dedicated control channel — never queues behind
-      // bulk chunks, so a Cancel during a 2 GB send is instant.
-      if (this.ccOpen && this.cc && this.cc.readyState === 'open') {
-        try { this.cc.send('C' + encrypted); return true; } catch { /* fall through */ }
-      }
       // Legacy/interop path: wrap in a one-chunk envelope on the bulk
       // channel (or relay) — peers on the previous build understand this.
       const packet: TransferPayload = {
@@ -2380,18 +2418,38 @@ export class PeerManager {
         payload: encrypted
       };
       const serialized = JSON.stringify(packet);
-      if (this.dc && this.dc.readyState === 'open') {
-        this.dc.send(serialized);
-      } else {
-        await this.sendRelay(serialized);
+      const pcConfident = !this.pc || (this.pc.connectionState === 'connected'
+        && (this.pc.iceConnectionState === 'connected' || this.pc.iceConnectionState === 'completed'));
+
+      // ACK-shaped control traffic (receipts especially) is the proof on
+      // which reliable text retires durable state. When the caller asks for
+      // the relay, try that plane first: the Worker can store-forward it
+      // while the peer's socket seat is inside grace. A relay failure still
+      // falls through to a healthy direct path rather than failing closed.
+      if (options.preferRelay) {
+        try {
+          await this.sendRelay(serialized);
+          return true;
+        } catch { /* a live direct path may still carry it */ }
       }
+
+      // Preferred direct path: the dedicated control channel — never queues
+      // behind bulk chunks. The PC state must be confident too; SCTP's open
+      // bit alone can outlive the peer by many seconds.
+      if (pcConfident && this.ccOpen && this.cc && this.cc.readyState === 'open') {
+        try { this.cc.send('C' + encrypted); return true; } catch { /* fall through */ }
+      }
+      if (pcConfident && this.dc && this.dc.readyState === 'open') {
+        try { this.dc.send(serialized); return true; } catch { /* fall through */ }
+      }
+      await this.sendRelay(serialized);
       return true;
     } catch (e) {
       // Control traffic is fire-and-forget by design, but fire-and-forget
       // must not mean invisible: a lost ack/cancel/offer-result leaves the
       // peer's transfer state machine waiting on a signal that never comes.
       if (payload.type === 'ack' && !retried && !this.destroyed) {
-        setTimeout(() => { if (!this.destroyed) void this.sendControl(payload, true); }, 600);
+        setTimeout(() => { if (!this.destroyed) void this.sendControl(payload, true, options); }, 600);
       }
       if (CRITICAL_CONTROL_TYPES.has(payload.type)) {
         const id = typeof payload.transferId === 'string' ? ` ${payload.transferId.slice(0, 8)}` : '';
@@ -2441,7 +2499,16 @@ export class PeerManager {
    * Encrypted end-to-end like every other packet, over the channel or relay.
    */
   public sendReceipt(messageId: string) {
-    void this.sendControl({ type: 'receipt', messageId });
+    // Receipts retire durable sender state, so they prefer the store-forward
+    // relay rather than trusting a merely-open SCTP pipe during grace.
+    void this.sendControl({ type: 'receipt', messageId }, false, { preferRelay: true });
+  }
+
+  /** Ask the peer's reliable-text outbox to replay everything after a
+   *  contiguous sequence hole. Older peers ignore the unknown control type. */
+  public requestMessageResync(afterSeq: number) {
+    if (!Number.isSafeInteger(afterSeq) || afterSeq < 0) return;
+    void this.sendControl({ type: 'message_resync', afterSeq }, false, { preferRelay: true });
   }
 
   /**
@@ -2450,7 +2517,9 @@ export class PeerManager {
    * sent only when the ChatView is actually mounted, never pre-emptively.
    */
   public sendSeen(messageId: string) {
-    void this.sendControl({ type: 'seen', messageId });
+    // Seen can retire reliable text when the lighter arrival receipt is the
+    // frame that died, so it deserves the same store-forward preference.
+    void this.sendControl({ type: 'seen', messageId }, false, { preferRelay: true });
   }
 
   /**

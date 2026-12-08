@@ -291,6 +291,15 @@ try {
   await lastFlush;
 
   const pressureKey = await generateKey('pressure-secret');
+  // Encryption + relay queue setup is asynchronous: on a loaded machine the
+  // first frame reaches the fake socket after more than a fixed 25ms sleep.
+  // Poll for the backpressure state instead of racing it.
+  const waitForNativeBuffered = async () => {
+    const deadline = Date.now() + 5000;
+    while (pressureWs.bufferedAmount <= 0 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  };
   const pressurePeer = new PeerManager('pressure', 'secret', false, pressureKey);
   pressurePeer.peerFileAcks = true;
   pressurePeer.peerRelayFragments = false;
@@ -299,7 +308,7 @@ try {
   globalThis.__relaySocket = pressure;
   const pressureId = crypto.randomUUID();
   const pressureSend = pressurePeer.sendFile(new File(['slow uplink'], 'slow.txt'), pressureId);
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await waitForNativeBuffered();
   assert.ok(pressureWs.bufferedAmount > 0);
   assert.equal(pressureControls.some(packet => packet.type === 'resume_query'), false,
     'the receiver-confirmation deadline must not start behind file bytes still queued on a slow WebSocket');
@@ -319,7 +328,7 @@ try {
   interruptedPeer.peerRelayFragments = false;
   interruptedPeer.sendControl = async () => {};
   const droppedSend = interruptedPeer.sendFile(new File(['socket closes during native flush'], 'drop.txt'), crypto.randomUUID()).catch(error => error);
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await waitForNativeBuffered();
   assert.ok(pressureWs.bufferedAmount > 0, 'precondition: file frame is waiting on the native socket');
   pressureWs.readyState = 3;
   assert.equal((await droppedSend)?.name, 'TransferInterruptedError', 'a relay disconnect must remain automatically resumable, not become a permanent failure');
@@ -332,7 +341,7 @@ try {
   cancelledPeer.sendControl = async () => {};
   const cancelId = crypto.randomUUID();
   const activeCancel = cancelledPeer.sendFile(new File(['cancel native flush'], 'cancel-native.txt'), cancelId).catch(error => error);
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await waitForNativeBuffered();
   assert.ok(pressureWs.bufferedAmount > 0);
   const beforeCancel = pressureFrames.length;
   cancelledPeer.cancelTransfer(cancelId);
@@ -608,10 +617,15 @@ try {
     for (const remotelyCancelled of [false, true]) {
       let releaseOpen, closed = 0, removed = 0;
       const diskHandle = { createWritable: () => new Promise(resolve => { releaseOpen = () => resolve({ close: async () => { closed++; } }); }), remove: async () => { removed++; } };
-      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => diskHandle }) } } });
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => diskHandle, removeEntry: async () => { removed++; } }) } } });
       const diskReceiver = new PeerManager('disk', 'secret', false, key);
       diskReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
       const diskId = crypto.randomUUID();
+      // Legacy peer (no file-offer consent): without the capability handshake
+      // the expectation is parked in offeredBinaryTransfers forever and the
+      // receive sink never opens — the test would wait on createWritable
+      // indefinitely. A real receiver always learns capabilities first.
+      diskReceiver.routeControl({ type: 'hello', features: [] });
       diskReceiver.expectBinaryTransfer(diskId, 512);
       while (!releaseOpen) await new Promise(resolve => setImmediate(resolve));
       if (remotelyCancelled) diskReceiver.routeControl({ type: 'cancel', transferId: diskId });

@@ -9,7 +9,7 @@ const bundle = await build({
 });
 const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, roomHasReadyRecipient, RoomRoster, CloudflareSocket, withRecipientState, partialFileDelivery, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const helloReplies = [];
-const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
+const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), offeredBinaryTransfers: new Map(), sendHello: reply => helloReplies.push(reply) };
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });
 assert.deepEqual(helloReplies, [false], 'a refreshed peer must receive the existing device name/capabilities again');
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', requestReply: false, features: ['relay-fragments-v1'] });

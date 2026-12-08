@@ -26,7 +26,7 @@ import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
 import { beginTransferRecord, finishTransferRecord } from '../transferMetrics';
 import { productEvent } from '../telemetry';
 import { noteCompletedItem } from '../completedItems';
-import { saveSendable, getSendable, deleteSendable, saveTransferState, deleteTransferState, saveReceivedFile, getReceivedFile, deleteReceivedFile } from '../transferStore';
+import { saveSendable, getSendable, deleteSendable, saveTransferState, deleteTransferState, saveReceivedFile, getReceivedFile, deleteReceivedFile, enqueueMessageOutbox, listMessageOutbox, writeMessageOutboxState, deleteMessageOutbox, sweepExpiredMessageOutbox, deleteMessageOutboxRoom, advanceMessageOutboxBase, rememberMessageInbox, getMessageInboxCursor, advanceMessageInboxCursor, sweepExpiredMessageInbox, deleteMessageInboxRoom } from '../transferStore';
 import { sanitizeFilename, sanitizeDeviceName } from '../utils';
 import { recordTransferBytes } from '../pairing';
 import { normalizePastedText } from '../textFidelity';
@@ -85,6 +85,27 @@ const applyReaction = (
 };
 
 const TYPING_TTL_MS = 6000;
+/** First proof timeout is short because a dead-but-open SCTP pipe accepts
+ *  bytes immediately and says nothing. Later retries back off; the durable
+ *  row — never this timer — is the guarantee. */
+const TEXT_ACK_FIRST_TIMEOUT_MS = 2200;
+const TEXT_ACK_SECOND_TIMEOUT_MS = 8000;
+const TEXT_ACK_SLOW_TIMEOUT_MS = 30000;
+/** Out-of-order text is bounded memory. A hole is repaired by resync, not by
+ *  silently releasing newer messages ahead of their sender order. */
+const RELIABLE_REORDER_CAP = 64;
+/** Room history persists through a 300ms debounce in SessionContext. The
+ *  receipt delay is intentionally several times that horizon; heavy event-loop
+ *  delay affects both timers, but this ordering strongly favors retransmission
+ *  over retiring the sender's durable copy too early. */
+const RELIABLE_ACCEPTANCE_ACK_DELAY_MS = 1_200;
+
+interface ReliableTextMeta {
+  seq: number;
+  baseSeq: number;
+  from?: string;
+}
+
 
 export interface MessageEngine {
   updateMessageAttachment(messageId: string, updates: Partial<NonNullable<ChatMessage['attachment']>>): void;
@@ -181,6 +202,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    *  the log when IndexedDB is systematically unavailable. */
   const resumeFloorLossLatched = useRef(false);
   const runtimeGeneration = useRef(0);
+  /** Reliable text runtime. Lanes are per recipient so one slow device cannot
+   *  reorder or starve another; rows themselves are durable in IndexedDB. */
+  const outboxLanes = useRef(new Set<string>());
+  const outboxActiveSends = useRef(new Set<string>());
+  const outboxTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  /** Receipts for newly accepted reliable text are deliberately delayed past
+   *  the room-history persistence debounce. ACKing earlier would let the
+   *  sender retire its only durable copy before the receiver's visible copy
+   *  was itself reload-safe. */
+  const acceptanceReceiptTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const incomingReliable = useRef(new Map<string, { next: number; buffered: Map<number, { parsed: ChatMessage & Record<string, unknown>; meta: ReliableTextMeta }> }>());
+  const incomingReliableChains = useRef(new Map<string, Promise<void>>());
 
   const receivedIntegrityRef = useRef(new ReceivedFileIntegrity(
     (message, checksum) => updateMessageAttachment(message.id, { checksum }),
@@ -399,8 +432,14 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         if (id) {
           roomRoster.setDisplayName(id, sanitizeDeviceName(name), platform);
           roomRoster.setLink(id, 'connected'); // authenticated hello is real proof this participant returned
+          // Identity is authoritative only after hello; flushing earlier can
+          // fall back to the anonymous classic key in a multi-device room.
+          void flushOutboxRecipient(id, pm);
         }
       previousHello?.(name, platform);
+    };
+    pm.onMessageResync = () => {
+      void flushOutboxRecipient(senderId() ?? recipientIdForPeer(pm), pm);
     };
     const receiveTyping = (state: 'start' | 'stop') => {
       const id = senderId();
@@ -428,6 +467,11 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           return;
         }
         if (parsed.id && parsed.sender) {
+          const reliableMeta = reliableMetaOf(parsed);
+          if (!parsed.attachment && reliableMeta) {
+            acceptReliableText(parsed as ChatMessage & Record<string, unknown>, reliableMeta, pm, senderId() ?? recipientIdForPeer(pm));
+            return;
+          }
           // New structured format. Dedupe by message id so a retried transfer
           // (metadata re-sent after a failure) doesn't create a duplicate
           // bubble, while still (re)registering the binary expectation.
@@ -657,22 +701,34 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
     // The peer confirmed one of our messages arrived.
     pm.onReceipt = (messageId) => {
+      const recipientId = senderId() ?? recipientIdForPeer(pm);
       const message = getMessages().find(message => message.id === messageId);
-      if (message && withRecipientReceipt(message, senderId(), false) !== message) {
+      if (message && withRecipientReceipt(message, recipientId, false) !== message) {
         noteCompletedItem(messageId, false, deps.getRoomId());
       }
       setSession(s => ({
         ...s,
-        messages: s.messages.map(m => m.id === messageId ? withRecipientReceipt(m, senderId(), false) : m)
+        messages: s.messages.map(m => m.id === messageId ? withRecipientReceipt(m, recipientId, false) : m)
       }));
+      // A peer receipt is the ONLY retirement authority. Handoff, SCTP state
+      // and relay flush are transport facts; none of them prove the application
+      // accepted this stable message id.
+      completeOutboxLeg(messageId, recipientId);
     };
 
     // Installed for EVERY link, including peers added after the first pair.
     pm.onSeen = (messageId) => {
+      const recipientId = senderId() ?? recipientIdForPeer(pm);
       setSession(s => ({
         ...s,
-        messages: s.messages.map(m => m.id === messageId ? withRecipientReceipt(m, senderId(), true) : m)
+        messages: s.messages.map(m => m.id === messageId ? withRecipientReceipt(m, recipientId, true) : m)
       }));
+      // Seen is strictly stronger proof than arrival: the peer not only
+      // accepted the stable id but rendered it in a visible room. If the
+      // lighter receipt frame was the one that died, this receipt must still
+      // retire the durable leg — otherwise a true delivery would retransmit
+      // forever behind the scenes.
+      completeOutboxLeg(messageId, recipientId);
     };
 
     // A device in the room added or removed a reaction under one message.
@@ -743,6 +799,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const roomId = deps.getRoomId();
     const restored = await restoreReceivedMessages();
     if (deps.getRoomId() !== roomId || pm.isDestroyed()) return;
+    // A return/reopen is an outbox flush trigger on BOTH sides. The durable
+    // rows are the authority; this event only supplies a fresh transport.
+    void flushOutboxRecipient(recipientIdForPeer(pm), pm);
     // If a transfer was interrupted by the drop, resume it from the
     // position the peer actually received — never from zero.
     void resumeInterruptedTransfers(pm);
@@ -923,6 +982,21 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }).catch(() => { /* per-recipient transfer reports its own failure */ });
     }
 
+    // Plain text uses the durable reliable lane, not the fan-out scheduler's
+    // fire-and-forget metadata write. The row exists before the first wire
+    // attempt, so a reload, a dead channel, or the Worker's seat-grace window
+    // cannot turn it into a phantom success.
+    if (!baseAttachment) {
+      await Promise.all(recipientIds.map(async (rid) => {
+        try {
+          if (!cancelledRecipients.current.has(msgId + ':' + rid)) await queueReliableText(msg, rid);
+        } finally {
+          activeRecipientOps.current.delete(msgId + ':' + rid);
+        }
+      }));
+      return;
+    }
+
     await Promise.all(recipientIds.map(async (rid) => {
       try {
       if (cancelledRecipients.current.has(msgId + ':' + rid)) return;
@@ -999,6 +1073,417 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     return getPcmRef.current?.get(rid) ?? null;
   };
 
+  /** Participant key used for BOTH the outbox row and the receipt path. The
+   *  classic answering link can be momentarily unbound; the stable fallback
+   *  keeps those two lookups from diverging while the first offer arrives. */
+  const recipientIdForPeer = (pm: PeerManager): string =>
+    pm.boundId ?? (roomRoster.otherEntries().length === 1 ? roomRoster.otherEntries()[0].id : 'legacy-peer');
+
+  const setTextRecipientState = (messageId: string, recipientId: string, patch: Partial<RecipientTransferPatch>) => {
+    setSession(s => ({
+      ...s,
+      messages: s.messages.map(m => {
+        if (m.id !== messageId) return m;
+        const next = withRecipientState(m, recipientId, patch);
+        // Preserve the legacy single-recipient failure surface. Partial
+        // fan-out failure is deliberately NOT flattened into this word — the
+        // recipient strip is the truthful partial-success surface there.
+        const rows = next.textRecipients;
+        const whollyFailed = !!rows?.length && rows.every(row => row.state === 'failed');
+        return { ...next, delivery: whollyFailed ? 'failed' : undefined };
+      }),
+    }));
+  };
+
+  const clearOutboxTimer = (rowKey: string) => {
+    const timer = outboxTimers.current.get(rowKey);
+    if (timer) clearTimeout(timer);
+    outboxTimers.current.delete(rowKey);
+  };
+
+  /**
+   * Build the exact plaintext wire payload once, at sequence allocation time.
+   * Local-only delivery bookkeeping is stripped; the stable message id and the
+   * per-link sequence are the receiver's authority. Retransmissions reuse the
+   * same plaintext (encryption gets a fresh nonce inside PeerManager).
+   */
+  const reliablePayloadFor = (msg: ChatMessage, recipientId: string, seq: number, baseSeq: number): string => JSON.stringify({
+    ...msg,
+    sender: 'partner',
+    recipientParticipantIds: [recipientId],
+    textRecipients: undefined,
+    delivered: undefined,
+    seen: undefined,
+    reactions: undefined,
+    reliability: {
+      v: 1,
+      seq,
+      baseSeq,
+      ...(roomRoster.selfParticipantId ? { from: roomRoster.selfParticipantId } : {}),
+    },
+  });
+
+  const scheduleOutboxRetry = (row: { key: string; messageId: string; attempts: number }, recipientId: string, delayMs: number) => {
+    clearOutboxTimer(row.key);
+    const timer = setTimeout(() => {
+      outboxTimers.current.delete(row.key);
+      // A timeout is not failure — it is uncertainty made visible. Only a
+      // peer ACK can retire the row; expiry/refusal are the terminal states.
+      setTextRecipientState(row.messageId, recipientId, { state: 'waiting' });
+      void flushOutboxRecipient(recipientId);
+    }, delayMs);
+    // In a JS runtime with unref-able timers (node test harnesses) a pending
+    // retry must never be the reason the process stays alive; in browsers
+    // timers are plain numbers and this is a no-op.
+    if (typeof timer === 'object' && typeof (timer as unknown as { unref?: () => void }).unref === 'function') {
+      (timer as unknown as { unref: () => void }).unref();
+    }
+    outboxTimers.current.set(row.key, timer);
+  };
+
+  const ackTimeoutFor = (attempts: number) =>
+    attempts <= 1 ? TEXT_ACK_FIRST_TIMEOUT_MS : attempts === 2 ? TEXT_ACK_SECOND_TIMEOUT_MS : TEXT_ACK_SLOW_TIMEOUT_MS;
+
+  /**
+   * FIFO sender lane for one recipient. The first unacknowledged row is the
+   * only row in flight; that makes ordering the common case instead of a
+   * repair job. A handoff success is never a delivery transition — the lane
+   * waits for the receiver's receipt, then deletes the durable row and only
+   * then admits the next sequence.
+   */
+  const flushOutboxRecipient = (recipientId: string, openedPeer?: PeerManager): void => {
+    if (!recipientId || outboxLanes.current.has(recipientId)) return;
+    outboxLanes.current.add(recipientId);
+    void (async () => {
+      try {
+        for (;;) {
+          const generation = runtimeGeneration.current;
+          const roomId = deps.getRoomId();
+          if (!roomId) return;
+          const streamBase = await advanceMessageOutboxBase(roomId, recipientId);
+          const rows = await listMessageOutbox(roomId, recipientId);
+          const row = rows[0];
+          if (!row || generation !== runtimeGeneration.current) return;
+          if (row.expiresAt <= Date.now()) {
+            const expired = await sweepExpiredMessageOutbox();
+            for (const item of expired) {
+              if (item.roomId === roomId) {
+                clearOutboxTimer(item.key);
+                setTextRecipientState(item.messageId, item.recipientId, { state: 'failed', error: 'expired', retryable: true, completedAt: Date.now() });
+              }
+            }
+            continue;
+          }
+          if (outboxActiveSends.current.has(row.key)) {
+            scheduleOutboxRetry(row, recipientId, TEXT_ACK_FIRST_TIMEOUT_MS);
+            return;
+          }
+          const pm = openedPeer && recipientIdForPeer(openedPeer) === recipientId && !openedPeer.isDestroyed()
+            ? openedPeer
+            : getPeerForRecipient(recipientId);
+          if (!pm || pm.isDestroyed()) {
+            setTextRecipientState(row.messageId, recipientId, { state: 'waiting' });
+            return;
+          }
+          const updated = await writeMessageOutboxState(row.key, {
+            state: 'sending',
+            attempts: row.attempts + 1,
+            lastAttemptAt: Date.now(),
+          });
+          if (!updated || generation !== runtimeGeneration.current) return;
+          setTextRecipientState(updated.messageId, recipientId, { state: 'sending', error: undefined, startedAt: Date.now() });
+          outboxActiveSends.current.add(updated.key);
+          let handoffFailed = false;
+          try {
+            // The first attempt may use a confident direct pipe. Any doubt —
+            // a previous ACK timeout, relay fallback, uncertain ICE — moves the
+            // retry to the Worker's sequenced store-forward plane.
+            const preferRelay = updated.attempts > 1 || !pm.hasConfidentDirectChannel();
+            // Base advances when a prefix is ACKed, expired or cancelled. The
+            // stored payload is immutable content; this small control field is
+            // refreshed at each attempt so a later row can explicitly skip an
+            // abandoned hole instead of looping on resync forever.
+            let payload = updated.payload;
+            try {
+              const plain = JSON.parse(updated.payload) as Record<string, unknown>;
+              const reliability = plain.reliability as Record<string, unknown> | undefined;
+              if (reliability && typeof reliability === 'object') {
+                reliability.baseSeq = Math.max(Number(reliability.baseSeq) || 1, streamBase);
+                payload = JSON.stringify(plain);
+              }
+            } catch { /* stored payloads are generated by us; send unchanged if somehow malformed */ }
+            const plane = await pm.send(payload, { preferRelay });
+            if (plane === 'none') handoffFailed = true;
+          } catch {
+            handoffFailed = true;
+          } finally {
+            outboxActiveSends.current.delete(updated.key);
+          }
+          if (generation !== runtimeGeneration.current) return;
+          if (handoffFailed) {
+            await writeMessageOutboxState(updated.key, { state: 'queued' });
+            setTextRecipientState(updated.messageId, recipientId, { state: 'waiting' });
+          }
+          // Whether the handoff succeeded or failed, the row remains durable
+          // and the same bounded retry ladder applies. A successful handoff is
+          // merely one attempt; it is never proof of arrival.
+          scheduleOutboxRetry(updated, recipientId, ackTimeoutFor(updated.attempts));
+          return;
+        }
+      } finally {
+        outboxLanes.current.delete(recipientId);
+      }
+    })();
+  };
+
+  /** Write before wire. If durability is refused (quota/cap/blocked upgrade),
+   *  the bubble becomes failed immediately and NOTHING is transmitted — a
+   *  reload-proof promise we cannot keep must never silently degrade into
+   *  optimistic fire-and-forget. */
+  const queueReliableText = async (msg: ChatMessage, recipientId: string): Promise<boolean> => {
+    const roomId = deps.getRoomId();
+    if (!roomId) {
+      setTextRecipientState(msg.id, recipientId, { state: 'failed', error: 'room-unavailable', retryable: false, completedAt: Date.now() });
+      return false;
+    }
+    const result = await enqueueMessageOutbox({
+      roomId,
+      recipientId,
+      messageId: msg.id,
+      payloadForSeq: (seq, baseSeq) => reliablePayloadFor(msg, recipientId, seq, baseSeq),
+    });
+    if (result.ok === false) {
+      const error = result.reason === 'count-cap' || result.reason === 'bytes-cap' || result.reason === 'too-large'
+        ? `outbox-${result.reason}`
+        : 'outbox-unavailable';
+      setTextRecipientState(msg.id, recipientId, {
+        state: 'failed',
+        error,
+        retryable: result.reason !== 'too-large',
+        completedAt: Date.now(),
+      });
+      diag('message.outbox_refused', false, `${msg.id.slice(0, 8)} ${result.reason}`);
+      return false;
+    }
+    setTextRecipientState(msg.id, recipientId, { state: 'waiting', error: undefined, startedAt: Date.now() });
+    void flushOutboxRecipient(recipientId);
+    return true;
+  };
+
+  const completeOutboxLeg = (messageId: string, recipientId: string | undefined): void => {
+    if (!recipientId) return;
+    void (async () => {
+      const roomId = deps.getRoomId();
+      if (!roomId) return;
+      const rows = await listMessageOutbox(roomId, recipientId);
+      const row = rows.find(item => item.messageId === messageId);
+      const current = getMessages().find(item => item.id === messageId);
+      const recipientState = current?.textRecipients?.find(item => item.recipientId === recipientId)?.state;
+      if (recipientState !== 'cancelled') {
+        setTextRecipientState(messageId, recipientId, { state: 'sent', progress: 1, error: undefined, completedAt: Date.now() });
+      }
+      if (!row) return;
+      clearOutboxTimer(row.key);
+      await deleteMessageOutbox(row.key, roomId, recipientId);
+      // FIFO: only the ACK opens the lane for the next sequence.
+      void flushOutboxRecipient(recipientId);
+    })();
+  };
+
+  /** Expiry/capacity reconciliation is deliberately periodic as well as
+   *  event-driven: a sender can reload while the peer is still gone, and no
+   *  channel-open event exists in that state. */
+  useEffect(() => {
+    let stopped = false;
+    const reconcile = async () => {
+      const expired = await sweepExpiredMessageOutbox();
+      if (stopped) return;
+      if (expired.length) {
+        diag('message.outbox_expired', false, `${expired.length} row(s)`);
+        const roomId = deps.getRoomId();
+        for (const row of expired) {
+          if (row.roomId !== roomId) continue;
+          clearOutboxTimer(row.key);
+          setTextRecipientState(row.messageId, row.recipientId, { state: 'failed', error: 'expired', retryable: true, completedAt: Date.now() });
+        }
+      }
+      void sweepExpiredMessageInbox();
+      const roomId = deps.getRoomId();
+      if (!roomId) return;
+      const rows = await listMessageOutbox(roomId);
+      if (stopped) return;
+      for (const recipientId of [...new Set(rows.map(row => row.recipientId))]) {
+        const pm = getPeerForRecipient(recipientId);
+        if (pm && !pm.isDestroyed()) void flushOutboxRecipient(recipientId);
+      }
+    };
+    void reconcile();
+    const interval = setInterval(() => { void reconcile(); }, 30_000);
+    return () => { stopped = true; clearInterval(interval); };
+  }, []);
+
+  const reliableMetaOf = (parsed: unknown): ReliableTextMeta | null => {
+    if (!parsed || typeof parsed !== 'object') return null;
+    const raw = (parsed as { reliability?: unknown }).reliability;
+    if (!raw || typeof raw !== 'object') return null;
+    const meta = raw as Record<string, unknown>;
+    if (meta.v !== 1) return null;
+    if (!Number.isSafeInteger(meta.seq) || (meta.seq as number) < 1 || (meta.seq as number) > 1_000_000_000) return null;
+    const baseSeq = Number.isSafeInteger(meta.baseSeq) && (meta.baseSeq as number) >= 1 ? meta.baseSeq as number : 1;
+    if (baseSeq > (meta.seq as number)) return null;
+    return {
+      seq: meta.seq as number,
+      baseSeq,
+      ...(typeof meta.from === 'string' ? { from: meta.from } : {}),
+    };
+  };
+
+  /** Rebuild ordering after a reload from the persisted stream cursor. If the
+   *  cursor itself is unavailable (older profile/cleared site data), visible
+   *  history gives a conservative continuation point; durable id dedupe still
+   *  prevents a replay from rendering twice. */
+  const derivedNextSeqFor = (senderId: string): number => {
+    const metas = getMessages().flatMap(message => {
+      if (message.sender !== 'partner' || message.senderParticipantId !== senderId) return [];
+      const meta = reliableMetaOf(message);
+      return meta ? [meta] : [];
+    }).sort((a, b) => a.seq - b.seq);
+    if (!metas.length) return 1;
+    let next = Math.max(1, ...metas.map(meta => meta.baseSeq));
+    for (const meta of metas) {
+      if (meta.seq === next) next++;
+      else if (meta.seq > next) break;
+    }
+    return next;
+  };
+
+  const sendAcceptanceReceipt = (pm: PeerManager, messageId: string) => {
+    const timer = setTimeout(() => {
+      acceptanceReceiptTimers.current.delete(timer);
+      if (!pm.isDestroyed()) pm.sendReceipt(messageId);
+    }, RELIABLE_ACCEPTANCE_ACK_DELAY_MS);
+    acceptanceReceiptTimers.current.add(timer);
+  };
+
+  const appendReliableText = (
+    parsed: ChatMessage & Record<string, unknown>,
+    pm: PeerManager,
+    senderParticipantId: string,
+  ) => {
+    receivedIdsRef.current.set(parsed.id, 0);
+    const incoming = {
+      ...parsed,
+      sender: 'partner' as const,
+      senderParticipantId,
+      senderDeviceName: pm.remoteDisplayName || roomRoster.get(senderParticipantId)?.name,
+      textRecipients: undefined,
+      delivered: undefined,
+      seen: undefined,
+      reactions: undefined,
+    };
+    setSession(s => ({ ...s, messages: [...s.messages, incoming] }));
+    noteCompletedItem(parsed.id, true, deps.getRoomId());
+  };
+
+  const ingestReliableText = async (
+    parsed: ChatMessage & Record<string, unknown>,
+    meta: ReliableTextMeta,
+    pm: PeerManager,
+    senderParticipantId: string,
+  ): Promise<void> => {
+    const roomId = deps.getRoomId();
+    if (!roomId) return;
+    let stream = incomingReliable.current.get(senderParticipantId);
+    if (!stream) {
+      const storedNext = await getMessageInboxCursor(roomId, senderParticipantId);
+      stream = { next: Math.max(storedNext, derivedNextSeqFor(senderParticipantId)), buffered: new Map() };
+      incomingReliable.current.set(senderParticipantId, stream);
+    }
+
+    // The sender's base is an explicit abandoned-prefix declaration (expired
+    // or cancelled rows are terminal on the sender), never silent reordering.
+    if (meta.baseSeq > stream.next) {
+      for (const seq of [...stream.buffered.keys()]) if (seq < meta.baseSeq) stream.buffered.delete(seq);
+      stream.next = meta.baseSeq;
+      void advanceMessageInboxCursor(roomId, senderParticipantId, stream.next);
+    }
+
+    const alreadyVisible = receivedIdsRef.current.has(parsed.id) || getMessages().some(message => message.id === parsed.id);
+    if (alreadyVisible || meta.seq < stream.next) {
+      // Duplicates are how loss recovery works. Always re-ACK them: the first
+      // receipt may have been the packet that died.
+      pm.sendReceipt(parsed.id);
+      return;
+    }
+
+    if (meta.seq > stream.next) {
+      if (!stream.buffered.has(meta.seq)) {
+        if (stream.buffered.size >= RELIABLE_REORDER_CAP) {
+          diag('message.reorder_overflow', false, `${senderParticipantId.slice(0, 8)} next ${stream.next}`);
+        } else {
+          stream.buffered.set(meta.seq, { parsed, meta });
+        }
+      }
+      diag('message.sequence_gap', false, `${senderParticipantId.slice(0, 8)} want ${stream.next} got ${meta.seq}`);
+      pm.requestMessageResync(stream.next - 1);
+      return;
+    }
+
+    let item: { parsed: ChatMessage & Record<string, unknown>; meta: ReliableTextMeta } | undefined = { parsed, meta };
+    while (item) {
+      const witness = await rememberMessageInbox({
+        roomId,
+        senderId: senderParticipantId,
+        messageId: item.parsed.id,
+        seq: item.meta.seq,
+      });
+      const duplicate = receivedIdsRef.current.has(item.parsed.id)
+        || getMessages().some(message => message.id === item!.parsed.id);
+      if (!duplicate) {
+        appendReliableText(item.parsed, pm, senderParticipantId);
+        // A first acceptance is ACKed only after the visible copy has had
+        // time to enter the debounced durable room snapshot. If this tab dies
+        // before then, the sender keeps its outbox row and retransmits; the
+        // durable witness is a dedupe aid, never a reason to suppress the
+        // recovered copy when history did not capture it.
+        sendAcceptanceReceipt(pm, item.parsed.id);
+      } else {
+        // Duplicates are already represented in visible/durable history, so
+        // their ACK can leave immediately — losing it is precisely why the
+        // retransmission arrived.
+        pm.sendReceipt(item.parsed.id);
+      }
+      if (witness === 'unavailable') {
+        diag('message.inbox_witness_unavailable', false, `${senderParticipantId.slice(0, 8)} seq ${item.meta.seq}`);
+      }
+      stream.next = item.meta.seq + 1;
+      void advanceMessageInboxCursor(roomId, senderParticipantId, stream.next);
+      const buffered = stream.buffered.get(stream.next);
+      if (buffered) stream.buffered.delete(stream.next);
+      item = buffered;
+    }
+  };
+
+  /** Serialize ingestion per sender stream. Chunk reassembly can complete two
+   *  small texts in either order even when their wire order was correct; the
+   *  sequence state machine must still compare them one at a time. */
+  const acceptReliableText = (
+    parsed: ChatMessage & Record<string, unknown>,
+    meta: ReliableTextMeta,
+    pm: PeerManager,
+    senderParticipantId: string,
+  ): void => {
+    const previous = incomingReliableChains.current.get(senderParticipantId) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(async () => {
+      try {
+        await ingestReliableText(parsed, meta, pm, senderParticipantId);
+      } catch (error) {
+        diag('message.reliable_ingest_error', false, String((error as Error)?.message ?? error).slice(0, 100));
+      }
+    });
+    incomingReliableChains.current.set(senderParticipantId, next);
+  };
+
   // A synchronous queue acknowledgement releases the draft, not the later
   // transfer promise. A missing destination never acknowledges a no-op.
   const sendMessage = async (rawText: string, attachment?: ChatMessage['attachment'], file?: File, batchIndex = 0, onQueued?: () => void) => {
@@ -1023,6 +1508,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       return;
     }
     if (!pm) return;
+    const classicRecipientId = recipientIdForPeer(pm);
     // Text fidelity: normalize ONCE on the sender so both devices hold the
     // exact same JS string. Valid text (emoji, RTL, tabs, CRLF, all unicode)
     // is untouched — only lone surrogates (which cannot survive the UTF-8
@@ -1035,6 +1521,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       text,
       timestamp: Date.now(),
       recipientParticipantIds: pm.boundId ? [pm.boundId] : roomRoster.otherEntries().map(entry => entry.id),
+      // Even the classic fast path carries one explicit recipient row for
+      // text. That row is the honest lifecycle surface: pending/waiting until
+      // the peer's receipt, never instant-sent optimism.
+      textRecipients: attachment ? undefined : [{ recipientId: classicRecipientId, state: 'pending', progress: 0 }],
       // Multi-file queue: files beyond the 3 concurrent slots start as
       // 'Waiting…' until their slot frees (onLocalQueueStart flips locally,
       // the queued_start control packet flips the peer's bubble). Batch
@@ -1154,46 +1644,43 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       return;
     }
 
-    // Plain text: metadata (the text itself) goes immediately — no hash step.
-    const partnerMsg = { ...msg, sender: 'partner' };
-    const payload = JSON.stringify(partnerMsg);
-    try {
-      await pm.send(payload);
-    } catch {
-      setSession(s => ({
-        ...s,
-        messages: s.messages.map(m => m.id === msg.id ? { ...m, delivery: 'failed' } : m)
-      }));
-    }
+    // Plain text: durable outbox first, wire second. The local bubble stays
+    // pending/waiting/sending until the peer's receipt — never merely because
+    // a data-channel buffer accepted the bytes.
+    await queueReliableText(msg, classicRecipientId);
   };
 
   /**
-   * Re-send a failed text message. The original bubble is replaced by a
-   * fresh message with a new id — the receiver dedupes by message id, so
-   * re-sending the same id would be silently swallowed.
+   * Re-send a failed text message. The logical message keeps its original id:
+   * a retry is another attempt at the SAME user utterance, not a new one. If
+   * an earlier attempt arrived but its receipt died, the receiver's durable
+   * dedupe turns the retry into another ACK rather than a second bubble.
    */
   const retryText = async (messageId: string) => {
-    const pm = getPeer();
     const msg = getRenderMessages().find(m => m.id === messageId);
-    if (!pm || !msg) return;
-    const fresh: ChatMessage = {
-      id: crypto.randomUUID(),
-      sender: 'me',
-      text: normalizePastedText(msg.text),
-      timestamp: Date.now()
-    };
+    if (!msg || msg.attachment) return;
+    const direct = getPeer();
+    const recipients = msg.textRecipients?.length
+      ? msg.textRecipients.map(row => row.recipientId)
+      : direct ? [recipientIdForPeer(direct)] : [];
+    if (!recipients.length) return;
+    // Exactly-once means the stable id survives retry. If an earlier attempt
+    // did arrive but its receipt died, the receiver's durable dedupe turns
+    // this into another ACK rather than a second bubble.
+    const normalized = normalizePastedText(msg.text);
+    const retryMsg: ChatMessage = { ...msg, text: normalized };
     setSession(s => ({
       ...s,
-      messages: [...s.messages.filter(m => m.id !== messageId), fresh]
+      messages: s.messages.map(m => {
+        if (m.id !== messageId) return m;
+        const rows = recipients.map(recipientId => {
+          const previous = m.textRecipients?.find(row => row.recipientId === recipientId);
+          return { ...previous, recipientId, state: 'pending' as const, progress: 0, error: undefined, completedAt: undefined };
+        });
+        return { ...m, text: normalized, delivery: undefined, textRecipients: rows };
+      }),
     }));
-    try {
-      await pm.send(JSON.stringify({ ...fresh, sender: 'partner' }));
-    } catch {
-      setSession(s => ({
-        ...s,
-        messages: s.messages.map(m => m.id === fresh.id ? { ...m, delivery: 'failed' } : m)
-      }));
-    }
+    await Promise.all(recipients.map(recipientId => queueReliableText(retryMsg, recipientId)));
   };
 
   /**
@@ -1351,6 +1838,23 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   const clearRuntimeState = useCallback(() => {
     runtimeGeneration.current++;
+    const closingRoomId = deps.getRoomId();
+    // A closed/expired room must not leave an immortal queue behind. Rows for
+    // a live room survive reloads precisely because this teardown path is not
+    // run on reload — it only runs when the session itself is deliberately
+    // reset or the server says the room is gone.
+    if (closingRoomId) {
+      void deleteMessageOutboxRoom(closingRoomId);
+      void deleteMessageInboxRoom(closingRoomId);
+    }
+    for (const timer of outboxTimers.current.values()) clearTimeout(timer);
+    outboxTimers.current.clear();
+    for (const timer of acceptanceReceiptTimers.current.values()) clearTimeout(timer);
+    acceptanceReceiptTimers.current.clear();
+    outboxLanes.current.clear();
+    outboxActiveSends.current.clear();
+    incomingReliable.current.clear();
+    incomingReliableChains.current.clear();
     pendingFilesRef.current.clear();
     fileOfferStates.current.clear();
     cancelledRecipients.current.clear();
@@ -1391,6 +1895,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         })
       }));
     };
+    if (!msg.attachment) {
+      // Text retry keeps the stable id and re-enters the durable lane. Minting
+      // a replacement id would hide an ambiguous delivery instead of letting
+      // receiver dedupe make it exactly-once.
+      await queueReliableText(msg, recipientId);
+      return;
+    }
     const file = msg.attachment ? await sourceFor(msg) : undefined;
     if (generation !== runtimeGeneration.current || cancelledRecipients.current.has(opId)) return;
     if (msg.attachment && !file) {
@@ -1527,6 +2038,16 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const msg = getRenderMessages().find(m => m.id === messageId);
     const wireId = msg?.attachment?.transferIds?.[recipientId];
     if (pm && wireId) pm.cancelTransfer(wireId);
+    if (!msg?.attachment) {
+      const roomId = deps.getRoomId();
+      if (roomId) void (async () => {
+        const row = (await listMessageOutbox(roomId, recipientId)).find(item => item.messageId === messageId);
+        if (row) {
+          clearOutboxTimer(row.key);
+          await deleteMessageOutbox(row.key, roomId, recipientId);
+        }
+      })();
+    }
     setSession(s => ({
       ...s,
       messages: s.messages.map(m => {

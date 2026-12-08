@@ -59,6 +59,54 @@ ChunkEnvelope {
 Receivers reassemble by `transferId`, verify `sequence`/`total`, and surface
 progress. A transfer is complete only when all chunks arrive.
 
+## Reliable room text (v1)
+
+Text uses the normal encrypted `ChunkEnvelope`; reliability lives INSIDE the
+decrypted chat-message object, so older clients parse the message exactly as
+before and simply ignore the extra field:
+
+```json
+{
+  "id": "stable-message-uuid",
+  "sender": "partner",
+  "text": "…",
+  "timestamp": 1733600000000,
+  "reliability": { "v": 1, "seq": 7, "baseSeq": 1, "from": "sender-participant-id" }
+}
+```
+
+`seq` is scoped to one sender→recipient link (the only ordering domain that
+means anything in a multi-device room). `baseSeq` is the first sequence the
+sender still promises; it advances only when lower rows were acknowledged or
+terminally abandoned as expired/cancelled. The sender durably writes the
+plaintext payload to its local IndexedDB outbox BEFORE the first wire attempt,
+retries the same stable message id, and retires that row only after the
+receiver's existing encrypted `{ "type": "receipt", "messageId" }` control
+frame. SCTP/WebSocket handoff is never a delivery transition. The first
+acceptance receipt is deliberately delayed past the receiver's debounced
+room-history persistence window; losing that race must cause a retransmit,
+never retirement of the sender's only durable copy.
+
+Receivers dedupe authoritative stable message ids durably, buffer bounded
+out-of-order text, and release only contiguous sequence order. A hole triggers
+this additive control frame:
+
+```json
+{ "type": "message_resync", "afterSeq": 6 }
+```
+
+It means “replay your durable stream after this contiguous point.” Unknown
+control types already fall through the control table, so a legacy peer ignores
+it safely. A legacy peer that lacks receipts cannot prove delivery; a modern
+sender therefore leaves that copy honestly unconfirmed rather than inventing
+`sent`/`delivered` success.
+
+The local outbox is bounded (count and byte caps) with a seven-day local
+backstop; closing or expiring the room sweeps it sooner. Overflow refuses the
+new send with a terminal local failure — it never silently evicts an
+unacknowledged older message. This is local reliability metadata, not a
+server message history and not end-to-end encryption.
+
 ## Ephemeral control frames: typing
 
 One frame, one meaning, nothing stored anywhere:
@@ -221,6 +269,18 @@ never duplicates a member.
 | `peer_recovered` | s→others | `{ peerId, roster }` | Same logical device came back (reclaimed seat). Survivors re-establish their links; the recovered device answers. |
 | `peer_disconnected` | s→room | `{ peerId, remaining }` | CONFIRMED leave (grace elapsed / clean leave). Isolates to that participant's row — never a room-wide teardown. |
 | `signal` / `relay_message` | c→s | `{ ..., to: participantId }` | Addressed per-link. The client's signal router dispatches strictly by participant id; an unknown sender's frame goes only to a parked answering link — never to "whatever link exists". |
+
+### Gapless encrypted relay
+
+The room Worker stamps every relayed text frame with a monotonic room-scoped
+`s` sequence. If the addressed participant's socket is open the frame is
+forwarded live; otherwise the Worker stores the still-encrypted frame under
+that participant's gap prefix (capped at 200 frames per participant, oldest
+dropped first) and flushes the prefix in sequence order when the participant
+resumes. Clients keep a rolling dedupe window of relay sequence numbers.
+This is temporary store-and-forward ciphertext plus routing metadata inside
+the room's authoritative lifetime — not plaintext message history, not a
+separate retention promise, and not end-to-end encryption.
 
 ### Link discipline
 
