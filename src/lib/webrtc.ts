@@ -1447,15 +1447,14 @@ export class PeerManager {
           if (accepted) {
             acceptedFileOffers.add(transferId);
             if (acceptedFileOffers.size > 128) acceptedFileOffers.delete(acceptedFileOffers.values().next().value!);
-            // Consent is the moment a persisted receive may be restored — never
-            // before. If metadata already registered the expectation, open the
-            // sink now so the resume_query that follows acceptance can answer
-            // from the restored bitmap rather than circularly waiting for the
-            // first byte (which the sender will not send until it hears the floor).
-            const rememberedSize = receiveFileMeta.get(transferId)?.size;
-            const total = this.offeredBinaryTransfers.get(transferId)
-              ?? (typeof rememberedSize === 'number' && rememberedSize > 0 ? chunkCountForSize(rememberedSize) : undefined);
-            if (total !== undefined) this.registerBinaryTransfer(transferId, total);
+            // Consent must not allocate a bounded receive sink: accepting a
+            // large batch would evict older in-flight transfers before their
+            // first byte. The resume_query handler lazy-registers on demand —
+            // a query means the sender is actively resuming, so the sink open
+            // and witness restore happen exactly when they are needed, never
+            // circularly: fresh sends skip the query and register at first byte.
+            // The durable witness is only *read* after consent, and this consent
+            // gate remains the authorization boundary for that read.
           } else {
             this.offeredBinaryTransfers.delete(transferId);
           }
@@ -1774,7 +1773,13 @@ export class PeerManager {
       // hello proves that file-offer consent does not exist.
       this.offeredBinaryTransfers.set(transferId, totalChunks);
       if (this.offeredBinaryTransfers.size > 128) this.offeredBinaryTransfers.delete(this.offeredBinaryTransfers.keys().next().value!);
-      if (this.peerFileOffers === true && acceptedFileOffers.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
+      // Consent alone must not allocate a bounded receive sink: a large
+      // accepted batch would evict older in-flight transfers before their
+      // first byte. Registration happens when bytes actually exist — either
+      // orphaned chunks that preceded consent, or the first post-consent
+      // packet through the data path. OPFS restore is unaffected either way:
+      // the witness is read when the sink opens, whenever that happens.
+      if (this.peerFileOffers === true && acceptedFileOffers.has(transferId) && orphanChunks.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
       return;
     }
     this.registerBinaryTransfer(transferId, totalChunks);

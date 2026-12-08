@@ -2,7 +2,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { json, type Env } from './types';
 import { sendSpaceReminderPush } from './vapid';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
-import { Sha256Stream, hexOf } from '../../src/lib/sha256';
+import { Sha256Stream } from '../../src/lib/sha256';
+import { hexOf } from '../../src/lib/binaryUtils';
 
 /**
  * Space — one Durable Object per Temporary Space: authoritative metadata,
