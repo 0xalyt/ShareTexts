@@ -11,6 +11,12 @@ to an active room through the [push API](#agent-push-api-implemented).
 
 ## Layer model
 
+The layer contracts — what each layer owns, what it must never do, and
+how faults map to layers — are defined in [docs/protocol-stack.md](docs/protocol-stack.md),
+the project's reference model in the OSI/TCP-IP tradition. The table below
+is the fact inventory; that document is the discipline.
+
+
 | Layer | Responsibility | Implementation |
 | --- | --- | --- |
 | **Transport** | Move bytes between peers | socket.io WebSocket signaling (`server.ts`, `src/lib/socket.ts`) + WebRTC data channel (`src/lib/webrtc.ts`); encrypted relay fallback when no direct route exists |
