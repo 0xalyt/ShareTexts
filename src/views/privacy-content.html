@@ -4,7 +4,7 @@
     <div class="legal-section-copy">
       <p>You can use ShareTexts without an account. What happens to your content depends on how you share it:</p>
       <ul>
-        <li><strong>Live rooms:</strong> transfers are encrypted in transit, directly when possible or through an encrypted relay. The service creates the room secret and could use it to read transfers. Do not use live rooms for secrets you cannot entrust to the service.</li>
+        <li><strong>Live rooms:</strong> transfers are encrypted in transit. Direct transfers do not pass through the ShareTexts relay. For relayed transfers, the service has access to the room secret and could use it to decrypt the data.</li>
         <li><strong>Temporary Spaces:</strong> content is stored on our servers so people can return later. Access ends when the creator closes the space or its chosen lifetime ends, from 6 hours to 7 days. Deletion runs after closure and may need to retry.</li>
         <li><strong>Hop, your linked devices:</strong> encrypted copies wait on the server for your devices to collect. The browser encrypts content before uploading it. The server stores device membership and delivery information, but not the content's decryption key.</li>
         <li><strong>Saved Items:</strong> items you choose to save stay in that browser. They are separate from Hop and do not sync to your other devices.</li>
@@ -23,8 +23,8 @@
     <div class="legal-section-heading"><h2 id="what-the-connection-server-sees-title">What the connection server sees</h2></div>
     <div class="legal-section-copy">
       <p>The connection service helps devices find and connect to one another. It receives IP addresses, room identifiers and secrets, pairing codes, connection setup information, transfer sizes, and times. When a direct connection is unavailable, encrypted transfer data also passes through the relay.</p>
-      <p>Encryption in transit protects a transfer on its way between devices. It does not mean the service cannot access it: the service issues the room secret used to derive the encryption key. Live-room content is not kept as a server-side message history.</p>
-      <p>Temporary Spaces are different. The service stores their content, device membership, and access credentials. Anyone with a working space code or link can join while the space is open. Share those invitations only with people you trust.</p>
+      <p>The service has access to the room secret used to derive the encryption key. The relay may temporarily hold encrypted portions of a transfer for a device that lost its connection. Live rooms do not provide a server-side message history.</p>
+      <p>The service stores Temporary Space content, device membership, and access credentials. The service can read stored Space content. Anyone with a working space code or link can join while the space is open. Share those invitations only with people you trust.</p>
       <p>Hop keeps encrypted items in a server mailbox, with a 30-day item lifetime. Expired items stop being served; cleanup happens when the mailbox is accessed. Membership records, public keys, item sizes, and delivery acknowledgments help route content to linked devices.</p>
     </div>
   </section>

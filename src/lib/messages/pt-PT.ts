@@ -15,6 +15,8 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'settings.shareProduct': 'Partilhar o ShareTexts',
+  'settings.shareProductText': 'Envia o que quiseres entre os teus dispositivos, diretamente no navegador.',
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",
@@ -56,6 +58,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "tabs.previewTitle": "Um separador por dispositivo",
   "tabs.previewBody": "Ligue outro dispositivo com o mesmo código. Alterne entre conversas ou envie para todos os dispositivos de uma vez.",
   'nearby.connect': 'Ligar',
+  'nearby.inviteBody': 'Ligar para enviar coisas entre estes dois dispositivos?',
   "send.registering": "A concluir a configuração…",
   "receive.paste": "Colar código",
   "receive.pasteHint": "Escreva ou cole o código de seis dígitos do outro dispositivo.",

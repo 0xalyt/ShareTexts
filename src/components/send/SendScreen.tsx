@@ -1,5 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-const QrArt = lazy(() => import('../qr/QrArt').then(m => ({ default: m.QrArt })));
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Copy, Link2, QrCode, Share2, WifiOff } from 'lucide-react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Segmented } from '../ui/Segmented';
@@ -8,6 +7,7 @@ import { useI18n } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
 import { LogoTraceLoader } from '../LogoTraceLoader';
 import { MorphButton } from '../MorphButton';
+import { ShowQr } from '../ui/ShowQr';
 import { readSendSegment, rememberSendSegment, type SendSegment } from '../../lib/sendPreference';
 import './pairing.css';
 
@@ -33,22 +33,6 @@ import './pairing.css';
 export type SendError = { text: string; icon: 'offline' | 'server' | 'time' | 'info' };
 
 type Segment = SendSegment;
-
-/** The join code, drawn — dots, rounded finders, the mark in the middle. */
-function QrPlate({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="mx-auto flex w-[252px] justify-center" data-testid="qr-plate">
-      {/* The shadow hangs off the SVG's own painted shape (a filter follows the
-          rounded card exactly), so there is no second radius to keep in sync. */}
-      <QrArt
-        value={value}
-        size={252}
-        label={label}
-        className="block h-auto w-full drop-shadow-[0_16px_28px_rgba(11,11,12,0.16)] dark:drop-shadow-[0_22px_38px_rgba(0,0,0,0.72)]"
-      />
-    </div>
-  );
-}
 
 export function SendScreen({
   secret,
@@ -247,10 +231,7 @@ export function SendScreen({
 
       {/* ── QR ───────────────────────────────────────────────────────── */}
       {segment === 'qr' && (
-        <div className="st-send-qr">
-          <QrPlate value={shareUrl} label={t('qr.art.label')} />
-          <p className="mt-3 text-center text-[13px] text-apple-ink-muted dark:text-white/70">{t('send.qrCaption')}</p>
-        </div>
+        <ShowQr value={shareUrl} label={t('qr.art.label')} caption={t('send.qrCaption')} />
       )}
 
       {/* ── Link ─────────────────────────────────────────────────────── */}

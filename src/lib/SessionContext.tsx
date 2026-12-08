@@ -21,7 +21,6 @@ import { useRoomRuntime } from './session/RoomRuntime';
 import { participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
 import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded } from './session/deviceIdentity';
-import { sha256Hex } from './session/fileIntegrity';
 import { ensureSocketConnected as waitForSocket, humanJoinError, friendlyJoinCopy } from './session/socketReady';
 import { useCryptoKeyCache } from './session/cryptoCache';
 import { useSeenReceipts } from './session/seenReceipts';
@@ -42,9 +41,9 @@ interface SessionContextValue {
   createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean) => Promise<{ roomId: string; secret: string }>;
   isLandingPreview: boolean;
   promoteLandingPreview: () => void;
-  joinWithCode: (code: string) => Promise<{ success: boolean; error?: string }>;
-  joinWithLink: (roomId: string) => Promise<{ success: boolean; error?: string }>;
-  joinWithShortCode: (code: string) => Promise<{
+  joinWithCode: (code: string, method?: 'code' | 'qr') => Promise<{ success: boolean; error?: string }>;
+  joinWithLink: (roomId: string, secret: string) => Promise<{ success: boolean; error?: string }>;
+  joinWithShortCode: (code: string, method?: 'link' | 'qr') => Promise<{
     success: boolean;
     error?: string;
     /** 'not_found' = the room is gone; anything else = we could not ask. */
@@ -1083,11 +1082,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (generation === creationGeneration.current) setSession(s => ({ ...s, pendingRoomId: undefined, secret: null, createdAt: undefined }));
     throw lastError instanceof Error ? lastError : new ConnectError('UNKNOWN');
   };
-  const joinWithCode = async (code: string) => {
+  const joinWithCode = async (code: string, method: 'code' | 'qr' = 'code') => {
     if (landingPreviewRef.current) abandonSession();
     const generation = creationGeneration.current;
     productEvent('product.first_interaction');
-    productEvent('product.method_code');
+    productEvent(method === 'qr' ? 'product.method_qr' : 'product.method_code');
     const requestId = crypto.randomUUID();
     roomCreateDiagStart(requestId, 'join');
     await ensureSocketConnected();
@@ -1144,17 +1143,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return lastJoin;
 };
 
-  const joinWithLink = async (roomId: string) => {
+  const joinResolvedRoom = async (roomId: string, secret: string) => {
     if (landingPreviewRef.current) abandonSession();
     productEvent('product.first_interaction');
-    productEvent('product.method_link');
     const linkOnce = () => new Promise<{ success: boolean; error?: string }>((resolve) => {
       const timeout = setTimeout(() => {
         // Kick the transport so a retry starts from a fresh connection.
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
-      getSocket().emit('join_with_link', { roomId, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+      getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
         clearTimeout(timeout);
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
@@ -1173,15 +1171,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return res;
   };
 
+  const joinWithLink = (roomId: string, secret: string) => {
+    productEvent('product.method_link');
+    return joinResolvedRoom(roomId, secret);
+  };
+
   /**
    * Join via a stable /s/<code> share link. The code is resolved to a roomId
    * on the active transport, then the normal link-join path seats this device
    * and tells the other peer to connect — same flow as any other join.
    */
-  const joinWithShortCode = async (code: string) => {
+  const joinWithShortCode = async (code: string, method: 'link' | 'qr' = 'link') => {
     if (landingPreviewRef.current) abandonSession();
     const generation = creationGeneration.current;
-    productEvent('product.method_link'); // /s/<code> short links resolve here
+    productEvent(method === 'qr' ? 'product.method_qr' : 'product.method_link');
     await ensureSocketConnected();
     diag('link.join_sent', true);
     let res = await waitForInvitation(() => resolveShortCode(code, getSocket), result => generation === creationGeneration.current && 'reason' in result && result.reason === 'not_found');
@@ -1207,7 +1210,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     if (generation !== creationGeneration.current) return { success: false };
     diag('link.resolved', true);
-    const joined = await joinWithLink(res.roomId);
+    const joined = await joinResolvedRoom(res.roomId, res.secret);
     diag('link.joined', !!joined.success, joined.success ? 'ok' : 'refused');
     return joined.success ? joined : { ...joined, reason: 'not_found' as const };
   };

@@ -26,7 +26,15 @@ try {
   const { ensureSocketConnected } = await load('session/socketReady');
   const { PeerManager, clearTransferState, clearAllTransferState, getPartialInfo } = await load('webrtc');
   const { generateKey, encryptBinaryChunk, encryptText } = await load('crypto');
-  const { uuidToBytes } = await load('binaryUtils');
+  const { uuidToBytes, bytesToUuid, hexOf } = await load('binaryUtils');
+  const allBytes = Uint8Array.from({ length: 256 }, (_, i) => i);
+  assert.equal(hexOf(allBytes), Buffer.from(allBytes).toString('hex'));
+  assert.equal(hexOf(allBytes.subarray(17, 29)), '1112131415161718191a1b1c');
+  const uuid = '00112233-4455-6677-8899-aabbccddeeff';
+  assert.equal(bytesToUuid(uuidToBytes(uuid)), uuid);
+  assert.equal(bytesToUuid(Uint8Array.of(...uuidToBytes(uuid), 1)), uuid);
+  assert.throws(() => bytesToUuid(allBytes.subarray(0, 15)), TypeError);
+  console.log('PASS hex encoding: all byte values, subviews and UUID framing');
   const { relayBinaryFrames, RelayBinaryAssembler } = await load('relayBinary');
   const transport = new CloudflareSocket('http://localhost:8787');
   const received = [];

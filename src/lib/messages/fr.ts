@@ -557,7 +557,7 @@ const fr: Dict = {
   'nearby.gone': 'Cet appareil n’est plus disponible',
   'nearby.declined': 'L’autre appareil a refusé ou n’est plus disponible',
   'nearby.inviteTitle': '{name} souhaite se connecter',
-  'nearby.inviteBody': 'Démarrer un transfert direct avec cet appareil ?',
+  'nearby.inviteBody': 'Se connecter pour envoyer des choses entre ces deux appareils ?',
   'nearby.accept': 'Accepter',
   'nearby.connect': 'Connecter',
   'nearby.decline': 'Refuser',
@@ -891,6 +891,8 @@ const fr: Dict = {
   'footer.trust': 'Gratuit. Sans compte. Dans votre navigateur.',
   'footer.language': 'Langue',
   "settings.feedback": "Remarques",
+  'settings.shareProduct': 'Partager ShareTexts',
+  'settings.shareProductText': 'Envoyez ce que vous voulez d’un appareil à l’autre, directement dans votre navigateur.',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

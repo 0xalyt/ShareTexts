@@ -1379,7 +1379,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 <span
                   data-testid="banner-rejoin-code"
                   title={t('details.rejoinNote')}
-                  className="hidden sm:flex shrink-0 items-center gap-1.5 font-sans tnum text-[13px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2.5 py-1"
+                  className="flex shrink-0 items-center gap-1.5 font-sans tnum text-[11px] sm:text-[13px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2 sm:px-2.5 py-1"
                 >
                   <LiveRejoinCode secret={session.secret} createdAt={session.createdAt} />
                 </span>

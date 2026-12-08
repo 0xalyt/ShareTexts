@@ -1,55 +1,28 @@
 # ShareTexts
 
-> ShareTexts is a free web app for moving text, links, photos, videos, and files between any two devices — phone to laptop, iPhone to Windows, Android to Mac — directly in the browser. No app, no account, no cable. Just open ShareTexts on both devices.
+> ShareTexts lets you send text, links, photos, videos, and files between devices in a browser. No installation or account is required.
 
-Live-room transfers are encrypted in transit, directly when possible, with an encrypted relay fallback. The service issues the room secret, so this is not zero knowledge. Live-room content is not stored server-side. Connect two ways: Nearby device discovery (turn Nearby on, on the device you want to send to, for 10 minutes — it then appears on devices on the same network) or, when it doesn't appear, a six-digit live code, a QR code, or a shareable link — those work over any internet connection. Rooms are temporary and close when you're done.
+## Sharing modes
 
-For sharing over hours or days with more than one other person, ShareTexts has **Temporary Spaces**: a shared shelf that stores text and links server-side for 6 hours up to 7 days, or until closed early. The creator gets an 8-character space code (format K7QT-2M4X); anyone with the code joins at /space/join and can add text and links that everyone in the space sees. The code is discovery only — it carries no keys — and it stops working when the space closes.
+- **Live rooms:** Open ShareTexts on both devices. Choose Send on one and Receive on the other, then enter the current six-digit code. You can also scan the QR code or open the room link. Keep both devices awake and online until the transfer finishes. Download the received file to keep a copy.
+- **Nearby:** Turn on visibility on the receiving device for 10 minutes. On the same network, look for that device in Nearby. The receiver has to accept the invitation. Use a code, QR scan, or link if the device does not appear.
+- **Temporary Spaces:** Leave text and links for later. Content stays on the server for 6 hours to 7 days, or until the creator closes the space. Anyone with a working eight-character space code or link can join. Access ends at closure; deletion may need to retry.
+- **Hop:** Link your own devices and compare the four emoji before approving. Encrypted items can wait for a linked device to come online, with a 30-day expiry.
+- **Saved Items:** Items you choose to save stay in that browser. They do not sync.
 
-## How to use
+Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data. Closing a room or space does not remove copies already downloaded or saved.
 
-1. Open https://sharetexts.online on both devices.
-2. Turn on Nearby for 10 minutes on the device you want to send to, then tap it in the list — or use another way: a 6-digit code, a QR code, or a share link.
-3. Type, paste, or attach anything — it appears on the other device, encrypted.
+## Guides
 
-## Common questions
+- [Start sharing](https://sharetexts.online/docs)
+- [Browse step-by-step guides](https://sharetexts.online/guides)
+- [Browsers and devices](https://sharetexts.online/guides/supported-devices.html)
+- [Temporary Spaces](https://sharetexts.online/guides/temporary-spaces.html)
+- [Troubleshooting](https://sharetexts.online/guides/troubleshooting.html)
+- [Privacy Policy](https://sharetexts.online/privacy)
+- [Terms of Use](https://sharetexts.online/terms)
 
-### Why can't I see my other device in the Nearby list?
-Your other device appears in the Nearby list only when you turn Nearby on, on that device, for 10 minutes at a time, and only to devices on the same network. If it doesn't appear, connect with a 6-digit code, QR code, or link instead — these work over any connection.
+## Developer reference
 
-### Do I need to install an app or create an account?
-No. ShareTexts runs entirely in the browser on any device with a modern browser: iPhone, iPad, Android, Windows, macOS, Linux, Chromebook.
-
-### What can I send?
-Text, links, photos, videos, audio, documents — any file type. Links render as tappable cards. Live-room transfers are encrypted in transit and live-room content is not stored server-side. Temporary Spaces store text and links until closed or expired; saved items stay in your browser.
-
-### What is a Temporary Space and how does its code work?
-A Temporary Space is a shared shelf that stores text and links server-side for 6 hours up to 7 days, or until closed early. The creator picks or generates an 8-character code (letters and digits, no 0, O, 1, I, L, 5, S or B to avoid lookalike confusion). Anyone with the code can join while the space is open and add or download content. When the space expires or is closed, the code is retired and the stored content is deleted.
-
-## Pages
-
-- [About ShareTexts](https://sharetexts.online/about): what ShareTexts is, what it transfers, supported devices.
-- [Temporary Spaces](https://sharetexts.online/guides/temporary-spaces.html): the shared-shelf feature — create, 8-character code, join, expiry.
-- [Docs](https://sharetexts.online/docs): full documentation — pairing, transfers, privacy, developer API.
-- [How It Works](https://sharetexts.online/guides/how-it-works.html): the signaling + WebRTC architecture explained.
-- [Privacy](https://sharetexts.online/privacy): the privacy model — live rooms, server-stored Temporary Spaces, browser-local saved items, and connection metadata.
-- [Security](https://sharetexts.online/guides/security.html): encryption and transport details.
-
-## Facts
-
-- Free, no sign-up; runs in any modern browser with WebRTC (Chrome, Safari, Firefox, Edge).
-- Works across platforms: iPhone ↔ Windows, Android ↔ Mac, iPhone ↔ Android, any combination.
-- Transfer types: text, links, photos, videos, audio, documents, any file. Files up to 1 TB stream to disk; quality and bytes are never altered. Links render as rich preview cards (server-side Open Graph fetch, SSRF-guarded).
-- Encrypted in transit via WebRTC (DTLS) with an additional AES-GCM layer; the service issues the room secret, so this is not zero knowledge. Temporary Spaces store content server-side.
-- Nearby discovery shows a device only when you turn Nearby on, for 10 minutes at a time, and only to devices on the same network; it is never a global user list.
-- Stay Connected keeps a room alive until you disconnect it yourself; rejoining is one tap from the landing page, and refreshes/network drops recover automatically.
-- Temporary Spaces: shared shelf, 6h–7d lifetime, 8-character join code (discovery only, no keys), self-deletes at expiry; create at /space/create, join at /space/join.
-- Operated at https://sharetexts.online.
-
-## UI reference (for agents driving the app)
-
-- Command palette: Ctrl/⌘+K on every screen. Actions: Send (create room), Receive (join), Show QR, Reconnect, Copy link, Copy All, Copy pairing code, Disconnect, theme, language, transfer stats, connection diagnostics, Docs/About.
-- Connection states shown in the room header: Connected (green), Reconnecting… (amber), Disconnected + Reconnect button (red). The browser tab mirrors this while the room is open: pill favicon green/amber/red + "● Connected — <device> · ShareTexts" title; the landing tab identity is untouched.
-- Room creation: POST /api/push with Authorization: Bearer <roomSecret> and JSON { roomId, text } pushes a text message into the room from scripts/agents (see the connect screen's curl command).
-- Link previews: GET /api/preview?url=<https-url> returns { url, title, description, image, siteName } or { url, unavailable: true }. SSRF-guarded (public hosts only), cached 10 min, 30 req/min per IP.
-- Diagnostics ring for debugging: window.__sharetextDiag.snapshot() in the browser console records the full connect/transfer journey, including unhandled errors.
+- [Push API](https://sharetexts.online/docs#api): send text or a small file into an active room. Use the room credentials on the signaling service that owns the room. An accepted request does not confirm delivery.
+- [Transfer protocol](https://github.com/0xalyt/ShareTexts/blob/main/PROTOCOL.md)

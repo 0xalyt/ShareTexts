@@ -459,12 +459,13 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
-  private async joinWithLink(payload: { roomId?: string; pid?: string } | undefined, cb?: (r: any) => void) {
+  private async joinWithLink(payload: { roomId?: string; secret?: string; pid?: string } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const roomId = payload?.roomId;
-      if (!roomId) return cb?.({ success: false, error: 'Invalid session' });
-      const res = await this.request(roomId, 'join_with_link', { roomId, pid: payload?.pid });
+      const secret = payload?.secret;
+      if (!roomId || !secret) return cb?.({ success: false, error: 'Invalid session' });
+      const res = await this.request(roomId, 'join_with_link', { roomId, secret, pid: payload?.pid });
       if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
       cb?.(res);
     } catch {

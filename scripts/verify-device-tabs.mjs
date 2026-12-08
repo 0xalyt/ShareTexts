@@ -189,7 +189,7 @@ globalThis.fetch = async () => ({ ok: true, json: async () => ({ roomId: 'room' 
 try {
   await new Promise(resolve => socket.emit('join_with_code', { code: '123456', pid: 'stable-device' }, resolve));
   assert.equal(requests.pop()[2].pid, 'stable-device');
-  await new Promise(resolve => socket.emit('join_with_link', { roomId: 'room', pid: 'stable-device' }, resolve));
+  await new Promise(resolve => socket.emit('join_with_link', { roomId: 'room', secret: 'test-secret', pid: 'stable-device' }, resolve));
   assert.equal(requests.pop()[2].pid, 'stable-device');
   await new Promise(resolve => socket.emit('resume_room', { roomId: 'room', secret: 'test-secret', pid: 'stable-device', reconnect: true }, resolve));
   assert.deepEqual(requests.pop(), ['room', 'resume_room', { roomId: 'room', secret: 'test-secret', pid: 'stable-device', reconnect: true }]);

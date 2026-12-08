@@ -5,8 +5,9 @@ other needs it, ShareText moves it there — then the room expires.
 
 The protocol is transport-agnostic and intentionally **not tied to the React
 UI**. It is designed so humans and, eventually, AI agents can use the same
-session model. The current product is human-first; the agent path is an
-architectural direction, not a shipped feature.
+session model.
+The browser is the primary client. Scripts can also send text or a small file
+to an active room through the [push API](#agent-push-api-implemented).
 
 ## Layer model
 
@@ -124,30 +125,30 @@ POST /api/push?roomId=<uuid>        (binary file, curl --data-binary @file)
 
 - Implemented identically on **both** transports: the Node server (Express
   route) and the Cloudflare Worker (`/api/push` → the room's Durable Object).
-- Text cap 256 KB; file cap 8 MB. Files travel to devices as ~45 KB base64
+- Text is truncated at 262,144 UTF-16 code units; files must be 1 byte to
+  8 MiB. Files travel to devices as ~45 KB base64
   chunks (fits the 1 MB WS frame cap on both transports); the client
   reassembles them into a normal attachment bubble.
 - Authenticated by the room secret (constant-time compare), rate-limited per
-  IP (Node) / inherent to the room (Worker), and never exposed to browsers
+  IP on Node and the Worker, and never exposed to browsers
   that aren't allowlisted (same origin policy as /lookup).
 - Security model: the curl command IS the room key. Anyone holding it can
   push to the room — same trust domain as the 6-digit pairing code.
-- The message lands on every seated device as an incoming bubble tagged
-  "From your push link"; the connect screen also shows a push inbox.
+- The service sends to connected devices. `{ "ok": true, "messageId": "…" }`
+  confirms acceptance, not that a device received or saved the item.
 
 ## Deployment topology (current)
 
 ```
-Vercel (static frontend)  ──wss://──▶  Render (Node signaling server)
+Vercel (static frontend)  ──wss://──▶  Cloudflare Worker and Durable Objects
         │                                   │
         └── two browsers pair via the 6-digit code; content flows WebRTC ──┘
 ```
 
-- Frontend: Vercel static build; `VITE_SOCKET_URL` (build-time) points at the
-  signaling server. Production never targets localhost.
-- Server: `render.yaml` blueprint — Express + socket.io on `process.env.PORT`,
-  serving the built frontend too (same-origin deployments work), with a
-  `/health` endpoint for uptime checks.
+- Frontend: Vercel static build. The deployed client selects the canonical
+  Worker in `src/lib/socket.ts`. See `.env.example` for local settings.
+- Node fallback: Express + Socket.IO in `server.ts`, with a `/health`
+  endpoint. Node development can serve the frontend from the same origin.
 
 ## Nearby device discovery (socket.io transport)
 
@@ -246,17 +247,21 @@ stays open. Contents persist independently of any browser; the space closes
 itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
 
 ### Deployment topology
-- **Production**: one SQLite Durable Object per space (`SPACES` binding) holds
+- **Worker**: one SQLite Durable Object per space (`SPACES` binding) holds
   metadata/items/membership; files live in R2 (`SPACE_BUCKET`), keys
   `spaces/<spaceId>/<itemId>/object`. Absent bucket binding → spaces degrade
   honestly to text-only (503 on file routes), never fake success.
+- The public Space UI currently accepts text and links only
+  (`FEATURE_SPACE_FILES` in `src/lib/space/capabilities.ts`). The file
+  endpoints below describe backend capabilities, not a public UI feature.
 - **Dev/self-hosted** (`tsx server.ts`): `src/lib/space/devSpaceBackend.ts`
   serves the IDENTICAL REST contract; files land on disk under `.spaces/`,
   live updates ride a dedicated socket.io namespace `/space-live`.
 
 ### Access model
-- 192-bit random ACCESS TOKEN (members) + MANAGE KEY (creator), returned once
-  at create, stored server-side ONLY as SHA-256 hashes, presented via Bearer.
+- 192-bit random access token (members) and manage key (creator). The
+  Worker stores the manage key as a SHA-256 hash. It also stores the access
+  token in plaintext while the space is active so a code join can return it.
 - Share link: `/space/<uuid>#k=<token>` — the secret rides in the URL
   fragment (never hits server logs, proxies, or Referer).
 - Per-device identity: `pid = sha256(tokenHash + '.' + deviceKey)` where

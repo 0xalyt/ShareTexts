@@ -17,7 +17,6 @@
  * first read: sealed, re-written without the raw field, and the migration is
  * the only time those bytes leave memory.
  */
-import { importCircleKey } from './seal';
 import { idbRequest, openDb } from './idb';
 
 const DB_NAME = 'sharetext-circle';

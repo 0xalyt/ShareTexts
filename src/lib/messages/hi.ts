@@ -556,7 +556,7 @@ const hi: Dict = {
   'nearby.gone': 'यह डिवाइस अब उपलब्ध नहीं है',
   'nearby.declined': 'दूसरे डिवाइस ने अस्वीकार किया या उपलब्ध नहीं है',
   'nearby.inviteTitle': '{name} कनेक्ट होना चाहता है',
-  'nearby.inviteBody': 'इस डिवाइस के साथ सीधा ट्रांसफ़र शुरू करें?',
+  'nearby.inviteBody': 'इन दोनों डिवाइस के बीच चीज़ें भेजने के लिए कनेक्ट करें?',
   'nearby.accept': 'स्वीकार करें',
   'nearby.connect': 'कनेक्ट करें',
   'nearby.decline': 'अस्वीकार करें',
@@ -890,6 +890,8 @@ const hi: Dict = {
   'footer.trust': 'मुफ़्त। कोई खाता नहीं। आपके ब्राउज़र में।',
   'footer.language': 'भाषा',
   "settings.feedback": "फ़ीडबैक",
+  'settings.shareProduct': 'ShareTexts शेयर करें',
+  'settings.shareProductText': 'अपने डिवाइसों के बीच कुछ भी सीधे ब्राउज़र से भेजें।',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────

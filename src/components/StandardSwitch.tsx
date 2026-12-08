@@ -148,7 +148,7 @@ export function StandardSwitch({
         touchAction: 'pan-y',
         userSelect: 'none',
         outline: 'none',
-        borderRadius: RADIUS_TRACK,
+        borderRadius: 999,
       }}
       onFocus={(e) => {
         if (e.currentTarget.matches(':focus-visible')) {

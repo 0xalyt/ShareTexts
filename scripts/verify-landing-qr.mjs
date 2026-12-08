@@ -187,6 +187,7 @@ try {
   await dropper.getByText('Drop to send', { exact: true }).waitFor();
   await capture(dropper, 'drop-overlay');
   await drag(dropper, 'text/plain', 'A note dropped on the landing');
+  await dropper.getByTestId('send-screen').and(dropper.locator('[aria-busy="false"]')).waitFor();
   const dropReceiver = await device({ width: 390, height: 844 });
   await dropReceiver.goto(dropUrl);
   await dropper.getByTestId('composer').waitFor({ timeout: 20000 });

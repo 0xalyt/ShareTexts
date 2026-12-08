@@ -1,7 +1,9 @@
 # ShareText — Free-First Realtime Architecture (Cloudflare Workers + Durable Objects)
 
-> Migration design + implementation notes. The goal: the signaling layer costs
-> **$0/month** at early scale while keeping production-grade room semantics.
+> Historical migration design. This page describes the original Node
+> deployment and the proposed Worker migration, not the current topology
+> or operating costs. See [the current protocol overview](../PROTOCOL.md)
+> for the main-branch implementation.
 
 ---
 

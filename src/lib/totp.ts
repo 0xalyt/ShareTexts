@@ -20,17 +20,9 @@ export function generateTOTP(secret: string, createdAt?: number): string {
   return totpAt(secret, Math.floor(ts / 1000 / PERIOD));
 }
 
-/** Ring progress 0..1 within the current window. */
-export function getTOTPProgress(createdAt?: number): number {
-  const now = Date.now();
-  const anchor = createdAt ?? 0;
-  return (((now - anchor) / 1000) % PERIOD) / PERIOD;
-}
-
 /** Whole seconds left in the current window (ceil, so 40 → 1). */
 export function getTOTPRemainingSeconds(createdAt?: number): number {
   const now = Date.now();
   const anchor = createdAt ?? 0;
   return PERIOD - (((now - anchor) / 1000) % PERIOD);
 }
-

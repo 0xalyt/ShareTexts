@@ -11,10 +11,12 @@
 import { SPACE_CREDS_KEY, SPACE_DEVICE_KEY, spaceShareLink, parseSpaceShare } from './constants';
 import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
+import { hexOf } from '../binaryUtils';
+import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
 import type { CreateResult, FileInitResult, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
 
 /** Per-space human code, remembered so the creator can re-show it. */
-export const SPACE_CODE_KEY = 'sharetext.space.code.';
+const SPACE_CODE_KEY = 'sharetext.space.code.';
 
 /** The code a device knows for a space, if any. */
 export function localCode(spaceId: string): string | null {
@@ -32,7 +34,7 @@ export function spaceDeviceKey(): string {
     if (!k) {
       const bytes = new Uint8Array(12);
       crypto.getRandomValues(bytes);
-      k = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+      k = hexOf(bytes);
       localStorage.setItem(SPACE_DEVICE_KEY, k);
     }
     return k;
@@ -42,21 +44,12 @@ export function spaceDeviceKey(): string {
 }
 
 /** Display name sent with membership writes (reuses live-room device names). */
-export function deviceName(): string {
+function deviceName(): string {
   try {
-    const raw = localStorage.getItem('sharetext.deviceName');
+    const raw = localStorage.getItem(DEVICE_NAME_KEY);
     if (raw) return raw.slice(0, 40);
   } catch { /* noop */ }
-  if (typeof navigator !== 'undefined') {
-    const ua = navigator.userAgent;
-    if (/iPhone/i.test(ua)) return 'iPhone';
-    if (/iPad/i.test(ua)) return 'iPad';
-    if (/Android/i.test(ua)) return 'Android Phone';
-    if (/Windows/i.test(ua)) return 'Windows PC';
-    if (/Macintosh|Mac OS X/i.test(ua)) return 'MacBook';
-    if (/Linux/i.test(ua)) return 'Linux PC';
-  }
-  return 'Device';
+  return platformDefaultName();
 }
 
 // ── local credential store ────────────────────────────────────────────────
@@ -165,7 +158,7 @@ export function spaceApiBase(): string {
 // ── create / join ─────────────────────────────────────────────────────────
 
 /** Client-side id for create — an opaque UUID the server binds at creation. */
-export function newSpaceId(): string {
+function newSpaceId(): string {
   return crypto.randomUUID();
 }
 
@@ -257,21 +250,7 @@ export async function joinSpace(spaceId: string, token: string): Promise<SpaceSn
   return out;
 }
 
-/** Join from a share link / QR / pasted code. */
-export async function joinFromShare(raw: string): Promise<SpaceSnapshot> {
-  const parsed = parseSpaceShare(raw);
-  if (!parsed) throw new SpaceApiError(400, 'That link doesn\'t look like a space link.');
-  return joinSpace(parsed.spaceId, parsed.token);
-}
-
 // ── items ─────────────────────────────────────────────────────────────────
-
-export async function listItems(spaceId: string, since = 0): Promise<{ seq: number; items: SpaceItem[] }> {
-  const base = spaceApiBase();
-  const creds = localCreds(spaceId);
-  if (!creds) throw new SpaceApiError(401, 'No access');
-  return jsonFetch(`${base}/space/${spaceId}/items?since=${since}`, { token: creds.token });
-}
 
 export async function addText(spaceId: string, text: string, kind: 'text' | 'link' = 'text'): Promise<SpaceItem> {
   const base = spaceApiBase();
@@ -326,7 +305,7 @@ export async function closeSpace(spaceId: string): Promise<void> {
 
 /** Authorized download URL for a READY file item. Uses the manage key when
  *  the device is the creator so creator downloads work too. */
-export function downloadUrl(spaceId: string, itemId: string): string {
+function downloadUrl(spaceId: string, itemId: string): string {
   return `${spaceApiBase()}/space/${spaceId}/items/${itemId}/download`;
 }
 

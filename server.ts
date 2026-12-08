@@ -1318,11 +1318,11 @@ io.on('connection', (socket) => {
       count('joins.failed:session_expired');
       return cb({ success: false, error: 'Room not found' });
     }
-    // If a secret is supplied it must match. A fresh link-join has no secret
-    // yet (the server hands it out after a successful join).
+    // The room UUID alone is not a credential: a link join must carry the
+    // room secret (the /s/ resolver and Nearby invites both hand it out).
     // Constant-time: a room secret is the whole credential, and `!==` leaks
     // its length and prefix timing to anyone willing to measure.
-    if (typeof secret === 'string' && secret && !secretMatches(secret, room.secret)) {
+    if (typeof secret !== 'string' || !secretMatches(secret, room.secret)) {
       count('joins.failed:invalid_session');
       return cb({ success: false, error: 'Invalid session' });
     }
@@ -1379,12 +1379,12 @@ io.on('connection', (socket) => {
   // joined the room can hold.
   safeOn('resume_room', ({ roomId, secret, pid: resumePid, reconnect }, cb) => {
     let room = rooms.get(roomId);
-    if (!room || room.secret !== secret) {
+    if (!room || typeof secret !== 'string' || !secretMatches(secret, room.secret)) {
       // Restart resurrection: if this room carries a live Stay Connected
       // promise and the caller presents the right secret, rebuild it with a
       // fresh code window. The room was memory-only before; the registry
       // (roomId → secret hash) is what made it durable.
-      if (stayRooms.get(roomId) === secretHash(secret)) {
+      if (typeof secret === 'string' && stayRooms.get(roomId) === secretHash(secret)) {
         room = {
           id: roomId,
           secret,
@@ -1462,7 +1462,7 @@ io.on('connection', (socket) => {
     // resume_room asynchronously, and the creator's code screen must be able
     // to re-anchor before that completes.
     const room = rooms.get(roomId);
-    if (!room || room.secret !== secret) {
+    if (!room || typeof secret !== 'string' || !secretMatches(secret, room.secret)) {
       return cb?.({ success: false, error: 'Invalid session' });
     }
     room.codeAnchor = Date.now();

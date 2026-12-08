@@ -255,6 +255,7 @@ try {
     spaceLabel: document.querySelector('[data-testid="home-space"]')?.textContent?.includes('Temporary Space') ?? false,
   }));
   out('landing returns after the drag with the two doors intact', backHome.h1 && backHome.rows && backHome.nearby && backHome.spaceLabel, JSON.stringify(backHome));
+  await pa.getByTestId('home-tools-toggle').click();
   await pa.getByTestId('home-space').click();
   let sheetOk = false;
   try {

@@ -127,8 +127,7 @@ try {
   // The owner's target is "within 2 s of opening the app". Two numbers, not
   // one, because they have different owners: the pull is this milestone's, the
   // app's boot before the pull is the landing page's. Both are reported, and
-  // only the pull is asserted here — the total is measured and written into
-  // M4-report.md as it stands, not quietly redefined as a pass.
+  // only the pull is asserted here — the end-to-end total is logged below.
   const sinceOpen = Date.now() - B.openedAt;
   ok('the pull itself finishes within 2 s', arrival.ms <= 2000,
     `${arrival.ms} ms for ${arrival.texts.length} items`);

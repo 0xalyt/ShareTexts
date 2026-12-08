@@ -13,7 +13,7 @@
  * same module against a real local Worker.
  */
 import { b64u, fromB64u } from './seal';
-import { hexOf } from '../sha256';
+import { hexOf } from '../binaryUtils';
 
 export interface CircleIdentity {
   deviceId: string;

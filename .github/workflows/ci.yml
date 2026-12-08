@@ -116,11 +116,17 @@ jobs:
           BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-room-workspace.mjs
 
       - name: Nearby opt-in lifecycle
-        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
+        # Prior room suites share one loopback IP. Start this independent
+        # lifecycle with fresh volatile quotas, never weaker Worker limits.
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
 
       - name: Nearby invite acceptance and two-way room
         if: matrix.browsers != 'webkit'
-        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-accept.mjs
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-accept.mjs
 
       - name: Responsive Settings preferences
         run: |

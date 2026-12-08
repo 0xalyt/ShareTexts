@@ -62,7 +62,7 @@ try {
   check('create_room still works', created.success === true && !!created.roomId);
   const joiner = await connect();
   const peerJoined = waitEvent(creator, 'peer_joined'); // register BEFORE joining
-  const linked = await emitAck(joiner, 'join_with_link', { roomId: created.roomId });
+  const linked = await emitAck(joiner, 'join_with_link', { roomId: created.roomId, secret: created.secret });
   check('join_with_link still works', linked.success === true && !!linked.secret);
   check('joiner got peer_joined', await peerJoined !== null);
 
@@ -112,7 +112,7 @@ try {
   check('invite_result accepted ok', ans.success === true);
   const gotA = await ackA;
   check('inviter receives accept + room credentials', gotA?.accepted === true && gotA?.roomId === acceptedRoom.roomId && gotA?.secret === acceptedRoom.secret, gotA);
-  check('credentials are a REAL room (join_with_link works)', (await emitAck(A, 'join_with_link', { roomId: acceptedRoom.roomId })).success === true);
+  check('credentials are a REAL room (join_with_link works)', (await emitAck(A, 'join_with_link', { roomId: acceptedRoom.roomId, secret: gotA.secret })).success === true);
 
   // Decline path.
   const D = await connect();

@@ -19,9 +19,9 @@ Clearing browser storage resets the local return-session marker.
 
 # ShareText — Privacy-First Observability
 
-Operational metrics without turning ShareText into a tracking product. The product's
-"no tracking" claim stays true: **there is no client-side analytics SDK, no cookies,
-no identifiers, and no content ever leaves the browser except encrypted transfer data.**
+ShareTexts uses first-party aggregate counters. This inventory describes
+metrics, not data sent by other features such as Temporary Spaces. See the
+[Privacy Policy](https://sharetexts.online/privacy) for that distinction.
 
 ## What we collect
 
@@ -34,22 +34,22 @@ Anonymous aggregate counters, event-category only. Examples:
 
 | Field | What | Why | Where | How long | Who |
 |---|---|---|---|---|---|
-| Event category | a metric-name string (`rooms.created`) | spot failures + volume | Metrics DO (worker) / in-memory map (Node) | worker: 48 h in hourly buckets; Node: until restart | operators |
+| Event category | a metric-name string (`rooms.created`) | spot failures + volume | Metrics DO (worker) / in-memory map (Node) | worker: 48 h in hourly buckets, except the lifetime room count; Node: until restart | operators |
 | Aggregate totals | summed counts per category | trend + success rates | `/metrics` endpoint | derived on read | operators |
 | Lifecycle logs | room/socket id **prefixes**, IP (Node), state | debugging | server stdout | ephemeral (deployment logs) | operators |
 
-## What we deliberately do NOT collect
+## What the counters do not contain
 
 - message contents, file contents, filenames
 - room codes (TOTP), room secrets, session secrets
 - room IDs in full, peer IDs
 - clipboard history, contact lists, personal identities
 - permanent device fingerprints, user agents, browser family
-- IP history beyond the Node server's per-request rate-limit bucket
+- IP addresses (the receiving server still sees the request's IP address)
 - personal event histories (client milestones are fixed, aggregate names only)
 
-No event payload exists — a metric event is literally `{ name: "rooms.created" }`.
-There is no way to correlate a counter with a user, device, or session.
+The browser sends an allowlisted event name, without a request body or a
+session identifier. The server aggregates these events by category.
 
 ## Where
 
@@ -70,12 +70,3 @@ There is no way to correlate a counter with a user, device, or session.
 - Error categories map 1:1 to the app's machine-readable codes (ROOM_FULL,
   RATE_LIMITED, INVALID_CODE, SESSION_EXPIRED, …), so support conversations and
   dashboards speak the same language.
-
-## Privacy policy note
-
-If/when a public privacy policy is published, the truthful statements are:
-"ShareText does not use analytics cookies or tracking scripts", "ShareText keeps
-anonymous aggregate usage counters to operate the service", "live-room transfer
-contents are encrypted in transit", and "temporary rooms close automatically".
-Temporary Spaces retain content for up to seven days; Hop retains encrypted
-items for up to 30 days. This inventory is the source of truth for that copy.

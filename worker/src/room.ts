@@ -1086,7 +1086,9 @@ export class Room extends DurableObject<Env> {
       await this.metric('joins.failed:session_expired');
       return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
     }
-    if (payload?.secret && payload.secret !== r.secret) {
+    // The room UUID alone is not a credential: a link join must carry the
+    // room secret (the /s/ resolver and Nearby invites both hand it out).
+    if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
       await this.metric('joins.failed:invalid_session');
       return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
     }
@@ -1109,7 +1111,7 @@ export class Room extends DurableObject<Env> {
 
   private async handleResume(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; reconnect?: unknown }) {
     const r = await this.loadRoom();
-    if (!r || r.secret !== payload?.secret) {
+    if (!r || typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
       return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
     }
     // PID-BASED RECLAIM: a resume carrying a participant id the roster knows
@@ -1217,7 +1219,7 @@ export class Room extends DurableObject<Env> {
     // means the device already joined this room. No seat check on purpose:
     // right after a reload this socket re-joins via resume_room
     // asynchronously, and the creator's code screen must re-anchor first.
-    if (!r || r.secret !== payload?.secret) {
+    if (!r || typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
       return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
     }
     r.codeAnchor = Date.now();

@@ -17,6 +17,7 @@ import { Pressable } from './Pressable';
 export function ListRow({
   title,
   subtitle,
+  wrapSubtitle = false,
   leading,
   trailing,
   onClick,
@@ -33,6 +34,8 @@ export function ListRow({
   key?: React.Key;
   title: React.ReactNode;
   subtitle?: React.ReactNode;
+  /** Keep explanatory copy readable instead of ellipsizing it. */
+  wrapSubtitle?: boolean;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
   onClick?: React.MouseEventHandler<HTMLElement>;
@@ -64,7 +67,7 @@ export function ListRow({
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-[16px] font-medium leading-tight text-apple-ink dark:text-white">{title}</span>
         {subtitle ? (
-          <span className="truncate text-[13px] font-medium text-apple-ink-muted dark:text-white/65">{subtitle}</span>
+          <span className={cn('text-[13px] font-medium text-apple-ink-muted dark:text-white/65', wrapSubtitle ? 'whitespace-normal break-words' : 'truncate')}>{subtitle}</span>
         ) : null}
       </span>
       {trailing ? <span className="shrink-0 text-[13px] font-medium text-apple-ink-muted dark:text-white/65">{trailing}</span> : null}

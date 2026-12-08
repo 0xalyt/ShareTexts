@@ -3,12 +3,7 @@
  * (Round 03); semantics unchanged.
  */
 
-function toHex(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let hex = '';
-  for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, '0');
-  return hex;
-}
+import { hexOf } from '../binaryUtils.ts';
 
 /**
  * SHA-256 hex of a Blob/File with bounded memory at any size.
@@ -22,7 +17,7 @@ function toHex(buf: ArrayBuffer): string {
  */
 export async function sha256Hex(blob: Blob): Promise<string> {
   try {
-    return toHex(await crypto.subtle.digest('SHA-256', blob as unknown as BufferSource));
+    return hexOf(new Uint8Array(await crypto.subtle.digest('SHA-256', blob as unknown as BufferSource)));
   } catch {
     // Fallback — true streaming SHA-256 over the file bytes. It MUST produce
     // the same digest as the fast path: a chunk-combined hash-of-hashes would
@@ -30,7 +25,7 @@ export async function sha256Hex(blob: Blob): Promise<string> {
     // the other would disagree about identical bytes.
     // The `.ts` suffix keeps this fallback runnable under Node's type
     // stripping (no extension resolution there); bundlers accept it either way.
-    const { Sha256Stream, hexOf } = await import('../sha256.ts');
+    const { Sha256Stream } = await import('../sha256.ts');
     const stream = new Sha256Stream();
     const CH = 1024 * 1024;
     for (let off = 0; off < blob.size; off += CH) {

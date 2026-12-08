@@ -16,8 +16,8 @@
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, openSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { freePort } from './lib/free-port.mjs';
 
 // The pre-push hook calls this without shell configuration. A local app
 // must never quietly fall back to production signaling.
@@ -29,14 +29,7 @@ process.env.VITE_CI_LOCAL_WORKER = '1';
 process.env.VITE_SIGNALING_URL = localWorker;
 
 // Own an isolated port, rather than silently testing a stale dev server.
-const PORT = process.env.VERIFY_BROWSER_PORT || await new Promise((resolve, reject) => {
-  const probe = createServer();
-  probe.once('error', reject);
-  probe.listen(0, '127.0.0.1', () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(String(port)));
-  });
-});
+const PORT = process.env.VERIFY_BROWSER_PORT || String(await freePort());
 const BASE = `http://localhost:${PORT}`;
 const GATES = [
   ['overlay-focus', 'verify-overlay-focus.mjs'],

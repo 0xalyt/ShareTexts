@@ -275,9 +275,11 @@ const docsMain = `
           <h2>When a connection fails</h2>
           <p>For Nearby, turn visibility on on the receiving device for 10 minutes. If it does not appear, use a live-room code or link. Copy unsent text before refreshing, keep the original file, and follow <a href="/guides/troubleshooting.html">the troubleshooting guide</a>.</p>
           <h2>Know where content stays</h2>
-          <p>Live-room transfers are encrypted in transit, with an encrypted relay when a direct connection is unavailable. The service issues the room secret and could derive its encryption key. Temporary Spaces store content on the server; Saved Items stay in the browser where you explicitly save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
+          <p>Live transfers are encrypted while they travel. If devices cannot connect directly, ShareTexts passes the encrypted data between them and could read the data it passes along. Temporary Spaces keep content on the server. Saved Items stay in the browser where you save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
           <h2>Frequently asked questions</h2>
           ${docsFaqHtml}
+          <h2 id="api">Push API</h2>
+          <p>Scripts can send text or a small file into an active room by calling <code>POST /api/push</code> on the signaling service that owns the room. Use the room secret to authorize the request. A successful response means the service accepted the item, not that another device received it. See the <a href="https://github.com/0xalyt/ShareTexts/blob/main/PROTOCOL.md#agent-push-api-implemented">Push API reference</a> for request formats and limits.</p>
           <h2>More reading</h2>
           <ul>
             <li><a href="/guides">Guides by task</a></li>

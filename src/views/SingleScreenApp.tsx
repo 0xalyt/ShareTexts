@@ -45,6 +45,7 @@ import { ShuffleHeading } from '../components/ShuffleHeading';
 import { GlassCapsule } from '../components/ui/GlassCapsule';
 import { GlassCircleButton } from '../components/ui/GlassCircleButton';
 import { ListRow } from '../components/ui/ListRow';
+import { HomeTools } from '../components/ui/HomeTools';
 import { RecentDevicesRow } from '../components/RecentDevicesRow';
 import { ScreenStack } from '../components/ui/ScreenStack';
 import { OverlaySheet } from '../components/OverlaySheet';
@@ -116,7 +117,7 @@ import {
   ChevronRight, File as FileIcon, Bookmark,
   Compass, ShieldCheck, FileText,
 } from 'lucide-react';
-import { Wifi, WifiOff, ServerOff, Infinity as InfinityIcon, Image as ImageIcon, Languages, MonitorSmartphone } from 'lucide-react';
+import { Wifi, WifiOff, ServerOff, Infinity as InfinityIcon, Image as ImageIcon, Languages } from 'lucide-react';
 import { HOP_EVENT, HOP_OPEN_EVENT, parseHopLink, readHopCache, readSharedText, type HopLink, type HopOpenDetail } from '../lib/hop/flag';
 // Hop (linked devices) carries WebCrypto and IndexedDB code: it loads when a
 // person opens it or already has linked devices, never for a first visit.
@@ -226,6 +227,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Nearby moved into a sheet (§18): discovery keeps running underneath, the
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
+  const [nearbyHomeHost, setNearbyHomeHost] = useState<HTMLDivElement | null>(null);
   const openNearbySheet = useCallback(() => setNearbySheet(true), []);
   const closeNearbySheet = useCallback(() => setNearbySheet(false), []);
   // Hop: a `#hop=` link (a scanned code) or text from the OS share sheet
@@ -242,6 +244,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [hopShared, setHopShared] = useState(hopArrival.shared);
   const [hopSheet, setHopSheet] = useState(() => Boolean(hopArrival.link || hopArrival.shared));
   const [hopMounted, setHopMounted] = useState(hopSheet);
+  const [hopFromPicker, setHopFromPicker] = useState(false);
   const [hop, setHop] = useState(readHopCache);
   useEffect(() => {
     const arrive = () => {
@@ -252,6 +255,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
       setHopShared(null);
       setHopLink(link);
+      setHopFromPicker(false);
       setHopMounted(true);
       setHopSheet(true);
     };
@@ -265,7 +269,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (readHopCache()) void import('../lib/hop/hop').then(m => m.startHop());
     return () => window.removeEventListener(HOP_EVENT, sync);
   }, []);
-  const openHop = useCallback(() => { setHopMounted(true); setHopSheet(true); }, []);
+  const openHop = useCallback((fromPicker = false) => { setHopFromPicker(fromPicker); setHopMounted(true); setHopSheet(true); }, []);
   // A live room can ask for My devices: to accept a link the paired device
   // offered, or to offer one across the room's own channel.
   const [hopOverRoom, setHopOverRoom] = useState(false);
@@ -332,18 +336,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // say the room is gone (after a close or expiry) instead of blinking.
   const [stayGone, setStayGone] = useState(false);
   const [isRejoining, setIsRejoining] = useState(false);
-  // Nearby discovery status, lifted into the existing activity tracker line.
-  const [nearbyStatus, setNearbyStatus] = useState<string | null>(null);
   // Desktop drop-to-send: files released anywhere over the idle home screen
   // stage instantly and create the room in one motion — the fastest path
   // from "I have this file" to "it's moving". No state? No dialog first.
   const [homeDrop, setHomeDrop] = useState(false);
   const homeDropDepth = useRef(0);
-  // If NearbyDevices unmounts (room created, route change) while a transient
-  // status is showing, the counter line must come back — the child's own
-  // effect can't run after it's gone, so the parent clears on unmount.
-  const nearbyStatusRef = useRef(setNearbyStatus);
-  useEffect(() => () => nearbyStatusRef.current(null), []);
   // Device-name editing in the connected pair visual (tap your name to
   // rename — the other device sees the change immediately).
   const [editingName, setEditingName] = useState(false);
@@ -415,14 +412,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // path auto-joins once the signaling socket is up. One attempt per code —
   // the effect re-runs only when the path changes, and a failed join shows
   // the normal idle screen where the user can enter a code manually.
-  const joinedShortCodeRef = useRef<string | null>(null);
+  const joinedShortCodeRef = useRef<{ code: string; method: 'link' | 'qr' } | null>(null);
   /** One attempt at the /s/<code> join. Shared by the mount effect and the
    *  notice's single action, so a retry is the same code path as the first
    *  try rather than a second, subtly different one. */
   const attemptLinkJoin = useCallback(
-    (code: string) => {
+    (code: string, method: 'link' | 'qr') => {
       setPanelMode('connecting');
-      return joinWithShortCode(code)
+      return joinWithShortCode(code, method)
         .then((res) => {
           if (window.location.pathname === `/s/${code}`) window.history.replaceState({}, '', '/');
           if (res.success) {
@@ -459,8 +456,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const m = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i);
     if (!m) return;
     const code = m[1].toLowerCase();
-    if (joinedShortCodeRef.current === code) return;
-    joinedShortCodeRef.current = code;
+    if (joinedShortCodeRef.current?.code === code) return;
+    const method = new URLSearchParams(window.location.search).has('c') ? 'qr' : 'link';
+    joinedShortCodeRef.current = { code, method };
     const currentRoom = session.roomId ?? loadStoredSession()?.roomId;
     if (currentRoom && shortCodeOf(currentRoom) === code) {
       window.history.replaceState({}, '', '/');
@@ -468,9 +466,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     }
     // Link vs QR, never the code itself: the diagnostics ring is copyable and
     // must stay identifier-free.
-    diag('link.opened', true, new URLSearchParams(window.location.search).has('c') ? 'qr' : 'link');
+    diag('link.opened', true, method);
     diag('link.parsed', true);
-    void attemptLinkJoin(code);
+    void attemptLinkJoin(code, method);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [window.location.pathname]);
   // Set when the creator deliberately backs out of the connecting screen.
@@ -868,7 +866,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Same resurrection guard for joins: a code accepted server-side AFTER the
   // user backed out must not re-assert the room over the landing.
   const joinAbortRef = useRef(0);
-  const handleCodeComplete = useCallback(async (code: string) => {
+  const handleCodeComplete = useCallback(async (code: string, method: 'code' | 'qr' = 'code') => {
     if (joiningRef.current) return;
     if (isJoining) return;
     joiningRef.current = true;
@@ -876,7 +874,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setIsJoining(true);
     setJoinError(null);
     try {
-      const res = await joinWithCode(code);
+      const res = await joinWithCode(code, method);
       if (thisJoin !== joinAbortRef.current) return; // user backed out mid-join; the newer flow owns the UI
       if (!res.success) {
         // REJECTED: the capsule takes over the telling — OtpInput shakes,
@@ -1096,10 +1094,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     try {
       const url = new URL(text);
       const code = url.searchParams.get('c');
-      if (code) { setShowQRScan(false); handleCodeComplete(code); }
-      else if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim()); }
+      if (code) { setShowQRScan(false); handleCodeComplete(code, 'qr'); }
+      else if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim(), 'qr'); }
     } catch {
-      if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim()); }
+      if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim(), 'qr'); }
     }
   }, [handleCodeComplete]);
   const shareLink = async () => { if (navigator.share) { try { await navigator.share({ title: 'ShareTexts', url: shareUrl }); return; } catch {} } await copyLink(); };
@@ -1301,39 +1299,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 />
               </div>
 
-              {/* The two quiet doors (§18): lists, not cards. Nearby says what
-                  it is doing in the subtitle (same words the discovery row
-                  used), Temporary Space opens a chooser instead of putting two
-                  buttons and a recents rail in the hero. */}
+              {/* Recent rooms stay beside the code shortcut. Device discovery
+                  and personal tools have one home in the hero above. */}
               <div className="landing-utilities flex w-full flex-col" data-testid="home-rows">
                 <RecentDevicesRow onOpen={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }} />
-                <ListRow
-                  title={t('sharingPicker.title')}
-                  subtitle={nearbyStatus || (hop?.devices.length
-                    ? hop.devices.map(d => d.label || t('hop.devices.unnamed')).join(', ')
-                    : t('picker.hint'))}
-                  trailing={hop?.unread ? (
-                    <span className="rounded-full bg-ember/12 px-2 py-0.5 text-[12px] font-semibold text-ember-ink dark:text-ember" data-testid="home-hop-new">
-                      {t('hop.row.new', { count: hop.unread })}
-                    </span>
-                  ) : undefined}
-                  leading={<MonitorSmartphone className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
-                  onClick={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
-                  testId="home-nearby"
-                />
-                {/* Retention is a fact, not a sentence: it sits in the
-                    trailing slot, so the row reads in one glance. */}
-                <ListRow
-                  title={t('space.entryTitle')}
-                  trailing={(
-                    <span className="text-[13px] font-medium tabular-nums text-apple-ink-muted dark:text-white/45">
-                      {t('space.retention')}
-                    </span>
-                  )}
-                  leading={<Clock3 className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
-                  onClick={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
-                  testId="home-space"
-                />
               </div>
 
       </div>
@@ -1360,9 +1329,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     type="button"
                     data-testid="dead-link-action"
                     onClick={() => {
-                      const code = joinedShortCodeRef.current;
+                      const invitation = joinedShortCodeRef.current;
                       setDeadLink(null);
-                      if (deadLink === 'unreachable' && code) void attemptLinkJoin(code);
+                      if (deadLink === 'unreachable' && invitation) void attemptLinkJoin(invitation.code, invitation.method);
                       else handleReceive();
                     }}
                     className="press ms-auto shrink-0 min-h-[44px] min-w-[44px] text-[13px] font-medium text-ember-ink dark:text-azure-400 underline decoration-ember-ink/30 dark:decoration-azure-400/30 underline-offset-2 motion-reduce:transition-none"
@@ -1398,17 +1367,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </button>
                 </div>
               )}
-              {/* Where a nearby device is announced. The discovery engine
-                  lives in the always-mounted Nearby sheet, so a suggestion
-                  rendered there would be invisible on the page a person is
-                  actually looking at; it portals into this slot instead, which
-                  is why the strip appears in the hero without anything having
-                  to open. Empty and 0-height when there is nothing to say. */}
-              <div id="nearby-suggest-host" className="order-0 w-full empty:hidden" />
+              {/* Nearby is present on home, not hidden behind a menu. The
+                  same engine also supplies the expanded help/recents sheet. */}
               <ShuffleHeading className="order-1 w-full justify-self-center" />
               <p className="landing-lede order-2">
                 {t('home.subtitle')}
               </p>
+              <div ref={setNearbyHomeHost} className="order-3 mt-6 min-h-32 w-full max-w-[480px] self-center" data-testid="home-nearby-host" />
               <div className="landing-actions order-4 grid w-full grid-cols-2 gap-3">
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain
@@ -1424,8 +1389,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 </GlossyButton>
                 {landingInvitation.desktop && <LandingRoomQr url={landingInvitation.url} registered={landingInvitation.registered} tileRef={landingInvitation.tileRef} />}
               </div>
-              {/* One linear story at every width, including reading order:
-                  heading → sharing actions → film → secondary tools. */}
+              <div className="order-4 w-full max-w-[480px] self-center">
+                <HomeTools
+                  deviceHint={hop?.devices.length ? hop.devices.map(d => d.label || t('hop.devices.unnamed')).join(', ') : t('hop.row.hint')}
+                  unread={hop?.unread ?? 0} savedLabel={savedNavLabel}
+                  onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
+                  onSaved={trigger => openSaved(trigger)}
+                  onSpaces={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  onSettings={() => setShowSettings(true)}
+                />
+              </div>
+              {/* Reading order follows the task: devices, alternate pairing,
+                  then personal tools. Marketing stays below the actions. */}
               <div className="landing-hero-film st-hide-landscape order-5 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
@@ -2418,7 +2393,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           <HopSheet
             open={hopSheet}
             onClose={() => setHopSheet(false)}
-            onBack={() => { setHopSheet(false); setNearbySheet(true); }}
+            onBack={hopFromPicker ? () => { setHopSheet(false); setNearbySheet(true); } : undefined}
             incomingLink={hopLink}
             sharedText={hopShared}
             overRoom={hopOverRoom}
@@ -2477,9 +2452,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices onStatus={setNearbyStatus} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
-            <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(); }} />
+            <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />
         </Suspense>
       </OverlaySheet>

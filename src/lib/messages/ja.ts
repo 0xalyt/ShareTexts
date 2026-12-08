@@ -556,7 +556,7 @@ const ja: Dict = {
   'nearby.gone': 'このデバイスは利用できなくなりました',
   'nearby.declined': '相手のデバイスが拒否したか、利用できません',
   'nearby.inviteTitle': '{name} が接続を求めています',
-  'nearby.inviteBody': 'このデバイスと直接転送を開始しますか？',
+  'nearby.inviteBody': 'この2台のデバイスをつないで、やり取りしますか？',
   'nearby.accept': '受け入れる',
   'nearby.connect': '接続',
   'nearby.decline': '拒否',
@@ -890,6 +890,8 @@ const ja: Dict = {
   'footer.trust': '無料。アカウント不要。ブラウザで動く。',
   'footer.language': '言語',
   "settings.feedback": "フィードバック",
+  'settings.shareProduct': 'ShareTextsを共有',
+  'settings.shareProductText': 'ブラウザーから直接、自分のデバイス間で何でも送れます。',
   'settings.messageMaker': 'Message the maker on X',
 
   // ── saved items ────────────────────────────────────
