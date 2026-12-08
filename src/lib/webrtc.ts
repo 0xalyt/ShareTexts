@@ -1453,7 +1453,7 @@ export class PeerManager {
         if (typeof inner.transferId === 'string' && typeof inner.accepted === 'boolean') this.outgoingFileOffers.get(inner.transferId)?.(inner.accepted);
         return;
       case 'file_offer': {
-        if (typeof inner.transferId !== 'string' || inner.transferId.length > 64 || typeof inner.name !== 'string' || typeof inner.size !== 'number' || !Number.isSafeInteger(inner.size) || inner.size < 0) return;
+        if (typeof inner.transferId !== 'string' || inner.transferId.length > 64 || typeof inner.name !== 'string' || typeof inner.size !== 'number' || !Number.isSafeInteger(inner.size) || inner.size < 0 || inner.size > MAX_TRANSFER_SIZE) return;
         const transferId = inner.transferId;
         rememberReceiveFileMeta(transferId, inner.name, inner.size, inner.mimeType);
         if (this.incomingFileOffers.has(transferId)) return;
@@ -1792,6 +1792,11 @@ export class PeerManager {
 
   public expectBinaryTransfer(transferId: string, totalChunks: number) {
     if (completedReceives.has(transferId)) return;
+    // A malicious peer can claim an astronomical file and watch the receiver
+    // allocate itself to death — the OPFS bitmap alone costs one byte per
+    // chunk, so a fake 500 TiB file is a 4 GiB allocation. The protocol
+    // maximum (1 TB) is enforced here, before anything stores or allocates.
+    if (!Number.isSafeInteger(totalChunks) || totalChunks <= 0 || totalChunks > MAX_CHUNKS) return;
     if (this.peerFileOffers !== false) {
       // Metadata/consent can lead actual bytes by many queued files. While
       // capability state is unknown (null), do not open an OPFS restore yet:
@@ -1813,6 +1818,10 @@ export class PeerManager {
   }
 
   private registerBinaryTransfer(transferId: string, totalChunks: number) {
+    // The allocation boundary is the last line of defense: nothing may turn
+    // a peer's claim into memory without passing the protocol maximum, no
+    // matter which upstream path carried it here.
+    if (!Number.isSafeInteger(totalChunks) || totalChunks <= 0 || totalChunks > MAX_CHUNKS) return;
     this.offeredBinaryTransfers.delete(transferId);
     const existing = partialReceives.get(transferId);
     const totalBytes = totalChunks * CHUNK_SIZE;
