@@ -330,7 +330,7 @@ const docsJsonLd = `
           "@type": "WebPage",
           "@id": "https://sharetexts.online/docs#webpage",
           "url": "https://sharetexts.online/docs",
-          "name": "ShareTexts Docs — How Device Sharing Works",
+          "name": "How to Share Text & Files Between Devices | ShareTexts Docs",
           "isPartOf": { "@id": "https://sharetexts.online/#website" },
           "about": { "@id": "https://sharetexts.online/#application" },
           "inLanguage": "en"
@@ -350,8 +350,8 @@ ${docsFaqLd}
 
 emit('docs.html', {
   head: swapMeta(base, {
-    title: 'ShareTexts Docs — How Device Sharing Works',
-    description: 'How ShareTexts works: connect two devices with Nearby, a 6-digit code, a QR code, or a link, and transfer text, photos, and files — encrypted, in the browser.',
+    title: 'How to Share Text & Files Between Devices | ShareTexts Docs',
+    description: 'Learn to move text, links, photos, and files between devices with a code, QR code, link, or Nearby. Includes live rooms, Temporary Spaces, Hop, and encryption in transit.',
     canonicalPath: '/docs',
   }),
   body: shellBody({

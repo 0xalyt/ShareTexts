@@ -90,7 +90,7 @@ function OverviewSection() {
         <a href="#hop"><Monitor size={20} aria-hidden /><span><strong>Share with your own devices</strong><small>Link them once with Hop</small></span><ArrowRight size={16} aria-hidden /></a>
       </div>
       <div className="guide-start">
-        <div className="reading-eyebrow">Your first live transfer</div>
+        <h2 className="reading-eyebrow">Your first live transfer</h2>
         <Steps items={[
           { title: 'Open ShareTexts on both devices', text: 'Use a browser on the device sending and the device receiving. Both need internet access.' },
           { title: 'Connect with the six-digit code', text: 'Choose Send on one device. On the other, choose Receive and enter the code shown.' },
@@ -282,7 +282,7 @@ export function Docs() {
   // Per-route document title — the home shell has its own static <title>.
   useEffect(() => {
     const previous = document.title;
-    document.title = 'ShareTexts Docs | transfer text, photos & files between devices';
+    document.title = 'How to Share Text & Files Between Devices | ShareTexts Docs';
     return () => { document.title = previous; };
   }, []);
 
