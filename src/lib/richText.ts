@@ -1,5 +1,6 @@
 import React from 'react';
 import { sanitizeUrl } from './utils';
+import { pureLinkUrl } from './linkUrl';
 
 /**
  * A deliberately small formatting subset for room messages.
@@ -39,12 +40,20 @@ const MARKERS: Record<Exclude<FormatKind, 'list'>, string> = {
 /** Does this text contain anything the renderer would change? */
 export function hasRichMarkup(text: string): boolean {
   if (!text) return false;
-  return /\*\*|~~|`|\[[^\]\n]+\]\(|(^|\n)\s*[-•]\s+|\*(?=\S)[^*\n]*\S\*/.test(text);
+  return /\*\*|~~|`|\[[^\]\n]+\]\(|(^|\n)\s*[-•]\s+|(^|\n)>|\*(?=\S)[^*\n]*\S\*/.test(text);
 }
 
 type Node = React.ReactNode;
 
 const INLINE = /\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\*([^*\n]+?)\*|`([^`\n]+?)`|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+
+function renderAnchor(label: string, href: string, key: string): Node {
+  const safe = sanitizeUrl(href);
+  return safe ? React.createElement('a', {
+    key, href: safe, target: '_blank', rel: 'noopener noreferrer',
+    className: 'underline decoration-1 underline-offset-2 hover:text-ember dark:hover:text-[#fb9243]',
+  }, label) : null;
+}
 
 /** Can a marked span legitimately be emphasis? (Tight against its markers.) */
 function tight(inner: string | undefined): boolean {
@@ -66,30 +75,18 @@ function renderInline(text: string, keyBase: string, out: Node[]) {
     const isLink = label !== undefined && href !== undefined;
 
     let node: Node = null;
-    if (isBold && tight(bold)) node = React.createElement('strong', { className: 'font-semibold' }, bold);
-    else if (isStrike && tight(strike)) node = React.createElement('s', { className: 'opacity-70' }, strike);
-    else if (isItalic && tight(italic)) node = React.createElement('em', null, italic);
+    const key = `${keyBase}-${n}`;
+    if (isBold && tight(bold)) node = React.createElement('strong', { key, className: 'font-semibold' }, bold);
+    else if (isStrike && tight(strike)) node = React.createElement('s', { key, className: 'opacity-70' }, strike);
+    else if (isItalic && tight(italic)) node = React.createElement('em', { key }, italic);
     else if (isCode && code.length > 0) {
       node = React.createElement(
         'code',
-        { className: 'rounded-[8px] bg-black/[0.07] px-1 py-[1px] font-mono text-[0.92em] dark:bg-white/[0.12]' },
+        { key, className: 'rounded-[8px] bg-black/[0.07] px-1 py-[1px] font-mono text-[0.92em] dark:bg-white/[0.12]' },
         code,
       );
     } else if (isLink) {
-      const safe = sanitizeUrl(href);
-      if (safe) {
-        node = React.createElement(
-          'a',
-          {
-            key: `${keyBase}-${n}`,
-            href: safe,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            className: 'underline decoration-1 underline-offset-2 hover:text-ember dark:hover:text-[#fb9243]',
-          },
-          label,
-        );
-      }
+      node = renderAnchor(label, href, `${keyBase}-${n}`);
     }
 
     if (node !== null) {
@@ -105,15 +102,32 @@ function renderInline(text: string, keyBase: string, out: Node[]) {
 }
 
 /**
- * Render a message body. Plain text (the common case) is returned as-is, so
- * nothing about an ordinary message changes.
+ * Render a message body. A standalone URL line stays openable after a reply
+ * quote is prepended; its displayed text and the transferred string stay intact.
  */
 export function renderRichText(text: string, keyBase = 'rt'): Node {
-  if (!text || !hasRichMarkup(text)) return text;
-
+  if (!text) return text;
   const lines = text.split('\n');
+  if (!hasRichMarkup(text) && !lines.some(line => pureLinkUrl(line))) return text;
   const out: Node[] = [];
   let bullets: string[] = [];
+  let quotes: string[] = [];
+
+  const flushQuotes = (idx: number) => {
+    if (!quotes.length) return;
+    const content: Node[] = [];
+    quotes.forEach((line, i) => {
+      const url = pureLinkUrl(line);
+      if (url) content.push(renderAnchor(line, url, `${keyBase}-qurl-${idx}-${i}`));
+      else renderInline(line, `${keyBase}-q-${idx}-${i}`, content);
+      if (i < quotes.length - 1) content.push('\n');
+    });
+    out.push(React.createElement('blockquote', {
+      key: `${keyBase}-quote-${idx}`,
+      className: 'st-room-quote mb-2 rounded-lg border-s-2 border-apple-divider bg-apple-parchment px-3 py-2 text-[14px] leading-relaxed text-apple-ink-muted dark:border-white/15 dark:bg-white/[0.04] dark:text-white/75',
+    }, content));
+    quotes = [];
+  };
 
   const flushBullets = (idx: number) => {
     if (bullets.length === 0) return;
@@ -128,6 +142,21 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
   };
 
   lines.forEach((line, i) => {
+    // Nested reply context is flattened, not recursively parsed from peers.
+    const quote = line.match(/^(?:> ?)+(.*)$/);
+    if (quote) {
+      flushBullets(i);
+      quotes.push(quote[1]);
+      return;
+    }
+    flushQuotes(i);
+    const url = pureLinkUrl(line);
+    if (url) {
+      flushBullets(i);
+      out.push(renderAnchor(line, url, `${keyBase}-url-${i}`));
+      if (i < lines.length - 1) out.push('\n');
+      return;
+    }
     const bullet = line.match(/^\s*[-•]\s+(.*)$/);
     if (bullet) {
       const inner: Node[] = [];
@@ -143,6 +172,7 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
     // controls the rhythm; the last line does not need one.
     if (i < lines.length - 1) out.push('\n');
   });
+  flushQuotes(lines.length);
   flushBullets(lines.length);
 
   return out;

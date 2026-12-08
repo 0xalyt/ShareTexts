@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Check, X, RotateCw, ChevronDown, CircleSlash, Pause } from 'lucide-react';
 import { SpinLoader } from './SpinLoader';
 import { useI18n } from '../lib/i18n';
@@ -50,6 +50,12 @@ export function RecipientStrip({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const details = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    // Expansion belongs to the item, not a popover behind the composer.
+    // Reveal the rows after layout so the last item's Retry remains usable.
+    if (open) details.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+  }, [open]);
   const sent = recipients.filter(r => r.state === 'sent').length;
   const failed = recipients.filter(r => r.state === 'failed' || r.state === 'cancelled').length;
   const active = recipients.filter(r => r.state === 'sending' || r.state === 'waiting').length;
@@ -70,11 +76,11 @@ export function RecipientStrip({
         : recipients.length === 1 ? t('xfer.sendingToDevice', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sendingTo', { count: String(recipients.length) });
 
   return (
-    <div className="mt-0.5 flex max-w-full flex-col items-end self-end">
+    <div className="mt-1 flex w-full min-w-0 flex-col items-stretch" data-testid="recipient-strip">
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
-        className="flex min-h-8 max-w-full items-center gap-1 text-left [@media(pointer:coarse)]:min-h-11"
+        className="flex min-h-11 max-w-full items-center gap-1 text-start"
         aria-expanded={open}
         aria-controls={open ? `recipient-details-${message.id}` : undefined}
         data-testid="delivery-summary"
@@ -89,7 +95,7 @@ export function RecipientStrip({
         <ChevronDown className={cn('h-3 w-3 shrink-0 text-apple-ink-muted transition-transform', open && 'rotate-180')} aria-hidden="true" />
       </button>
       {open && (
-        <ul id={`recipient-details-${message.id}`} className="w-64 max-w-full min-w-0 space-y-0.5 rounded-xl border border-apple-divider p-2 dark:border-white/10" role="list">
+        <ul ref={details} id={`recipient-details-${message.id}`} className="max-h-52 w-full min-w-0 space-y-0.5 overflow-y-auto overscroll-contain rounded-xl border border-apple-divider p-2 dark:border-white/10" role="list">
           {recipients.map((r) => (
             <li key={r.recipientId} className="relative flex items-center gap-2 rounded-lg px-2 py-1.5" role="listitem">
               <StateIcon state={r.state} />

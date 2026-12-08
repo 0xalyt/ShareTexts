@@ -1,15 +1,15 @@
 /**
- * HopRoomOffer — "keep these two devices linked?", asked inside a live room.
+ * HopRoomOffer — optional lasting links, offered in connection details.
  *
- * The best moment to offer a lasting link is right after the first thing has
- * arrived: the two devices have just proved they belong together, and the
- * person has just felt what the product does. One tap here sends the link
- * across the room's own channel, so nobody scans anything.
+ * Setup never covers the sharing board. After one item has arrived, a pair
+ * can link from its details sheet without scanning anything. A real incoming
+ * invitation still reaches the room even while those details are closed.
  *
  * It is a single quiet line with two answers, shown once. "Not now" keeps it
  * away for a month.
  */
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useI18n } from '../../lib/i18n';
 import { TactileButton } from '../TactileButton';
 import {
@@ -19,10 +19,14 @@ import {
 export function HopRoomOffer({
   ready,
   partnerName,
+  offerContainer,
 }: {
   /** The link is healthy and at least one item has crossed it. */
   ready: boolean;
   partnerName: string | null;
+  /** Unsolicited setup stays inside connection details. The component itself
+   * stays mounted to receive a real invitation while that sheet is closed. */
+  offerContainer: HTMLElement | null;
 }) {
   const { t } = useI18n();
   const [incoming, setIncoming] = useState<string | null>(null);
@@ -43,10 +47,10 @@ export function HopRoomOffer({
     };
   }, []);
 
-  const offering = !incoming && ready && !linked && !dismissed;
+  const offering = !incoming && ready && !linked && !dismissed && !!offerContainer;
   if (!incoming && !offering) return null;
 
-  return (
+  const prompt = (
     <div
       className="mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-apple-parchment px-3.5 py-2.5 dark:bg-white/[0.06]"
       role="status"
@@ -84,4 +88,5 @@ export function HopRoomOffer({
       </div>
     </div>
   );
+  return !incoming && offerContainer ? createPortal(prompt, offerContainer) : prompt;
 }

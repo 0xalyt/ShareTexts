@@ -59,4 +59,16 @@ assert.match(mixedMarkup, /Needs attention/, 'Partial cancellation must not labe
 assert.match(mixedMarkup, /role="progressbar"/, 'Cancelling a sibling must not hide continuing progress');
 assert.match(mixedMarkup, /aria-valuenow="45"/, 'Continuing progress remains accessible during partial failure');
 assert.doesNotMatch(renderPill([a, finishedB]), /1 transfers in progress/, 'One remaining transfer must not use a plural label');
+const partial = file('partial', 'cancelled', 0.5);
+partial.attachment!.recipients = [
+  { recipientId: 'one', state: 'sent', progress: 1 },
+  { recipientId: 'two', state: 'cancelled', progress: 0 },
+];
+assert.match(renderPill([partial]), /Sent to 1 of 2 devices/, 'A declined copy must not erase the successful copy from the dock');
+const partialFailure = { ...partial, attachment: { ...partial.attachment!, status: 'failed' as const, recipients: [
+  { recipientId: 'one', state: 'sent' as const, progress: 1 },
+  { recipientId: 'two', state: 'failed' as const, progress: 0 },
+] } };
+assert.match(renderPill([partialFailure]), /Sent to 1 of 2 devices/, 'A failed copy uses the same partial result as the card');
+assert.match(renderPill([file('cancelled', 'cancelled')]), />Cancelled</, 'A wholly cancelled transfer stays cancelled');
 console.log('PASS transfer activity: lifecycle, batches, fan-out, interruptions, invalid progress, restored history');

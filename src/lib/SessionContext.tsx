@@ -254,7 +254,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // The stable self participant id scopes this UI history to one room.
       const sameRoom = peerRoomRef.current === roomRoster.selfParticipantId;
       peerRoomRef.current = roomRoster.selfParticipantId;
-      setPeers(previous => mergeDeviceTabPeers(sameRoom ? previous : [], entries));
+      setPeers(previous => mergeDeviceTabPeers(sameRoom ? previous : [], entries, session.deviceName));
       if (entries.length > 2) {
         const connected = entries.some(entry => !entry.isSelf && entry.link === 'connected');
         const connecting = !connected && entries.some(entry => !entry.isSelf && ['connecting', 'reconnecting'].includes(entry.link));
@@ -263,7 +263,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
     mirror();
     return roomRoster.subscribe(mirror);
-  }, []);
+  }, [session.deviceName]);
   // Per-link truth → partnerConnected: any OPEN link means "someone can hear
   // me". Multi-device rooms have no single partner, so the honest aggregate
   // (≥1 connected link among LIVE participants) is what the composer, header
