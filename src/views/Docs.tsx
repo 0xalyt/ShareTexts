@@ -200,6 +200,8 @@ function PrivacySection() {
     <p>Space content is stored on the server for the chosen lifetime, from 6 hours to 7 days, or until the creator closes it. Anyone with a working space code or link can join. Closure ends access; deletion runs afterward.</p>
     <h3>Hop: items wait for linked devices</h3>
     <p>Your browser encrypts each item before sending it. ShareTexts stores the encrypted copy and delivery information but does not have the key to read the item. Waiting items expire after 30 days.</p>
+    <h3>The cryptography in plain words</h3>
+    <p>Content encryption uses AES-256-GCM, the authenticated encryption standard also used to protect web traffic. When two devices link into a Circle, the keys that protect their pairing are wrapped under two independent key-establishment systems at once — the classical elliptic-curve method and ML-KEM-768, the post-quantum standard published as FIPS 203. An attacker would have to break both to unwrap anything, including one recording traffic today to decrypt with a future quantum computer. The server stores only ciphertext it cannot read; this is verified by an automated proof that scans the server's storage for keys and plaintext, not just asserted.</p>
     <h3>Saved Items: a copy in this browser</h3>
     <p>Saving is an explicit action. These copies do not sync to your other devices and have no automatic expiry. Remove them from Saved Items or clear site data. Someone using the same browser profile may be able to read them.</p>
     <p>Closing a room or space does not erase downloaded or saved copies on another device. Keep invitations private and approve only devices you recognize.</p>
