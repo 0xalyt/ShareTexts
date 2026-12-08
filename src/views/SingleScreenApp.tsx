@@ -87,6 +87,7 @@ import '../components/landing/landing-page.css';
 import { XProfileLink } from '../components/XProfileLink';
 import { ThreeThings, LandingFaq, BrowserCompatibility } from '../components/marketing/LandingSections';
 import { LandingActivity } from '../components/landing/LandingActivity';
+import { TrustMarks } from '../components/landing/TrustMarks';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
 import { ConfirmSheet } from '../components/ConfirmSheet';
@@ -2163,6 +2164,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             <div className="w-full min-w-0">{idleHeroNode}</div>
           </div>
           <LandingActivity />
+          <TrustMarks />
           <ThreeThings />
           <BrowserCompatibility />
           {moreWaysNode}
@@ -2285,6 +2287,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   {panelMode === 'idle' && (
                     <div className="w-full">
                       <LandingActivity />
+                      <TrustMarks />
                       <ThreeThings />
                       <BrowserCompatibility />
                       {moreWaysNode}
