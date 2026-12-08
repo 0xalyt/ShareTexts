@@ -98,7 +98,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // lands later still speaks the CURRENT language.
   const tRef = useRef(t);
   tRef.current = t;
-  const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab } = useSession();
+  const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
   const activeDevice = peers.find(peer => peer.id === activeDeviceId);
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
@@ -305,10 +305,48 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   useEffect(() => {
     return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [previewUrls]);
-  const destinationReady = roomHasReadyRecipient(peers, activeDeviceId ? [activeDeviceId] : recipients, session.partnerConnected);
-  const disconnected = activeDeviceId || peers.length > 0
-    ? !destinationReady
-    : !session.partnerConnected && session.connectionType === 'disconnected';
+  // partnerConnected is the session's durable mirror of REAL open links
+  // (anyOpen across the pcm): once every channel is dead it goes false and
+  // stays false until somebody genuinely answers again. The roster's per-
+  // link display states can lag behind that truth, so the mirror gates the
+  // readiness answer — a roster entry still painting 'connected' must not
+  // keep the composer believing a dead channel is listening.
+  const destinationReady = session.partnerConnected
+    && roomHasReadyRecipient(peers, activeDeviceId ? [activeDeviceId] : recipients, session.partnerConnected);
+  // The banner is for SUSTAINED loss, never for a rejoin in flight — and the
+  // honest distinguisher is time. During a reload-restore the links rebuild
+  // in a few seconds; an intentional goodbye, a crash and a network drop all
+  // look identical at first (the 'bye' knowledge does not survive the
+  // channel teardown noise in the connection machinery), so the room gets
+  // one calm window to recover — the same window the reconnect button's
+  // attempt lives in. Inside it the header tells the calm reconnecting
+  // story. Past it the truth is simple enough to say out loud: the
+  // connection dropped and nothing has answered — which is exactly what the
+  // banner copy says, with the reconnect action and the rejoin code beside
+  // it. Server-confirmed evidence (an evicted seat, a terminal failure, a
+  // roster that seats nobody else) skips the wait because it is already
+  // durable fact. The window restarts only on real recovery, so the banner
+  // never flaps: once the room is unrecovered the clock runs monotonically.
+  const bannerTargets = activeDeviceId ? others.filter(p => p.id === activeDeviceId) : others;
+  const aloneInRosteredRoom = peers.length > 0 && others.length === 0;
+  const evictionEvidence = bannerTargets.some(p => p.link === 'offline' || p.link === 'failed');
+  const [calmExpired, setCalmExpired] = useState(false);
+  useEffect(() => {
+    if (destinationReady || isRestoringSession) { setCalmExpired(false); return; }
+    const timer = setTimeout(() => setCalmExpired(true), 8000);
+    return () => clearTimeout(timer);
+  }, [destinationReady, isRestoringSession]);
+  // classicGraceExpired was deliberately dropped from this disjunction: the
+  // connection machinery overwrites connectionType as the dead channel
+  // settles, so a derivation keyed on it can flash the banner for a second
+  // and then hide it again — worse than never. Everything in here is either
+  // durable roster truth or the monotone clock, so once the banner appears
+  // it stays until the room genuinely recovers.
+  const disconnected = !destinationReady && !isRestoringSession && (
+    aloneInRosteredRoom
+    || evictionEvidence
+    || calmExpired
+  );
   const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : others.length === 1 ? others[0].name : peers.length === 0 ? session.partnerName : undefined;
   // Truthful attribution for the disconnect banner: when THIS device loses
   // its network, the honest sentence is "your device is offline" — not the
@@ -1013,15 +1051,43 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Bounded by a safety timer — requestReconnect's ack has no timeout, and a
   // hung promise must never leave the button permanently disabled.
   const [reconnecting, setReconnecting] = useState(false);
+  // The attempt's OUTCOME, honestly: the button's handshake re-seats this
+  // device and re-signals the room, but the link only reopens if the peer is
+  // still alive to answer. When the feedback window settles and the banner
+  // is still up, the room heard nothing back — say so, instead of the old
+  // dead-end spinner that returned to an unchanged banner with no word.
+  // The attempt memory is a timestamp, not a flip-flop: the connection
+  // machinery can flap the banner's inputs mid-attempt (re-seating touches
+  // every link state before anything answers), and a memory keyed on the
+  // flap would wipe the outcome with it. "We tried and nothing came back"
+  // stays true until the room genuinely recovers — recovery is the only
+  // thing that clears it.
+  const [attemptedAt, setAttemptedAt] = useState<number | null>(null);
+  useEffect(() => { if (destinationReady) setAttemptedAt(null); }, [destinationReady]);
+  const noAnswer = disconnected && !reconnecting && attemptedAt !== null;
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectingRef = useRef(false);
   const startReconnectFeedback = () => {
+    // Re-entrant presses are a no-op — pointerdown AND click can both fire
+    // for one gesture, and a restarted clock would spin past the window the
+    // outcome copy is waiting for.
+    if (reconnectingRef.current) return;
+    reconnectingRef.current = true;
     setReconnecting(true);
     if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
-    reconnectTimerRef.current = setTimeout(() => setReconnecting(false), 8000);
-    void requestReconnect().finally(() => {
-      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+    // The window IS the attempt: re-seating answers in under a second, but
+    // the peer's re-offer — the thing that actually reopens the link — only
+    // arrives in the seconds after. Ending the spin at the ack declared the
+    // press finished before the answer could possibly be in, which is what
+    // made the button feel like a no-op. When the link does open the banner
+    // itself unmounts mid-window, so the full length is only ever seen on
+    // the path where the honest end state is "no answer yet".
+    reconnectTimerRef.current = setTimeout(() => {
+      reconnectingRef.current = false;
       setReconnecting(false);
-    });
+      setAttemptedAt(Date.now());
+    }, 8000);
+    void requestReconnect().catch(() => {});
   };
   useEffect(() => () => { if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current); }, []);
   // Pull to refresh in the thread does what the reconnect button does — the
@@ -1427,41 +1493,49 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       {/* One quiet, scoped notice; an offline tab does not close the room. */}
         {disconnected && (
           <div>
-            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2 flex items-center justify-between gap-3 text-[13px] text-apple-ink-muted dark:text-white/65">
-              <span id="room-offline-notice" role="status" className="min-w-0 break-words">
-                {!deviceOnline ? t('banner.deviceOffline') : disconnectedDeviceName
-                  ? t('banner.deviceGone', { name: disconnectedDeviceName })
-                  : t('banner.peerGone')}
-              </span>
-              {/* The code is the room's lifeline while waiting: shrink the
-                  sentence first, never let the digits wrap — a code broken
-                  across two lines is unreadable at a glance. */}
-              {session.secret && (
-                <span
-                  data-testid="banner-rejoin-code"
-                  title={t('details.rejoinNote')}
-                  className="flex shrink-0 items-center gap-1.5 font-sans tnum text-[11px] sm:text-[13px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2 sm:px-2.5 py-1"
-                >
-                  <LiveRejoinCode secret={session.secret} createdAt={session.createdAt} />
+            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2 text-[13px] text-apple-ink-muted dark:text-white/65">
+              <div className="flex items-center justify-between gap-3">
+                <span id="room-offline-notice" role="status" className="min-w-0 break-words">
+                  {!deviceOnline ? t('banner.deviceOffline') : disconnectedDeviceName
+                    ? t('banner.deviceGone', { name: disconnectedDeviceName })
+                    : t('banner.peerGone')}
+                  {/* The attempt's outcome, in the same breath: the button
+                      never spins back into silence. */}
+                  {noAnswer && deviceOnline ? ` ${t('banner.noAnswer')}` : ''}
                 </span>
+                <button
+                  type="button"
+                  data-testid="reconnect"
+                  onPointerDown={startReconnectFeedback}
+                  onClick={(e) => { if (e.detail === 0) startReconnectFeedback(); }}
+                  disabled={reconnecting}
+                  className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] disabled:opacity-60 transition-colors active:scale-[0.96] shrink-0 flex items-center gap-1.5"
+                >
+                  {/* In-flight acknowledgment: the arrow spins while the
+                      handshake runs and the label says so — a tap always
+                      answers within one beat. */}
+                  <RefreshCw
+                    className={cn("w-3.5 h-3.5", reconnecting && "animate-spin")}
+                    aria-hidden="true"
+                  />
+                  {reconnecting ? t('pair.reconnecting') : t('banner.reconnect')}
+                </button>
+              </div>
+              {/* What the code IS, in plain sight: the old explanation lived
+                  only in a hover tooltip, so the phone this banner matters
+                  most on showed a bare string of digits. One quiet caption
+                  line — visible always, no interaction required. */}
+              {session.secret && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-relaxed text-apple-ink-muted/80 dark:text-white/50">
+                  <span
+                    data-testid="banner-rejoin-code"
+                    className="flex shrink-0 items-center font-sans tnum text-[11px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2 py-0.5"
+                  >
+                    <LiveRejoinCode secret={session.secret} createdAt={session.createdAt} />
+                  </span>
+                  <span className="min-w-0">{t('details.rejoinNote')}</span>
+                </div>
               )}
-              <button
-                type="button"
-                data-testid="reconnect"
-                onPointerDown={startReconnectFeedback}
-                onClick={(e) => { if (e.detail === 0) startReconnectFeedback(); }}
-                disabled={reconnecting}
-                className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] disabled:opacity-60 transition-colors active:scale-[0.96] shrink-0 flex items-center gap-1.5"
-              >
-                {/* In-flight acknowledgment: the arrow spins while the
-                    handshake runs and the label says so — a tap always
-                    answers within one beat. */}
-                <RefreshCw
-                  className={cn("w-3.5 h-3.5", reconnecting && "animate-spin")}
-                  aria-hidden="true"
-                />
-                {reconnecting ? t('pair.reconnecting') : t('banner.reconnect')}
-              </button>
             </div>
           </div>
         )}

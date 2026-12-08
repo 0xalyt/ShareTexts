@@ -79,7 +79,7 @@ import { CommandBarChip } from '../components/CommandBarChip';
 // The palette is 6 KB gzip that exists only after a keystroke or a click.
 const CommandBar = lazy(() => import('../components/CommandBar').then(m => ({ default: m.CommandBar })));
 import { signalingConfigIssue, prewarmSignaling } from '../lib/socket';
-import { storedRoomWasLinked } from '../lib/session/persistence';
+import { storedRoomWasLinked, wasRoomCelebrated, markRoomCelebrated } from '../lib/session/persistence';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/errors';
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
@@ -590,13 +590,22 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       setShowQROverlay(false);
     }
   }, [session.partnerConnected, session.roomId]);
-  // One celebration per room, at the true channel-open moment. Once it has
-  // played, reconnects and drops never replay it — the room's own banner
-  // owns those stories.
+  // One celebration per room PER BROWSER, at the true channel-open moment.
+  // The page-lifetime ref alone replayed the beat on every reload; the
+  // durable record (localStorage) is what makes restore silent. Reconnects
+  // and drops never replay it — the room's own banner owns those stories.
   useEffect(() => {
     if (!session.partnerConnected || !session.roomId) return;
     if (celebratedRoomRef.current === session.roomId) return;
     celebratedRoomRef.current = session.roomId;
+    if (wasRoomCelebrated(session.roomId)) return;
+    // Mark before playing: the moment is at-most-once, so even an
+    // interrupted beat never earns a replay.
+    markRoomCelebrated(session.roomId);
+    // A room that was already linked when this page loaded had its
+    // first-pairing moment in an earlier visit (or in a build that
+    // pre-dates the record) — restoring it is not a first pairing.
+    if (resumedLinked.current?.linked && resumedLinked.current.roomId === session.roomId) return;
     // The same one-off connection moment belongs to both devices.
     // Reduced motion keeps the announcement and skips the waiting scene.
     hapticSuccess();

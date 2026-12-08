@@ -162,3 +162,41 @@ export function sanitizeStoredMessages(msgs: ChatMessage[] | undefined): ChatMes
     return { ...m, attachment: a };
   });
 }
+
+/* ------------------------------------------------------------------ */
+/*  First-pairing celebration — once per room per browser.            */
+/* ------------------------------------------------------------------ */
+
+const CELEBRATED_KEY = 'sharetext.celebratedRooms.v1';
+/** Rooms rarely accumulate — a generous cap keeps the record tiny. */
+const CELEBRATED_CAP = 50;
+
+function readCelebrated(): string[] {
+  try {
+    const raw = localStorage.getItem(CELEBRATED_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+  } catch { return []; }
+}
+
+/**
+ * True when this browser already played the first-pairing moment for the
+ * room. The record lives in localStorage (not sessionStorage) because the
+ * celebration is a per-room life event, not a per-tab one: a restored or
+ * re-entered room must never replay it, whatever tab the return happens in.
+ * Storage may be unavailable (private mode); a miss then degrades to a
+ * replayed beat — never to a swallowed first one.
+ */
+export function wasRoomCelebrated(roomId: string): boolean {
+  if (!roomId) return false;
+  return readCelebrated().includes(roomId);
+}
+
+export function markRoomCelebrated(roomId: string): void {
+  if (!roomId) return;
+  try {
+    const list = readCelebrated().filter(id => id !== roomId);
+    list.push(roomId);
+    localStorage.setItem(CELEBRATED_KEY, JSON.stringify(list.slice(-CELEBRATED_CAP)));
+  } catch { /* storage unavailable — the beat may replay in this browser */ }
+}

@@ -226,6 +226,26 @@ const ErrorBoundary = class extends (React.Component as any) {
 function AppContent() {
   const { t } = useI18n();
   const { session, leaveView } = useSession();
+  // The routes below read window.location at render time, so the router only
+  // knows the world changed when SOMETHING re-renders it. Two signals mean
+  // "the URL moved": the browser's own back/forward (popstate — previously a
+  // dead key in this app: the bar changed, nothing answered) and the app's
+  // own in-place handoffs ('st:navigate' — the space sheets push the deep
+  // link onto history and ask for a render instead of paying a full reload,
+  // which is what tore down the painted landing and blanked the screen for
+  // a second). In-place is only ever a render: the lazy chunks are already
+  // warm wherever the handoff starts, so the next surface paints in the
+  // same frame instead of after a fresh boot.
+  const [, setNavTick] = useState(0);
+  useEffect(() => {
+    const rerender = () => setNavTick(tick => tick + 1);
+    window.addEventListener('popstate', rerender);
+    window.addEventListener('st:navigate', rerender);
+    return () => {
+      window.removeEventListener('popstate', rerender);
+      window.removeEventListener('st:navigate', rerender);
+    };
+  }, []);
   // When a room ends (closed, expired, or the peer hung up), the user goes
   // STRAIGHT back to the landing page — no "session ended" screen. The
   // reason surfaces as a small toast instead. Captured in state first: the

@@ -433,6 +433,25 @@ function UploadRow({
   );
 }
 
+// ── in-place space handoff ────────────────────────────────────────────────
+// Creating or joining a space used to end in `window.location.href = …` — a
+// full navigation that tore down the painted landing, rebooted the whole app
+// and re-fetched everything, which is the ~1s blank flash users saw between
+// the sheet and the shelf. The surface doesn't need ANY of that: the router
+// in App.tsx already knows how to render /space/<id>, and this chunk is the
+// one the sheet is standing in, so nothing even has to load. The handoff is
+// a pushState (the deep link stays the shareable truth — refresh and copy-
+// paste both land on the space) plus a 'st:navigate' nudge that makes the
+// router re-read the URL now rather than whenever the next provider happens
+// to update. React commits the surface switch in one pass, the space
+// surface's own designed loading states carry the join, and the browser's
+// back button unwinds the whole thing for free — the real popstate re-
+// renders the router at the previous URL, in place, no reload either way.
+function enterSpace(spaceId: string, token: string) {
+  window.history.pushState({ ...(window.history.state ?? {}), spaceInPlace: true }, '', `/space/${spaceId}#k=${token}`);
+  window.dispatchEvent(new Event('st:navigate'));
+}
+
 // ── create sheet ──────────────────────────────────────────────────────────
 
 export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): void }) {
@@ -496,7 +515,18 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
           window.clearTimeout(timer);
         }
       }
-      window.location.href = `/space/${out.spaceId}#k=${out.token}`;
+      // In-place handoff, not a navigation: the deep link goes onto history
+      // (shareable, refresh-safe) and the router switches to the real space
+      // surface in the same commit — no teardown, no blank. The sheet and
+      // the rest of the app shell unmount as part of that switch, so the
+      // form resets here for the next time it opens instead of wearing a
+      // stale spinner.
+      enterSpace(out.spaceId, out.token);
+      setBusy(false);
+      setName('');
+      setCode('');
+      setCodeState('idle');
+      onClose();
     } catch (e) {
       if (e instanceof SpaceApiError && e.message.includes('already in use')) {
         setError(t('space.codeTaken'));
@@ -672,8 +702,14 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
       if (isValidSpaceCode(normalizeSpaceCode(raw))) {
         const { joinByCode } = await import('../lib/space/api');
         const out = await joinByCode(raw);
-        window.location.href = `/space/${out.spaceId}#k=${out.token}`;
-        return; // navigation owns the rest
+        // Same in-place handoff as create: the URL becomes the deep link and
+        // the router switches to the space surface in the same commit — no
+        // reload, no blank.
+        enterSpace(out.spaceId, out.token);
+        setBusy(false);
+        setCode('');
+        onClose();
+        return; // the router owns the rest
       }
       // Not a code — accept a full share link / compact form as fallback.
       const parsed = parseSpaceShare(raw);
@@ -683,7 +719,10 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
         return;
       }
       await joinSpace(parsed.spaceId, parsed.token);
-      window.location.href = `/space/${parsed.spaceId}#k=${parsed.token}`;
+      enterSpace(parsed.spaceId, parsed.token);
+      setBusy(false);
+      setCode('');
+      onClose();
     } catch (e) {
       if (e instanceof SpaceApiError && e.status === 404) setError(t('space.joinNotFound'));
       else if (e instanceof SpaceApiError && e.status === 429) setError(t('space.joinRate'));
@@ -858,6 +897,18 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   const { t } = useI18n();
   const client = useSpaceClient(spaceId, token);
   const { snapshot, items, uploads, conn, nowMs, resync } = client;
+
+  // Two ways to leave. When this space was reached through the in-app
+  // handoff, enterSpace marked the history entry — stepping back unwinds to
+  // the still-warm landing in place, no reload, and the router answers the
+  // popstate. A direct visit (fresh tab, shared link) has no in-app
+  // predecessor to return to, so home is a plain navigation instead. The
+  // marker survives a refresh without lying, because a refresh re-renders
+  // the same entry — the entry behind it is still the in-app page.
+  const leaveSpace = () => {
+    if (window.history.state?.spaceInPlace) window.history.back();
+    else window.location.href = '/';
+  };
   // The space's human code (F21): remembered locally at create/join so the
   // code display and share sheet always have it, even after a refresh.
   const [spaceCode, setSpaceCode] = useState<string | null>(() => localCode(spaceId));
@@ -959,7 +1010,7 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
         </div>
         <h1 className="st-h3 text-apple-ink dark:text-white">{t('space.closedTitle')}</h1>
         <p className="mt-2 text-[16px] text-apple-ink-muted dark:text-white/65 max-w-sm">{t('space.closedBody')}</p>
-        <button onClick={() => { window.location.href = '/'; }} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
+        <button onClick={leaveSpace} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
           {t('space.backHome')}
         </button>
       </div>
@@ -1006,9 +1057,13 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
           />
         )}
         <div className="st-space-header max-w-3xl lg:max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <a href="/" aria-label={t('space.backHome')} className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center hover:bg-black/[0.05] dark:hover:bg-white/[0.08]">
+          {/* Exit: one history step back when the space was reached in-app
+              (the landing underneath never went away), a plain navigation
+              home for direct visits — leaveSpace decides from the entry
+              marker. */}
+          <button type="button" onClick={leaveSpace} aria-label={t('space.backHome')} className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center hover:bg-black/[0.05] dark:hover:bg-white/[0.08]">
             <AlloSymbol name="left" size={18} className="w-[18px] h-[18px] text-apple-ink-muted dark:text-white/60" />
-          </a>
+          </button>
           <div className="st-space-identity min-w-0 flex-1">
             <h1 className="text-[16px] font-medium tracking-[-0.02em] text-apple-ink dark:text-white truncate leading-tight">{snapshot?.name || '…'}</h1>
             {snapshot && (
