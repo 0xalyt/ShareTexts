@@ -2,6 +2,11 @@ name = "sharetext-signaling"
 main = "src/index.ts"
 compatibility_date = "2025-07-01"
 
+[vars]
+# Curated with consent, not a claim that a submitted handle is authenticated.
+# All other valid votes count without publishing a handle or photo.
+RATING_APPROVED_HANDLES = "0xalyt"
+
 # Free-tier friendly: SQLite-backed DO classes; Space added in v5 (F14).
 [durable_objects]
 bindings = [

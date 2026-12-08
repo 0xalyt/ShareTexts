@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { json, type Env } from './types';
+import { ratings } from './ratings';
 
 const BUCKET_MS = 60 * 60 * 1000; // hourly buckets
 const KEEP_BUCKETS = 48;          // 48 hours of history
@@ -21,10 +22,24 @@ const LIFETIME_ROOMS_KEY = 'lifetime:rooms.created';
  *     volumes, never individuals.
  * Room Durable Objects fire events via a best-effort helper that no-ops when
  * the binding is absent (e.g. the emulator test harness).
+ * Public ratings use a separate key namespace in this existing object;
+ * unlike counters, votes persist and can include an optional public handle.
  */
 export class Metrics extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/ratings' || url.pathname.startsWith('/ratings/avatar/')) {
+      return ratings(request, this.ctx.storage, this.env.RATING_BLOCKED_HANDLES, this.env.RATING_APPROVED_HANDLES, async () => {
+        const ip = request.headers.get('X-Rating-IP') ?? 'unknown';
+        if (ip === 'unknown') return true; // Same local/IP-less policy as the edge.
+        try {
+          const response = await this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-rating')).fetch(new Request('https://internal/rate-check', {
+            method: 'POST', body: JSON.stringify({ scope: 'rating', ip }), signal: AbortSignal.timeout(5000),
+          }));
+          return response.ok && (await response.json() as { ok?: boolean }).ok === true;
+        } catch { return false; }
+      });
+    }
     if (url.pathname === '/event' && request.method === 'POST') {
       return this.event(request);
     }

@@ -27,6 +27,10 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** If set, GET /metrics requires `Authorization: Bearer <token>`. */
   METRICS_TOKEN?: string;
+  /** Optional comma-separated public rating handles hidden by moderation. */
+  RATING_BLOCKED_HANDLES?: string;
+  /** Operator-approved profiles only; a typed X handle is not proof of consent. */
+  RATING_APPROVED_HANDLES?: string;
 }
 
 /** Day key used to shard the Registry — rooms live < 24h so entries never

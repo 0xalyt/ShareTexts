@@ -43,11 +43,11 @@ export function BrowserCompatibility() {
         <h2 id="browsers-title">{t('home.browser.heading')}</h2>
         <button type="button" className="landing-quiet-button landing-marquee-toggle" data-testid="browser-marquee-toggle"
           aria-label={t(paused ? 'action.resume' : 'action.pause')} title={t(paused ? 'action.resume' : 'action.pause')}
-          aria-controls={trackId} onClick={() => setPaused(value => !value)}>
+          aria-controls={trackId} aria-pressed={paused} onClick={() => setPaused(value => !value)}>
           {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
         </button>
       </div>
-      <div ref={viewport} className="landing-browser-marquee" dir="ltr" data-running={visible && !paused} tabIndex={0} role="region" aria-labelledby="browsers-title">
+      <div ref={viewport} className="landing-browser-marquee" dir="ltr" data-paused={paused} data-running={visible && !paused} tabIndex={0} role="region" aria-labelledby="browsers-title">
         <div id={trackId} className="landing-browser-track">
           {/* Three sets cover the widest lane even at the last loop frame:
               two sets alone leave a gap when one set is narrower than it. */}

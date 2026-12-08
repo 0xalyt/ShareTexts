@@ -64,7 +64,9 @@ const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
   // The landing page polls the aggregate counters every ~30s; 240/min leaves
   // room for a wall of open tabs and still caps a scraper.
   stats: { limit: 240, windowMs: 60_000 },
-  // Public rating votes: 5 a UTC day per IP on the normal day shard.
+  // Rating edits/opt-outs do not share telemetry or push traffic's budget.
+  'rating-write': { limit: 30, windowMs: 60_000 },
+  // Public rating creation: 5 per 24h per IP on the stable rating shard.
   rating: { limit: 5, windowMs: 86_400_000 },
 };
 
