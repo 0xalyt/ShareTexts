@@ -181,6 +181,35 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       return next;
     });
   };
+  // Roving tabindex on the thread — the EmojiReaction house pattern scaled to
+  // a feed: exactly one message row sits in the tab order. It is the latest
+  // message until the keyboard touches a row, then that row, remembered by
+  // message id so new arrivals never steal the position. ArrowUp/ArrowDown
+  // on a row move the stop and the focus together. A row's inner controls
+  // stay out of the tab order unless their row holds the stop — Enter on the
+  // row opens the same action menu a long-press does, so nothing is lost.
+  const [rowFocusId, setRowFocusId] = useState<string | null>(null);
+  const rowTabstopId = useMemo(() => {
+    if (messages.length === 0) return null;
+    if (rowFocusId && messages.some(message => message.id === rowFocusId)) return rowFocusId;
+    return messages[messages.length - 1].id;
+  }, [messages, rowFocusId]);
+  const focusMessageRow = useCallback((id: string) => {
+    setRowFocusId(id);
+    // The rows always render with a tabindex (0 or −1), so the target can
+    // take focus before the state write lands; the next render then moves
+    // the stop onto the row the keyboard is actually sitting on.
+    requestAnimationFrame(() => {
+      scrollRef.current?.querySelector<HTMLElement>(`[data-message-row="${id}"]`)?.focus();
+    });
+  }, []);
+  const handleRowNavigate = useCallback((id: string, delta: -1 | 1) => {
+    const index = messages.findIndex(message => message.id === id);
+    if (index < 0) return;
+    const next = messages[index + delta];
+    if (!next) return;
+    focusMessageRow(next.id);
+  }, [messages, focusMessageRow]);
   // Escape leaves selection mode (after closing menus — same handler below).
   useEffect(() => {
     if (selectMode && messages.length === 0) exitSelectMode();
@@ -414,6 +443,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       window.removeEventListener('blur', onBlur);
     };
   }, []);
+  // Jump-to-latest pill: one handler for pointer and keyboard alike. The
+  // pointerdown fires for the finger; the detail===0 click is the keyboard's
+  // Enter/Space, which pointerdown never sees.
+  const jumpToLatest = () => {
+    setShowJump(false);
+    atBottomRef.current = true;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
   const onMessagesScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -477,15 +514,37 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   }, [messages]);
   // Announce every new inbound item once, with its actual sender's name.
   // Arrival feedback above owns the haptic so a completion never ticks twice.
+  // Own transfers speak too — the start and the terminal states (complete,
+  // failed, cancelled), never the progress ticks in between, so a screen
+  // reader hears the same arc a sighted user watches in the bubble.
   const announcedStatuses = useRef(new Map(messages.map(message => [message.id, message.attachment?.status ?? 'text'])));
   useEffect(() => {
     const tr = tRef.current;
     const arrivals: string[] = [];
     for (const message of messages) {
-      if (message.sender === 'me') continue;
       const status = message.attachment?.status ?? 'text';
       if (announcedStatuses.current.get(message.id) === status) continue;
       announcedStatuses.current.set(message.id, status);
+      if (message.sender === 'me') {
+        if (!message.attachment) continue;
+        const targetIds = message.recipientParticipantIds ?? message.attachment.recipients?.map(recipient => recipient.recipientId);
+        const destName = targetIds?.length === 1
+          ? peers.find(peer => peer.id === targetIds[0])?.name
+          : !targetIds ? session.partnerName : undefined;
+        if (status === 'sending') {
+          arrivals.push(destName
+            ? tr('xfer.sendingToDevice', { name: destName })
+            : tr('xfer.sendingTo', { count: targetIds?.length ?? 1 }));
+        } else if (status === 'complete') {
+          arrivals.push(destName
+            ? tr('xfer.sentTo', { name: destName })
+            : targetIds && targetIds.length > 1
+              ? tr('xfer.sentAll', { count: targetIds.length })
+              : tr('xfer.sentShort'));
+        } else if (status === 'failed') arrivals.push(tr('chat.couldNotSend'));
+        else if (status === 'cancelled') arrivals.push(tr('chat.transferCancelled'));
+        continue;
+      }
       const name = message.senderDeviceName || session.partnerName;
       if (status === 'complete') {
         const file = message.attachment!;
@@ -496,7 +555,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       else if (status === 'text') arrivals.push(name ? tr('chat.messageFrom', { name }) : tr('chat.messageReceived'));
     }
     if (arrivals.length) setAnnouncement(arrivals.join(' '));
-  }, [messages]);
+  }, [messages, peers, session.partnerName]);
   // "Connected" toast — fire ONCE per room, the moment the channel first
   // opens (room entry), never again for the life of the room. The old
   // condition re-ran on every message/connection-type blip, so the toast
@@ -1343,7 +1402,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   <Info className="w-3.5 h-3.5 text-apple-ink dark:text-white shrink-0 mt-px" />
                   <span className="flex-1">{t('pair.autoRename', { name: session.deviceName })}</span>
                   <button
+                    type="button"
                     onPointerDown={() => setNameNoticeOpen(false)}
+                    onClick={(e) => { if (e.detail === 0) setNameNoticeOpen(false); }}
                     data-testid="dismiss-name-notice"
                     aria-label={t('pair.dismiss')}
                     className="shrink-0 w-7 h-7 -m-1.5 flex items-center justify-center rounded-full hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
@@ -1385,8 +1446,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </span>
               )}
               <button
+                type="button"
                 data-testid="reconnect"
                 onPointerDown={startReconnectFeedback}
+                onClick={(e) => { if (e.detail === 0) startReconnectFeedback(); }}
                 disabled={reconnecting}
                 className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] disabled:opacity-60 transition-colors active:scale-[0.96] shrink-0 flex items-center gap-1.5"
               >
@@ -1502,6 +1565,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                         selected={selection.has(msg.id)}
                         onToggleSelect={() => toggleSelected(msg.id)}
                         onLongPressStart={enterSelectMode}
+                        rovingTabIndex={msg.id === rowTabstopId ? 0 : -1}
+                        onRovingNavigate={(delta) => handleRowNavigate(msg.id, delta)}
+                        onRovingFocus={() => setRowFocusId(msg.id)}
                         receipt={msg.sender === 'me' && (msg.attachment?.recipients || msg.textRecipients) ? (
                         <RecipientStrip
                           message={msg}
@@ -1535,7 +1601,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.9 }}
                 transition={{ type: 'spring', bounce: 0, duration: 0.3 }}
-                onPointerDown={() => { setShowJump(false); atBottomRef.current = true; messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }}
+                onPointerDown={jumpToLatest}
+                onClick={(e) => { if (e.detail === 0) jumpToLatest(); }}
                 className="self-center flex items-center gap-1.5 px-4 py-2 rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 shadow-float text-[13px] font-medium active:scale-[0.97] transition-motion"
               >
                 <ChevronDown className="w-3.5 h-3.5" /> {t('chat.newMessage')}

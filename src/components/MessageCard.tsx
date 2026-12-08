@@ -133,6 +133,10 @@ const CHAR_BY_NAME: Record<string, string> = Object.fromEntries(
 const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, disabled = false }) => {
   const { t } = useI18n();
   const { reactToMessage } = useSession();
+  // Roving tabindex: chips are tab stops only while their row is the
+  // thread's active stop (or no context — Saved view — where they stay
+  // natively tabbable).
+  const innerTab = useRowInnerTabIndex();
   const entries = Object.entries(msg.reactions ?? {}) as Array<[string, { count: number; mine: boolean }]>;
   const pick = (emoji: string) => {
     reactToMessage(msg.id, emoji);
@@ -155,6 +159,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
           type="button"
           initial={false}
           disabled={disabled}
+          tabIndex={innerTab}
           onPointerDown={(e) => { if (!e.pointerType) return; e.preventDefault(); if (!disabled) pick(emoji); }}
           onClick={(e) => { if (e.detail === 0 && !disabled) pick(emoji); }}
           aria-pressed={r.mine}
@@ -188,6 +193,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
             size="md"
             align={isMeSide(msg) ? 'right' : 'left'}
             triggerLabel={t('msg.react')}
+            triggerTabIndex={innerTab}
             optionLabel={(name) => t('msg.reactWith', { emoji: CHAR_BY_NAME[name] ?? name })}
             onReact={(name) => {
               const char = CHAR_BY_NAME[name];
@@ -363,6 +369,23 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
   );
 }
 
+/**
+ * Inner-control tab stops follow the row's roving position: the row that
+ * holds the thread's one tab stop keeps its buttons and media in the order;
+ * every other row's controls are reached by arrowing to that row first (or
+ * by pressing Enter on it — the action menu covers copy, save, share,
+ * react, select and delete). Pointer behaviour is untouched: a click still
+ * lands on the control directly, and the focus it carries marks the row
+ * active through the row's own focus handler.
+ */
+export const MessageRowTabContext = React.createContext<number | undefined>(undefined);
+
+/** tabIndex for a control inside a message row: real in the active row,
+ *  −1 everywhere else. */
+export function useRowInnerTabIndex(): number | undefined {
+  return React.useContext(MessageRowTabContext);
+}
+
 export interface MessageCardProps {
   msg: ChatMessage;
   isLatest?: boolean;
@@ -382,9 +405,16 @@ export interface MessageCardProps {
    *  message only. Older ones speak only when something is wrong. */
   showStateWord?: boolean;
   receipt?: React.ReactNode;
+  /** Roving tabindex (owned by ChatView): 0 on the one row the thread keeps
+   *  in the tab order, −1 on every other row. */
+  rovingTabIndex?: number;
+  /** ArrowUp/ArrowDown on the row ask the thread to move the stop. */
+  onRovingNavigate?: (delta: -1 | 1) => void;
+  /** Focus anywhere in the row marks it as the thread's tab stop. */
+  onRovingFocus?: () => void;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt, rovingTabIndex = 0, onRovingNavigate, onRovingFocus }) => {
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -487,16 +517,38 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       navigator.vibrate(10);
     }
   };
+  // Inner controls ride the row's roving position: real tab stops in the
+  // active row, −1 everywhere else (the row's Enter menu covers the actions).
+  // Selection mode keeps the natural order it always had — its rows are not
+  // focusable at all, so there is no roving position to follow.
+  const innerTab = !selectMode && rovingTabIndex !== 0 ? -1 : undefined;
   const rowKeyboard = selectMode ? {} : {
-    tabIndex: 0,
+    tabIndex: rovingTabIndex,
+    // Focus bubbles up from any inner control, so a pointer click into an
+    // inactive row also moves the thread's tab stop onto this row — the
+    // control the clicker is now sitting on is never stranded at −1.
+    onFocus: () => onRovingFocus?.(),
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
       if (e.target !== e.currentTarget) return;
-      if (e.key !== 'Enter' && e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        if (!onRovingNavigate) return;
+        e.preventDefault();
+        onRovingNavigate(e.key === 'ArrowUp' ? -1 : 1);
+        return;
+      }
+      if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
       e.preventDefault();
       const r = e.currentTarget.getBoundingClientRect();
       openActions({ clientX: isMe ? r.right - 16 : r.left + 16, clientY: r.top + r.height / 2 });
     },
   };
+  // The row's accessible name: who and when (plus the file's name for a
+  // transfer), ending with what Enter does — so a screen reader announces a
+  // message instead of a row-shaped hole. Comma composition is the house
+  // pattern (the device tabs build theirs the same way).
+  const rowA11yLabel = `${t('chat.messageFrom', {
+    name: isMe ? t('chat.you') : peerName ?? t('chat.otherDevice'),
+  })}${a ? `, ${a.name}` : ''}, ${fmtTime(lang, msg.timestamp)}. ${t('msg.enterForActions')}`;
   const longPress = useLongPress(selectMode ? undefined : () => openActions(), msg.id);
   const handleBubbleTap = (e: React.MouseEvent) => {
     if (!selectMode) return;
@@ -541,10 +593,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // with tighter spacing and softer corners, like a chat thread.
   if (!a) {
     return (
+      <MessageRowTabContext.Provider value={innerTab}>
       <div
+        data-message-row={msg.id}
         data-latest-message={isLatest || undefined}
+        role="group"
+        aria-label={rowA11yLabel}
         className={cn(
-          "group/msg relative flex w-full items-center gap-2",
+          "group/msg relative flex w-full items-center gap-2 rounded-[10px] focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
           // Row-reverse for own messages puts the selection ring OUTSIDE the
           // bubble (right side) while the bubble stays flush right, exactly
           // as the plain justify-end layout renders without a ring.
@@ -623,6 +679,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             {isStructured ? preview : renderRichText(preview)}
             {isLargeText && !expanded && (
               <button
+                tabIndex={innerTab}
                 onClick={() => setExpanded(true)}
                 className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
               >
@@ -631,6 +688,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             )}
             {isLargeText && expanded && (
               <button
+                tabIndex={innerTab}
                 onClick={() => setExpanded(false)}
                 className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
               >
@@ -651,6 +709,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   <AlertCircle className="w-3.5 h-3.5" /> {t('msg.couldNotSend')}
                 </span>
                 <button
+                  tabIndex={innerTab}
                   onPointerDown={(e) => { e.preventDefault(); void retryText(msg.id); }}
                   onClick={(e) => { if (e.detail === 0) void retryText(msg.id); }}
                   className="st-tap flex min-h-11 items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium transition-motion active:scale-[0.97] bg-apple-parchment dark:bg-apple-tile-2 text-apple-ink dark:text-white"
@@ -692,6 +751,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 </span>
                 <BookmarkButton msg={msg} />
                 <button
+                  tabIndex={innerTab}
                   onPointerDown={() => handleCopy(msg.text)}
                   onClick={(e) => { if (e.detail === 0) handleCopy(msg.text); }}
                   aria-label={t('msg.copyMessage')}
@@ -714,6 +774,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         {receipt}
         </div>
       </div>
+      </MessageRowTabContext.Provider>
     );
   }
   // Attachment message — image/video/file card.
@@ -744,11 +805,15 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const mediaPlaceholderVisible = !complete
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
   return (
+    <MessageRowTabContext.Provider value={innerTab}>
     <div
+      data-message-row={msg.id}
       data-transfer-message={msg.id}
       data-latest-message={isLatest || undefined}
+      role="group"
+      aria-label={rowA11yLabel}
       className={cn(
-        "group/msg relative flex w-full items-center gap-2",
+        "group/msg relative flex w-full items-center gap-2 rounded-[10px] focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
         isMe ? "flex-row-reverse justify-start" : "justify-start",
         isGroupStart ? "mt-3" : "mt-0.5",
         selectMode && "st-message-selecting px-1"
@@ -809,6 +874,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               {complete ? (
                 <button
                   type="button"
+                  tabIndex={innerTab}
                   onClick={() => { if (!selectMode) setViewerOpen(true); }}
                   // Bytes can finish before the browser has image dimensions.
                   // Keep the transfer's preview slot until onLoad supplies them.
@@ -850,6 +916,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 <motion.video
                   src={a.url}
                   controls
+                  tabIndex={innerTab}
                   preload="metadata"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -884,7 +951,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           {/* Audio playback — plays once the transfer completes */}
           {a.type === 'audio' && complete && (
             <div className="px-4 pb-4 bg-apple-parchment/50 dark:bg-black/20">
-              <audio src={a.url} controls className="w-full" preload="metadata" />
+              <audio src={a.url} controls tabIndex={innerTab} className="w-full" preload="metadata" />
             </div>
           )}
           {/* Footer: status info on row 1, actions on row 2 */}
@@ -1002,6 +1069,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         )}
       </div>
     </div>
+    </MessageRowTabContext.Provider>
   );
 };
 
@@ -1030,7 +1098,7 @@ function LiveSpeed({ transferId }: { transferId: string }) {
   const txt = formatSpeed(speed.bytesPerSec);
   const eta = formatEta(speed.etaSec);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite" aria-atomic="true">
       <span className="font-medium">{txt}</span>
       {eta && <span>· {eta}</span>}
     </div>
@@ -1099,6 +1167,7 @@ function BookmarkButton({ msg }: { msg: ChatMessage }) {
     <>
       <button
         type="button"
+        tabIndex={useRowInnerTabIndex()}
         onClick={() => { void bm.toggle(); }}
         aria-label={name}
         title={name}
@@ -1163,6 +1232,7 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
   return (
     <button
       type="button"
+      tabIndex={useRowInnerTabIndex()}
       onClick={(e) => { if (!disabled && (viaClick || e.detail === 0)) onClick(); }}
       onPointerDown={viaClick ? undefined : (e) => { e.preventDefault(); if (!disabled) onClick(); }}
       aria-label={ariaLabel ?? label}
@@ -1320,6 +1390,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
  *  recognize at a glance. When it isn't, it stays the honest plain chip:
  *  host + full URL. The href came from sanitizeUrl — http(s) only. */
 function LinkCard({ url, onBlue }: { url: string; onBlue: boolean }) {
+  const innerTab = useRowInnerTabIndex();
   let host = url;
   try { host = new URL(url).host; } catch { /* unreachable — sanitizeUrl validated */ }
   const [preview, setPreview] = useState<LinkPreviewData | null>(null);
@@ -1351,6 +1422,7 @@ function LinkCard({ url, onBlue }: { url: string; onBlue: boolean }) {
       target="_blank"
       rel="noopener noreferrer"
       dir="ltr"
+      tabIndex={innerTab}
       onClick={(e) => e.stopPropagation()} // never toggle selection underneath
       // No second surface: the bubble around this IS the card. A bordered,
       // shadowed tile inside a bordered, shadowed bubble was two containers

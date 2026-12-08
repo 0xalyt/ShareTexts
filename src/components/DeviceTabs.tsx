@@ -53,10 +53,10 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
     const unread = session.messages.filter(message => message.sender === 'partner' && message.senderParticipantId === peer.id && !readMessageIds.has(message.id)).length;
     const transferring = session.messages.some(message => messageInDeviceTab(message, peer.id) && message.attachment && ['sending', 'receiving', 'preparing', 'waiting', 'resuming'].includes(message.attachment.status ?? ''));
     const status = t(peer.link === 'connected' ? 'picker.ready' : peer.link === 'offline' ? 'picker.offline' : peer.link === 'failed' ? 'picker.failed' : peer.link === 'none' ? 'picker.idle' : 'picker.connecting');
-    return { value: peer.id, ariaLabel: `${name}, ${status}${unread ? `, ${t('tabs.unread', { n: unread })}` : ''}`, label: <span className="device-tab-label" title={`${name} · ${status}`}>
+    return { value: peer.id, ariaLabel: `${name}, ${status}${unread ? `, ${t('tabs.unread', { n: unread })}` : transferring ? `, ${t('tabs.transferring')}` : ''}`, label: <span className="device-tab-label" title={`${name} · ${status}`}>
       <Icon size={16} aria-hidden /><bdi className="device-tab-name">{name}</bdi>
       {unread > 0 ? <span className="device-tab-count" aria-hidden>{unread > 99 ? '99+' : unread}</span>
-        : transferring ? <ArrowUpDown size={12} aria-label={t('tabs.transferring')} />
+        : transferring ? <ArrowUpDown size={12} aria-hidden="true" />
         : peer.link === 'offline' || peer.link === 'failed' ? <CircleSlash size={12} aria-hidden />
         : <span className="device-tab-dot" data-connected={peer.link === 'connected'} aria-hidden />}
     </span> };

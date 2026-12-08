@@ -548,6 +548,9 @@ const en = {
   'msg.reactWith': 'React with {emoji}',
   'msg.pickReaction': 'Pick a reaction',
   'msg.removeReaction': 'Remove {emoji} reaction',
+  'msg.enterForActions': 'Press Enter for message actions',
+  'msg.addReaction': 'Add a reaction',
+  'msg.closeReactions': 'Close reactions',
   'msg.copy': 'Copy',
   'action.copy': 'Copy',
   'action.share': 'Share',
@@ -618,6 +621,13 @@ const en = {
   'command.codeCopied': 'Pairing code copied',
   'command.linkCopied': 'Room link copied',
   'command.textCopied': 'Copied to clipboard',
+  'command.shortcuts': 'Keyboard shortcuts',
+  'shortcut.palette': 'Open or close the command palette',
+  'shortcut.escape': 'Close the topmost menu or sheet',
+  'shortcut.newline': 'New line in the message',
+  'shortcut.paste': 'Paste into the message field, from anywhere in the room',
+  'shortcut.thread': 'Move between messages',
+  'shortcut.messageActions': 'Open actions for the focused message',
 
   // ── date separators / composer size hint ──────────────────────────
   'time.today': 'Today',

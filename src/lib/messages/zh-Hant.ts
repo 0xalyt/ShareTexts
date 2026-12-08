@@ -314,6 +314,16 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.room.accept": "連結",
   "hop.room.sentTitle": "看看另一台裝置",
   "hop.room.sentBody": "它正在詢問是否保持連結。請在那台裝置上接受，或用它掃描這個 QR 碼。",
+  'msg.enterForActions': '按 Enter 開啟訊息操作',
+  'msg.addReaction': '加入回應',
+  'msg.closeReactions': '關閉回應',
+  'command.shortcuts': '鍵盤快速鍵',
+  'shortcut.palette': '開啟或關閉命令面板',
+  'shortcut.escape': '關閉最上層的選單或面板',
+  'shortcut.newline': '在訊息中換行',
+  'shortcut.paste': '在房間任意位置貼上到輸入框',
+  'shortcut.thread': '在訊息之間移動',
+  'shortcut.messageActions': '開啟目前訊息的操作',
 };
 
 export default zhHant;

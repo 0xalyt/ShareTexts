@@ -253,6 +253,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.room.accept": "Associar",
   "hop.room.sentTitle": "Olhe para o seu outro dispositivo",
   "hop.room.sentBody": "Ele pergunta se deve continuar associado. Aceite lá ou leia este código com ele.",
+  'msg.enterForActions': 'Prima Enter para ver as ações da mensagem',
 };
 
 export default ptPT;

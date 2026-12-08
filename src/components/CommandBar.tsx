@@ -11,7 +11,7 @@ import {
   Send, Download, QrCode, Link as Link2, Copy,
   RefreshCw, LogOut, Smartphone,
   Sun, Moon, FileText,
-  Info, Clock,
+  Info, Clock, Keyboard,
 } from 'lucide-react';
 import { Gauge, Activity, Languages } from 'lucide-react';
 import { IconButton3D } from './IconButton3D';
@@ -74,6 +74,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const [internalOpen, setInternalOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const open = openProp ?? internalOpen;
   const setOpen = useCallback((v: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof v === 'function' ? (v as (p: boolean) => boolean)(openProp ?? internalOpen) : v;
@@ -111,6 +112,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       setQuery('');
       setIndex(0);
       setSubOpen(false);
+      setShortcutsOpen(false);
       const raf = requestAnimationFrame(() => inputRef.current?.focus());
       return () => cancelAnimationFrame(raf);
     }
@@ -128,12 +130,15 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       if (e.key === 'Escape') {
         e.preventDefault();
         if (subOpen) setSubOpen(false);
+        else if (statsOpen) setStatsOpen(false);
+        else if (diagOpen) setDiagOpen(false);
+        else if (shortcutsOpen) setShortcutsOpen(false);
         else close();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, subOpen, close]);
+  }, [open, subOpen, statsOpen, diagOpen, shortcutsOpen, close]);
 
   const commands = useMemo<Cmd[]>(() => {
     const list: Cmd[] = [];
@@ -277,6 +282,12 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         opensSub: true,
         run: () => setDiagOpen(true),
       },
+      {
+        id: 'shortcuts', label: t('command.shortcuts'), group: t('command.group.settings'),
+        icon: <Keyboard className="w-4 h-4" />, keywords: 'keyboard shortcuts keys hotkeys enter escape arrows help',
+        opensSub: true,
+        run: () => setShortcutsOpen(true),
+      },
     );
     return list;
   }, [inRoom, connected, t, lang, resolved, createSession, requestReconnect, abandonSession, setChoice, session.roomId, session.messages, session.deviceName, onSpace, onEditDeviceName]);
@@ -290,13 +301,29 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   // Keep the selection inside bounds as the filter narrows.
   useEffect(() => { setIndex(i => Math.min(i, Math.max(0, filtered.length - 1))); }, [filtered.length]);
 
+  // The active descendant must stay visible while arrowing through a list
+  // long enough to scroll — highlight without visibility is a keyboard-only
+  // dead end.
+  useEffect(() => {
+    if (!open) return;
+    const active = filtered[index];
+    if (!active) return;
+    document.getElementById(`commandbar-option-${active.id}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, filtered, index]);
+
   // Edge-aware fades for the two list views (language menu + command list):
   // armed only while the view can actually scroll, never mid-list.
   const langListRef = useScrollFade<HTMLDivElement>();
   const cmdListRef = useScrollFade<HTMLDivElement>();
 
   const runCmd = (cmd: Cmd) => {
-    if (cmd.opensSub) { if (cmd.id === 'stats') setStatsOpen(true); else if (cmd.id === 'diagnostics') setDiagOpen(true); else setSubOpen(true); return; }
+    if (cmd.opensSub) {
+      if (cmd.id === 'stats') setStatsOpen(true);
+      else if (cmd.id === 'diagnostics') setDiagOpen(true);
+      else if (cmd.id === 'shortcuts') setShortcutsOpen(true);
+      else setSubOpen(true);
+      return;
+    }
     // Close FIRST (synchronously), then run — the action targets state that
     // assumes the palette is gone, and focus restoration happens before the
     // command's own focus changes. The run lands on the NEXT frame so the
@@ -306,13 +333,41 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (subOpen || statsOpen || diagOpen) {
-      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); }
+    if (subOpen || statsOpen || diagOpen || shortcutsOpen) {
+      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); setShortcutsOpen(false); }
       return; // submenu owns the keys while open
     }
     if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % Math.max(1, filtered.length)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length)); }
     else if (e.key === 'Enter') { e.preventDefault(); const cmd = filtered[index]; if (cmd) runCmd(cmd); }
+  };
+
+  // Tab never leaves the open palette for the covered page: it wraps from
+  // the last control back to the first (and Shift+Tab the other way), the
+  // same contract the sheets' focus trap keeps.
+  const onDialogKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab') return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusable = Array.from(
+      panel.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'),
+    ).filter((el): el is HTMLElement => el instanceof HTMLElement && el.getClientRects().length > 0);
+    if (focusable.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey) {
+      if (!active || active === first || !panel.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !panel.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
   };
 
   // Group ordering for display.
@@ -337,6 +392,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
           role="dialog"
           aria-modal="true"
           aria-label={t('command.title')}
+          onKeyDown={onDialogKeyDown}
           // Backdrop click closes; clicks inside the panel stop propagation.
           onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}
         >
@@ -351,6 +407,9 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
             ) : diagOpen ? (
               /* Connection diagnostics — live route/RTT/state-machine truth. */
               <DiagnosticsPanel onBack={() => setDiagOpen(false)} />
+            ) : shortcutsOpen ? (
+              /* Keyboard shortcuts — the real ones, with the real keys. */
+              <ShortcutsPanel inRoom={inRoom} onBack={() => setShortcutsOpen(false)} />
             ) : subOpen ? (
               /* Language submenu — flat list, back with Esc/← or the header button */
               <div>
@@ -396,6 +455,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                     role="combobox"
                     aria-expanded="true"
                     aria-controls="commandbar-list"
+                    aria-activedescendant={filtered[index] ? `commandbar-option-${filtered[index].id}` : undefined}
                     className="w-full bg-transparent py-4 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted dark:placeholder:text-white/65 outline-none"
                   />
                   <kbd className="shrink-0 px-1.5 py-0.5 rounded-[8px] border border-black/[0.08] dark:border-white/[0.09] text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
@@ -413,6 +473,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                         return (
                           <button
                             key={cmd.id}
+                            id={`commandbar-option-${cmd.id}`}
                             role="option"
                             aria-selected={active}
                             onMouseEnter={() => setIndex(filtered.indexOf(cmd))}
@@ -615,6 +676,69 @@ function TransferStatsPanel({ onBack }: { onBack: () => void }) {
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Platform modifier glyph — the same one the composer format row shows. */
+const modGlyph = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? '⌘' : 'Ctrl';
+
+/**
+ * ShortcutsPanel — the keyboard map, honest by construction: every row is a
+ * shortcut the app actually wires (composer keydown handlers, the room's
+ * paste jump, the thread's roving arrows, this palette's own ⌘K). Room rows
+ * only appear in a room, because that is the only place they work.
+ */
+function ShortcutsPanel({ inRoom, onBack }: { inRoom: boolean; onBack: () => void }) {
+  const { t } = useI18n();
+  const bodyRef = useScrollFade<HTMLDivElement>();
+  // The key caps are real text, not decoration: in a shortcuts list the keys
+  // ARE the content, so screen readers must announce them with the label.
+  const kbd = (keys: string[]) => (
+    <span className="flex items-center gap-1 shrink-0">
+      {keys.map((k) => (
+        <kbd key={k} className="min-w-[26px] px-1.5 py-0.5 rounded-[8px] border border-black/[0.08] dark:border-white/[0.09] text-center text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
+          {k}
+        </kbd>
+      ))}
+    </span>
+  );
+  const rows: Array<{ keys: string[]; label: string }> = [
+    { keys: [modGlyph, 'K'], label: t('shortcut.palette') },
+    { keys: ['Esc'], label: t('shortcut.escape') },
+    ...(inRoom ? [
+      { keys: ['Enter'], label: t('composer.send') },
+      { keys: ['Shift', 'Enter'], label: t('shortcut.newline') },
+      { keys: [modGlyph, 'V'], label: t('shortcut.paste') },
+      { keys: [modGlyph, 'B'], label: t('edit.bold') },
+      { keys: [modGlyph, 'I'], label: t('edit.italic') },
+      { keys: [modGlyph, 'E'], label: t('edit.code') },
+      { keys: [modGlyph, 'Shift', 'L'], label: t('edit.list') },
+      { keys: ['↑', '↓'], label: t('shortcut.thread') },
+      { keys: ['Enter'], label: t('shortcut.messageActions') },
+    ] : []),
+  ];
+  return (
+    <div>
+      <div className="flex items-center justify-between px-4 border-b border-black/[0.05] dark:border-white/[0.06]">
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-1 -ml-2 px-2 py-3.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors"
+        >
+          <AlloSymbol name="left" size={16} /> {t('command.title')}
+        </button>
+      </div>
+      <div ref={bodyRef} className="st-scroll-fade-y max-h-[52vh] overflow-y-auto p-3">
+        <ul className="flex flex-col" aria-label={t('command.shortcuts')}>
+          {rows.map((row, i) => (
+            <li key={i} className="flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-[12px]">
+              <span className="text-[14px] text-apple-ink dark:text-white/85">{row.label}</span>
+              {kbd(row.keys)}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

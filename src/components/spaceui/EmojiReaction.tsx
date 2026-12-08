@@ -123,6 +123,9 @@ export interface EmojiReactionProps extends Omit<ComponentProps<'div'>, 'onReact
   /** Accessibility label for each palette option (defaults to the emoji
    *  name, spaced). Callers pass a localized "React with …" sentence. */
   optionLabel?: (name: string) => string;
+  /** tabIndex for the trigger button — message rows pass −1 while their row
+   *  is not the thread's active tab stop (roving tabindex). */
+  triggerTabIndex?: number;
 }
 
 export function EmojiReaction({
@@ -135,6 +138,7 @@ export function EmojiReaction({
   children,
   triggerLabel,
   optionLabel,
+  triggerTabIndex,
   ...props
 }: EmojiReactionProps) {
   const { t } = useI18n();
@@ -421,14 +425,15 @@ export function EmojiReaction({
         <Trigger
           ref={setTriggerRef}
           type={asChild ? undefined : 'button'}
+          tabIndex={triggerTabIndex}
           aria-haspopup="true"
           aria-expanded={open}
           aria-label={
             triggerLabel
               ? triggerLabel
               : open
-                ? 'Close reactions'
-                : 'Add a reaction'
+                ? t('msg.closeReactions')
+                : t('msg.addReaction')
           }
           data-testid="add-reaction"
           onPointerDown={onTriggerPointerDown}
