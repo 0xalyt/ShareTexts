@@ -6,15 +6,15 @@
  * away the one thing a 1.8 GB resume requires. IndexedDB stores File objects
  * natively and survives refreshes, restarts, and crashes.
  *
- * Three stores, one database (`sharetext-transfers`):
- *   sendables  — transferId → { name, size, type, file, savedAt }
- *                (only for in-flight SENDS; deleted on completion/cancel)
- *   states     — transferId → { status, ackedChunks, totalChunks, updatedAt }
- *                (a durable mirror of the resume floor for both directions;
- *                 WRITE-ONLY in production — see the long note at the STATES
- *                 section for why nothing may honestly read it back today)
- *   received   — [roomId, transferId] → verified bytes and checksum
- *                (retained with this device's room history)
+ * Four stores, one database (`sharetext-transfers`):
+ *   sendables    — transferId → { name, size, type, file, savedAt }
+ *                  (only for in-flight SENDS; deleted on completion/cancel)
+ *   states       — transferId → { status, ackedChunks, totalChunks, updatedAt }
+ *                  (the legacy diagnostic progress mirror; tests probe it)
+ *   opfsReceives — transferId → bit-packed OPFS receive bitmap + file metadata
+ *                  (the honest durable witness for disk-backed receive resume)
+ *   received     — [roomId, transferId] → verified bytes and checksum
+ *                  (retained with this device's room history)
  *
  * Nothing here is ever uploaded anywhere; it is local-only durability.
  * Old records are swept: sendables older than 24h and states older than 7d
@@ -22,9 +22,10 @@
  */
 
 const DB_NAME = 'sharetext-transfers';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const SENDABLES = 'sendables';
 const STATES = 'states';
+const OPFS_RECEIVES = 'opfsReceives';
 const RECEIVED = 'received';
 const RECEIVED_BUFFER_LIMIT = 64 * 1024 * 1024; // In-memory receive threshold in webrtc.ts.
 
@@ -55,6 +56,41 @@ export interface TransferStateRecord {
   updatedAt: number;
 }
 
+/**
+ * Durable witness for an incomplete OPFS-backed receive.
+ *
+ * `bitmap` is bit-packed little-endian by chunk index: bit i of byte i/8 is
+ * 1 only after that chunk has been authenticated, position-written, and the
+ * writer has acknowledged the write. It is intentionally compact — 1 bit per
+ * 128 KiB chunk, so even the protocol's 1 TB ceiling costs about 1 MiB and
+ * ordinary gigabyte transfers cost about a kilobyte. It is exact rather than
+ * a "progress percent": holes above the contiguous floor survive the restart.
+ *
+ * The row is local-only metadata, never the file bytes themselves.
+ */
+export interface OpfsReceiveStateRecord {
+  version: 1;
+  transferId: string;
+  name: string;
+  /** Exact byte size from the transfer metadata (not totalChunks × chunk). */
+  size: number;
+  mimeType: string;
+  totalChunks: number;
+  /** Bit-packed chunk positions whose writes completed. */
+  bitmap: ArrayBuffer;
+  /** First missing chunk index at the time the row was written. */
+  contiguousFloor: number;
+  /** Count of completed chunk positions, including holes above the floor. */
+  receivedChunks: number;
+  /** Plaintext bytes authenticated and written (chunk lengths summed). */
+  verifiedBytes: number;
+  /** OPFS backing file name inside the origin-private root. */
+  fileName: string;
+  /** High-water byte length expected in the OPFS file at this checkpoint. */
+  fileSize: number;
+  updatedAt: number;
+}
+
 let dbPromise: Promise<IDBDatabase> | null = null;
 
 function openDb(): Promise<IDBDatabase> {
@@ -71,6 +107,7 @@ function openDb(): Promise<IDBDatabase> {
       const db = req.result;
       if (!db.objectStoreNames.contains(SENDABLES)) db.createObjectStore(SENDABLES, { keyPath: 'transferId' });
       if (!db.objectStoreNames.contains(STATES)) db.createObjectStore(STATES, { keyPath: 'transferId' });
+      if (!db.objectStoreNames.contains(OPFS_RECEIVES)) db.createObjectStore(OPFS_RECEIVES, { keyPath: 'transferId' });
       if (!db.objectStoreNames.contains(RECEIVED)) {
         db.createObjectStore(RECEIVED, { keyPath: ['roomId', 'transferId'] }).createIndex('roomId', 'roomId');
       }
@@ -172,23 +209,14 @@ export async function pruneReceivedFiles(roomId: string, retained: string[] = []
 
 /* ----------------------- both sides: the resume floor --------------------
  *
- * WHY THIS STORE IS WRITE-ONLY IN PRODUCTION (audit verdict, investigated
- * by grepping every reader): nothing in the app reads these rows back —
- * getTransferState below is used only by scripts (verify-reload-resume.mjs
- * probes the rows as the progress truth) and support debugging. A missing
- * read-back is NOT the bug it looks like: honoring the floor after a reload
- * would be a LIE. Reload resume re-negotiates the floor live with the peer
- * (resume_query → ack in webrtc.ts) because the peer's memory is the only
- * honest witness of what it still holds. This device's in-RAM chunks died
- * with the page; even OPFS-backed survivors cannot be trusted, because the
- * bitmap recording WHICH positions landed died too, the persisted count is
- * not the contiguous prefix, and re-opening the OPFS file truncates it
- * (createWritable default). Persisting the floor is still worthwhile — as
- * diagnostic evidence of how far a transfer really got, and as the probe
- * the reload-resume tests gate on. If a future build ever honors the floor
- * for OPFS-backed receives it must first persist the contiguous prefix
- * (firstMissingBitmap), never the raw count, re-open with keepExistingData,
- * and re-verify the bytes it claims to hold.
+ * The legacy `states` rows remain a DIAGNOSTIC mirror: they store the coarse
+ * progress counter the tests poll, and they are deliberately not a resume
+ * authority (a raw count can overstate the contiguous prefix when arrivals
+ * interleave). The resume authority for disk-backed receives is the separate
+ * `opfsReceives` row below: an exact bitmap, a contiguous floor, the expected
+ * OPFS high-water size, and enough file metadata to reject a mismatched
+ * re-offer. Live resume still re-negotiates with the peer — persistence only
+ * lets THIS device tell the truth about bytes that verifiably survived locally.
  */
 
 export async function saveTransferState(st: Omit<TransferStateRecord, 'updatedAt'>): Promise<boolean> {
@@ -207,6 +235,50 @@ export async function getTransferState(transferId: string): Promise<TransferStat
 
 export async function deleteTransferState(transferId: string): Promise<void> {
   try { await withStore(STATES, 'readwrite', s => s.delete(transferId)); } catch { /* ignore */ }
+}
+
+/* ------------------ receiver-side OPFS bitmap witnesses ------------------ */
+
+/**
+ * Persist one checkpoint of an incomplete OPFS receive. This is deliberately
+ * separate from `states`: the legacy progress writer in the session layer
+ * would otherwise overwrite the exact bitmap with its coarse diagnostic row.
+ * Callers checkpoint on chunk boundaries (never once per byte/chunk in a hot
+ * loop), so false means durability is degraded but the transfer continues.
+ */
+export async function saveOpfsReceiveState(st: Omit<OpfsReceiveStateRecord, 'updatedAt'>): Promise<boolean> {
+  try {
+    await withStore(OPFS_RECEIVES, 'readwrite', s => s.put({ ...st, updatedAt: Date.now() }));
+    return true;
+  } catch { /* best-effort — reported to the caller */ return false; }
+}
+
+export async function getOpfsReceiveState(transferId: string): Promise<OpfsReceiveStateRecord | null> {
+  try {
+    const rec = await withStore<OpfsReceiveStateRecord | undefined>(OPFS_RECEIVES, 'readonly', s => s.get(transferId) as IDBRequest<OpfsReceiveStateRecord | undefined>);
+    return rec ?? null;
+  } catch { return null; }
+}
+
+export async function deleteOpfsReceiveState(transferId: string): Promise<void> {
+  try { await withStore(OPFS_RECEIVES, 'readwrite', s => s.delete(transferId)); } catch { /* best-effort */ }
+}
+
+/**
+ * Delete every OPFS witness older than `ttlMs` and return the deleted rows.
+ * The caller owns removing their OPFS backing files: this module knows the
+ * metadata store, while the WebRTC layer owns OPFS file lifecycle.
+ */
+export async function sweepExpiredOpfsReceiveStates(ttlMs: number, excludeIds?: ReadonlySet<string>): Promise<OpfsReceiveStateRecord[]> {
+  try {
+    const cutoff = Date.now() - ttlMs;
+    const all = await withStore<OpfsReceiveStateRecord[]>(OPFS_RECEIVES, 'readonly', s => s.getAll() as IDBRequest<OpfsReceiveStateRecord[]>);
+    const expired = (all || []).filter(r => r && typeof r.updatedAt === 'number' && r.updatedAt < cutoff && !excludeIds?.has(r.transferId));
+    for (const row of expired) {
+      await withStore(OPFS_RECEIVES, 'readwrite', s => s.delete(row.transferId));
+    }
+    return expired;
+  } catch { return []; }
 }
 
 /** True when IDB transfer persistence is available (all evergreen browsers). */

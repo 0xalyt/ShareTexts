@@ -9,6 +9,9 @@ import { setDataChannel } from './netStats';
 import type { RelayBinaryAssembler } from './relayBinary';
 import { currentDeviceKind } from './nearby';
 import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
+import { deleteOpfsReceiveState, getOpfsReceiveState, saveOpfsReceiveState, sweepExpiredOpfsReceiveStates, type OpfsReceiveStateRecord } from './transferStore';
+import { openOpfsSyncWriter } from './opfsSyncWriter';
+import { openOpfsStreamWriter } from './opfsStreamWriter';
 
 const loadRelayCodec = () => import('./relayBinary');
 
@@ -109,11 +112,55 @@ export function setDeviceNameOverride(name: string | null) {
  * 1 GB phone can receive a full-length movie without pressure.
  */
 const OPFS_THRESHOLD = 64 * 1024 * 1024;
+/** Production threshold is 64 MiB. A dev-only test hook lets the reload gate
+ *  exercise the same OPFS machinery with a small deterministic file; it is
+ *  inert in production builds. */
+function opfsThresholdBytes(): number {
+  if (import.meta.env.DEV) {
+    const override = (globalThis as { __SHARETEXT_OPFS_THRESHOLD_BYTES__?: unknown }).__SHARETEXT_OPFS_THRESHOLD_BYTES__;
+    if (typeof override === 'number' && Number.isSafeInteger(override) && override > 0) return override;
+  }
+  return OPFS_THRESHOLD;
+}
+// Checkpointing every 32 chunks means at most 4 MiB of progress is replayed
+// after an untimely death, while a gigabyte receive needs only ~256 tiny IDB
+// writes instead of thousands of per-chunk transactions.
+const OPFS_CHECKPOINT_CHUNKS = 32;
+const OPFS_RECEIVE_TTL = 24 * 60 * 60 * 1000;
+
+/** The small writable surface the receive loop needs. The sync worker and
+ *  the legacy FileSystemWritableFileStream fallback both satisfy it. */
+interface OpfsWritableLike {
+  write(chunk: { type: 'write'; position: number; data: ArrayBuffer }): Promise<unknown>;
+  close(): Promise<void>;
+}
 
 interface OpfsSink {
   handle: FileSystemFileHandle;
-  writable: FileSystemWritableFileStream;
-  bitmap: Uint8Array; // 1 = chunk sequence already written
+  writable: OpfsWritableLike;
+  /** 0 = absent, 1 = position-write acknowledged, 2 = reserved/in flight. */
+  bitmap: Uint8Array;
+  fileName: string;
+  /** Byte high-water mark written to the backing file (including positions
+   *  later underclaimed by the conservative restore backoff). */
+  highWater: number;
+  /** Sync access writes are in-place and may be checkpointed as durable.
+   *  The legacy stream fallback is a swap file until close(), so new bits are
+   *  NOT persisted through it; underclaiming is safe, overclaiming is not. */
+  persistProgress: boolean;
+  flush?: () => Promise<void>;
+  /** Set after the terminal close; retransmitted late chunks must not write. */
+  closed: boolean;
+  /** Completion is triggered by the unique successful-write count exactly once. */
+  completeQueued: boolean;
+}
+
+interface RestoredOpfsBytes {
+  bitmap: Uint8Array;
+  receivedChunks: number;
+  verifiedBytes: number;
+  fileSize: number;
+  floor: number;
 }
 
 /**
@@ -129,18 +176,80 @@ function canStreamToOpfs(): boolean {
   }
 }
 
-async function openOpfsSink(transferId: string, totalChunks: number): Promise<OpfsSink> {
+function opfsFileNameFor(transferId: string): string {
+  // Binary transfer ids are UUIDs emitted by bytesToUuid, so this name cannot
+  // contain a path separator. The worker validates the final shape again.
+  return `sharetext-${transferId}.bin`;
+}
+
+async function openOpfsSink(transferId: string, totalChunks: number, restored?: RestoredOpfsBytes): Promise<OpfsSink> {
+  const fileName = opfsFileNameFor(transferId);
   const dir = await navigator.storage.getDirectory();
-  const handle = await dir.getFileHandle(`sharetext-${transferId}.bin`, { create: true });
-  const writable = await handle.createWritable();
-  return { handle, writable, bitmap: new Uint8Array(totalChunks) };
+  const handle = await dir.getFileHandle(fileName, { create: true });
+  const bitmap = restored?.bitmap ?? new Uint8Array(totalChunks);
+
+  let syncError: unknown = null;
+  try {
+    const sync = await openOpfsSyncWriter(fileName, restored ? 'restore' : 'fresh');
+    return {
+      handle,
+      writable: {
+        write: ({ position, data }) => sync.write(position, data),
+        close: () => sync.close(),
+      },
+      bitmap,
+      fileName,
+      highWater: restored?.fileSize ?? 0,
+      persistProgress: true,
+      flush: () => sync.flush(),
+      closed: false,
+      completeQueued: false,
+    };
+  } catch (error) {
+    syncError = error;
+  }
+
+  try {
+    // Compatibility fallback for a browser with OPFS but without worker sync
+    // access handles. The stream itself is transactional, so the wrapper's
+    // flush() is a close/reopen commit point. Checkpoints therefore remain
+    // honest on this path too: the witness is written only after its bytes
+    // have been committed to the backing file.
+    const writable = await openOpfsStreamWriter(handle, restored ? 'restore' : 'fresh');
+    return {
+      handle,
+      writable,
+      bitmap,
+      fileName,
+      highWater: restored?.fileSize ?? 0,
+      persistProgress: true,
+      flush: () => writable.flush(),
+      closed: false,
+      completeQueued: false,
+    };
+  } catch (fallbackError) {
+    throw fallbackError instanceof Error ? fallbackError : syncError;
+  }
+}
+
+/** Close only the writer (used on unload); the backing file must survive. */
+async function closeOpfsWritable(sink: OpfsSink | null | undefined) {
+  if (!sink) return;
+  try { await sink.writable.close(); } catch { /* already closed */ }
 }
 
 /** Clean up a completed/cancelled OPFS sink — close the stream, delete the file. */
 async function closeOpfsSink(sink: OpfsSink | null | undefined) {
   if (!sink) return;
-  try { await sink.writable.close(); } catch { /* already closed */ }
-  try { await (sink.handle as any).remove({ recursive: false }); } catch { /* already gone */ }
+  await closeOpfsWritable(sink);
+  await removeOpfsFile(sink.fileName);
+}
+
+async function removeOpfsFile(fileName: string): Promise<void> {
+  try {
+    const dir = await navigator.storage.getDirectory();
+    await dir.removeEntry(fileName, { recursive: false });
+  } catch { /* already gone or locked by a live writer */ }
 }
 
 /**
@@ -165,12 +274,53 @@ function firstMissing(chunks: ArrayBuffer[]): number {
   // memory receive path), not arrived data — the ack must not overstate.
   while (i < chunks.length && chunks[i] && (chunks[i] as ArrayBuffer).byteLength > 0) i++;
   return i;
-}  /** Same prefix computation for the OPFS disk-backed bitmap. */
-  function firstMissingBitmap(bitmap: Uint8Array): number {
-    let i = 0;
-    while (i < bitmap.length && bitmap[i]) i++;
-    return i;
+}
+
+/** Same prefix computation for the OPFS disk-backed bitmap. Only state 1 is
+ *  present-on-disk; state 2 is a reservation whose write has not completed. */
+function firstMissingBitmap(bitmap: Uint8Array): number {
+  let i = 0;
+  while (i < bitmap.length && bitmap[i] === 1) i++;
+  return i;
+}
+
+function chunkLengthAt(sequence: number, fileSize: number): number {
+  return Math.max(0, Math.min(CHUNK_SIZE, fileSize - sequence * CHUNK_SIZE));
+}
+
+/** Bit-pack only acknowledged positions. In-flight reservations (2) are
+ *  deliberately zero in the durable witness: they may still fail or die. */
+function packOpfsBitmap(bitmap: Uint8Array): ArrayBuffer {
+  const packed = new Uint8Array(Math.ceil(bitmap.length / 8));
+  for (let i = 0; i < bitmap.length; i++) {
+    if (bitmap[i] === 1) packed[i >> 3] |= 1 << (i & 7);
   }
+  return packed.buffer;
+}
+
+function unpackOpfsBitmap(packed: ArrayBuffer, totalChunks: number, fileSize: number): {
+  bitmap: Uint8Array;
+  receivedChunks: number;
+  verifiedBytes: number;
+  bitmapHighWater: number;
+} | null {
+  const expectedLength = Math.ceil(totalChunks / 8);
+  if (!(packed instanceof ArrayBuffer) || packed.byteLength !== expectedLength) return null;
+  const bytes = new Uint8Array(packed);
+  const bitmap = new Uint8Array(totalChunks);
+  let receivedChunks = 0;
+  let verifiedBytes = 0;
+  let bitmapHighWater = 0;
+  for (let i = 0; i < totalChunks; i++) {
+    if ((bytes[i >> 3] & (1 << (i & 7))) !== 0) {
+      bitmap[i] = 1;
+      receivedChunks++;
+      verifiedBytes += chunkLengthAt(i, fileSize);
+      bitmapHighWater = Math.max(bitmapHighWater, Math.min((i + 1) * CHUNK_SIZE, fileSize));
+    }
+  }
+  return { bitmap, receivedChunks, verifiedBytes, bitmapHighWater };
+}
 
   /**
    * GLOBAL send-slot budget across the whole page. Multi-device fan-out means
@@ -214,8 +364,23 @@ interface PartialReceive {
   /** Resolves once the receive sink (OPFS or memory) is ready for writes. */
   ready: Promise<void>;
   received: number;
+  /** Authenticated plaintext bytes represented by `received` chunks. */
+  receivedBytes: number;
+  /** Exact metadata size when known; otherwise the grid upper bound. */
+  fileSize: number;
   total: number;
   updatedAt: number;
+  /** OPFS witness bookkeeping. Dirty means completed writes are newer than
+   *  the last checkpoint; writing/again serialize asynchronous IDB puts. */
+  opfsPersistDirty: boolean;
+  /** Successful-write epoch. A checkpoint clears `dirty` only when no newer
+   *  write arrived while its asynchronous flush/IDB transaction was in flight. */
+  opfsPersistSerial: number;
+  opfsPersistWriting: boolean;
+  opfsPersistAgain: boolean;
+  opfsPersistGeneration: number;
+  opfsPersistFailureLoud: boolean;
+  restoredFromDisk: boolean;
 }
 const partialReceives = new Map<string, PartialReceive>();
 const completedReceives = new Map<string, number>();
@@ -227,6 +392,276 @@ const completedReceives = new Map<string, number>();
 // file already accepted. Module scope, like the partial state it guards;
 // bounded, and cancelled ids are forgotten so a re-offer asks honestly.
 const acceptedFileOffers = new Set<string>();
+
+/** Metadata needed by the OPFS witness. `expectBinaryTransfer` intentionally
+ *  stays a small transport API, so the transport captures the same metadata
+ *  already flowing through it (file_offer and the decrypted chat payload). */
+interface ReceiveFileMeta {
+  name: string;
+  size: number;
+  mimeType: string;
+  updatedAt: number;
+}
+const receiveFileMeta = new Map<string, ReceiveFileMeta>();
+
+function rememberReceiveFileMeta(transferId: string, name: unknown, size: unknown, mimeType: unknown): void {
+  if (typeof transferId !== 'string' || transferId.length > 64) return;
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) return;
+  receiveFileMeta.set(transferId, {
+    name: typeof name === 'string' ? name.slice(0, 255) : '',
+    size,
+    mimeType: typeof mimeType === 'string' ? mimeType.slice(0, 128) : '',
+    updatedAt: Date.now(),
+  });
+  if (receiveFileMeta.size > 256) receiveFileMeta.delete(receiveFileMeta.keys().next().value!);
+}
+
+/** The file metadata is an application message, but it is already decrypted
+ *  inside this transport. Remembering it here avoids widening the session
+ *  layer's transfer API and covers both ordinary and multi-recipient sends. */
+function rememberAttachmentMetadata(decryptedJson: unknown): void {
+  const attachment = (decryptedJson as { attachment?: unknown } | null)?.attachment as {
+    id?: unknown; name?: unknown; size?: unknown; mimeType?: unknown;
+  } | undefined;
+  if (!attachment || typeof attachment.id !== 'string') return;
+  rememberReceiveFileMeta(attachment.id, attachment.name, attachment.size, attachment.mimeType);
+}
+
+/**
+ * Queue one serialized OPFS witness checkpoint. Snapshot first, flush second,
+ * persist third. If newer chunks land while the asynchronous flush/put is in
+ * flight, one follow-up pass is enough; completion/cancel bumps the
+ * generation so a late put can never resurrect a row after its delete.
+ */
+function queueOpfsStatePersist(transferId: string, transfer: PartialReceive, force = false): void {
+  const sink = transfer.opfs;
+  if (!sink?.persistProgress) return;
+  if (!force && !transfer.opfsPersistDirty) return;
+  if (transfer.opfsPersistWriting) {
+    transfer.opfsPersistAgain = true;
+    return;
+  }
+  transfer.opfsPersistWriting = true;
+  const generation = transfer.opfsPersistGeneration;
+  void (async () => {
+    try {
+      do {
+        transfer.opfsPersistAgain = false;
+        if (partialReceives.get(transferId) !== transfer || transfer.opfsPersistGeneration !== generation) break;
+        const liveSink = transfer.opfs;
+        const meta = receiveFileMeta.get(transferId);
+        if (!liveSink?.persistProgress || !meta) break;
+        const serial = transfer.opfsPersistSerial;
+        const bitmap = packOpfsBitmap(liveSink.bitmap);
+        const contiguousFloor = firstMissingBitmap(liveSink.bitmap);
+        const receivedChunks = transfer.received;
+        const verifiedBytes = transfer.receivedBytes;
+        const fileSize = liveSink.highWater;
+        if (liveSink.flush) {
+          try { await liveSink.flush(); } catch (error) {
+            if (!transfer.opfsPersistFailureLoud) {
+              transfer.opfsPersistFailureLoud = true;
+              diag('transfer.opfs_flush_failed', false, `${transferId.slice(0, 8)} — ${String((error as Error)?.message ?? error).slice(0, 100)}`);
+            }
+            // The snapshot was taken before this flush. If the flush did not
+            // complete, those bits are not a crash-durable witness; skipping
+            // the IDB write is conservative and honest.
+            break;
+          }
+        }
+        if (partialReceives.get(transferId) !== transfer || transfer.opfsPersistGeneration !== generation) break;
+        const ok = await saveOpfsReceiveState({
+          version: 1,
+          transferId,
+          name: meta.name,
+          size: meta.size,
+          mimeType: meta.mimeType,
+          totalChunks: transfer.total,
+          bitmap,
+          contiguousFloor,
+          receivedChunks,
+          verifiedBytes,
+          fileName: liveSink.fileName,
+          fileSize,
+        });
+        // Completion/cancel can win the race while this asynchronous flush+put
+        // is in flight. Deleting only before the put would let the older put
+        // resurrect a completed witness, so retire it again after the put has
+        // ordered itself in IndexedDB.
+        if (partialReceives.get(transferId) !== transfer || transfer.opfsPersistGeneration !== generation) {
+          void deleteOpfsReceiveState(transferId);
+          break;
+        }
+        if (ok) {
+          if (transfer.opfsPersistSerial === serial) transfer.opfsPersistDirty = false;
+        } else if (!transfer.opfsPersistFailureLoud) {
+          transfer.opfsPersistFailureLoud = true;
+          diag('transfer.opfs_state_unpersisted', false, `receiver bitmap write failed at ${transferId.slice(0, 8)}`);
+          console.error('Could not persist the OPFS receive bitmap — a restart will replay already-received bytes', transferId);
+        }
+      } while (transfer.opfsPersistAgain);
+    } finally {
+      transfer.opfsPersistWriting = false;
+    }
+  })();
+}
+
+async function discardOpfsReceiveWitness(transferId: string, fileName: string, removeFile: boolean, reason: string): Promise<null> {
+  diag('transfer.opfs_restore', false, `${transferId.slice(0, 8)} — ${reason}`);
+  await deleteOpfsReceiveState(transferId);
+  // Invalidation and the fresh writer use the same deterministic filename.
+  // Ordering the removal first prevents a fire-and-forget delete from racing
+  // the replacement file and deleting the new attempt underneath its writer.
+  if (removeFile) await removeOpfsFile(fileName);
+  return null;
+}
+
+/**
+ * Read and validate a durable OPFS witness, then make it conservative.
+ *
+ * INTEGRITY ANSWER: yes, the transfer already has final content
+ * verification. The sender computes SHA-256 over the original File and sends
+ * it as `file_hash`/metadata; `ReceivedFileIntegrity` hashes the completed
+ * Blob and only then marks the attachment Verified. Each chunk is also
+ * AES-GCM-authenticated before it is written. We therefore do not pay for
+ * restore-time sampling reads/hashes of a multi-GB file. The residual risk is
+ * not wire corruption; it is OUR bitmap overclaiming a positional write at a
+ * crash boundary. The bitmap is set only after the writer acknowledges a
+ * complete write, and the durable checkpoint is written after that, so an
+ * interrupted in-flight write is naturally absent. As belt-and-braces for a
+ * partial write exactly at the boundary, the contiguous floor is moved one
+ * chunk backwards on restore: that boundary chunk is rewritten even though
+ * its bytes are probably intact. Holes/out-of-order positions above the floor
+ * are still reused, and the final SHA-256 is the content verifier.
+ */
+async function readRestorableOpfsReceive(transferId: string, totalChunks: number): Promise<RestoredOpfsBytes | null> {
+  const row = await getOpfsReceiveState(transferId);
+  if (!row) return null;
+  const fileName = opfsFileNameFor(transferId);
+  const meta = receiveFileMeta.get(transferId);
+  const invalid = (reason: string, removeFile = true) => discardOpfsReceiveWitness(transferId, fileName, removeFile, reason);
+
+  if (row.version !== 1) return invalid('unknown witness version');
+  if (row.fileName !== fileName) return invalid('file name mismatch');
+  if (row.totalChunks !== totalChunks) return invalid('chunk count mismatch');
+  if (!Number.isSafeInteger(row.size) || row.size < 0) return invalid('invalid byte size');
+  if (!Number.isSafeInteger(row.fileSize) || row.fileSize < 0 || row.fileSize > row.size) return invalid('invalid high-water size');
+  if (meta) {
+    if (meta.size !== row.size) return invalid('offered byte size mismatch');
+    if (meta.name && row.name && meta.name !== row.name) return invalid('offered file name mismatch');
+    if ((meta.mimeType || row.mimeType) && meta.mimeType !== row.mimeType) return invalid('offered MIME mismatch');
+  }
+  if (Date.now() - row.updatedAt > OPFS_RECEIVE_TTL) return invalid('expired');
+
+  let diskSize: number;
+  try {
+    const dir = await navigator.storage.getDirectory();
+    const handle = await dir.getFileHandle(fileName, { create: false });
+    diskSize = (await handle.getFile()).size;
+  } catch {
+    return invalid('OPFS backing file missing', false);
+  }
+  // A checkpoint can lag behind acknowledged writes. Underclaiming is safe,
+  // so the physical file may be NEWER (larger) than the witness high-water;
+  // it may never be smaller, nor larger than the exact offered file size.
+  if (diskSize < row.fileSize || diskSize > row.size) return invalid('OPFS size mismatch');
+
+  const unpacked = unpackOpfsBitmap(row.bitmap, totalChunks, row.size);
+  if (!unpacked) return invalid('corrupt bitmap');
+  if (unpacked.bitmapHighWater > row.fileSize) return invalid('bitmap beyond file high-water');
+
+  const bitmap = unpacked.bitmap;
+  let receivedChunks = unpacked.receivedChunks;
+  let verifiedBytes = unpacked.verifiedBytes;
+  const floor = firstMissingBitmap(bitmap);
+  // The redundant counters are not authoritative — the bitmap is — but they
+  // are a cheap consistency witness. A row whose count, byte total, or floor
+  // disagrees with its exact bitmap is corrupt local state, not something to
+  // optimistically repair by trusting the more flattering number.
+  if (row.receivedChunks !== receivedChunks
+    || row.verifiedBytes !== verifiedBytes
+    || row.contiguousFloor !== floor) {
+    return invalid('bitmap counter mismatch');
+  }
+  if (floor > 0) {
+    const boundary = floor - 1;
+    if (bitmap[boundary] === 1) {
+      bitmap[boundary] = 0;
+      receivedChunks--;
+      verifiedBytes = Math.max(0, verifiedBytes - chunkLengthAt(boundary, row.size));
+    }
+  }
+  const safeFloor = firstMissingBitmap(bitmap);
+  return { bitmap, receivedChunks, verifiedBytes, fileSize: row.fileSize, floor: safeFloor };
+}
+
+async function openOpfsReceiveSink(transferId: string, totalChunks: number): Promise<{ sink: OpfsSink; restored: RestoredOpfsBytes | null }> {
+  const restored = await readRestorableOpfsReceive(transferId, totalChunks);
+  const sink = await openOpfsSink(transferId, totalChunks, restored ?? undefined);
+  return { sink, restored };
+}
+
+/** Best-effort checkpoint of every dirty OPFS receive (tab hide/unload). */
+function persistDirtyOpfsReceives(): void {
+  for (const [transferId, transfer] of partialReceives) {
+    if (transfer.opfs && transfer.opfsPersistDirty) queueOpfsStatePersist(transferId, transfer, true);
+  }
+}
+
+/** Delete expired witnesses and their backing files, plus orphaned old
+ *  sharetext OPFS files whose witness row is already gone. Runs opportunistically
+ *  — the normal completion/cancel paths clean up immediately. */
+async function sweepAbandonedOpfsReceives(): Promise<void> {
+  if (!canStreamToOpfs()) return;
+  const activeNames = new Set<string>();
+  for (const transfer of partialReceives.values()) {
+    if (transfer.opfs) activeNames.add(transfer.opfs.fileName);
+  }
+  // A receive still open in this page is interrupted/stalled, not abandoned:
+  // its user can still cancel or resume it. Only rows with no live owner age out.
+  const expired = await sweepExpiredOpfsReceiveStates(OPFS_RECEIVE_TTL, new Set(partialReceives.keys()));
+  for (const row of expired) {
+    if (!activeNames.has(row.fileName)) await removeOpfsFile(row.fileName);
+  }
+  try {
+    const dir = await navigator.storage.getDirectory();
+    const entries = (dir as unknown as { entries?: () => AsyncIterableIterator<[string, FileSystemHandle]> }).entries;
+    if (typeof entries !== 'function') return;
+    const cutoff = Date.now() - OPFS_RECEIVE_TTL;
+    for await (const [name, handle] of entries.call(dir)) {
+      if (!/^sharetext-[0-9a-f-]+\.bin$/i.test(name) || activeNames.has(name) || handle.kind !== 'file') continue;
+      try {
+        const file = await (handle as FileSystemFileHandle).getFile();
+        if (file.lastModified < cutoff) await dir.removeEntry(name, { recursive: false });
+      } catch { /* a live writer may hold it; the next sweep retries */ }
+    }
+  } catch { /* OPFS sweep is opportunistic */ }
+}
+
+let opfsMaintenanceInstalled = false;
+function installOpfsMaintenance(): void {
+  if (opfsMaintenanceInstalled || typeof window === 'undefined') return;
+  opfsMaintenanceInstalled = true;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') persistDirtyOpfsReceives();
+  });
+  window.addEventListener('pagehide', (event) => {
+    persistDirtyOpfsReceives();
+    // A real unload can leave the replacement page racing an exclusive OPFS
+    // access lock, so close best-effort. A bfcache pagehide is different: the
+    // same page may resume and must not find its writer silently dead.
+    if (!event.persisted) {
+      for (const transfer of partialReceives.values()) void closeOpfsWritable(transfer.opfs);
+    }
+  });
+  setTimeout(() => { void sweepAbandonedOpfsReceives(); }, 2500);
+  window.setInterval(() => { void sweepAbandonedOpfsReceives(); }, 6 * 60 * 60 * 1000);
+}
+
+// Reaping is storage hygiene, not something that should wait for the next
+// large receive: expired witnesses and orphaned sharetext OPFS files are
+// swept shortly after every app boot and then periodically.
+installOpfsMaintenance();
 
 function rememberCompletedReceive(transferId: string, total: number) {
   completedReceives.set(transferId, total);
@@ -284,9 +719,14 @@ export function clearTransferState(transferId: string) {
   orphanChunks.delete(transferId);
   completedReceives.delete(transferId);
   const p = partialReceives.get(transferId);
+  if (p) p.opfsPersistGeneration++;
   // Only clean up disk sinks that never completed — a finished OPFS file's
   // blob URL may still be live for the user to download.
   if (p && p.received < p.total) void p.ready.then(() => closeOpfsSink(p.opfs));
+  // An explicit cancel/room reset is abandonment, not an interruption: the
+  // witness and backing bytes must not resurrect on a later re-offer.
+  void deleteOpfsReceiveState(transferId);
+  receiveFileMeta.delete(transferId);
   partialReceives.delete(transferId);
   acceptedFileOffers.delete(transferId);
   sendProgress.delete(transferId);
@@ -296,12 +736,15 @@ export function clearTransferState(transferId: string) {
 /** Forget all transfer state — used on full session reset. */
 export function clearAllTransferState() {
   diag('transfer.state_cleared', true, `${partialReceives.size} partials, ${sendProgress.size} sends`);
-  for (const p of partialReceives.values()) {
+  for (const [transferId, p] of partialReceives) {
+    p.opfsPersistGeneration++;
     if (p.received < p.total) void p.ready.then(() => closeOpfsSink(p.opfs));
+    void deleteOpfsReceiveState(transferId);
   }
   partialReceives.clear();
   completedReceives.clear();
   acceptedFileOffers.clear();
+  receiveFileMeta.clear();
   sendProgress.clear();
   ackWaiters.clear();
   orphanChunks.clear();
@@ -991,6 +1434,7 @@ export class PeerManager {
       case 'file_offer': {
         if (typeof inner.transferId !== 'string' || inner.transferId.length > 64 || typeof inner.name !== 'string' || typeof inner.size !== 'number' || !Number.isSafeInteger(inner.size) || inner.size < 0) return;
         const transferId = inner.transferId;
+        rememberReceiveFileMeta(transferId, inner.name, inner.size, inner.mimeType);
         if (this.incomingFileOffers.has(transferId)) return;
         // A fresh link may be recovering a lost final acknowledgement, not
         // delivering another file. Keep the existing download intact.
@@ -1003,8 +1447,15 @@ export class PeerManager {
           if (accepted) {
             acceptedFileOffers.add(transferId);
             if (acceptedFileOffers.size > 128) acceptedFileOffers.delete(acceptedFileOffers.values().next().value!);
-            // Consent is not a byte slot. Leave queued metadata lightweight;
-            // its first chunk opens the sink when the sender actually starts.
+            // Consent is the moment a persisted receive may be restored — never
+            // before. If metadata already registered the expectation, open the
+            // sink now so the resume_query that follows acceptance can answer
+            // from the restored bitmap rather than circularly waiting for the
+            // first byte (which the sender will not send until it hears the floor).
+            const rememberedSize = receiveFileMeta.get(transferId)?.size;
+            const total = this.offeredBinaryTransfers.get(transferId)
+              ?? (typeof rememberedSize === 'number' && rememberedSize > 0 ? chunkCountForSize(rememberedSize) : undefined);
+            if (total !== undefined) this.registerBinaryTransfer(transferId, total);
           } else {
             this.offeredBinaryTransfers.delete(transferId);
           }
@@ -1035,16 +1486,47 @@ export class PeerManager {
         // know where to start. Answer with our contiguous prefix — the first
         // missing index is the safe resume point (RAM and OPFS paths alike).
         if (typeof inner.transferId !== 'string') return;
-        const partial = partialReceives.get(inner.transferId);
-        const completed = completedReceives.get(inner.transferId);
-        const prefix = completed ?? (partial
-          ? partial.opfs
+        const transferId = inner.transferId;
+        const completed = completedReceives.get(transferId);
+        let partial = partialReceives.get(transferId);
+        if (!partial && acceptedFileOffers.has(transferId)) {
+          const rememberedSize = receiveFileMeta.get(transferId)?.size;
+          const total = this.offeredBinaryTransfers.get(transferId)
+            ?? (typeof rememberedSize === 'number' && rememberedSize > 0 ? chunkCountForSize(rememberedSize) : undefined);
+          if (total !== undefined) {
+            this.registerBinaryTransfer(transferId, total);
+            partial = partialReceives.get(transferId);
+          }
+        }
+        const requestId = typeof inner.requestId === 'string' && inner.requestId.length <= 64 ? inner.requestId : undefined;
+        const answer = (prefix: number, complete: boolean) => {
+          void this.sendControl({ type: 'ack', transferId, received: prefix, complete, ...(requestId ? { requestId } : {}) });
+        };
+        if (completed !== undefined) {
+          answer(completed, true);
+          return;
+        }
+        if (!partial) {
+          answer(0, false);
+          return;
+        }
+        // OPFS restoration reads IndexedDB and reopens the backing file
+        // asynchronously. A resume query can legally arrive in that narrow
+        // window; answering zero would discard bytes we are in the middle of
+        // proving. `ready` always settles (including the memory fallback), so
+        // wait for it and then answer the honest, current contiguous floor.
+        void partial.ready.then(() => {
+          if (this.destroyed) return;
+          const live = partialReceives.get(transferId);
+          if (live !== partial) {
+            answer(0, false);
+            return;
+          }
+          const prefix = partial.opfs
             ? firstMissingBitmap(partial.opfs.bitmap)
-            : partial.chunks ? firstMissing(partial.chunks) : 0
-          : 0);
-        void this.sendControl({ type: 'ack', transferId: inner.transferId, received: prefix,
-          complete: completed !== undefined,
-          ...(typeof inner.requestId === 'string' && inner.requestId.length <= 64 ? { requestId: inner.requestId } : {}) });
+            : partial.chunks ? firstMissing(partial.chunks) : 0;
+          answer(prefix, false);
+        });
         return;
       }
       case 'file_hash':
@@ -1095,6 +1577,15 @@ export class PeerManager {
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
         this.peerFileAcks = Array.isArray(inner.features) && inner.features.includes('file-ack-v1');
         this.peerFileOffers = this.peerFileOffers === true || (Array.isArray(inner.features) && inner.features.includes('file-offer-v1'));
+        // Metadata can arrive while the hello is still in flight. Those
+        // expectations were parked instead of opening a possibly consented
+        // OPFS restore; now that the capability answer is known, activate the
+        // legacy ones immediately and the consent-gated ones only after Accept.
+        for (const [transferId, total] of [...this.offeredBinaryTransfers]) {
+          if (this.peerFileOffers === false || acceptedFileOffers.has(transferId)) {
+            this.registerBinaryTransfer(transferId, total);
+          }
+        }
         for (const done of this.relayCapabilityWaiters) done();
         if (typeof inner.name === 'string') {
           this.remoteDisplayName = inner.name;
@@ -1275,12 +1766,15 @@ export class PeerManager {
 
   public expectBinaryTransfer(transferId: string, totalChunks: number) {
     if (completedReceives.has(transferId)) return;
-    if (this.peerFileOffers === true) {
-      // Metadata/consent can lead actual bytes by many queued files. Only
-      // active bytes should consume the bounded set of receive sinks.
+    if (this.peerFileOffers !== false) {
+      // Metadata/consent can lead actual bytes by many queued files. While
+      // capability state is unknown (null), do not open an OPFS restore yet:
+      // if the peer does support consent, the durable bitmap may be read only
+      // after Accept. A legacy peer is retroactively registered when its
+      // hello proves that file-offer consent does not exist.
       this.offeredBinaryTransfers.set(transferId, totalChunks);
       if (this.offeredBinaryTransfers.size > 128) this.offeredBinaryTransfers.delete(this.offeredBinaryTransfers.keys().next().value!);
-      if (acceptedFileOffers.has(transferId) && orphanChunks.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
+      if (this.peerFileOffers === true && acceptedFileOffers.has(transferId)) this.registerBinaryTransfer(transferId, totalChunks);
       return;
     }
     this.registerBinaryTransfer(transferId, totalChunks);
@@ -1293,25 +1787,62 @@ export class PeerManager {
     // Stream to disk for large files when the browser supports it; small files
     // stay in RAM (faster, no OPFS cleanup needed). This is what lets a phone
     // receive a multi-GB movie: the file never accumulates in memory.
-    const useOpfs = totalBytes >= OPFS_THRESHOLD && canStreamToOpfs();
+    const useOpfs = totalBytes >= opfsThresholdBytes() && canStreamToOpfs();
     // An initializing disk writer has no opfs value yet; a quota fallback
     // may stay in RAM. Repeated metadata must preserve either in-flight sink.
     if (!existing || existing.total !== totalChunks) {
       let resolveReady!: () => void;
       const ready = new Promise<void>(r => { resolveReady = r; });
-      const rec: PartialReceive = useOpfs
-        ? { chunks: null, opfs: null, ready, received: 0, total: totalChunks, updatedAt: Date.now() }
-        : { chunks: new Array(totalChunks), opfs: null, ready, received: 0, total: totalChunks, updatedAt: Date.now() };
+      const exactSize = receiveFileMeta.get(transferId)?.size;
+      const rec: PartialReceive = {
+        chunks: useOpfs ? null : new Array(totalChunks),
+        opfs: null,
+        ready,
+        received: 0,
+        receivedBytes: 0,
+        fileSize: typeof exactSize === 'number' && exactSize >= 0 ? exactSize : totalBytes,
+        total: totalChunks,
+        updatedAt: Date.now(),
+        opfsPersistDirty: false,
+        opfsPersistSerial: 0,
+        opfsPersistWriting: false,
+        opfsPersistAgain: false,
+        opfsPersistGeneration: 0,
+        opfsPersistFailureLoud: false,
+        restoredFromDisk: false,
+      };
       if (useOpfs) {
+        installOpfsMaintenance();
         // Fire the sink open asynchronously; the first chunk handler awaits
-        // `ready` before writing, so nothing is lost to the race.
-        openOpfsSink(transferId, totalChunks).then(sink => {
+        // `ready` before writing, so nothing is lost to the race. Opening is
+        // also the restore boundary: the durable witness and the physical OPFS
+        // file must agree before one post-reload byte is accepted.
+        openOpfsReceiveSink(transferId, totalChunks).then(({ sink, restored }) => {
+          if (partialReceives.get(transferId) !== rec) {
+            // The LRU/cancel path may retire the record while IndexedDB and
+            // the exclusive OPFS lock are still opening. Do not leak a live
+            // writer or backing file into that already-forgotten receive.
+            void closeOpfsSink(sink);
+            resolveReady();
+            return;
+          }
           rec.opfs = sink;
+          if (restored) {
+            rec.received = restored.receivedChunks;
+            rec.receivedBytes = restored.verifiedBytes;
+            rec.restoredFromDisk = true;
+            diag('transfer.opfs_restore', true, `${transferId.slice(0, 8)} floor=${restored.floor}/${totalChunks} chunks=${restored.receivedChunks}`);
+          }
           resolveReady();
-        }).catch(() => {
-          // OPFS failed (quota?) — fall back to memory.
+          if (rec.received === totalChunks) this.finalizeOpfsReceive(transferId, rec);
+        }).catch((error) => {
+          // OPFS failed (quota, a missing/corrupt backing file, or no worker
+          // support) — this page falls back to memory for the rest of its
+          // lifetime. Memory bytes still cannot survive a browser restart.
+          diag('transfer.opfs_open_failed', false, `${transferId.slice(0, 8)} — ${String((error as Error)?.message ?? error).slice(0, 100)}`);
           rec.opfs = null;
           rec.chunks = new Array(totalChunks);
+          void deleteOpfsReceiveState(transferId);
           resolveReady();
         });
       } else {
@@ -1348,10 +1879,62 @@ export class PeerManager {
         .sort((a, b) => a[1].updatedAt - b[1].updatedAt)[0];
       if (oldest) {
         const [id, rec] = oldest;
+        rec.opfsPersistGeneration++;
         if (rec.opfs && rec.received < rec.total) void closeOpfsSink(rec.opfs);
+        void deleteOpfsReceiveState(id);
         partialReceives.delete(id);
       }
     }
+  }
+
+  /**
+   * Finalize an OPFS receive exactly once its count says every position is
+   * present. The count is only incremented after that position's sync write
+   * returns, and this close is chained behind the same FIFO writer queue, so
+   * a File is never exposed while an accepted chunk is still merely queued.
+   * The durable receive row is removed before the completion callback: after
+   * this point a reload must offer the finished file as completed-or-missing,
+   * not "resume" it by writing into a closed backing file.
+   */
+  private finalizeOpfsReceive(transferId: string, transfer: PartialReceive) {
+    const opfs = transfer.opfs;
+    if (!opfs || opfs.completeQueued) return;
+    opfs.completeQueued = true;
+    void (async () => {
+      try {
+        if (transfer.received !== transfer.total) return;
+        // The count only reaches total after every unique write has been
+        // acknowledged, so there is no still-queued chunk behind this close.
+        let file: File | null = null;
+        let lastError: unknown = null;
+        for (let attempt = 0; attempt < 2 && !file; attempt++) {
+          try {
+            if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 800));
+            await opfs.writable.close();
+            file = await opfs.handle.getFile();
+          } catch (e) {
+            lastError = e;
+          }
+        }
+        if (!file) throw lastError instanceof Error ? lastError : new Error('OPFS finalization failed');
+        opfs.closed = true;
+        transfer.opfsPersistGeneration++;
+        transfer.opfsPersistDirty = false;
+        transfer.opfsPersistAgain = false;
+        await deleteOpfsReceiveState(transferId);
+        rememberCompletedReceive(transferId, transfer.total);
+        transfer.updatedAt = Date.now();
+        scheduleOpfsSweep(opfs);
+        diag('transfer.received_complete', true, transferId.slice(0, 8));
+        this.onFileComplete?.(transferId, file);
+      } catch (e) {
+        // Leave every bitmap bit intact. A duplicate/retransmitted final chunk
+        // can re-enter finalization later; if the tab is abandoned instead,
+        // the checkpointed bytes + IndexedDB bitmap remain an honest resume.
+        opfs.completeQueued = false;
+        console.error('Failed to finalize OPFS receive', e);
+      }
+    })();
   }
 
   private async handleIncomingData(data: string | ArrayBuffer) {
@@ -1397,6 +1980,7 @@ export class PeerManager {
                 console.error("Failed to decrypt text", e);
                 return;
               }
+              rememberAttachmentMetadata(inner);
               // Legacy control packets route through the SAME table as the
               // dedicated channel — one semantics, two transports.
               if (inner && typeof (inner as { type?: unknown }).type === 'string') {
@@ -1474,16 +2058,48 @@ export class PeerManager {
 
       // Disk-backed path: mark the bitmap and stream the decrypted chunk to
       // the OPFS file at its byte offset. Out-of-order arrival is fine —
-      // position-based writes land wherever they belong.
+      // position-based sync writes land wherever they belong.
       if (transfer.opfs) {
         const opfs = transfer.opfs;
-        if (opfs.bitmap[sequence]) return; // duplicate
-        opfs.bitmap[sequence] = 1; // reserve BEFORE any await (see memory path)
+        if (opfs.closed) return;
+        if (opfs.bitmap[sequence] !== 0) return; // duplicate or in-flight reservation
+
+        let decrypted: ArrayBuffer;
         try {
-          const decrypted = await decryptBinaryChunk(payload, this.cryptoKey);
-          await opfs.writable.write({ type: 'write', position: sequence * CHUNK_SIZE, data: decrypted });
-          transfer.received++;
+          decrypted = await decryptBinaryChunk(payload, this.cryptoKey);
+        } catch (e) {
+          console.error('Failed to decrypt binary chunk', e);
+          return;
+        }
+        if (partialReceives.get(transferId) !== transfer || opfs.closed) return;
+        if (opfs.bitmap[sequence] !== 0) return; // a concurrent duplicate won the decrypt race
+
+        // Reserve BEFORE the write await, exactly like the memory path. The
+        // sync writer serializes actual writes internally; this small bitmap
+        // state machine is the receiver's dedupe/ownership record. A failed
+        // write rolls 2 back to 0, so the sender can heal the hole.
+        opfs.bitmap[sequence] = 2;
+        // The sync worker TRANSFERS `decrypted` (neutering the main-thread
+        // buffer) to avoid a per-chunk copy. Capture the plaintext length
+        // before the write; reading byteLength after the await would be zero.
+        const plaintextBytes = decrypted.byteLength;
+        const writeDone = opfs.writable.write({ type: 'write', position: sequence * CHUNK_SIZE, data: decrypted });
+        try {
+          await writeDone;
+          if (partialReceives.get(transferId) !== transfer) return;
+          opfs.bitmap[sequence] = 1;
+          opfs.highWater = Math.max(opfs.highWater, sequence * CHUNK_SIZE + plaintextBytes);
+          transfer.received = Math.min(transfer.total, transfer.received + 1);
+          // `plaintextBytes` is the number actually authenticated and written.
+          // For a well-formed sender it equals the chunk grid length; using the
+          // real length keeps the witness honest even for a malformed final chunk.
+          transfer.receivedBytes = Math.min(transfer.fileSize, transfer.receivedBytes + plaintextBytes);
           transfer.updatedAt = Date.now();
+          // The witness is dirty for lifecycle flushing after every write, but
+          // the timer/IDB checkpoint itself is cadenced. No hot-loop write is
+          // allowed to become one IndexedDB transaction per chunk.
+          transfer.opfsPersistDirty = true;
+          transfer.opfsPersistSerial++;
 
           if (this.onFileProgress) {
             this.onFileProgress(transferId, transfer.received, transfer.total);
@@ -1492,45 +2108,16 @@ export class PeerManager {
             void this.sendControl({ type: 'ack', transferId, received: firstMissingBitmap(opfs.bitmap) });
           }
           if (transfer.received % 64 === 0) diag('transfer.received', true, `${transfer.received}/${transfer.total}`);
+          if (transfer.received % OPFS_CHECKPOINT_CHUNKS === 0) queueOpfsStatePersist(transferId, transfer);
 
-          if (transfer.received === transfer.total) {
-            diag('transfer.received_complete', true, transferId.slice(0, 8));
-            // close() can fail transiently (quota pressure, a browser-internal
-            // flush race). Every byte is already written, so one retry after a
-            // beat is cheap and turns most would-be-silent losses into finishes.
-            let file = null;
-            for (let attempt = 0; attempt < 2 && !file; attempt++) {
-              try {
-                if (attempt > 0) await new Promise((r) => setTimeout(r, 800));
-                if (attempt > 0) {
-                  // a failed close() leaves the writable broken; reopen one
-                  const fresh = await opfs.handle.createWritable({ keepExistingData: true });
-                  await fresh.close();
-                } else {
-                  await opfs.writable.close();
-                }
-                file = await opfs.handle.getFile();
-              } catch (e) {
-                console.error("Failed to finalize OPFS receive", e);
-              }
-            }
-            if (file) {
-              // The File is disk-backed, so a multi-GB blob costs no extra RAM
-              // on this device. The sweep removes the OPFS backing after a
-              // grace period so storage quota isn't eaten by finished transfers.
-              rememberCompletedReceive(transferId, transfer.total);
-              transfer.updatedAt = Date.now();
-              scheduleOpfsSweep(opfs);
-              if (this.onFileComplete) this.onFileComplete(transferId, file);
-            }
-          }
+          if (transfer.received === transfer.total) this.finalizeOpfsReceive(transferId, transfer);
         } catch (e) {
           // Release the reservation: the chunk never landed on disk, so the
           // bit must not claim it did. The sender retransmits whatever the
-          // ACK floor has not passed — a transient decrypt/write failure
-          // heals instead of permanently stalling the receive.
-          opfs.bitmap[sequence] = 0;
-          console.error("Failed to decrypt binary chunk", e);
+          // ACK floor has not passed — a transient write failure heals
+          // instead of permanently stalling the receive.
+          if (opfs.bitmap[sequence] === 2) opfs.bitmap[sequence] = 0;
+          console.error('Failed to write binary chunk to OPFS', e);
         }
         return;
       }
@@ -1964,7 +2551,9 @@ export class PeerManager {
    * chunks by sequence and dedupes, so re-sending from a confirmed position
    * (rather than zero) is safe even if the peer already holds earlier chunks.
    */
-  public async sendFile(file: File, transferId: string, startIndex = 0, controller = new AbortController()) {
+  public async sendFile(file: File, transferId: string, startIndex = 0, controller = new AbortController(), consentAlreadyApproved = false) {
+    const previousController = this.transferControllers.get(transferId);
+    if (previousController && previousController !== controller) previousController.abort(new TransferInterruptedError());
     this.transferControllers.set(transferId, controller);
     const signal = controller.signal;
     const cancellation = () => signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
@@ -1982,7 +2571,7 @@ export class PeerManager {
     let start = Math.max(0, Math.min(startIndex, numChunks));
     // A surviving receiver auto-confirms its accepted offer; a fresh link
     // must ask again even when resuming from a nonzero chunk offset.
-    await this.requestFileAcceptance(file, transferId, signal);
+    if (!consentAlreadyApproved) await this.requestFileAcceptance(file, transferId, signal);
     const transferIdBytes = uuidToBytes(transferId);
     const prog: SendProgress = sendProgress.get(transferId) ?? { sentUpTo: 0, total: numChunks, acked: 0, updatedAt: Date.now() };
     prog.total = numChunks;
@@ -2192,10 +2781,20 @@ export class PeerManager {
    */
   public async resumeTransfer(metadataJson: string, file: File, transferId: string) {
     // Cancel/destroy must cover offset negotiation too, not just the byte loop.
+    // Replacing a loop for the same transfer id must retire that loop as well:
+    // two same-id ciphertext generations interleaving through relay fragments
+    // can otherwise mix slices and look like random decrypt corruption.
     const controller = new AbortController();
+    this.transferControllers.get(transferId)?.abort(new TransferInterruptedError());
     this.transferControllers.set(transferId, controller);
     try {
     await this.send(metadataJson);
+    // A browser restart intentionally clears receiver-side consent. The
+    // resume floor is consent-sensitive state too: ask the person first, and
+    // only then query which bytes they are willing to admit they still hold.
+    // Otherwise a reloaded receiver that restored an OPFS bitmap would answer
+    // zero merely because no Accept click had happened yet.
+    await this.requestFileAcceptance(file, transferId, controller.signal);
     const known = sendProgress.get(transferId)?.acked ?? 0;
     const start = await this.supportsFileAcks() ? await this.queryFileProgress(transferId, controller.signal) : await new Promise<number>((resolve) => {
       let settled = false;
@@ -2206,7 +2805,7 @@ export class PeerManager {
     });
     if (controller.signal.aborted) throw controller.signal.reason instanceof TransferInterruptedError ? controller.signal.reason : new TransferCancelledError();
     diag('transfer.resuming', true, `from chunk ${start}`);
-    await this.sendFile(file, transferId, start, controller);
+    await this.sendFile(file, transferId, start, controller, true);
     } finally {
       if (this.transferControllers.get(transferId) === controller) this.transferControllers.delete(transferId);
     }
