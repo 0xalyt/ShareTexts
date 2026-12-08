@@ -59,6 +59,55 @@ All live in `.claude/skills/<name>/SKILL.md`. Some ask before installing tools (
 
 Not installed, and why: `senlindesign/taste-skill` (no licence file), Graphify and Craft Anything (tools, not skills; install with their own CLIs if you want them: https://github.com/Graphify-Labs/graphify, https://github.com/storytold/craft-anything), Vidscribe (Apple Silicon only: https://github.com/SamuelZ12/vidscribe), Supabase skills (ShareTexts does not use Supabase), Last30Days (sends queries and person lookups to third-party APIs and stores keys in your keychain; install it for yourself if you want it: https://github.com/mvanhorn/last30days-skill). Uizze (http://uizze.com) and ThinkUI (http://thinkui.xyz) are websites, not repos; browse them for anti-slop examples.
 
+## References added from the second brief (devin-next-prompt.md)
+Garv supplied these as inspiration for specific purposes. They are catalogued here so they drive work instead of dying in chat logs. Open before copying; inspiration, not imitation, unless noted.
+
+| Reference | Intended use (Garv's words, condensed) |
+|---|---|
+| https://x.com/americosmjr/status/2124556178327814579 | Dynamic room surfaces: files/audio as individual components with their own actions, not chat bubbles — the anti-"WhatsApp for web" direction |
+| https://x.com/emilkowalski/status/2124828365823615017, https://x.com/eliakuratli/status/2124850779639181567, https://x.com/tobiadonadon_/status/2124632816701051271 | Interaction/motion craft references |
+| https://x.com/nickpyl/status/2124837342284235239 | Interactions, details, animations, working feel — study deeply |
+| https://kinetikui.singhgourav.site/docs/components/folder | Folder component ideas (folder-as-archive UI) |
+| https://bencho.dev | General exploration |
+| https://magicui.design/docs/components/animated-beam | Connection/pairing visualization candidate |
+| https://magicui.design/docs/components/animated-gradient-text, animated-circular-progress-bar, animated-grid-pattern, animated-shiny-text, avatar-circles, border-beam, dither-field, dia-text-reveal, file-tree, globe, safari, shine-border | MagicUI catalog — use sparingly, only where they earn their place; slop risk if stacked |
+| https://www.boardui.com/components/skeleton | Skeleton patterns |
+| https://reactbits.dev/get-started/index, https://ui.aceternity.com/components, https://uiland.design/explore, https://transitions.dev/library, https://ui.watermelon.sh/home, https://www.inspora.design/ | Doom-scroll inspiration libraries |
+| https://ui.aceternity.com/blocks/feature-sections/feature-grid-with-minimal-illustrations, feature-section-bento-skeletons | Feature-section candidates for landing |
+| https://ui.aceternity.com/components/images-badge, https://ui.aceternity.com/blocks/illustrations/folder-with-files | Illustration patterns |
+| https://ui.aceternity.com/blocks/cta-sections/simple-cta-with-images | CTA section shape (NOTE: the rating/avatar idea must be honest — no invented ratings, no real users' photos without consent) |
+| https://ui.aceternity.com/blocks/footers/huge-footer-with-grid | Footer direction |
+| https://uiland.design/screens/signal/screens/01f56c49-8e48-4769-af41-50ff75b29733/flows/... | Signal message flows: deleting, replying, sending, message details — UX flow patterns |
+| https://x.com/billytheboi8/status/2124872926117892348, https://x.com/UseFastlane/status/2116024172430156062 | Hero-film smooth transitions + visual/story quality bar |
+| https://x.com/bitmapstudio/status/2124906133660094712 | Motion frames to analyze with ffmpeg for the hero film |
+| https://x.com/bitmapstudio/status/2125257448344911958 | Custom sound design inspiration for launch video |
+| https://x.com/Ibelick/status/2125503167941214657 | Skill referenced for hero video |
+| https://www.checklist.design/ | Design checklists |
+| https://x.com/pontusab/status/2125238513478296021 | Performance inspiration |
+| https://x.com/karthikponna19/status/2125206045354246372 | Simplicity of language — the human, non-slop copy bar |
+| https://x.com/emilkowalski/status/2126363152254443942, https://x.com/rileybrown/status/2126431351914233943, https://www.aidesign.guide/design-systems | Design systems + craft |
+| https://x.com/nurijanian/status/2074047145859228099 | Read and judge usefulness |
+| https://x.com/BleapApp/status/2125577218797768948 | Sharing/receiving animation idea |
+| https://snapcn.dev/ or remotion | Hero-video tooling candidates |
+| https://x.com/Kubai087/status/2125808746047971329 | Icon source |
+| https://x.com/itsalexvacca/status/2125696384003371454 | Growth/distribution knowledge |
+| https://x.com/Abidur_C/status/2124984758468067518 | X/Reddit research approach for product improvement |
+| https://x.com/Abmankendrick/status/2125881099066736793 | Fable 5.2 design praise — bar for design quality |
+| https://youtu.be/icRjQePEa_A | Accessibility/keyboard usability reference |
+| https://fable-5-2-uiux-serein-az.vercel.app/#prompts | Prompt library for design improvement — apply one by one |
+| https://github.com/ayghri/i-have-adhd | ADHD-friendly design skill — install and use |
+| marked.dev MCP (config in devin-next-prompt.md) | Design-inspiration MCP — install if free; skip if payment required |
+
+## Explicit design-lead instructions from the second brief
+- Name the product, audience, and job of the screen before designing; write the plan (4-6 colors, type roles, layout, motion policy per emil's frequency/easing rules); reject generic defaults with reasons; then implement — typography, color, layout, empty/error/loading, motion, 390px width.
+- Do not invent metrics, quotes, or logos. Do not use ease-in on UI. Do not enter from scale(0). Reduced motion is gentler, not zero.
+- A hover state should never move anything around it.
+- The app must explain itself: what it is, what it does, how to use it — without onboarding tours; through intentional placement, visual hierarchy, and honest defaults.
+- Logo marquee must work on mobile and with reduced motion.
+- Micro-interactions and polish must be present in ALL required places, not islands — consistency is the anti-slop signal.
+- Test against "what if this happens, what if that happens" — polish lives in edge cases.
+- Target every user: one person, a group, an organization, a child, an old man, a person in a hurry. Every device, every browser, every network.
+
 ## Where things are in the code
 | Thing | File |
 |---|---|
