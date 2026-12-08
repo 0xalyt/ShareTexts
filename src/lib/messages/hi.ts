@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const hi: Dict = {
+  'settings.shortcuts': "कीबोर्ड शॉर्टकट",
+  'saved.previewUnavailable': "इस तस्वीर का प्रीव्यू नहीं दिखाया जा सकता। आप अब भी सहेजी गई फ़ाइल डाउनलोड कर सकते हैं।",
+  'saved.noMatches': "इस खोज से कोई सहेजा गया आइटम मेल नहीं खाता।",
+  'settings.shortcutsHint': "कीबोर्ड से आप माउस के बिना भी आगे बढ़ सकते हैं।",
   "activity.complete": "ट्रांसफ़र पूरा हुआ",
   "activity.needsAttention": "ध्यान देना ज़रूरी है",
   "activity.view": "ट्रांसफ़र देखें: {name}",

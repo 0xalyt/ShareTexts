@@ -24,6 +24,7 @@ import { MorphButton } from '/src/components/MorphButton';
 import { TransferFlight } from '/src/components/TransferFlight';
 import { SlideToConfirm } from '/src/components/SlideToConfirm';
 import { Segmented } from '/src/components/ui/Segmented';
+import { StandardSwitch } from '/src/components/StandardSwitch';
 import { Sheet } from '/src/components/ui/Sheet';
 import { PairingGuide } from '/src/components/ui/PairingGuide';
 import { ConnectHandshake } from '/src/components/ConnectHandshake';
@@ -53,6 +54,7 @@ function Fixture() {
   const [slowSurface, setSlowSurface] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [switchOn, setSwitchOn] = useState(false);
   const trigger = useRef(null);
   const feed = useRef(null);
   const resolve = useRef(null);
@@ -81,6 +83,7 @@ function Fixture() {
       <Segmented testId="tabs" label="Method" options={[{ value: 'one', label: 'One' }, { value: 'two', label: 'Two' }]} value={tab} onChange={setTab} />
       <SlideToConfirm label="Disconnect" armedLabel="Release" testId="slide" onConfirm={() => setConfirmed(n => n + 1)} />
       <output id="confirmed">{confirmed}</output>
+      <StandardSwitch checked={switchOn} onChange={setSwitchOn} ariaLabel="Test setting" testId="test-setting" />
       <button id="open" onClick={() => setOpen(true)}>Open sheet</button>
       <div id="feed" ref={feed} style={{ position: 'relative', height: 240, width: 280, marginTop: 20 }} />
       <TransferFlight feedRef={feed} progress={progress} reverse={false} name="photo.jpg" size={1024} />
@@ -168,6 +171,22 @@ try {
         assert.equal(await surface.evaluate(el => el.getAnimations().length), 0);
         await page.locator('#surface-close').click();
         await surface.waitFor({ state: 'detached' });
+        // Native keyboard activation toggles once. Drag cancellation (for
+        // example scrolling a Settings sheet) must leave the value alone.
+        const setting = page.getByTestId('test-setting');
+        await setting.focus();
+        await page.keyboard.press('Space');
+        assert.equal(await setting.getAttribute('aria-checked'), 'true');
+        await page.keyboard.press('Enter');
+        assert.equal(await setting.getAttribute('aria-checked'), 'false');
+        const box = await setting.boundingBox();
+        assert.ok(box.height >= 44, 'Switch target must fit a finger');
+        await page.mouse.move(box.x + 14, box.y + box.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width - 12, box.y + box.height / 2, { steps: 4 });
+        await setting.dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' });
+        await page.mouse.up();
+        assert.equal(await setting.getAttribute('aria-checked'), 'false', 'Canceled drag must not commit a setting');
         // Keyboard intent must settle an active pointer entrance on its own,
         // without a click/state update in the owning component.
         await page.emulateMedia({ reducedMotion: 'no-preference' });

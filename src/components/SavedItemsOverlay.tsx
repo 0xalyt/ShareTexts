@@ -93,6 +93,8 @@ function SavedImageViewer({ item, onClose, focusRef }: {
 }) {
   const { t } = useI18n();
   const url = useBlobUrl(item.blob);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  useEffect(() => setPreviewFailed(false), [url]);
 
   // Same contract as the chat's ImageViewer: while a photo owns the screen,
   // the app's Escape handler must not fire its own layer (disconnect confirm).
@@ -118,7 +120,7 @@ function SavedImageViewer({ item, onClose, focusRef }: {
       aria-label={item.filename || t('saved.typeImage')}
       onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      {url && (
+      {url && !previewFailed ? (
         <img
           src={url}
           alt={item.filename || item.text || ''}
@@ -127,9 +129,14 @@ function SavedImageViewer({ item, onClose, focusRef }: {
           // list painting and the tap (storage pressure, a reload), and the
           // default broken-image glyph on a black lightbox looks like a crash.
           // Fall back to the same file glyph the thumbnail uses.
-          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+          onError={() => setPreviewFailed(true)}
         />
-      )}
+      ) : previewFailed ? (
+        <div role="status" className="flex flex-col items-center gap-3 px-5 text-center text-white/80">
+          <FileText className="h-10 w-10" aria-hidden />
+          <p>{t('saved.previewUnavailable')}</p>
+        </div>
+      ) : null}
       <div className="mt-3 flex items-center gap-3 max-w-full">
         <span className="text-[13px] text-white/70 truncate">{item.filename || ''}</span>
         <button
@@ -149,19 +156,16 @@ function SavedImageViewer({ item, onClose, focusRef }: {
 
 function KindThumb({ item }: { item: SavedItem }) {
   const url = useBlobUrl(item.kind === 'image' ? item.blob : undefined);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  useEffect(() => setPreviewFailed(false), [url]);
   if (item.kind === 'image') {
-    return url ? (
+    return url && !previewFailed ? (
       <span className="shrink-0 w-12 h-12 rounded-[12px] overflow-hidden bg-black/[0.05] dark:bg-white/[0.06]">
         <img
           src={url}
           alt=""
           className="w-full h-full object-cover st-img-edge"
-          onError={(e) => {
-            const box = e.currentTarget.parentElement as HTMLElement | null;
-            if (!box) return;
-            box.innerHTML = '';
-            box.className = 'shrink-0 w-12 h-12 rounded-[12px] bg-apple-parchment dark:bg-apple-tile-2 flex items-center justify-center text-apple-ink-muted';
-          }}
+          onError={() => setPreviewFailed(true)}
         />
       </span>
     ) : (
@@ -569,8 +573,8 @@ export function SavedItemsOverlay({ open, onClose, returnFocusTo }: {
           </div>
         )}
         {filtered.length === 0 && (
-          <p className="py-6 text-center text-[13px] text-apple-ink-muted dark:text-white/65">
-            {t('saved.search')}: “{query.trim()}”
+          <p role="status" className="py-6 text-center text-[13px] text-apple-ink-muted dark:text-white/65">
+            {t('saved.noMatches')}
           </p>
         )}
       </>

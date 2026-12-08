@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const fr: Dict = {
+  'settings.shortcuts': "Raccourcis clavier",
+  'saved.previewUnavailable': "Impossible d’afficher cette image. Vous pouvez toujours télécharger le fichier enregistré.",
+  'saved.noMatches': "Aucun élément enregistré ne correspond à cette recherche.",
+  'settings.shortcutsHint': "Avec un clavier, vous pouvez naviguer sans utiliser la souris.",
   "activity.complete": "Transfert terminé",
   "activity.needsAttention": "Action requise",
   "activity.view": "Voir le transfert : {name}",

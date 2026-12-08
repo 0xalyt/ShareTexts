@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const ja: Dict = {
+  'settings.shortcuts': "キーボードショートカット",
+  'saved.previewUnavailable': "この画像はプレビューできません。保存したファイルは引き続きダウンロードできます。",
+  'saved.noMatches': "検索に一致する保存済みの項目はありません。",
+  'settings.shortcutsHint': "キーボードがあれば、マウスを使わずに操作できます。",
   "activity.complete": "転送完了",
   "activity.needsAttention": "確認が必要です",
   "activity.view": "転送を表示：{name}",

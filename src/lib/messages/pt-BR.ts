@@ -3,6 +3,10 @@ import type { Dict } from './types';
 export const STATUS = 'draft' as const;
 
 const pt: Dict = {
+  'settings.shortcuts': "Atalhos de teclado",
+  'saved.previewUnavailable': "Não é possível visualizar esta imagem. Você ainda pode baixar o arquivo salvo.",
+  'saved.noMatches': "Nenhum item salvo corresponde a esta busca.",
+  'settings.shortcutsHint': "Com um teclado, você pode navegar sem usar o mouse.",
   "activity.complete": "Transferência concluída",
   "activity.needsAttention": "Precisa de atenção",
   "activity.view": "Ver transferência: {name}",
