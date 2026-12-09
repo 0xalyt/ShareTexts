@@ -176,6 +176,32 @@ try {
   // Give the sender-side completion its own moment to settle.
   await sleep(1500);
 
+  // A second file, also completed on both sides: the terminal-honesty test
+  // at the end needs a synced placeholder whose bytes genuinely cannot be
+  // reached (every holder closed), without sacrificing the first file's
+  // happy-path retrieve.
+  const file2Name = `syncprobe-gone-${run}.txt`;
+  const file2Path = `audit/tmp/${file2Name}`;
+  writeFileSync(file2Path, `history-sync unreachable payload ${run}\n`.repeat(100));
+  await A.locator('input[multiple]:not([accept])').setInputFiles(file2Path);
+  await sleep(600);
+  await A.getByTestId('send').first().click();
+  await acceptIncomingFile(B, file2Name);
+  {
+    const liveMessages = (page) => page.evaluate(() =>
+      window.__sharetextDebug?.getMessages?.() ?? []).catch(() => []);
+    const started = Date.now();
+    let done = false;
+    while (Date.now() - started < 30_000) {
+      const live = await liveMessages(B);
+      const fileMsg = live.find((m) => m.attachment?.name === file2Name);
+      if (fileMsg?.attachment?.status === 'complete') { done = true; break; }
+      await sleep(400);
+    }
+    pass('second file transfer completes on B before the join', done);
+  }
+  await sleep(1500);
+
   // ------------------------------------------------------------------
   // 2. Fresh blind context C joins: history must arrive — interrupted
   //    mid-sync first, then resumed exactly once.
@@ -203,15 +229,33 @@ try {
   // Close C as soon as ANY filler renders — at that point at most the first
   // batch or two of a many-batch stream has landed: genuinely mid-sync.
   let interruptedPartial = 0;
+  let sawSyncIndicator = false;
+  let syncIndicatorText = '';
   {
     const started = Date.now();
     let sawFiller = false;
     while (Date.now() - started < 25_000) {
+      // The syncing affordance is the whole point of this window: while
+      // batches are still streaming it must be visible, calm, and counting.
+      if (!sawSyncIndicator) {
+        const probe = await C.evaluate(() => {
+          const el = document.querySelector('[data-testid="history-sync-indicator"]');
+          if (!el) return null;
+          const rect = el.getBoundingClientRect();
+          return { visible: rect.width > 0 && rect.height > 0, text: el.textContent || '' };
+        }).catch(() => null);
+        if (probe?.visible) { sawSyncIndicator = true; syncIndicatorText = probe.text; }
+      }
       const count = await renderedCount(C, `filler-0-${run}`).catch(() => 0);
       if (count > 0) { sawFiller = true; break; }
       await sleep(150);
     }
     pass('sync begins streaming to the blind joiner', sawFiller);
+    pass('syncing affordance is visible while history streams', sawSyncIndicator,
+      syncIndicatorText ? `text="${syncIndicatorText}"` : 'never appeared mid-stream');
+    pass('syncing affordance counts honestly (received of total)',
+      sawSyncIndicator && /syncing history/i.test(syncIndicatorText) && /\d+\s*of\s*\d+/.test(syncIndicatorText),
+      `text="${syncIndicatorText}"`);
     if (sawFiller) {
       interruptedPartial = await C.evaluate(() =>
         document.querySelectorAll('[data-message-row]').length).catch(() => 0);
@@ -249,6 +293,19 @@ try {
   }
   pass('full history converges after resume', converged,
     converged ? `${allExpected.length} messages` : 'timeout');
+
+  // The affordance is a syncing-only truth: once the sync resolves it must
+  // be gone — never a permanent banner, never a leftover "syncing" claim.
+  {
+    const started = Date.now();
+    let gone = false;
+    while (Date.now() - started < 10_000) {
+      const present = await C.evaluate(() => !!document.querySelector('[data-testid="history-sync-indicator"]')).catch(() => false);
+      if (!present) { gone = true; break; }
+      await sleep(300);
+    }
+    pass('syncing affordance disappears once syncing completes', gone);
+  }
 
   await sleep(1200);
   const storedC = await storedMessages(C);
@@ -321,6 +378,46 @@ try {
     `status=${fileLater?.attachment?.status}`);
 
   // ------------------------------------------------------------------
+  // 3b. The retrieve UI: the placeholder offers an explicit Retrieve
+  //     action; tapping it — and only tapping it — brings the bytes.
+  // ------------------------------------------------------------------
+  {
+    // Locate the bubble by its file name, then the action inside it.
+    const bubble = C.locator('[data-message-row]', { hasText: fileName }).first();
+    const retrieveBtn = bubble.getByTestId('retrieve-transfer');
+    let retrieveVisible = false;
+    try {
+      await retrieveBtn.waitFor({ state: 'visible', timeout: 8_000 });
+      retrieveVisible = true;
+    } catch { /* assertion below reports it */ }
+    pass('synced file bubble offers an explicit retrieve action', retrieveVisible);
+
+    if (retrieveVisible) {
+      await retrieveBtn.click();
+      // The bytes must now actually arrive — served by a room peer through
+      // the existing resend machinery, consent already given by the tap.
+      const started = Date.now();
+      let arrived = false;
+      let endStatus = '';
+      while (Date.now() - started < 45_000) {
+        const live = await C.evaluate(() => window.__sharetextDebug?.getMessages?.() ?? []).catch(() => []);
+        const fm = live.find((m) => m.attachment?.name === fileName);
+        endStatus = fm?.attachment?.status ?? 'absent';
+        if (endStatus === 'complete' && fm.attachment.url) { arrived = true; break; }
+        await sleep(500);
+      }
+      pass('explicit retrieve brings the bytes (no sheet, no second question)', arrived, `end status=${endStatus}`);
+      // The completed bubble must offer the normal download path now.
+      let downloadVisible = false;
+      try {
+        await bubble.getByTestId('transfer-download').waitFor({ state: 'visible', timeout: 8_000 });
+        downloadVisible = true;
+      } catch { /* reported below */ }
+      pass('retrieved file shows the completed-file download action', downloadVisible);
+    }
+  }
+
+  // ------------------------------------------------------------------
   // 4. Legacy peers: no feature in the hello → the exact pre-sync behavior.
   //    Strip history-sync-v1 from the runtime feature list of BOTH room
   //    peers (private statics are TypeScript-only; the runtime class field
@@ -330,13 +427,16 @@ try {
   // Isolation: C is now a history-holding room member with the feature
   // intact — a joining device would sync from C even with A and B stripped
   // (correct mesh behavior, wrong test). The legacy question is only
-  // answerable in a room where NO peer advertises the feature.
-  info('closing the third device before the legacy phase');
-  await contextC.close().catch(() => {});
-  await sleep(1000);
-  info('stripping history-sync-v1 from both peers to simulate legacy builds');
+  // answerable in a room where NO peer advertises the feature, so C is
+  // stripped along with them — closing it would work too, but C must stay
+  // alive for the terminal-honesty retrieve test after the legacy phase.
+  info('stripping history-sync-v1 from all three peers to simulate legacy builds');
   const strip = async (page) => page.evaluate(() => {
-    const pm = window.__sharetextDebug?.peerManager?.();
+    // FEATURES is static on the class — one instance is enough, from any
+    // link. A mesh-only page (the blind joiner) has no classic manager, so
+    // reach into the mesh links when the classic ref is empty.
+    const pm = window.__sharetextDebug?.peerManager?.()
+      ?? (window.__sharetextDebug?.pcmLinks?.() ?? []).map((pid) => window.__sharetextDebug?.pcmPeer?.(pid)).find(Boolean);
     if (!pm) return 'no-pm';
     const ctor = pm.constructor;
     if (!Array.isArray(ctor.FEATURES)) return 'no-features';
@@ -346,7 +446,8 @@ try {
   });
   const stripA = await strip(A);
   const stripB = await strip(B);
-  info(`feature strip results: A=${stripA} B=${stripB}`);
+  const stripC = await strip(C);
+  info(`feature strip results: A=${stripA} B=${stripB} C=${stripC}`);
 
   const contextD = await browser.newContext();
   const D = await contextD.newPage();
@@ -356,8 +457,8 @@ try {
   const storedD = await storedMessages(D);
   const legacyLeak = storedD.filter((m) => allExpected.some((text) => m.text === text)).length;
   pass('legacy-peer join receives no history (pre-sync behavior exactly)',
-    stripA === 'stripped' && stripB === 'stripped' && legacyLeak === 0,
-    `leaked=${legacyLeak} stripA=${stripA} stripB=${stripB}`);
+    stripA === 'stripped' && stripB === 'stripped' && stripC === 'stripped' && legacyLeak === 0,
+    `leaked=${legacyLeak} stripA=${stripA} stripB=${stripB} stripC=${stripC}`);
   const dRender = await renderedCount(D, probes[0].split('\n')[0]);
   pass('legacy-peer room renders empty of history', dRender === 0, `rows=${dRender}`);
   await contextD.close().catch(() => {});
@@ -369,6 +470,61 @@ try {
   const legacyLiveMs = await waitForText(B, legacyLive, 15_000);
   pass('live traffic unaffected on feature-stripped links', legacyLiveMs !== null,
     legacyLiveMs === null ? 'timeout' : `${legacyLiveMs}ms`);
+
+  // ------------------------------------------------------------------
+  // 5. Terminal honesty: every byte-holder is gone. Tapping Retrieve on
+  //    the second file's placeholder must END — never spin forever — with
+  //    words that do not claim the bytes are gone when they are merely
+  //    unreachable, and a way to try again when a device returns.
+  // ------------------------------------------------------------------
+  info('closing both byte-holding devices; the room behind C is empty');
+  await contextA.close().catch(() => {});
+  await contextB.close().catch(() => {});
+  await sleep(2500);
+  {
+    const bubble = C.locator('[data-message-row]', { hasText: file2Name }).first();
+    const retrieveBtn = bubble.getByTestId('retrieve-transfer');
+    let retrieveVisible = false;
+    try {
+      await retrieveBtn.waitFor({ state: 'visible', timeout: 8_000 });
+      retrieveVisible = true;
+    } catch { /* reported below */ }
+    pass('unreachable file placeholder still offers the explicit retrieve action', retrieveVisible);
+    if (retrieveVisible) {
+      await retrieveBtn.click();
+      // Worst case is the bounded answer-wait per candidate: send-failures
+      // advance fast, silent voids cost the honest timeout each. Either way
+      // the chain must END inside this budget.
+      const started = Date.now();
+      let terminal = '';
+      let note = '';
+      while (Date.now() - started < 60_000) {
+        const live = await C.evaluate(() => window.__sharetextDebug?.getMessages?.() ?? []).catch(() => []);
+        const fm = live.find((m) => m.attachment?.name === file2Name);
+        terminal = fm?.attachment?.status ?? 'absent';
+        note = fm?.attachment?.note ?? '';
+        if (terminal === 'complete' || terminal === 'failed') break;
+        await sleep(500);
+      }
+      pass('retrieve with no byte-holders terminates (never spins forever)',
+        terminal === 'failed' && ['resend-unavailable', 'resend-unreachable', 'resend-no-answer'].includes(note),
+        `end status=${terminal} note=${note}`);
+      // The words on the bubble must be the honest kind: unreachable or
+      // unanswered — or definitively unavailable — never a success claim.
+      const bubbleText = (await bubble.textContent().catch(() => '')) || '';
+      pass('terminal retrieve wording is honest',
+        /couldn't reach the other device|no answer from the other device|no longer has this file/i.test(bubbleText),
+        `bubble="${bubbleText.slice(0, 120)}"`);
+      // Because unreachable is not a verdict on the bytes, a way back must
+      // exist: the retry action stays on the bubble.
+      let retryVisible = false;
+      try {
+        await bubble.getByTestId('retry').waitFor({ state: 'visible', timeout: 8_000 });
+        retryVisible = true;
+      } catch { /* reported below */ }
+      pass('terminal retrieve stays retryable for when a device returns', retryVisible);
+    }
+  }
 
   // ------------------------------------------------------------------
   // Console hygiene: no page errors anywhere.
