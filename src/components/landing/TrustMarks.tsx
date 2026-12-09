@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import { Code, Globe, Server, Timer, type LucideIcon } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
+import type { MsgKey } from '../../lib/messages/types';
 
 function TrustEmblem({ children }: { children: ReactNode }) {
   return (
@@ -67,21 +69,38 @@ const MARKS = [
   { wordmark: 'ZERO-KNOWLEDGE CIRCLES', captionKey: 'home.trust.zk.caption', Emblem: BlindEyeEmblem },
 ] as const;
 
+const PILLS: Array<{ key: MsgKey; Icon: LucideIcon }> = [
+  { key: 'home.trust.pill.publicCode', Icon: Code },
+  { key: 'home.trust.pill.noInstall', Icon: Globe },
+  { key: 'home.trust.pill.selfHost', Icon: Server },
+  { key: 'home.trust.pill.spaceExpiry', Icon: Timer },
+];
+
 export function TrustMarks() {
   const { t } = useI18n();
   return (
     <section className="landing-trust" aria-label={t('home.trust.aria')} data-testid="trust-marks">
-      <ul className="landing-trust-list">
-        {MARKS.map(({ wordmark, captionKey, Emblem }) => (
-          <li className="landing-trust-mark" key={wordmark}>
-            <Emblem />
-            <span className="landing-trust-copy">
-              <span className="landing-trust-wordmark" lang="en" dir="ltr">{wordmark}</span>
-              <span className="landing-trust-caption">{t(captionKey)}</span>
-            </span>
-          </li>
-        ))}
-      </ul>
+      <div className="landing-trust-content">
+        <ul className="landing-trust-list">
+          {MARKS.map(({ wordmark, captionKey, Emblem }) => (
+            <li className="landing-trust-mark" key={wordmark}>
+              <Emblem />
+              <span className="landing-trust-copy">
+                <span className="landing-trust-wordmark" lang="en" dir="ltr">{wordmark}</span>
+                <span className="landing-trust-caption">{t(captionKey)}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+        <ul className="landing-trust-pills">
+          {PILLS.map(({ key, Icon }) => (
+            <li key={key}>
+              <Icon aria-hidden="true" />
+              <span>{t(key)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
       <a className="landing-trust-verify" href="/docs#privacy">{t('home.trust.verify')}</a>
     </section>
   );

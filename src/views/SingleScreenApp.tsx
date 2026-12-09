@@ -1809,72 +1809,89 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     </AnimatePresence>
     </div>
   );
-  const footerNode = (
-    <footer data-testid="landing-footer" className="shrink-0 mt-4 border-t border-black/[0.06] px-6 pt-8 pb-[max(env(safe-area-inset-bottom),24px)] dark:border-white/[0.08] sm:pt-10 sm:pb-8 lg:px-8 2xl:px-12">
-      {/* The front door's footer (DESIGN.md §20d): text links only. No icon
-          row, no social buttons, no marketing band. Every link keeps a 44px
-          hit area even though the label is 13px — that is what closes B20.
+  const landingFooterGroups: Array<{ heading: string; links: Array<{ label: string; href: string; external?: boolean }> }> = [
+    {
+      heading: t('footer.useIt'),
+      links: [
+        { label: t('footer.open'), href: '/' },
+        { label: t('footer.browserSharing'), href: '/browser-sharing' },
+        { label: t('footer.supportedDevices'), href: '/guides/supported-devices.html' },
+      ],
+    },
+    {
+      heading: t('nav.guides'),
+      links: [
+        { label: t('footer.iphoneWindows'), href: '/iphone-to-windows' },
+        { label: t('footer.androidIphone'), href: '/android-to-iphone' },
+        { label: t('footer.allGuides'), href: '/guides' },
+      ],
+    },
+    {
+      heading: t('footer.read'),
+      links: [
+        { label: t('nav.docs'), href: '/docs' },
+        { label: t('nav.about'), href: '/about' },
+        { label: t('nav.changelog'), href: '/changelog' },
+      ],
+    },
+    {
+      heading: t('footer.legal'),
+      links: [
+        { label: t('nav.privacy'), href: '/privacy' },
+        { label: t('nav.terms'), href: '/terms' },
+        { label: t('footer.report'), href: 'https://x.com/0xalyt', external: true },
+      ],
+    },
+  ];
 
-          Two things changed in this pass: the container is now the same
-          1200px / px-8 column as the header and the hero (it was px-6 of a
-          6xl box, so the brand sat ~80px left of everything above it), and
-          the link row is a real <nav> with a name that describes it — it
-          used to be labelled with the footer.language string, which told a
-          screen reader the wrong thing about the links inside it. */}
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-8">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between sm:gap-10">
-          <div className="flex min-w-0 flex-col gap-3">
+  const footerNode = (
+    <footer data-testid="landing-footer" className="shrink-0 mt-4 overflow-hidden border-t border-black/[0.06] px-6 pt-16 pb-[max(env(safe-area-inset-bottom),24px)] dark:border-white/[0.08] sm:pb-8 lg:px-8 2xl:px-12">
+      {/* The landing footer is the front door's map: real routes only, quiet
+          columns, and a large monochrome wordmark. App surfaces keep the
+          compact footer below. */}
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col">
+        <div className="grid gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] lg:gap-16">
+          <div className="flex min-w-0 flex-col gap-4">
             <BrandLockup className="self-start" />
-            <p className="max-w-[34ch] text-[13px] font-normal leading-relaxed text-apple-ink-muted dark:text-white/65">
+            <p className="max-w-[34ch] text-sm font-normal leading-relaxed text-apple-ink-muted dark:text-white/65">
               {t('footer.trust')}
             </p>
-            {/* The one line that answers "will this work on MY things?"
-                without a support page. Same dot + wording as the long-form
-                footer, so the two footers describe one product. */}
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-normal text-apple-ink-muted dark:text-white/65">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-success" aria-hidden />
-              iPhone · Android · Windows · macOS · Linux
-            </p>
           </div>
-          {/* A two-column phone grid gives translated labels room to wrap
-              without squeezing targets. Desktop links form a quiet group. */}
-          <nav aria-label={t('footer.read')} className="grid w-full grid-cols-2 gap-x-6 sm:flex sm:w-auto sm:max-w-[55%] sm:flex-wrap sm:justify-end sm:gap-x-6">
-            {[
-              { label: t('nav.docs'), href: '/docs' },
-              { label: t('nav.guides'), href: '/guides' },
-              { label: t('nav.about'), href: '/about' },
-              { label: t('nav.privacy'), href: '/privacy' },
-              { label: t('nav.terms'), href: '/terms' },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-apple-ink-muted decoration-[1px] underline-offset-[5px] transition-colors hover:text-apple-ink hover:underline dark:text-white/60 dark:hover:text-white"
-              >
-                <span className="min-w-0 break-words [hyphens:auto]">{item.label}</span>
-              </a>
+          <nav aria-label={t('footer.navigation')} className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4">
+            {landingFooterGroups.map(group => (
+              <div key={group.heading} className="min-w-0">
+                <h3 className="text-xs font-semibold uppercase tracking-widest text-apple-ink dark:text-white/80">{group.heading}</h3>
+                <ul className="mt-3 space-y-1">
+                  {group.links.map(item => (
+                    <li key={item.href + item.label}>
+                      <a
+                        href={item.href}
+                        target={item.external ? '_blank' : undefined}
+                        rel={item.external ? 'noreferrer' : undefined}
+                        className="inline-flex min-h-[44px] min-w-[44px] items-center text-sm font-medium text-apple-ink-muted decoration-[1px] underline-offset-[5px] hover:text-apple-ink hover:underline dark:text-white/60 dark:hover:text-white"
+                      >
+                        <span className="min-w-0 break-words [hyphens:auto]">{item.label}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ))}
           </nav>
         </div>
-        {/* Let the utility row wrap naturally; never compress its targets. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-black/[0.05] pt-4 dark:border-white/[0.06]">
+        <div aria-hidden="true" className="mt-16 select-none whitespace-nowrap text-center text-5xl font-semibold leading-none tracking-tight text-black/[0.05] dark:text-white/[0.06] sm:text-7xl lg:text-8xl">
+          ShareTexts
+        </div>
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-black/[0.05] pt-4 dark:border-white/[0.06]">
           <div className="flex flex-wrap items-center gap-x-5">
-            {/* The current language, named, opening the same sheet the header
-                uses — so a visitor never has to hunt for the switcher. */}
             <span className="inline-flex min-h-[44px] items-center">
               <LanguageMenu inline />
             </span>
-            {/* The maker sits with the language control, not across the row
-                with the copyright: both are "who and how you read this
-                page", and the © line stays alone on the right instead of
-                balancing a face against a paragraph. */}
             <XProfileLink />
-            {/* Only renders when the browser can truly install in one tap,
-                so it is a real option rather than a permanent teaser. */}
             <InstallLink />
           </div>
           <span className="flex shrink-0 items-center gap-3">
-            <span className="text-[12px] font-medium leading-none text-apple-ink-muted dark:text-white/70">
+            <span className="text-xs font-medium leading-none text-apple-ink-muted dark:text-white/70">
               © {new Date().getFullYear()} ShareTexts
             </span>
           </span>
