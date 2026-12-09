@@ -27,7 +27,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from Android to Mac","item":"https://sharetexts.online/android-to-mac"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do I need to install an Android app?","acceptedAnswer":{"@type":"Answer","text":"No. Chrome or another modern browser on the Android phone is enough."}},{"@type":"Question","name":"Does Quick Share work on a Mac?","acceptedAnswer":{"@type":"Answer","text":"macOS does not include a Quick Share receiver. Quick Share for Windows is for Windows PCs, not Macs."}},{"@type":"Question","name":"Can the Mac send something back?","acceptedAnswer":{"@type":"Answer","text":"Yes. After the room connects, either device can send text, links, photos, videos, or files from the same composer."}},{"@type":"Question","name":"Do the devices need the same network?","acceptedAnswer":{"@type":"Answer","text":"No. They need internet access, but they do not need to share Wi-Fi."}},{"@type":"Question","name":"Is the file uploaded to a cloud drive first?","acceptedAnswer":{"@type":"Answer","text":"No cloud-drive upload step is required. Live rooms are temporary and encrypted in transit; encrypted traffic uses the relay when a direct connection is not possible."}}]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from Android to Mac","item":"https://sharetexts.online/android-to-mac"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do I need to install an Android app?","acceptedAnswer":{"@type":"Answer","text":"No. Chrome or another modern browser on the Android phone is enough."}},{"@type":"Question","name":"Does Quick Share work on a Mac?","acceptedAnswer":{"@type":"Answer","text":"Sometimes. Quick Share can send to a Mac from supported Android phones when both devices are nearby. Set Apple device sharing to “Everyone for 10 minutes” on the Mac. macOS does not include a general Quick Share receiver, and unsupported Android phones cannot use that path."}},{"@type":"Question","name":"Can the Mac send something back?","acceptedAnswer":{"@type":"Answer","text":"Yes. After the room connects, either device can send text, links, photos, videos, or files from the same composer."}},{"@type":"Question","name":"Do the devices need the same network?","acceptedAnswer":{"@type":"Answer","text":"No. They need internet access, but they do not need to share Wi-Fi."}},{"@type":"Question","name":"Is the file uploaded to a cloud drive first?","acceptedAnswer":{"@type":"Answer","text":"No cloud-drive upload step is required. Live rooms are temporary and encrypted in transit; encrypted traffic uses the relay when a direct connection is not possible."}}]}]}</script>
 </head>
 <body>
   <header class="header"><div class="header-inner">
@@ -47,16 +47,16 @@
         <span aria-current="page">How to send files from Android to Mac</span>
       </nav>
       <h1>How to send files from Android to Mac</h1>
-      <p class="subtitle">Open sharetexts.online in Chrome on the Android phone and in a browser on the Mac. Choose Send on Android, join from the Mac with the QR code or six-digit code, then send the item. Download it on the Mac when it arrives.</p>
+      <p class="subtitle">If the Android phone supports direct sharing to Apple devices and both devices are nearby, use that built-in path. Otherwise open sharetexts.online in the Android and Mac browsers, choose Send on Android, join from the Mac with the QR code or six-digit code, then download the item.</p>
       <div class="callout">
         <p><strong>Quick answer:</strong> open <a href="/">ShareTexts</a> in both browsers, choose Send on one device, join with the QR code or six-digit code on the other, then send and save the item. No account is needed.</p>
       </div>
 
-      <h2>Why Android and Mac do not meet natively</h2>
-      <p>AirDrop only works between Apple devices. Quick Share has a Windows app, but macOS does not include a Quick Share receiver. A USB cable can work with extra software, but it is still a cable and another tool to trust.</p>
+      <h2>Why support depends on the phone</h2>
+      <p>macOS does not include a general Quick Share receiver. Some supported Android phones can still send nearby to a Mac through Apple's built-in sharing after the Mac is made visible to everyone for 10 minutes. Check the Android model before relying on that path.</p>
 
       <h2>What ShareTexts uses instead</h2>
-      <p>Chrome on Android and Safari, Chrome, Edge, or Firefox on the Mac already know how to use the web. The room pairs those browsers with a QR code, link, or six digits; no account is created.</p>
+      <p>Chrome on Android and Safari, Chrome, Edge, or Firefox on the Mac already know how to use the web. The room pairs those browsers with a QR code, link, or six digits; no account is created. It also works when the phone is unsupported or the devices are not nearby.</p>
 
       <h2>Before you send a large video</h2>
       <p>Keep the Android browser and the Mac browser open and awake until the transfer finishes. Browser memory, free storage, and network stability matter more than the file type.</p>
@@ -73,7 +73,7 @@
       <h3>Do I need to install an Android app?</h3>
       <p>No. Chrome or another modern browser on the Android phone is enough.</p>
       <h3>Does Quick Share work on a Mac?</h3>
-      <p>macOS does not include a Quick Share receiver. Quick Share for Windows is for Windows PCs, not Macs.</p>
+      <p>Sometimes. Quick Share can send to a Mac from supported Android phones when both devices are nearby. Set Apple device sharing to “Everyone for 10 minutes” on the Mac. macOS does not include a general Quick Share receiver, and unsupported Android phones cannot use that path.</p>
       <h3>Can the Mac send something back?</h3>
       <p>Yes. After the room connects, either device can send text, links, photos, videos, or files from the same composer.</p>
       <h3>Do the devices need the same network?</h3>
@@ -90,6 +90,7 @@
           <a href="/android-to-iphone">Android to iPhone</a>
           <a href="/phone-to-laptop-without-cable">Phone to laptop without a cable</a>
           <a href="/browser-sharing">Browser sharing compared</a>
+          <a href="/guides/compare-quick-share.html">Compare Quick Share</a>
         </div>
       </section>
     </article>

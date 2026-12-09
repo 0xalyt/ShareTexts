@@ -27,7 +27,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from Android to iPhone","item":"https://sharetexts.online/android-to-iphone"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do both phones need an app?","acceptedAnswer":{"@type":"Answer","text":"No. Both phones can use the browser they already have."}},{"@type":"Question","name":"Can the iPhone send back to Android?","acceptedAnswer":{"@type":"Answer","text":"Yes. After the room connects, either phone can send from the same composer."}},{"@type":"Question","name":"Do the phones need the same Wi-Fi network?","acceptedAnswer":{"@type":"Answer","text":"No. They need internet access, but they can be on different networks."}},{"@type":"Question","name":"Will photos keep their original quality?","acceptedAnswer":{"@type":"Answer","text":"ShareTexts sends the file the browser receives without compressing it. The phone picker may offer a converted or resized version before ShareTexts receives the selection."}},{"@type":"Question","name":"Is the room permanent?","acceptedAnswer":{"@type":"Answer","text":"No. A live room is temporary. Save received items you want to keep before closing it."}}]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from Android to iPhone","item":"https://sharetexts.online/android-to-iphone"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do both phones need an app?","acceptedAnswer":{"@type":"Answer","text":"No. Both phones can use the browser they already have."}},{"@type":"Question","name":"Can Quick Share do this without a browser?","acceptedAnswer":{"@type":"Answer","text":"Yes, on supported Android phones when both devices are nearby. Set Apple device sharing to “Everyone for 10 minutes” on the iPhone and accept the transfer there. Unsupported Android phones do not have that path."}},{"@type":"Question","name":"Can the iPhone send back to Android?","acceptedAnswer":{"@type":"Answer","text":"Yes. After the room connects, either phone can send from the same composer."}},{"@type":"Question","name":"Do the phones need the same Wi-Fi network?","acceptedAnswer":{"@type":"Answer","text":"No. They need internet access, but they can be on different networks."}},{"@type":"Question","name":"Will photos keep their original quality?","acceptedAnswer":{"@type":"Answer","text":"ShareTexts sends the file the browser receives without compressing it. The phone picker may offer a converted or resized version before ShareTexts receives the selection."}},{"@type":"Question","name":"Is the room permanent?","acceptedAnswer":{"@type":"Answer","text":"No. A live room is temporary. Save received items you want to keep before closing it."}}]}]}</script>
 </head>
 <body>
   <header class="header"><div class="header-inner">
@@ -47,16 +47,16 @@
         <span aria-current="page">How to send files from Android to iPhone</span>
       </nav>
       <h1>How to send files from Android to iPhone</h1>
-      <p class="subtitle">Open sharetexts.online on both phones. Choose Send on the Android phone, join from the iPhone with the QR code or six-digit code, then choose the item. Save or download it on the iPhone when it arrives. Keep both browser tabs open until the transfer finishes.</p>
+      <p class="subtitle">If the Android phone supports direct sharing to Apple devices and both phones are nearby, use that built-in path. Otherwise open sharetexts.online on both phones, choose Send on Android, join from the iPhone with the QR code or six-digit code, then send and save the item.</p>
       <div class="callout">
         <p><strong>Quick answer:</strong> open <a href="/">ShareTexts</a> in both browsers, choose Send on one device, join with the QR code or six-digit code on the other, then send and save the item. No account is needed.</p>
       </div>
 
-      <h2>Why the phones do not share natively</h2>
-      <p>Quick Share is built around Android and Windows. AirDrop is built around Apple devices. An Android phone and an iPhone sit in different ecosystems, so neither system share sheet can complete the pair by itself.</p>
+      <h2>Check the built-in nearby path first</h2>
+      <p>Some supported Android phones can send directly to an iPhone through Quick Share and Apple's built-in sharing. Both phones must be nearby, the iPhone must be visible to everyone for 10 minutes, and the Android model must support the feature.</p>
 
-      <h2>What crosses the gap</h2>
-      <p>The browser on each phone is common ground. ShareTexts uses it for text, links, photos, videos, audio, and files. After pairing, either phone can send to the other.</p>
+      <h2>Where ShareTexts fits</h2>
+      <p>The browser on each phone is common ground when the Android model is unsupported, the phones are not nearby, or you do not want to change visibility settings. ShareTexts uses that browser for text, links, photos, videos, audio, and files. After pairing, either phone can send to the other.</p>
 
       <h2>The iPhone constraint</h2>
       <p>iOS can pause a browser tab when it leaves the foreground. Keep the iPhone browser visible during large transfers, and save the received copy before closing the room.</p>
@@ -72,6 +72,8 @@
       <h2>Questions people ask</h2>
       <h3>Do both phones need an app?</h3>
       <p>No. Both phones can use the browser they already have.</p>
+      <h3>Can Quick Share do this without a browser?</h3>
+      <p>Yes, on supported Android phones when both devices are nearby. Set Apple device sharing to “Everyone for 10 minutes” on the iPhone and accept the transfer there. Unsupported Android phones do not have that path.</p>
       <h3>Can the iPhone send back to Android?</h3>
       <p>Yes. After the room connects, either phone can send from the same composer.</p>
       <h3>Do the phones need the same Wi-Fi network?</h3>
@@ -90,6 +92,7 @@
           <a href="/android-to-mac">Android to Mac</a>
           <a href="/phone-to-laptop-without-cable">Phone to laptop without a cable</a>
           <a href="/browser-sharing">Browser sharing compared</a>
+          <a href="/guides/compare-quick-share.html">Compare Quick Share</a>
         </div>
       </section>
     </article>

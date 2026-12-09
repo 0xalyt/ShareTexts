@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Share files across iPhone, Android, Windows, Mac, and Linux in a browser</title>
-  <meta name="description" content="How browser sharing compares with AirDrop and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account." />
+  <meta name="description" content="How browser sharing compares with Apple device sharing and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://sharetexts.online/browser-sharing" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="ShareTexts" />
   <meta property="og:title" content="Share files across iPhone, Android, Windows, Mac, and Linux in a browser" />
-  <meta property="og:description" content="How browser sharing compares with AirDrop and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account." />
+  <meta property="og:description" content="How browser sharing compares with Apple device sharing and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account." />
   <meta property="og:url" content="https://sharetexts.online/browser-sharing" />
   <meta property="og:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
   <meta property="og:image:type" content="image/jpeg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Share files across iPhone, Android, Windows, Mac, and Linux in a browser" />
-  <meta name="twitter:description" content="How browser sharing compares with AirDrop and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account." />
+  <meta name="twitter:description" content="How browser sharing compares with Apple device sharing and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account." />
   <meta name="twitter:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
   <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -27,7 +27,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"Share files across devices with a browser","item":"https://sharetexts.online/browser-sharing"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is browser sharing a replacement for AirDrop?","acceptedAnswer":{"@type":"Answer","text":"Not always. AirDrop is often better between nearby Apple devices. Browser sharing is most useful when the devices cross ecosystems or when installing software is not an option."}},{"@type":"Question","name":"Does ShareTexts need internet?","acceptedAnswer":{"@type":"Answer","text":"Yes. Both devices need internet access, even when they are next to each other."}},{"@type":"Question","name":"Can more than two devices join?","acceptedAnswer":{"@type":"Answer","text":"Yes. More devices can join the same room, and the sender can choose recipients when the room offers device selection."}},{"@type":"Question","name":"Is it private?","acceptedAnswer":{"@type":"Answer","text":"Live rooms are temporary and encrypted in transit. When a direct peer connection is not possible, encrypted traffic uses the relay. The service issues the room secret and could derive its key, so this is not a zero-knowledge promise. Save received files you want to keep."}}]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"Share files across devices with a browser","item":"https://sharetexts.online/browser-sharing"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is browser sharing a replacement for Apple device sharing?","acceptedAnswer":{"@type":"Answer","text":"Not always. Built-in sharing is often better when both nearby devices support it. Browser sharing is most useful when support is missing, the devices are apart, or installing software is not an option."}},{"@type":"Question","name":"Does ShareTexts need internet?","acceptedAnswer":{"@type":"Answer","text":"Yes. Both devices need internet access, even when they are next to each other."}},{"@type":"Question","name":"Can more than two devices join?","acceptedAnswer":{"@type":"Answer","text":"Yes. More devices can join the same room, and the sender can choose recipients when the room offers device selection."}},{"@type":"Question","name":"Is it private?","acceptedAnswer":{"@type":"Answer","text":"Live rooms are temporary and encrypted in transit. When a direct peer connection is not possible, encrypted traffic uses the relay. The service issues the room secret and could derive its key, so this is not a zero-knowledge promise. Save received files you want to keep."}}]}]}</script>
 </head>
 <body>
   <header class="header"><div class="header-inner">
@@ -47,16 +47,16 @@
         <span aria-current="page">Share files across devices with a browser</span>
       </nav>
       <h1>Share files across devices with a browser</h1>
-      <p class="subtitle">AirDrop and Quick Share are useful inside their own ecosystems, but they do not cover iPhone to Windows, Android to Mac, or Android to Linux. Open sharetexts.online on both devices and pair with a QR code or six-digit code to share across that boundary.</p>
+      <p class="subtitle">Apple device sharing and Quick Share are useful on supported nearby devices, but they do not cover iPhone to Windows or Android to Linux, and Android to Mac depends on the phone. Open sharetexts.online on both devices and pair with a QR code or six-digit code to share across that boundary.</p>
       <div class="callout">
         <p><strong>Quick answer:</strong> open <a href="/">ShareTexts</a> in both browsers, choose Send on one device, join with the QR code or six-digit code on the other, then send and save the item. No account is needed.</p>
       </div>
 
       <h2>Where native sharing is better</h2>
-      <p>AirDrop can move large files quickly between nearby Apple devices, sometimes without using the internet. Quick Share is a good built-in answer between supported Android devices and Windows PCs. Use those tools when both devices are inside their intended ecosystems.</p>
+      <p>Apple device sharing can move large files quickly between nearby Apple devices, sometimes without using the internet. Quick Share is a good built-in answer between supported nearby Android devices, Windows PCs, and some Apple devices. Use those tools when both devices support the transfer.</p>
 
       <h2>Where a browser is the common ground</h2>
-      <p>A modern browser is already present on iPhone, Android, Windows, Mac, Linux, and ChromeOS. That makes it useful when the two devices do not share a vendor ecosystem, when installing an app is impossible, or when the transfer is one-off.</p>
+      <p>A modern browser is already present on iPhone, Android, Windows, Mac, Linux, and ChromeOS. That makes it useful when support is missing, the devices are apart, installing an app is impossible, or the transfer is one-off.</p>
 
       <h2>What ShareTexts honestly costs</h2>
       <p>Both devices need internet access and a browser tab that stays open while the transfer runs. Nearby native sharing can be faster for large files. Browser memory, storage, and network quality still matter.</p>
@@ -68,10 +68,11 @@
       <table>
         <thead><tr><th scope="col">Case</th><th scope="col">Native tools</th><th scope="col">ShareTexts</th></tr></thead>
         <tbody>
-          <tr><td>iPhone to Windows</td><td>No AirDrop or Quick Share path</td><td>Works in the browsers</td></tr>
-          <tr><td>Android to Mac</td><td>No built-in Quick Share receiver</td><td>Works in the browsers</td></tr>
+          <tr><td>iPhone to Windows</td><td>No built-in Apple or Quick Share path</td><td>Works in the browsers</td></tr>
+          <tr><td>Android to Mac</td><td>Support depends on the Android phone</td><td>Works in the browsers</td></tr>
           <tr><td>Android to Linux</td><td>No native shared receiver</td><td>Works in the browsers</td></tr>
-          <tr><td>Apple to Apple nearby</td><td>AirDrop is often fastest</td><td>Browser room also works</td></tr>
+          <tr><td>Apple to Apple nearby</td><td>Apple device sharing is often fastest</td><td>Browser room also works</td></tr>
+          <tr><td>Supported Android to Apple nearby</td><td>Quick Share can be the built-in path</td><td>Browser room also works</td></tr>
           <tr><td>Install or account</td><td>Native tools are built in</td><td>No install or account</td></tr>
         </tbody>
       </table>
@@ -85,8 +86,8 @@
       </ol>
 
       <h2>Questions people ask</h2>
-      <h3>Is browser sharing a replacement for AirDrop?</h3>
-      <p>Not always. AirDrop is often better between nearby Apple devices. Browser sharing is most useful when the devices cross ecosystems or when installing software is not an option.</p>
+      <h3>Is browser sharing a replacement for Apple device sharing?</h3>
+      <p>Not always. Built-in sharing is often better when both nearby devices support it. Browser sharing is most useful when support is missing, the devices are apart, or installing software is not an option.</p>
       <h3>Does ShareTexts need internet?</h3>
       <p>Yes. Both devices need internet access, even when they are next to each other.</p>
       <h3>Can more than two devices join?</h3>
@@ -103,6 +104,7 @@
           <a href="/android-to-mac">Android to Mac</a>
           <a href="/android-to-linux">Android to Linux</a>
           <a href="/guides/compare-device-sharing.html">Compare built-in sharing</a>
+          <a href="/guides/compare-quick-share.html">Compare Quick Share</a>
         </div>
       </section>
     </article>
