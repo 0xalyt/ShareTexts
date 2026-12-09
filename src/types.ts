@@ -108,6 +108,26 @@ export interface ChatMessage {
    *  devices reacted (own reaction is `mine`, kept separate so the two
    *  counters never fight over one number). Absent = no reactions. */
   reactions?: Record<string, { count: number; mine: boolean }>;
+  /** HISTORY-SYNC: this message arrived through peer-to-peer history sync,
+   *  not live traffic. Purely local bookkeeping (never trusted from the
+   *  wire, never re-exported): the UI may distinguish history from live
+   *  arrivals, but the message renders as ordinary room content. Synced
+   *  messages never emit receipts, seen claims, or notifications — the
+   *  original sender's copy already carries the true receipt state. */
+  synced?: boolean;
+}
+
+/** UI-facing progress of an incoming peer-to-peer history sync. Exposed so
+ *  the room can render an honest "Syncing history…" affordance; absent when
+ *  no sync has run in this session. */
+export interface HistorySyncState {
+  state: 'syncing' | 'complete' | 'failed';
+  /** Messages merged so far in this sync session. */
+  received: number;
+  /** Upper bound announced in the offer; the true total can be lower because
+   *  messages this device already holds are skipped. */
+  total: number;
+  updatedAt: number;
 }
 
 export interface SessionState {
@@ -152,4 +172,8 @@ export interface SessionState {
    *  after a normal disconnect so the landing page can offer re-entry with
    *  history. Cleared when the user explicitly closes the room. */
   lastStayRoom?: { roomId: string; secret: string } | null;
+  /** Incoming history-sync progress for the UI ("Syncing history…"). Set
+   *  when an offer is accepted; reaches 'complete' or 'failed'. Ephemeral —
+   *  never persisted to storage. */
+  historySync?: HistorySyncState;
 }

@@ -1010,6 +1010,19 @@ export class PeerManager {
   /** The peer's ordered-text receiver is missing a sequence at or after this
    *  point and asks the sender's durable outbox to replay that stream. */
   public onMessageResync: ((afterSeq: number) => void) | null = null;
+  /** HISTORY-SYNC: the peer holds room history and offers to sync it to us.
+   *  count is the honest upper bound of messages the peer would stream. */
+  public onHistorySyncOffer: ((offer: { syncId: string; count: number; newestTs: number }) => void) | null = null;
+  /** HISTORY-SYNC: the peer answered our offer — accepted carries the ids it
+   *  already holds (the resume/dedup set); false means it declined. */
+  public onHistorySyncAccept: ((answer: { syncId: string; accepted: boolean; haveIds: string[] }) => void) | null = null;
+  /** HISTORY-SYNC: one batch of exported history messages arrived. done=true
+   *  on the final batch, whose `total` is the exact count of messages the
+   *  sender streamed in this sync — the receiver compares it against what
+   *  it merged so a lost batch is detected, never silent. Messages are
+   *  shallow-validated here; the session engine deep-validates each entry
+   *  before merging it. */
+  public onHistorySyncBatch: ((batch: { syncId: string; seq: number; done: boolean; messages: unknown[]; total?: number }) => void) | null = null;
   /** A chat message we sent was SEEN by the peer — their room is open with
    *  it on screen (true read receipt, distinct from mere arrival). */
   public onSeen: ((messageId: string) => void) | null = null;
@@ -1569,6 +1582,30 @@ export class PeerManager {
         if (typeof inner.afterSeq === 'number' && Number.isSafeInteger(inner.afterSeq)
             && inner.afterSeq >= 0 && inner.afterSeq <= 1_000_000_000) {
           this.onMessageResync?.(inner.afterSeq);
+        }
+        return;
+      case 'history_sync_offer':
+        if (typeof inner.syncId === 'string' && inner.syncId.length > 0 && inner.syncId.length <= 64
+            && typeof inner.count === 'number' && Number.isSafeInteger(inner.count) && inner.count >= 0 && inner.count <= 100_000
+            && typeof inner.newestTs === 'number' && Number.isFinite(inner.newestTs)) {
+          this.onHistorySyncOffer?.({ syncId: inner.syncId, count: inner.count, newestTs: inner.newestTs });
+        }
+        return;
+      case 'history_sync_accept':
+        if (typeof inner.syncId === 'string' && inner.syncId.length > 0 && inner.syncId.length <= 64
+            && typeof inner.accepted === 'boolean'
+            && Array.isArray(inner.haveIds) && inner.haveIds.length <= 2_000
+            && inner.haveIds.every((id: unknown) => typeof id === 'string' && id.length > 0 && id.length <= 80)) {
+          this.onHistorySyncAccept?.({ syncId: inner.syncId, accepted: inner.accepted, haveIds: inner.haveIds as string[] });
+        }
+        return;
+      case 'history_sync_batch':
+        if (typeof inner.syncId === 'string' && inner.syncId.length > 0 && inner.syncId.length <= 64
+            && typeof inner.seq === 'number' && Number.isSafeInteger(inner.seq) && inner.seq >= 0 && inner.seq <= 1_000_000
+            && typeof inner.done === 'boolean'
+            && Array.isArray(inner.messages) && inner.messages.length <= 64
+            && (inner.total === undefined || (typeof inner.total === 'number' && Number.isSafeInteger(inner.total) && inner.total >= 0 && inner.total <= 100_000))) {
+          this.onHistorySyncBatch?.({ syncId: inner.syncId, seq: inner.seq, done: inner.done, messages: inner.messages as unknown[], total: typeof inner.total === 'number' ? inner.total : undefined });
         }
         return;
       case 'seen':
@@ -2270,7 +2307,7 @@ export class PeerManager {
    * of guessing (the receiver simply never uses features the peer lacks).
    */
   public static readonly TRANSFER_PROTOCOL = 2;
-  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1'] as const;
+  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1', 'history-sync-v1'] as const;
 
   /**
    * Announce this device's name + capabilities (reads localStorage at send
@@ -2518,6 +2555,37 @@ export class PeerManager {
   public requestMessageResync(afterSeq: number) {
     if (!Number.isSafeInteger(afterSeq) || afterSeq < 0) return;
     void this.sendControl({ type: 'message_resync', afterSeq }, false, { preferRelay: true });
+  }
+
+  /** HISTORY-SYNC: offer this device's persisted room history to the peer.
+   *  count is the exportable history size at offer time — the true stream
+   *  shrinks once the accept frame's haveIds delta is applied, so treat it
+   *  as an honest upper bound, not a promise. Older peers never receive
+   *  this frame: offers are gated on the negotiated history-sync-v1
+   *  capability by the session engine. */
+  public sendHistorySyncOffer(syncId: string, count: number, newestTs: number) {
+    if (!syncId || syncId.length > 64 || !Number.isSafeInteger(count) || count < 0) return;
+    void this.sendControl({ type: 'history_sync_offer', syncId, count, newestTs });
+  }
+
+  /** HISTORY-SYNC: answer an offer. haveIds is the bounded resume/dedup set —
+   *  the sender skips every id in it, so an interrupted sync resumes instead
+   *  of restarting, and overlapping offers from several devices converge
+   *  instead of duplicating. */
+  public sendHistorySyncAccept(syncId: string, accepted: boolean, haveIds: string[]) {
+    if (!syncId || syncId.length > 64) return;
+    const ids = haveIds.filter(id => typeof id === 'string' && id.length > 0 && id.length <= 80).slice(0, 2_000);
+    void this.sendControl({ type: 'history_sync_accept', syncId, accepted, haveIds: ids });
+  }
+
+  /** HISTORY-SYNC: stream one batch of exported messages. Batches are small
+   *  on purpose (the session engine caps the serialized size) so they fit a
+   *  single encrypted envelope on both the data channel and the relay, and
+   *  so live traffic interleaves between them instead of queueing behind
+   *  one giant frame. */
+  public sendHistorySyncBatch(syncId: string, seq: number, done: boolean, messages: unknown[], total?: number) {
+    if (!syncId || syncId.length > 64 || !Number.isSafeInteger(seq) || seq < 0 || messages.length > 64) return;
+    void this.sendControl({ type: 'history_sync_batch', syncId, seq, done, messages, total });
   }
 
   /**

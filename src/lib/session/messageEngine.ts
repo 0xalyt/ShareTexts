@@ -215,6 +215,47 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const incomingReliable = useRef(new Map<string, { next: number; buffered: Map<number, { parsed: ChatMessage & Record<string, unknown>; meta: ReliableTextMeta }> }>());
   const incomingReliableChains = useRef(new Map<string, Promise<void>>());
 
+  /* ==================== PEER-TO-PEER HISTORY SYNC ====================
+   * Rooms deliberately store no history server-side, so the only place a
+   * room's past exists is the browsers that lived it. When a link comes up
+   * and both sides negotiate `history-sync-v1`, each side that holds history
+   * OFFERS it; the joiner auto-accepts (joining a room is itself consent to
+   * receive the room's content — nothing new leaves the room, everything is
+   * encrypted exactly like live traffic, and the offer/accept frames keep
+   * the protocol's explicit consent vocabulary at the negotiation layer).
+   *
+   * Correctness invariants:
+   *  - Merge is idempotent by stable message id: exactly-once even when a
+   *    sync is interrupted and re-offered, or several devices offer at once.
+   *  - Resume is delta-based: the accept frame carries the ids the joiner
+   *    already holds (haveIds), so a re-offer after interruption streams
+   *    only what is missing — never a restart, never duplicates.
+   *  - Completeness is honest: the final batch carries the exact count the
+   *    sender streamed; a shortfall surfaces 'failed', not silent gaps.
+   *  - Sync never blocks live traffic: batches are small, paced, and yield
+   *    whenever the reliable-text outbox for this recipient is non-empty.
+   *  - Scope: text/link messages sync fully; file attachments sync as
+   *    metadata bubbles whose bytes are fetched lazily (existing honest
+   *    restoring → resend_request path), never re-transferred in bulk. */
+  const HISTORY_SYNC_CAP = 100;              // mirrors the localStorage persistence cap — sync never exceeds what a reload would keep
+  const HISTORY_SYNC_BATCH_BYTES = 24 * 1024; // serialized cap per batch → one encrypted envelope on channel AND relay, live frames interleave
+  const HISTORY_SYNC_BATCH_MAX_MESSAGES = 24;
+  const HISTORY_SYNC_PACE_MS = 120;
+  const HISTORY_SYNC_LIVE_WAIT_MS = 400;
+  /** Capability intersection per link (set when the peer's hello arrives). */
+  const historyCaps = useRef(new WeakMap<PeerManager, boolean>());
+  /** Outgoing sync state per link. Re-offers are deliberate, not exceptional:
+   *  a channel that flapped mid-stream renegotiates onto the SAME PeerManager
+   *  object, so correctness cannot depend on fresh objects — every channel
+   *  open re-offers unless a stream is provably live, and the accept frame's
+   *  haveIds makes the re-offer convergent instead of duplicative. */
+  const outgoingSyncs = useRef(new WeakMap<PeerManager, { syncId: string; state: 'offered' | 'streaming' | 'done' | 'declined'; generation: number; roomId: string; offeredAt: number; loopActive: boolean }>());
+  const incomingSyncs = useRef(new WeakMap<PeerManager, { syncId: string; merged: number; roomId: string; stallTimer?: ReturnType<typeof setTimeout> }>());
+  /** Channel-open generation per link. A flap mid-stream means frames may
+   *  have died in the dead window even though the stream loop itself kept
+   *  pacing — the end-of-stream re-offer converges the delta honestly. */
+  const channelOpenCounts = useRef(new WeakMap<PeerManager, number>());
+
   const receivedIntegrityRef = useRef(new ReceivedFileIntegrity(
     (message, checksum) => updateMessageAttachment(message.id, { checksum }),
     async (message, expected, actual, blob) => {
@@ -407,7 +448,340 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     }
   };
 
+  /** The exportable history mirror: exactly what the persistence layer
+   *  would keep across a reload (newest N). Honest truncation — older
+   *  messages beyond the cap are not offered, matching what the source
+   *  device itself would retain. */
+  const exportableHistory = (): ChatMessage[] => getMessages().slice(-HISTORY_SYNC_CAP);
+
+  /** Role-independent wire copy of one stored message. Authorship travels
+   *  explicitly as `authorPid` because 'me'/'partner' are relative to the
+   *  device that wrote the history — the receiver recomputes roles against
+   *  its own participant id. Ephemeral runtime fields (blob urls, fan-out
+   *  bookkeeping, the synced marker itself) never cross the wire; receipt
+   *  state (delivered/seen/delivery) does, because it is the honest truth
+   *  of the original copy, not a claim about this sync. */
+  const historyWireCopy = (m: ChatMessage, selfPid: string | null): Record<string, unknown> => {
+    const out: Record<string, unknown> = {
+      id: m.id,
+      text: m.text,
+      timestamp: m.timestamp,
+      authorPid: m.sender === 'me' ? (selfPid ?? undefined) : m.senderParticipantId,
+    };
+    if (m.senderDeviceName) out.senderDeviceName = m.senderDeviceName;
+    if (m.source === 'push') out.source = 'push';
+    if (m.delivery === 'failed') out.delivery = 'failed';
+    if (m.delivered) out.delivered = true;
+    if (m.seen) out.seen = true;
+    if (m.reactions) out.reactions = m.reactions;
+    const a = m.attachment;
+    if (a) {
+      out.attachment = {
+        id: a.id, type: a.type, name: a.name, size: a.size, mimeType: a.mimeType,
+        status: a.status, progress: a.progress,
+        ...(a.checksum ? { checksum: a.checksum } : {}),
+        ...(a.note ? { note: a.note } : {}),
+      };
+    }
+    return out;
+  };
+
+  /** Offer this device's history to a capable link. Called when the peer's
+   *  hello arrives and on every channel open: re-offers are convergent by
+   *  construction (the accept frame's haveIds covers everything the peer
+   *  already merged, so a redundant offer completes at zero cost), which is
+   *  what makes interruption resume possible at all. Legacy peers never see
+   *  an offer: the capability gate is the backward-compatibility boundary. */
+  const maybeOfferHistorySync = (pm: PeerManager) => {
+    const roomId = deps.getRoomId();
+    if (!roomId || pm.isDestroyed()) return;
+    if (historyCaps.current.get(pm) !== true) return;
+    const existing = outgoingSyncs.current.get(pm);
+    if (existing) {
+      // A live stream must never be doubled. Everything else re-offers: a
+      // completed or interrupted stream converges at near-zero cost (the
+      // peer's haveIds covers what it already merged), an unanswered offer
+      // older than 15 s was almost certainly a casualty, and a decline is
+      // the one answer that must be respected for the life of this link.
+      if (existing.state === 'declined') return;
+      if (existing.state === 'offered' && Date.now() - existing.offeredAt < 15_000) return;
+      if (existing.state === 'streaming' && existing.loopActive) return;
+    }
+    const exportable = exportableHistory();
+    if (!exportable.length) return;
+    const syncId = `hs-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    outgoingSyncs.current.set(pm, { syncId, state: 'offered', generation: runtimeGeneration.current, roomId, offeredAt: Date.now(), loopActive: false });
+    pm.sendHistorySyncOffer(syncId, exportable.length, exportable[exportable.length - 1].timestamp);
+  };
+
+  /** Stream the delta the accept frame asked for: every exportable message
+   *  minus the ids the joiner already holds, oldest-first, in small paced
+   *  batches. Before every batch the loop yields to live traffic — a
+   *  non-empty reliable-text outbox for this recipient means real-time
+   *  content is waiting and history must never jump ahead of it. */
+  const streamHistorySync = async (pm: PeerManager, syncId: string, haveIds: string[]) => {
+    const rec = outgoingSyncs.current.get(pm);
+    if (!rec || rec.syncId !== syncId || rec.state !== 'offered') return;
+    rec.state = 'streaming';
+    rec.loopActive = true;
+    const openCountAtStart = channelOpenCounts.current.get(pm) ?? 0;
+    const roomId = rec.roomId;
+    const generation = rec.generation;
+    const recipientId = recipientIdForPeer(pm);
+    const selfPid = roomRoster.selfParticipantId;
+    const have = new Set(haveIds);
+    const queue = exportableHistory()
+      .filter(m => !have.has(m.id))
+      .map(m => historyWireCopy(m, selfPid));
+    const stale = () => pm.isDestroyed()
+      || deps.getRoomId() !== roomId
+      || runtimeGeneration.current !== generation
+      || outgoingSyncs.current.get(pm) !== rec;
+    const batches: unknown[][] = [];
+    let batch: unknown[] = [];
+    let bytes = 2;
+    for (const item of queue) {
+      const size = JSON.stringify(item).length + 2;
+      if (batch.length && (bytes + size > HISTORY_SYNC_BATCH_BYTES || batch.length >= HISTORY_SYNC_BATCH_MAX_MESSAGES)) {
+        batches.push(batch);
+        batch = [];
+        bytes = 2;
+      }
+      batch.push(item);
+      bytes += size;
+    }
+    if (batch.length) batches.push(batch);
+    let seq = 0;
+    let sent = 0;
+    for (const b of batches) {
+      // Live-traffic priority: wait while durable live text is still owed to
+      // this recipient. A permanently busy lane simply keeps history
+      // waiting, which is the correct priority order.
+      for (;;) {
+        if (stale()) { rec.loopActive = false; return; }
+        let livePending = outboxLanes.current.has(recipientId) || outboxActiveSends.current.size > 0;
+        if (!livePending) {
+          try { livePending = (await listMessageOutbox(roomId, recipientId)).length > 0; } catch { livePending = false; }
+        }
+        if (!livePending) break;
+        await new Promise(r => setTimeout(r, HISTORY_SYNC_LIVE_WAIT_MS));
+      }
+      pm.sendHistorySyncBatch(syncId, seq++, false, b);
+      sent += b.length;
+      await new Promise(r => setTimeout(r, HISTORY_SYNC_PACE_MS));
+    }
+    if (stale()) { rec.loopActive = false; return; }
+    // The completion marker carries the exact streamed count. If any batch
+    // died with its link the receiver's count falls short and the sync
+    // surfaces 'failed' — partial history is honest, silent gaps are not.
+    pm.sendHistorySyncBatch(syncId, seq, true, [], sent);
+    rec.state = 'done';
+    rec.loopActive = false;
+    // If the channel flapped while this stream was pacing, frames may have
+    // died in the dead window even though the loop completed — the receiver
+    // can only mark the shortfall 'failed'. One fresh offer converges the
+    // delta: haveIds covers everything that truly landed, so the re-stream
+    // is exactly the missing tail, never a restart.
+    if ((channelOpenCounts.current.get(pm) ?? 0) !== openCountAtStart) maybeOfferHistorySync(pm);
+  };
+
+  /** Synced attachments are metadata bubbles only: the bytes stay on the
+   *  source device until the recipient explicitly acts (the honest lazy
+   *  scope). Anything non-terminal becomes 'restoring' — the existing
+   *  resend machinery fetches it on demand; terminal states (cancelled,
+   *  failed) are informational history and sync as-is. */
+  const normalizeSyncedAttachment = (raw: unknown): ChatMessage['attachment'] | undefined => {
+    if (!raw || typeof raw !== 'object') return undefined;
+    const r = raw as Record<string, unknown>;
+    if (typeof r.id !== 'string' || !r.id || r.id.length > 80) return undefined;
+    if (typeof r.name !== 'string' || typeof r.size !== 'number' || !Number.isSafeInteger(r.size) || r.size < 0) return undefined;
+    const type: NonNullable<ChatMessage['attachment']>['type'] = r.type === 'image' || r.type === 'video' || r.type === 'audio' ? r.type : 'file';
+    const base = {
+      id: r.id,
+      type,
+      name: sanitizeFilename(r.name || 'file'),
+      size: r.size,
+      mimeType: typeof r.mimeType === 'string' ? r.mimeType : 'application/octet-stream',
+      ...(typeof r.checksum === 'string' && r.checksum.length === 64 ? { checksum: r.checksum } : {}),
+    };
+    if (r.status === 'cancelled') return { ...base, status: 'cancelled' as const, progress: 0 };
+    if (r.status === 'failed') {
+      const note = r.note === 'resend-unavailable' || r.note === 'checksum-mismatch' || r.note === 'source-unavailable' ? r.note : undefined;
+      return { ...base, status: 'failed' as const, progress: 0, ...(note ? { note } : {}) };
+    }
+    return { ...base, status: 'restoring' as const, progress: 0 };
+  };
+
+  /** Deep-validate one wire message and recompute its roles for THIS device.
+   *  A message authored by this device's own current participant id renders
+   *  as 'me' again (the stay-connected rejoin case); everything else is a
+   *  partner message attributed to its original author. Legacy history
+   *  without authorship falls back to partner attribution — honest, never
+   *  guessed as own. The `synced` marker is assigned HERE, locally: it is
+   *  never trusted from the wire. */
+  const normalizeSyncedMessage = (raw: unknown, selfPid: string | null): ChatMessage | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const r = raw as Record<string, unknown>;
+    if (typeof r.id !== 'string' || !r.id || r.id.length > 80) return null;
+    if (typeof r.text !== 'string' || r.text.length > 200_000) return null;
+    if (typeof r.timestamp !== 'number' || !Number.isFinite(r.timestamp) || r.timestamp <= 0 || r.timestamp > Date.now() + 5 * 60_000) return null;
+    const authorPid = typeof r.authorPid === 'string' && r.authorPid.length > 0 && r.authorPid.length <= 80 ? r.authorPid : undefined;
+    const mine = !!authorPid && !!selfPid && authorPid === selfPid;
+    const msg: ChatMessage = {
+      id: r.id,
+      text: r.text,
+      timestamp: r.timestamp,
+      sender: mine ? 'me' : 'partner',
+      ...(mine ? {} : { senderParticipantId: authorPid }),
+      ...(!mine && typeof r.senderDeviceName === 'string' ? { senderDeviceName: sanitizeDeviceName(r.senderDeviceName) } : {}),
+      ...(r.source === 'push' ? { source: 'push' as const } : {}),
+      ...(r.delivery === 'failed' ? { delivery: 'failed' as const } : {}),
+      ...(r.delivered === true ? { delivered: true } : {}),
+      ...(r.seen === true ? { seen: true } : {}),
+      // Seen-claim suppression without touching the receipt state of the
+      // original: for copies that render as PARTNER messages on this device
+      // the local `seen` flag has no display meaning (read receipts are a
+      // sender-side surface), so setting it here only prevents the seen
+      // catch-up machinery from emitting a fresh claim for a message this
+      // device was never addressed. Own-role copies keep the honest wire
+      // value untouched.
+      ...(mine ? {} : { seen: true }),
+      synced: true,
+    };
+    if (r.reactions && typeof r.reactions === 'object') {
+      // Reaction ownership ('mine') is per-device and meaningless across a
+      // sync — fold every reaction into the remote count, honestly.
+      const reactions: Record<string, { count: number; mine: boolean }> = {};
+      for (const [emoji, val] of Object.entries(r.reactions as Record<string, unknown>)) {
+        if (!emoji || emoji.length > 8 || !val || typeof val !== 'object') continue;
+        const v = val as { count?: unknown; mine?: unknown };
+        const count = (typeof v.count === 'number' && Number.isSafeInteger(v.count) ? v.count : 0) + (v.mine === true ? 1 : 0);
+        if (count > 0 && count <= 100) reactions[emoji] = { count, mine: false };
+      }
+      if (Object.keys(reactions).length) msg.reactions = reactions;
+    }
+    const attachment = normalizeSyncedAttachment(r.attachment);
+    if (attachment) msg.attachment = attachment;
+    return msg;
+  };
+
+  /** Answer an offer. Acceptance is automatic BY DESIGN: joining a room is
+   *  consent to receive the room's content, and nothing here leaves the
+   *  room — the frames are encrypted exactly like live traffic and the
+   *  server relays ciphertext it cannot read, learning nothing new. The
+   *  explicit offer/accept negotiation still exists at the protocol layer:
+   *  it carries the resume set (haveIds) and keeps a future user-facing
+   *  consent affordance possible without a wire-format change. */
+  const handleHistorySyncOffer = (pm: PeerManager, offer: { syncId: string; count: number; newestTs: number }) => {
+    const roomId = deps.getRoomId();
+    if (!roomId || pm.isDestroyed()) return;
+    const existing = incomingSyncs.current.get(pm);
+    if (!existing || existing.syncId !== offer.syncId) {
+      const rec: { syncId: string; merged: number; roomId: string; stallTimer?: ReturnType<typeof setTimeout> } = { syncId: offer.syncId, merged: 0, roomId };
+      // Stall honesty: if the offerer dies after the offer (or its accept
+      // frame was the casualty), 'syncing' must not hang forever — the room
+      // surfaces the incomplete state and the next link re-offers cleanly.
+      rec.stallTimer = setTimeout(() => {
+        if (incomingSyncs.current.get(pm) !== rec) return;
+        incomingSyncs.current.delete(pm);
+        if (rec.merged === 0) {
+          setSession(s => s.historySync?.state === 'syncing'
+            ? { ...s, historySync: { state: 'failed', received: 0, total: s.historySync.total, updatedAt: Date.now() } }
+            : s);
+        }
+      }, 30_000);
+      incomingSyncs.current.set(pm, rec);
+      setSession(s => ({ ...s, historySync: { state: 'syncing', received: 0, total: offer.count, updatedAt: Date.now() } }));
+    }
+    const haveIds = getMessages().map(m => m.id).slice(-2_000);
+    pm.sendHistorySyncAccept(offer.syncId, true, haveIds);
+  };
+
+  /** Merge one batch into the room. Dedupe is by stable message id against
+   *  the live message list — the same ids live traffic uses — so a sync
+   *  interrupted mid-stream and resumed, overlapping offers from several
+   *  devices, or a race with a live redelivery can never duplicate. Order
+   *  is the original timestamp order (stable sort), so the merged room
+   *  renders exactly as the source room did. Synced messages never emit
+   *  receipts, seen claims, typing state, or notifications. */
+  const mergeHistoryBatch = (pm: PeerManager, batch: { syncId: string; seq: number; done: boolean; messages: unknown[]; total?: number }) => {
+    const roomId = deps.getRoomId();
+    if (!roomId) return;
+    let rec = incomingSyncs.current.get(pm);
+    if (rec && rec.syncId !== batch.syncId) {
+      // A newer stream supersedes: the sender re-offered (flap recovery) and
+      // this runtime answered or is simply seeing the fresh batches first.
+      if (rec.stallTimer) clearTimeout(rec.stallTimer);
+      rec = undefined;
+    }
+    if (!rec) {
+      // Auto-adoption: batches only ever follow an accept, and acceptance is
+      // automatic by design — so a batch without local offer state simply
+      // means this runtime reloaded mid-sync. Adopting is what makes resume
+      // seamless; dedupe by message id keeps it exactly-once.
+      rec = { syncId: batch.syncId, merged: 0, roomId };
+      rec.stallTimer = setTimeout(() => {
+        if (incomingSyncs.current.get(pm) !== rec) return;
+        incomingSyncs.current.delete(pm);
+        setSession(s => s.historySync?.state === 'syncing'
+          ? { ...s, historySync: { state: 'failed', received: rec?.merged ?? 0, total: s.historySync.total, updatedAt: Date.now() } }
+          : s);
+      }, 30_000);
+      incomingSyncs.current.set(pm, rec);
+      if (!batch.done) {
+        setSession(s => s.historySync?.state === 'syncing' ? s : ({ ...s, historySync: { state: 'syncing', received: 0, total: 0, updatedAt: Date.now() } }));
+      }
+    }
+    if (rec.roomId !== roomId) return;
+    const selfPid = roomRoster.selfParticipantId;
+    const additions: ChatMessage[] = [];
+    for (const raw of batch.messages) {
+      const msg = normalizeSyncedMessage(raw, selfPid);
+      if (msg) additions.push(msg);
+    }
+    // Every arriving batch is proof of life: re-arm the stall timer so a
+    // slow stream (live-traffic yields, big history) is never declared dead
+    // mid-way, while a genuinely silent one still fails honestly.
+    if (rec.stallTimer) {
+      clearTimeout(rec.stallTimer);
+      rec.stallTimer = setTimeout(() => {
+        if (incomingSyncs.current.get(pm) !== rec) return;
+        incomingSyncs.current.delete(pm);
+        setSession(s => s.historySync?.state === 'syncing'
+          ? { ...s, historySync: { state: 'failed', received: rec.merged, total: s.historySync.total, updatedAt: Date.now() } }
+          : s);
+      }, 30_000);
+    }
+    if (additions.length) {
+      // Feed the synchronous received-id ledger too: a live redelivery of
+      // one of these ids in the same render batch must dedupe as well.
+      for (const a of additions) receivedIdsRef.current.set(a.id, 0);
+      setSession(s => {
+        const existing = new Set(s.messages.map(m => m.id));
+        const fresh = additions.filter(a => !existing.has(a.id));
+        if (!fresh.length) return s;
+        return { ...s, messages: [...s.messages, ...fresh].sort((x, y) => x.timestamp - y.timestamp) };
+      });
+      rec.merged += additions.length;
+    }
+    if (batch.done) {
+      const expected = typeof batch.total === 'number' ? batch.total : rec.merged;
+      const complete = rec.merged >= expected;
+      if (rec.stallTimer) clearTimeout(rec.stallTimer);
+      incomingSyncs.current.delete(pm);
+      setSession(s => ({
+        ...s,
+        historySync: { state: complete ? 'complete' : 'failed', received: rec.merged, total: expected, updatedAt: Date.now() },
+      }));
+    } else if (additions.length) {
+      setSession(s => s.historySync?.state === 'syncing'
+        ? { ...s, historySync: { ...s.historySync, received: rec.merged, updatedAt: Date.now() } }
+        : s);
+    }
+  };
+
   const wirePeerHandlers = (pm: PeerManager) => {
+
     const senderId = () => pm.boundId ?? (roomRoster.otherEntries().length === 1 ? roomRoster.otherEntries()[0].id : undefined);
     const offerStatus = (transferId: string, status: 'waiting' | 'receiving' | 'cancelled') => {
       fileOfferStates.current.set(transferId, status);
@@ -441,6 +815,25 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     pm.onMessageResync = () => {
       void flushOutboxRecipient(senderId() ?? recipientIdForPeer(pm), pm);
     };
+    // History sync: capability-gated (legacy peers never see a frame, and
+    // we never offer to them). Chained like onHello because SessionContext
+    // installs its own capability hook first.
+    const previousCapsHook = pm.onPeerCapabilities;
+    pm.onPeerCapabilities = (info) => {
+      historyCaps.current.set(pm, info.featureMask.includes('history-sync-v1'));
+      previousCapsHook?.(info);
+      maybeOfferHistorySync(pm);
+    };
+    pm.onHistorySyncOffer = (offer) => handleHistorySyncOffer(pm, offer);
+    pm.onHistorySyncAccept = (answer) => {
+      if (!answer.accepted) {
+        const rec = outgoingSyncs.current.get(pm);
+        if (rec?.syncId === answer.syncId) rec.state = 'declined';
+        return;
+      }
+      void streamHistorySync(pm, answer.syncId, answer.haveIds);
+    };
+    pm.onHistorySyncBatch = (batch) => mergeHistoryBatch(pm, batch);
     const receiveTyping = (state: 'start' | 'stop') => {
       const id = senderId();
       const until = state === 'start' ? Date.now() + TYPING_TTL_MS : 0;
@@ -802,6 +1195,11 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // A return/reopen is an outbox flush trigger on BOTH sides. The durable
     // rows are the authority; this event only supplies a fresh transport.
     void flushOutboxRecipient(recipientIdForPeer(pm), pm);
+    channelOpenCounts.current.set(pm, (channelOpenCounts.current.get(pm) ?? 0) + 1);
+    // History sync: a fresh link is exactly when a blind joiner needs the
+    // room's past. No-op unless the peer negotiated history-sync-v1 and
+    // this device actually holds history.
+    maybeOfferHistorySync(pm);
     // If a transfer was interrupted by the drop, resume it from the
     // position the peer actually received — never from zero.
     void resumeInterruptedTransfers(pm);
@@ -813,12 +1211,19 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // actually rendered on a visible screen.
     for (const m of getMessages()) {
       if (m.sender === 'partner' && m.senderParticipantId && m.senderParticipantId !== pm.boundId) continue;
-      if (m.sender === 'partner' && (m.attachment?.status === 'complete' || !m.attachment)) {
+      // Synced history copies NEVER emit receipts: the original sender's
+      // copy already carries the true receipt state of the original
+      // delivery, and this device was not that delivery's recipient.
+      if (m.sender === 'partner' && !m.synced && (m.attachment?.status === 'complete' || !m.attachment)) {
         pm.sendReceipt(m.id);
       }
       // Restored files we received but no longer hold bytes for: ask the
       // peer to re-send them now that the channel is open.
-      if (m.sender === 'partner' && m.attachment?.status === 'restoring' && !restored.has(m.id)) {
+      // Synced history files are deliberately EXCLUDED here: their bytes
+      // transfer lazily when the recipient explicitly acts (retryTransfer),
+      // never in bulk on channel open — a joiner with fifty synced file
+      // bubbles must not trigger fifty automatic re-transfers.
+      if (m.sender === 'partner' && m.attachment?.status === 'restoring' && !restored.has(m.id) && !m.synced) {
         try { void pm.send(JSON.stringify({ kind: 'resend_request', id: m.id })); } catch { /* channel closed */ }
       }
     }
@@ -1691,8 +2096,16 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    */
   const handleResendRequest = async (messageId: string, pm: PeerManager) => {
     const msg = getMessages().find(m => m.id === messageId);
-    if (!msg?.attachment || msg.sender !== 'me' || !pm.boundId
-      || !messagePeerIds(msg, getPeer()?.boundId).includes(pm.boundId)) return;
+    // Classic path: original sender serving an original recipient. Sync path:
+    // a room peer we offered/synced history to asks for bytes behind a
+    // metadata bubble we disclosed — serving them is the honest completion
+    // of that disclosure (room membership is the trust boundary; the bytes
+    // are room content). This also covers files this device RECEIVED and
+    // still holds, so any history-holding peer can serve, not just authors.
+    const classicServe = msg?.sender === 'me' && !!pm.boundId
+      && messagePeerIds(msg, getPeer()?.boundId).includes(pm.boundId);
+    const syncServe = !!pm.boundId && outgoingSyncs.current.has(pm);
+    if (!msg?.attachment || !pm.boundId || (!classicServe && !syncServe)) return;
     const rid = pm.boundId;
     const wireId = msg.attachment.transferIds?.[rid] || msg.attachment.id;
     // Automatic recovery and repeated requests must not compete for the
@@ -1701,7 +2114,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     if (activeRecipientOps.current.has(opId) || pm.isSendLoopActive(wireId)) return;
     activeRecipientOps.current.add(opId);
     try {
-    const file = await sourceFor(msg);
+    const resendRoomId = deps.getRoomId();
+    const file = await sourceFor(msg)
+      ?? (resendRoomId && msg.attachment ? await getReceivedFile(resendRoomId, msg.attachment.id, msg.attachment.checksum, msg.attachment.size) : null);
     if (!file) {
       try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
       return;

@@ -107,6 +107,121 @@ new send with a terminal local failure — it never silently evicts an
 unacknowledged older message. This is local reliability metadata, not a
 server message history and not end-to-end encryption.
 
+## Peer-to-peer history sync (v1)
+
+Rooms store no history server-side by design — the only place a room's past
+exists is the browsers that lived it. When a participant joins or rejoins
+blind (a second device, a browser whose storage was cleared, a re-entry past
+the server-side seat eviction), the peers already in the room hold the
+history locally and can offer it directly. Negotiation rides the existing
+capability machinery: `history-sync-v1` appears in the encrypted hello
+feature list, and a peer that does not advertise it never sees a sync frame
+and behaves exactly as before (empty room, no crash).
+
+Three additive encrypted control frames:
+
+```json
+{ "type": "history_sync_offer", "syncId": "hs-…", "count": 42, "newestTs": 1733600000000 }
+{ "type": "history_sync_accept", "syncId": "hs-…", "accepted": true, "haveIds": ["id-1", "id-2"] }
+{ "type": "history_sync_batch", "syncId": "hs-…", "seq": 0, "done": false, "messages": [ … ] }
+```
+
+The final batch carries `"done": true` and `"total": <exact streamed count>`.
+`count` in the offer is an upper bound — the true total shrinks once the
+accept frame's `haveIds` delta is applied.
+
+**Consent model.** The joiner auto-accepts BY DESIGN: joining a room is
+itself consent to receive the room's content, and nothing new leaves the
+room — every frame is encrypted exactly like live traffic and the server
+relays ciphertext it cannot read, so it learns nothing (no new plaintext, no
+new metadata beyond the relay frames it already carries). The explicit
+offer/accept exchange still exists at the protocol layer: it carries the
+resume set, keeps the negotiation honest and observable, and leaves room for
+a future user-facing consent affordance without a wire-format change. The
+zero-config common case is intentional and documented here.
+
+**Trust boundary and eviction.** The trust boundary is the room, not the
+participant id. Joining requires the pairing code — proof of the room
+secret — so a participant rejoining after server-side eviction with a fresh
+participant id has re-proven full room membership; they are not a lesser
+member entitled to less of the room they just rejoined. Eviction is
+liveness bookkeeping (a dead seat is recycled), not security revocation:
+the protocol has no per-participant access control to be evicted from,
+because every seated member can already read all live traffic, and any
+member can copy or reshare room content out of band no matter what the wire
+format says. Automating the backlog handoff therefore grants a rejoiner
+nothing the membership proof itself does not already grant, and nothing a
+cooperating peer could not already do manually. The incremental exposure is
+real but bounded: a short-lived code holder who joins and leaves now
+receives up to the newest 100 messages of backlog rather than only the
+traffic live during their seat — the same cap the source browser itself
+retains, inside the same encrypted-in-transit model. When a room's content
+must not outlive a member, the honest lever is unchanged: close the room,
+which sweeps the reliability stores and ends every seat.
+
+**Scope.** Text and link messages sync fully — they are small. File
+attachments sync as metadata bubbles only: the receiving side renders a
+normal file bubble in `restoring` state whose bytes transfer lazily when the
+recipient explicitly acts, through the existing resend machinery
+(`resend_request` / re-offer / checksum verification). Bulk re-transfer on
+join is deliberately impossible: the automatic channel-open resend loop
+skips synced bubbles, so a joiner with fifty file bubbles triggers zero byte
+movement until the person asks. Terminal states (cancelled, failed) sync
+as informational history. Files already delivered-and-complete on the devices
+that exchanged them are never re-transferred — a lazy fetch is always a copy
+the requesting device never had. Any history-holding peer can serve bytes it
+still holds (sent or received), not only the original author: the byte
+channel is per-link, but the content is the room's.
+
+**Wire copy.** Messages stream oldest-first in small paced batches (24 KiB
+serialized cap, ≤ 24 messages, ~120 ms apart — one encrypted envelope per
+batch on either transport, live frames interleave). Authorship travels
+explicitly as `authorPid` because `me`/`partner` are relative to the device
+that wrote the history; the receiver recomputes roles against its own
+participant id, so a rejoining device that kept its seat sees its own
+messages as its own again, and a second device correctly sees everything as
+partner content. Receipt state (`delivered`/`seen`/`delivery`) travels with
+the copy because it is the truth of the original message, not a claim about
+the sync. Ephemeral runtime fields (blob urls, fan-out bookkeeping, the
+`synced` marker itself) never cross the wire. Reaction ownership folds into
+plain counts — `mine` is per-device and meaningless across a sync.
+
+**Merge and exactly-once.** The receiver deep-validates every entry, marks
+it `synced` locally (never trusted from the wire — the marker exists so the
+UI can distinguish history from live arrivals while rendering both as
+ordinary room content), dedupes by the same stable message ids live traffic
+uses, and inserts in original timestamp order. Exactly-once holds across
+interruption and overlapping offers from several devices because merge is
+idempotent by id and the accept frame's `haveIds` reflects everything
+already merged — a re-offer streams only the missing delta, never a restart.
+Synced messages emit no receipts, no seen claims, no typing state and no
+notifications. Completeness is honest: the receiver compares what it merged
+against the final batch's `total`, a shortfall surfaces `failed` rather than
+a silent gap, and a sync whose batches go silent for 30 s produces a
+`failed` state instead of an eternal spinner (every arriving batch re-arms
+that timer, so a slow live stream is never declared dead).
+
+**Resume.** Interruption recovery does not depend on fresh objects: a channel
+that flaps mid-stream usually renegotiates onto the SAME peer connection, so
+every channel open re-offers history unless a stream is provably live on that
+link, an unanswered offer re-offers after 15 s, and a stream that completes
+across a flap re-offers once because frames may have died in the dead window.
+Re-offers are cheap by construction — `haveIds` covers everything already
+merged, so the re-stream is exactly the missing tail. A receiver that
+reloaded mid-sync has no offer state left; it auto-adopts incoming batches
+(batches only ever follow an accept, and acceptance is automatic), which is
+what makes resumption seamless rather than a restart. An explicit decline is
+respected for the life of the link.
+
+**Bounds and priority.** The sync mirror is exactly the local persistence
+mirror: the newest 100 messages, honestly truncated — a peer never offers
+more than its own browser would survive a reload with. History never blocks
+live traffic: before every batch the sender yields while the reliable-text
+outbox for that recipient is non-empty, so real-time content always goes
+first and history fills the gaps. This is peer-to-peer exchange of local
+copies inside the encrypted room — not a server history, not end-to-end
+encryption, and no new retention anywhere.
+
 ## Ephemeral control frames: typing
 
 One frame, one meaning, nothing stored anywhere:

@@ -84,7 +84,8 @@
     "verify:message-reliability": "node scripts/verify-message-reliability.mjs",
     "verify:chaos": "node scripts/verify-live-chaos.mjs",
     "verify:circle-e2e": "node scripts/verify-circle-e2e.mjs",
-    "verify:zk": "node scripts/verify-zero-knowledge.mjs"
+    "verify:zk": "node scripts/verify-zero-knowledge.mjs",
+    "verify:history-sync": "node scripts/verify-history-sync.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",
