@@ -3,17 +3,23 @@ import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'no
 import { setTimeout as delay } from 'node:timers/promises';
 
 mkdirSync('audit', { recursive: true });
+// Browser gates normally use a private ephemeral port so a developer's (or
+// another agent's) long-running wrangler on 8787 cannot turn the layout gate
+// into a fight over shared mutable state. 8787 remains the default for direct
+// use because the rest of the repository documents that port.
+const PORT = String(process.env.CI_WORKER_PORT || '8787');
+const pidPath = PORT === '8787' ? 'audit/worker.pid' : `audit/worker-${PORT}.pid`;
 const health = async () => {
   // A cold miniflare on a loaded machine answers /health in seconds, not
   // milliseconds — the log shows 2-16 s responses on this very box while the
   // behavioral gates still pass green once it is up. A dead worker never
   // answers at all, so a generous probe costs nothing but patience.
-  try { return (await fetch('http://localhost:8787/health', { signal: AbortSignal.timeout(10_000) })).ok; }
+  try { return (await fetch(`http://localhost:${PORT}/health`, { signal: AbortSignal.timeout(10_000) })).ok; }
   catch { return false; }
 };
 if (process.argv.includes('--restart')) {
   // No pid file means this machine has not started one yet: nothing to stop.
-  const pid = existsSync('audit/worker.pid') ? Number(readFileSync('audit/worker.pid', 'utf8')) : 0;
+  const pid = existsSync(pidPath) ? Number(readFileSync(pidPath, 'utf8')) : 0;
   if (pid && process.platform === 'win32') {
     // Windows has no process groups to signal; taskkill /T takes the tree.
     spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
@@ -28,14 +34,14 @@ if (process.argv.includes('--restart')) {
 }
 const log = openSync('audit/worker.log', 'a');
 const child = spawn(process.execPath, [
-  'node_modules/wrangler/bin/wrangler.js', 'dev', '--config', 'worker/wrangler.toml', '--local', '--ip', '127.0.0.1', '--port', '8787',
+  'node_modules/wrangler/bin/wrangler.js', 'dev', '--config', 'worker/wrangler.toml', '--local', '--ip', '127.0.0.1', '--port', PORT,
   '--var', 'ALLOWED_ORIGINS:http://localhost:3311',
 ], { detached: true, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
-writeFileSync('audit/worker.pid', String(child.pid));
+writeFileSync(pidPath, String(child.pid));
 child.unref();
 for (let i = 0; i < 60; i++) {
   if (await health()) {
-    console.log('PASS local signaling Worker ready on http://localhost:8787');
+    console.log(`PASS local signaling Worker ready on http://localhost:${PORT}`);
     process.exit(0);
   }
   await delay(1000);

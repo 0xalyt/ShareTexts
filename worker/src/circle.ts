@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { json, utf8ByteLength, type Env } from './types';
-import { CIRCLE_LIMITS as L } from './limits';
+import { CIRCLE_LIMITS as L, readBodyCapped } from './limits';
 import { sendPush, type PushSub } from './vapid';
 
 /**
@@ -45,6 +45,9 @@ export interface CircleMeta {
   logSeq: number;
   items: number;
   bytes?: number;
+  /** The creator member's signing public key. Only this key's circles share
+   *  the aggregate owner ledger; it is a public key, never a credential. */
+  ownerKey?: string;
 }
 
 interface MemberRecord {
@@ -157,12 +160,80 @@ export class Circle extends DurableObject<Env> {
   private meta: CircleMeta | null = null;
   /** undefined = not read since eviction; null = known to have no alarm. */
   private alarmAt: number | null | undefined = undefined;
+  /** In-memory throttle only. Six hours is noise against a 35-day horizon. */
+  private lastActivityWrite = 0;
 
   private async load(): Promise<CircleMeta> {
     if (!this.meta) {
       this.meta = (await this.ctx.storage.get<CircleMeta>('meta')) ?? null;
     }
     return this.meta as CircleMeta;
+  }
+
+  /** Member activity is what keeps a circle alive. Writes are throttled, not
+   *  exact to the millisecond: even a six-hour-old timestamp is more than a
+   *  month inside the 35-day deletion horizon. */
+  private async touchActivity(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastActivityWrite < 6 * 60 * 60 * 1000) return;
+    await this.ctx.storage.put('lastActive', now);
+    this.lastActivityWrite = now;
+    await this.armSweep(now + L.sweepMs);
+  }
+
+  /** Owner key for the aggregate budget. New circles store it at creation;
+   *  legacy rows derive it once from the earliest member record, which was the
+   *  creator before invitations existed. The key is public — the ledger never
+   *  treats it as proof by itself; only a working circle membership can make
+   *  bytes reach that ledger. */
+  private async ownerKeyFor(meta: CircleMeta): Promise<string | null> {
+    if (meta.ownerKey) return meta.ownerKey;
+    const members = await this.ctx.storage.list<MemberRecord>({ prefix: 'member:' });
+    const creator = [...members.values()].sort((a, b) => a.joinedAt - b.joinedAt || a.deviceId.localeCompare(b.deviceId))[0];
+    if (!creator) return null;
+    const next = { ...meta, ownerKey: creator.signPub };
+    await this.ctx.storage.put('meta', next);
+    this.meta = next;
+    return creator.signPub;
+  }
+
+  private async ownerRequest(path: string, body: unknown): Promise<Response | null> {
+    if (!this.env.REGISTRY) return null;
+    const id = this.env.REGISTRY.idFromName('circle-quotas');
+    return this.env.REGISTRY.get(id).fetch(new Request('https://internal' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+  }
+
+  private async reserveOwnerBytes(meta: CircleMeta, bytes: number, baselineBytes: number): Promise<'ok' | 'OWNER_FULL' | 'OWNER_CIRCLE_CAP' | 'LEDGER_UNAVAILABLE'> {
+    const ownerKey = await this.ownerKeyFor(meta);
+    if (!ownerKey) return 'LEDGER_UNAVAILABLE';
+    const res = await this.ownerRequest('/circle-owner/reserve', {
+      ownerKey, circleId: meta.circleId, bytes, baselineBytes,
+    });
+    if (!res) return 'LEDGER_UNAVAILABLE';
+    if (res.ok) return 'ok';
+    const detail = await res.json().catch(() => ({})) as { error?: string };
+    return detail.error === 'OWNER_CIRCLE_CAP' ? 'OWNER_CIRCLE_CAP' : 'OWNER_FULL';
+  }
+
+  /** Release is deliberately best-effort-after-commit: the local bytes are
+   *  already gone, so a ledger failure can only overcount (safe for storage),
+   *  never free budget for bytes that still exist. One retry absorbs ordinary
+   *  isolate churn without making user deletion depend on the quota singleton. */
+  private async releaseOwnerBytes(meta: CircleMeta | null, bytes: number): Promise<void> {
+    if (!meta || bytes <= 0) return;
+    const ownerKey = await this.ownerKeyFor(meta);
+    if (!ownerKey) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await this.ownerRequest('/circle-owner/release', { ownerKey, circleId: meta.circleId, bytes });
+        if (res?.ok) return;
+      } catch { /* retry once below */ }
+    }
+    console.error('[circle] owner budget release deferred');
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -173,16 +244,19 @@ export class Circle extends DurableObject<Env> {
     const path = url.pathname.replace(/^\/circle\/[0-9a-f-]+/i, '') || '/';
     const method = request.method;
 
-    const declared = Number(request.headers.get('content-length') ?? '0');
-    if (declared > L.bodyBytes) return json({ error: 'TOO_LARGE' }, 413);
-
-    // ONE read of the body for the whole request. Cloning a request whose body
-    // is a Node string/buffer leaves the original unusable in some runtimes, so
-    // the bytes are taken here and handed to auth and handlers alike.
+    // ONE bounded read of the body for the whole request. Cloning a request
+    // whose body is a Node string/buffer leaves the original unusable in some
+    // runtimes, so the bytes are taken here and handed to auth and handlers
+    // alike. The reader cancels on the first byte past the cap; a lying or
+    // absent Content-Length cannot turn this into a full-memory buffer.
     const rawBody = method === 'GET' || method === 'DELETE'
       ? new Uint8Array(0)
-      : new Uint8Array(await request.arrayBuffer());
-    if (rawBody.byteLength > L.bodyBytes) return json({ error: 'TOO_LARGE' }, 413);
+      : await (async () => {
+          const body = await readBodyCapped(request, L.bodyBytes);
+          if (!body.ok) return null;
+          return body.bytes;
+        })();
+    if (!rawBody) return json({ error: 'TOO_LARGE' }, 413);
 
     const existing = await this.load();
 
@@ -198,7 +272,7 @@ export class Circle extends DurableObject<Env> {
         if (body.kemPub !== undefined && !capped(body.kemPub, L.kemChars)) {
           return json({ error: 'BAD_KEYS' }, 400);
         }
-        const meta: CircleMeta = { circleId, createdAt: Date.now(), epoch: 1, logSeq: 0, items: 0, bytes: 0 };
+        const meta: CircleMeta = { circleId, createdAt: Date.now(), epoch: 1, logSeq: 0, items: 0, bytes: 0, ownerKey: body.signPub };
         const member: MemberRecord = {
           deviceId: body.deviceId,
           signPub: body.signPub,
@@ -206,9 +280,17 @@ export class Circle extends DurableObject<Env> {
           ...(typeof body.kemPub === 'string' && body.kemPub ? { kemPub: body.kemPub } : {}),
           joinedAt: meta.createdAt,
         };
-        await this.ctx.storage.put('meta', meta);
-        await this.ctx.storage.put(`member:${member.deviceId}`, member);
+        const created = await this.ctx.storage.transaction(async () => {
+          if (await this.ctx.storage.get<CircleMeta>('meta')) return false;
+          await this.ctx.storage.put('meta', meta);
+          await this.ctx.storage.put(`member:${member.deviceId}`, member);
+          await this.ctx.storage.put('lastActive', meta.createdAt);
+          return true;
+        });
+        if (!created) return json({ error: 'EXISTS' }, 409);
         this.meta = meta;
+        // Even a circle whose creator never returns dies by the idle sweep.
+        await this.armSweep(meta.createdAt + L.idleMs);
         return json({ circleId, epoch: 1, createdAt: meta.createdAt });
       }
 
@@ -231,6 +313,7 @@ export class Circle extends DurableObject<Env> {
       const auth = await this.authenticate(request, method, url.pathname, rawBody);
       if ('response' in auth) return auth.response;
       const deviceId = auth.deviceId;
+      await this.touchActivity();
 
       if (path === '/invite' && method === 'POST') return await this.handleInvite(rawBody, deviceId, existing);
       if (path === '/members' && method === 'GET') return await this.handleMembers(existing);
@@ -423,10 +506,13 @@ export class Circle extends DurableObject<Env> {
     this.closeDeviceSockets(deviceId, 4001);
     const members = await this.ctx.storage.list<MemberRecord>({ prefix: 'member:' });
     if (members.size === 0) {
+      const closingMeta = await this.load();
+      const closingBytes = closingMeta?.bytes ?? 0;
       await this.ctx.storage.deleteAll();
       await this.ctx.storage.deleteAlarm();
       this.alarmAt = null;
       this.meta = null;
+      await this.releaseOwnerBytes(closingMeta, closingBytes);
       return json({ ok: true, empty: true });
     }
     this.announce({ t: 'members' });
@@ -511,11 +597,56 @@ export class Circle extends DurableObject<Env> {
     return json({ seq: meta.logSeq, entries });
   }
 
-  private async handleItems(meta: CircleMeta): Promise<Response> {
+  /** Measure and mark one pre-accounting item atomically. The scan and the
+   *  meta-byte adoption share a storage transaction: concurrent item lists or
+   *  a list racing the first replacement write cannot fold the same legacy
+   *  bytes into the mailbox twice, and a crash cannot leave `stored` set
+   *  without the corresponding byte total. */
+  private async migrateItemAccounting(itemId: string): Promise<{ item: ItemMeta; meta: CircleMeta | null } | null> {
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const current = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
+      if (!current) return null;
+      const storedMeta = (await this.ctx.storage.get<CircleMeta>('meta')) ?? null;
+      if (current.stored) return { item: current, meta: storedMeta, changed: false as const };
+
+      // list() hydrates values. A legacy item can hold up to 200 sealed
+      // chunks, so measure it in pages rather than spiking the isolate with
+      // the whole item merely to build its accounting row.
+      const stored: number[] = [];
+      const sizes: Record<number, number> = {};
+      let bytes = 0;
+      let chunkCursor: string | undefined;
+      for (;;) {
+        const chunks = await this.ctx.storage.list<ArrayBuffer>({ prefix: `chunk:${itemId}:`, limit: 16, startAfter: chunkCursor });
+        if (chunks.size === 0) break;
+        for (const [key, buf] of chunks) {
+          chunkCursor = key;
+          const idx = Number(key.slice(`chunk:${itemId}:`.length));
+          if (!Number.isInteger(idx)) continue;
+          stored.push(idx);
+          sizes[idx] = buf?.byteLength ?? 0;
+          bytes += buf?.byteLength ?? 0;
+        }
+        if (chunks.size < 16) break;
+      }
+      stored.sort((a, b) => a - b);
+      const item: ItemMeta = { ...current, stored, sizes, bytes };
+      await this.ctx.storage.put(`item:${itemId}`, item);
+      let nextMeta = storedMeta;
+      if (storedMeta) {
+        nextMeta = { ...storedMeta, bytes: (storedMeta.bytes ?? 0) + bytes };
+        await this.ctx.storage.put('meta', nextMeta);
+      }
+      return { item, meta: nextMeta, changed: true as const };
+    });
+    if (outcome?.meta) this.meta = outcome.meta;
+    return outcome ? { item: outcome.item, meta: outcome.meta } : null;
+  }
+
+  private async handleItems(_meta: CircleMeta): Promise<Response> {
     const all = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:' });
     const now = Date.now();
     const live: ItemMeta[] = [];
-    let backfilledBytes = 0;
     for (const item of all.values()) {
       if (item.expiresAt <= now) {
         await this.dropItem(item);
@@ -523,34 +654,14 @@ export class Circle extends DurableObject<Env> {
       }
       // Items written before chunk accounting have no `stored` — and without
       // it `ready` would be a lie, because nobody knows whether every chunk
-      // is really there. Migrate once: count what is actually stored, write
-      // it back, and fold the bytes into the mailbox total so the cap sees
-      // them from then on.
+      // is really there. Migrate once, atomically, before showing the row.
+      let liveItem = item;
       if (!item.stored) {
-        const chunks = await this.ctx.storage.list<ArrayBuffer>({ prefix: `chunk:${item.itemId}:` });
-        const stored: number[] = [];
-        const sizes: Record<number, number> = {};
-        let bytes = 0;
-        for (const [key, buf] of chunks) {
-          const idx = Number(key.slice(`chunk:${item.itemId}:`.length));
-          if (!Number.isInteger(idx)) continue;
-          stored.push(idx);
-          sizes[idx] = buf?.byteLength ?? 0;
-          bytes += buf?.byteLength ?? 0;
-        }
-        stored.sort((a, b) => a - b);
-        item.stored = stored;
-        item.sizes = sizes;
-        item.bytes = bytes;
-        backfilledBytes += bytes;
-        await this.ctx.storage.put(`item:${item.itemId}`, item);
+        const migrated = await this.migrateItemAccounting(item.itemId);
+        if (!migrated) continue;
+        liveItem = migrated.item;
       }
-      live.push(item);
-    }
-    if (backfilledBytes > 0) {
-      const next = { ...meta, bytes: (meta.bytes ?? 0) + backfilledBytes };
-      await this.ctx.storage.put('meta', next);
-      this.meta = next;
+      live.push(liveItem);
     }
     return json({
       items: live.sort((a, b) => b.createdAt - a.createdAt).map((i) => ({
@@ -565,7 +676,8 @@ export class Circle extends DurableObject<Env> {
     request: Request, rawBody: Uint8Array, fromDevice: string, meta: CircleMeta, itemId: string, idx: number,
   ): Promise<Response> {
     if (!UUID_RE.test(itemId)) return json({ error: 'BAD_ITEM' }, 400);
-    const existing = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
+    let existing = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
+    let mailboxMeta = meta;
     const chunks = Number(request.headers.get('x-st-chunks') || '0');
     const epoch = Number(request.headers.get('x-st-epoch') || '0');
     if (existing && existing.fromDevice !== fromDevice) return json({ error: 'NOT_YOURS' }, 403);
@@ -578,65 +690,110 @@ export class Circle extends DurableObject<Env> {
     if (rawBody.byteLength === 0) return json({ error: 'EMPTY' }, 400);
     if (rawBody.byteLength > L.chunkBytes) return json({ error: 'TOO_LARGE' }, 413);
 
-    // Byte accounting is exact. Records made before accounting have no
-    // `stored` and stay uncounted; everything else settles per chunk — a new
-    // index adds its size, a replacement settles only the difference, so a
-    // retried upload can never drift the mailbox total.
-    const tracked = !!existing?.stored || !existing;
-    const already = tracked && (existing?.stored ?? []).includes(idx);
-    const newIndex = tracked && !already;
-    const delta = newIndex
+    // A replacement write is also an accounting write. Migrate the legacy row
+    // before estimating or reserving so a pre-accounting chunk cannot evade
+    // either the per-circle byte total or the owner baseline adopted below.
+    if (existing && !existing.stored) {
+      const migrated = await this.migrateItemAccounting(itemId);
+      if (!migrated) return json({ error: 'NO_ITEM' }, 404);
+      existing = migrated.item;
+      if (migrated.meta) mailboxMeta = migrated.meta;
+    }
+
+    // Estimate this write outside the transaction so the cross-circle ledger
+    // can be charged before any byte is durably accepted. The transaction
+    // below recomputes the delta; if a same-index replacement raced us and the
+    // real cost is larger, the write is rejected as CONCURRENT_UPLOAD rather
+    // than letting the ledger undercount. Any unused reservation is released.
+    const tracked0 = !!existing?.stored || !existing;
+    const already0 = tracked0 && (existing?.stored ?? []).includes(idx);
+    const estimatedDelta = !existing
       ? rawBody.byteLength
-      : already
-        ? rawBody.byteLength - (existing!.sizes?.[idx] ?? rawBody.byteLength)
-        : 0;
-    if (delta > 0 && (meta.bytes ?? 0) + delta > L.bytesPerCircle) {
-      return json({ error: 'MAILBOX_FULL' }, 507);
+      : tracked0 && !already0
+        ? rawBody.byteLength
+        : already0
+          ? rawBody.byteLength - (existing!.sizes?.[idx] ?? rawBody.byteLength)
+          : 0;
+    const reserved = Math.max(0, estimatedDelta);
+    const baseline = mailboxMeta.bytes ?? 0;
+    let ownerReserved = 0;
+    if (reserved > 0) {
+      const owner = await this.reserveOwnerBytes(mailboxMeta, reserved, baseline);
+      if (owner !== 'ok') {
+        if (owner === 'LEDGER_UNAVAILABLE') return json({ error: 'OWNER_LEDGER_UNAVAILABLE' }, 503);
+        return json({ error: owner }, 413);
+      }
+      ownerReserved = reserved;
     }
 
     // A fresh, dedicated buffer: never a view into a request's memory.
     const buf = rawBody.slice().buffer;
     const wasReady = existing ? !existing.stored || existing.stored.length >= existing.chunks : false;
-    let item: ItemMeta;
-    let nextMeta: CircleMeta = meta;
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const storedMeta = await this.ctx.storage.get<CircleMeta>('meta');
+      if (!storedMeta) return { status: 'gone' as const };
+      const current = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
+      if (current && current.fromDevice !== fromDevice) return { status: 'not_yours' as const };
+      if (!current && storedMeta.items >= L.itemsPerCircle) return { status: 'item_cap' as const };
 
-    if (!existing) {
-      const now = Date.now();
-      item = {
-        itemId, fromDevice, epoch: epoch || meta.epoch,
-        size: Number(request.headers.get('x-st-size') || '0'),
-        chunks, createdAt: now, expiresAt: now + L.itemTtlMs, acks: [],
-        stored: [idx], bytes: rawBody.byteLength, sizes: { [idx]: rawBody.byteLength },
-      };
-      nextMeta = { ...meta, items: meta.items + 1, bytes: (meta.bytes ?? 0) + rawBody.byteLength };
-      await this.ctx.storage.put(`chunk:${itemId}:${idx}`, buf);
-      await this.ctx.storage.put(`item:${itemId}`, item);
-      await this.ctx.storage.put('meta', nextMeta);
-      this.meta = nextMeta;
-      await this.armSweep(item.expiresAt + 1000);
-    } else {
-      item = existing;
-      await this.ctx.storage.put(`chunk:${itemId}:${idx}`, buf);
-      if (tracked) {
-        const changed = newIndex || delta !== 0 || existing.sizes?.[idx] === undefined;
-        if (changed) {
+      const tracked = !!current?.stored || !current;
+      const already = tracked && (current?.stored ?? []).includes(idx);
+      const newIndex = tracked && !already;
+      const delta = !current
+        ? rawBody.byteLength
+        : newIndex
+          ? rawBody.byteLength
+          : already
+            ? rawBody.byteLength - (current!.sizes?.[idx] ?? rawBody.byteLength)
+            : 0;
+      if (delta > reserved) return { status: 'concurrent' as const };
+      if (delta > 0 && (storedMeta.bytes ?? 0) + delta > L.bytesPerCircle) return { status: 'mailbox_full' as const };
+
+      let item: ItemMeta;
+      let nextMeta = storedMeta;
+      if (!current) {
+        const now = Date.now();
+        item = {
+          itemId, fromDevice, epoch: epoch || storedMeta.epoch,
+          size: Number(request.headers.get('x-st-size') || '0'),
+          chunks, createdAt: now, expiresAt: now + L.itemTtlMs, acks: [],
+          stored: [idx], bytes: rawBody.byteLength, sizes: { [idx]: rawBody.byteLength },
+        };
+        nextMeta = { ...storedMeta, items: storedMeta.items + 1, bytes: (storedMeta.bytes ?? 0) + rawBody.byteLength };
+      } else {
+        item = current;
+        if (tracked) {
           item = {
-            ...existing,
-            stored: newIndex ? [...(existing.stored ?? []), idx].sort((a, b) => a - b) : (existing.stored ?? []),
-            sizes: { ...(existing.sizes ?? {}), [idx]: rawBody.byteLength },
-            bytes: (existing.bytes ?? 0) + delta,
+            ...current,
+            stored: newIndex ? [...(current.stored ?? []), idx].sort((a, b) => a - b) : (current.stored ?? []),
+            sizes: { ...(current.sizes ?? {}), [idx]: rawBody.byteLength },
+            bytes: (current.bytes ?? 0) + delta,
           };
-          await this.ctx.storage.put(`item:${itemId}`, item);
-        }
-        if (delta !== 0) {
-          nextMeta = { ...meta, bytes: (meta.bytes ?? 0) + delta };
-          await this.ctx.storage.put('meta', nextMeta);
-          this.meta = nextMeta;
+          if (delta !== 0) nextMeta = { ...storedMeta, bytes: (storedMeta.bytes ?? 0) + delta };
         }
       }
+      await this.ctx.storage.put(`chunk:${itemId}:${idx}`, buf);
+      await this.ctx.storage.put(`item:${itemId}`, item);
+      if (nextMeta !== storedMeta) await this.ctx.storage.put('meta', nextMeta);
+      return { status: 'ok' as const, item, nextMeta, delta, isNew: !current };
+    });
+
+    if (outcome.status !== 'ok') {
+      if (ownerReserved > 0) await this.releaseOwnerBytes(mailboxMeta, ownerReserved);
+      if (outcome.status === 'gone') return json({ error: 'NO_CIRCLE' }, 404);
+      if (outcome.status === 'not_yours') return json({ error: 'NOT_YOURS' }, 403);
+      if (outcome.status === 'item_cap') return json({ error: 'ITEM_CAP' }, 507);
+      if (outcome.status === 'mailbox_full') return json({ error: 'MAILBOX_FULL' }, 507);
+      return json({ error: 'CONCURRENT_UPLOAD' }, 409);
     }
 
-    const ready = !item.stored || item.stored.length >= item.chunks;
+    this.meta = outcome.nextMeta;
+    if (outcome.isNew) await this.armSweep(outcome.item.expiresAt + 1000);
+    const unused = ownerReserved - Math.max(0, outcome.delta);
+    if (unused > 0) await this.releaseOwnerBytes(mailboxMeta, unused);
+    if (outcome.delta < 0) await this.releaseOwnerBytes(mailboxMeta, -outcome.delta);
+
+    const ready = !outcome.item.stored || outcome.item.stored.length >= outcome.item.chunks;
     if (!wasReady && ready) {
       this.announce({ t: 'item', id: itemId }, { except: fromDevice });
       this.wake(fromDevice);
@@ -698,20 +855,43 @@ export class Circle extends DurableObject<Env> {
   }
 
   private async dropItem(item: ItemMeta): Promise<void> {
-    // List rather than trusting item.chunks: pre-cap mailboxes can hold chunks
-    // at indexes the metadata never admitted existed.
-    const chunks = await this.ctx.storage.list({ prefix: `chunk:${item.itemId}:` });
-    await this.ctx.storage.delete([`item:${item.itemId}`, ...chunks.keys()]);
-    const meta = await this.load();
-    if (meta) {
-      const next = {
-        ...meta,
-        items: Math.max(0, meta.items - 1),
-        bytes: Math.max(0, (meta.bytes ?? 0) - (item.bytes ?? 0)),
-      };
-      await this.ctx.storage.put('meta', next);
-      this.meta = next;
-    }
+    // Existence, chunk deletion, and counter settlement share one storage
+    // transaction. A double delete or an expire/delete race therefore drops
+    // the item and releases its bytes exactly once; chunk keys are enumerated
+    // inside the transaction rather than trusting item.chunks.
+    const dropped = await this.ctx.storage.transaction(async () => {
+      const current = await this.ctx.storage.get<ItemMeta>(`item:${item.itemId}`);
+      if (!current) return null;
+      // Chunk values are large. Page them instead of hydrating a full item
+      // (potentially hundreds of MiB) just to enumerate keys for deletion.
+      // The item row remains until every page has been issued inside this
+      // transaction, so it is still the exact-once release guard.
+      const keys = [`item:${item.itemId}`];
+      let chunkCursor: string | undefined;
+      for (;;) {
+        const chunks = await this.ctx.storage.list({ prefix: `chunk:${item.itemId}:`, limit: 16, startAfter: chunkCursor });
+        if (chunks.size === 0) break;
+        const pageKeys = [...chunks.keys()];
+        chunkCursor = pageKeys[pageKeys.length - 1];
+        keys.push(...pageKeys);
+        if (chunks.size < 16) break;
+      }
+      for (let i = 0; i < keys.length; i += 100) await this.ctx.storage.delete(keys.slice(i, i + 100));
+      const storedMeta = await this.ctx.storage.get<CircleMeta>('meta');
+      let nextMeta: CircleMeta | null = null;
+      if (storedMeta) {
+        nextMeta = {
+          ...storedMeta,
+          items: Math.max(0, storedMeta.items - 1),
+          bytes: Math.max(0, (storedMeta.bytes ?? 0) - (current.bytes ?? 0)),
+        };
+        await this.ctx.storage.put('meta', nextMeta);
+      }
+      return { bytes: current.bytes ?? 0, nextMeta };
+    });
+    if (!dropped) return;
+    if (dropped.nextMeta) this.meta = dropped.nextMeta;
+    await this.releaseOwnerBytes(dropped.nextMeta ?? this.meta, dropped.bytes);
   }
 
   // ── live line ───────────────────────────────────────────────────────────────
@@ -765,6 +945,7 @@ export class Circle extends DurableObject<Env> {
     }
 
     ws.serializeAttachment({ deviceId: auth.deviceId, path: state?.path ?? '/' });
+    await this.touchActivity();
     // One device, few tabs: the cap drops the oldest line when a new one
     // authenticates past it.
     const open = this.socketsForDevice(auth.deviceId).filter((s) => s !== ws && s.readyState === 1);
@@ -892,30 +1073,91 @@ export class Circle extends DurableObject<Env> {
     }
     if (deadInviteKeys.length) await this.ctx.storage.delete(deadInviteKeys);
 
+    // Orphaned code aliases are removed even when their invite row vanished
+    // through corruption or an older partially-failed sweep.
+    const codeAliases = await this.ctx.storage.list<string>({ prefix: 'code:' });
+    const orphanCodes: string[] = [];
+    for (const [key, inviteId] of codeAliases) {
+      if (!(await this.ctx.storage.get<InviteRecord>(`invite:${inviteId}`))) orphanCodes.push(key);
+    }
+    if (orphanCodes.length) await this.ctx.storage.delete(orphanCodes);
+
     const pending = await this.ctx.storage.list<MemberRecord>({ prefix: 'pending:' });
     const deadPending = [...pending.entries()].filter(([, r]) => now - r.joinedAt >= L.inviteTtlMs).map(([k]) => k);
     if (deadPending.length) await this.ctx.storage.delete(deadPending);
 
     const items = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:' });
+    const liveItems: ItemMeta[] = [];
     for (const item of items.values()) {
       if (item.expiresAt <= now) await this.dropItem(item);
+      else liveItems.push(item);
     }
 
+    // Orphaned chunks can be left only by corruption or a partial legacy write.
+    // Page them; deleting while iterating is safe because the cursor value is
+    // captured before any deletion in that page.
+    let chunkCursor: string | undefined;
+    for (;;) {
+      const page = await this.ctx.storage.list({ prefix: 'chunk:', limit: 16, startAfter: chunkCursor });
+      if (page.size === 0) break;
+      const orphanChunks: string[] = [];
+      for (const key of page.keys()) {
+        chunkCursor = key;
+        const rest = key.slice('chunk:'.length);
+        const itemId = rest.slice(0, 36);
+        if (!UUID_RE.test(itemId) || !(await this.ctx.storage.get<ItemMeta>(`item:${itemId}`))) orphanChunks.push(key);
+      }
+      for (let i = 0; i < orphanChunks.length; i += 100) await this.ctx.storage.delete(orphanChunks.slice(i, i + 100));
+      if (page.size < 16) break;
+    }
+
+    const meta = await this.load();
+    if (!meta) {
+      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.deleteAlarm();
+      this.alarmAt = null;
+      return;
+    }
+
+    // Legacy circles predate the activity key. Derive the most generous
+    // timestamp we can prove (member joins and item creation) once; new writes
+    // then come from authenticated member activity. This can only make an old
+    // circle live longer, never delete an active one early.
+    let lastActive = await this.ctx.storage.get<number>('lastActive');
+    if (!Number.isFinite(lastActive) || lastActive! <= 0) {
+      const members = await this.ctx.storage.list<MemberRecord>({ prefix: 'member:' });
+      lastActive = Math.max(
+        meta.createdAt,
+        ...[...members.values()].map((m) => m.joinedAt),
+        ...liveItems.map((item) => item.createdAt),
+      );
+      await this.ctx.storage.put('lastActive', lastActive);
+    }
+
+    // Items already die at 30 days. At 35 days of complete member silence the
+    // mailbox is therefore guaranteed to contain nothing a member could still
+    // legitimately fetch, and deleting it returns both its rows and its owner
+    // budget instead of letting abandoned circles become permanent storage.
+    if (now - lastActive! >= L.idleMs) {
+      const closingBytes = meta.bytes ?? 0;
+      for (const ws of this.ctx.getWebSockets()) {
+        try { ws.close(4001, 'idle'); } catch { /* already closing */ }
+      }
+      await this.ctx.storage.deleteAll();
+      await this.ctx.storage.deleteAlarm();
+      this.alarmAt = null;
+      this.meta = null;
+      await this.releaseOwnerBytes(meta, closingBytes);
+      return;
+    }
+
+    const deadlines: number[] = [lastActive! + L.idleMs];
     const nonceLeft = await this.ctx.storage.list({ prefix: 'nonce:', limit: 1 });
     const inviteLeft = await this.ctx.storage.list({ prefix: 'invite:', limit: 1 });
     const pendingLeft = await this.ctx.storage.list({ prefix: 'pending:', limit: 1 });
-    if (nonceLeft.size || inviteLeft.size || pendingLeft.size) {
-      await this.setSweep(now + L.sweepMs);
-      return;
-    }
-    const itemsLeft = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:' });
-    if (itemsLeft.size) {
-      const earliest = Math.min(...[...itemsLeft.values()].map((item) => item.expiresAt));
-      await this.setSweep(earliest + 1000);
-      return;
-    }
-    await this.ctx.storage.deleteAlarm();
-    this.alarmAt = null;
+    if (nonceLeft.size || inviteLeft.size || pendingLeft.size) deadlines.push(now + L.sweepMs);
+    if (liveItems.length) deadlines.push(Math.min(...liveItems.map((item) => item.expiresAt)) + 1000);
+    await this.setSweep(Math.min(...deadlines));
   }
 
   private async setSweep(at: number): Promise<void> {

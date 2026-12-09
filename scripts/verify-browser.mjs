@@ -14,19 +14,45 @@
  *   node scripts/verify-browser.mjs               # all of them
  *   node scripts/verify-browser.mjs sheets,typing # a subset, by name
  */
-import { spawn } from 'node:child_process';
-import { mkdirSync, openSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { freePort } from './lib/free-port.mjs';
 
 // The pre-push hook calls this without shell configuration. A local app
-// must never quietly fall back to production signaling.
-const localWorker = process.env.VITE_SIGNALING_URL || 'http://localhost:8787';
+// must never quietly fall back to production signaling. When the caller did
+// not choose a Worker, use a private ephemeral loopback port: this repository
+// is often worked on by parallel agents, and a long-running `npm run
+// worker:dev` on the documented 8787 must not make the browser gate test (or
+// fight over) someone else's mutable Worker state.
+const callerChoseWorker = !!process.env.VITE_SIGNALING_URL;
+const localWorker = process.env.VITE_SIGNALING_URL || `http://localhost:${await freePort()}`;
 if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(localWorker)) {
   throw new Error('verify:browser requires a private local Worker; run npm run worker:dev');
 }
 process.env.VITE_CI_LOCAL_WORKER = '1';
 process.env.VITE_SIGNALING_URL = localWorker;
+const localWorkerPort = new URL(localWorker).port;
+const privateWorkerPidPath = localWorkerPort === '8787' ? 'audit/worker.pid' : `audit/worker-${localWorkerPort}.pid`;
+const stopPrivateWorker = () => {
+  // A caller-supplied Worker may belong to the developer or another agent;
+  // only the ephemeral Worker this gate allocated is ours to stop.
+  if (callerChoseWorker || !existsSync(privateWorkerPidPath)) return;
+  const pid = Number(readFileSync(privateWorkerPidPath, 'utf8'));
+  if (pid) {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
+    }
+  }
+  try { rmSync(privateWorkerPidPath, { force: true }); } catch { /* another gate already cleaned it */ }
+};
+// Gates that reset their own quota shell out to start-ci-worker directly.
+// They inherit this variable, so those nested restarts must target the same
+// private worker rather than the documented default port another dev agent
+// may be using.
+process.env.CI_WORKER_PORT = localWorkerPort;
 
 // Own an isolated port, rather than silently testing a stale dev server.
 const PORT = process.env.VERIFY_BROWSER_PORT || String(await freePort());
@@ -137,7 +163,10 @@ for (const [name, file] of GATES) {
   // local suites fresh volatile quotas, not weaker production rate limits.
   if (process.env.VITE_CI_LOCAL_WORKER === '1') {
     const ready = await new Promise((resolve) => {
-      const worker = spawn(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], { stdio: 'inherit' });
+      const worker = spawn(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], {
+        stdio: 'inherit',
+        env: { ...process.env, CI_WORKER_PORT: localWorkerPort },
+      });
       worker.on('exit', (code) => resolve(code ?? 1));
     });
     if (ready !== 0) { failed.push(`${name} (local Worker setup)`); break; }
@@ -153,6 +182,7 @@ for (const [name, file] of GATES) {
 }
 
 stopServer();
+stopPrivateWorker();
 await sleep(500);
 
 if (failed.length) {

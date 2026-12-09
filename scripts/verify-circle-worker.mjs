@@ -26,7 +26,7 @@ const check = (name, cond, extra = '') => {
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'sharetext-circle-'));
 const shimPath = path.join(root, 'worker', 'test', 'cf-shim.ts');
 const out = await build({
-  entryPoints: { circle: path.join(root, 'worker', 'src', 'circle.ts'), shim: shimPath, vapid: path.join(root, 'worker', 'src', 'vapid.ts') },
+  entryPoints: { circle: path.join(root, 'worker', 'src', 'circle.ts'), registry: path.join(root, 'worker', 'src', 'registry.ts'), shim: shimPath, vapid: path.join(root, 'worker', 'src', 'vapid.ts') },
   bundle: true, format: 'esm', platform: 'neutral',
   alias: { 'cloudflare:workers': shimPath }, outdir: tmp, write: false, logLevel: 'silent',
 });
@@ -34,6 +34,7 @@ for (const f of out.outputFiles) writeFileSync(f.path, f.contents);
 const bust = '?t=' + Date.now();
 const { FakeCtx } = await import(pathToFileURL(path.join(tmp, 'shim.js')).href + bust);
 const { Circle } = await import(pathToFileURL(path.join(tmp, 'circle.js')).href + bust);
+const { Registry } = await import(pathToFileURL(path.join(tmp, 'registry.js')).href + bust);
 const { encryptPayload } = await import(pathToFileURL(path.join(tmp, 'vapid.js')).href + bust);
 
 // Capture the pair created inside the DO, and let Node carry a 101 upgrade.
@@ -85,7 +86,10 @@ async function newDevice() {
 
 const circleId = crypto.randomUUID();
 const circleCtx = new FakeCtx();
-const co = new Circle(circleCtx, {});
+const quotaRegistryCtx = new FakeCtx();
+const quotaRegistry = new Registry(quotaRegistryCtx, {});
+const quotaEnv = { REGISTRY: { idFromName: (name) => name, get: () => quotaRegistry } };
+const co = new Circle(circleCtx, quotaEnv);
 const timings = [];
 const quiet = { log: console.log };
 async function call(method, tail, { headers = {}, body = '', label } = {}) {
@@ -218,7 +222,7 @@ async function makeVapidEnv() {
 // Input caps are enforced before a circle is written.
 {
   const freshCtx = new FakeCtx();
-  const fresh = new Circle(freshCtx, {});
+  const fresh = new Circle(freshCtx, quotaEnv);
   const id = crypto.randomUUID();
   const body = JSON.stringify({ deviceId: A.deviceId, signPub: 'x'.repeat(513), ecdhPub: A.ecdhPub });
   const r = await fresh.fetch(new Request(`https://internal/circle/${id}/create`, {
@@ -491,7 +495,7 @@ bytesBeforeItem = circleCtx.storage.map.get('meta')?.bytes ?? 0;
   const noPush = await call('POST', '/push', { headers: await sign(D, 'POST', '/push', noPushBody), body: noPushBody });
   check('push registration without VAPID is honestly unavailable', noPush.status === 503 && noPush.body?.error === 'NO_PUSH');
 
-  co.env = await makeVapidEnv();
+  co.env = { ...quotaEnv, ...(await makeVapidEnv()) };
   {
     const bads = ['https://169.254.169.254/latest/meta-data', 'https://evil.example.com/x', 'http://fcm.googleapis.com/x'];
     const results = [];
@@ -577,7 +581,7 @@ bytesBeforeItem = circleCtx.storage.map.get('meta')?.bytes ?? 0;
 // ── leaving the last device empties the circle ─────────────────────────────
 {
   const ctx = new FakeCtx();
-  const circle = new Circle(ctx, {});
+  const circle = new Circle(ctx, quotaEnv);
   const dev = await newDevice();
   const id = crypto.randomUUID();
   const createBody = JSON.stringify({ deviceId: dev.deviceId, signPub: dev.signPub, ecdhPub: dev.ecdhPub });
@@ -597,9 +601,11 @@ bytesBeforeItem = circleCtx.storage.map.get('meta')?.bytes ?? 0;
 // ── alarm sweep ─────────────────────────────────────────────────────────────
 {
   const ctx = new FakeCtx();
-  const circle = new Circle(ctx, {});
+  const circle = new Circle(ctx, quotaEnv);
   const now = Date.now();
   const expiredItem = crypto.randomUUID();
+  ctx.storage.map.set('meta', { circleId: crypto.randomUUID(), createdAt: now, epoch: 1, logSeq: 0, items: 1, bytes: 4 });
+  ctx.storage.map.set('lastActive', now);
   ctx.storage.map.set('nonce:device:old', now - 6 * 60 * 1000);
   ctx.storage.map.set('nonce:device:fresh', now);
   ctx.storage.map.set('invite:expired', { inviteId: 'expired', code: 'EXPIRED1', createdAt: now - 20_000, expiresAt: now - 1000, usedAt: null });

@@ -1170,6 +1170,124 @@ spaceDev.start();
 
 // --- Socket handlers -------------------------------------------------------
 
+/** Per-connection relay budgets, mirroring the Worker room model but making
+ *  the byte cost explicit. They start only after a socket has joined a room;
+ *  pairing attempts already have their own IP limits. 1200 binary frames per
+ *  10s at the normal 128 KiB chunk size is ~15 MiB/s — comfortably above a
+ *  realistic relay fallback — while 160 MiB catches padding with maximum-size
+ *  frames. Text/control traffic is far smaller in real use; 8 MiB still lets
+ *  legacy text-carried chunks proceed, only slowly. */
+const SOCKET_FRAME_WINDOW_MS = 10_000;
+const SOCKET_TEXT_FRAMES_MAX = 60;
+const SOCKET_BINARY_FRAMES_MAX = 1200;
+const SOCKET_TEXT_BYTES_MAX = 8 * 1024 * 1024;
+const SOCKET_BINARY_BYTES_MAX = 160 * 1024 * 1024;
+const SOCKET_VIOLATIONS_MAX = 3;
+
+interface SocketAbuseBucket {
+  windowStart: number;
+  textFrames: number;
+  binaryFrames: number;
+  textBytes: number;
+  binaryBytes: number;
+  violations: number;
+}
+
+function frameByteCost(args: unknown[]): { binary: boolean; bytes: number } {
+  let binary = false;
+  let bytes = 0;
+  // Walk iteratively rather than recursively: a hostile packet can be deeply
+  // nested, but socket.io's own maxHttpBufferSize bounds the decoded input,
+  // so exact accounting need not become unbounded recursion. Do not cap the
+  // depth, property count, or string length here — every one of those caps
+  // would let an attacker hide payload bytes behind the uncounted tail.
+  const stack: unknown[] = [...args];
+  const seenObjects = new Set<object>();
+  while (stack.length) {
+    const value = stack.pop();
+    if (value == null) {
+      bytes += 4; // null/undefined wire cost
+      continue;
+    }
+    if (typeof value === 'string') {
+      bytes += Buffer.byteLength(value);
+      continue;
+    }
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+      bytes += String(value).length;
+      continue;
+    }
+    if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {
+      binary = true;
+      bytes += value.byteLength;
+      continue;
+    }
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      binary = true;
+      bytes += value.byteLength;
+      continue;
+    }
+    if (typeof value !== 'object') continue;
+    // Decoded socket.io packets are acyclic JSON/binary structures. The set
+    // is only a guard against a custom client handing the runtime a cyclic
+    // object; it is not a truncation mechanism for ordinary payloads.
+    if (seenObjects.has(value)) continue;
+    seenObjects.add(value);
+    if (Array.isArray(value)) {
+      bytes += 128 + value.length; // envelope plus one-byte positional overhead per slot
+      for (const entry of value) stack.push(entry);
+      continue;
+    }
+    // Object keys are payload bytes too: before they were counted, a very
+    // long key could smuggle almost a whole max-size frame past the budget.
+    bytes += 256;
+    try {
+      for (const key of Object.keys(value as Record<string, unknown>)) {
+        bytes += Buffer.byteLength(key);
+        stack.push((value as Record<string, unknown>)[key]);
+      }
+    } catch {
+      bytes += 1024;
+    }
+  }
+  return { binary, bytes };
+}
+
+function allowJoinedSocketFrame(socket: import('socket.io').Socket, bucket: SocketAbuseBucket, args: unknown[]): boolean {
+  const now = Date.now();
+  if (now - bucket.windowStart >= SOCKET_FRAME_WINDOW_MS) {
+    bucket.windowStart = now;
+    bucket.textFrames = 0;
+    bucket.binaryFrames = 0;
+    bucket.textBytes = 0;
+    bucket.binaryBytes = 0;
+  }
+  const cost = frameByteCost(args);
+  if (cost.binary) {
+    bucket.binaryFrames += 1;
+    bucket.binaryBytes += cost.bytes;
+  } else {
+    bucket.textFrames += 1;
+    bucket.textBytes += cost.bytes;
+  }
+  const exceeded = bucket.textFrames > SOCKET_TEXT_FRAMES_MAX
+    || bucket.binaryFrames > SOCKET_BINARY_FRAMES_MAX
+    || bucket.textBytes > SOCKET_TEXT_BYTES_MAX
+    || bucket.binaryBytes > SOCKET_BINARY_BYTES_MAX;
+  if (!exceeded) return true;
+
+  bucket.violations += 1;
+  if (bucket.violations >= SOCKET_VIOLATIONS_MAX) {
+    log('socket terminated for repeated relay-budget violations', socket.id.slice(0, 8));
+    try { socket.emit('error', { code: 'RELAY_BUDGET', message: 'This connection is sending too much data.' }); } catch { /* closing anyway */ }
+    socket.disconnect(true);
+    return false;
+  }
+  const ack = typeof args[args.length - 1] === 'function' ? args[args.length - 1] as (value: unknown) => void : null;
+  ack?.({ success: false, error: 'This connection is sending too much data. Slow down and try again.' });
+  return false;
+}
+
 io.on('connection', (socket) => {
   const ip = clientIp(socket);
   log('socket connected', socket.id.slice(0, 8), 'ip', ip, 'recovered', !!socket.recovered);
@@ -1179,6 +1297,9 @@ io.on('connection', (socket) => {
   // to attribute frames on the multi-device wire.
   const socketRoomsById = socketParticipants.get(socket.id) ?? new Map<string, string>();
   socketParticipants.set(socket.id, socketRoomsById);
+  const abuseBucket: SocketAbuseBucket = {
+    windowStart: Date.now(), textFrames: 0, binaryFrames: 0, textBytes: 0, binaryBytes: 0, violations: 0,
+  };
   const platformLabel = ((): string => {
     try {
       const ua = String(socket.handshake.headers['user-agent'] || '');
@@ -1194,6 +1315,10 @@ io.on('connection', (socket) => {
   const safeOn = (ev: string, fn: (...args: any[]) => void) => {
     socket.on(ev, (...args: any[]) => {
       try {
+        // Once seated, every client emit spends this socket's own frame and
+        // byte budget. Pairing/login frames are excluded because they happen
+        // before membership and already have narrower endpoint limits.
+        if (socketRoomsById.size > 0 && !allowJoinedSocketFrame(socket, abuseBucket, args)) return;
         // If the client emitted WITHOUT an ack callback, append a noop so
         // handlers can always call `cb(...)` — payloads are never touched.
         if (args.length === 0 || typeof args[args.length - 1] !== 'function') {

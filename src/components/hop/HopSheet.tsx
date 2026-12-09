@@ -22,7 +22,7 @@ import { SystemAlert } from '../SystemAlert';
 import { QrArt } from '../qr/QrArt';
 import { useI18n } from '../../lib/i18n';
 import { fmtTime } from '../../lib/format';
-import { cn, formatBytes } from '../../lib/utils';
+import { cn, formatBytes, sanitizeUrl } from '../../lib/utils';
 import { hapticSuccess, hapticTap } from '../../lib/haptics';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { DUR, EASE } from '../../lib/motion/tokens';
@@ -548,6 +548,7 @@ export function HopSheet({
                     const mine = e.dir === 'out';
                     const failed = e.state === 'failed' || e.state === 'paused' || e.state === 'expired';
                     const isText = e.text !== undefined;
+                    const safeLink = e.kind === 'link' && typeof e.text === 'string' ? sanitizeUrl(e.text) : null;
                     return (
                       <li key={`${e.dir}:${e.id}`} className={cn('flex flex-col', mine ? 'items-end' : 'items-start')} data-testid={mine ? 'hop-out' : 'hop-in'} data-state={e.state}>
                         <div className={cn(
@@ -555,8 +556,8 @@ export function HopSheet({
                           mine ? 'bg-message-sent' : 'border border-apple-divider/70 bg-white dark:border-white/10 dark:bg-white/[0.06]',
                         )}>
                           {isText ? (
-                            e.kind === 'link'
-                              ? <a href={e.text} target="_blank" rel="noopener noreferrer" className="break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>
+                            safeLink
+                              ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>
                               : <p className="whitespace-pre-wrap break-words" dir="auto">{e.text}</p>
                           ) : (
                             <div className="flex items-center gap-3">

@@ -101,10 +101,11 @@ export class FakeStorage {
     this.alarm = null;
     return Promise.resolve();
   }
-  // Real DO storage serializes transactions against each other; the harness
-  // is single-threaded, so running the body inline is the faithful shim.
-  async transaction(fn: () => Promise<void>): Promise<void> {
-    await fn();
+  // Real DO storage serializes transactions against each other and returns
+  // the callback's value; the harness is single-threaded, so running the body
+  // inline is the faithful shim.
+  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+    return await fn();
   }
 }
 

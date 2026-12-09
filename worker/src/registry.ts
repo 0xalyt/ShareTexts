@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { validateTOTP } from './totp';
 import { json, type Env } from './types';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
+import { CIRCLE_LIMITS, readJsonCapped } from './limits';
 
 interface RegistryEntry {
   secret: string;
@@ -46,6 +47,16 @@ interface RateBucket {
   windowStart: number;
 }
 
+/** Cross-circle owner accounting. The raw device public key never becomes a
+ *  storage key; the owner record is keyed by its SHA-256. `circles` is needed
+ *  so a legacy circle can reconcile pre-existing bytes exactly once and so a
+ *  delete/expire path can release only what that circle still has counted. */
+interface CircleOwnerRecord {
+  totalBytes: number;
+  circles: Record<string, number>;
+  updatedAt: number;
+}
+
 // Documented limits (per IP per window):
 //   lookup / resolve-short: 20 / 60s  — a real user does 1–3 lookups
 //   push:                    30 / 60s  — agent pushes are bearer-authenticated
@@ -61,6 +72,12 @@ const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
   // Circle (M3): a mailbox is chatty — a single item is many chunk PUTs plus
   // an ack per device — so this budget is per IP per minute, not per action.
   circle: { limit: 240, windowMs: 60_000 },
+  // Creation is the only Circle route needing no prior membership. A real
+  // browser creates one mailbox and keeps it; 30/hour is generous for relink
+  // churn but prevents one address from minting idle metadata rows at the
+  // general chunk-traffic rate for a month. Owner quotas govern bytes; this
+  // bounds the unauthenticated control-plane rows bytes cannot see.
+  'circle-create': { limit: 30, windowMs: 60 * 60_000 },
   // The landing page polls the aggregate counters every ~30s; 240/min leaves
   // room for a wall of open tabs and still caps a scraper.
   stats: { limit: 240, windowMs: 60_000 },
@@ -111,7 +128,20 @@ export class Registry extends DurableObject<Env> {
     if (url.pathname === '/space-code/unregister' && request.method === 'POST') {
       return this.spaceCodeUnregister(request);
     }
+    // Internal cross-circle quota ledger. These paths are never routed at the
+    // edge; only Circle Durable Objects call them through the REGISTRY binding.
+    if (url.pathname === '/circle-owner/reserve' && request.method === 'POST') {
+      return this.circleOwnerReserve(request);
+    }
+    if (url.pathname === '/circle-owner/release' && request.method === 'POST') {
+      return this.circleOwnerRelease(request);
+    }
     return json({ error: 'not found' }, 404);
+  }
+
+  private async jsonBody<T>(request: Request, maxBytes = 2048): Promise<T | null> {
+    const parsed = await readJsonCapped<T>(request, maxBytes);
+    return parsed.ok ? parsed.value : null;
   }
 
   /** Bounded per-IP fixed window. /rate-check takes one attempt and returns
@@ -122,12 +152,8 @@ export class Registry extends DurableObject<Env> {
    *  single attempts as the limit nears — and says how many it granted
    *  (0 = limited) and when the window resets. */
   private async rateCheck(request: Request, lease: boolean): Promise<Response> {
-    let body: { ip?: string; scope?: string; want?: number };
-    try {
-      body = (await request.json()) as typeof body;
-    } catch {
-      return json({ error: 'bad request' }, 400);
-    }
+    const body = await this.jsonBody<{ ip?: string; scope?: string; want?: number }>(request);
+    if (!body) return json({ error: 'bad request' }, 400);
     if (!body.ip || !body.scope) return json({ error: 'bad request' }, 400);
     const cfg = RATE_LIMITS[body.scope];
     if (!cfg) return json({ error: 'bad request' }, 400);
@@ -152,13 +178,104 @@ export class Registry extends DurableObject<Env> {
     return json({ ok: granted > 0, granted, resetAt: bucket.windowStart + cfg.windowMs });
   }
 
-  private async register(request: Request): Promise<Response> {
-    let body: { roomId?: string; secret?: string; createdAt?: number; expiresAt?: number };
-    try {
-      body = (await request.json()) as typeof body;
-    } catch {
+  private ownerLedgerKey(ownerKey: string): Promise<string> {
+    return sha256Hex(ownerKey).then((hash) => 'circle-owner:' + hash);
+  }
+
+  /** Reserve sealed bytes for one owner's aggregate Circle budget. The read,
+   *  budget decision, per-circle adjustment, and ledger write all happen in
+   *  one DO transaction, so concurrent chunks in different circles cannot
+   *  observe the same headroom. `baselineBytes` is trusted only when the
+   *  circle is first seen; it exists solely to adopt rows written before the
+   *  owner ledger did, and is ignored on every later reserve. */
+  private async circleOwnerReserve(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{ ownerKey?: unknown; circleId?: unknown; bytes?: unknown; baselineBytes?: unknown }>(request, 2048);
+    if (!parsed.ok) return json({ error: 'bad request' }, 400);
+    const { ownerKey, circleId } = parsed.value;
+    const bytes = Math.floor(Number(parsed.value.bytes));
+    const baselineBytes = Math.floor(Number(parsed.value.baselineBytes) || 0);
+    if (typeof ownerKey !== 'string' || !ownerKey || ownerKey.length > CIRCLE_LIMITS.keyChars
+      || typeof circleId !== 'string' || !/^[0-9a-f-]{36}$/i.test(circleId)
+      || !Number.isFinite(bytes) || bytes <= 0 || bytes > CIRCLE_LIMITS.bytesPerCircle) {
       return json({ error: 'bad request' }, 400);
     }
+    const key = await this.ownerLedgerKey(ownerKey);
+    const outcome = await this.ctx.storage.transaction(async () => {
+      let rec = await this.ctx.storage.get<CircleOwnerRecord>(key);
+      if (!rec) rec = { totalBytes: 0, circles: {}, updatedAt: Date.now() };
+      const firstSeen = rec.circles[circleId] === undefined;
+      let adoptedLegacyBytes = 0;
+      if (firstSeen) {
+        // Never let a malformed legacy claim adopt more than a whole circle.
+        const baseline = Math.max(0, Math.min(CIRCLE_LIMITS.bytesPerCircle, baselineBytes));
+        // A positive baseline is pre-existing storage, not a claim the owner
+        // can usefully invent from a new circle: the Circle DO computes it from
+        // its own persisted meta. It must be tracked even when the circle cap
+        // or byte budget refuses the new write, or legacy bytes would become
+        // invisible to the aggregate budget. A zero-byte circle still does not
+        // spend one of the owner's circle slots until bytes are accepted.
+        if (baseline === 0 && Object.keys(rec.circles).length >= CIRCLE_LIMITS.circlesPerOwner) {
+          return { ok: false as const, error: 'OWNER_CIRCLE_CAP' as const };
+        }
+        rec.circles[circleId] = baseline;
+        rec.totalBytes += baseline;
+        adoptedLegacyBytes = baseline;
+      }
+      if (rec.totalBytes + bytes > CIRCLE_LIMITS.bytesPerOwner) {
+        // Persist a positive legacy adoption even though the new bytes are
+        // refused. Otherwise a full legacy circle could be deleted later with
+        // nothing accounted against it, while parallel circles reuse budget
+        // that is in reality already occupied.
+        if (adoptedLegacyBytes > 0) {
+          rec.updatedAt = Date.now();
+          await this.ctx.storage.put(key, rec);
+        }
+        return { ok: false as const, error: 'OWNER_FULL' as const };
+      }
+      rec.circles[circleId] += bytes;
+      rec.totalBytes += bytes;
+      rec.updatedAt = Date.now();
+      await this.ctx.storage.put(key, rec);
+      return { ok: true as const };
+    });
+    if (!outcome.ok) return json({ error: outcome.error }, 413);
+    return json({ ok: true });
+  }
+
+  /** Release bytes previously counted for a circle. The per-circle floor
+   *  makes a duplicated delete/expire callback idempotent; a malformed
+   *  over-release can never push another circle's bytes or the owner total
+   *  negative. */
+  private async circleOwnerRelease(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{ ownerKey?: unknown; circleId?: unknown; bytes?: unknown }>(request, 2048);
+    if (!parsed.ok) return json({ error: 'bad request' }, 400);
+    const { ownerKey, circleId } = parsed.value;
+    const bytes = Math.floor(Number(parsed.value.bytes));
+    if (typeof ownerKey !== 'string' || !ownerKey || ownerKey.length > CIRCLE_LIMITS.keyChars
+      || typeof circleId !== 'string' || !/^[0-9a-f-]{36}$/i.test(circleId)
+      || !Number.isFinite(bytes) || bytes <= 0) {
+      return json({ error: 'bad request' }, 400);
+    }
+    const key = await this.ownerLedgerKey(ownerKey);
+    await this.ctx.storage.transaction(async () => {
+      const rec = await this.ctx.storage.get<CircleOwnerRecord>(key);
+      if (!rec) return;
+      const counted = rec.circles[circleId] ?? 0;
+      const reduction = Math.min(bytes, counted);
+      if (reduction <= 0) return;
+      rec.circles[circleId] = counted - reduction;
+      rec.totalBytes = Math.max(0, rec.totalBytes - reduction);
+      rec.updatedAt = Date.now();
+      if (rec.circles[circleId] === 0) delete rec.circles[circleId];
+      if (Object.keys(rec.circles).length === 0) await this.ctx.storage.delete(key);
+      else await this.ctx.storage.put(key, rec);
+    });
+    return json({ ok: true });
+  }
+
+  private async register(request: Request): Promise<Response> {
+    const body = await this.jsonBody<{ roomId?: string; secret?: string; createdAt?: number; expiresAt?: number }>(request);
+    if (!body) return json({ error: 'bad request' }, 400);
     if (!body.roomId || !body.secret || typeof body.expiresAt !== 'number') {
       return json({ error: 'bad request' }, 400);
     }
@@ -176,12 +293,8 @@ export class Registry extends DurableObject<Env> {
   }
 
   private async lookup(request: Request): Promise<Response> {
-    let body: { code?: string };
-    try {
-      body = (await request.json()) as typeof body;
-    } catch {
-      return json({ error: 'Invalid or expired code' }, 404);
-    }
+    const body = await this.jsonBody<{ code?: string }>(request);
+    if (!body) return json({ error: 'Invalid or expired code' }, 404);
     if (!body.code || !/^\d{6}$/.test(body.code)) {
       return json({ error: 'Invalid or expired code' }, 404);
     }
@@ -200,12 +313,8 @@ export class Registry extends DurableObject<Env> {
   }
 
   private async resolveShort(request: Request): Promise<Response> {
-    let body: { code?: string };
-    try {
-      body = (await request.json()) as typeof body;
-    } catch {
-      return json({ error: 'Invalid link' }, 404);
-    }
+    const body = await this.jsonBody<{ code?: string }>(request);
+    if (!body) return json({ error: 'Invalid link' }, 404);
     if (!body.code || !SHORT_CODE_RE.test(body.code)) {
       return json({ error: 'Invalid link' }, 404);
     }
@@ -231,8 +340,8 @@ export class Registry extends DurableObject<Env> {
   // at expiry/close AND lazily swept here.
 
   private async spaceCodeRegister(request: Request): Promise<Response> {
-    let body: { code?: string; spaceId?: string; expiresAt?: number };
-    try { body = (await request.json()) as typeof body; } catch { return json({ error: 'bad request' }, 400); }
+    const body = await this.jsonBody<{ code?: string; spaceId?: string; expiresAt?: number }>(request);
+    if (!body) return json({ error: 'bad request' }, 400);
     if (!body.code || !body.spaceId || typeof body.expiresAt !== 'number') return json({ error: 'bad request' }, 400);
     const code = normalizeSpaceCode(body.code);
     if (!isValidSpaceCode(code)) return json({ error: 'bad request' }, 400);
@@ -255,8 +364,8 @@ export class Registry extends DurableObject<Env> {
   }
 
   private async spaceCodeLookup(request: Request): Promise<Response> {
-    let body: { code?: string };
-    try { body = (await request.json()) as typeof body; } catch { return json({ error: 'bad request' }, 400); }
+    const body = await this.jsonBody<{ code?: string }>(request);
+    if (!body) return json({ error: 'bad request' }, 400);
     const code = normalizeSpaceCode(typeof body.code === 'string' ? body.code : '');
     if (!isValidSpaceCode(code)) return json({ error: 'not found' }, 404);
     const key = 'scode:' + (await sha256Hex(code));
@@ -270,9 +379,8 @@ export class Registry extends DurableObject<Env> {
   }
 
   private async spaceCodeUnregister(request: Request): Promise<Response> {
-    let body: { code?: string };
-    try { body = (await request.json()) as typeof body; } catch { return json({ error: 'bad request' }, 400); }
-    if (typeof body.code !== 'string') return json({ error: 'bad request' }, 400);
+    const body = await this.jsonBody<{ code?: string }>(request);
+    if (!body || typeof body.code !== 'string') return json({ error: 'bad request' }, 400);
     await this.ctx.storage.delete('scode:' + (await sha256Hex(normalizeSpaceCode(body.code))));
     return json({ ok: true });
   }

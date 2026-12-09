@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
-import { json, type Env } from './types';
+import { json, utf8ByteLength, type Env } from './types';
+import { capStreamBytes, readJsonCapped } from './limits';
 import { sendSpaceReminderPush } from './vapid';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
 import { Sha256Stream } from '../../src/lib/sha256';
@@ -17,9 +18,9 @@ import { hexOf } from '../../src/lib/binaryUtils';
  *
  * DO-native file storage is the fallback, not the pretend-R2: it is slower
  * than object storage and bills per GB-month. The cost is therefore bounded
- * three ways — one direct upload may not exceed DIRECT_UPLOAD_MAX, one space
- * may not retain more than SPACE_FILE_BYTES_MAX in DO chunks, and every space
- * still dies within 7 days with full chunk cleanup. Multipart and larger
+ * four ways — one direct upload may not exceed DIRECT_UPLOAD_MAX, text and
+ * DO chunks share SPACE_CONTENT_BYTES_MAX, item rows are capped, and every
+ * space still dies within 7 days with full chunk cleanup. Multipart and larger
  * files remain honestly locked until R2 is available; they are not smuggled
  * into DO storage.
  *
@@ -44,7 +45,11 @@ import { hexOf } from '../../src/lib/binaryUtils';
  * clients are told, and cleanup runs as a retryable background phase.
  *
  * Storage layout (DO KV — matches Room/Registry patterns and the Node shim):
- *   space            → SpaceState (including filebytes, the exact DO-file total)
+ *   space            → SpaceState (membership and lifecycle only)
+ *   acct:filebytes   → exact bytes held in fchunk DO storage (not R2)
+ *   acct:textbytes   → exact UTF-8 bytes held in text/link item rows
+ *   acct:items       → count of item/pending/upload rows in this space
+ *   acct:itemseq     → monotonic counter for delta sync
  *   item:<id>        → ItemMeta (text bodies ≤ TEXT_MAX live here; file bytes
  *                       live in R2 or in fchunk keys, marked by ItemMeta.storage)
  *   pending:<id>     → ItemMeta staged for a direct upload (not yet listed)
@@ -64,9 +69,19 @@ export const SPACE_DURATIONS: number[] = [
   5 * 24 * 60 * 60 * 1000, 7 * 24 * 60 * 60 * 1000,
 ];
 const TEXT_MAX = 512 * 1024;                  // text items live in DO state
+const TEXT_REQUEST_BYTES = 1024 * 1024 + 8192; // JSON transport cap for a 512 KiB item plus ordinary escaping
 const DIRECT_UPLOAD_MAX = 90 * 1024 * 1024;   // under the 100 MB worker body cap
 const SPACE_CHUNK_BYTES = 1024 * 1024;        // matches Circle's sealed-chunk size
-const SPACE_FILE_BYTES_MAX = 256 * 1024 * 1024; // DO-held file bytes per space
+/** One cumulative budget for bytes that occupy Durable Object storage: text
+ *  and DO-backed file chunks together. It intentionally reuses the old 256
+ *  MiB file ceiling rather than adding a second free pool on top; at the
+ *  item-count limit below, 500 maximum-size text items nearly fill it. R2
+ *  object bytes are not DO isolate/storage pressure and stay governed by R2. */
+const SPACE_CONTENT_BYTES_MAX = 256 * 1024 * 1024;
+/** Logical item rows, including unfinished uploads. Product batches are
+ *  commonly ~20 files; 500 leaves weeks of ordinary notes/photos in a 7-day
+ *  space while bounding per-row metadata that a byte counter cannot see. */
+const SPACE_ITEMS_MAX = 500;
 const R2_PART_MIN = 8 * 1024 * 1024;          // 8 MiB parts → ≤10k parts ≈ 80 GiB; grows for bigger files
 const R2_PART_CAP = 512 * 1024 * 1024;
 const R2_OBJECT_CAP = 4.5 * 1024 * 1024 * 1024 * 1024; // honest R2 ceiling (~5 TiB)
@@ -183,8 +198,8 @@ interface SpaceState {
   state: 'ACTIVE' | 'EXPIRED' | 'CLEANING_UP';
   creatorId: string;        // the creator's token-identity participant id
   members: Record<string, { name: string; joinedAt: number; lastSeen: number }>;
-  itemSeq: number;          // monotonic counter for delta sync
-  filebytes?: number;       // exact bytes held in fchunk DO storage (not R2)
+  itemSeq: number;          // cached sequence; acct:itemseq is authoritative
+  filebytes?: number;       // legacy pre-migration mirror; acct:filebytes is authoritative
   reminderAt: number;
   reminderSent: boolean;
 }
@@ -215,7 +230,7 @@ interface ItemMeta {
   r2Key?: string;          // R2 files: spaces/<spaceId>/<itemId>/object
   storage?: 'r2' | 'do';   // absent only on rows written before the marker
   chunks?: number;         // DO files: number of fchunk keys when READY
-  bytes?: number;          // DO files: exact bytes accounted in SpaceState.filebytes
+  bytes?: number;          // DO files: exact bytes accounted in acct:filebytes
   sha256?: string;
   state: 'READY' | 'UPLOADING';
 }
@@ -355,6 +370,96 @@ export class Space extends DurableObject<Env> {
 
   private async saveSpace() {
     if (this.space) await this.ctx.storage.put('space', this.space);
+  }
+
+  // ── exact content accounting ──────────────────────────────────────────
+  // Counters live outside `space` so membership/heartbeat writes can never
+  // roll them backwards. Every mutation that changes content bytes or the
+  // item count performs the check, row write/delete, and counter update in
+  // one Durable Object storage transaction.
+
+  private async acctNumber(key: string): Promise<number> {
+    const value = await this.ctx.storage.get<number>(key);
+    return Number.isFinite(value) && value! > 0 ? Math.floor(value!) : 0;
+  }
+
+  /** One-time migration for spaces written before the cumulative budget.
+   *  It measures the rows that actually occupy storage instead of trusting a
+   *  stale embedded counter, then marks the migration complete. */
+  private async ensureAccounting(): Promise<void> {
+    if (await this.ctx.storage.get<number>('acct:v')) return;
+    await this.ctx.storage.transaction(async () => {
+      if (await this.ctx.storage.get<number>('acct:v')) return;
+      const state = await this.ctx.storage.get<SpaceState>('space');
+      let textbytes = 0;
+      let itemCount = 0;
+      let itemSeq = state?.itemSeq ?? 0;
+      // Item rows can themselves be large (text lives in them), so even this
+      // one-time legacy measurement must not hydrate a full space into one
+      // Map. Eight rows bound the scan to a few MiB of isolate memory at once.
+      let itemCursor: string | undefined;
+      for (;;) {
+        const page = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:', limit: 8, startAfter: itemCursor });
+        if (page.size === 0) break;
+        for (const [key, item] of page) {
+          itemCursor = key;
+          itemCount += 1;
+          itemSeq = Math.max(itemSeq, item.seq ?? 0);
+          if ((item.kind === 'text' || item.kind === 'link') && typeof item.text === 'string') {
+            textbytes += utf8ByteLength(item.text);
+          }
+        }
+        if (page.size < 8) break;
+      }
+      // Pending and multipart rows are small metadata, but legacy corruption
+      // can still make their count arbitrary; page them too and keep only a
+      // number, not a growing Map of rows.
+      let pendingCount = 0;
+      let pendingCursor: string | undefined;
+      for (;;) {
+        const page = await this.ctx.storage.list<ItemMeta>({ prefix: 'pending:', limit: 100, startAfter: pendingCursor });
+        if (page.size === 0) break;
+        for (const key of page.keys()) {
+          pendingCursor = key;
+          pendingCount += 1;
+        }
+        if (page.size < 100) break;
+      }
+      let uploadCount = 0;
+      let uploadCursor: string | undefined;
+      for (;;) {
+        const page = await this.ctx.storage.list<MultipartState>({ prefix: 'upload:', limit: 100, startAfter: uploadCursor });
+        if (page.size === 0) break;
+        for (const key of page.keys()) {
+          uploadCursor = key;
+          uploadCount += 1;
+        }
+        if (page.size < 100) break;
+      }
+      // Storage list() returns values as well as keys. Page the potentially
+      // large byte-bearing rows instead of hydrating a quarter of a gigabyte
+      // into the isolate merely to measure it.
+      let filebytes = 0;
+      let chunkCursor: string | undefined;
+      for (;;) {
+        const chunks = await this.ctx.storage.list({ prefix: 'fchunk:', limit: 16, startAfter: chunkCursor });
+        if (chunks.size === 0) break;
+        for (const [key, value] of chunks) {
+          chunkCursor = key;
+          filebytes += storedBytes(value)?.byteLength ?? 0;
+        }
+        if (chunks.size < 16) break;
+      }
+      await this.ctx.storage.put('acct:filebytes', filebytes);
+      await this.ctx.storage.put('acct:textbytes', textbytes);
+      await this.ctx.storage.put('acct:items', itemCount + pendingCount + uploadCount);
+      await this.ctx.storage.put('acct:itemseq', itemSeq);
+      await this.ctx.storage.put('acct:v', 1);
+    });
+  }
+
+  private contentFullError(): string {
+    return `This space is full (${mibLabel(SPACE_CONTENT_BYTES_MAX)} of text and built-in file storage per space). Remove something, then try again.`;
   }
 
   /** Call into the Registry singleton that owns the space-code index. */
@@ -554,10 +659,9 @@ export class Space extends DurableObject<Env> {
 
   private async handleCreate(request: Request, now: number): Promise<Response> {
     if (this.space) return json({ error: 'This space already exists.' }, 409);
-    let body: { name?: unknown; durationMs?: unknown; code?: unknown };
-    try { body = await request.json() as typeof body; } catch {
-      return json({ error: 'Bad request' }, 400);
-    }
+    const parsed = await readJsonCapped<{ name?: unknown; durationMs?: unknown; code?: unknown }>(request, 8192);
+    if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const body = parsed.value;
     const durationMs = Number(body.durationMs);
     if (!SPACE_DURATIONS.includes(durationMs)) {
       return json({ error: 'Choose how long the space should stay open.' }, 400);
@@ -603,6 +707,11 @@ export class Space extends DurableObject<Env> {
       reminderSent: false,
     };
     await this.saveSpace();
+    await this.ctx.storage.put('acct:filebytes', 0);
+    await this.ctx.storage.put('acct:textbytes', 0);
+    await this.ctx.storage.put('acct:items', 0);
+    await this.ctx.storage.put('acct:itemseq', 0);
+    await this.ctx.storage.put('acct:v', 1);
     await this.ctx.storage.setAlarm(reminderAt);
     // join-by-code needs the ACCESS TOKEN (discovery hands the joiner the
     // credential it will present). Stored DO-side only; the Registry never
@@ -671,36 +780,54 @@ export class Space extends DurableObject<Env> {
   private async handleList(url: URL): Promise<Response> {
     const since = Number(url.searchParams.get('since') || 0);
     const items = await this.listItems(Number.isFinite(since) ? since : 0);
-    return json({ seq: this.space?.itemSeq ?? 0, items });
-  }
-
-  private async nextSeq(): Promise<number> {
-    const s = await this.loadSpace();
-    s!.itemSeq += 1;
-    await this.saveSpace();
-    return s!.itemSeq;
+    await this.ensureAccounting();
+    return json({ seq: Math.max(this.space?.itemSeq ?? 0, await this.acctNumber('acct:itemseq')), items });
   }
 
   private async handleAddText(request: Request, participantId: string, now: number): Promise<Response> {
-    let body: { text?: unknown; kind?: unknown };
-    try { body = await request.json() as typeof body; } catch { return json({ error: 'Bad request' }, 400); }
+    const parsed = await readJsonCapped<{ text?: unknown; kind?: unknown }>(request, TEXT_REQUEST_BYTES);
+    if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const body = parsed.value;
     const text = typeof body.text === 'string' ? body.text : '';
     if (!text.trim()) return json({ error: 'Add some text first.' }, 400);
-    if (text.length > TEXT_MAX) {
+    const textBytes = utf8ByteLength(text, TEXT_MAX + 1);
+    if (textBytes > TEXT_MAX) {
       return json({ error: `Text is too large for a space item (${Math.round(TEXT_MAX / 1024)} KB max). Save it as a file instead.` }, 413);
     }
     const kind = body.kind === 'link' ? 'link' : 'text';
     const member = this.space!.members[participantId];
-    const item: ItemMeta = {
-      id: crypto.randomUUID(), seq: await this.nextSeq(), kind,
-      mime: kind === 'link' ? 'text/uri-list' : 'text/plain',
-      size: text.length, createdAt: now, addedBy: participantId,
-      addedByName: member?.name || 'A device', text,
-      state: 'READY',
-    };
-    await this.ctx.storage.put('item:' + item.id, item);
-    this.broadcast('item_added', { item });
-    return json({ item });
+    await this.ensureAccounting();
+    const itemId = crypto.randomUUID();
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const storedSpace = await this.ctx.storage.get<SpaceState>('space');
+      if (!storedSpace) return { status: 'gone' as const };
+      const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
+      if (count >= SPACE_ITEMS_MAX) return { status: 'items' as const };
+      const filebytes = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
+      const textbytes = (await this.ctx.storage.get<number>('acct:textbytes')) ?? 0;
+      if (filebytes + textbytes + textBytes > SPACE_CONTENT_BYTES_MAX) return { status: 'bytes' as const };
+      const seq = ((await this.ctx.storage.get<number>('acct:itemseq')) ?? storedSpace.itemSeq ?? 0) + 1;
+      const item: ItemMeta = {
+        id: itemId, seq, kind,
+        mime: kind === 'link' ? 'text/uri-list' : 'text/plain',
+        size: textBytes, createdAt: now, addedBy: participantId,
+        addedByName: member?.name || 'A device', text,
+        state: 'READY',
+      };
+      await this.ctx.storage.put('item:' + itemId, item);
+      await this.ctx.storage.put('acct:items', count + 1);
+      await this.ctx.storage.put('acct:textbytes', textbytes + textBytes);
+      await this.ctx.storage.put('acct:itemseq', seq);
+      return { status: 'ok' as const, item };
+    });
+    if (outcome.status === 'gone') return json({ error: 'This space is no longer available.' }, 410);
+    if (outcome.status === 'items') {
+      return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
+    }
+    if (outcome.status === 'bytes') return json({ error: this.contentFullError() }, 413);
+    if (this.space) this.space.itemSeq = outcome.item.seq;
+    this.broadcast('item_added', { item: outcome.item });
+    return json({ item: outcome.item });
   }
 
   private partSizeFor(size: number): number {
@@ -710,8 +837,9 @@ export class Space extends DurableObject<Env> {
   }
 
   private async handleFileInit(request: Request, participantId: string, now: number): Promise<Response> {
-    let body: { name?: unknown; mime?: unknown; size?: unknown; sha256?: unknown };
-    try { body = await request.json() as typeof body; } catch { return json({ error: 'Bad request' }, 400); }
+    const parsed = await readJsonCapped<{ name?: unknown; mime?: unknown; size?: unknown; sha256?: unknown }>(request, 8192);
+    if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const body = parsed.value;
     const size = Number(body.size);
     const name = sanitizeFilename(typeof body.name === 'string' ? body.name : 'file');
     const mime = typeof body.mime === 'string' && body.mime.length <= 120 ? body.mime : 'application/octet-stream';
@@ -728,22 +856,32 @@ export class Space extends DurableObject<Env> {
       addedBy: participantId, addedByName: member?.name || 'A device',
       sha256, state: 'UPLOADING',
     };
+    await this.ensureAccounting();
     if (size <= DIRECT_UPLOAD_MAX) {
       if (this.env.SPACE_BUCKET) {
         meta.storage = 'r2';
         meta.r2Key = `spaces/${space.spaceId}/${itemId}/object`;
       } else {
-        // The fallback budget is checked before staging, then enforced again
-        // byte-by-byte while the body streams: an init-time pass must never be
-        // a licence to overshoot the space once other uploads interleave.
-        if ((space.filebytes ?? 0) + size > SPACE_FILE_BYTES_MAX) {
-          return json({
-            error: `This space's built-in file storage is full (${mibLabel(SPACE_FILE_BYTES_MAX)} per space). Remove a file, then try again.`,
-          }, 507);
-        }
         meta.storage = 'do';
       }
-      await this.ctx.storage.put('pending:' + itemId, meta);
+      const staged = await this.ctx.storage.transaction(async () => {
+        const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
+        if (count >= SPACE_ITEMS_MAX) return 'items' as const;
+        if (meta.storage === 'do') {
+          // The byte budget is checked here as a fast failure and enforced
+          // again for every streamed chunk inside the chunk-write transaction.
+          const filebytes = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
+          const textbytes = (await this.ctx.storage.get<number>('acct:textbytes')) ?? 0;
+          if (filebytes + textbytes + size > SPACE_CONTENT_BYTES_MAX) return 'bytes' as const;
+        }
+        await this.ctx.storage.put('pending:' + itemId, meta);
+        await this.ctx.storage.put('acct:items', count + 1);
+        return 'ok' as const;
+      });
+      if (staged === 'items') {
+        return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
+      }
+      if (staged === 'bytes') return json({ error: this.contentFullError() }, 413);
       return json({ itemId, mode: 'direct' as const, item: meta });
     }
     if (!this.env.SPACE_BUCKET) {
@@ -760,39 +898,101 @@ export class Space extends DurableObject<Env> {
       addedBy: participantId, addedByName: member?.name || 'A device',
       partSize, parts: {}, createdAt: now,
     };
-    await this.ctx.storage.put('upload:' + itemId, state);
+    const staged = await this.ctx.storage.transaction(async () => {
+      const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
+      if (count >= SPACE_ITEMS_MAX) return 'items' as const;
+      await this.ctx.storage.put('upload:' + itemId, state);
+      await this.ctx.storage.put('acct:items', count + 1);
+      return 'ok' as const;
+    });
+    if (staged !== 'ok') {
+      try { await mpu.abort(); } catch { /* never started usefully */ }
+      return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
+    }
     const partCount = Math.ceil(size / partSize);
     return json({ itemId, mode: 'multipart' as const, partSize, partCount, item: meta });
   }
 
-  /** Delete every chunk belonging to one item and reverse its byte cost in the
-   *  same transaction. Enumeration is deliberate for partial uploads; READY
-   *  items pass their originally counted bytes so one corrupt/missing chunk can
-   *  never strand the rest of the item's cost. Because the existence check,
-   *  deletion, and counter update are atomic together, a double-clicked delete
-   *  or an abort racing the upload cannot decrement the same bytes twice. */
-  private async deleteFileChunks(itemId: string, countedBytes?: number): Promise<number> {
+  /** Delete every chunk belonging to one unfinished upload and reverse the
+   *  bytes actually present in the same transaction. READY items do not use
+   *  this path: their item row is the one-time guard in deleteItem, so a
+   *  repeated delete cannot reverse the same counted bytes twice. */
+  private async deleteFileChunks(itemId: string): Promise<number> {
+    await this.ensureAccounting();
     const outcome = await this.ctx.storage.transaction(async () => {
-      const chunks = await this.ctx.storage.list({ prefix: `fchunk:${itemId}:` });
-      const keys = [...chunks.keys()];
-      if (keys.length === 0) return { removed: 0, nextBytes: null as number | null };
+      // Page large chunk sets: list() hydrates values, so one unbounded list
+      // can turn an abort/delete into the very isolate-memory spike the byte
+      // budget exists to prevent. Deleting already visited keys cannot disturb
+      // forward pagination because every cursor key is lexicographically
+      // greater than the keys deleted before it.
       let bytes = 0;
-      for (const value of chunks.values()) bytes += storedBytes(value)?.byteLength ?? 0;
-      for (let i = 0; i < keys.length; i += 100) {
-        await this.ctx.storage.delete(keys.slice(i, i + 100));
+      let cursor: string | undefined;
+      for (;;) {
+        const chunks = await this.ctx.storage.list({ prefix: `fchunk:${itemId}:`, limit: 16, startAfter: cursor });
+        if (chunks.size === 0) break;
+        const keys: string[] = [];
+        for (const [key, value] of chunks) {
+          cursor = key;
+          keys.push(key);
+          bytes += storedBytes(value)?.byteLength ?? 0;
+        }
+        await this.ctx.storage.delete(keys);
+        if (chunks.size < 16) break;
       }
-      const stored = await this.ctx.storage.get<SpaceState>('space');
-      if (!stored) return { removed: bytes, nextBytes: null as number | null };
-      const current = this.space ?? stored;
-      const nextState = {
-        ...current,
-        filebytes: Math.max(0, (stored.filebytes ?? 0) - (countedBytes ?? bytes)),
-      };
-      await this.ctx.storage.put('space', nextState);
-      return { removed: bytes, nextBytes: nextState.filebytes };
+      if (bytes <= 0) return { removed: bytes, nextBytes: null as number | null };
+      const used = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
+      const nextBytes = Math.max(0, used - bytes);
+      await this.ctx.storage.put('acct:filebytes', nextBytes);
+      return { removed: bytes, nextBytes };
     });
     if (this.space && outcome.nextBytes !== null) this.space.filebytes = outcome.nextBytes;
     return outcome.removed;
+  }
+
+  /** Close an upload lease and remove its DO-native chunks atomically. The
+   *  order matters: deleting chunks before deleting `pending:` leaves a race
+   *  in which an in-flight stream can write another counted chunk after the
+   *  sweep but before the lease disappears. Keeping the lease write, chunk
+   *  deletion, byte reversal, and item-count release in one transaction makes
+   *  abort a single serialization point instead. */
+  private async closeUploadLease(itemId: string): Promise<{ hadLease: boolean; nextBytes: number | null }> {
+    await this.ensureAccounting();
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const hadUpload = !!(await this.ctx.storage.get<MultipartState>('upload:' + itemId));
+      const hadPending = !!(await this.ctx.storage.get<ItemMeta>('pending:' + itemId));
+      if (!hadUpload && !hadPending) return { hadLease: false as const, nextBytes: null as number | null };
+
+      let bytes = 0;
+      if (hadPending) {
+        let cursor: string | undefined;
+        for (;;) {
+          const chunks = await this.ctx.storage.list({ prefix: `fchunk:${itemId}:`, limit: 16, startAfter: cursor });
+          if (chunks.size === 0) break;
+          const keys: string[] = [];
+          for (const [key, value] of chunks) {
+            cursor = key;
+            keys.push(key);
+            bytes += storedBytes(value)?.byteLength ?? 0;
+          }
+          await this.ctx.storage.delete(keys);
+          if (chunks.size < 16) break;
+        }
+      }
+
+      await this.ctx.storage.delete('upload:' + itemId);
+      await this.ctx.storage.delete('pending:' + itemId);
+      const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
+      await this.ctx.storage.put('acct:items', Math.max(0, count - 1));
+      if (bytes > 0) {
+        const used = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
+        const nextBytes = Math.max(0, used - bytes);
+        await this.ctx.storage.put('acct:filebytes', nextBytes);
+        return { hadLease: true as const, nextBytes };
+      }
+      return { hadLease: true as const, nextBytes: null as number | null };
+    });
+    if (this.space && outcome.nextBytes !== null) this.space.filebytes = outcome.nextBytes;
+    return outcome;
   }
 
   /** Best-effort partial-upload hygiene, awaited before the error leaves the
@@ -810,26 +1010,36 @@ export class Space extends DurableObject<Env> {
    *  cap check lives inside that transaction, so two uploads streaming at once
    *  cannot both observe the same headroom and overshoot it; either the chunk
    *  and counter exist together or neither does. */
-  private async putFileChunkWithAccounting(key: string, bytes: ArrayBuffer): Promise<void> {
+  private async putFileChunkWithAccounting(key: string, bytes: ArrayBuffer, itemId: string): Promise<void> {
+    await this.ensureAccounting();
     const outcome = await this.ctx.storage.transaction(async () => {
       const stored = await this.ctx.storage.get<SpaceState>('space');
-      if (!stored) return { ok: false as const, reason: 'gone' as const, nextBytes: 0 };
-      const used = stored.filebytes ?? 0;
-      if (used + bytes.byteLength > SPACE_FILE_BYTES_MAX) {
-        return { ok: false as const, reason: 'cap' as const, nextBytes: used };
+      // The pending row is the upload's lease. Without this check an abort
+      // racing an in-flight stream could delete the row while later chunks
+      // continued to land as counted orphans until expiry.
+      if (!stored || !(await this.ctx.storage.get<ItemMeta>('pending:' + itemId))) {
+        return { ok: false as const, reason: 'gone' as const, nextBytes: 0 };
+      }
+      const filebytes = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
+      const textbytes = (await this.ctx.storage.get<number>('acct:textbytes')) ?? 0;
+      // A resumed direct upload can overwrite a chunk left by an interrupted
+      // first attempt. Charge only the replacement delta; charging the key
+      // again would overcount forever, while deleting an already-removed key
+      // must never make the counter negative.
+      const prior = storedBytes(await this.ctx.storage.get(key));
+      const delta = bytes.byteLength - (prior?.byteLength ?? 0);
+      if (filebytes + textbytes + delta > SPACE_CONTENT_BYTES_MAX) {
+        return { ok: false as const, reason: 'cap' as const, nextBytes: filebytes };
       }
       await this.ctx.storage.put(key, bytes);
-      const current = this.space ?? stored;
-      const nextState = { ...current, filebytes: used + bytes.byteLength };
-      await this.ctx.storage.put('space', nextState);
-      return { ok: true as const, reason: 'stored' as const, nextBytes: nextState.filebytes };
+      const nextBytes = Math.max(0, filebytes + delta);
+      await this.ctx.storage.put('acct:filebytes', nextBytes);
+      return { ok: true as const, reason: 'stored' as const, nextBytes };
     });
     if (!outcome.ok) {
       throw new DirectUploadError(
         outcome.reason === 'cap' ? 'cap' : 'size',
-        outcome.reason === 'cap'
-          ? `This space's built-in file storage filled while the upload was arriving (${mibLabel(SPACE_FILE_BYTES_MAX)} per space). Remove a file, then try again.`
-          : 'This space is no longer available.',
+        outcome.reason === 'cap' ? this.contentFullError() : 'This space is no longer available.',
       );
     }
     if (this.space) this.space.filebytes = outcome.nextBytes;
@@ -853,7 +1063,7 @@ export class Space extends DurableObject<Env> {
       // A fresh, dedicated buffer: never retain or mutate memory owned by the
       // request stream, and never store a 1 MiB backing buffer for a short tail.
       const out = assembly.slice(0, fill).buffer;
-      await this.putFileChunkWithAccounting(`fchunk:${meta.id}:${chunkIndex}`, out);
+      await this.putFileChunkWithAccounting(`fchunk:${meta.id}:${chunkIndex}`, out, meta.id);
       chunkIndex += 1;
       fill = 0;
     };
@@ -868,14 +1078,10 @@ export class Space extends DurableObject<Env> {
           if (total >= meta.size) {
             throw new DirectUploadError('size', 'More bytes arrived than the file size declared at the start. Start the upload again.');
           }
-          const uncommitted = (this.space?.filebytes ?? 0) + fill;
-          const capRemaining = SPACE_FILE_BYTES_MAX - uncommitted;
-          if (capRemaining <= 0) {
-            throw new DirectUploadError(
-              'cap',
-              `This space's built-in file storage filled while the upload was arriving (${mibLabel(SPACE_FILE_BYTES_MAX)} per space). Remove a file, then try again.`,
-            );
-          }
+          // Exact quota enforcement happens when each finished chunk is
+          // transactionally written. This local allowance merely caps the
+          // one in-flight assembly buffer; it is not the authority.
+          const capRemaining = SPACE_CHUNK_BYTES - fill;
           const take = Math.min(
             value.byteLength - offset,
             SPACE_CHUNK_BYTES - fill,
@@ -918,6 +1124,7 @@ export class Space extends DurableObject<Env> {
     if (meta.addedBy !== participantId) return json({ error: 'Unauthorized' }, 401);
     if (meta.size > DIRECT_UPLOAD_MAX) return json({ error: 'Use a multipart upload for this size.' }, 400);
     if (!request.body) return json({ error: 'Empty upload.' }, 400);
+    await this.ensureAccounting();
 
     // Rows staged before the storage marker existed can still complete through
     // the fallback when no bucket is bound; explicit R2 rows stay R2 rows.
@@ -930,7 +1137,7 @@ export class Space extends DurableObject<Env> {
         meta.bytes = stored.bytes;
       } catch (e) {
         if (e instanceof DirectUploadError) {
-          return json({ error: e.message }, e.kind === 'cap' ? 507 : e.kind === 'size' ? 400 : 502);
+          return json({ error: e.message }, e.kind === 'cap' ? 413 : e.kind === 'size' ? 400 : 502);
         }
         log('DO direct upload failed', meta.name, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
@@ -938,7 +1145,7 @@ export class Space extends DurableObject<Env> {
     } else {
       if (!this.env.SPACE_BUCKET || !meta.r2Key) return json({ error: 'Storage is not configured.' }, 503);
       try {
-        await this.env.SPACE_BUCKET.put(meta.r2Key, request.body, {
+        await this.env.SPACE_BUCKET.put(meta.r2Key, capStreamBytes(request.body, meta.size), {
           httpMetadata: { contentType: meta.mime },
           sha256: meta.sha256 ? hexToBytes(meta.sha256) : undefined,
         });
@@ -946,21 +1153,39 @@ export class Space extends DurableObject<Env> {
         log('direct upload failed', meta.name, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
       }
-      // Integrity check when the client supplied a hash.
-      if (meta.sha256) {
-        const head = await this.env.SPACE_BUCKET.head(meta.r2Key);
-        if (!head || head.size !== meta.size) {
-          await this.env.SPACE_BUCKET.delete(meta.r2Key);
-          return json({ error: "The file didn't upload completely. Try again." }, 502);
-        }
+      // Size is authoritative even when the client did not supply a hash:
+      // otherwise a tiny declared size could hide a much larger object behind
+      // the item metadata. The optional sha256 passed to put() remains the
+      // integrity check; this head confirms the stored object length either way.
+      const head = await this.env.SPACE_BUCKET.head(meta.r2Key);
+      if (!head || head.size !== meta.size) {
+        await this.env.SPACE_BUCKET.delete(meta.r2Key);
+        return json({ error: "The file didn't upload completely. Try again." }, 502);
       }
       meta.storage = 'r2';
     }
 
-    meta.seq = await this.nextSeq();
-    meta.state = 'READY';
-    await this.ctx.storage.put('item:' + itemId, meta);
-    await this.ctx.storage.delete('pending:' + itemId);
+    const published = await this.ctx.storage.transaction(async () => {
+      if (!(await this.ctx.storage.get<ItemMeta>('pending:' + itemId))) return null;
+      const seq = ((await this.ctx.storage.get<number>('acct:itemseq')) ?? 0) + 1;
+      meta.seq = seq;
+      meta.state = 'READY';
+      await this.ctx.storage.put('item:' + itemId, meta);
+      await this.ctx.storage.delete('pending:' + itemId);
+      await this.ctx.storage.put('acct:itemseq', seq);
+      return seq;
+    });
+    if (published === null) {
+      await this.cleanPartialFileChunks(itemId);
+      if (!useDo && this.env.SPACE_BUCKET && meta.r2Key) {
+        // An abort/close may have removed the pending lease while the object
+        // stream was still in flight. The object cannot become an item now,
+        // so do not leave it billed as an orphan.
+        try { await this.env.SPACE_BUCKET.delete(meta.r2Key); } catch { /* expiry cleanup is the backstop */ }
+      }
+      return json({ error: 'Unknown upload.' }, 404);
+    }
+    if (this.space) this.space.itemSeq = published;
     this.broadcast('item_added', { item: meta });
     log('direct upload complete', meta.size, meta.storage === 'do' ? 'do-chunks' : 'r2');
     return json({ item: meta });
@@ -979,12 +1204,30 @@ export class Space extends DurableObject<Env> {
       return json({ error: 'Bad part number.' }, 400);
     }
     if (!request.body) return json({ error: 'Empty part.' }, 400);
+    const partCount = Math.ceil(state.size / state.partSize);
+    if (partNumber > partCount) return json({ error: 'Bad part number.' }, 400);
+    // The declared object layout is the streaming authority: even the final
+    // part may carry no more bytes than its reserved slice. Without this a
+    // chunked client could hide large unfinished multipart payloads behind a
+    // tiny declared file until expiry cleanup happened to notice them.
+    const partStart = (partNumber - 1) * state.partSize;
+    const partBytes = Math.min(state.partSize, state.size - partStart);
     const key = `spaces/${(await this.loadSpace())!.spaceId}/${itemId}/object`;
     const upload = this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId);
     try {
-      const part = await upload.uploadPart(partNumber, request.body);
+      const part = await upload.uploadPart(partNumber, capStreamBytes(request.body, partBytes));
       state.parts[partNumber] = part.etag;
-      await this.ctx.storage.put('upload:' + itemId, state);
+      // uploadPart is outside DO storage. If abort/expire removed the upload
+      // lease while the part was in flight, re-writing the row here would
+      // resurrect it after its item-count reservation had been released.
+      // Persist the etag only when the lease still exists in the same
+      // transaction as the write.
+      const stillLeased = await this.ctx.storage.transaction(async () => {
+        if (!(await this.ctx.storage.get<MultipartState>('upload:' + itemId))) return false;
+        await this.ctx.storage.put('upload:' + itemId, state);
+        return true;
+      });
+      if (!stillLeased) return json({ error: 'Unknown upload.' }, 404);
       return json({ partNumber, etag: part.etag, uploadedParts: Object.keys(state.parts).length });
     } catch (e) {
       log('part upload failed', itemId, partNumber, e instanceof Error ? e.message : e);
@@ -994,8 +1237,9 @@ export class Space extends DurableObject<Env> {
 
   private async handleFileComplete(request: Request, participantId: string, now: number): Promise<Response> {
     if (!this.env.SPACE_BUCKET) return json({ error: 'Storage is not configured.' }, 503);
-    let body: { itemId?: unknown; parts?: unknown };
-    try { body = await request.json() as typeof body; } catch { return json({ error: 'Bad request' }, 400); }
+    const parsed = await readJsonCapped<{ itemId?: unknown; parts?: unknown }>(request, 1024 * 1024);
+    if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const body = parsed.value;
     const itemId = typeof body.itemId === 'string' ? body.itemId : '';
     const state = await this.ctx.storage.get<MultipartState>('upload:' + itemId);
     if (!state) return json({ error: 'Unknown upload.' }, 404);
@@ -1019,19 +1263,53 @@ export class Space extends DurableObject<Env> {
     try {
       const completed = await upload.complete(ourParts.map(p => ({ partNumber: p.partNumber, etag: p.etag })));
       if (completed.size !== state.size) {
-        await upload.abort();
-        await this.ctx.storage.delete('upload:' + itemId);
+        await upload.abort().catch(() => undefined);
+        // complete() has already created an object at this point; aborting the
+        // multipart session does not remove that object. Delete it before
+        // releasing the lease. If the delete itself fails, keep the lease row
+        // as the discoverable ownership record that terminal cleanup can use.
+        let objectDeleted = false;
+        try {
+          await this.env.SPACE_BUCKET.delete(key);
+          objectDeleted = true;
+        } catch (e) {
+          log('multipart size-mismatch object delete failed; lease retained', itemId, e instanceof Error ? e.message : e);
+        }
+        if (objectDeleted) {
+          // The upload lease is being discarded rather than published. Remove
+          // it and release its item reservation in one transaction; if a
+          // concurrent abort already did so, this path must not release twice.
+          await this.ctx.storage.transaction(async () => {
+            if (!(await this.ctx.storage.get<MultipartState>('upload:' + itemId))) return;
+            await this.ctx.storage.delete('upload:' + itemId);
+            const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
+            await this.ctx.storage.put('acct:items', Math.max(0, count - 1));
+          });
+        }
         return json({ error: "The file didn't upload completely. Try again." }, 502);
       }
       const member = (await this.loadSpace())!.members[participantId];
+      await this.ensureAccounting();
       const meta: ItemMeta = {
-        id: itemId, seq: await this.nextSeq(), kind: 'file', name: state.name, mime: state.mime,
+        id: itemId, seq: 0, kind: 'file', name: state.name, mime: state.mime,
         size: state.size, createdAt: now, addedBy: participantId,
         addedByName: member?.name || 'A device', r2Key: key, storage: 'r2' as const,
         sha256: state.sha256, state: 'READY',
       };
-      await this.ctx.storage.put('item:' + itemId, meta);
-      await this.ctx.storage.delete('upload:' + itemId);
+      const published = await this.ctx.storage.transaction(async () => {
+        if (!(await this.ctx.storage.get<MultipartState>('upload:' + itemId))) return 0;
+        const assigned = ((await this.ctx.storage.get<number>('acct:itemseq')) ?? 0) + 1;
+        meta.seq = assigned;
+        await this.ctx.storage.put('item:' + itemId, meta);
+        await this.ctx.storage.delete('upload:' + itemId);
+        await this.ctx.storage.put('acct:itemseq', assigned);
+        return assigned;
+      });
+      if (!published) {
+        try { await this.env.SPACE_BUCKET.delete(key); } catch { /* expiry cleanup retries by prefix ownership metadata elsewhere */ }
+        return json({ error: 'Unknown upload.' }, 404);
+      }
+      if (this.space) this.space.itemSeq = published;
       this.broadcast('item_added', { item: meta });
       log('multipart complete', meta.size, ourParts.length, 'parts');
       return json({ item: meta });
@@ -1053,12 +1331,10 @@ export class Space extends DurableObject<Env> {
         await this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId).abort();
       } catch { /* already gone */ }
     }
-    // A direct DO upload can also be cancelled. Normally the failed stream's
-    // own catch has already cleaned these; enumerating here is the second lock
-    // that keeps an abort from leaving counted orphan bytes behind.
-    await this.deleteFileChunks(itemId);
-    await this.ctx.storage.delete('upload:' + itemId);
-    await this.ctx.storage.delete('pending:' + itemId);
+    // A direct DO upload can also be cancelled. Close the lease and delete
+    // already streamed chunks in one transaction: afterwards a late chunk
+    // write fails its lease check instead of landing behind the cleanup pass.
+    await this.closeUploadLease(itemId);
     return json({ ok: true });
   }
 
@@ -1162,17 +1438,13 @@ export class Space extends DurableObject<Env> {
   }
 
   private async deleteItem(item: ItemMeta): Promise<boolean> {
-    if (item.storage === 'do') {
-      try {
-        // Accounting follows the bytes that were counted at publish time, not
-        // the keys that happen to remain readable now; a corrupt/missing chunk
-        // must not leave its byte cost behind after the item is removed.
-        await this.deleteFileChunks(item.id, item.bytes ?? item.size);
-      } catch (e) {
-        log('DO file delete failed; metadata kept for retry', item.id, e instanceof Error ? e.message : e);
-        return false;
-      }
-    } else if (item.r2Key) {
+    // R2 bytes are outside DO storage and cannot join the DO transaction. The
+    // object delete is therefore done first and metadata is kept for a retry
+    // if it fails. DO-native chunks are different: their deletion, byte
+    // reversal, item-row delete, and item-count reversal must be atomic, with
+    // the item row as the one-time guard. A double-clicked delete can then
+    // never release the same counted bytes twice.
+    if (item.storage !== 'do' && item.r2Key) {
       if (!this.env.SPACE_BUCKET) {
         log('item delete kept metadata: storage is not configured', item.id);
         return false;
@@ -1187,13 +1459,56 @@ export class Space extends DurableObject<Env> {
         return false;
       }
     }
-    await this.ctx.storage.delete('item:' + item.id);
-    return true;
+    await this.ensureAccounting();
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const current = await this.ctx.storage.get<ItemMeta>('item:' + item.id);
+      if (!current) return false;
+
+      let fileReversal = 0;
+      if (current.storage === 'do') {
+        let chunkCursor: string | undefined;
+        for (;;) {
+          const chunks = await this.ctx.storage.list({ prefix: `fchunk:${current.id}:`, limit: 16, startAfter: chunkCursor });
+          if (chunks.size === 0) break;
+          const keys = [...chunks.keys()];
+          chunkCursor = keys[keys.length - 1];
+          await this.ctx.storage.delete(keys);
+          if (chunks.size < 16) break;
+        }
+        // Accounting follows the bytes counted when the upload was accepted,
+        // not merely the keys still readable now; because the item row is the
+        // transaction guard, that full reversal still happens exactly once.
+        fileReversal = current.bytes ?? current.size;
+      }
+
+      await this.ctx.storage.delete('item:' + current.id);
+      const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
+      await this.ctx.storage.put('acct:items', Math.max(0, count - 1));
+      const textBytes = (current.kind === 'text' || current.kind === 'link') && typeof current.text === 'string'
+        ? utf8ByteLength(current.text)
+        : 0;
+      if (textBytes > 0) {
+        const used = (await this.ctx.storage.get<number>('acct:textbytes')) ?? 0;
+        await this.ctx.storage.put('acct:textbytes', Math.max(0, used - textBytes));
+      }
+      if (fileReversal > 0) {
+        const used = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
+        const nextBytes = Math.max(0, used - fileReversal);
+        await this.ctx.storage.put('acct:filebytes', nextBytes);
+        return { deleted: true as const, nextBytes };
+      }
+      return { deleted: true as const, nextBytes: null as number | null };
+    });
+    if (outcome && typeof outcome === 'object' && outcome.nextBytes !== null && this.space) {
+      this.space.filebytes = outcome.nextBytes;
+    }
+    return typeof outcome === 'object' ? outcome.deleted : false;
   }
 
   private async handleSubscribe(request: Request, participantId: string): Promise<Response> {
-    let body: { endpoint?: unknown; keys?: unknown };
-    try { body = await request.json() as typeof body; } catch { return json({ error: 'Bad request' }, 400); }
+    const parsed = await readJsonCapped<{ endpoint?: unknown; keys?: unknown }>(request, 4096);
+    if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const body = parsed.value;
     if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Bad request' }, 400);
     const endpoint = typeof body.endpoint === 'string' ? body.endpoint : '';
     const keys = (body.keys ?? {}) as { p256dh?: unknown; auth?: unknown };
@@ -1212,8 +1527,9 @@ export class Space extends DurableObject<Env> {
   }
 
   private async handleUnsubscribe(request: Request, participantId: string): Promise<Response> {
-    let body: { endpoint?: unknown };
-    try { body = await request.json() as typeof body; } catch { return json({ error: 'Bad request' }, 400); }
+    const parsed = await readJsonCapped<{ endpoint?: unknown }>(request, 2048);
+    if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const body = parsed.value;
     const endpoint = typeof body.endpoint === 'string' ? body.endpoint : '';
     const subs = await this.ctx.storage.list<SubRecord>({ prefix: 'sub:' });
     for (const [key, rec] of subs) {
@@ -1351,28 +1667,91 @@ export class Space extends DurableObject<Env> {
   private async runCleanup() {
     const s = this.space!;
     if (this.env.SPACE_BUCKET) {
-      // 1. In-flight multipart uploads → abort (orphan prevention).
-      const uploads = await this.ctx.storage.list<MultipartState>({ prefix: 'upload:' });
-      for (const [, st] of uploads) {
-        try {
-          const key = `spaces/${s.spaceId}/${st.itemId}/object`;
-          await this.env.SPACE_BUCKET.resumeMultipartUpload(key, st.uploadId).abort();
-        } catch { /* already aborted */ }
+      // 1. In-flight multipart uploads → abort (orphan prevention). Lease
+      // rows are small, but still page them: cleanup must stay bounded even
+      // when it is sweeping a pre-cap legacy space.
+      const keys: string[] = [];
+      let uploadCursor: string | undefined;
+      for (;;) {
+        const uploads = await this.ctx.storage.list<MultipartState>({ prefix: 'upload:', limit: 100, startAfter: uploadCursor });
+        if (uploads.size === 0) break;
+        for (const [leaseKey, st] of uploads) {
+          uploadCursor = leaseKey;
+          try {
+            const key = `spaces/${s.spaceId}/${st.itemId}/object`;
+            await this.env.SPACE_BUCKET.resumeMultipartUpload(key, st.uploadId).abort();
+          } catch (e) {
+            // A genuinely absent upload is already clean. Anything else must
+            // escape so the alarm retries instead of deleting the only lease row
+            // that can still name the billable multipart session.
+            const message = e instanceof Error ? e.message : String(e);
+            if (!/nosuchupload|not found|does not exist|no such upload/i.test(message)) throw e;
+          }
+          keys.push(`spaces/${s.spaceId}/${st.itemId}/object`);
+        }
+        if (uploads.size < 100) break;
       }
       // 2. Objects, batched (R2 allows up to 1000 keys per delete call).
-      const items = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:' });
-      const keys = [...items.values()].map(i => i.r2Key).filter((k): k is string => !!k);
+      // Include unfinished direct uploads and multipart leases as well as
+      // published items: a crash between the object write and metadata
+      // publication must not leave billable bytes that deleteAll can no
+      // longer name. Multipart keys are deterministic from the lease id.
+      // Published item rows can carry large text bodies. Page them in small
+      // slices and retain only object keys; never hydrate a full legacy space
+      // merely to delete it.
+      let itemCursor: string | undefined;
+      for (;;) {
+        const items = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:', limit: 8, startAfter: itemCursor });
+        if (items.size === 0) break;
+        for (const [rowKey, item] of items) {
+          itemCursor = rowKey;
+          if (item.r2Key) keys.push(item.r2Key);
+        }
+        if (items.size < 8) break;
+      }
+      let pendingCursor: string | undefined;
+      for (;;) {
+        const pending = await this.ctx.storage.list<ItemMeta>({ prefix: 'pending:', limit: 100, startAfter: pendingCursor });
+        if (pending.size === 0) break;
+        for (const [rowKey, item] of pending) {
+          pendingCursor = rowKey;
+          if (item.r2Key) keys.push(item.r2Key);
+        }
+        if (pending.size < 100) break;
+      }
       for (let i = 0; i < keys.length; i += 900) {
         await this.env.SPACE_BUCKET.delete(keys.slice(i, i + 900));
+      }
+      // Rows cannot represent every crash window: an object may complete just
+      // after its lease was removed. The deterministic space prefix is the
+      // final truthful inventory, so sweep it in pages as well as deleting the
+      // keys rows named above. R2 deletes are idempotent; overlap is cheap.
+      let objectCursor: string | undefined;
+      for (;;) {
+        const page = await this.env.SPACE_BUCKET.list({
+          prefix: `spaces/${s.spaceId}/`,
+          cursor: objectCursor,
+          limit: 1000,
+        });
+        const pageKeys = page.objects.map((object) => object.key);
+        for (let i = 0; i < pageKeys.length; i += 900) {
+          await this.env.SPACE_BUCKET.delete(pageKeys.slice(i, i + 900));
+        }
+        if (!page.truncated || !page.cursor) break;
+        objectCursor = page.cursor;
       }
     }
     // 3. DO-native file chunks, including chunks left by an upload that never
     // reached READY. deleteAll below would catch them too; naming the pass keeps
     // the byte-bearing cleanup explicit and auditable.
-    const fileChunks = await this.ctx.storage.list({ prefix: 'fchunk:' });
-    const chunkKeys = [...fileChunks.keys()];
-    for (let i = 0; i < chunkKeys.length; i += 100) {
-      await this.ctx.storage.delete(chunkKeys.slice(i, i + 100));
+    let chunkCursor: string | undefined;
+    for (;;) {
+      const fileChunks = await this.ctx.storage.list({ prefix: 'fchunk:', limit: 16, startAfter: chunkCursor });
+      if (fileChunks.size === 0) break;
+      const chunkKeys = [...fileChunks.keys()];
+      chunkCursor = chunkKeys[chunkKeys.length - 1];
+      await this.ctx.storage.delete(chunkKeys);
+      if (fileChunks.size < 16) break;
     }
     // 4. All DO state — metadata, items, subs, everything.
     await this.ctx.storage.deleteAll();
