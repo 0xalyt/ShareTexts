@@ -346,6 +346,13 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "footer.allGuides": "全部指南",
   "footer.navigation": "頁尾導覽",
   "footer.externalHint": "在新分頁中開啟",
+  'action.retrieve': '取回',
+  'status.requesting': '正在請求…',
+  'status.notOnDevice': '不在此裝置上',
+  'status.failed.noAnswer': '另一台裝置沒有回應。請重試。',
+  'status.failed.unreachable': '無法連線到另一台裝置。請重試。',
+  'sync.syncing': '正在同步歷史記錄…',
+  'sync.progress': '{received}/{total}',
 };
 
 export default zhHant;

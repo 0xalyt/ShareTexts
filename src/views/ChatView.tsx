@@ -39,6 +39,7 @@ import { Attachment } from '../types';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
 import { RoomTransferPill } from '../components/RoomTransferPill';
+import { HistorySyncIndicator } from '../components/HistorySyncIndicator';
 import { roomMessageGroups, dateKeyOf } from '../lib/roomMessageGroups';
 import { TypingGhostBubble } from '../components/TypingIndicator';
 import { createTypingSender, typingIndicatorEnabled, TYPING_TIMING } from '../lib/typing';
@@ -1603,6 +1604,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         });
       }} />
       <div className="relative flex-1 min-h-0">
+      {/* History sync floats above the thread: it is the one fact about the
+          room, not a message in it, so it never occupies layout the arriving
+          history would have to push around — and it dismisses itself the
+          moment the sync resolves either way. */}
+      <HistorySyncIndicator sync={session.historySync} />
       <div
         ref={(el) => {
           scrollRef.current = el;

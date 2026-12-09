@@ -481,6 +481,13 @@ const fr: Dict = {
   'action.retry': 'Réessayer',
   'status.preparing': 'Préparation…',
   'status.restoring': 'Restauration du fichier… {pct}',
+  'action.retrieve': 'Récupérer',
+  'status.requesting': 'Demande en cours…',
+  'status.notOnDevice': 'Pas sur cet appareil',
+  'status.failed.noAnswer': 'Pas de réponse de l\'autre appareil. Réessayez.',
+  'status.failed.unreachable': 'Impossible de joindre l\'autre appareil. Réessayez.',
+  'sync.syncing': 'Synchronisation de l\'historique…',
+  'sync.progress': '{received} sur {total}',
   'status.cancelled': 'Annulé',
   'status.paused': 'En pause',
 

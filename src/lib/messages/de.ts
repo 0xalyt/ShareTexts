@@ -481,6 +481,13 @@ const de: Dict = {
   'action.retry': 'Erneut versuchen',
   'status.preparing': 'Wird vorbereitet…',
   'status.restoring': 'Datei wird wiederhergestellt… {pct}',
+  'action.retrieve': 'Abrufen',
+  'status.requesting': 'Wird angefragt…',
+  'status.notOnDevice': 'Nicht auf diesem Gerät',
+  'status.failed.noAnswer': 'Keine Antwort vom anderen Gerät. Versuche es erneut.',
+  'status.failed.unreachable': 'Das andere Gerät ist nicht erreichbar. Versuche es erneut.',
+  'sync.syncing': 'Verlauf wird synchronisiert…',
+  'sync.progress': '{received} von {total}',
   'status.cancelled': 'Abgebrochen',
   'status.paused': 'Pausiert',
 

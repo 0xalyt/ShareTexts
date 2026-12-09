@@ -481,6 +481,13 @@ const es: Dict = {
   'action.retry': 'Reintentar',
   'status.preparing': 'Preparando…',
   'status.restoring': 'Restaurando archivo… {pct}',
+  'action.retrieve': 'Recuperar',
+  'status.requesting': 'Solicitando…',
+  'status.notOnDevice': 'No está en este dispositivo',
+  'status.failed.noAnswer': 'Sin respuesta del otro dispositivo. Inténtalo de nuevo.',
+  'status.failed.unreachable': 'No se pudo contactar con el otro dispositivo. Inténtalo de nuevo.',
+  'sync.syncing': 'Sincronizando historial…',
+  'sync.progress': '{received} de {total}',
   'status.cancelled': 'Cancelado',
   'status.paused': 'En pausa',
 

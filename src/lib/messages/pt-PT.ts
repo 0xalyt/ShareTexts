@@ -272,6 +272,9 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "footer.allGuides": "Todos os guias",
   "footer.navigation": "Navegação do rodapé",
   "footer.externalHint": "abre num novo separador",
+  'status.requesting': 'A solicitar…',
+  'status.failed.unreachable': 'Não foi possível contactar o outro dispositivo. Tente novamente.',
+  'sync.syncing': 'A sincronizar o histórico…',
 };
 
 export default ptPT;

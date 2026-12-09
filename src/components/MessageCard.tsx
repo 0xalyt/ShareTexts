@@ -328,7 +328,7 @@ function formatElapsed(ms: number): string {
   return `${m}m ${s % 60}s`;
 }
 
-function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string): string {
+function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string, synced?: boolean): string {
   const partial = isMe ? partialFileDelivery(a.recipients) : undefined;
   if (partial) return t('xfer.sentSome', { sent: String(partial.sent), total: String(partial.total) });
   if ((a.status === 'sending' || a.status === 'receiving') && peerName) {
@@ -343,10 +343,18 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
         ? t('status.failed.resend')
         : a.note === 'checksum-mismatch'
           ? t('status.failed.checksum')
-          : t('status.failed.generic');
+          : a.note === 'resend-no-answer'
+            ? t('status.failed.noAnswer')
+            : a.note === 'resend-unreachable'
+              ? t('status.failed.unreachable')
+              : t('status.failed.generic');
     case 'preparing': return t('status.preparing');
     case 'waiting': return t('status.waiting');
-    case 'restoring': return t('status.restoring', { pct: a.progress ? ` ${Math.round(a.progress * 100)}%` : '' });
+    case 'requesting': return t('status.requesting');
+    // A synced placeholder at rest is not "restoring" anything — nothing is
+    // in flight until somebody asks. The calm truth is where the bytes are
+    // not; the Retrieve action beside it says how they get here.
+    case 'restoring': return synced && !a.progress ? t('status.notOnDevice') : t('status.restoring', { pct: a.progress ? ` ${Math.round(a.progress * 100)}%` : '' });
     case 'cancelled': return t('status.cancelled');
     case 'paused': return t('status.paused');
     case 'interrupted': return t('status.interrupted');
@@ -364,7 +372,11 @@ const STATUS_TONE: Record<string, string> = {
   interrupted: 'text-apple-ink-muted',
   preparing: 'text-apple-ink-muted motion-safe:animate-pulse',
   waiting: 'text-apple-ink-muted motion-safe:animate-pulse',
-  restoring: 'text-apple-ink-muted motion-safe:animate-pulse',
+  // 'restoring' at rest is a placeholder, not an operation — no pulse, or the
+  // card would claim work that does not exist. The pulse belongs to states
+  // where something is genuinely in flight.
+  restoring: 'text-apple-ink-muted',
+  requesting: 'text-apple-ink-muted motion-safe:animate-pulse',
   resuming: 'text-apple-blue',
   sending: 'text-apple-ink-muted',
   receiving: 'text-apple-ink-muted',
@@ -879,6 +891,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // other device holds the file — "Sent" is truthful), partner files we
   // received become 'restoring' (re-requested from the peer on reconnect).
   const lost = a.status === 'complete' && !a.url;
+  // A byteless copy this device can ask for: synced history placeholders and
+  // reload-restored partner files. The action is never automatic — the card
+  // waits for a person to say the bytes are worth fetching.
+  const canRetrieve = a.status === 'restoring' && (!isMe || !!msg.synced);
   const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
   // The live byte readout already owns the total in these states.
   const liveTransfer = a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming';
@@ -992,7 +1008,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
                   <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
             </div>
@@ -1014,7 +1030,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
                   <Play className="w-10 h-10 mb-3 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
             </div>
@@ -1048,8 +1064,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             "border-apple-divider/30 dark:border-white/[0.06] bg-apple-canvas/30 dark:bg-black/5",
             // A card whose status lives in the media placeholder and that has
             // no actions yet (mid-restore) renders a bare border band — hide
-            // the footer entirely until it has something to say.
-            mediaPlaceholderVisible && a.status !== 'complete' && "hidden"
+            // the footer entirely until it has something to say. A retrievable
+            // placeholder DOES have something to say: the Retrieve action.
+            mediaPlaceholderVisible && a.status !== 'complete' && !canRetrieve && "hidden"
           )}>
             {/* Row 1: status / time — full width, no competing for space */}
             <div className="min-w-0">
@@ -1100,12 +1117,26 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   {/* Media cards already show this status inside the image/
                       video placeholder — repeating it in the footer doubled
                       the words ("Restoring file…" twice on one card). */}
-                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName)}</span>}
+                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>}
                 </span>
               )}
             </div>
             {/* Row 2: action buttons — separate row, never fights with text */}
             <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap">
+              {canRetrieve && (
+                // The one action a byteless placeholder offers. The tap is
+                // the consent — nothing fetches these bytes on its own — and
+                // the same tap answers the incoming offer in advance, so the
+                // file simply arrives instead of asking a second question.
+                <ActionButton
+                  icon={<Download />}
+                  label={t('action.retrieve')}
+                  onClick={() => { void retryTransfer(msg.id); }}
+                  primary
+                  onBlue={isMe}
+                  testId="retrieve-transfer"
+                />
+              )}
               {complete && (
                 <>
                   <ActionButton
@@ -1143,8 +1174,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               )}
             </div>
           </div>
-          {/* Progress bar + live rolling-window speed readout */}
-          {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && (
+          {/* Progress bar + live rolling-window speed readout. A byteless
+              placeholder ('restoring') and the pre-byte ask ('requesting')
+              have no measurable progress — an empty bar would pretend they
+              do. The bar appears the moment bytes actually move. */}
+          {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && a.status !== 'restoring' && a.status !== 'requesting' && (
             <div className="px-3 pb-3">
               <div
                 className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10 text-ember"
@@ -1172,12 +1206,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
 };
 
 /** Placeholder status shown in the media area while an image/video arrives. */
-function ProgressState({ attachment: a, isMe, peerName }: { attachment: Attachment; isMe: boolean; peerName?: string }) {
+function ProgressState({ attachment: a, isMe, peerName, synced }: { attachment: Attachment; isMe: boolean; peerName?: string; synced?: boolean }) {
   const { t } = useI18n();
   if (a.status === 'complete') return null;
   return (
     <span className={cn("font-medium", STATUS_TONE[a.status] || 'text-apple-ink-muted')}>
-      {transferStatusText(a, isMe, t, peerName)}
+      {transferStatusText(a, isMe, t, peerName, synced)}
     </span>
   );
 }
