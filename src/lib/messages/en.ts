@@ -1083,6 +1083,7 @@ const en = {
   "footer.androidIphone": "Android to iPhone",
   "footer.allGuides": "All guides",
   "footer.navigation": "Footer navigation",
+  "footer.externalHint": "opens in a new tab",
 };
 
 export default en;

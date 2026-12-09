@@ -1048,6 +1048,7 @@ const de: Dict = {
   "footer.androidIphone": "Android zu iPhone",
   "footer.allGuides": "Alle Anleitungen",
   "footer.navigation": "Fußzeilennavigation",
+  "footer.externalHint": "öffnet in einem neuen Tab",
 };
 
 export default de;

@@ -1047,6 +1047,7 @@ const hi: Dict = {
   "footer.androidIphone": "Android से iPhone",
   "footer.allGuides": "सभी गाइड",
   "footer.navigation": "फ़ुटर नेविगेशन",
+  "footer.externalHint": "नए टैब में खुलता है",
 };
 
 export default hi;

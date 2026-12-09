@@ -146,14 +146,17 @@ export function WebsiteHandoff() {
         </div>
         <div className="landing-browser-actions">
           <button type="button" className="landing-quiet-button" data-testid="landing-copy-address" onClick={copyAddress}>
-            {copyState === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            <span className="landing-copy-icon" data-copied={copyState === 'copied' ? 'true' : 'false'} aria-hidden="true">
+              <Copy />
+              <Check />
+            </span>
             <span>{t(copyState === 'copied' ? 'space.copied' : 'space.copyLink')}</span>
           </button>
           {!heroQr && <button ref={qrTrigger} type="button" className="landing-quiet-button landing-qr-trigger" data-testid="landing-website-qr" aria-expanded={qrVisible} aria-controls={qrId} onClick={() => setQrOpen(value => !value)}>
             <QrCode aria-hidden="true" /><span>{t(qrOpen ? 'home.browser.hideQr' : 'home.browser.qr')}</span>
           </button>}
         </div>
-        <p role="status" className="landing-browser-feedback">{copyState === 'copied' ? t('command.textCopied') : copyState === 'error' ? t('home.browser.copyFailed') : ''}</p>
+        <p role="status" aria-live="polite" aria-atomic="true" className="landing-browser-feedback">{copyState === 'copied' ? t('command.textCopied') : copyState === 'error' ? t('home.browser.copyFailed') : ''}</p>
         <div id={qrId} hidden={!qrVisible || heroQr} className="landing-browser-qr">
           {qrVisible && !heroQr && <>
             <Suspense fallback={<span className="landing-qr-loading">{t('common.loading')}</span>}>

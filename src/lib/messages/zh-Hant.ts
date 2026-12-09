@@ -343,6 +343,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "footer.androidIphone": "Android 到 iPhone",
   "footer.allGuides": "全部指南",
   "footer.navigation": "頁尾導覽",
+  "footer.externalHint": "在新分頁中開啟",
 };
 
 export default zhHant;

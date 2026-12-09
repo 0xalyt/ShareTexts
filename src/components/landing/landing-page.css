@@ -85,7 +85,7 @@ html[st-theme-vt]:has(.landing-header) {
   border-radius: 12px;
   font-size: 16px;
   font-weight: 600;
-  color: #1d1d1f;
+  color: var(--color-night-900);
   text-shadow: none;
   transition: transform 120ms cubic-bezier(.2,.8,.2,1), box-shadow 180ms cubic-bezier(.2,.8,.2,1);
 }
@@ -172,10 +172,10 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-trust-copy { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .landing-trust-wordmark {
   color: var(--color-apple-ink);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
   font-weight: 600;
-  letter-spacing: .1em;
+  letter-spacing: .09em;
   text-transform: uppercase;
 }
 /* The technical names stay LTR inside an RTL page, but the block still joins
@@ -203,13 +203,16 @@ html[st-theme-vt]:has(.landing-header) {
   border: 1px solid var(--color-apple-divider);
   border-radius: 999px;
   color: var(--color-apple-ink);
-  font-size: 11px;
-  line-height: 1.3;
+  max-width: 100%;
+  font-size: 12px;
+  line-height: 1.35;
   font-weight: 600;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
+/* Localized fact pills stay sentence-case: uppercase tracking is a Latin
+   display treatment, and it can harm Arabic and Indic shaping. Long German
+   or Hindi copy may take a second line inside the pill instead of forcing
+   the strip sideways. */
+.landing-trust-pills li > span { min-width: 0; overflow-wrap: anywhere; }
 .landing-trust-pills svg {
   width: 14px;
   height: 14px;
@@ -286,6 +289,12 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-browser-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
 .landing-quiet-button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--color-apple-divider); border-radius: 12px; background: var(--color-apple-canvas); font-size: 13px; line-height: 1.5; font-weight: 500; cursor: pointer; text-align: center; transition: transform var(--motion-micro) var(--ease-out); }
 .landing-quiet-button > svg { width: 16px; height: 16px; flex-shrink: 0; stroke-width: 1.5; }
+.landing-copy-icon { position: relative; display: inline-block; width: 16px; height: 16px; flex-shrink: 0; }
+.landing-copy-icon svg { position: absolute; inset: 0; width: 16px; height: 16px; stroke-width: 1.5; transition: opacity var(--motion-micro) var(--ease-out), transform var(--motion-micro) var(--ease-out); }
+.landing-copy-icon[data-copied="false"] svg:first-of-type,
+.landing-copy-icon[data-copied="true"] svg:last-of-type { opacity: 1; transform: scale(1); }
+.landing-copy-icon[data-copied="false"] svg:last-of-type,
+.landing-copy-icon[data-copied="true"] svg:first-of-type { opacity: 0; transform: scale(.78); }
 .landing-quiet-button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
 .landing-quiet-button:active { transform: scale(.96); }
 /* Keep the live region mounted without an empty row in the idle card. */
@@ -387,5 +396,5 @@ html[st-theme-vt]:has(.landing-header) {
   .landing-browser-track { animation: none; transform: none; }
   .landing-browser-list[aria-hidden="true"], .landing-marquee-toggle { display: none; }
   .landing-browser-marquee { overflow-x: auto; scrollbar-width: thin; padding-bottom: 8px; }
-  .landing-text-action svg, .landing-intro .landing-actions .glossy-btn, .landing-quiet-button, .landing-trust-verify { transition: none; }
+  .landing-text-action svg, .landing-intro .landing-actions .glossy-btn, .landing-quiet-button, .landing-copy-icon svg, .landing-trust-verify { transition: none; }
 }

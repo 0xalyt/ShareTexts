@@ -1047,6 +1047,7 @@ const ja: Dict = {
   "footer.androidIphone": "AndroidからiPhone",
   "footer.allGuides": "すべてのガイド",
   "footer.navigation": "フッターナビゲーション",
+  "footer.externalHint": "新しいタブで開きます",
 };
 
 export default ja;

@@ -1047,6 +1047,7 @@ const ar: Dict = {
   "footer.androidIphone": "من Android إلى iPhone",
   "footer.allGuides": "كل الأدلة",
   "footer.navigation": "تنقل التذييل",
+  "footer.externalHint": "يفتح في علامة تبويب جديدة",
 };
 
 export default ar;

@@ -63,10 +63,10 @@ function BlindEyeEmblem() {
 /* Architecture facts, not certification bodies: the wording is fixed English
  * because these are technical names, while every explanatory string is copy. */
 const MARKS = [
-  { wordmark: 'NO ACCOUNT', captionKey: 'home.trust.noAccount.caption', Emblem: OpenPadlockEmblem },
+  { wordmark: 'No account', captionKey: 'home.trust.noAccount.caption', Emblem: OpenPadlockEmblem },
   { wordmark: 'AES-256-GCM', captionKey: 'home.trust.aes.caption', Emblem: ShieldCheckEmblem },
-  { wordmark: 'ML-KEM-768 HYBRID', captionKey: 'home.trust.pq.caption', Emblem: LayeredDiamondsEmblem },
-  { wordmark: 'ZERO-KNOWLEDGE CIRCLES', captionKey: 'home.trust.zk.caption', Emblem: BlindEyeEmblem },
+  { wordmark: 'ML-KEM-768 hybrid', captionKey: 'home.trust.pq.caption', Emblem: LayeredDiamondsEmblem },
+  { wordmark: 'Zero-knowledge Circles', captionKey: 'home.trust.zk.caption', Emblem: BlindEyeEmblem },
 ] as const;
 
 const PILLS: Array<{ key: MsgKey; Icon: LucideIcon }> = [

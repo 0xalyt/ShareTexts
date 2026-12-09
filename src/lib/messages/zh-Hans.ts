@@ -1047,6 +1047,7 @@ const zh: Dict = {
   "footer.androidIphone": "Android 到 iPhone",
   "footer.allGuides": "全部指南",
   "footer.navigation": "页脚导航",
+  "footer.externalHint": "在新标签页中打开",
 };
 
 export default zh;

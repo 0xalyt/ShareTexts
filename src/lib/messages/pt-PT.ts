@@ -269,6 +269,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "footer.androidIphone": "Android para iPhone",
   "footer.allGuides": "Todos os guias",
   "footer.navigation": "Navegação do rodapé",
+  "footer.externalHint": "abre num novo separador",
 };
 
 export default ptPT;
