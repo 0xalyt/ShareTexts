@@ -217,10 +217,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       scrollRef.current?.querySelector<HTMLElement>(`[data-message-row="${id}"]`)?.focus();
     });
   }, []);
-  const handleRowNavigate = useCallback((id: string, delta: -1 | 1) => {
+  const handleRowNavigate = useCallback((id: string, delta: -1 | 1 | 'home' | 'end') => {
     const index = messages.findIndex(message => message.id === id);
     if (index < 0) return;
-    const next = messages[index + delta];
+    const next = delta === 'home' ? messages[0]
+      : delta === 'end' ? messages[messages.length - 1]
+      : messages[index + delta];
     if (!next) return;
     focusMessageRow(next.id);
   }, [messages, focusMessageRow]);
@@ -298,6 +300,26 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const audioInputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const plusButtonRef = useRef<HTMLButtonElement>(null);
+  // The command palette acts through the composer's real owners, never by
+  // guessing at DOM structure. `/` is the room's direct writing shortcut:
+  // it is ignored inside every editable control, so it can never eat text.
+  useEffect(() => {
+    const w = window as Window & { __stFocusComposer?: () => void; __stOpenAttachmentMenu?: () => void };
+    w.__stFocusComposer = () => textareaRef.current?.focus({ preventScroll: true });
+    w.__stOpenAttachmentMenu = () => setShowAttachmentMenu(true);
+    return () => { delete w.__stFocusComposer; delete w.__stOpenAttachmentMenu; };
+  }, []);
+  useEffect(() => {
+    const writeShortcut = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || hasOpenLayer()) return;
+      const target = document.activeElement;
+      if (target instanceof HTMLElement && (target.matches('input, textarea, select') || target.isContentEditable)) return;
+      event.preventDefault();
+      textareaRef.current?.focus({ preventScroll: true });
+    };
+    window.addEventListener('keydown', writeShortcut);
+    return () => window.removeEventListener('keydown', writeShortcut);
+  }, []);
   const folderSupport = useMemo(() => folderPickerSupport(), []);
   const [folderJob, setFolderJob] = useState<FolderJob | null>(null);
   const folderJobRef = useRef<FolderJob | null>(null);

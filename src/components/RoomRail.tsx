@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { AlloSymbol } from './AlloSymbol';
 import { useI18n } from '../lib/i18n';
@@ -19,6 +19,26 @@ import { cn } from '../lib/utils';
 export function RoomRail({ className = '' }: { className?: string }) {
   const { t } = useI18n();
   const { rooms, hasMultiple, selectRoom, createRoom, creatingId, createError } = useRoomList();
+  // The rail is a vertical list, so it gets the same roving-stop contract as
+  // the thread and tabs: one room in the tab order, arrows move within it,
+  // Enter/Space still activate the focused native button.
+  const activeIndex = Math.max(0, rooms.findIndex(room => room.active));
+  const [focusIndex, setFocusIndex] = useState(activeIndex);
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  useEffect(() => { setFocusIndex(activeIndex); }, [activeIndex]);
+  useEffect(() => { setFocusIndex(index => Math.min(index, Math.max(0, rooms.length - 1))); }, [rooms.length]);
+  const moveFocus = (from: number, key: string) => {
+    const last = rooms.length - 1;
+    const next = key === 'Home' ? 0
+      : key === 'End' ? last
+      : key === 'ArrowDown' ? Math.min(last, from + 1)
+      : key === 'ArrowUp' ? Math.max(0, from - 1)
+      : -1;
+    if (next < 0 || next === from) return false;
+    setFocusIndex(next);
+    buttonRefs.current[next]?.focus({ preventScroll: true });
+    return true;
+  };
 
   return (
     <section data-testid="room-rail" className={cn('flex flex-col gap-1.5', className)} aria-label={t('rail.title')}>
@@ -32,6 +52,12 @@ export function RoomRail({ className = '' }: { className?: string }) {
           <li key={room.id}>
             <button
               type="button"
+              ref={element => { buttonRefs.current[index] = element; }}
+              tabIndex={index === focusIndex ? 0 : -1}
+              onFocus={() => setFocusIndex(index)}
+              onKeyDown={event => {
+                if (moveFocus(index, event.key)) event.preventDefault();
+              }}
               onClick={() => selectRoom(room.id)}
               data-testid="rail-room"
               aria-current={room.active ? 'true' : undefined}

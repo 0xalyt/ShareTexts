@@ -17,6 +17,12 @@ export const STATUS = 'draft' as const;
 const zhHant: Partial<Record<MsgKey, string>> = {
   'settings.shareProduct': '分享 ShareTexts',
   'settings.shareProductText': '直接用瀏覽器，在你的裝置之間傳送任何內容。',
+  'command.writeMessage': '寫訊息',
+  'command.copyLatest': '複製最新收到的文字',
+  'command.downloadLatest': '下載最新收到的檔案',
+  'command.retryLatest': '重發最近失敗的訊息',
+  'command.switchRoom': '切換到{name}',
+  'shortcut.write': '聚焦訊息輸入框',
   'install.body': "下次從主畫面直接開啟 ShareTexts。",
   'install.iosBody': "在 Safari 中點一下分享，再選擇「加入主畫面」和「新增」。",
   'install.manual': "加入主畫面",

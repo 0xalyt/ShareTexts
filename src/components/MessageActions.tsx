@@ -70,22 +70,38 @@ export function MessageActions({
   useEffect(() => {
     if (!open) return;
     openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const items = (): HTMLElement[] => Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
-    const focusFrame = requestAnimationFrame(() => items()[0]?.focus({ preventScroll: true }));
+    const controls = (): HTMLElement[] => Array.from(rootRef.current?.querySelectorAll<HTMLElement>('[data-action-control]') ?? []);
+    // Keyboard entry lands on the tapback strip itself. Before this, the
+    // strip sat BEFORE the menu in the DOM while focus started in the menu
+    // and any Tab closed the surface — so the fastest action was the one
+    // keyboard users could never reach.
+    const focusFrame = requestAnimationFrame(() => controls()[0]?.focus({ preventScroll: true }));
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); onCloseRef.current(); restoreFocus(); return; }
       // Tab means "I'm done": close and let focus go where Tab takes it.
       if (e.key === 'Tab') { onCloseRef.current(); return; }
-      const list = items();
+      const list = controls();
+      if (!list.length) return;
+      const reactionCount = rootRef.current?.querySelectorAll('[data-reaction-control]').length ?? 0;
+      const menuCount = list.length - reactionCount;
       const at = list.indexOf(document.activeElement as HTMLElement);
-      const next = e.key === 'ArrowDown' ? (at + 1) % list.length
-        : e.key === 'ArrowUp' ? (at - 1 + list.length) % list.length
-        : e.key === 'Home' ? 0
-        : e.key === 'End' ? list.length - 1
-        : -1;
-      if (next < 0 || !list.length) return;
+      const reactionEnd = reactionCount - 1;
+      let next = -1;
+      if (at < 0) next = 0;
+      else if (e.key === 'ArrowRight' && at >= 0 && at < reactionEnd) next = at + 1;
+      else if (e.key === 'ArrowLeft' && at > 0 && at <= reactionEnd) next = at - 1;
+      else if (e.key === 'ArrowDown') {
+        if (at >= 0 && at <= reactionEnd) next = reactionCount;
+        else if (at >= reactionCount && menuCount > 0) next = reactionCount + ((at - reactionCount + 1) % menuCount);
+      } else if (e.key === 'ArrowUp') {
+        if (at === reactionCount) next = 0;
+        else if (at > reactionCount) next = at - 1;
+        else if (at > 0) next = at - 1;
+      } else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = list.length - 1;
+      if (next < 0) return;
       e.preventDefault();
-      list[next].focus({ preventScroll: true });
+      list[next]?.focus({ preventScroll: true });
     };
     const onDown = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) onCloseRef.current();
@@ -149,8 +165,10 @@ export function MessageActions({
             key={emoji}
             type="button"
             onPointerDown={(e) => { e.preventDefault(); onReact(emoji); onClose(); }}
-            onClick={(e) => { if (e.detail === 0) { onReact(emoji); onClose(); } }}
+            onClick={(e) => { if (e.detail === 0) { onReact(emoji); onClose(); restoreFocus(); } }}
             aria-label={t('msg.reactWith', { emoji })}
+            data-action-control
+            data-reaction-control
             data-testid={`tapback-${emoji}`}
             className="flex h-11 w-11 items-center justify-center rounded-full text-[19px] leading-none transition-transform active:scale-[0.97] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
           >
@@ -171,6 +189,7 @@ export function MessageActions({
             key={row.key}
             type="button"
             role="menuitem"
+            data-action-control
             data-testid={`action-${row.key}`}
             onClick={(e) => { row.run(); onClose(); if (e.detail === 0) restoreFocus(); }}
             className={cn(

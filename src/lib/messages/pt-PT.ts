@@ -17,6 +17,12 @@ export const STATUS = 'draft' as const;
 const ptPT: Partial<Record<MsgKey, string>> = {
   'settings.shareProduct': 'Partilhar o ShareTexts',
   'settings.shareProductText': 'Envia o que quiseres entre os teus dispositivos, diretamente no navegador.',
+  'command.writeMessage': 'Escrever uma mensagem',
+  'command.copyLatest': 'Copiar o texto recebido mais recente',
+  'command.downloadLatest': 'Transferir o ficheiro recebido mais recente',
+  'command.retryLatest': 'Reenviar a última mensagem falhada',
+  'command.switchRoom': 'Mudar para {name}',
+  'shortcut.write': 'Focar o campo de mensagem',
   'install.body': "Abre o ShareTexts a partir do ecrã principal da próxima vez.",
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",

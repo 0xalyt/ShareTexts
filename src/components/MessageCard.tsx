@@ -464,7 +464,7 @@ export interface MessageCardProps {
    *  in the tab order, −1 on every other row. */
   rovingTabIndex?: number;
   /** ArrowUp/ArrowDown on the row ask the thread to move the stop. */
-  onRovingNavigate?: (delta: -1 | 1) => void;
+  onRovingNavigate?: (delta: -1 | 1 | 'home' | 'end') => void;
   /** Focus anywhere in the row marks it as the thread's tab stop. */
   onRovingFocus?: () => void;
 }
@@ -591,10 +591,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     onFocus: () => onRovingFocus?.(),
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
       if (e.target !== e.currentTarget) return;
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
         if (!onRovingNavigate) return;
         e.preventDefault();
-        onRovingNavigate(e.key === 'ArrowUp' ? -1 : 1);
+        onRovingNavigate(e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : e.key === 'Home' ? 'home' : 'end');
         return;
       }
       if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;

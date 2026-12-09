@@ -386,8 +386,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [draftName, setDraftName] = useState('');
   const [dismissedNameNotice, setDismissedNameNotice] = useState(false);
   // ⌘K command bar — shared open state between the global hotkey (inside
-  // CommandBar) and the header chip (here).
+  // CommandBar) and the header chip (here). Every entry point uses the same
+  // layer replacement: the palette never becomes a second dialog stacked over
+  // the sheet the user was already inside.
   const [cmdOpen, setCmdOpen] = useState(false);
+  const openCommandBar = useCallback(() => {
+    setSpaceSheet(null);
+    setNearbySheet(false);
+    setShowQRScan(false);
+    setShowQROverlay(false);
+    setHopSheet(false);
+    setShowSaved(false);
+    setShowSettings(false);
+    setSettingsEditName(false);
+    setShowMore(false);
+    setConfirmDisconnect(false);
+    setCmdOpen(true);
+  }, []);
   const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
@@ -1312,7 +1327,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               {t('nav.docs')}
             </a>
             <GlassCapsule label={t('nav.more')}>
-              <CommandBarChip onClick={() => { productEvent('product.diagnostics_opened'); setCmdOpen(true); }} />
+              <CommandBarChip onClick={() => { productEvent('product.diagnostics_opened'); openCommandBar(); }} />
               <LanguageMenu />
               {panelMode !== 'connected' && (
                 <IconButton3D
@@ -2314,11 +2329,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         <CommandBar
           open={cmdOpen}
           onOpenChange={(open) => {
-            if (open) { setSpaceSheet(null); setNearbySheet(false); setShowQRScan(false); }
-            setCmdOpen(open);
+            if (open) openCommandBar();
+            else setCmdOpen(false);
           }}
           onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
+          onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
+          onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
+          onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
+          composerAvailable={panelMode === 'connected' && !celebrateConnected}
         />
       </Suspense>
       {/* Only the ACTIVE layout is mounted — the other branch stays unmounted
@@ -2536,7 +2555,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               undifferentiated stack of eight. The split needs no words, so
               it survives every one of the nine locales unchanged. */}
           <ListRow title={t('nav.saved')} leading={<Bookmark className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => { setShowMore(false); openSaved(moreTriggerRef.current); }} testId="more-saved" />
-          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={() => { setShowMore(false); setCmdOpen(true); }} testId="more-search" />
+          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={openCommandBar} testId="more-search" />
           {/* aria-current marks where you already are, so the menu answers
               "which page is this?" without a visual badge. */}
           <ListRow title={t('nav.docs')} href="/docs" current={here === '/docs'} leading={<BookOpen className="h-4 w-4" strokeWidth={1.6} aria-hidden />} />
