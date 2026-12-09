@@ -734,6 +734,10 @@ export class Circle extends DurableObject<Env> {
       if (!storedMeta) return { status: 'gone' as const };
       const current = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
       if (current && current.fromDevice !== fromDevice) return { status: 'not_yours' as const };
+      // A write that observed an existing item before a delete/expire race
+      // must not recreate it behind the delete. A genuinely fresh retry starts
+      // this handler again, sees no prior row, and may reuse the id honestly.
+      if (!current && existing) return { status: 'item_gone' as const };
       if (!current && storedMeta.items >= L.itemsPerCircle) return { status: 'item_cap' as const };
 
       const tracked = !!current?.stored || !current;
@@ -781,6 +785,7 @@ export class Circle extends DurableObject<Env> {
     if (outcome.status !== 'ok') {
       if (ownerReserved > 0) await this.releaseOwnerBytes(mailboxMeta, ownerReserved);
       if (outcome.status === 'gone') return json({ error: 'NO_CIRCLE' }, 404);
+      if (outcome.status === 'item_gone') return json({ error: 'NO_ITEM' }, 404);
       if (outcome.status === 'not_yours') return json({ error: 'NOT_YOURS' }, 403);
       if (outcome.status === 'item_cap') return json({ error: 'ITEM_CAP' }, 507);
       if (outcome.status === 'mailbox_full') return json({ error: 'MAILBOX_FULL' }, 507);

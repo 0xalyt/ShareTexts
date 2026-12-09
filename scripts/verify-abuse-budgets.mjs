@@ -527,6 +527,32 @@ try {
       `total ${ledgerAfterDelete?.totalBytes}`);
     await ownerRelease(owner.signPub, secondCircleId, bytesPerOwner - sealed.byteLength);
 
+    // A chunk write that observed an item before a delete/expire race must
+    // not recreate that item behind the delete. The harness simulates the
+    // serialization point directly: the delete wins inside storage just
+    // before the already-started write transaction runs.
+    const raceOwner = await newDevice();
+    const race = await createCircle(raceOwner);
+    const raceItem = crypto.randomUUID();
+    const raceFirst = await putChunk(race.circle, race.id, raceOwner, raceItem, new Uint8Array(16));
+    const originalRaceTransaction = race.ctx.storage.transaction.bind(race.ctx.storage);
+    let interceptRaceWrite = true;
+    race.ctx.storage.transaction = async (fn) => {
+      if (interceptRaceWrite) {
+        interceptRaceWrite = false;
+        race.ctx.storage.map.delete(`item:${raceItem}`);
+        race.ctx.storage.map.delete(`chunk:${raceItem}:0`);
+      }
+      return originalRaceTransaction(fn);
+    };
+    const racedWrite = await putChunk(race.circle, race.id, raceOwner, raceItem, new Uint8Array(32));
+    race.ctx.storage.transaction = originalRaceTransaction;
+    check('a chunk write racing item deletion cannot resurrect the item',
+      raceFirst.status === 200 && racedWrite.status === 404 && racedWrite.body?.error === 'NO_ITEM'
+      && !race.ctx.storage.map.has(`item:${raceItem}`) && !race.ctx.storage.map.has(`chunk:${raceItem}:0`),
+      `first ${raceFirst.status}, raced ${racedWrite.status}/${racedWrite.body?.error}`);
+    await ownerRelease(raceOwner.signPub, race.id, 16);
+
     // Circle item deletion must also page chunk keys. Twenty tiny synthetic
     // chunks cross the 16-row storage page without making this proof heavy.
     const pagedItem = crypto.randomUUID();
