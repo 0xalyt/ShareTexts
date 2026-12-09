@@ -91,7 +91,11 @@ const logFd = openSync(logPath, 'a');
 // serves everything the gates drive, plugins and all.
 const server = spawn('npx', ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], {
   shell: process.platform === 'win32',
-  env: { ...process.env, PORT },
+  // The gate measures the module graph it warmed, not the editor's next
+  // keystroke. Vite already honours DISABLE_HMR by disabling both HMR and the
+  // file watcher; without that, parallel agents' saves force-reload a browser
+  // mid-navigation and look exactly like a product timeout or white flash.
+  env: { ...process.env, PORT, DISABLE_HMR: 'true' },
   stdio: ['ignore', logFd, logFd],
   detached: process.platform !== 'win32',
 });
@@ -115,7 +119,10 @@ for (let i = 0; i < 90 && !serverUp; i += 1) {
 const stopServer = () => {
   try {
     if (process.platform === 'win32') {
-      spawn('taskkill', ['/PID', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
+      // Synchronous on purpose: a fire-and-forget taskkill can lose the race
+      // with process exit and leave the strict-port Vite tree running, which
+      // then steals memory from every subsequent browser gate on this machine.
+      spawnSync('taskkill', ['/PID', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
     } else {
       process.kill(-server.pid, 'SIGTERM');
     }
