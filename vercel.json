@@ -118,6 +118,22 @@
       "destination": "/guides/android-to-iphone.html"
     },
     {
+      "source": "/windows-to-iphone",
+      "destination": "/guides/windows-to-iphone.html"
+    },
+    {
+      "source": "/android-to-mac",
+      "destination": "/guides/android-to-mac.html"
+    },
+    {
+      "source": "/android-to-linux",
+      "destination": "/guides/android-to-linux.html"
+    },
+    {
+      "source": "/phone-to-laptop-without-cable",
+      "destination": "/guides/phone-to-laptop-without-cable.html"
+    },
+    {
       "source": "/browser-sharing",
       "destination": "/guides/browser-sharing.html"
     }

@@ -1910,6 +1910,18 @@ async function start() {
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-iphone.html'));
     });
+    app.get('/windows-to-iphone', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'windows-to-iphone.html'));
+    });
+    app.get('/android-to-mac', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-mac.html'));
+    });
+    app.get('/android-to-linux', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-linux.html'));
+    });
+    app.get('/phone-to-laptop-without-cable', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'phone-to-laptop-without-cable.html'));
+    });
     // Keep previously shared guide links working without old branding.
     app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));
     app.get('/guides/compare-airdrop.html', (_req, res) => res.redirect(301, '/guides/compare-device-sharing.html'));
@@ -1936,6 +1948,18 @@ async function start() {
     });
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(distPath, 'guides', 'android-to-iphone.html'));
+    });
+    app.get('/windows-to-iphone', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'windows-to-iphone.html'));
+    });
+    app.get('/android-to-mac', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'android-to-mac.html'));
+    });
+    app.get('/android-to-linux', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'android-to-linux.html'));
+    });
+    app.get('/phone-to-laptop-without-cable', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'phone-to-laptop-without-cable.html'));
     });
     // Keep previously shared guide links working without old branding.
     app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));

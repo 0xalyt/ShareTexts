@@ -172,6 +172,13 @@ async function browserChecks() {
   const docsH1 = await page.locator('h1').first().textContent().catch(() => '');
   ok('docs route renders the React Docs view', docsH1.includes('Move something to your other device'), String(docsH1));
 
+  for (const route of WEDGE_GUIDES) {
+    await page.goto(BASE + route, { waitUntil: 'domcontentloaded' });
+    const renderedTitle = await page.title();
+    const renderedH1 = await page.locator('h1').first().textContent().catch(() => '');
+    ok(`${route} browser renders its guide title and H1`, renderedTitle.length > 20 && Boolean(renderedH1), `${renderedTitle} / ${renderedH1}`);
+  }
+
   for (const height of [900, 1713]) {
     await page.setViewportSize({ width: 1440, height });
     for (const route of ['/privacy', '/terms']) {
@@ -205,6 +212,62 @@ async function browserChecks() {
   ok('no page errors on home or reading pages', errors.length === 0, errors.slice(0, 2).join(' | '));
 
   await browser.close();
+}
+
+// --- Cross-ecosystem answer-first guides -------------------------------------
+const WEDGE_GUIDES = [
+  '/iphone-to-windows',
+  '/windows-to-iphone',
+  '/android-to-iphone',
+  '/android-to-mac',
+  '/android-to-linux',
+  '/phone-to-laptop-without-cable',
+  '/browser-sharing',
+];
+
+function visibleFaqMatches(html, faq) {
+  const strip = value => value.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let matched = 0;
+  for (const q of faq.mainEntity) {
+    const pattern = new RegExp(`<h3>\\s*${escapeRe(q.name)}\\s*<\\/h3>\\s*<p>\\s*${escapeRe(strip(q.acceptedAnswer.text))}\\s*<\\/p>`);
+    if (pattern.test(html)) matched++;
+  }
+  return matched;
+}
+
+async function wedgeGuideChecks() {
+  console.log('\n[WEDGE GUIDES] cross-ecosystem search pages');
+  const titles = new Set();
+  const h1s = new Set();
+  for (const route of WEDGE_GUIDES) {
+    const { status, html } = await get(route);
+    ok(`${route} answers 200`, status === 200, String(status));
+    const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+    const h1 = html.match(/<h1>([^<]*)<\/h1>/)?.[1] ?? '';
+    titles.add(title);
+    h1s.add(h1);
+    ok(`${route} title is specific`, title.length >= 35 && title.length <= 75, `${title.length} chars`);
+    ok(`${route} canonical is route-correct`, (html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? '') === ORIGIN + route);
+    ok(`${route} exactly one H1`, count(html, /<h1[\s>]/g) === 1, String(count(html, /<h1[\s>]/g)));
+    const lead = html.match(/<p class="subtitle">([\s\S]*?)<\/p>/)?.[1]?.replace(/<[^>]+>/g, '') ?? '';
+    const words = lead.split(/\s+/).filter(Boolean).length;
+    ok(`${route} answer is immediate`, words >= 35 && words <= 70, `${words} words`);
+    const lower = html.toLowerCase();
+    ok(`${route} explains browser pairing without an account`, lower.includes('browser') && lower.includes('qr code') && lower.includes('six-digit code') && lower.includes('no account'));
+    ok(`${route} has cluster internal links`, (html.match(/href="\//g) || []).length >= 8);
+    const graph = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]);
+    const faq = graph.find(n => n['@type'] === 'FAQPage');
+    const crumbs = graph.find(n => n['@type'] === 'BreadcrumbList');
+    ok(`${route} has FAQ and breadcrumb JSON-LD`, !!faq && !!crumbs);
+    if (faq) {
+      const matched = visibleFaqMatches(html, faq);
+      ok(`${route} FAQ schema matches visible answers`, matched === faq.mainEntity.length, `${matched}/${faq.mainEntity.length}`);
+    }
+    ok(`${route} sitemap entry`, (await get('/sitemap.xml')).html.includes(ORIGIN + route));
+  }
+  ok('wedge guide titles unique', titles.size === WEDGE_GUIDES.length, `${titles.size}/${WEDGE_GUIDES.length}`);
+  ok('wedge guide H1s unique', h1s.size === WEDGE_GUIDES.length, `${h1s.size}/${WEDGE_GUIDES.length}`);
 }
 
 // --- Sitemap & robots ---------------------------------------------------------
@@ -261,6 +324,7 @@ for (const audit of audits) { try { await audit(); } catch (e) { failed = true; 
 try { await entityChecks(); } catch (e) { failed = true; console.log('  ✗ entity crashed:', e.message); }
 try { await faqHonestyCheck(); } catch (e) { failed = true; console.log('  ✗ faq crashed:', e.message); }
 try { await newContentChecks(); } catch (e) { failed = true; console.log('  ✗ new-content crashed:', e.message); }
+try { await wedgeGuideChecks(); } catch (e) { failed = true; console.log('  ✗ wedge-guide crashed:', e.message); }
 try { await sitemapAndRobots(); } catch (e) { failed = true; console.log('  ✗ sitemap crashed:', e.message); }
 try { await browserChecks(); } catch (e) { failed = true; console.log('  ✗ browser crashed:', e.message); }
 

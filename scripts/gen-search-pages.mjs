@@ -1,221 +1,243 @@
+#!/usr/bin/env node
 /**
- * The three answer-first pages (P6 STEP 4).
+ * Answer-first search pages, generated as plain static HTML.
  *
- *   /iphone-to-windows     photos and files from an iPhone to a Windows PC
- *   /android-to-iphone     files between Android and iPhone
- *   /browser-sharing   an honest comparison, including where we lose
- *
- * Each one is a static HTML file in public/guides/, served at its short URL
- * (server.ts + vercel.json), with:
- *   • a unique title, description and H1,
- *   • the answer inside the first 40–60 words,
- *   • one fact per sentence,
- *   • a visible FAQ whose questions and answers are copied VERBATIM into
- *     FAQPage JSON-LD — markup never describes anything a reader can't see,
- *   • canonical + BreadcrumbList.
- *
- * The shell (head, CSS, header, footer) is lifted from an existing guide so the
- * pages stay visually identical without a second stylesheet to maintain.
- *
- * Run: node scripts/gen-search-pages.mjs
+ * The content is intentionally duplicated nowhere else: each page answers one
+ * device-or-task intent, shows the same honest ShareTexts flow, and links the
+ * cluster together. Every visible FAQ line is copied verbatim into FAQPage
+ * JSON-LD. Run: node scripts/gen-search-pages.mjs
  */
 import fs from 'node:fs';
 
-const SHELL = fs.readFileSync('public/guides/how-to-transfer-files-from-phone-to-computer.html', 'utf8');
-const headEnd = SHELL.indexOf('</head>');
-const head = SHELL.slice(0, headEnd);
-const tail = SHELL.slice(SHELL.indexOf('</body>'));
-const header = SHELL.slice(headEnd, SHELL.indexOf('<main class="container">'));
+const ORIGIN = 'https://sharetexts.online';
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Reuse the shell's <head>, swapping every route-specific value. */
-function shellHead(page) {
-  const abs = `https://sharetexts.online${page.path}`;
-  let h = head;
-  h = h.replace(/<title>[\s\S]*?<\/title>/, `<title>${page.title}</title>`);
-  h = h.replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${page.description}" />`);
-  h = h.replace(/<link rel="canonical" href="[^"]*" \/>/, `<link rel="canonical" href="${abs}" />`);
-  h = h.replace(/<meta property="og:title" content="[^"]*" \/>/, `<meta property="og:title" content="${page.title}" />`);
-  h = h.replace(/<meta property="og:description" content="[^"]*" \/>/, `<meta property="og:description" content="${page.description}" />`);
-  h = h.replace(/<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${abs}" />`);
-  h = h.replace(/<meta name="twitter:title" content="[^"]*" \/>/, `<meta name="twitter:title" content="${page.title}" />`);
-  h = h.replace(/<meta name="twitter:description" content="[^"]*" \/>/, `<meta name="twitter:description" content="${page.description}" />`);
-  // Strip the shell's own structured data; each page injects exactly one block.
-  h = h.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, '');
-  const ld = {
-    '@context': 'https://schema.org',
-    '@graph': [
-      {
-        '@type': 'BreadcrumbList',
-        itemListElement: [
-          { '@type': 'ListItem', position: 1, name: 'ShareTexts', item: 'https://sharetexts.online/' },
-          { '@type': 'ListItem', position: 2, name: 'Guides', item: 'https://sharetexts.online/guides' },
-          { '@type': 'ListItem', position: 3, name: page.h1, item: abs },
-        ],
-      },
-      {
-        '@type': 'FAQPage',
-        mainEntity: page.faq.map(([q, a]) => ({
-          '@type': 'Question',
-          name: q,
-          acceptedAnswer: { '@type': 'Answer', text: a },
-        })),
-      },
-    ],
-  };
-  return `${h}\n  <script type="application/ld+json">\n${JSON.stringify(ld, null, 2)}\n  </script>\n</head>`;
-}
+const privacy = 'Live rooms are temporary and encrypted in transit. When a direct peer connection is not possible, encrypted traffic uses the relay. The service issues the room secret and could derive its key, so this is not a zero-knowledge promise. Save received files you want to keep.';
+
+const flow = (sendDevice, receiveDevice) => [
+  [`Open ShareTexts on both devices`, `Use the browser already on ${sendDevice} and ${receiveDevice}. Go to sharetexts.online on both. No account or email is needed.`],
+  [`Start the room on the sending device`, `Choose Send. ShareTexts shows a QR code, a room link, and a six-digit code.`],
+  [`Join from the receiving device`, `Choose Receive, then scan the QR code or type the six digits. The browser connects the two devices.`],
+  [`Send and save`, `Choose text, a link, photos, videos, or files on ${sendDevice}. When they arrive on ${receiveDevice}, download or save the copies you want to keep.`],
+];
 
 const PAGES = [
   {
-    slug: 'iphone-to-windows',
-    path: '/iphone-to-windows',
-    title: 'iPhone to Windows: send a file in about 20 seconds',
-    description:
-      'Send photos and files from an iPhone to a Windows PC in the browser. No iTunes, no cable, no app. Both devices show a code; the file arrives encrypted.',
-    h1: 'How to send a file from iPhone to Windows',
-    lead:
-      'Open sharetexts.online on both devices. On the iPhone tap Send, then type the six-digit code on the PC. Pick the file. It arrives on the PC with a Save button. Nothing is installed on either side, and both devices must keep the tab open until the transfer finishes.',
-    sections: [
-      [
-        'Why this works without iTunes or a cable',
-        'The browser on each device opens one encrypted connection to the other. The file travels over that connection and never waits on a server. iTunes is only needed for backups and syncing, and a cable only moves files when both ends understand each other. Neither is involved here.',
-      ],
-      [
-        'Step by step',
-        null,
-      ],
-      [
-        'What people usually send',
-        'Camera-roll photos, screenshots, PDFs from Mail, a link from Safari, a paragraph of text. All of it takes the same route. Photos arrive as ordinary JPEG or HEIC files, exactly as the iPhone stored them.',
-      ],
-      [
-        'When it will not work',
-        'The iPhone must keep Safari in the foreground while the file sends. A Windows PC without Wi-Fi can still join if it has a wired connection. Very large videos over a weak mobile signal will be slow — that is the phone network, not the browser.',
-      ],
+    slug: 'iphone-to-windows', path: '/iphone-to-windows',
+    title: 'How to send files from iPhone to Windows in a browser',
+    description: 'Send photos, videos, links, and files from an iPhone to a Windows PC with a browser, QR code, or six-digit code. No app, cable, account, or iTunes.',
+    h1: 'How to send files from iPhone to Windows',
+    lead: 'Open sharetexts.online in Safari on the iPhone and in a browser on the Windows PC. Choose Send on the iPhone, join with the QR code or six-digit code on the PC, then send the item. Download it on the PC when it arrives.',
+    native: [
+      ['Why the built-in tools do not solve it', `AirDrop is Apple-only, so a Windows PC cannot appear as an AirDrop destination. Quick Share for Windows is built for Android phones, not iPhones. iCloud can move a file through a web upload, but that adds a cloud copy and a second download step.`],
+      ['What ShareTexts does instead', `Both devices meet in a browser room. The iPhone can send text, links, photos, videos, and files to the PC. After the room connects, the PC can also send something back; Send and Receive only choose how the room starts.`],
+      ['Before a large transfer', `Keep Safari visible on the iPhone and keep both devices awake until the transfer finishes. iOS can pause a background tab. A weak mobile network or limited browser memory can make very large videos slow.`],
     ],
-    steps: [
-      ['Open the site on both devices', 'On the iPhone, open Safari and go to sharetexts.online. Do the same in Edge or Chrome on the PC.'],
-      ['Tap Send on the iPhone', 'A six-digit code and a QR code appear. Leave this screen open.'],
-      ['Enter the code on the PC', 'Type the six digits, or scan the QR with the iPhone if the PC did not start the room.'],
-      ['Pick the file, then save it', 'Choose the photo or file on the iPhone. On the PC it appears with a Save button.'],
-    ],
+    steps: flow('the iPhone', 'the Windows PC'),
     faq: [
-      ['Do I need iTunes on Windows?', 'No. iTunes is not used. The transfer happens between the two browsers.'],
-      ['Do I need to install anything on the iPhone?', 'No. Safari is enough, and nothing is added to the home screen unless you choose to install it.'],
-      ['Does it work away from home Wi-Fi?', 'Yes, if both devices have internet. The connection goes through the network each device is on, so a phone on mobile data can send to a PC on home broadband.'],
-      ['Where do the files go afterwards?', 'Downloads on the PC. Live-room file content is not stored server-side. Temporary Spaces store text and links until they close or expire; saved items remain in your browser.'],
-      ['Can I send a whole album at once?', 'Yes. Select several photos in the picker; they queue and arrive one after another.'],
+      ['Do I need iTunes or a cable?', 'No. The transfer happens in the two browsers. iTunes, iCloud for Windows, and a USB cable are not required.'],
+      ['Does the Windows PC need an app?', 'No. Use Edge, Chrome, Firefox, or another modern browser on the PC.'],
+      ['Can the PC send files back to the iPhone?', 'Yes. After the room connects, either device can use the same composer to send text, links, photos, videos, or files.'],
+      ['Do both devices need the same Wi-Fi network?', 'No. Both devices need internet access, but they can be on different networks.'],
+      ['Is the transfer private?', privacy],
     ],
-    related: [
-      ['/android-to-iphone', 'Android → iPhone'],
-      ['/browser-sharing', 'Browser sharing'],
-      ['/guides/how-to-transfer-files-from-phone-to-computer.html', 'Phone → Computer'],
-      ['/guides/transfer-photos-without-an-app.html', 'Photos without an app'],
-    ],
+    related: [['/windows-to-iphone', 'Windows to iPhone'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/browser-sharing', 'Browser sharing compared'], ['/guides/transfer-photos-without-an-app.html', 'Photos without installing an app']],
   },
   {
-    slug: 'android-to-iphone',
-    path: '/android-to-iphone',
-    title: 'Android to iPhone: move photos and files without a cable',
-    description:
-      'Send files from an Android phone to an iPhone in the browser. No app, no cable, no cloud account. A six-digit code pairs the two phones and the file goes straight across.',
+    slug: 'windows-to-iphone', path: '/windows-to-iphone',
+    title: 'How to send files from Windows to iPhone in a browser',
+    description: 'Move photos, documents, videos, links, and files from a Windows PC to an iPhone without iTunes, a cable, or an account. Pair in a browser with a code.',
+    h1: 'How to send files from Windows to iPhone',
+    lead: 'Open sharetexts.online on the Windows PC and the iPhone. Choose Send on the PC, join from the iPhone with the QR code or six-digit code, then send the file. Save or download it on the iPhone when it arrives. Keep both browser tabs open until the transfer finishes.',
+    native: [
+      ['Why Windows cannot use AirDrop', `AirDrop is part of Apple's platforms. Microsoft does not include an AirDrop receiver in Windows, and an iPhone cannot use Quick Share for Windows. That leaves a cable, a cloud service, email, or a browser room.`],
+      ['What changes in the reverse direction', `The PC starts as the sender, but the room is two-way after pairing. You can reply from the iPhone with a photo, a note, or a file using the same composer.`],
+      ['Where received items go', `ShareTexts shows the received item in the browser. Use its download or save control, then open the copy from the browser downloads list or the iPhone's Files app. Save anything you want to keep before closing the room.`],
+    ],
+    steps: flow('the Windows PC', 'the iPhone'),
+    faq: [
+      ['Do I need iTunes on Windows?', 'No. ShareTexts uses the browsers on both devices, not iTunes or device synchronization.'],
+      ['Can I send a photo from the PC to the iPhone?', 'Yes. Choose the photo on the PC and send it. When it arrives on the iPhone, use the save or download control shown with the item.'],
+      ['Does the iPhone need Safari?', 'Safari works, and another modern iPhone browser can also work. Keep the browser visible while the item arrives.'],
+      ['Can I send text instead of a file?', 'Yes. Type or paste text into the same composer. Links, photos, videos, audio, and files use the same room.'],
+      ['Is this the same as syncing?', 'No. ShareTexts moves the items you choose into a temporary room. It does not synchronize libraries or keep the devices paired forever.'],
+    ],
+    related: [['/iphone-to-windows', 'iPhone to Windows'], ['/android-to-mac', 'Android to Mac'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/browser-sharing', 'Browser sharing compared']],
+  },
+  {
+    slug: 'android-to-mac', path: '/android-to-mac',
+    title: 'How to send files from Android to Mac without a cable',
+    description: 'Send photos, videos, documents, links, and files from Android to a Mac in the browser. No Android app install, cable, account, or cloud upload step.',
+    h1: 'How to send files from Android to Mac',
+    lead: 'Open sharetexts.online in Chrome on the Android phone and in a browser on the Mac. Choose Send on Android, join from the Mac with the QR code or six-digit code, then send the item. Download it on the Mac when it arrives.',
+    native: [
+      ['Why Android and Mac do not meet natively', `AirDrop only works between Apple devices. Quick Share has a Windows app, but macOS does not include a Quick Share receiver. A USB cable can work with extra software, but it is still a cable and another tool to trust.`],
+      ['What ShareTexts uses instead', `Chrome on Android and Safari, Chrome, Edge, or Firefox on the Mac already know how to use the web. The room pairs those browsers with a QR code, link, or six digits; no account is created.`],
+      ['Before you send a large video', `Keep the Android browser and the Mac browser open and awake until the transfer finishes. Browser memory, free storage, and network stability matter more than the file type.`],
+    ],
+    steps: flow('the Android phone', 'the Mac'),
+    faq: [
+      ['Do I need to install an Android app?', 'No. Chrome or another modern browser on the Android phone is enough.'],
+      ['Does Quick Share work on a Mac?', 'macOS does not include a Quick Share receiver. Quick Share for Windows is for Windows PCs, not Macs.'],
+      ['Can the Mac send something back?', 'Yes. After the room connects, either device can send text, links, photos, videos, or files from the same composer.'],
+      ['Do the devices need the same network?', 'No. They need internet access, but they do not need to share Wi-Fi.'],
+      ['Is the file uploaded to a cloud drive first?', 'No cloud-drive upload step is required. Live rooms are temporary and encrypted in transit; encrypted traffic uses the relay when a direct connection is not possible.'],
+    ],
+    related: [['/android-to-linux', 'Android to Linux'], ['/android-to-iphone', 'Android to iPhone'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/browser-sharing', 'Browser sharing compared']],
+  },
+  {
+    slug: 'android-to-linux', path: '/android-to-linux',
+    title: 'How to send files from Android to Linux in a browser',
+    description: 'Move photos, videos, text, links, and files from Android to a Linux laptop without a cable or account. Pair the browsers with a QR code or six digits.',
+    h1: 'How to send files from Android to Linux',
+    lead: 'Open sharetexts.online on the Android phone and the Linux computer. Choose Send on Android, join from Linux with the QR code or six-digit code, then send the item. Download it in the Linux browser when it arrives. Keep both browser tabs open while the bytes move.',
+    native: [
+      ['Why there is no shared built-in answer', `Android's Quick Share does not ship as a Linux desktop receiver. AirDrop is Apple-only. Tools such as KDE Connect can be useful, but they ask you to install and pair software before the first transfer.`],
+      ['What a browser room changes', `The Linux browser and Android browser are the only required pieces. That helps on a work computer, a fresh Linux install, or a machine where you do not want to install a permanent companion app.`],
+      ['Know the browser limits', `Keep both tabs open while bytes move. Large files depend on browser memory, free storage, and the network. If the transfer reports failure, retry it after checking the connection.`],
+    ],
+    steps: flow('the Android phone', 'the Linux computer'),
+    faq: [
+      ['Does Linux need a package install?', 'No package install is required for ShareTexts. Use a modern browser such as Firefox or Chrome.'],
+      ['Does this replace KDE Connect?', 'Not for everything. KDE Connect can integrate devices more deeply after installation. ShareTexts is for moving chosen text, links, photos, videos, and files in a browser without that setup.'],
+      ['Can I send from Linux back to Android?', 'Yes. Once the room is connected, the Linux computer can use the same composer to send back text, links, photos, videos, or files.'],
+      ['Does it work across different networks?', 'Yes, when both devices have internet access. The connection can be direct when possible or use the encrypted relay path.'],
+      ['Is this a backup tool?', 'No. A live room is temporary. Save the files you receive before closing the room.'],
+    ],
+    related: [['/android-to-mac', 'Android to Mac'], ['/android-to-iphone', 'Android to iPhone'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/browser-sharing', 'Browser sharing compared']],
+  },
+  {
+    slug: 'phone-to-laptop-without-cable', path: '/phone-to-laptop-without-cable',
+    title: 'How to send photos from phone to laptop without a cable',
+    description: 'Move photos, videos, links, text, and files from a phone to a laptop without USB. Use a browser room with a QR code or six-digit code and no account.',
+    h1: 'How to send photos and files from phone to laptop without a cable',
+    lead: 'Open sharetexts.online on the phone and the laptop. Choose Send on the phone, join from the laptop with the QR code or six-digit code, then choose the photos or files. Download them on the laptop when they arrive. Keep both browser tabs open until the transfer finishes.',
+    native: [
+      ['Why the cable-free answer depends on the devices', `AirDrop is simple between Apple devices. Quick Share is simple between Android and Windows where it is supported. iPhone to Windows, Android to Mac, and Android to Linux cross that boundary, so neither built-in tool covers the pair.`],
+      ['One flow for mixed devices', `A browser room gives the same send flow on iPhone, Android, Windows, Mac, Linux, and ChromeOS. It is useful for a few photos, a document, a video, a link, or a note you need on the larger screen.`],
+      ['What to check before sending', `Both devices need internet access. Keep both browser tabs visible and the devices awake until the transfer finishes, then save the copies you want to keep.`],
+    ],
+    steps: flow('the phone', 'the laptop'),
+    faq: [
+      ['Can I do this without installing an app?', 'Yes. The phone and laptop use their browsers. No account or email is required.'],
+      ['Does it work for iPhone to Windows?', 'Yes. That pair is one of the clearest uses because AirDrop does not reach Windows and Quick Share does not receive from an iPhone.'],
+      ['Does it work for Android to Mac?', 'Yes. The same browser-room flow works because macOS does not include a Quick Share receiver.'],
+      ['Can the laptop send something back?', 'Yes. After pairing, the room is two-way. The laptop can answer with text, a link, a photo, or a file in the same composer.'],
+      ['What happens when I close the room?', 'The live room is temporary. Items already downloaded or explicitly saved remain on that device; save anything important before closing the room.'],
+    ],
+    related: [['/iphone-to-windows', 'iPhone to Windows'], ['/windows-to-iphone', 'Windows to iPhone'], ['/android-to-mac', 'Android to Mac'], ['/android-to-linux', 'Android to Linux']],
+  },
+  {
+    slug: 'android-to-iphone', path: '/android-to-iphone',
+    title: 'How to send files from Android to iPhone without a cable',
+    description: 'Move photos, videos, text, links, and files between Android and iPhone in the browser. Pair with a QR code or six-digit code; no app install or account.',
     h1: 'How to send files from Android to iPhone',
-    lead:
-      'Open sharetexts.online on both phones. Tap Send on the Android phone, then enter the six digits on the iPhone. Choose the file. It appears on the iPhone with a Save button. Both phones need a browser and an internet connection, and both tabs must stay open while the file moves.',
-    sections: [
-      [
-        'What actually moves',
-        'Photos, videos, PDFs, documents, links and plain text. Android hands over the file as it is stored, so a 4K video stays a 4K video. The iPhone saves it into Files or Photos, depending on where you open it from.',
-      ],
-      ['Step by step', null],
-      [
-        'Why not just use a cloud drive',
-        'A cloud drive makes you upload, wait, then download. That is three steps and a copy that outlives the transfer. A live room sends file content without storing a server-side copy. Temporary Spaces separately store text and links for later; saved items stay in your browser.',
-      ],
-      [
-        'Where the two platforms disagree',
-        'Safari on iOS pauses a tab when you switch apps, so the iPhone side must stay visible while a large file arrives. Android can keep the tab alive in the background more reliably. If a transfer stalls, bring the iPhone tab back to the front and it resumes.',
-      ],
+    lead: 'Open sharetexts.online on both phones. Choose Send on the Android phone, join from the iPhone with the QR code or six-digit code, then choose the item. Save or download it on the iPhone when it arrives. Keep both browser tabs open until the transfer finishes.',
+    native: [
+      ['Why the phones do not share natively', `Quick Share is built around Android and Windows. AirDrop is built around Apple devices. An Android phone and an iPhone sit in different ecosystems, so neither system share sheet can complete the pair by itself.`],
+      ['What crosses the gap', `The browser on each phone is common ground. ShareTexts uses it for text, links, photos, videos, audio, and files. After pairing, either phone can send to the other.`],
+      ['The iPhone constraint', `iOS can pause a browser tab when it leaves the foreground. Keep the iPhone browser visible during large transfers, and save the received copy before closing the room.`],
     ],
-    steps: [
-      ['Open the site on both phones', 'Chrome on Android, Safari on iPhone. Both go to sharetexts.online.'],
-      ['Tap Send on the Android phone', 'A six-digit code appears. Keep the screen on.'],
-      ['Enter the code on the iPhone', 'Tap Receive, then type the six digits. The two phones connect directly.'],
-      ['Send, then save', 'Pick the photos or files on Android. On the iPhone, tap Save on each item.'],
-    ],
+    steps: flow('the Android phone', 'the iPhone'),
     faq: [
-      ['Do both phones need the app?', 'No app is involved on either side. Both phones use their own browser.'],
-      ['Can the iPhone send back to the Android phone?', 'Yes. Either device can create the room, and either can send once they are connected.'],
-      ['Do Live Photos keep their motion?', 'A Live Photo arrives as a still image plus its video component only if the picker offers both. The simplest reliable result is the still image.'],
-      ['Is there a size limit?', 'There is no fixed limit in the product. Real limits are the phone\'s memory and the patience of the network, so very large videos are better sent one at a time.'],
-      ['Does it work between an old Android and a new iPhone?', 'Yes, as long as both browsers support WebRTC. Chrome 80 or later and iOS 14 or later both do.'],
+      ['Do both phones need an app?', 'No. Both phones can use the browser they already have.'],
+      ['Can the iPhone send back to Android?', 'Yes. After the room connects, either phone can send from the same composer.'],
+      ['Do the phones need the same Wi-Fi network?', 'No. They need internet access, but they can be on different networks.'],
+      ['Will photos keep their original quality?', 'ShareTexts sends the file the browser receives without compressing it. The phone picker may offer a converted or resized version before ShareTexts receives the selection.'],
+      ['Is the room permanent?', 'No. A live room is temporary. Save received items you want to keep before closing it.'],
     ],
-    related: [
-      ['/iphone-to-windows', 'iPhone → Windows'],
-      ['/browser-sharing', 'Browser sharing'],
-      ['/guides/how-to-transfer-files-between-devices.html', 'Between any devices'],
-      ['/guides/supported-devices.html', 'Supported devices'],
-    ],
+    related: [['/iphone-to-windows', 'iPhone to Windows'], ['/android-to-mac', 'Android to Mac'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/browser-sharing', 'Browser sharing compared']],
   },
   {
-    slug: 'browser-sharing',
-    path: '/browser-sharing',
-    title: 'Share between Windows, Android and iPhone in your browser',
-    description:
-      'ShareTexts moves files between devices in the browser, including iPhone to Windows and Android to iPhone. No app or account needed.',
-    h1: 'Share across devices with a browser',
-    lead:
-      'For an iPhone to a Windows PC, or an Android phone to an iPhone, open sharetexts.online on both and pair them with a six-digit code. The file goes straight between the two browsers. Nothing is installed, and no account is created.',
-    sections: [
-      [
-        'When built-in sharing works best',
-        'For nearby Apple devices, the system’s built-in sharing can work without an internet connection and move large videos quickly.',
-      ],
-      [
-        'Where a browser wins',
-        'A browser page runs on Windows, Android and Apple devices, needs no install, and can carry text, files and links.',
-      ],
-      ['How the two compare', null],
-      [
-        'What it costs you',
-        'Both devices need an internet connection, where Apple’s built-in sharing can work offline over its own radio. The first transfer needs a code typed on the second device. A browser tab has to stay open, and iOS pauses a backgrounded tab.',
-      ],
-      [
-        'Privacy, plainly',
-        'Live-room transfers are encrypted in transit, directly when possible, with an encrypted relay fallback. Live-room content is not stored server-side. Temporary Spaces separately store text and links until closed or expired; saved items stay in your browser. The service issues the room secret, so this is not zero knowledge. Room codes are short-lived. This is not a claim that it is audited or certified — the protocol is open in the repository if you want to read it.',
-      ],
+    slug: 'browser-sharing', path: '/browser-sharing',
+    title: 'Share files across iPhone, Android, Windows, Mac, and Linux in a browser',
+    description: 'How browser sharing compares with AirDrop and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account.',
+    h1: 'Share files across devices with a browser',
+    lead: 'AirDrop and Quick Share are useful inside their own ecosystems, but they do not cover iPhone to Windows, Android to Mac, or Android to Linux. Open sharetexts.online on both devices and pair with a QR code or six-digit code to share across that boundary.',
+    native: [
+      ['Where native sharing is better', `AirDrop can move large files quickly between nearby Apple devices, sometimes without using the internet. Quick Share is a good built-in answer between supported Android devices and Windows PCs. Use those tools when both devices are inside their intended ecosystems.`],
+      ['Where a browser is the common ground', `A modern browser is already present on iPhone, Android, Windows, Mac, Linux, and ChromeOS. That makes it useful when the two devices do not share a vendor ecosystem, when installing an app is impossible, or when the transfer is one-off.`],
+      ['What ShareTexts honestly costs', `Both devices need internet access and a browser tab that stays open while the transfer runs. Nearby native sharing can be faster for large files. Browser memory, storage, and network quality still matter.`],
+      ['Privacy, plainly', privacy],
     ],
     compare: [
-      ['iPhone → Windows PC', 'Not available', 'Works in any browser'],
-      ['Android → iPhone', 'Not available', 'Works in any browser'],
-      ['Apple → Apple, offline', 'Works, no network', 'Needs internet'],
-      ['Install required', 'Built into iOS and macOS', 'No install; optional Home Screen app'],
-      ['Text and links', 'Links only, via a shared app', 'Text, links and code'],
-      ['Speed on a large video', 'Very fast, local radio', 'As fast as the network allows'],
+      ['iPhone to Windows', 'No AirDrop or Quick Share path', 'Works in the browsers'],
+      ['Android to Mac', 'No built-in Quick Share receiver', 'Works in the browsers'],
+      ['Android to Linux', 'No native shared receiver', 'Works in the browsers'],
+      ['Apple to Apple nearby', 'AirDrop is often fastest', 'Browser room also works'],
+      ['Install or account', 'Native tools are built in', 'No install or account'],
     ],
+    steps: flow('one device', 'the other device'),
     faq: [
-      ['How fast are large transfers?', 'Transfer speed depends on the connection between the browsers. Built-in nearby sharing can be faster for large videos.'],
-      ['Does it need internet?', 'Yes. The two browsers need a route to each other, which today means both have a connection.'],
-      ['Is it private?', 'Live-room transfers are encrypted in transit. The service issues the room secret, so this is not zero knowledge. Live-room content is not stored server-side; Temporary Spaces store text and links until closed or expired. Saved items stay in your browser. It has not been independently audited, and the code is public.'],
-      ['Can I send to more than one device?', 'A room connects one sender to one receiver at a time. Send to a second device by joining with the same code from that device.'],
-      ['Does it work on the same Wi-Fi only?', 'No. Devices on different networks work too, as long as both have internet.'],
+      ['Is browser sharing a replacement for AirDrop?', 'Not always. AirDrop is often better between nearby Apple devices. Browser sharing is most useful when the devices cross ecosystems or when installing software is not an option.'],
+      ['Does ShareTexts need internet?', 'Yes. Both devices need internet access, even when they are next to each other.'],
+      ['Can more than two devices join?', 'Yes. More devices can join the same room, and the sender can choose recipients when the room offers device selection.'],
+      ['Is it private?', privacy],
     ],
-    related: [
-      ['/iphone-to-windows', 'iPhone → Windows'],
-      ['/android-to-iphone', 'Android → iPhone'],
-      ['/guides/compare-device-sharing.html', 'Compare browser and built-in sharing'],
-      ['/guides/how-it-works.html', 'How it works'],
-    ],
+    related: [['/iphone-to-windows', 'iPhone to Windows'], ['/android-to-mac', 'Android to Mac'], ['/android-to-linux', 'Android to Linux'], ['/guides/compare-device-sharing.html', 'Compare built-in sharing']],
   },
 ];
 
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function head(page) {
+  const url = `${ORIGIN}${page.path}`;
+  const graph = {
+    '@context': 'https://schema.org', '@graph': [
+      { '@type': 'BreadcrumbList', itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'ShareTexts', item: `${ORIGIN}/` },
+        { '@type': 'ListItem', position: 2, name: 'Guides', item: `${ORIGIN}/guides` },
+        { '@type': 'ListItem', position: 3, name: page.h1, item: url },
+      ]},
+      { '@type': 'FAQPage', mainEntity: page.faq.map(([name, text]) => ({ '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text } })) },
+    ],
+  };
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${esc(page.title)}</title>
+  <meta name="description" content="${esc(page.description)}" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="${url}" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="ShareTexts" />
+  <meta property="og:title" content="${esc(page.title)}" />
+  <meta property="og:description" content="${esc(page.description)}" />
+  <meta property="og:url" content="${url}" />
+  <meta property="og:image" content="${ORIGIN}/og/sharetext-og-icon-v6.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${esc(page.title)}" />
+  <meta name="twitter:description" content="${esc(page.description)}" />
+  <meta name="twitter:image" content="${ORIGIN}/og/sharetext-og-icon-v6.jpg" />
+  <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/guides/_template.css" />
+  <script src="/guides/theme.js" defer></script>
+  <script type="application/ld+json">${JSON.stringify(graph)}</script>
+</head>`;
+}
 
-for (const page of PAGES) {
-  const body = `
+function sections(page) {
+  const custom = page.native.map(([h, text]) => `      <h2>${esc(h)}</h2>\n      <p>${esc(text)}</p>`).join('\n\n');
+  const stepHtml = `      <h2>The exact ShareTexts flow</h2>\n      <ol class="steps">\n${page.steps.map(([h, p]) => `        <li><div><h3>${esc(h)}</h3><p>${esc(p)}</p></div></li>`).join('\n')}\n      </ol>`;
+  const compare = page.compare ? `      <h2>Native sharing and browser sharing</h2>\n      <table>\n        <thead><tr><th scope="col">Case</th><th scope="col">Native tools</th><th scope="col">ShareTexts</th></tr></thead>\n        <tbody>\n${page.compare.map(row => `          <tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td></tr>`).join('\n')}\n        </tbody>\n      </table>` : '';
+  return `${custom}\n\n${compare ? `${compare}\n\n` : ''}${stepHtml}`;
+}
+
+function body(page) {
+  return `<body>
+  <header class="header"><div class="header-inner">
+    <a href="/" class="header-brand" aria-label="ShareTexts home">
+      <img src="/brand/logo-glyph-orange.webp" alt="" width="20" height="20" />
+      <span>ShareTexts</span>
+    </a>
+    <a href="/guides" class="header-back">← Guides</a>
+  </div></header>
   <main class="container">
     <article>
-      <p class="muted" style="font-size:13px; margin-bottom:8px;">Guide</p>
+      <p class="overline">Guide</p>
       <nav class="st-crumb" aria-label="Breadcrumb">
         <a href="/">ShareTexts</a>
         <span aria-hidden="true">›</span>
@@ -225,45 +247,35 @@ for (const page of PAGES) {
       </nav>
       <h1>${esc(page.h1)}</h1>
       <p class="subtitle">${esc(page.lead)}</p>
-
       <div class="callout">
-        <p><strong>Quick answer:</strong> open <a href="/" class="accent">sharetexts.online</a> on both devices, tap Send on one, type the six-digit code on the other, pick the file. It arrives with a Save button.</p>
+        <p><strong>Quick answer:</strong> open <a href="/">ShareTexts</a> in both browsers, choose Send on one device, join with the QR code or six-digit code on the other, then send and save the item. No account is needed.</p>
       </div>
 
-${page.sections
-  .map(([h2, text]) => {
-    if (text === null && page.steps) {
-      return `      <h2>${h2}</h2>\n      <ol class="steps">\n${page.steps
-        .map(([t, p]) => `        <li><div><h3>${t}</h3><p>${p}</p></div></li>`)
-        .join('\n')}\n      </ol>`;
-    }
-    if (text === null && page.compare) {
-      const rows = page.compare
-        .map(([a, b, c], i) => `          <tr${i === 0 ? ' style="border-top:none"' : ''}><th scope="row" style="text-align:left; font-weight:500; padding:10px 0;">${a}</th><td style="padding:10px 12px; color:#6e6e73;">${b}</td><td style="padding:10px 12px;">${c}</td></tr>`)
-        .join('\n');
-      return `      <h2>${h2}</h2>\n      <table style="width:100%; border-collapse:collapse; font-size:15px; margin-bottom:16px;">\n        <thead><tr><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">Case</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">Apple device sharing</th><th style="text-align:left; font-size:13px; text-transform:uppercase; letter-spacing:.04em; color:#6e6e73; padding-bottom:8px;">ShareTexts</th></tr></thead>\n        <tbody>\n${rows}\n        </tbody>\n      </table>`;
-    }
-    return `      <h2>${h2}</h2>\n      <p>${text}</p>`;
-  })
-  .join('\n\n')}
+${sections(page)}
 
       <h2>Questions people ask</h2>
-${page.faq.map(([q, a]) => `      <h3 style="font-size:16px; margin:20px 0 6px;">${esc(q)}</h3>\n      <p>${esc(a)}</p>`).join('\n')}
+${page.faq.map(([q, a]) => `      <h3>${esc(q)}</h3>\n      <p>${esc(a)}</p>`).join('\n')}
 
-      <div style="text-align:center; margin: 40px 0;">
-        <a href="/" class="cta">Try ShareTexts Free →</a>
-      </div>
+      <p><a href="/" class="cta">Open ShareTexts</a></p>
 
-      <section class="related">
-        <h2>Related</h2>
+      <section class="related" aria-labelledby="related-guides">
+        <h2 id="related-guides">Related guides</h2>
         <div class="related-links">
-${page.related.map(([href, label]) => `          <a href="${href}">${label}</a>`).join('\n')}
+${page.related.map(([href, label]) => `          <a href="${href}">${esc(label)}</a>`).join('\n')}
         </div>
       </section>
     </article>
   </main>
+  <footer class="footer">
+    <p><a href="/">ShareTexts</a> · No app · No account · Your devices</p>
+  </footer>
+</body>
+</html>
 `;
-  const html = `${shellHead(page)}${header}${body}${tail}`;
+}
+
+for (const page of PAGES) {
+  const html = `${head(page)}\n${body(page)}`;
   fs.writeFileSync(`public/guides/${page.slug}.html`, html);
   console.log(`wrote public/guides/${page.slug}.html (${(html.length / 1024).toFixed(1)} kB)`);
 }
