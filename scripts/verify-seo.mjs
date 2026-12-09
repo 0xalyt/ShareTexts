@@ -327,7 +327,7 @@ async function sitemapAndRobots() {
   const sessionBlocks = ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/', 'Disallow: /connect/'];
   const wildcardRules = robotsRulesFor(rb.html, 'ExampleSearchBot');
   ok('robots wildcard group blocks session routes', sessionBlocks.every(rule => wildcardRules.includes(rule)), wildcardRules.join(' | '));
-  const answerAgents = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-Web', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+  const answerAgents = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'Claude-Web', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
   ok('robots named answer crawlers keep public access', answerAgents.every(agent => robotsRulesFor(rb.html, agent).includes('Allow: /')));
   ok('robots named answer crawlers cannot crawl session routes', answerAgents.every(agent => {
     const rules = robotsRulesFor(rb.html, agent);

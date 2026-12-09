@@ -3,7 +3,8 @@
 # Allowed crawlers, named so the permission is explicit rather than implied by
 # the wildcard:
 #   Search: Googlebot, Bingbot, DuckDuckBot, Applebot, YandexBot, Baiduspider
-#   AI:     GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-Web,
+#   AI:     GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-User,
+#           Claude-SearchBot, Claude-Web,
 #           PerplexityBot, Google-Extended, Applebot-Extended, CCBot
 # Blocking any of them only hides the product from answers people are already
 # reading; the content here is public and already on the page.
@@ -39,6 +40,8 @@ User-agent: GPTBot
 User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
 User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
 User-agent: Claude-Web
 User-agent: PerplexityBot
 User-agent: Google-Extended
