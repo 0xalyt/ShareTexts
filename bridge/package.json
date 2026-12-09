@@ -1,0 +1,21 @@
+{
+  "name": "sharetexts-quickshare-bridge-poc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated proof-of-concept Quick Share Wi-Fi LAN receive bridge for ShareTexts",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/cli.js receive",
+    "receive": "node src/cli.js receive",
+    "send-test": "node src/cli.js send-test",
+    "test": "node --test test/*.test.js",
+    "proof": "node scripts/loopback-proof.js",
+    "verify": "node scripts/verify.js",
+    "licenses": "node scripts/license-audit.js"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
