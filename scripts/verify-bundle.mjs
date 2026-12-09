@@ -35,9 +35,28 @@ const out = (ok, label, detail = '') => {
 };
 const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
 
-if (!existsSync(ASSETS) || !existsSync(MANIFEST)) {
-  console.error('[verify-bundle] dist is missing — run npm run build first');
-  process.exit(1);
+// ── 0. freshness — a budget measured on a stale build is not a gate ───────
+// The pre-push hook runs this verifier without building first, so dist/ can
+// silently lag the sources it claims to measure. Rebuild when any input is
+// newer than the manifest; skip only when dist is already ahead of the tree.
+const newestUnder = (dir) => {
+  let newest = 0;
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const m = statSync(join(entry.parentPath, entry.name)).mtimeMs;
+    if (m > newest) newest = m;
+  }
+  return newest;
+};
+const sourceNewest = Math.max(
+  newestUnder(join(ROOT, 'src')),
+  newestUnder(join(ROOT, 'public')),
+  statSync(join(ROOT, 'index.html')).mtimeMs,
+  statSync(join(ROOT, 'package.json')).mtimeMs,
+);
+if (!existsSync(ASSETS) || !existsSync(MANIFEST) || sourceNewest > statSync(MANIFEST).mtimeMs) {
+  console.log('[verify-bundle] dist is missing or older than the sources — rebuilding first');
+  execFileSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'inherit', shell: true });
 }
 
 // ── 1. the table ───────────────────────────────────────────────────────────
