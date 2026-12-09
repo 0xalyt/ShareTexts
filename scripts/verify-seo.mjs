@@ -271,6 +271,48 @@ async function wedgeGuideChecks() {
 }
 
 // --- Sitemap & robots ---------------------------------------------------------
+// Robots groups do not inherit one another's rules: a named crawler uses its
+// most specific group and ignores the wildcard group. Parse the small file as
+// groups instead of grepping it, so an inviting `Allow: /` for an answer
+// crawler cannot accidentally reopen /room/, /space/ or the other sessions.
+function parseRobotsGroups(text) {
+  const groups = [];
+  let agents = [];
+  let rules = [];
+  let sawRule = false;
+  const flush = () => {
+    if (agents.length) groups.push({ agents, rules });
+    agents = [];
+    rules = [];
+    sawRule = false;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\s+#.*$/, '').trim();
+    if (!line || line.startsWith('#')) continue;
+    const match = line.match(/^([A-Za-z-]+):\s*(.*)$/);
+    if (!match) continue;
+    const field = match[1].toLowerCase();
+    const value = match[2].trim();
+    if (field === 'user-agent') {
+      if (sawRule) flush();
+      agents.push(value.toLowerCase());
+    } else if ((field === 'allow' || field === 'disallow') && agents.length) {
+      rules.push(`${field === 'allow' ? 'Allow' : 'Disallow'}: ${value}`);
+      sawRule = true;
+    }
+  }
+  flush();
+  return groups;
+}
+
+function robotsRulesFor(text, agent) {
+  const token = agent.toLowerCase();
+  const groups = parseRobotsGroups(text);
+  const specific = groups.filter(group => group.agents.includes(token));
+  const matching = specific.length ? specific : groups.filter(group => group.agents.includes('*'));
+  return matching.flatMap(group => group.rules);
+}
+
 async function sitemapAndRobots() {
   console.log('\n[SITEMAP + ROBOTS]');
   const sm = await get('/sitemap.xml');
@@ -278,11 +320,19 @@ async function sitemapAndRobots() {
   const locs = [...sm.html.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
   ok('sitemap has core routes', ['/','/docs','/about','/privacy','/terms'].every(p => locs.includes(ORIGIN + p)), locs.join(','));
   ok('sitemap URLs absolute', locs.every(u => u.startsWith('https://')));
-  ok('no session routes in sitemap', locs.every(u => !/\/(s|space|room)\//.test(u)));
+  ok('no session routes in sitemap', locs.every(u => !/\/(s|space|room|connect)\//.test(u)));
   const rb = await get('/robots.txt');
   ok('robots.txt 200', rb.status === 200);
   ok('robots allows /docs and /about', rb.html.includes('Allow: /docs') && rb.html.includes('Allow: /about'));
-  ok('robots blocks session routes', ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/'].every(d => rb.html.includes(d)));
+  const sessionBlocks = ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/', 'Disallow: /connect/'];
+  const wildcardRules = robotsRulesFor(rb.html, 'ExampleSearchBot');
+  ok('robots wildcard group blocks session routes', sessionBlocks.every(rule => wildcardRules.includes(rule)), wildcardRules.join(' | '));
+  const answerAgents = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-Web', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+  ok('robots named answer crawlers keep public access', answerAgents.every(agent => robotsRulesFor(rb.html, agent).includes('Allow: /')));
+  ok('robots named answer crawlers cannot crawl session routes', answerAgents.every(agent => {
+    const rules = robotsRulesFor(rb.html, agent);
+    return sessionBlocks.every(rule => rules.includes(rule));
+  }));
   ok('robots declares sitemap', rb.html.includes('Sitemap: https://sharetexts.online/sitemap.xml'));
 }
 

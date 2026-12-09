@@ -32,24 +32,25 @@ Disallow: /s/
 Disallow: /space/
 Disallow: /seo/
 
+# A named group replaces the wildcard group for that crawler; it does not
+# inherit the wildcard blocks. Repeat the session blocks here so welcoming an
+# answer crawler never makes a private room path crawlable.
 User-agent: GPTBot
-Allow: /
 User-agent: OAI-SearchBot
-Allow: /
 User-agent: ChatGPT-User
-Allow: /
 User-agent: ClaudeBot
-Allow: /
 User-agent: Claude-Web
-Allow: /
 User-agent: PerplexityBot
-Allow: /
 User-agent: Google-Extended
-Allow: /
 User-agent: Applebot-Extended
-Allow: /
 User-agent: CCBot
 Allow: /
+Disallow: /api/
+Disallow: /room/
+Disallow: /connect/
+Disallow: /s/
+Disallow: /space/
+Disallow: /seo/
 
 Sitemap: https://sharetexts.online/sitemap.xml
 
