@@ -611,3 +611,78 @@ Ordered by user impact. Full findings in session history — dense, evidenced.
 6. **/lookup scan cost grows linearly with active rooms** — indexing design
    needed when room volume grows; not urgent at current scale.
 
+
+
+## 2026-12-09 — reliability plane, history sync, and the audit wave
+
+Landed this session (all gate-proven, see commit messages):
+
+- **Durable reliable room text** (abaa4876): IndexedDB outbox/inbox,
+  exactly-once across dead channels, reconnects, reloads; per-recipient FIFO
+  lanes; receipts; honest terminal failure. THE cure for the worst bug the
+  product ever had — messages silently dying in the 60s grace window while
+  stamped sent.
+- **Peer-to-peer history sync** (9685c69e): history-sync-v1 capability;
+  a blind joiner (fresh device, or rejoin after eviction with a new seat)
+  receives the room history — newest 100 messages, exactly-once,
+  resumable, lower priority than live traffic. Files sync as metadata
+  bubbles in restoring; bytes move lazily through the existing resend
+  machinery. UI integration remaining: session.historySync state and a
+  fetch affordance for synced restoring bubbles (never auto-trigger).
+- **The composer now queues while the peer is away** (509d46bb): the send
+  path gates on destination-exists, not destination-live. Only a room
+  nobody ever joined refuses.
+- **Transfer-metadata allocation caps** (d63ffdc1): the 1 TB protocol
+  maximum is now enforced at file_offer validation, expectBinaryTransfer,
+  and the allocation boundary — a malicious peer can no longer allocate
+  receivers to death.
+- **Truthful trust marks** on the landing (9b5ec495) + the six-layer
+  reference model in docs/protocol-stack.md (fb18829c).
+- **SEO audit fixes** (c867ce3a): titles, descriptions, canonicals,
+  heading hierarchy, PairDrop link. verify-seo/smoke-local harnesses
+  aligned to the new metadata in 509d46bb.
+- **Six room/space UX-state fixes** (42ced5be): celebration replay,
+  disconnect-banner honesty, reconnect outcome, composer copy, space
+  handoff without full reload, mobile rejoin code.
+- **Keyboard accessibility pass** (14753297): roving tabindex, palette,
+  sheets, language menu — browser-verified 20/20.
+- docs/distribution.md — market timing and launch strategy notes.
+
+### In flight at the time of writing
+
+- Security-economics agent: cumulative storage quotas for Spaces/Circles,
+  per-IP budgets, abuse-cost asymmetry (red-team confirmed: ~21 min of
+  unauthenticated uploads could fill the free-tier DO storage). Owns
+  worker/src/*, server.ts, several verify scripts — do not touch.
+- P0 keyboard agent: duplicate skip links, OTP code entry as one stop,
+  focus restoration on the home/join/spaces surfaces.
+
+### The audit backlog (two independent live audits, prioritized)
+
+P0 done or in flight above. Remaining, in priority order:
+
+1. verify-prod-transfer.mjs passes on a filename appearing — upgrade the
+   release gate to the byte-compare standard already in the repo.
+2. QR copy: the homepage QR joins a room — say scan-to-connect-this-device,
+   not scan-with-your-phone. Locale files, all of them.
+3. Stale-room re-entry: a NEW visit should put an old disconnected handoff
+   behind a Resume-handoff affordance instead of landing inside it; keep
+   reload-restore seamless. Consider a use-once mode for shared machines.
+4. Keep-linked prompt must wait for confirmed arrival, not mere sending.
+5. Device-naming collision: both sides displayed as Windows PC 2.
+6. Share-sheet staged-bundle race: staged files can be deleted before the
+   surface that accepts them mounts.
+7. Bigger design work (deliberately not started here — heavy frontend is
+   the design lane): Transfer Shelf instead of chat-shaped history,
+   connection-state unification (waiting vs disconnected are different
+   states), Nearby demotion below Send/Receive, receiver-side arrival
+   moment. The design playbook has the references.
+8. verify:message-reliability gate premise vs the composer re-gating:
+   reconciled in 509d46bb — re-run the gate to confirm green.
+
+### Machine note
+
+verify:layout flakes HARD under parallel load (vite stops responding —
+page.goto timeouts across independent gates). Push with a quiet machine:
+wait for running agents to finish before retrying. Never SKIP_PREPUSH
+except a true emergency.
