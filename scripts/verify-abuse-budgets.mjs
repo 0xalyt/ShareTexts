@@ -603,18 +603,45 @@ try {
       ![...orphan.ctx.storage.map.keys()].some((key) => key.startsWith(`chunk:${orphanItem}:`)),
       `left ${[...orphan.ctx.storage.map.keys()].filter((key) => key.startsWith(`chunk:${orphanItem}:`)).length}`);
 
+    // The loophole this ordering closes: a legacy circle already holds bytes
+    // in one item, while the first post-upgrade write creates a NEW item. The
+    // whole mailbox must be measured before that write reaches the owner
+    // ledger, or the sibling bytes would remain outside both byte budgets.
+    const firstWriteOwner = await newDevice();
+    const firstWriteCircle = await createCircle(firstWriteOwner);
+    firstWriteCircle.ctx.storage.map.delete('acct:v');
+    const siblingItem = crypto.randomUUID();
+    for (let i = 0; i < 7; i++) firstWriteCircle.ctx.storage.map.set(`chunk:${siblingItem}:${i}`, new Uint8Array([i]).buffer);
+    firstWriteCircle.ctx.storage.map.set(`item:${siblingItem}`, {
+      itemId: siblingItem, fromDevice: firstWriteOwner.deviceId, epoch: 1, size: 7, chunks: 7,
+      createdAt: Date.now(), expiresAt: Date.now() + 60_000, acks: [],
+    });
+    const firstWriteMeta = firstWriteCircle.ctx.storage.map.get('meta');
+    firstWriteCircle.ctx.storage.map.set('meta', { ...firstWriteMeta, items: 1, bytes: 0 });
+    const firstNewItem = crypto.randomUUID();
+    const firstNewWrite = await putChunk(firstWriteCircle.circle, firstWriteCircle.id, firstWriteOwner, firstNewItem, new Uint8Array(5));
+    const firstWriteLedger = registryCtx.storage.map.get('circle-owner:' + await sha256Hex(firstWriteOwner.signPub));
+    check('the first new write to a legacy circle adopts every sibling byte before reserving',
+      firstNewWrite.status === 200 && firstWriteCircle.ctx.storage.map.get('meta')?.bytes === 12
+      && firstWriteCircle.ctx.storage.map.get('meta')?.items === 2
+      && firstWriteLedger?.circles?.[firstWriteCircle.id] === 12 && firstWriteLedger?.totalBytes === 12,
+      `status ${firstNewWrite.status}, meta ${firstWriteCircle.ctx.storage.map.get('meta')?.bytes}, ledger ${firstWriteLedger?.totalBytes}`);
+
     // A pre-accounting Circle item is measured from the chunks that actually
     // exist, across pages, and the migration is idempotent. The first later
     // replacement write then uses exact per-index deltas while the owner
     // ledger adopts both the migrated baseline and that delta.
     const legacyCircleOwner = await newDevice();
     const legacyCircleLive = await createCircle(legacyCircleOwner);
+    legacyCircleLive.ctx.storage.map.delete('acct:v');
     const legacyItem = crypto.randomUUID();
     for (let i = 0; i < 20; i++) legacyCircleLive.ctx.storage.map.set(`chunk:${legacyItem}:${i}`, new Uint8Array([i]).buffer);
     legacyCircleLive.ctx.storage.map.set(`item:${legacyItem}`, {
       itemId: legacyItem, fromDevice: legacyCircleOwner.deviceId, epoch: 1, size: 20, chunks: 20,
       createdAt: Date.now(), expiresAt: Date.now() + 60_000, acks: [],
     });
+    const legacyPreMeta = legacyCircleLive.ctx.storage.map.get('meta');
+    legacyCircleLive.ctx.storage.map.set('meta', { ...legacyPreMeta, items: 1, bytes: 0 });
     const legacyList = async () => parse(await legacyCircleLive.circle.fetch(new Request(`https://internal/circle/${legacyCircleLive.id}/items`, {
       method: 'GET', headers: await signRequest(legacyCircleOwner, legacyCircleLive.id, 'GET', '/items', ''),
     })));

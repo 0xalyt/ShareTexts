@@ -280,11 +280,14 @@ export class Circle extends DurableObject<Env> {
           ...(typeof body.kemPub === 'string' && body.kemPub ? { kemPub: body.kemPub } : {}),
           joinedAt: meta.createdAt,
         };
-        const created = await this.ctx.storage.transaction(async () => {
-          if (await this.ctx.storage.get<CircleMeta>('meta')) return false;
-          await this.ctx.storage.put('meta', meta);
-          await this.ctx.storage.put(`member:${member.deviceId}`, member);
-          await this.ctx.storage.put('lastActive', meta.createdAt);
+        const created = await this.ctx.storage.transaction(async (txn) => {
+          if (await txn.get<CircleMeta>('meta')) return false;
+          await txn.put('meta', meta);
+          await txn.put(`member:${member.deviceId}`, member);
+          await txn.put('lastActive', meta.createdAt);
+          // New circles are born accounted; only rows written before the
+          // byte budget need the legacy measurement pass below.
+          await txn.put('acct:v', 1);
           return true;
         });
         if (!created) return json({ error: 'EXISTS' }, 409);
@@ -597,16 +600,81 @@ export class Circle extends DurableObject<Env> {
     return json({ seq: meta.logSeq, entries });
   }
 
+  /** One-time migration for circles written before exact byte accounting.
+   *  The byte budget is only real if the first post-upgrade write charges the
+   *  WHOLE legacy mailbox — measuring just the item being replaced would let
+   *  all its sibling items sit outside both the per-circle and owner caps.
+   *  Scan the rows that physically exist, in bounded pages, then mark the
+   *  migration complete in the same transaction as the corrected meta. */
+  private async ensureAccounting(meta: CircleMeta): Promise<CircleMeta> {
+    if (await this.ctx.storage.get<number>('acct:v')) return meta;
+    const outcome = await this.ctx.storage.transaction(async (txn) => {
+      const storedMeta = await txn.get<CircleMeta>('meta');
+      if (!storedMeta) return null;
+      if (await txn.get<number>('acct:v')) return { meta: storedMeta };
+
+      let items = 0;
+      let bytes = 0;
+      let itemCursor: string | undefined;
+      for (;;) {
+        const page = await txn.list<ItemMeta>({ prefix: 'item:', limit: 8, startAfter: itemCursor });
+        if (page.size === 0) break;
+        for (const [key, row] of page) {
+          itemCursor = key;
+          items += 1;
+          let item = row;
+          const measured = Array.isArray(row.stored) && row.sizes && Number.isFinite(row.bytes);
+          if (!measured) {
+            const stored: number[] = [];
+            const sizes: Record<number, number> = {};
+            let itemBytes = 0;
+            let chunkCursor: string | undefined;
+            for (;;) {
+              const chunks = await txn.list<ArrayBuffer>({ prefix: `chunk:${row.itemId}:`, limit: 16, startAfter: chunkCursor });
+              if (chunks.size === 0) break;
+              for (const [chunkKey, buf] of chunks) {
+                chunkCursor = chunkKey;
+                const idx = Number(chunkKey.slice(`chunk:${row.itemId}:`.length));
+                if (!Number.isInteger(idx)) continue;
+                stored.push(idx);
+                sizes[idx] = buf?.byteLength ?? 0;
+                itemBytes += buf?.byteLength ?? 0;
+              }
+              if (chunks.size < 16) break;
+            }
+            stored.sort((a, b) => a - b);
+            item = { ...row, stored, sizes, bytes: itemBytes };
+            await txn.put(key, item);
+          }
+          bytes += item.bytes ?? 0;
+        }
+        if (page.size < 8) break;
+      }
+
+      const nextMeta = { ...storedMeta, items, bytes };
+      await txn.put('meta', nextMeta);
+      await txn.put('acct:v', 1);
+      return { meta: nextMeta };
+    });
+    if (outcome?.meta) {
+      this.meta = outcome.meta;
+      return outcome.meta;
+    }
+    return meta;
+  }
+
   /** Measure and mark one pre-accounting item atomically. The scan and the
    *  meta-byte adoption share a storage transaction: concurrent item lists or
    *  a list racing the first replacement write cannot fold the same legacy
    *  bytes into the mailbox twice, and a crash cannot leave `stored` set
-   *  without the corresponding byte total. */
+   *  without the corresponding byte total. This per-item path is a defense
+   *  against corrupted rows; ordinary legacy circles are fully migrated once
+   *  by ensureAccounting before a byte-bearing operation can use them. */
   private async migrateItemAccounting(itemId: string): Promise<{ item: ItemMeta; meta: CircleMeta | null } | null> {
-    const outcome = await this.ctx.storage.transaction(async () => {
-      const current = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
+    const outcome = await this.ctx.storage.transaction(async (txn) => {
+      const current = await txn.get<ItemMeta>(`item:${itemId}`);
       if (!current) return null;
-      const storedMeta = (await this.ctx.storage.get<CircleMeta>('meta')) ?? null;
+      const storedMeta = (await txn.get<CircleMeta>('meta')) ?? null;
       if (current.stored) return { item: current, meta: storedMeta, changed: false as const };
 
       // list() hydrates values. A legacy item can hold up to 200 sealed
@@ -617,7 +685,7 @@ export class Circle extends DurableObject<Env> {
       let bytes = 0;
       let chunkCursor: string | undefined;
       for (;;) {
-        const chunks = await this.ctx.storage.list<ArrayBuffer>({ prefix: `chunk:${itemId}:`, limit: 16, startAfter: chunkCursor });
+        const chunks = await txn.list<ArrayBuffer>({ prefix: `chunk:${itemId}:`, limit: 16, startAfter: chunkCursor });
         if (chunks.size === 0) break;
         for (const [key, buf] of chunks) {
           chunkCursor = key;
@@ -631,11 +699,11 @@ export class Circle extends DurableObject<Env> {
       }
       stored.sort((a, b) => a - b);
       const item: ItemMeta = { ...current, stored, sizes, bytes };
-      await this.ctx.storage.put(`item:${itemId}`, item);
+      await txn.put(`item:${itemId}`, item);
       let nextMeta = storedMeta;
       if (storedMeta) {
         nextMeta = { ...storedMeta, bytes: (storedMeta.bytes ?? 0) + bytes };
-        await this.ctx.storage.put('meta', nextMeta);
+        await txn.put('meta', nextMeta);
       }
       return { item, meta: nextMeta, changed: true as const };
     });
@@ -643,7 +711,8 @@ export class Circle extends DurableObject<Env> {
     return outcome ? { item: outcome.item, meta: outcome.meta } : null;
   }
 
-  private async handleItems(_meta: CircleMeta): Promise<Response> {
+  private async handleItems(meta: CircleMeta): Promise<Response> {
+    await this.ensureAccounting(meta);
     const all = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:' });
     const now = Date.now();
     const live: ItemMeta[] = [];
@@ -676,12 +745,15 @@ export class Circle extends DurableObject<Env> {
     request: Request, rawBody: Uint8Array, fromDevice: string, meta: CircleMeta, itemId: string, idx: number,
   ): Promise<Response> {
     if (!UUID_RE.test(itemId)) return json({ error: 'BAD_ITEM' }, 400);
+    // Measure the whole legacy mailbox before even the first NEW post-upgrade
+    // item is allowed. Without this ordering, bytes in sibling legacy items
+    // would remain invisible to both the circle total and the owner baseline.
+    let mailboxMeta = await this.ensureAccounting(meta);
     let existing = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
-    let mailboxMeta = meta;
     const chunks = Number(request.headers.get('x-st-chunks') || '0');
     const epoch = Number(request.headers.get('x-st-epoch') || '0');
     if (existing && existing.fromDevice !== fromDevice) return json({ error: 'NOT_YOURS' }, 403);
-    if (!existing && meta.items >= L.itemsPerCircle) return json({ error: 'ITEM_CAP' }, 507);
+    if (!existing && mailboxMeta.items >= L.itemsPerCircle) return json({ error: 'ITEM_CAP' }, 507);
     if (!existing && (!Number.isInteger(chunks) || chunks < 1 || chunks > L.chunksPerItem)) {
       return json({ error: 'BAD_CHUNKS' }, 400);
     }
@@ -729,10 +801,10 @@ export class Circle extends DurableObject<Env> {
     // A fresh, dedicated buffer: never a view into a request's memory.
     const buf = rawBody.slice().buffer;
     const wasReady = existing ? !existing.stored || existing.stored.length >= existing.chunks : false;
-    const outcome = await this.ctx.storage.transaction(async () => {
-      const storedMeta = await this.ctx.storage.get<CircleMeta>('meta');
+    const outcome = await this.ctx.storage.transaction(async (txn) => {
+      const storedMeta = await txn.get<CircleMeta>('meta');
       if (!storedMeta) return { status: 'gone' as const };
-      const current = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
+      const current = await txn.get<ItemMeta>(`item:${itemId}`);
       if (current && current.fromDevice !== fromDevice) return { status: 'not_yours' as const };
       // A write that observed an existing item before a delete/expire race
       // must not recreate it behind the delete. A genuinely fresh retry starts
@@ -776,9 +848,9 @@ export class Circle extends DurableObject<Env> {
           if (delta !== 0) nextMeta = { ...storedMeta, bytes: (storedMeta.bytes ?? 0) + delta };
         }
       }
-      await this.ctx.storage.put(`chunk:${itemId}:${idx}`, buf);
-      await this.ctx.storage.put(`item:${itemId}`, item);
-      if (nextMeta !== storedMeta) await this.ctx.storage.put('meta', nextMeta);
+      await txn.put(`chunk:${itemId}:${idx}`, buf);
+      await txn.put(`item:${itemId}`, item);
+      if (nextMeta !== storedMeta) await txn.put('meta', nextMeta);
       return { status: 'ok' as const, item, nextMeta, delta, isNew: !current };
     });
 
@@ -807,8 +879,9 @@ export class Circle extends DurableObject<Env> {
   }
 
   private async handleChunkGet(
-    _deviceId: string, _meta: CircleMeta, itemId: string, idx: number,
+    _deviceId: string, meta: CircleMeta, itemId: string, idx: number,
   ): Promise<Response> {
+    await this.ensureAccounting(meta);
     const item = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
     if (!item) return json({ error: 'NO_ITEM' }, 404);
     if (item.expiresAt <= Date.now()) {
@@ -850,7 +923,8 @@ export class Circle extends DurableObject<Env> {
     return json({ ok: true });
   }
 
-  private async handleDelete(deviceId: string, _meta: CircleMeta, itemId: string): Promise<Response> {
+  private async handleDelete(deviceId: string, meta: CircleMeta, itemId: string): Promise<Response> {
+    await this.ensureAccounting(meta);
     const item = await this.ctx.storage.get<ItemMeta>(`item:${itemId}`);
     if (!item) return json({ error: 'NO_ITEM' }, 404);
     if (item.fromDevice !== deviceId) return json({ error: 'NOT_YOURS' }, 403);
@@ -864,8 +938,8 @@ export class Circle extends DurableObject<Env> {
     // transaction. A double delete or an expire/delete race therefore drops
     // the item and releases its bytes exactly once; chunk keys are enumerated
     // inside the transaction rather than trusting item.chunks.
-    const dropped = await this.ctx.storage.transaction(async () => {
-      const current = await this.ctx.storage.get<ItemMeta>(`item:${item.itemId}`);
+    const dropped = await this.ctx.storage.transaction(async (txn) => {
+      const current = await txn.get<ItemMeta>(`item:${item.itemId}`);
       if (!current) return null;
       // Chunk values are large. Page them instead of hydrating a full item
       // (potentially hundreds of MiB) just to enumerate keys for deletion.
@@ -874,15 +948,15 @@ export class Circle extends DurableObject<Env> {
       const keys = [`item:${item.itemId}`];
       let chunkCursor: string | undefined;
       for (;;) {
-        const chunks = await this.ctx.storage.list({ prefix: `chunk:${item.itemId}:`, limit: 16, startAfter: chunkCursor });
+        const chunks = await txn.list({ prefix: `chunk:${item.itemId}:`, limit: 16, startAfter: chunkCursor });
         if (chunks.size === 0) break;
         const pageKeys = [...chunks.keys()];
         chunkCursor = pageKeys[pageKeys.length - 1];
         keys.push(...pageKeys);
         if (chunks.size < 16) break;
       }
-      for (let i = 0; i < keys.length; i += 100) await this.ctx.storage.delete(keys.slice(i, i + 100));
-      const storedMeta = await this.ctx.storage.get<CircleMeta>('meta');
+      for (let i = 0; i < keys.length; i += 100) await txn.delete(keys.slice(i, i + 100));
+      const storedMeta = await txn.get<CircleMeta>('meta');
       let nextMeta: CircleMeta | null = null;
       if (storedMeta) {
         nextMeta = {
@@ -890,7 +964,7 @@ export class Circle extends DurableObject<Env> {
           items: Math.max(0, storedMeta.items - 1),
           bytes: Math.max(0, (storedMeta.bytes ?? 0) - (current.bytes ?? 0)),
         };
-        await this.ctx.storage.put('meta', nextMeta);
+        await txn.put('meta', nextMeta);
       }
       return { bytes: current.bytes ?? 0, nextMeta };
     });
@@ -1090,6 +1164,12 @@ export class Circle extends DurableObject<Env> {
     const pending = await this.ctx.storage.list<MemberRecord>({ prefix: 'pending:' });
     const deadPending = [...pending.entries()].filter(([, r]) => now - r.joinedAt >= L.inviteTtlMs).map(([k]) => k);
     if (deadPending.length) await this.ctx.storage.delete(deadPending);
+
+    // Expiry and idle deletion release exactly what the circle physically
+    // held. Run the one-time legacy measurement before either path can treat
+    // an unmeasured pre-accounting item as zero bytes.
+    const metaForAccounting = await this.load();
+    if (metaForAccounting) await this.ensureAccounting(metaForAccounting);
 
     const items = await this.ctx.storage.list<ItemMeta>({ prefix: 'item:' });
     const liveItems: ItemMeta[] = [];

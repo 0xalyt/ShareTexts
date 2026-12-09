@@ -103,9 +103,11 @@ export class FakeStorage {
   }
   // Real DO storage serializes transactions against each other and returns
   // the callback's value; the harness is single-threaded, so running the body
-  // inline is the faithful shim.
-  async transaction<T>(fn: () => Promise<T>): Promise<T> {
-    return await fn();
+  // inline is the faithful shim. The transaction object is passed because
+  // SQLite-backed storage treats ctx.storage operations as transactional —
+  // the shim models both interfaces with the same object.
+  async transaction<T>(fn: (txn: FakeStorage) => Promise<T>): Promise<T> {
+    return await fn(this);
   }
 }
 
