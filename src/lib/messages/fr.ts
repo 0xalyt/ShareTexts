@@ -34,6 +34,8 @@ const fr: Dict = {
   "receive.paste": "Coller le code",
   "receive.pasteHint": "Saisissez ou collez le code à six chiffres de votre autre appareil.",
   "composer.to": "Message à {name}",
+  'composer.reply': 'Répondez ici',
+  'composer.replyTo': 'Répondez à {name}',
   "action.savePhotos": "Enregistrer dans Photos",
   "action.downloadStarted": "Téléchargement lancé",
   "batch.saveAll": "Tout enregistrer",

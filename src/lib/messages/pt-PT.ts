@@ -64,6 +64,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "receive.paste": "Colar código",
   "receive.pasteHint": "Escreva ou cole o código de seis dígitos do outro dispositivo.",
   "composer.to": "Mensagem para {name}",
+  'composer.reply': 'Responda aqui',
+  'composer.replyTo': 'Responda a {name}',
   "action.savePhotos": "Guardar em Fotografias",
   "action.downloadStarted": "Transferência iniciada",
   "batch.saveAll": "Guardar tudo",

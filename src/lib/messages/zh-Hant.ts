@@ -67,6 +67,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "receive.paste": "貼上代碼",
   "receive.pasteHint": "輸入或貼上另一部裝置上的六位數代碼。",
   "composer.to": "傳訊息給{name}",
+  'composer.reply': '在這裡回覆',
+  'composer.replyTo': '回覆 {name}',
   "action.savePhotos": "儲存到照片",
   "action.downloadStarted": "下載已開始",
   "batch.saveAll": "全部儲存",

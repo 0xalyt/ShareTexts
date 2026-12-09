@@ -34,6 +34,8 @@ const de: Dict = {
   "receive.paste": "Code einfügen",
   "receive.pasteHint": "Gib den sechsstelligen Code vom anderen Gerät ein oder füge ihn ein.",
   "composer.to": "Nachricht an {name}",
+  'composer.reply': 'Hier antworten',
+  'composer.replyTo': 'An {name} antworten',
   "action.savePhotos": "In Fotos sichern",
   "action.downloadStarted": "Download gestartet",
   "batch.saveAll": "Alle sichern",

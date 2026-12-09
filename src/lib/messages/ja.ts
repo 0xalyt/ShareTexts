@@ -34,6 +34,8 @@ const ja: Dict = {
   "receive.paste": "コードを貼り付け",
   "receive.pasteHint": "もう一方のデバイスの6桁のコードを入力するか貼り付けてください。",
   "composer.to": "{name}にメッセージ",
+  'composer.reply': 'ここで返信',
+  'composer.replyTo': '{name}に返信',
   "action.savePhotos": "写真に保存",
   "action.downloadStarted": "ダウンロードを開始しました",
   "batch.saveAll": "すべて保存",

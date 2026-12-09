@@ -30,6 +30,8 @@ const en = {
   "receive.paste": "Paste code",
   "receive.pasteHint": "Type or paste the six-digit code from your other device.",
   "composer.to": "Message {name}",
+  'composer.reply': 'Reply here',
+  'composer.replyTo': 'Reply to {name}',
   "action.savePhotos": "Save to Photos",
   "action.downloadStarted": "Download started",
   "batch.saveAll": "Save all",

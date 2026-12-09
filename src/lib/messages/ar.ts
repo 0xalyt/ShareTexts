@@ -34,6 +34,8 @@ const ar: Dict = {
   "receive.paste": "لصق الرمز",
   "receive.pasteHint": "اكتب أو الصق الرمز المكوّن من ستة أرقام من جهازك الآخر.",
   "composer.to": "راسل {name}",
+  'composer.reply': 'ردّ هنا',
+  'composer.replyTo': 'ردّ على {name}',
   "action.savePhotos": "حفظ في الصور",
   "action.downloadStarted": "بدأ التنزيل",
   "batch.saveAll": "حفظ الكل",

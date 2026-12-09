@@ -784,8 +784,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               right content edge. The copy button keeps its 44px hit box but
               its negative margin equals half the box minus the icon, so the
               ICON's right edge lands exactly on the text edge above — the
-              old -6px left the icon floating ~7px inside the bubble. */}
-          <div className="mt-1 flex items-center justify-end gap-1 sm:gap-1.5">
+              old -6px left the icon floating ~7px inside the bubble. Below
+              340px the utility icons take a second row instead of squeezing
+              the sender's device name into an ellipsis. */}
+          <div className="mt-1 flex items-center justify-end gap-1 max-[340px]:flex-wrap sm:gap-1.5">
             {msg.delivery === 'failed' ? (
               <>
                 <span className="text-[12px] font-medium flex items-center gap-1 text-status-danger">
@@ -802,7 +804,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               </>
             ) : (
               <>
-                <span className="min-w-0 flex-1 text-[12px] font-medium flex items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
+                <span className="min-w-0 flex-1 max-[340px]:basis-full text-[12px] font-medium flex items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
                   {isMe ? (
                     // One state word, one bubble: the newest own message carries
                     // the receipt; older ones stay silent unless they failed.

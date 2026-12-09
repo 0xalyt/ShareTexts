@@ -34,6 +34,8 @@ const es: Dict = {
   "receive.paste": "Pegar código",
   "receive.pasteHint": "Escribe o pega el código de seis dígitos del otro dispositivo.",
   "composer.to": "Mensaje a {name}",
+  'composer.reply': 'Responde aquí',
+  'composer.replyTo': 'Responde a {name}',
   "action.savePhotos": "Guardar en Fotos",
   "action.downloadStarted": "Descarga iniciada",
   "batch.saveAll": "Guardar todo",

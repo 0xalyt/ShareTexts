@@ -34,6 +34,8 @@ const zh: Dict = {
   "receive.paste": "粘贴代码",
   "receive.pasteHint": "输入或粘贴另一台设备上的六位代码。",
   "composer.to": "给{name}发消息",
+  'composer.reply': '在这里回复',
+  'composer.replyTo': '回复 {name}',
   "action.savePhotos": "存储到照片",
   "action.downloadStarted": "下载已开始",
   "batch.saveAll": "全部保存",

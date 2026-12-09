@@ -100,6 +100,15 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   tRef.current = t;
   const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
+  // A receive is not complete when an attachment tile first appears: the
+  // bytes still have to land. Text is complete on arrival; files count only
+  // at their completed state. Until this device answers once, the composer
+  // itself carries the quiet two-way hint instead of adding another surface.
+  const hasConfirmedReceivedItem = useMemo(() => messages.some(message =>
+    message.sender === 'partner' && (!message.attachment || message.attachment.status === 'complete'),
+  ), [messages]);
+  const hasSentAnyItem = useMemo(() => messages.some(message => message.sender === 'me'), [messages]);
+  const inviteReply = hasConfirmedReceivedItem && !hasSentAnyItem;
   const activeDevice = peers.find(peer => peer.id === activeDeviceId);
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
   const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
@@ -113,6 +122,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const connected = others.filter(peer => peer.link === 'connected').length;
   const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   const isMultiRoom = others.length > 1;
+  const replyName = activeDevice?.name ?? (!isMultiRoom ? others[0]?.name ?? session.partnerName : null);
+  const replyHint = inviteReply
+    ? replyName ? t('composer.replyTo', { name: replyName }) : t('composer.reply')
+    : null;
   const showRoomCount = peers.length > 0 && others.length !== 1;
   // A phone on phones, a screen on desktops — the "who am I talking to" chips
   // in the standalone header must match the device the user is actually on.
@@ -2019,6 +2032,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 send circle must hold the bottom edge it had at one line.
                 Centring it in a grown row walked it 65px up the screen the
                 longer the message got (verify-composer measures this). */}
+            {replyHint && (
+              <span id="composer-reply-hint" className="sr-only">
+                {replyHint}
+              </span>
+            )}
             <MessageComposer
               inputRef={textareaRef}
               input={{
@@ -2052,13 +2070,17 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     handleSend(e);
                   }
                 },
-                // The destination is the only hint a quiet two-device room
-                // needs. Multi-device rooms keep a neutral short invitation.
-                placeholder: activeDevice || (!isMultiRoom && session.partnerName)
-                  ? t('composer.to', { name: activeDevice?.name ?? session.partnerName })
-                  : t('composer.placeholderShort'),
+                // After something has genuinely arrived and before this
+                // device answers, say the quiet part in the composer itself:
+                // receiving did not end the exchange. Once the person types,
+                // the placeholder yields to the text; once they send, the
+                // ordinary destination hint returns.
+                placeholder: replyHint
+                  ?? (activeDevice || (!isMultiRoom && session.partnerName)
+                    ? t('composer.to', { name: activeDevice?.name ?? session.partnerName })
+                    : t('composer.placeholderShort')),
                 'aria-label': t('composer.aria'),
-                'aria-describedby': disconnected ? 'room-offline-notice' : undefined,
+                'aria-describedby': [disconnected ? 'room-offline-notice' : null, replyHint ? 'composer-reply-hint' : null].filter(Boolean).join(' ') || undefined,
                 'aria-keyshortcuts': 'Enter Control+V Meta+V',
                 title: t('composer.title'),
               }}

@@ -34,6 +34,8 @@ const hi: Dict = {
   "receive.paste": "कोड पेस्ट करें",
   "receive.pasteHint": "दूसरे डिवाइस का छह अंकों वाला कोड टाइप या पेस्ट करें।",
   "composer.to": "{name} को मैसेज करें",
+  'composer.reply': 'यहीं उत्तर दें',
+  'composer.replyTo': '{name} को उत्तर दें',
   "action.savePhotos": "Photos में सहेजें",
   "action.downloadStarted": "डाउनलोड शुरू हुआ",
   "batch.saveAll": "सभी सहेजें",
