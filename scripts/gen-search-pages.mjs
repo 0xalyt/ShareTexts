@@ -21,6 +21,13 @@ if (!shellFooter) throw new Error('guide shell footer not found');
 
 const privacy = 'Live rooms are temporary and encrypted in transit. When a direct peer connection is not possible, encrypted traffic uses the relay. The service issues the room secret and could derive its key, so this is not a zero-knowledge promise. Save received files you want to keep.';
 
+const notBestChoices = [
+  ['Nearby Apple devices', 'Use built-in Apple sharing when both Apple devices support it and are nearby. It is already integrated and can be faster for large files.'],
+  ['Supported nearby devices', 'Use Quick Share when both devices support it and are nearby. It is already integrated and can be faster for large local transfers.'],
+  ['An offline local network', 'Use LocalSend when installing its app is acceptable and both devices are on the same local network. It does not need the internet connection ShareTexts uses.'],
+  ['Much-later delivery to anyone', 'Use cloud storage when an arbitrary recipient needs a file much later, needs a lasting link, or must open it after a live room or Temporary Space has ended.'],
+];
+
 const flow = (sendDevice, receiveDevice) => [
   [`Open ShareTexts on both devices`, `Use the browser already on ${sendDevice} and ${receiveDevice}. Go to sharetexts.online on both. No account or email is needed.`],
   [`Start the room on the sending device`, `Choose Send. ShareTexts shows a QR code, a room link, and a six-digit code.`],
@@ -236,7 +243,8 @@ function sections(page) {
   const custom = page.native.map(([h, text]) => `      <h2>${esc(h)}</h2>\n      <p>${esc(text)}</p>`).join('\n\n');
   const stepHtml = `      <h2>The exact ShareTexts flow</h2>\n      <ol class="steps">\n${page.steps.map(([h, p]) => `        <li><div><h3>${esc(h)}</h3><p>${esc(p)}</p></div></li>`).join('\n')}\n      </ol>`;
   const compare = page.compare ? `      <h2>Native sharing and browser sharing</h2>\n      <table>\n        <thead><tr><th scope="col">Case</th><th scope="col">Native tools</th><th scope="col">ShareTexts</th></tr></thead>\n        <tbody>\n${page.compare.map(row => `          <tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td></tr>`).join('\n')}\n        </tbody>\n      </table>` : '';
-  return `${custom}\n\n${compare ? `${compare}\n\n` : ''}${stepHtml}`;
+  const notBest = `      <h2>When ShareTexts is not the best choice</h2>\n      <ul>\n${notBestChoices.map(([h, text]) => `        <li><strong>${esc(h)}:</strong> ${esc(text)}</li>`).join('\n')}\n      </ul>`;
+  return `${custom}\n\n${compare ? `${compare}\n\n` : ''}${notBest}\n\n${stepHtml}`;
 }
 
 function body(page) {

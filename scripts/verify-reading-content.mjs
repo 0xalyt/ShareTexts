@@ -64,6 +64,25 @@ for (const name of guides) {
     }
     if (built) assert(read(`dist${path}`).includes('<h1>ShareTexts vs Quick Share — Which Should You Use?</h1>'));
   }
+  if (name === 'hop-linked-devices') {
+    const questions = blocks.map(([, json]) => JSON.parse(json)).find(block => block['@type'] === 'FAQPage')?.mainEntity;
+    assert(questions?.length === 6, 'Hop guide has six FAQ entries');
+    for (const { name: question, acceptedAnswer: { text: answer } } of questions) {
+      assert(html.includes(`<h3>${question}</h3>`) && html.includes(`<p>${answer}</p>`), 'Hop FAQ is visible verbatim');
+    }
+    for (const text of ['four emoji', '190 MiB', '30 days', 'not a backup', 'not a way to send to anyone later']) {
+      assert(html.toLowerCase().includes(text.toLowerCase()), `Hop guide states: ${text}`);
+    }
+    const path = '/guides/hop-linked-devices.html';
+    for (const file of ['public/guides/index.html', 'public/guides/how-it-works.html', 'public/guides/security.html', 'public/sitemap.xml', 'public/llms.txt']) {
+      assert(read(file).includes(path), `${file} links to the Hop guide`);
+    }
+  }
+  if (name === 'security') {
+    for (const text of ['4 GiB', '190 MiB', '64 participant seats', '512 KiB', '90 MiB', '256 MiB', '500 item rows', 'Both devices must join']) {
+      assert(html.includes(text), `security guide publishes verified limit: ${text}`);
+    }
+  }
   for (const [, id] of html.matchAll(/href="\/docs#([^"]+)"/g)) {
     assert(docs.includes(`id: '${id}'`), `${name}: Docs link resolves to a chapter`);
   }

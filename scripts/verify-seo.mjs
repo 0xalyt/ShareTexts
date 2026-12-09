@@ -255,6 +255,7 @@ async function wedgeGuideChecks() {
     ok(`${route} answer is immediate`, words >= 35 && words <= 70, `${words} words`);
     const lower = html.toLowerCase();
     ok(`${route} explains browser pairing without an account`, lower.includes('browser') && lower.includes('qr code') && lower.includes('six-digit code') && lower.includes('no account'));
+    ok(`${route} names candid alternatives`, lower.includes('when sharetexts is not the best choice') && lower.includes('built-in apple sharing') && lower.includes('quick share') && lower.includes('localsend') && lower.includes('cloud storage'));
     ok(`${route} has cluster internal links`, (html.match(/href="\//g) || []).length >= 8);
     const graph = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]);
     const faq = graph.find(n => n['@type'] === 'FAQPage');
@@ -336,9 +337,9 @@ async function sitemapAndRobots() {
   ok('robots declares sitemap', rb.html.includes('Sitemap: https://sharetexts.online/sitemap.xml'));
 }
 
-// --- F21 new content: Temporary Spaces guide + llms.txt ---------------------
+// --- F21 new content: Temporary Spaces guide, Hop guide + llms.txt ----------
 async function newContentChecks() {
-  console.log('\n[NEW CONTENT] temporary-spaces guide + llms.txt');
+  console.log('\n[NEW CONTENT] temporary-spaces + hop guides + llms.txt');
   const g = await get('/guides/temporary-spaces.html');
   ok('guide 200', g.status === 200, String(g.status));
   const title = g.html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
@@ -366,6 +367,47 @@ async function newContentChecks() {
   const d = await get('/docs');
   ok('docs shell shows Temporary Space FAQ', d.html.includes('What is a Temporary Space?'));
   ok('robots still blocks /space/ session routes', (await get('/robots.txt')).html.includes('Disallow: /space/'));
+
+  const hop = await get('/guides/hop-linked-devices.html');
+  ok('Hop guide 200', hop.status === 200, String(hop.status));
+  const hopTitle = hop.html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+  ok('Hop guide title is specific', hopTitle.includes('Hop') && hopTitle.includes('linked devices'), hopTitle);
+  ok('Hop guide canonical route-correct', (hop.html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? '') === ORIGIN + '/guides/hop-linked-devices.html');
+  ok('Hop guide exactly one H1', count(hop.html, /<h1[\s>]/g) === 1, String(count(hop.html, /<h1[\s>]/g)));
+  const hopLd = parseLd(hop.html);
+  ok('Hop guide JSON-LD has FAQPage + BreadcrumbList', hopLd.some(n => n['@type'] === 'FAQPage') && hopLd.some(n => n['@type'] === 'BreadcrumbList'));
+  const hopFaq = hopLd.find(n => n['@type'] === 'FAQPage');
+  if (hopFaq) {
+    const matched = visibleFaqMatches(hop.html, hopFaq);
+    ok(`Hop FAQ visible verbatim (${matched}/${hopFaq.mainEntity.length})`, matched === hopFaq.mainEntity.length);
+  }
+  for (const [label, text] of [
+    ['four-emoji comparison', 'four emoji'],
+    ['browser encryption before upload', 'encrypts each item before upload'],
+    ['mailbox metadata honesty', 'delivery metadata'],
+    ['30-day lifetime', '30 days'],
+    ['190 MiB limit', '190 MiB'],
+    ['not a backup', 'not a backup'],
+    ['not send-to-anyone-later', 'not a way to send to anyone later'],
+  ]) {
+    ok(`Hop guide states ${label}`, hop.html.toLowerCase().includes(text.toLowerCase()));
+  }
+  ok('llms.txt links the Hop guide', lm.html.includes('/guides/hop-linked-devices.html'));
+  ok('sitemap lists the Hop guide', sm.html.includes('/guides/hop-linked-devices.html'));
+  ok('guide hub links the Hop guide', (await get('/guides')).html.includes('/guides/hop-linked-devices.html'));
+  ok('how-it-works links the Hop guide', (await get('/guides/how-it-works.html')).html.includes('/guides/hop-linked-devices.html'));
+
+  const security = await get('/guides/security.html');
+  for (const [label, text] of [
+    ['live-room 4 GiB cap', '4 GiB'],
+    ['Hop 190 MiB cap', '190 MiB'],
+    ['Temporary Space 90 MiB direct cap', '90 MiB'],
+    ['Temporary Space item cap', '500 item rows'],
+    ['participant ceiling wording', '64 participant seats'],
+    ['browser/device caveat', 'Browser memory'],
+  ]) {
+    ok(`security limits table states ${label}`, security.status === 200 && security.html.includes(text));
+  }
 }
 
 // --- Run ----------------------------------------------------------------------

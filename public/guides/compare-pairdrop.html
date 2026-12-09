@@ -131,7 +131,8 @@
       <span aria-current="page">ShareTexts vs PairDrop</span>
     </nav>
     <h1>ShareTexts vs PairDrop</h1>
-    <p class="subtitle">Both are browser-based file transfer tools. PairDrop focuses on local network discovery. ShareTexts offers pairing codes, QR codes, links, and opt-in Nearby discovery.</p>
+    <p class="subtitle">Both are browser-based file transfer tools. PairDrop offers local discovery, temporary public rooms, and persistent paired devices. ShareTexts offers pairing codes, QR codes, links, opt-in Nearby discovery, live rooms, Temporary Spaces, and Hop.</p>
+    <p class="muted" style="font-size:14px;margin-top:-20px;margin-bottom:28px">Last checked 9 December 2026 against <a href="https://pairdrop.net/" target="_blank" rel="noopener noreferrer">the official PairDrop site</a> and <a href="https://github.com/schlagmichdoch/PairDrop/blob/master/README.md" target="_blank" rel="noopener noreferrer">its official README</a>.</p>
 
     <div class="vs-card">
       <div>
@@ -149,14 +150,14 @@
       <tr><th>Dimension</th><th>ShareTexts</th><th>PairDrop</th></tr>
       <tr><td>Installation</td><td>None — hosted service</td><td>Self-hosted or public instance</td></tr>
       <tr><td>Account required</td><td>No</td><td>No</td></tr>
-      <tr><td>Network model</td><td>Devices need internet access</td><td>Local discovery; pairing options vary by setup</td></tr>
+      <tr><td>Network model</td><td>Devices need internet access</td><td>Local discovery on one network; temporary public rooms and paired devices can connect across networks</td></tr>
       <tr><td>Cross-network</td><td>Yes, with a room code or link</td><td>Can pair across networks</td></tr>
       <tr><td>Pairing method</td><td>Nearby, six-digit code, QR code, or link</td><td>Local discovery, paired devices, or a temporary public room</td></tr>
       <tr><td>Text transfer</td><td>Yes</td><td>Yes</td></tr>
       <tr><td>File transfer</td><td>Yes</td><td>Yes</td></tr>
       <tr><td>Self-hosting</td><td>Hosted service</td><td>Docker, Node.js</td></tr>
       <tr><td>Encryption</td><td>Encrypted in transit</td><td>See the <a href="https://github.com/schlagmichdoch/PairDrop/blob/master/README.md">PairDrop README</a></td></tr>
-      <tr><td>Offline</td><td>No, keep both devices online</td><td>Depends on deployment</td></tr>
+      <tr><td>Offline</td><td>No, keep both devices online</td><td>A self-hosted local-network deployment can work without internet; the public instance needs internet access</td></tr>
     </table>
 
     <h2>Where ShareTexts Is Useful</h2>
@@ -175,13 +176,21 @@
       <li><strong>Auto-discovery</strong> — no codes needed on same network</li>
     </ul>
 
+    <h2>When ShareTexts is not the best choice</h2>
+    <ul>
+      <li><strong>Nearby Apple devices:</strong> use built-in Apple sharing when both Apple devices support it and are nearby. It is already integrated and can be faster for large files.</li>
+      <li><strong>Supported nearby devices:</strong> use Quick Share when both devices support it and are nearby. It is already integrated and can be faster for large local transfers.</li>
+      <li><strong>An offline local network:</strong> use LocalSend when installing its app is acceptable and both devices are on the same local network. It does not need the internet connection ShareTexts uses.</li>
+      <li><strong>Much-later delivery to anyone:</strong> use cloud storage when an arbitrary recipient needs a file much later, needs a lasting link, or must open it after a live room or Temporary Space has ended.</li>
+    </ul>
+
     <div class="choose-box">
       <h3>Choose ShareTexts if…</h3>
       <p>You want to use a six-digit code, QR scan, or room link to connect.</p>
     </div>
     <div class="choose-box">
       <h3>Choose PairDrop if…</h3>
-      <p>Both devices are on the same local network, you want self-hosting control, and open-source code matters to you.</p>
+      <p>You want self-hosting control, automatic local-network discovery, or PairDrop's open-source code and deployment model.</p>
     </div>
 
     <div style="text-align:center; margin: 40px 0;"><a href="/" class="cta">Try ShareTexts Free →</a></div>
