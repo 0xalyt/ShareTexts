@@ -165,6 +165,23 @@
   --iso-accent-soft: #f97b3d;
   --iso-accent-deep: #c25310;
 
+  /* Landing handoff illustration palette — fixed artwork neutrals, re-lit in
+     the dark theme below. Keeping the values here leaves components with
+     semantic token references rather than local hex constants. */
+  --color-landing-art-ink: #292a2c;
+  --color-landing-art-shell: #56575a;
+  --color-landing-art-edge: #2e2f31;
+  --color-landing-art-screen: #e6e6e3;
+  --color-landing-art-paper: #ffffff;
+  --color-landing-art-paper-shadow: #bcbdbb;
+  --color-landing-art-shadow: #242527;
+  --color-landing-art-check: #ffffff;
+  --color-landing-art-photo-sky: #e8e8e5;
+  --color-landing-art-photo-hill: #929497;
+  --color-landing-art-fold: #dededb;
+  --color-landing-art-message: #d9dad7;
+  --color-landing-copy-muted-dark: #a1a1a6;
+
   /* ── Radius ─────────────────────────────────────────────────────────── */
   /* ── Tonal blocks — the F23 surface grammar ───────────────────────
      Three tones, not five shadows: SUNK sits INTO the page (a block of
@@ -439,6 +456,15 @@
     --iso-accent-deep: #a84409;
     /* (iso-photo night face was #2e2820 — a brown cast; neutralized to
        true graphite for the Phase 2 no-warm-cast rule.) */
+
+    /* Landing handoff artwork keeps its paper object at night, with only the
+       shell and contact tones re-lit for contrast. */
+    --color-landing-art-shell: #8b8c90;
+    --color-landing-art-edge: #57585d;
+    --color-landing-art-screen: #d6d6d2;
+    --color-landing-art-paper: #f8f8f5;
+    --color-landing-art-paper-shadow: #95968f;
+    --color-landing-art-shadow: #000000;
 
     /* Night relight of the tonal blocks: same three tones, graphite. */
     --st-tone-sunk: #141414;

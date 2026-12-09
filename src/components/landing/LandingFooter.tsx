@@ -63,7 +63,7 @@ export function LandingFooter() {
           <nav aria-label={t('footer.navigation')} className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4">
             {GROUPS.map(group => (
               <div key={group.headingKey} className="min-w-0">
-                <h3 className="text-[13px] font-medium text-apple-ink dark:text-white/80">{t(group.headingKey)}</h3>
+                <h3 className="text-sm font-medium text-apple-ink dark:text-white/80">{t(group.headingKey)}</h3>
                 <ul className="mt-3 space-y-1">
                   {group.links.map(item => (
                     <li key={item.href + item.labelKey}>
