@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node scripts/gen-favicon-ico.mjs && node scripts/gen-locale-status.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node scripts/seo-routes.mjs && node scripts/pin-csp.mjs --check && rm -f dist/server.cjs.map",
+    "build": "node scripts/gen-favicon-ico.mjs && node scripts/gen-locale-status.mjs && node scripts/update-sitemap-dates.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node scripts/seo-routes.mjs && node scripts/pin-csp.mjs --check && rm -f dist/server.cjs.map",
     "pin-csp": "npm run build && node scripts/pin-csp.mjs --write",
     "start": "node -e \"process.env.NODE_ENV=process.env.NODE_ENV||'production';require('./dist/server.cjs')\"",
     "preview": "vite preview",
@@ -33,7 +33,7 @@
     "lh": "npx --yes lighthouse@12 http://localhost:3010 --only-categories=performance,best-practices --form-factor=mobile --screenEmulation.mobile --throttling-method=simulate --chrome-flags=\"--headless=new\" --output=html --output-path=audit/lighthouse.html",
     "perf:landing": "node scripts/perf-landing.mjs",
     "matrix": "node scripts/capture-matrix.mjs",
-    "pages": "node scripts/gen-search-pages.mjs",
+    "pages": "node scripts/gen-search-pages.mjs && node scripts/update-sitemap-dates.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "verify:composer": "node scripts/verify-composer.mjs",
     "verify:richtext": "tsx scripts/verify-richtext.ts",
