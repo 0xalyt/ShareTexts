@@ -59,7 +59,7 @@ category's users are looking.
    coworking spaces, offices, conference Wi-Fi cards. Nobody else in the
    category can put their core interaction on a poster.
 5. **Trust as positioning.** The market was just betrayed — silent cloud
-   uploads, closed code. Open source, auditable claims, honest encryption
+   uploads, closed code. Auditable claims, honest encryption
    scope, and delivery states that never lie are not just ethics here; they
    are the differentiation. "The transfer tool that doesn't lie to you" is a
    launch headline competitors structurally cannot copy without rebuilding.
