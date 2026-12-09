@@ -555,6 +555,10 @@ const ja: Dict = {
   'stay.rejoinHint': '前回のルームが履歴とともに待っています。',
   'stay.rejoinMsgs': '{n} 件のメッセージ',
   'stay.rejoining': '再接続中…',
+  'stale.title': '続きから再開しますか?',
+  'stale.resume': '引き継ぎを再開',
+  'stale.startNew': '新しく始める',
+  'stale.unlinked': 'まだデバイスが参加していませんでした',
 
   // ── nearby device discovery ───────────────────────────────────────
   "nearby.hint": "もう一方のデバイスで ShareTexts を開き、Nearby をオンにしてください。",
@@ -615,7 +619,7 @@ const ja: Dict = {
   'nearby.why4': '個人用ホットスポットを試してください：オンにして、もう一方のデバイスから接続します。',
   'nearby.why5': 'またはコード・QR・リンクで接続してください — 常に機能します。',
   'drop.send': 'ドロップで送信',
-  'home.scanPhone': 'スマートフォンでスキャン',
+  'home.scanPhone': 'スキャンしてこのデバイスに接続',
   'drop.hint': 'ルームが開き、ファイルが送信準備になります',
   'nearby.recentTitle': '最近のデバイス',
   'nearby.trusted': '信頼済みデバイス',

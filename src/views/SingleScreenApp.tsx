@@ -79,7 +79,7 @@ import { CommandBarChip } from '../components/CommandBarChip';
 // The palette is 6 KB gzip that exists only after a keystroke or a click.
 const CommandBar = lazy(() => import('../components/CommandBar').then(m => ({ default: m.CommandBar })));
 import { signalingConfigIssue, prewarmSignaling } from '../lib/socket';
-import { storedRoomWasLinked, wasRoomCelebrated, markRoomCelebrated } from '../lib/session/persistence';
+import { storedRoomWasLinked, storedRoomIsStale, wasRoomCelebrated, markRoomCelebrated } from '../lib/session/persistence';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/errors';
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
@@ -203,7 +203,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { loadStoredSession } = useRoomRuntime();
   const { hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
-  const { session, isRestoringSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
+  const { session, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   // "Is the link actually usable right now?" — during a stall the room
@@ -220,7 +220,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // resumes onto the connecting screen, which the sync effect holds
     // until the channel reopens — no state argues with the initial one.
     const stored = loadStoredSession();
-    if (!stored?.roomId) return 'idle';
+    if (!stored?.roomId || storedRoomIsStale(stored)) return 'idle';
     // A room that already had its other device resumes AS the room: its
     // messages are in storage and the reconnect banner tells the rest. The
     // pairing screen here was a lie for a beat — a code nobody needs.
@@ -534,7 +534,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const resumedLinked = useRef<{ roomId: string | null; linked: boolean } | null>(null);
   if (resumedLinked.current === null) {
     const stored = loadStoredSession();
-    resumedLinked.current = { roomId: stored?.roomId ?? null, linked: storedRoomWasLinked(stored) };
+    const stale = storedRoomIsStale(stored);
+    resumedLinked.current = { roomId: stale ? null : stored?.roomId ?? null, linked: !stale && storedRoomWasLinked(stored) };
   }
   const everConnectedRoomRef = useRef<string | null>(resumedLinked.current.linked ? resumedLinked.current.roomId : null);
   const everConnectedRef = useRef(resumedLinked.current.linked);
@@ -895,6 +896,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setIsRejoining(false);
     if (!ok) setStayGone(true);
   }, [isRejoining, rejoinStayRoom]);
+
+  // Stale re-entry choice: resuming must feel exactly like the reload the
+  // room never got — the panel refs are primed BEFORE hydration so the sync
+  // effect reads the room as "already connected once" and lands on the chat,
+  // not the pairing ladder. Starting new simply lets the old credential die;
+  // the landing underneath is already the new-handoff surface.
+  const handleStaleResume = useCallback(() => {
+    const stored = loadStoredSession();
+    if (stored?.roomId && storedRoomWasLinked(stored)) {
+      everConnectedRoomRef.current = stored.roomId;
+      everConnectedRef.current = true;
+    }
+    resumeStaleRoom();
+  }, [loadStoredSession, resumeStaleRoom]);
+  const handleStaleStartNew = useCallback(() => {
+    discardStaleRoom();
+  }, [discardStaleRoom]);
 
   /* --- Esc on desktop opens the disconnect confirmation -------------------
      Only when a room is live and nothing else is open — otherwise Esc
@@ -1478,6 +1496,91 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <div className="landing-hero-film st-hide-landscape order-5 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
+              {/* Stale re-entry: a disconnected room from hours ago is NOT
+                  this visit's room — the user chooses. "Resume handoff"
+                  re-enters with its history; "Start new" is right beside it,
+                  equally available, and lets the old credential go. */}
+              <AnimatePresence>
+                {(() => {
+                  if (!staleRoom) return null;
+                  // Same honest facts the stay card shows: who, how much
+                  // history, when — nothing fabricated.
+                  const facts: string[] = [];
+                  if (staleRoom.linked) {
+                    if (staleRoom.partnerName) facts.push(staleRoom.partnerName);
+                    if (staleRoom.messageCount > 0) {
+                      facts.push(t('stay.rejoinMsgs', { n: fmtNumber(lang, staleRoom.messageCount) }));
+                    }
+                    if (typeof staleRoom.lastActiveAt === 'number') {
+                      const d = new Date(staleRoom.lastActiveAt);
+                      const today = new Date();
+                      const isToday = d.toDateString() === today.toDateString();
+                      const isYesterday = new Date(today.getTime() - 86_400_000).toDateString() === d.toDateString();
+                      facts.push(isToday ? t('time.today')
+                        : isYesterday ? t('time.yesterday')
+                        : fmtShortDate(lang, d));
+                    }
+                  }
+                  return (
+                    <motion.div
+                      key="stale-room-offer"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 4 }}
+                      transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
+                      className="order-7 mt-5 w-full"
+                    >
+                      <div
+                        data-testid="stale-room-offer"
+                        className="w-full rounded-[16px] st-card px-3.5 py-3"
+                      >
+                        <div className="flex items-center gap-3.5">
+                          <span className="shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
+                            <Clock3 className="w-4 h-4" strokeWidth={2} />
+                          </span>
+                          <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
+                            <span className="text-[13px] font-medium text-apple-ink dark:text-white">
+                              {t('stale.title')}
+                            </span>
+                            {facts.length > 0 ? (
+                              <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 min-w-0">
+                                {facts.map((f, i) => (
+                                  <span key={i} className="flex items-center gap-1.5 min-w-0">
+                                    {i > 0 && <span className="opacity-50" aria-hidden>·</span>}
+                                    <span className="truncate">{f}</span>
+                                  </span>
+                                ))}
+                              </span>
+                            ) : (
+                              <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 truncate">
+                                {t('stale.unlinked')}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-2">
+                          <TactileButton
+                            variant="primary"
+                            size="md"
+                            data-testid="stale-resume"
+                            onClick={handleStaleResume}
+                          >
+                            {t('stale.resume')}
+                          </TactileButton>
+                          <TactileButton
+                            variant="ghost"
+                            size="md"
+                            data-testid="stale-start-new"
+                            onClick={handleStaleStartNew}
+                          >
+                            {t('stale.startNew')}
+                          </TactileButton>
+                        </div>
+                      </div>
+                    </motion.div>
+                  );
+                })()}
+              </AnimatePresence>
               {/* Stay Connected re-entry: the room this device promised to
                   keep alive is one tap away — history included. Only shown
                   when idle AND not currently seated elsewhere. */}
@@ -1485,6 +1588,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {(() => {
                   const stay = session.lastStayRoom;
                   if (!stay || stayGone) return null;
+                  // The stale-room offer above already presents THIS room as a
+                  // choice — two cards for one room would argue with each other.
+                  if (staleRoom && stay.roomId === staleRoom.roomId) return null;
                   // The card earns trust by showing real, local facts: who
                   // this room was with, how much history it holds, and when
                   // it was last used. Nothing here is fabricated.

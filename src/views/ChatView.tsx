@@ -383,6 +383,20 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // settles into 'connecting' while partnerConnected stays true; every green
   // "Connected" treatment must key off this, not the flag alone.
   const partnerLinkHealthy = session.partnerConnected && session.connectionType !== 'disconnected' && session.connectionType !== 'connecting';
+  // "Keep these devices linked?" is only honest once something has actually
+  // ARRIVED on the other side — never merely because a local composer message
+  // exists. Two proofs count: an item the partner sent reaching this device
+  // (it is here — arrival needs no further witness), or an own item whose
+  // delivery receipt came back (delivered/seen, per-recipient included — for
+  // files that receipt fires only after the whole file landed). A message
+  // sitting in the outbox proves nothing, so the offer stays quiet until the
+  // room has genuinely carried something.
+  const linkCarriedSomething = useMemo(() => session.messages.some((m) => {
+    if (m.sender === 'partner') return true;
+    if (m.delivered || m.seen) return true;
+    const copies = [...(m.textRecipients ?? []), ...(m.attachment?.recipients ?? [])];
+    return copies.some(r => r.delivered || r.seen);
+  }), [session.messages]);
   // The header's one line must not contradict itself. In a 3+ device room the
   // legacy 1:1 connectionType says nothing useful (it can sit at 'connecting'
   // while every seat is live), so the seat counts decide the dot and its
@@ -1562,7 +1576,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             </div>
           </div>
         )}
-      <HopRoomOffer ready={partnerLinkHealthy && session.messages.length > 0} partnerName={session.partnerName} />
+      <HopRoomOffer ready={partnerLinkHealthy && linkCarriedSomething} partnerName={session.partnerName} />
       {/* Messages */}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);

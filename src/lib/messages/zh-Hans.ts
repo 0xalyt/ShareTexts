@@ -555,6 +555,10 @@ const zh: Dict = {
   'stay.rejoinHint': '你的上一个房间正在等待——保留历史记录。',
   'stay.rejoinMsgs': '{n} 条消息',
   'stay.rejoining': '正在重新连接…',
+  'stale.title': '从上次中断处继续?',
+  'stale.resume': '恢复接力',
+  'stale.startNew': '重新开始',
+  'stale.unlinked': '当时还没有设备加入',
 
   // ── nearby device discovery ───────────────────────────────────────
   "nearby.hint": "在另一台设备上打开 ShareTexts 并开启 Nearby。",
@@ -615,7 +619,7 @@ const zh: Dict = {
   'nearby.why4': '试试个人热点：开启热点，让另一台设备连上来。',
   'nearby.why5': '或改用配对码、二维码或链接连接——这总是有效。',
   'drop.send': '松开即发送',
-  'home.scanPhone': '用手机扫描',
+  'home.scanPhone': '扫码连接此设备',
   'drop.hint': '房间将打开，文件自动就绪',
   'nearby.recentTitle': '最近的设备',
   'nearby.trusted': '受信任的设备',

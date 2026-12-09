@@ -555,6 +555,10 @@ const ar: Dict = {
   'stay.rejoinHint': 'غرفتك الأخيرة في الانتظار — مع سجلّك.',
   'stay.rejoinMsgs': '{n} رسالة',
   'stay.rejoining': 'جارٍ إعادة الاتصال…',
+  'stale.title': 'المتابعة من حيث توقفت؟',
+  'stale.resume': 'استئناف التسليم',
+  'stale.startNew': 'البدء من جديد',
+  'stale.unlinked': 'لم يكن أي جهاز قد انضم بعد',
 
   // ── nearby device discovery ───────────────────────────────────────
   "nearby.hint": "افتح ShareTexts وفعّل Nearby على جهازك الآخر.",
@@ -615,7 +619,7 @@ const ar: Dict = {
   'nearby.why4': 'جرّب نقطة اتصال شخصية: شغّلها واتصل بها من الجهاز الآخر.',
   'nearby.why5': 'أو اتصل برمز أو QR أو رابط — يعمل دائمًا.',
   'drop.send': 'أفلت للإرسال',
-  'home.scanPhone': 'امسح بهاتفك',
+  'home.scanPhone': 'امسح للاتصال بهذا الجهاز',
   'drop.hint': 'تُفتح الغرفة وتصبح ملفاتك جاهزة',
   'nearby.recentTitle': 'الأجهزة الأخيرة',
   'nearby.trusted': 'جهاز موثوق',

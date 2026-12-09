@@ -70,6 +70,7 @@ const GATES = [
   ['chaos', 'verify-chaos.mjs'],
   ['key-at-rest', 'verify-key-at-rest.mjs'],
   ['hop', 'verify-hop.mjs'],
+  ['stale-room', 'verify-stale-room.mjs'],
 ];
 
 const only = (() => {

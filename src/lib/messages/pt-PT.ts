@@ -21,7 +21,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'install.iosBody': "No Safari, toca em Partilhar, depois em “Adicionar ao ecrã principal” e “Adicionar”.",
   'install.manual': "Adicionar ao ecrã principal",
   "activity.complete": "Transferência concluída",
-  'home.scanPhone': 'Leia com o telemóvel',
+  'home.scanPhone': 'Leia para ligar este dispositivo',
   "activity.needsAttention": "Precisa de atenção",
   "activity.view": "Ver transferência: {name}",
   "activity.dismiss": "Fechar aviso de transferência",

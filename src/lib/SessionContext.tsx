@@ -13,14 +13,14 @@ import { productEvent } from './telemetry';
 import { sanitizeDeviceName } from './utils';
 import { recordConnection, recordPartnerSeen } from './pairing';
 // Round 03 decomposition: focused session modules (behavior moved verbatim).
-import { sanitizeStoredMessages, type StoredSession } from './session/persistence';
+import { sanitizeStoredMessages, storedRoomIsStale, storedRoomWasLinked, type StoredSession } from './session/persistence';
 import { useRoomRuntime } from './session/RoomRuntime';
 // Multi-device room: roster mirror (membership vs. per-device links) and the
 // per-peer connection manager. A participant's link state never mutates
 // another participant's row; the roster store is the single source of truth.
 import { participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
-import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded } from './session/deviceIdentity';
+import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded, isAutoManagedDeviceName, markDeviceNameAuto, clearDeviceNameAuto } from './session/deviceIdentity';
 import { ensureSocketConnected as waitForSocket, humanJoinError, friendlyJoinCopy } from './session/socketReady';
 import { useCryptoKeyCache } from './session/cryptoCache';
 import { useSeenReceipts } from './session/seenReceipts';
@@ -36,6 +36,20 @@ interface SessionContextValue {
   dismissTransferActivity: () => void;
   /** The saved room has not yet been accepted or rejected by the server. */
   isRestoringSession: boolean;
+  /** A stale disconnected room held back from auto-restoring: the visit is
+   *  new, the room is hours old, so the user CHOOSES — resume the handoff
+   *  or start new. Null during live reload restoration and in fresh visits. */
+  staleRoom: {
+    roomId: string;
+    partnerName: string | null;
+    messageCount: number;
+    lastActiveAt?: number;
+    linked: boolean;
+  } | null;
+  /** Consume the stale offer by re-entering the room (history intact). */
+  resumeStaleRoom: () => void;
+  /** Consume the stale offer by letting the old room go — credentials die. */
+  discardStaleRoom: () => void;
   /** Creates a room; resolves with the fresh credentials once the server
    *  acknowledges (callers that don't need them may ignore the value). */
   createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean) => Promise<{ roomId: string; secret: string }>;
@@ -117,19 +131,33 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials } = useRoomRuntime();
+  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials, touchStoredSessionActivity } = useRoomRuntime();
   const ensureSocketConnected = (timeout?: number) => waitForSocket(timeout, getSocket());
   const [isLandingPreview, setIsLandingPreview] = useState(false);
   const landingPreviewRef = useRef(false);
   const promoteLandingPreview = () => {
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
+    setStaleRoom(null); // a real handoff is starting — the offer is answered
   };
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const activeDeviceRef = useRef<string | null>(null);
-  const [isRestoringSession, setIsRestoringSession] = useState(() => !!loadStoredSession()?.roomId);
-  const [session, setSession] = useState<SessionState>(() => {
+  // The restore decision is made ONCE per page load: a stored room whose
+  // heartbeat is minutes fresh is a reload of a live session and restores
+  // seamlessly; a room disconnected for longer than any real reload takes is
+  // a STALE re-entry — yesterday's messages must not swallow today's visit,
+  // so the room waits behind the resume affordance instead. Reloads of the
+  // stale OFFER itself recompute the same verdict (the credential still has
+  // the old stamp), so the offer survives until the user chooses.
+  const restorePlanRef = useRef<{ stored: StoredSession | null; stale: boolean } | null>(null);
+  if (!restorePlanRef.current) {
     const stored = loadStoredSession();
+    restorePlanRef.current = { stored, stale: storedRoomIsStale(stored) };
+  }
+  const restorePlan = restorePlanRef.current;
+  const [isRestoringSession, setIsRestoringSession] = useState(() => Boolean(restorePlan.stored?.roomId) && !restorePlan.stale);
+  const [session, setSession] = useState<SessionState>(() => {
+    const stored = restorePlan.stale ? null : restorePlan.stored;
     return {
       roomId: stored?.roomId ?? null,
       secret: stored?.secret ?? null,
@@ -145,6 +173,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       lastStayRoom: loadLastStayRoom(),
       peers: [],
       recipients: []
+    };
+  });
+  const [staleRoom, setStaleRoom] = useState<{
+    roomId: string;
+    partnerName: string | null;
+    messageCount: number;
+    lastActiveAt?: number;
+    linked: boolean;
+  } | null>(() => {
+    if (!restorePlan.stale || !restorePlan.stored?.roomId) return null;
+    return {
+      roomId: restorePlan.stored.roomId,
+      partnerName: restorePlan.stored.partnerName ?? null,
+      messageCount: restorePlan.stored.messages?.length ?? 0,
+      lastActiveAt: restorePlan.stored.lastActiveAt,
+      linked: storedRoomWasLinked(restorePlan.stored),
     };
   });
 
@@ -375,7 +419,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         partnerName: session.partnerName,
         peerLabels: roomRoster.otherEntries().map(({ id, name, platform }) => ({ id, name, platform })),
         stayConnected: session.stayConnected,
-        messages: sanitizeStoredMessages(session.messages.slice(-100))
+        messages: sanitizeStoredMessages(session.messages.slice(-100)),
+        lastActiveAt: Date.now()
       };
       // The last-room credential is remembered for EVERY seated room, not
       // only Stay Connected ones — the landing page's rejoin card must be
@@ -420,6 +465,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [session.roomId, session.secret, session.isCreator, session.deviceName, session.partnerName, session.messages, session.stayConnected, peers, isLandingPreview]);
+
+  // Aliveness heartbeat: while this device sits in a room the stored record
+  // keeps a fresh stamp, so the stale-visit gate can tell "a reload seconds
+  // later" (restore seamlessly) apart from "a visit hours later" (offer the
+  // choice). The persist effect above only fires on state changes — an idle
+  // open room would otherwise look abandoned after ten quiet minutes.
+  useEffect(() => {
+    // The landing's QR preview holds a room too, but it is never persisted —
+    // stamping the store for it would erase the staleness of the REAL stored
+    // room the moment the landing appeared, and the offer would never show.
+    if (!session.roomId || isLandingPreview) return;
+    touchStoredSessionActivity();
+    const t = setInterval(() => touchStoredSessionActivity(), 30_000);
+    return () => clearInterval(t);
+  }, [session.roomId, isLandingPreview, touchStoredSessionActivity]);
 
   // ---- Connection state machine mirror: feed the coarse lifecycle truth
   // from the fine-grained session state at every render. Explicit hops
@@ -700,17 +760,49 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // partner count can honestly grow.
       recordPartnerSeen(name || null);
       // Same-platform default collision: two unrenamed devices on the same
-      // platform are indistinguishable ("Guest iPhone" on both sides). Only
-      // the JOINER auto-disambiguates — the creator's name is the anchor, so
-      // the outcome is deterministic even though both sides exchange hellos
-      // and neither side can outrace the other. Renames only fire while BOTH
-      // names are still unedited defaults; a deliberate rename is respected.
-      if (!name || session.isCreator) return;
+      // platform are indistinguishable ("Windows PC" on both sides). Exactly
+      // ONE side may auto-disambiguate, and which side must be deterministic
+      // across rejoins — the creator flag alone cannot decide it, because a
+      // resumed room can leave BOTH sides looking like joiners. The roster's
+      // seats are the tiebreak: the later seat (joinedAt, then participant id)
+      // steps aside while the senior seat keeps the clean name. Both ends
+      // compute the same answer from the same server-ordered roster, so the
+      // outcome survives rejoins and refreshes. Only auto-managed names are
+      // touched — a deliberate rename is always respected, and a name this
+      // product itself numbered stays adjustable so collisions converge even
+      // after simultaneous renames. Legacy servers carry no roster: fresh
+      // pairs only, exactly one creator — the creator anchors as before.
+      if (!name) return;
       const mine = (typeof localStorage !== 'undefined' && localStorage.getItem(DEVICE_NAME_KEY)) || session.deviceName;
-      if (mine !== name || mine !== platformDefaultName()) return;
-      const suggested = `${mine} 2`;
+      if (mine !== name || !isAutoManagedDeviceName(mine)) return;
+      const myId = selfPidRef.current;
+      const peerId = pm.boundId;
+      const mySeat = myId ? roomRoster.get(myId) : null;
+      const peerSeat = peerId ? roomRoster.get(peerId) : null;
+      let iRename: boolean;
+      if (mySeat && peerSeat) {
+        const order = (mySeat.joinedAt - peerSeat.joinedAt) || (myId! < peerId! ? -1 : myId! > peerId! ? 1 : 0);
+        iRename = order > 0;
+      } else {
+        iRename = !session.isCreator;
+      }
+      if (!iRename) return;
+      // Lowest free variant of the platform default, so a third same-platform
+      // device becomes "… 3" rather than colliding with the taken "… 2" —
+      // and a numbered name can collapse back down once the collision is gone.
+      const base = platformDefaultName();
+      const taken = new Set<string>();
+      for (const entry of roomRoster.entries()) if (!entry.isSelf) taken.add(entry.name);
+      taken.add(name);
+      let suggested: string | null = null;
+      for (let n = 1; n <= 99; n++) {
+        const candidate = n === 1 ? base : `${base} ${n}`;
+        if (candidate !== mine && !taken.has(candidate)) { suggested = candidate; break; }
+      }
+      if (!suggested) return;
       diag('name.auto_disambiguate', true, `${mine} → ${suggested}`);
-      setDeviceName(suggested);
+      setDeviceName(suggested); // clears the auto marker inside — re-mark below
+      markDeviceNameAuto();
       setSession(s => ({ ...s, nameAutoAdjusted: true, autoAdjustedName: suggested }));
     };
 
@@ -823,14 +915,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  // Restore an in-progress session after a refresh. Requires the secret, so
-  // only a device that already held the room can resume it. Cancellable so
-  // React StrictMode's double-mount doesn't leave a zombie PeerManager.
-  useEffect(() => {
-    const stored = loadStoredSession();
-    if (!stored) return;
-
-    let cancelled = false;
+  // Resume a stored room against the server: the refresh-restore path below
+  // AND the stale-offer "Resume handoff" action share this one body, so both
+  // tell the server the same truth. Assigned per render (never a stale
+  // closure); a generation token replaces the old cancelled flag — a newer
+  // resume or the unmount cleanup invalidates every older in-flight one.
+  const resumeGenRef = useRef(0);
+  const runStoredResumeRef = useRef<(stored: StoredSession) => void>(() => {});
+  runStoredResumeRef.current = (stored: StoredSession) => {
+    const token = ++resumeGenRef.current;
+    const cancelled = () => token !== resumeGenRef.current;
     const socket = getSocket();
     let resumeAttempts = 0;
     const tryResume = async (attempt = 0): Promise<void> => {
@@ -842,11 +936,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // perfectly good room just because the user refreshed on a train.
         // Keep the credential and retry with backoff; only a REAL server
         // rejection (expired, full) below clears it.
-        if (cancelled) return;
+        if (cancelled()) return;
         resumeAttempts++;
         if (resumeAttempts <= 3) {
           diag('room.resume_wait', true, `socket down, retry ${resumeAttempts}/3`);
-          setTimeout(() => { if (!cancelled) void tryResume(0); }, 4000 * resumeAttempts);
+          setTimeout(() => { if (!cancelled()) void tryResume(0); }, 4000 * resumeAttempts);
         } else {
           // Still nothing after 4s+8s+12s: go idle but KEEP the stored
           // session — the next reload (or the visibility re-seat) tries
@@ -857,11 +951,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
         return;
       }
-      if (cancelled) return;
+      if (cancelled()) return;
       const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }>((resolve) => {
         socket.emit('resume_room', { roomId: stored.roomId, secret: stored.secret, pid: participantIdFor(stored.roomId) }, resolve);
       });
-      if (cancelled) return;
+      if (cancelled()) return;
       diag('room.resume', !!res.success, res.success ? 'ok' : (res.error || 'unknown'));
       if (res.success) {
         // Back in the room, but the WebRTC channel is new — the app shows
@@ -928,7 +1022,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (res.error?.includes('two devices') && attempt < 3) {
         // The previous socket may not have been cleaned up yet; retry shortly.
-        setTimeout(() => { if (!cancelled) void tryResume(attempt + 1); }, 1500);
+        setTimeout(() => { if (!cancelled()) void tryResume(attempt + 1); }, 1500);
       } else {
         // Room is gone or we lost the credential — start clean.
         saveStoredSession(null);
@@ -936,19 +1030,70 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setIsRestoringSession(false);
       }
     };
-    // Start the resume on the NEXT tick, not "whenever the browser is idle"
-    // (requestIdleCallback could legally wait its full 2s timeout on a busy
-    // main thread — two dead seconds staring at the connecting screen after
-    // every refresh). tryResume is fully async — awaiting the socket and the
-    // resume ack — so nothing here blocks first paint; the shell renders
-    // this tick regardless. One macro-task of deferral just lets React
-    // commit the initial state first.
-    // (Multi-device: tryResume below carries the stored room's participant
+    // Start the resume immediately — tryResume is fully async (awaiting the
+    // socket and the resume ack), so nothing here blocks first paint; the
+    // shell renders this tick regardless.
+    // (Multi-device: tryResume above carries the stored room's participant
     // id so the server reclaims the SAME roster seat — never a duplicate.)
-    setTimeout(() => { if (!cancelled) void tryResume(); }, 0);
-    return () => { cancelled = true; };
+    void tryResume();
+  };
+
+  // Restore an in-progress session after a refresh. Requires the secret, so
+  // only a device that already held the room can resume it. A STALE room
+  // (disconnected longer than any real reload) is deliberately NOT resumed
+  // here: it waits behind the landing's resume affordance, because dropping
+  // a new visit straight into yesterday's chat is the bug this gate exists
+  // for. The cleanup invalidates the generation so React StrictMode's
+  // double-mount doesn't leave a zombie PeerManager.
+  useEffect(() => {
+    const stored = restorePlanRef.current?.stored;
+    if (!stored || restorePlanRef.current?.stale) return;
+    const t = setTimeout(() => runStoredResumeRef.current(stored), 0);
+    return () => { clearTimeout(t); resumeGenRef.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The stale offer's "Resume handoff": hydrate the room exactly as a reload
+  // would have (history, names, Stay badge) and reseat it on the server.
+  // isRestoringSession keeps the room UI calm while the answer is pending —
+  // the same protection the reload path gets.
+  const resumeStaleRoom = useCallback(() => {
+    const stored = loadStoredSession();
+    setStaleRoom(null);
+    if (!stored?.roomId) return;
+    // The desktop landing's QR preview is an unstarted room sitting in the
+    // same state this hydration is about to overwrite. It must stop being
+    // "the preview" first — otherwise the panel sync keeps reading the visit
+    // as idle landing forever, and the resumed room never comes forward.
+    // (The orphaned empty preview expires server-side, exactly as it does
+    // when a landing tab simply closes.)
+    landingPreviewRef.current = false;
+    setIsLandingPreview(false);
+    setIsRestoringSession(true);
+    setSession(s => ({
+      ...s,
+      roomId: stored.roomId,
+      secret: stored.secret,
+      createdAt: stored.createdAt,
+      isCreator: stored.isCreator,
+      partnerConnected: false,
+      partnerConnecting: false,
+      connectionType: 'connecting',
+      messages: sanitizeStoredMessages(stored.messages),
+      partnerName: stored.partnerName ?? null,
+      stayConnected: stored.stayConnected ?? false,
+    }));
+    runStoredResumeRef.current(stored);
+  }, [loadStoredSession]);
+
+  // The stale offer's "Start new": the old credential dies so neither a
+  // reload nor the stay-rejoin card can resurrect a room the user let go.
+  const discardStaleRoom = useCallback(() => {
+    const roomId = loadStoredSession()?.roomId;
+    setStaleRoom(null);
+    saveStoredSession(null);
+    if (roomId && loadLastStayRoom()?.roomId === roomId) saveLastStayRoom(null);
+  }, [loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom]);
 
   /**
    * One create_room round-trip with a bounded ack window.
@@ -999,7 +1144,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             pcmRef.current = new PeerConnectionManager(res.roomId, res.secret, id => roomRoster.canConnect(id));
             setPcm(pcmRef.current); // fan-out legs route through per-recipient links
             setRecipients([]); // a new room starts unaddressed — never carry a stale selection
-            if (!landingPreviewRef.current) saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
+            if (!landingPreviewRef.current) {
+              saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
+              setStaleRoom(null); // the user chose a new handoff — the offer is answered
+            }
             connMachine.to('PAIRING');
             setSession({
               roomId: res.roomId,
@@ -1236,6 +1384,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     pcmRef.current = new PeerConnectionManager(roomId, secret, id => roomRoster.canConnect(id));
     setPcm(pcmRef.current); // fan-out legs route through per-recipient links
     saveStoredSession({ roomId, secret, isCreator: false, createdAt, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
+    setStaleRoom(null); // joining something new answers the offer
     connMachine.to('PAIRING');
     setSession({
       roomId,
@@ -1299,6 +1448,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // identical to what this device's UI shows; when it is writable the
     // override stays clear and storage remains the one source.
     setDeviceNameOverride(persisted ? null : name);
+    // Every rename passes through here, so this is the one place a name
+    // becomes DELIBERATE: the auto-disambiguation witness is dropped, and
+    // the collision handler will never adjust this name again. The auto
+    // path itself re-marks immediately after calling us.
+    clearDeviceNameAuto();
     setSession(s => ({ ...s, deviceName: name }));
     // Re-announce the new name so the peer's label ("who am I talking to")
     // updates live. sendHello reads localStorage, so the rename lands in the
@@ -1633,6 +1787,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       stayConnected: true,
       messages: history
     });
+    setStaleRoom(null); // the stay rejoin IS the answer
     if (peerManagerRef.current) peerManagerRef.current.destroy();
     startSeatKeepalive();
     const gen = ++pmGenerationRef.current;
@@ -1722,7 +1877,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [peers, recipients]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

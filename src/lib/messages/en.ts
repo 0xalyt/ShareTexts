@@ -652,6 +652,10 @@ const en = {
   'stay.rejoinHint': 'Your last room is waiting, with your history.',
   'stay.rejoinMsgs': '{n} messages',
   'stay.rejoining': 'Rejoining…',
+  'stale.title': 'Pick up where you left off?',
+  'stale.resume': 'Resume handoff',
+  'stale.startNew': 'Start new',
+  'stale.unlinked': 'No device had joined yet',
 
   // ── nearby device discovery ───────────────────────────────────────
   "nearby.hint": "Open ShareTexts and turn on Nearby on your other device.",
@@ -709,7 +713,7 @@ const en = {
   'nearby.why4': 'Try a personal hotspot: turn one on, join it from the other device.',
   'nearby.why5': 'Or use a code, QR, or link instead.',
   'drop.send': 'Drop to send',
-  'home.scanPhone': 'Scan with your phone',
+  'home.scanPhone': 'Scan to connect this device',
   'drop.hint': 'A room opens and your files are ready to go',
   'nearby.recentTitle': 'Recent devices',
   'nearby.trusted': 'Trusted device',

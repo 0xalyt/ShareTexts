@@ -60,6 +60,41 @@ export interface StoredSession {
   messages?: ChatMessage[];
   /** Room's Stay Connected state, persisted so a refresh restores the badge. */
   stayConnected?: boolean;
+  /** Last moment this room was alive on this device (heartbeat or persist).
+   *  The stale-visit gate reads it: a room that has been disconnected for
+   *  hours must not drop a NEW visit straight into yesterday's chat. */
+  lastActiveAt?: number;
+}
+
+/** How long a disconnected room may sit before a fresh visit treats it as
+ *  stale. Far beyond the 60s reconnect grace and any plausible reload gap —
+ *  a genuine refresh of a live room is seconds, never minutes — and far below
+ *  "hours later", which is exactly the visit the gate exists for. */
+export const STALE_ROOM_GRACE_MS = 10 * 60 * 1000;
+
+/** True when the stored session is a stale re-entry: the room has been
+ *  disconnected longer than any real reload takes. Records written before
+ *  the heartbeat existed carry no timestamp and keep legacy behaviour once;
+ *  the first persist after upgrade stamps them. */
+export function storedRoomIsStale(s: StoredSession | null, now = Date.now()): boolean {
+  if (!s?.roomId) return false;
+  if (typeof s.lastActiveAt !== 'number') return false;
+  return now - s.lastActiveAt > STALE_ROOM_GRACE_MS;
+}
+
+/** Heartbeat write: stamp the stored session as alive RIGHT NOW without
+ *  touching anything else. Read-modify-write in one synchronous turn so a
+ *  concurrent persist effect can never lose the stamp or vice versa. */
+export function touchStoredSessionActivity(scope = 'default') {
+  try {
+    const key = scopedKey(STORAGE_KEY, scope);
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.roomId !== 'string') return;
+    parsed.lastActiveAt = Date.now();
+    localStorage.setItem(key, JSON.stringify(parsed));
+  } catch { /* best-effort — the next beat retries */ }
 }
 
 // Rooms are persistent: credentials + recent messages live in localStorage so

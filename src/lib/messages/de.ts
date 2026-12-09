@@ -556,6 +556,10 @@ const de: Dict = {
   'stay.rejoinHint': 'Dein letzter Raum wartet – mit deinem Verlauf.',
   'stay.rejoinMsgs': '{n} Nachrichten',
   'stay.rejoining': 'Verbinde erneut…',
+  'stale.title': 'Weitermachen, wo du aufgehört hast?',
+  'stale.resume': 'Übergabe fortsetzen',
+  'stale.startNew': 'Neu beginnen',
+  'stale.unlinked': 'Noch war kein Gerät beigetreten',
 
   // ── nearby device discovery ───────────────────────────────────────
   "nearby.hint": "Öffne ShareTexts auf deinem anderen Gerät und aktiviere dort Nearby.",
@@ -616,7 +620,7 @@ const de: Dict = {
   'nearby.why4': 'Nutze einen persönlichen Hotspot: aktiviere ihn und verbinde das andere Gerät damit.',
   'nearby.why5': 'Oder verbinde per Code, QR oder Link – das funktioniert immer.',
   'drop.send': 'Zum Senden ablegen',
-  'home.scanPhone': 'Mit dem Handy scannen',
+  'home.scanPhone': 'Scannen, um dieses Gerät zu verbinden',
   'drop.hint': 'Ein Raum öffnet sich, deine Dateien sind bereit',
   'nearby.recentTitle': 'Letzte Geräte',
   'nearby.trusted': 'Vertrautes Gerät',
