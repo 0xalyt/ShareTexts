@@ -164,7 +164,7 @@ async function browserChecks() {
   // exactly one h1, and the accessible sentence names the product's job.
   const homeH1s = await page.locator('h1').allTextContents();
   const homeH1 = (homeH1s[0] || '').replace(/\s+/g, ' ').trim();
-  ok('home renders hero H1', homeH1s.length === 1 && /share anything/i.test(homeH1), `${homeH1s.length} h1(s): “${homeH1.slice(0, 60)}”`);
+  ok('home renders hero H1', homeH1s.length === 1 && /(?:send|share) anything/i.test(homeH1), `${homeH1s.length} h1(s): “${homeH1.slice(0, 60)}”`);
   ok('home boots interactive (Send button)', await page.getByRole('button', { name: 'Send' }).first().isVisible().catch(() => false));
 
   await page.goto(BASE + '/docs', { waitUntil: 'networkidle' });

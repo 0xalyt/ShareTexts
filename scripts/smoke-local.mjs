@@ -163,9 +163,9 @@ try {
     const meta = (attr, name) =>
       html.match(new RegExp(`<meta ${attr}="${name}" content="([^"]*)"`))?.[1] ?? '';
     const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
-    out(/^ShareTexts: Share between devices$/.test(title),
+    out(/^Share Text, Links & Files Between Devices \| ShareTexts$/.test(title),
       'share title leads with the product', title);
-    out(/^ShareTexts: Share between devices$/.test(meta('property', 'og:title')),
+    out(/^Share Text, Links & Files Between Devices \| ShareTexts$/.test(meta('property', 'og:title')),
       'og:title leads with the product', meta('property', 'og:title'));
     const ogImage = meta('property', 'og:image');
     out(ogImage.startsWith('https://'), 'og:image is absolute', ogImage || 'absent');

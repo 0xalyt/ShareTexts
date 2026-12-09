@@ -313,6 +313,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // keep the composer believing a dead channel is listening.
   const destinationReady = session.partnerConnected
     && roomHasReadyRecipient(peers, activeDeviceId ? [activeDeviceId] : recipients, session.partnerConnected);
+  // A dead channel is not a missing destination. The durable outbox exists
+  // precisely so a message composed while the peer is away is honestly
+  // queued — stamped sending, never sent — and delivered when the link
+  // rebuilds. Disabling the composer whenever the channel drops would
+  // recreate the silent-destruction trap the outbox cured: the user typing
+  // into a dead room and losing the thought. So the composer asks a weaker
+  // question than the banner does — not "is somebody listening right now"
+  // but "is there anybody this message belongs to at all". A peer that
+  // disconnected, even one already evicted, is still a destination: the
+  // outbox will retry, and if the peer rejoins under a fresh seat the
+  // history sync carries the room's content to it regardless. Only a room
+  // nobody else has ever joined truly has no destination — a send there
+  // could never mean anything, and the empty-composer state says so.
+  const destinationExists = destinationReady
+    || others.length > 0
+    || activeDeviceId != null
+    || recipients.length > 0
+    || session.partnerConnected;
   // The banner is for SUSTAINED loss, never for a rejoin in flight — and the
   // honest distinguisher is time. During a reload-restore the links rebuild
   // in a few seconds; an intentional goodbye, a crash and a network drop all
@@ -1109,11 +1127,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     e?.preventDefault();
     if (sendingRef.current || !draftReady) return;
     if (!inputText.trim() && attachments.length === 0) return;
-    if (!destinationReady) {
-      // The named notice explains this destination; keep the draft without
-      // adding a second, urgent-looking connection warning on Enter.
+    if (!destinationExists) {
+      // Nobody has ever joined this room — a send here could never belong
+      // to anyone. Keep the draft silently; the composer's empty-room copy
+      // is already telling that story.
       return;
     }
+    // Past this point a dead channel is fine, by design: sendMessage drops
+    // the item into the durable outbox first and the wire second, so what
+    // is typed while the peer is away is honestly queued — never lost,
+    // never falsely stamped delivered.
     sendingRef.current = true;
     try {
     let queued = false;
@@ -2026,7 +2049,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 title: t('composer.title'),
               }}
               onSend={handleSend}
-              sendDisabled={!draftReady || !destinationReady || (!inputText.trim() && attachments.length === 0)}
+              sendDisabled={!draftReady || !destinationExists || (!inputText.trim() && attachments.length === 0)}
               sendLabel={t('composer.send')}
               sendTestId="send"
             />
