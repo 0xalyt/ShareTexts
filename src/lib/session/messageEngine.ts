@@ -184,6 +184,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const fileOfferStates = useRef(new Map<string, 'waiting' | 'receiving' | 'cancelled'>());
   const sourceFor = async (message: ChatMessage) => pendingFilesRef.current.get(message.id)
     ?? (message.attachment ? await getSendable(message.attachment.id) : null);
+  // Bytes recovered from the verified-receive store are Blobs: the store
+  // keeps bytes/checksum/type, while the filename lives in the message
+  // metadata. A resend still owes the peer a real file offer — including the
+  // name — so re-wrap those bytes instead of offering `undefined` and having
+  // the receiver correctly reject the malformed consent frame.
+  const fileForResend = (source: Blob, message: ChatMessage): File => {
+    if (source instanceof File && source.name) return source;
+    return new File([source], message.attachment?.name || 'file', {
+      type: source.type || message.attachment?.mimeType || 'application/octet-stream',
+      lastModified: message.timestamp,
+    });
+  };
   const cancelledRecipients = useRef(new Set<string>());
   const activeRecipientOps = useRef(new Set<string>());
   // Synchronous received-id ledger. The mirror above only updates on RENDER,
@@ -2286,8 +2298,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     activeRecipientOps.current.add(opId);
     try {
     const resendRoomId = deps.getRoomId();
-    const file = await sourceFor(msg)
+    const source = await sourceFor(msg)
       ?? (resendRoomId && msg.attachment ? await getReceivedFile(resendRoomId, msg.attachment.id, msg.attachment.checksum, msg.attachment.size) : null);
+    const file = source ? fileForResend(source, msg) : null;
     if (!file) {
       try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
       return;
