@@ -15,14 +15,18 @@
   <meta property="og:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
+  <meta property="og:image:type" content="image/jpeg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="How to send files from Windows to iPhone in a browser" />
   <meta name="twitter:description" content="Move photos, documents, videos, links, and files from a Windows PC to an iPhone without iTunes, a cable, or an account. Pair in a browser with a code." />
   <meta name="twitter:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
   <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=21" />
+  <script src="/guides/theme.js"></script>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
-  <script src="/guides/theme.js" defer></script>
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from Windows to iPhone","item":"https://sharetexts.online/windows-to-iphone"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do I need iTunes on Windows?","acceptedAnswer":{"@type":"Answer","text":"No. ShareTexts uses the browsers on both devices, not iTunes or device synchronization."}},{"@type":"Question","name":"Can I send a photo from the PC to the iPhone?","acceptedAnswer":{"@type":"Answer","text":"Yes. Choose the photo on the PC and send it. When it arrives on the iPhone, use the save or download control shown with the item."}},{"@type":"Question","name":"Does the iPhone need Safari?","acceptedAnswer":{"@type":"Answer","text":"Safari works, and another modern iPhone browser can also work. Keep the browser visible while the item arrives."}},{"@type":"Question","name":"Can I send text instead of a file?","acceptedAnswer":{"@type":"Answer","text":"Yes. Type or paste text into the same composer. Links, photos, videos, audio, and files use the same room."}},{"@type":"Question","name":"Is this the same as syncing?","acceptedAnswer":{"@type":"Answer","text":"No. ShareTexts moves the items you choose into a temporary room. It does not synchronize libraries or keep the devices paired forever."}}]}]}</script>
 </head>
 <body>
@@ -35,7 +39,6 @@
   </div></header>
   <main class="container">
     <article>
-      <p class="overline">Guide</p>
       <nav class="st-crumb" aria-label="Breadcrumb">
         <a href="/">ShareTexts</a>
         <span aria-hidden="true">›</span>
@@ -78,7 +81,7 @@
       <h3>Is this the same as syncing?</h3>
       <p>No. ShareTexts moves the items you choose into a temporary room. It does not synchronize libraries or keep the devices paired forever.</p>
 
-      <p><a href="/" class="cta">Open ShareTexts</a></p>
+      <p class="cta-row"><a href="/" class="cta">Open ShareTexts</a></p>
 
       <section class="related" aria-labelledby="related-guides">
         <h2 id="related-guides">Related guides</h2>
@@ -91,8 +94,45 @@
       </section>
     </article>
   </main>
-  <footer class="footer">
-    <p><a href="/">ShareTexts</a> · No app · No account · Your devices</p>
+  <footer class="footer-rich">
+    <div class="footer-grid">
+      <div>
+        <a href="/" class="footer-brand">
+          <img src="/brand/logo-glyph-orange.webp" alt="" width="20" height="20" />
+          ShareTexts
+        </a>
+        <p class="footer-blurb">Move text, photos and files between your own devices — phone to laptop, iPhone to Windows — in the browser you already have.</p>
+      </div>
+      <nav class="footer-col" aria-label="Use it">
+        <h2>Use it</h2>
+        <ul>
+          <li><a href="/">Open ShareTexts</a></li>
+          <li><a href="/#main-content">Share with a code</a></li>
+          <li><a href="/guides/temporary-spaces.html">Temporary Space</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Read">
+        <h2>Read</h2>
+        <ul>
+          <li><a href="/docs">Docs</a></li>
+          <li><a href="/guides/how-it-works.html">How it works</a></li>
+          <li><a href="/llms.txt">For developers</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Legal">
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="/guides/privacy.html">Privacy</a></li>
+          <li><a href="/terms">Terms of use</a></li>
+          <li><a href="https://x.com/0xalyt" target="_blank" rel="noopener noreferrer">Report a problem</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <p style="margin:0">© <span id="st-year">2026</span> ShareTexts · No app · No account · Your devices</p>
+      <a href="https://x.com/0xalyt" target="_blank" rel="noopener noreferrer" title="Maker: Garv — @0xalyt" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:inherit;min-height:32px"><img src="/brand/maker-garv.webp?v=2" alt="" width="24" height="24" loading="lazy" decoding="async" style="width:24px;height:24px;border-radius:999px;object-fit:cover;flex:0 0 auto;box-shadow:0 0 0 1px rgba(0,0,0,0.10)" /><span>@0xalyt</span></a>
+    </div>
+    <script>document.getElementById('st-year').textContent = new Date().getFullYear();</script>
   </footer>
 </body>
 </html>

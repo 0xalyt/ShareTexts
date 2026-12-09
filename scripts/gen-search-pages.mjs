@@ -12,6 +12,13 @@ import fs from 'node:fs';
 const ORIGIN = 'https://sharetexts.online';
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+// The answer-first pages use the same footer as the rest of the guide shell.
+// Lifting it at generation time keeps the utility, docs, legal, and maker links
+// in one place instead of maintaining a second footer copy here.
+const shell = fs.readFileSync('public/guides/how-to-transfer-files-between-devices.html', 'utf8');
+const shellFooter = shell.match(/<footer class="footer-rich">[\s\S]*?<\/footer>/)?.[0];
+if (!shellFooter) throw new Error('guide shell footer not found');
+
 const privacy = 'Live rooms are temporary and encrypted in transit. When a direct peer connection is not possible, encrypted traffic uses the relay. The service issues the room secret and could derive its key, so this is not a zero-knowledge promise. Save received files you want to keep.';
 
 const flow = (sendDevice, receiveDevice) => [
@@ -207,14 +214,18 @@ function head(page) {
   <meta property="og:image" content="${ORIGIN}/og/sharetext-og-icon-v6.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
+  <meta property="og:image:type" content="image/jpeg" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="${esc(page.title)}" />
   <meta name="twitter:description" content="${esc(page.description)}" />
   <meta name="twitter:image" content="${ORIGIN}/og/sharetext-og-icon-v6.jpg" />
   <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=21" />
+  <script src="/guides/theme.js"></script>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
-  <script src="/guides/theme.js" defer></script>
   <script type="application/ld+json">${JSON.stringify(graph)}</script>
 </head>`;
 }
@@ -237,7 +248,6 @@ function body(page) {
   </div></header>
   <main class="container">
     <article>
-      <p class="overline">Guide</p>
       <nav class="st-crumb" aria-label="Breadcrumb">
         <a href="/">ShareTexts</a>
         <span aria-hidden="true">›</span>
@@ -256,7 +266,7 @@ ${sections(page)}
       <h2>Questions people ask</h2>
 ${page.faq.map(([q, a]) => `      <h3>${esc(q)}</h3>\n      <p>${esc(a)}</p>`).join('\n')}
 
-      <p><a href="/" class="cta">Open ShareTexts</a></p>
+      <p class="cta-row"><a href="/" class="cta">Open ShareTexts</a></p>
 
       <section class="related" aria-labelledby="related-guides">
         <h2 id="related-guides">Related guides</h2>
@@ -266,9 +276,7 @@ ${page.related.map(([href, label]) => `          <a href="${href}">${esc(label)}
       </section>
     </article>
   </main>
-  <footer class="footer">
-    <p><a href="/">ShareTexts</a> · No app · No account · Your devices</p>
-  </footer>
+  ${shellFooter}
 </body>
 </html>
 `;
