@@ -3,6 +3,8 @@
 ShareTexts (https://sharetexts.online/) sends text, links, images, video and files between devices with a short code or QR. No account; content is encrypted in transit (not end-to-end, see `PROTOCOL.md`). React 19 + Vite + Tailwind v4 + Motion; a Cloudflare Worker in `worker/`. Merging to `main` deploys production.
 
 ## Read before changing anything people see
+0. `docs/owner-briefs/vision-and-feelings.md` and `docs/owner-briefs/design-references.md`: THE OWNER'S OWN WORDS — the vision, the standards, the references. These outrank everything except the gates. Read them first, every session.
+
 1. `docs/design-playbook/README.md`: the design standard, the 19 UX and motion principles mapped to this app, the rubric.
 2. `docs/design-playbook/PROMPTS.md`: ready-made task prompts (audit, browser marquee, landing, Allo, hero film, send/receive, sheets, glass, loading, speed).
 3. `docs/design-playbook/preetsuthar-lessons.md`: rendering, motion maths and typography details with source links.
