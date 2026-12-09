@@ -43,7 +43,13 @@ export interface Attachment {
   mimeType: string;
   encoding?: string; // 'utf-8' | 'binary' — protocol metadata (optional today)
   url?: string; // object URL for preview/download
-  status?: 'draft' | 'waiting' | 'preparing' | 'sending' | 'receiving' | 'interrupted' | 'resuming' | 'paused' | 'complete' | 'failed' | 'cancelled' | 'restoring';
+  /** 'requesting' = the recipient explicitly asked a peer for the bytes
+   *  behind a metadata-only bubble (history sync / reload restore) and the
+   *  answer has not started arriving yet. A user action is genuinely in
+   *  flight — unlike bare 'restoring', which only means "bytes are not on
+   *  this device". Never persists as-is: a reload kills the in-flight
+   *  request, so the persistence layer rewrites it to 'restoring'. */
+  status?: 'draft' | 'waiting' | 'preparing' | 'sending' | 'receiving' | 'interrupted' | 'resuming' | 'paused' | 'complete' | 'failed' | 'cancelled' | 'restoring' | 'requesting';
   progress?: number;
   /** Wall-clock moments for the honest transfer story: when bytes actually
    *  started moving (status left waiting/preparing) and when the transfer
@@ -59,12 +65,19 @@ export interface Attachment {
   /** Honest failure reason when a transfer can't complete.
    *  'resend-unavailable' = a restored file was re-requested but the peer no
    *  longer holds the bytes (e.g. it also reloaded) — the user must ask the
-   *  sender to send it again.
+   *  sender to send it again. Also used when every connected peer explicitly
+   *  answered that it does not hold the file.
    *  'checksum-mismatch' = the bytes arrived but don't match the original
    *  (corruption mid-flight) — retry restarts the transfer from zero.
    *  'source-unavailable' = this sender no longer has the original file and
-   *  must choose it again before sending a new copy. */
-  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable';
+   *  must choose it again before sending a new copy.
+   *  'resend-unreachable' = a byte re-request could not even be asked: no
+   *  link to any peer that might hold the file was open. Not a verdict on
+   *  the bytes — they may exist once a device is back.
+   *  'resend-no-answer' = the re-request left this device but no answer came
+   *  within the honest wait. Also not a verdict: the peer may be wedged or
+   *  the frame may have died with a flapping link. */
+  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable' | 'resend-unreachable' | 'resend-no-answer';
   /** Multi-recipient fan-out (sender side): one sub-transfer per recipient,
    *  each with its OWN real state. `transferIds` maps participant id → the
    *  fresh wire transfer id that recipient receives (fresh per recipient so

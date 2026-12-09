@@ -394,6 +394,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           const pm = pcmRef.current?.get(pid);
           return pm ? { bound: pm.boundId, dc: pm.getDataChannel()?.readyState ?? null } : null;
         },
+        // The live mesh link itself, for tests that must observe or adjust
+        // what summaries cannot carry (capability negotiation, wire state).
+        pcmPeer: (pid: string) => pcmRef.current?.get(pid) ?? null,
         recipients: () => recipientsRef.current,
         session: () => sessionRef.current,
       };

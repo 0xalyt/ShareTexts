@@ -257,6 +257,153 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    *  pacing — the end-of-stream re-offer converges the delta honestly. */
   const channelOpenCounts = useRef(new WeakMap<PeerManager, number>());
 
+  /* ==================== EXPLICIT BYTE RETRIEVAL ====================
+   * Metadata-only bubbles (history-sync placeholders and reload restores)
+   * fetch their bytes through the same resend_request machinery — but only
+   * ever on an explicit user action. One tap = one attempt that walks an
+   * ordered candidate list: the original author first, then every other
+   * live room peer, because any history-holding peer can serve — not just
+   * the author. A candidate is skipped only on PROOF it cannot serve: its
+   * explicit resend_unavailable answer, or a send that never left this
+   * device. A silent candidate is never followed by another ask — it may
+   * still be alive and about to serve, and two concurrent serves of one
+   * transfer id would double the bytes on the wire — so a no-answer wait
+   * ends the attempt honestly instead of compounding it. Terminal states:
+   *   - every connected peer definitively declined → resend-unavailable
+   *   - nobody could be asked at all               → resend-unreachable
+   *   - asked, silence                           → resend-no-answer
+   * Bytes arriving at any point hand the bubble to the ordinary transfer
+   * machinery and this state becomes irrelevant: the answer-wait timer
+   * re-checks the live status before doing anything. */
+  /** Generous upper bound for a metadata/offer round trip even on a relayed,
+   *  degraded link — the serving peer writes the first frame before any of
+   *  its byte-queue waiting, so a longer silence means the answer is not
+   *  coming, not that it is slow. */
+  const RETRIEVE_ANSWER_WAIT_MS = 20_000;
+  /** The tap IS the consent, so the serve's consent prompt is answered
+   *  automatically — scoped to the exact transfer id, consumed on first
+   *  use, and expired on a short leash: an offer arriving a minute later
+   *  is no longer obviously the serve the user asked for, and earns its
+   *  own prompt. Checksum verification still pins the bytes either way. */
+  const RETRIEVE_CONSENT_TTL_MS = 60_000;
+  interface PendingRetrieve {
+    roomId: string;
+    generation: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    /** Stays true while every skipped candidate answered with a definitive
+     *  negative — the only chain of evidence that justifies "no longer
+     *  available" over "couldn't reach". A send-failure never claims that. */
+    negativesOnly: boolean;
+    /** Peers already asked inside THIS chain. Send-failures land here (not
+     *  in the negative set — a dead write proves nothing about the bytes)
+     *  so the chain always makes progress and terminates. */
+    skips: Set<PeerManager>;
+  }
+  const pendingRetrieves = useRef(new Map<string, PendingRetrieve>());
+  /** Peers that answered resend_unavailable for one message — remembered
+   *  for the page life so re-taps never re-ask a definitive no. */
+  const retrieveNegativePeers = useRef(new Map<string, Set<PeerManager>>());
+  /** transfer id → consent expiry (ms epoch) for auto-answering the serve's
+   *  file offer — see the consent note above. */
+  const retrieveConsent = useRef(new Map<string, number>());
+
+  /** Ordered peers worth asking for one message's bytes: the author's link
+   *  first (it is the most likely byte-holder), then every other rostered
+   *  link, with the classic single peer as the catch-all. Dedupe is by
+   *  resolved PeerManager — in a classic room every id resolves to the same
+   *  one link. */
+  const resolveRetrievePeers = (msg: ChatMessage): PeerManager[] => {
+    const ordered: PeerManager[] = [];
+    const seen = new Set<PeerManager>();
+    const consider = (pm: PeerManager | null) => {
+      if (pm && !pm.isDestroyed() && !seen.has(pm)) { seen.add(pm); ordered.push(pm); }
+    };
+    if (msg.sender === 'partner' && msg.senderParticipantId) consider(getPeerForRecipient(msg.senderParticipantId));
+    for (const e of roomRoster.otherEntries()) consider(getPeerForRecipient(e.id));
+    consider(getPeer());
+    return ordered;
+  };
+
+  const endRetrieve = (messageId: string) => {
+    const pending = pendingRetrieves.current.get(messageId);
+    if (pending?.timer) clearTimeout(pending.timer);
+    pendingRetrieves.current.delete(messageId);
+  };
+
+  const failRetrieve = (messageId: string, note: 'resend-unavailable' | 'resend-unreachable' | 'resend-no-answer') => {
+    endRetrieve(messageId);
+    updateMessageAttachment(messageId, { status: 'failed', note, progress: 0 });
+  };
+
+  /** Ask the next untried candidate in the chain. Re-entry replaces the
+   *  attempt state: the caller is always the user's tap, a definitive
+   *  negative answer, or a provably undelivered write — never a parallel
+   *  second ask, so the wire can never carry two serves of one transfer. */
+  const askNextRetrieveCandidate = async (messageId: string, negativesOnly: boolean, skips: Set<PeerManager> = new Set()): Promise<void> => {
+    const generation = runtimeGeneration.current;
+    const roomId = deps.getRoomId();
+    const msg = getMessages().find(m => m.id === messageId);
+    if (!msg?.attachment || !roomId) { endRetrieve(messageId); return; }
+    const negatives = retrieveNegativePeers.current.get(messageId);
+    const candidates = resolveRetrievePeers(msg);
+    const untried = candidates.filter(pm => !negatives?.has(pm) && !skips.has(pm));
+    if (!untried.length) {
+      // Nobody left to ask. "No longer available" is claimed only when the
+      // chain is pure definitive negatives — anything else only proves the
+      // bytes could not be reached this time.
+      const allProvenNegative = negativesOnly && !!negatives && candidates.length > 0 && candidates.every(pm => negatives.has(pm));
+      failRetrieve(messageId, allProvenNegative ? 'resend-unavailable' : 'resend-unreachable');
+      return;
+    }
+    const pm = untried[0];
+    skips.add(pm);
+    const pending: PendingRetrieve = { roomId, generation, timer: null, negativesOnly, skips };
+    pendingRetrieves.current.set(messageId, pending);
+    updateMessageAttachment(messageId, { status: 'requesting', note: undefined });
+    let via: 'dc' | 'relay' | 'none' = 'none';
+    try { via = await pm.send(JSON.stringify({ kind: 'resend_request', id: messageId })); } catch { via = 'none'; }
+    if (pendingRetrieves.current.get(messageId) !== pending) return; // superseded or ended while the write was in flight
+    if (runtimeGeneration.current !== generation || deps.getRoomId() !== roomId) return;
+    if (via === 'none') {
+      // The frame provably never left this device — asking the next peer
+      // cannot duplicate anything. Not a byte verdict, so the chain loses
+      // its negativesOnly proof even if every other answer was a no.
+      void askNextRetrieveCandidate(messageId, false, skips);
+      return;
+    }
+    pending.timer = setTimeout(() => {
+      if (pendingRetrieves.current.get(messageId) !== pending) return;
+      if (runtimeGeneration.current !== generation || deps.getRoomId() !== roomId) return;
+      const st = getMessages().find(m => m.id === messageId)?.attachment?.status;
+      // Anything past the pre-byte states means an answer DID arrive (the
+      // offer's 'waiting', live 'receiving', completion, a wire failure) —
+      // the transfer machinery owns the story from there.
+      if (st !== 'requesting' && st !== 'restoring') { endRetrieve(messageId); return; }
+      failRetrieve(messageId, 'resend-no-answer');
+    }, RETRIEVE_ANSWER_WAIT_MS);
+  };
+
+  /** The peer says it cannot serve this file. Definitive for THAT peer —
+   *  never a verdict on the room — so the chain advances to the next
+   *  candidate. Only when the chain runs out of untried peers does the
+   *  bubble fail, with the honesty the evidence supports. */
+  const handleResendUnavailable = (messageId: string, pm: PeerManager) => {
+    const pending = pendingRetrieves.current.get(messageId);
+    if (!pending) {
+      // No user-initiated retrieve in flight: this answers an automatic
+      // restore re-request — the long-standing honest terminal failure.
+      updateMessageAttachment(messageId, { status: 'failed', note: 'resend-unavailable' });
+      return;
+    }
+    endRetrieve(messageId);
+    let neg = retrieveNegativePeers.current.get(messageId);
+    if (!neg) { neg = new Set(); retrieveNegativePeers.current.set(messageId, neg); }
+    neg.add(pm);
+    // A negative answer keeps the chain's purity whatever it was: the
+    // skipped peer is proof-shaped, unlike a dead write.
+    void askNextRetrieveCandidate(messageId, pending.negativesOnly, pending.skips);
+  };
+
   const receivedIntegrityRef = useRef(new ReceivedFileIntegrity(
     (message, checksum) => updateMessageAttachment(message.id, { checksum }),
     async (message, expected, actual, blob) => {
@@ -607,7 +754,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     };
     if (r.status === 'cancelled') return { ...base, status: 'cancelled' as const, progress: 0 };
     if (r.status === 'failed') {
-      const note = r.note === 'resend-unavailable' || r.note === 'checksum-mismatch' || r.note === 'source-unavailable' ? r.note : undefined;
+      const note = r.note === 'resend-unavailable' || r.note === 'resend-unreachable' || r.note === 'resend-no-answer' || r.note === 'checksum-mismatch' || r.note === 'source-unavailable' ? r.note : undefined;
       return { ...base, status: 'failed' as const, progress: 0, ...(note ? { note } : {}) };
     }
     return { ...base, status: 'restoring' as const, progress: 0 };
@@ -793,6 +940,17 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }) }));
     };
     pm.onFileOffer = (offer, respond) => {
+      // A byte retrieval the user explicitly asked for carries its consent
+      // with it: the Retrieve tap IS the answer, so the offer sheet would
+      // only ask the same question twice. Scoped to the exact transfer id,
+      // consumed once, valid for a short leash — anything else keeps the
+      // consent sheet. Integrity pinning is unaffected: the checksum verdict
+      // still decides whether the arriving bytes are the file.
+      const consentExpiry = retrieveConsent.current.get(offer.transferId);
+      if (consentExpiry !== undefined) {
+        retrieveConsent.current.delete(offer.transferId);
+        if (Date.now() <= consentExpiry) { respond(true); return; }
+      }
       offerStatus(offer.transferId, 'waiting');
       addFileOffer({ ...offer, name: sanitizeFilename(offer.name), sender: sanitizeDeviceName(pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name || ''), respond });
     };
@@ -851,7 +1009,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         // previously received (its bytes died with the page), or tells us it
         // no longer holds the bytes so we can fail honestly instead of waiting.
         if (parsed.kind === 'resend_request') { void handleResendRequest(parsed.id, pm); return; }
-        if (parsed.kind === 'resend_unavailable') { updateMessageAttachment(parsed.id, { status: 'failed', note: 'resend-unavailable' }); return; }
+        if (parsed.kind === 'resend_unavailable') { handleResendUnavailable(parsed.id, pm); return; }
         // OD-4: typing is a control frame, never content. Nothing is stored or
         // logged; the receiver keeps it only as long as its TTL allows.
         if (parsed.kind === 'typing') {
@@ -906,6 +1064,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
                   // A disk restore becomes a live receive once peer metadata
                   // arrives, including resends that reuse the same attempt.
                   const restarted = m.attachment.status === 'restoring'
+                    || m.attachment.status === 'requesting'
                     || parsed.attachment.id !== m.attachment.id
                     || (attempt > (m.attachment.attempt ?? 0) && m.attachment.status !== 'complete');
                   return {
@@ -2106,7 +2265,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const classicServe = msg?.sender === 'me' && !!pm.boundId
       && messagePeerIds(msg, getPeer()?.boundId).includes(pm.boundId);
     const syncServe = !!pm.boundId && outgoingSyncs.current.has(pm);
-    if (!msg?.attachment || !pm.boundId || (!classicServe && !syncServe)) return;
+    const authorized = !!pm.boundId && (classicServe || syncServe);
+    if (!msg?.attachment) {
+      // This device simply does not know the bubble. The requester already
+      // holds the id (it is their own history), so the honest negative
+      // leaks nothing — and it ends their wait fast instead of leaving the
+      // full no-answer timeout to run.
+      if (authorized) {
+        try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
+      }
+      return;
+    }
+    if (!authorized) return;
     const rid = pm.boundId;
     const wireId = msg.attachment.transferIds?.[rid] || msg.attachment.id;
     // Automatic recovery and repeated requests must not compete for the
@@ -2157,22 +2327,40 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const retryTransfer = async (messageId: string) => {
     const msg = getRenderMessages().find(m => m.id === messageId);
     if (!msg?.attachment) return;
-    const participantId = msg.sender === 'partner' ? msg.senderParticipantId : messagePeerIds(msg, getPeer()?.boundId)[0];
-    const pm = participantId ? getPeerForRecipient(participantId) : getPeer();
-    if (!pm) return;
-    // Receiver-side recovery: the peer said it no longer holds the bytes, or
-    // we restored this file and never got it back — ask again now. For a
-    // checksum mismatch the partial receive must be discarded so the resend
-    // restarts from zero instead of the corrupted position.
-    if (msg.sender === 'partner' && (msg.attachment.note === 'resend-unavailable' || msg.attachment.status === 'restoring' || msg.attachment.note === 'checksum-mismatch')) {
+    // Receiver-side byte retrieval: the peer said it no longer holds the
+    // bytes, or this bubble is a metadata-only placeholder (synced history,
+    // or a reload restore the user is retrying) — ask for them now. The
+    // retrieve state machine owns the asking: candidate order, provable
+    // advancement, bounded waiting, honest terminal failure. It runs BEFORE
+    // the single-peer resolution below on purpose: the whole point of the
+    // chain is that the original sender may be gone while another room peer
+    // still holds the bytes. Synced copies of OWN files take the same path —
+    // their bytes live on room peers this device no longer holds either.
+    // For a checksum mismatch the partial receive must be discarded so the
+    // resend restarts from zero instead of the corrupted position.
+    if ((msg.sender === 'partner' || msg.synced) && (
+      msg.attachment.note === 'resend-unavailable'
+      || msg.attachment.note === 'resend-unreachable'
+      || msg.attachment.note === 'resend-no-answer'
+      || msg.attachment.status === 'restoring'
+      || msg.attachment.status === 'requesting'
+      || msg.attachment.note === 'checksum-mismatch'
+    )) {
+      if (pendingRetrieves.current.has(messageId)) return; // one tap = one attempt; the timer owns the wait
       if (msg.attachment.note === 'checksum-mismatch') {
         clearTransferState(msg.attachment.id);
         diag('transfer.restart', true, msg.attachment.name);
       }
-      updateMessageAttachment(messageId, { status: 'restoring', note: undefined });
-      try { await pm.send(JSON.stringify({ kind: 'resend_request', id: messageId })); } catch { /* channel gone */ }
+      // The tap is consent to receive exactly these bytes: the serve's
+      // offer would ask the same question a second time, so it is answered
+      // automatically — scoped to this transfer id, once, on a short leash.
+      retrieveConsent.current.set(msg.attachment.id, Date.now() + RETRIEVE_CONSENT_TTL_MS);
+      void askNextRetrieveCandidate(messageId, true);
       return;
     }
+    const participantId = msg.sender === 'partner' ? msg.senderParticipantId : messagePeerIds(msg, getPeer()?.boundId)[0];
+    const pm = participantId ? getPeerForRecipient(participantId) : getPeer();
+    if (!pm) return;
     const generation = runtimeGeneration.current;
     // A new explicit Retry clears an earlier cancellation before restoring
     // bytes; a NEW Cancel during the await still wins below.
@@ -2280,6 +2468,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     pushBuffersRef.current.clear();
     receivedIntegrityRef.current.clear();
     localRestores.current.clear();
+    for (const pending of pendingRetrieves.current.values()) { if (pending.timer) clearTimeout(pending.timer); }
+    pendingRetrieves.current.clear();
+    retrieveNegativePeers.current.clear();
+    retrieveConsent.current.clear();
   }, []);
 
   /**

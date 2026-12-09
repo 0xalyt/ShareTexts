@@ -194,6 +194,13 @@ export function sanitizeStoredMessages(msgs: ChatMessage[] | undefined): ChatMes
       a.status = 'restoring';
       a.progress = 0;
     }
+    // 'requesting' is a pre-byte runtime state owned by the retrieve
+    // machine's timers — none of which survive a reload. At rest the truth
+    // is 'restoring': the bytes are not here and nothing is in flight.
+    if (a.status === 'requesting') {
+      a.status = 'restoring';
+      a.progress = 0;
+    }
     return { ...m, attachment: a };
   });
 }
