@@ -16,6 +16,7 @@ export function OverlaySheet({
   children,
   testId,
   keepMounted = false,
+  returnFocusTo,
 }: {
   open: boolean;
   onClose(): void;
@@ -27,6 +28,8 @@ export function OverlaySheet({
   labelledBy?: string;
   children: React.ReactNode;
   testId?: string;
+  /** Restore focus somewhere other than the element focused when the sheet opened. */
+  returnFocusTo?: () => HTMLElement | null;
   /**
    * Keep the children mounted while the sheet is closed, inside an inert
    * hidden host. For content that IS the work — nearby discovery keeps
@@ -40,11 +43,12 @@ export function OverlaySheet({
     <Sheet
       open={open}
       onClose={onClose}
-      label={labelledBy ? undefined : label}
+      label={label}
       labelledBy={labelledBy}
       maxWidth={maxWidth}
       testId={testId}
       keepMounted={keepMounted}
+      returnFocusTo={returnFocusTo}
     >
       {children}
     </Sheet>

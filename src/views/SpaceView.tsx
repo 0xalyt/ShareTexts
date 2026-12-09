@@ -454,7 +454,7 @@ function enterSpace(spaceId: string, token: string) {
 
 // ── create sheet ──────────────────────────────────────────────────────────
 
-export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): void }) {
+export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boolean; onClose(): void; returnFocusTo?: () => HTMLElement | null }) {
   const { t, lang } = useI18n();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -539,7 +539,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
   };
 
   return (
-    <OverlaySheet open={open} onClose={onClose} label={t('space.createHeading')} maxWidth={460} testId="space-create">
+    <OverlaySheet open={open} onClose={onClose} label={t('space.createHeading')} maxWidth={460} testId="space-create" returnFocusTo={returnFocusTo}>
       <h2 className="text-[17px] font-medium text-apple-ink dark:text-white tracking-[-0.01em]">{t('space.createHeading')}</h2>
         <p className="mt-1.5 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('space.createSub')}</p>
 
@@ -660,7 +660,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
 
 // ── join sheet ────────────────────────────────────────────────────────────
 
-export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; onClose(): void; initialCode?: string }) {
+export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { open: boolean; onClose(): void; initialCode?: string; returnFocusTo?: () => HTMLElement | null }) {
   const { t } = useI18n();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -737,7 +737,7 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
   };
 
   return (
-    <OverlaySheet open={open} onClose={onClose} label={t('space.joinTitle')} maxWidth={420} testId="space-join">
+    <OverlaySheet open={open} onClose={onClose} label={t('space.joinTitle')} maxWidth={420} testId="space-join" returnFocusTo={returnFocusTo}>
       <h2 className="text-[17px] font-medium text-apple-ink dark:text-white tracking-[-0.01em]">{t('space.joinTitle')}</h2>
         <p className="mt-1.5 text-[13px] text-apple-ink-muted dark:text-white/65">{t('space.joinSub')}</p>
         <input

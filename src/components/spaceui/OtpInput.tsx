@@ -318,12 +318,15 @@ export function OtpInput({
   // The active cell — the one wearing the dark outline — is the first empty
   // slot, or the last slot while a full code is being edited in place.
   const activeIndex = slots.findIndex((slot) => !slot);
+  const entryIndex = activeIndex === -1 ? length - 1 : activeIndex;
+  const tabbableIndex = focused ?? entryIndex;
 
   return (
     <div
       data-slot="otp-input"
       data-status={status}
       data-testid="join-code-input"
+      role="group"
       dir="ltr"
       className={cn('relative w-full flex justify-center', className)}
       {...props}
@@ -396,7 +399,11 @@ export function OtpInput({
                 onKeyDown={(event) => handleKeyDown(index, event)}
                 onPaste={(event) => handlePaste(index, event)}
                 onPointerDown={(event) => handlePointerDown(index, event)}
-                onFocus={(event) => event.target.select()}
+                onFocus={(event) => {
+                  editingAt.current = index;
+                  event.target.select();
+                }}
+                tabIndex={index === tabbableIndex ? 0 : -1}
                 type={mask ? 'password' : 'text'}
                 inputMode={numeric ? 'numeric' : 'text'}
                 autoCapitalize={numeric ? undefined : 'characters'}
@@ -465,8 +472,8 @@ export function OtpInput({
                     <motion.span
                       aria-hidden
                       data-slot="otp-input-caret"
-                      animate={{ opacity: [1, 1, 0, 0] }}
-                      transition={BLINK}
+                      animate={reduceMotion ? { opacity: 1 } : { opacity: [1, 1, 0, 0] }}
+                      transition={reduceMotion ? { duration: 0 } : BLINK}
                       className={cn(
                         'absolute w-[2px] rounded-full bg-apple-ink dark:bg-white',
                         flat ? 'h-6' : scale.caret,

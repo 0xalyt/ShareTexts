@@ -139,6 +139,37 @@ import { discardComposerIntent } from '../lib/composerIntent';
 type PanelMode = 'idle' | 'sending' | 'receiving' | 'connecting' | 'connected';
 const EASE = [0.22, 1, 0.36, 1] as const;
 
+function focusMainContent(event: React.MouseEvent<HTMLAnchorElement>) {
+  const target = document.getElementById('main-content');
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+}
+
+type TaskOpener = {
+  element: HTMLElement | null;
+  testId: string | null;
+  fallbackTestId: 'home-send' | 'home-receive';
+};
+
+function captureTaskOpener(fallbackTestId: TaskOpener['fallbackTestId']): TaskOpener {
+  const active = visibleActiveElement();
+  const labelled = active?.closest('[data-testid]') as HTMLElement | null;
+  return { element: active, testId: labelled?.dataset.testid ?? null, fallbackTestId };
+}
+
+function visibleByTestId(testId: string): HTMLElement | null {
+  const el = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  return el?.isConnected && el.getClientRects().length > 0 ? el : null;
+}
+
+function visibleActiveElement(): HTMLElement | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body && active.isConnected && active.getClientRects().length > 0
+    ? active
+    : null;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Tiny hooks                                                        */
 /* ------------------------------------------------------------------ */
@@ -225,6 +256,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // /space/create and /space/join land here with the right sheet already
   // open — the code entry point IS the app, not a dead end.
   const [spaceSheet, setSpaceSheet] = useState<null | 'create' | 'join' | 'choose'>(initialSpaceSheet ?? null);
+  const spaceReturnFocusRef = useRef<HTMLElement | null>(null);
+  const spaceReturnFocus = useCallback(() => {
+    const remembered = spaceReturnFocusRef.current;
+    if (remembered?.isConnected && remembered.getClientRects().length > 0) return remembered;
+    return visibleByTestId('home-space');
+  }, []);
   // Nearby moved into a sheet (§18): discovery keeps running underneath, the
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
@@ -681,8 +718,29 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // the user chose next — the F25 cancel→receive→join probe showed it eat a
   // valid join outright. A ref closes the same-tick window.
   const creatingRef = useRef(false);
+  const taskOpenerRef = useRef<TaskOpener | null>(null);
+  const restoreTaskOpenerRef = useRef<TaskOpener | null>(null);
+
+  // Pairing and connecting screens replace the landing control that opened
+  // them, so the focus trap pattern cannot discover that control on Cancel.
+  // Capture it on entry and restore it after the landing screen remounts.
+  useEffect(() => {
+    if (panelMode !== 'idle' || !restoreTaskOpenerRef.current) return;
+    const opener = restoreTaskOpenerRef.current;
+    restoreTaskOpenerRef.current = null;
+    const raf = requestAnimationFrame(() => {
+      const remembered = opener.element;
+      const target = (remembered?.isConnected && remembered.getClientRects().length > 0 ? remembered : null) ||
+        (opener.testId && visibleByTestId(opener.testId)) ||
+        visibleByTestId(opener.fallbackTestId);
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [panelMode]);
+
   const handleSend = useCallback(async () => {
     if (creatingRef.current || isCreating) return;
+    taskOpenerRef.current = captureTaskOpener('home-send');
     creatingRef.current = true;
     productEvent('product.first_interaction');
     productEvent('product.method_code'); // Send = create room → the code/QR/link path
@@ -724,6 +782,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // empty capsule — a previous attempt's in-flight or accepted state must
   // never carry over into the new one.
   const handleReceive = useCallback(() => {
+    taskOpenerRef.current = captureTaskOpener('home-receive');
     landingInvitation.cancel();
     productEvent('product.first_interaction');
     clearAcceptBeat();
@@ -1001,8 +1060,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     delete pending.__stHomeDropFiles;
     delete pending.__stPendingIntentText;
     clearAcceptBeat();
+    if (panelMode === 'sending' || panelMode === 'receiving' || panelMode === 'connecting') {
+      restoreTaskOpenerRef.current = taskOpenerRef.current;
+    }
     setPanelMode('idle'); abandonSession(); setCreateError(null); setIsCreating(false); setJoinError(null); setIsJoining(false);
-  }, [abandonSession, clearAcceptBeat]);
+  }, [panelMode, abandonSession, clearAcceptBeat]);
   // Dismiss the connecting overlay. The creator goes back to their pairing
   // screen (the room stays open — the peer can still connect); the joiner
   // abandons and can enter a fresh code.
@@ -1082,6 +1144,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     joinAbortRef.current++;
     clearAcceptBeat();
     setIsJoining(false);
+    restoreTaskOpenerRef.current = taskOpenerRef.current;
     setPanelMode('idle'); abandonSession(); setJoinError(null);
   }, [session.isCreator, abandonSession, clearAcceptBeat]);
 
@@ -1180,6 +1243,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           reach the page every single time. */}
       <a
         href="#main-content"
+        onClick={focusMainContent}
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-apple-ink focus:px-4 focus:text-[13px] focus:font-medium focus:text-white focus:outline-none dark:focus:bg-white dark:focus:text-apple-ink"
       >
         {t('app.skip')}
@@ -1405,7 +1469,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   unread={hop?.unread ?? 0} savedLabel={savedNavLabel}
                   onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
                   onSaved={trigger => openSaved(trigger)}
-                  onSpaces={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  onSpaces={(trigger) => { spaceReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
                   onSettings={() => setShowSettings(true)}
                 />
               </div>
@@ -2155,6 +2219,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       {headerNode}
       <main
         id="main-content"
+        tabIndex={-1}
         className="relative z-10 flex flex-col"
       >
         {hasMultiple && <RoomRail className="mx-auto w-full max-w-md px-6 py-4" />}
@@ -2217,7 +2282,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             if (open) { setSpaceSheet(null); setNearbySheet(false); setShowQRScan(false); }
             setCmdOpen(open);
           }}
-          onSpace={(which) => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
+          onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
         />
       </Suspense>
@@ -2287,6 +2352,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     right under the header on every phone height. */}
                 <div
                   id="main-content"
+                  tabIndex={-1}
                   className={`flex-1 flex flex-col justify-start px-5 sm:px-6 pb-8 min-h-0 ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-8'}`}
                 >
                   {hasMultiple && <RoomRail className="mb-5" />}
@@ -2472,7 +2538,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       </OverlaySheet>
       {/* Temporary Space chooser — the two verbs and the recents that used to
           live in the hero, one level down. */}
-      <OverlaySheet open={spaceSheet === 'choose'} onClose={() => setSpaceSheet(null)} label={t('space.entryTitle')} labelledBy="space-sheet-title" maxWidth={420} testId="space-sheet">
+      <OverlaySheet open={spaceSheet === 'choose'} onClose={() => setSpaceSheet(null)} label={t('space.entryTitle')} labelledBy="space-sheet-title" maxWidth={420} testId="space-sheet" returnFocusTo={spaceReturnFocus}>
         <div className="flex flex-col">
           {/* Every sheet says what it is. This one used to start straight into
               two rows under a floating ✕, which read as a stray popover. */}
@@ -2493,8 +2559,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         </div>
       </OverlaySheet>
       <Suspense fallback={null}>
-        <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} />
-        <SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} />
+        <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} returnFocusTo={spaceReturnFocus} />
+        <SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} returnFocusTo={spaceReturnFocus} />
       </Suspense>
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <ConfirmSheet
