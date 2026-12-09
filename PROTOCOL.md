@@ -429,12 +429,13 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
 
 ### Deployment topology
 - **Worker**: one SQLite Durable Object per space (`SPACES` binding) holds
-  metadata/items/membership; files live in R2 (`SPACE_BUCKET`), keys
-  `spaces/<spaceId>/<itemId>/object`. Absent bucket binding → spaces degrade
-  honestly to text-only (503 on file routes), never fake success.
-- The public Space UI currently accepts text and links only
-  (`FEATURE_SPACE_FILES` in `src/lib/space/capabilities.ts`). The file
-  endpoints below describe backend capabilities, not a public UI feature.
+  metadata/items/membership. Text rows and direct-upload chunks can live in
+  Durable Object storage; R2 (`SPACE_BUCKET`) is used for object storage when
+  bound, keys `spaces/<spaceId>/<itemId>/object`. Direct file uploads are
+  always available up to the DO-backed 90 MiB per-file cap; multipart uploads
+  above that threshold require the bucket binding.
+- The public Space UI accepts text, links, and files
+  (`FEATURE_SPACE_FILES` in `src/lib/space/capabilities.ts`).
 - **Dev/self-hosted** (`tsx server.ts`): `src/lib/space/devSpaceBackend.ts`
   serves the IDENTICAL REST contract; files land on disk under `.spaces/`,
   live updates ride a dedicated socket.io namespace `/space-live`.
@@ -455,10 +456,13 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
   No other roles.
 
 ### Uploads & downloads
-- ≤90 MB: one streaming PUT (browser streams the File; worker streams to R2).
-- >90 MB: resumable multipart — 8 MiB parts (×4 growth, 512 MiB cap, ≤10k
-  parts), server-recorded part numbers/etags, per-part retry, bounded client
-  concurrency (3), pause/resume/cancel, `/items/file/status` for resume.
+- ≤90 MiB: one streaming PUT. With no R2 bucket, the worker stores bounded
+  chunks in Durable Object storage; with R2, it can stream to object storage.
+- >90 MiB: resumable multipart when R2 is bound — 8 MiB parts (×4 growth,
+  512 MiB cap, ≤10k parts), server-recorded part numbers/etags, per-part retry,
+  bounded client concurrency (3), pause/resume/cancel, `/items/file/status` for
+  resume. Without R2 these larger uploads are unavailable rather than silently
+  downgraded.
 - SHA-256 computed client-side (incremental, chunked) and verified SERVER-side
   before an item goes READY; mismatch → never published. Only READY items are
   listable/downloadable.

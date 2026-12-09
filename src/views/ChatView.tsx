@@ -65,6 +65,7 @@ const SavedItemsOverlay = React.lazy(() => import('../components/SavedItemsOverl
  *  Ctrl everywhere else (the handlers accept either). */
 const modKey = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? '⌘' : 'Ctrl';
 const ATTACHMENT_FILE_LIMIT_BYTES = 4 * 1024 * 1024 * 1024;
+const ATTACHMENT_FILE_LIMIT_LABEL = `${ATTACHMENT_FILE_LIMIT_BYTES / (1024 ** 3)} GiB`;
 
 type FolderJob = {
   phase: FolderArchivePhase;
@@ -820,7 +821,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         notice = t('attach.largeImage', { name: file.name });
       }
       if (file.size > ATTACHMENT_FILE_LIMIT_BYTES) {
-        notice = t('attach.tooLarge', { name: file.name });
+        notice = t('attach.tooLarge', { name: file.name, size: ATTACHMENT_FILE_LIMIT_LABEL });
         continue;
       }
       accepted.push({

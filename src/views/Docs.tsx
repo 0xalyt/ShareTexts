@@ -43,9 +43,9 @@ function CodeBlock({ code, language = 'bash' }: { code: string; language?: strin
     return () => window.clearTimeout(timer);
   }, [status]);
   return (
-    <div className="relative rounded-[12px] bg-night-800 dark:bg-night-950 border border-white/[0.08] overflow-hidden">
+    <div className="relative rounded-xl bg-night-800 dark:bg-night-950 border border-white/[0.08] overflow-hidden">
       <div className="flex items-center justify-between px-4 py-2 border-b border-white/[0.08]">
-        <span className="text-[12px] font-medium text-white/40">{language}</span>
+        <span className="text-xs font-medium text-white/60">{language}</span>
         <button
           onClick={async () => {
             try {
@@ -62,7 +62,7 @@ function CodeBlock({ code, language = 'bash' }: { code: string; language?: strin
         </button>
       </div>
       <span role="status" className="sr-only">{status === 'copied' ? 'Code copied to clipboard.' : status === 'error' ? 'Could not copy. Select the code and copy it manually.' : ''}</span>
-      <pre className="p-4 overflow-x-auto overscroll-x-contain text-[13px] leading-relaxed text-white/70 font-mono">
+      <pre className="p-4 overflow-x-auto overscroll-x-contain text-sm leading-relaxed text-white/70 font-mono">
         <code>{code}</code>
       </pre>
     </div>
@@ -70,7 +70,7 @@ function CodeBlock({ code, language = 'bash' }: { code: string; language?: strin
 }
 
 function Chapter({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
-  return <div className="docs-copy"><header><h2 className="st-display text-[34px]">{title}</h2><p>{intro}</p></header>{children}</div>;
+  return <div className="docs-copy"><header><h2 className="st-display text-3xl">{title}</h2><p>{intro}</p></header>{children}</div>;
 }
 
 function Steps({ items }: { items: { title: string; text: string }[] }) {
@@ -81,7 +81,7 @@ function OverviewSection() {
   return (
     <div className="docs-copy">
       <header>
-        <h1 className="st-display text-[34px]">Move something to your other device.</h1>
+        <h1 className="st-display text-3xl">Move something to your other device.</h1>
         <p>A link on your phone, a photo for your laptop, a file for someone else. Choose how you want to share.</p>
       </header>
       <div className="guide-shortcuts">
@@ -152,7 +152,7 @@ function SpacesSection() {
     <Steps items={[
       { title: 'Create a space', text: 'Open the space creation page. Choose or generate an eight-character code and choose a lifetime, from 6 hours to 7 days.' },
       { title: 'Share its code or link', text: 'Give the invitation only to people you want in the space. They can open the space join page and enter the eight-character code.' },
-      { title: 'Add content and save copies', text: 'Members can add text and links. File uploads are not currently available in Temporary Spaces; use a live room to send a file. Copy anything you need before the space closes. The creator does not need to keep a tab open.' },
+      { title: 'Add content and save copies', text: 'Members can add text, links, and files. Files up to 90 MiB each work through the built-in storage path; larger multipart uploads depend on object-storage configuration. Copy anything you need before the space closes. The creator does not need to keep a tab open.' },
     ]} />
     <p><a href="/space/create">Create a space</a> · <a href="/space/join">Join with a space code</a></p>
     <h3>Access ends when the space closes</h3>
@@ -170,10 +170,10 @@ function HopSection() {
       { title: 'Compare before approving', text: 'Check that both screens show the same four emoji. Approve only a device you recognize. If the comparison differs, stop and create a new invitation.' },
     ]} />
     <h3>Send after linking</h3>
-    <p>Open Hop to send text or a file to your linked devices. A device can collect waiting items when it returns online. Check the delivery state rather than assuming an offline device has received the item.</p>
+    <p>Open Hop to send text or a file to your linked devices. Each item can be up to 190 MiB. A device can collect waiting items when it returns online. Check the delivery state rather than assuming an offline device has received the item.</p>
     <h3>What waits on the server</h3>
     <p>Your browser encrypts each item before sending it. An encrypted copy can wait up to 30 days for your other devices. Clearing ShareTexts data from your browser may mean you need to link the device again.</p>
-    <p><a href="#privacy">Compare all storage modes</a> · <a href="#troubleshooting">Fix a linking problem</a></p>
+    <p><a href="/guides/hop-linked-devices.html">Read the Hop guide</a> · <a href="#privacy">Compare all storage modes</a> · <a href="#troubleshooting">Fix a linking problem</a></p>
   </Chapter>;
 }
 
