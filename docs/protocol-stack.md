@@ -129,6 +129,46 @@ vocabularies underneath.
   proven by scanning server storage; "crash-resumable" is a layer-5
   property proven byte-for-byte by `npm run test:resume`.
 
+
+## The intellectual lineage — results this design stands on
+
+The layers are new only in arrangement. Each one rests on a published,
+battle-tested result, and naming them is not decoration: it tells the next
+engineer *why* the machinery is shaped exactly this way and no other.
+
+- **The end-to-end argument** (Saltzer, Reed & Clark, 1981). A function can
+  only be completely implemented with the knowledge and help of the
+  application at the endpoints — the network cannot do it for you. This is
+  why delivery honesty lives in the room's endpoints (the durable outbox,
+  the receipt protocol) and never in the transport: a data channel that
+  accepts bytes has told you nothing about arrival, exactly as the paper
+  predicts. Layer 5's receipts exist because layer 2 cannot mean them.
+- **Exactly-once effect from at-least-once delivery** (the standard
+  distributed-systems construction). True exactly-once delivery is
+  impossible over an unreliable channel — but exactly-once *effect* is not:
+  retry freely, deduplicate by stable identifier at the receiver. Every
+  message id, every resume floor, every haveIds set in the sync protocol is
+  this construction wearing work clothes.
+- **The Two Generals Problem** (Akkoyunlu, Ekanadham & Huber, 1975). No
+  protocol can guarantee agreement across an unreliable channel in bounded
+  time. Consequence, not trivia: the system must have terminal failure
+  states — a message that cannot be confirmed after bounded effort must be
+  allowed to *fail*, visibly, rather than spin forever. The failure
+  vocabulary at every layer is the Two Generals accepted with grace.
+- **TCP's machinery and TCP's mistake.** Sequence numbers, cumulative
+  acknowledgement, retransmission — the per-recipient lanes are TCP's
+  inventory at message granularity. But lanes are per-recipient because
+  TCP's head-of-line blocking is the cautionary tale: one recipient's dead
+  channel must never hold another recipient's messages hostage.
+- **Lamport ordering** (1978). Within a room, what matters is per-sender
+  causal order, not global wall-clock consensus — which is why the history
+  sync can order by timestamp honestly, and why its documented edge
+  (cross-device clock skew reordering same-moment messages cosmetically)
+  is a known Lamport-shaped limitation rather than a bug.
+
+None of this is claimed as novelty. The novelty is the assembly: these
+results, applied with discipline, in a browser tab, with no account.
+
 ## The honest relationship to OSI and TCP/IP
 
 ShareTexts does not implement TCP/IP — it *rests* on it, the way every web
