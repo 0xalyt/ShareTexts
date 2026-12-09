@@ -29,6 +29,7 @@ import { useTransferWakeLock } from './session/wakeLock';
 import { discardComposerIntent } from './composerIntent';
 import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
 import { advanceTransferActivity, isActiveTransfer } from './roomTransferActivity';
+import { revokeTrackedObjectUrl } from './objectUrlBlobs';
 
 interface SessionContextValue {
   session: SessionState;
@@ -1693,7 +1694,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     for (const m of messagesRef.current) {
       if (m.attachment?.url) {
-        try { URL.revokeObjectURL(m.attachment.url); } catch { /* noop */ }
+        try { revokeTrackedObjectUrl(m.attachment.url); } catch { /* noop */ }
       }
     }
     // 5. Clear localStorage FIRST — this prevents auto-resume on next load.

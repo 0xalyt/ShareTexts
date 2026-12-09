@@ -32,6 +32,7 @@ import { recordTransferBytes } from '../pairing';
 import { normalizePastedText } from '../textFidelity';
 import { sha256Hex } from './fileIntegrity';
 import { ReceivedFileIntegrity } from './receivedFileIntegrity';
+import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../objectUrlBlobs';
 // Multi-device fan-out: one logical share → N independent per-recipient
 // transfers, scheduled through a bounded bulk-lane scheduler so a big send
 // never opens dozens of encryption pipelines at once (and text keeps its
@@ -301,7 +302,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       if (!pending) {
         pending = getReceivedFile(roomId, a.id, a.checksum, a.size).then(blob => {
           if (!blob || deps.getRoomId() !== roomId || runtimeGeneration.current !== generation || localRestores.current.get(key) !== pending || !getMessages().some(item => item.id === m.id)) return false;
-          const url = URL.createObjectURL(blob);
+          const url = createTrackedObjectUrl(blob);
           updateMessageAttachment(m.id, { status: 'complete', progress: 1, verified: true, url, note: undefined });
           return true;
         });
@@ -399,7 +400,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
           const blob = new Blob([bytes], { type: buf.mimeType });
-          const url = URL.createObjectURL(blob);
+          const url = createTrackedObjectUrl(blob);
           const msg: ChatMessage = {
             id,
             sender: 'partner',
@@ -1044,7 +1045,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         ?? getMessages().find(m => m.attachment?.id === transferId);
       const mime = srcMsg?.attachment?.mimeType;
       const finalBlob = mime && blob.type !== mime ? new Blob([blob], { type: mime }) : blob;
-      const url = URL.createObjectURL(finalBlob);
+      const url = createTrackedObjectUrl(finalBlob);
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => {
@@ -1351,7 +1352,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     setSession(s => ({ ...s, messages: [...s.messages, msg] }));
     onQueued?.();
     if (file && attachment) {
-      updateMessageAttachment(msgId, { url: URL.createObjectURL(file) });
+      updateMessageAttachment(msgId, { url: createTrackedObjectUrl(file) });
       const persisted = await saveSendable(attachment.id, file);
       // Same durability truth as the single-recipient path: the fan-out
       // proceeds either way, but a refresh can only resume what persisted.
@@ -1972,7 +1973,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     onQueued?.();
 
     if (file && attachment) {
-      const localUrl = URL.createObjectURL(file);
+      const localUrl = createTrackedObjectUrl(file);
       updateMessageAttachment(msg.id, { url: localUrl });
 
       // SHA-256 of the original bytes — computed in the background so the
@@ -2382,7 +2383,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const roomId = deps.getRoomId();
     if (roomId && message?.attachment) void deleteReceivedFile(roomId, message.attachment.id);
     if (roomId && message?.attachment) localRestores.current.delete(`${roomId}/${message.attachment.id}`);
-    if (message?.attachment?.url) URL.revokeObjectURL(message.attachment.url);
+    if (message?.attachment?.url) revokeTrackedObjectUrl(message.attachment.url);
     setSession(s => ({ ...s, messages: s.messages.filter(m => m.id !== messageId) }));
   };
 

@@ -45,9 +45,52 @@ import { pureLinkUrl } from '../lib/linkUrl';
 export { pureLinkUrl };
 import { useSavedItems } from '../lib/savedItems';
 import { savedOriginKey, saveMessageItem, removeItem, SavedStoreError, type SavedErrorCode } from '../lib/savedStore';
+import { blobForTrackedObjectUrl } from '../lib/objectUrlBlobs';
 
 const LARGE_TEXT_THRESHOLD = 8000; // chars
 const LARGE_TEXT_PREVIEW = 1400;
+
+type FileSharePlan = {
+  /** Backing bytes already held by this page — share can be invoked synchronously. */
+  file: File | null;
+  /** navigator.canShare({ files }) is the only supported-file signal that does
+   *  not consume transient activation. When it says no, the share sheet is not
+   *  offered at all; the download action stays primary. */
+  shareable: boolean;
+};
+
+/** Build everything Web Share can know before the tap. The registered Blob is
+ *  a reference to the same bytes backing the object URL, so wrapping it in a
+ *  File here does not read or copy the attachment. If the bytes are not in the
+ *  registry, a zero-byte File with the same name/type is still enough for the
+ *  canShare type gate; the real bytes are then the only possible async work. */
+function planFileShare(url: string | undefined, name: string, mimeType: string | undefined): FileSharePlan {
+  if (!url || typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+    return { file: null, shareable: false };
+  }
+  const backingBlob = blobForTrackedObjectUrl(url);
+  const type = mimeType || backingBlob?.type || 'application/octet-stream';
+  try {
+    const probe = backingBlob
+      ? new File([backingBlob], name, { type })
+      : new File([], name, { type });
+    return {
+      file: backingBlob ? probe : null,
+      shareable: navigator.canShare({ files: [probe] }),
+    };
+  } catch {
+    return { file: null, shareable: false };
+  }
+}
+
+/** The best-effort async rescue is allowed only when activation is explicitly
+ *  observable and still live. If the UserActivation API is absent, the honest
+ *  fallback is the download the attachment already offers. */
+function transientActivationLive(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const activation = (navigator as Navigator & { userActivation?: { isActive?: boolean } }).userActivation;
+  return activation?.isActive === true;
+}
 
 /**
  * Prepare an image blob for clipboard byte-copy. Chromium's ClipboardItem
@@ -319,9 +362,9 @@ const STATUS_TONE: Record<string, string> = {
   failed: 'text-status-danger',
   cancelled: 'text-apple-ink-muted',
   interrupted: 'text-apple-ink-muted',
-  preparing: 'text-apple-ink-muted animate-pulse',
-  waiting: 'text-apple-ink-muted animate-pulse',
-  restoring: 'text-apple-ink-muted animate-pulse',
+  preparing: 'text-apple-ink-muted motion-safe:animate-pulse',
+  waiting: 'text-apple-ink-muted motion-safe:animate-pulse',
+  restoring: 'text-apple-ink-muted motion-safe:animate-pulse',
   resuming: 'text-apple-blue',
   sending: 'text-apple-ink-muted',
   receiving: 'text-apple-ink-muted',
@@ -452,6 +495,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const preview = isLargeText && !expanded ? sliceAtGraphemeBoundary(msg.text, LARGE_TEXT_PREVIEW) : msg.text;
   // Paste a URL → LINK: a bare link gets a tappable card, not a text bubble.
   const linkUrl = useMemo(() => pureLinkUrl(msg.text), [msg.text]);
+  // Web Share preparation is render-time work, not click-time work: the tap
+  // must be able to spend its transient activation on navigator.share itself.
+  const fileSharePlan = useMemo(
+    () => planFileShare(a?.url, a?.name ?? '', a?.mimeType),
+    [a?.url, a?.name, a?.mimeType],
+  );
   const handleCopy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -555,35 +604,69 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     if ((e.target as HTMLElement).closest('button')) return;
     onToggleSelect?.();
   };
-  // One-click Share: native sheet when the platform supports it (with the
-  // actual file bytes attached), otherwise it degrades to a download — the
-  // button is never a dead end.
+  // Native file share has one hard constraint: navigator.share must be called
+  // while the tap's transient activation is still alive. The common path below
+  // has zero awaits before that call — the object-URL registry already knows
+  // the backing bytes. The fetch path is only a best-effort rescue for an
+  // unregistered blob URL, and it degrades to the download that is already the
+  // primary fallback instead of pretending the sheet opened.
   const handleShare = async () => {
     if (!a?.url) return;
+    const url = a.url;
     const name = a.name;
     const mime = a.mimeType || 'application/octet-stream';
-    try {
-      if (typeof navigator.share === 'function') {
-        const blob = await (await fetch(a.url)).blob();
-        const file = new File([blob], name, { type: mime || blob.type });
-        const canSendFile = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
-        if (canSendFile) {
-          await navigator.share({ files: [file], title: name });
-        } else {
-          // A blob: URL only works in this browser. Never hand it to
-          // another app as though it were a public download link.
-          handleDownload(a.url, name);
-          return;
-        }
+    const downloadInstead = () => handleDownload(url, name);
+    const settleShare = async (sharePromise: Promise<void>) => {
+      try {
+        await sharePromise;
         setShared(true);
-        setTimeout(() => setShared(false), 2000);
-      } else {
-        handleDownload(a.url, name);
+        window.setTimeout(() => setShared(false), 2000);
+      } catch (e) {
+        // AbortError means the sheet was dismissed or no target was available.
+        // Neither case is a failed byte transfer, so nothing falls back or
+        // claims success. Other rejections leave Download as the honest path.
+        if ((e as Error)?.name !== 'AbortError') downloadInstead();
       }
-    } catch (e) {
-      // AbortError = the user closed the sheet; anything else = the bytes
-      // were unavailable, so fall back to a plain download.
-      if ((e as Error)?.name !== 'AbortError') handleDownload(a.url, name);
+    };
+
+    if (!fileSharePlan.shareable) {
+      // A blob: URL only works in this browser. Never hand it to another app
+      // as though it were a public download link.
+      downloadInstead();
+      return;
+    }
+
+    if (fileSharePlan.file) {
+      try {
+        // Evaluation order matters here: navigator.share is invoked before
+        // the first await in the click handler, inside the activation window.
+        const sharePromise = navigator.share({ files: [fileSharePlan.file], title: name });
+        await settleShare(sharePromise);
+      } catch {
+        downloadInstead();
+      }
+      return;
+    }
+
+    try {
+      // Last resort for a blob URL this build did not create (for example a
+      // fixture or an object URL handed in by a future caller). Local blob
+      // fetches are normally sub-second, but there is no platform guarantee:
+      // do not even start one unless activation is explicitly live, and
+      // re-check both the file gate and the activation state before calling.
+      if (!transientActivationLive()) {
+        downloadInstead();
+        return;
+      }
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], name, { type: mime || blob.type || 'application/octet-stream' });
+      if (!navigator.canShare({ files: [file] }) || !transientActivationLive()) {
+        downloadInstead();
+        return;
+      }
+      await settleShare(navigator.share({ files: [file], title: name }));
+    } catch {
+      downloadInstead();
     }
   };
   // Text-only message — a clean bubble with an in-bubble footer.
@@ -710,8 +793,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 </span>
                 <button
                   tabIndex={innerTab}
-                  onPointerDown={(e) => { e.preventDefault(); void retryText(msg.id); }}
-                  onClick={(e) => { if (e.detail === 0) void retryText(msg.id); }}
+                  onClick={() => { void retryText(msg.id); }}
                   className="st-tap flex min-h-11 items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium transition-motion active:scale-[0.97] bg-apple-parchment dark:bg-apple-tile-2 text-apple-ink dark:text-white"
                 >
                   <RefreshCw className="w-3 h-3" /> {t('action.retry')}
@@ -752,8 +834,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 <BookmarkButton msg={msg} />
                 <button
                   tabIndex={innerTab}
-                  onPointerDown={() => handleCopy(msg.text)}
-                  onClick={(e) => { if (e.detail === 0) handleCopy(msg.text); }}
+                  onClick={() => handleCopy(msg.text)}
                   aria-label={t('msg.copyMessage')}
                   title={t('msg.copy')}
                   className={cn(
@@ -804,6 +885,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
+  // iOS's Photos target is reached through the prepared Web Share file path.
+  // If the real bytes are not already in hand — or canShare says this file
+  // cannot go to the sheet — the primary action stays honestly named Download
+  // instead of promising Photos and saving a file.
+  const saveToPhotos = savesPhotos && isImage && fileSharePlan.shareable && fileSharePlan.file !== null;
   return (
     <MessageRowTabContext.Provider value={innerTab}>
     <div
@@ -831,7 +917,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         onReact={(emoji) => reactToMessage(msg.id, emoji)}
         onCopy={() => { void copyAttachment(a); }}
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
-        onShare={() => { void handleShare(); }}
+        onShare={fileSharePlan.shareable ? () => { void handleShare(); } : undefined}
         onSelect={() => onLongPressStart?.(msg.id)}
         onDelete={() => deleteLocalMessage(msg.id)}
         align={isMe ? 'right' : 'left'}
@@ -1020,13 +1106,23 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap">
               {complete && (
                 <>
-                  <ActionButton icon={saved ? <Check /> : <Download />} label={saved ? t('action.downloadStarted') : savesPhotos && isImage && typeof navigator.share === 'function' ? t('action.savePhotos') : t('action.download')} active={saved} onClick={() => { if (savesPhotos && isImage && typeof navigator.share === 'function') void handleShare(); else handleDownload(a.url!, a.name); }} primary onBlue={isMe} testId="transfer-download" />
+                  <ActionButton
+                    icon={saved ? <Check /> : <Download />}
+                    label={saved ? t('action.downloadStarted') : saveToPhotos ? t('action.savePhotos') : t('action.download')}
+                    active={saved}
+                    onClick={() => { if (saveToPhotos) void handleShare(); else handleDownload(a.url!, a.name); }}
+                    primary
+                    onBlue={isMe}
+                    testId="transfer-download"
+                  />
                   <div className="st-file-utilities flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:gap-1.5">
                     {a.type === 'image' && (
                       <ActionButton icon={copied ? <Check /> : <Copy />} label={copied ? t('action.copied') : t('action.copy')} active={copied} onClick={() => { void copyAttachment(a); }} compact onBlue={isMe} testId="transfer-copy" />
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
-                    <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
+                    {fileSharePlan.shareable && (
+                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
+                    )}
                     <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>
                 </>
