@@ -18,6 +18,10 @@ export interface SignalingSocket {
   connected: boolean;
   /** Room commands open their own connection; they need no live socket first. */
   readonly connectsOnDemand?: boolean;
+  /** True only when the room-scoped signaling/relay socket is open. Transports
+   *  without a separate room socket may omit this; callers fall back to
+   *  `connected`. This is evidence for the canonical room connection model. */
+  roomTransportReady?(): boolean;
   on(event: string, listener: (...args: any[]) => void): unknown;
   once(event: string, listener: (...args: any[]) => void): unknown;
   off(event: string, listener?: (...args: any[]) => void): unknown;

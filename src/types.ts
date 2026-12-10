@@ -1,4 +1,4 @@
-export type ConnectionType = 'connecting' | 'local' | 'direct' | 'relay' | 'disconnected' | 'waiting';
+export type ConnectionType = 'connecting' | 'establishing' | 'local' | 'direct' | 'relay' | 'disconnected' | 'waiting';
 
 /** Per-device link state mirrored into React for the device picker/roster UI.
  *  Membership (being in the room) is separate from link health — a device
@@ -12,6 +12,9 @@ export interface PeerDevice {
   platform: string;
   joinedAt: number;
   link: DeviceLinkState;
+  /** A data channel has opened for this participant at least once in the
+   *  current room episode. This separates a first handshake from a repair. */
+  everConnected?: boolean;
   isSelf: boolean;
 }
 
@@ -152,6 +155,12 @@ export interface SessionState {
   createdAt?: number;
   isCreator: boolean;
   partnerConnected: boolean;
+  /** Ephemeral episode facts used by the canonical room connection model:
+   *  somebody joined this room at least once, and a usable link opened at
+   *  least once. They intentionally survive a transient disconnect so the UI
+   *  can distinguish a first wait from a return/repair. */
+  peerEverJoined?: boolean;
+  linkEverConnected?: boolean;
   /** OD-4: when the peer's typing state expires (ms since epoch). 0 = not
    *  typing. Ephemeral: never persisted, never logged, cleared by its own TTL. */
   peerTypingUntil?: number;

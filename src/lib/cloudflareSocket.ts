@@ -124,6 +124,12 @@ export class CloudflareSocket implements SignalingSocket {
 
   // ---- SignalingSocket surface -------------------------------------------
 
+  /** Unlike `connected` (command-ready even before the lazy first dial), this
+   *  is specifically the open room WebSocket that carries signaling and relay. */
+  roomTransportReady(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN && this.connected;
+  }
+
   on(event: string, listener: Handler): this {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
     this.listeners.get(event)!.add(listener);

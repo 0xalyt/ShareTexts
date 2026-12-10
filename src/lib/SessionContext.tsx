@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types';
 import { makeInvitation, waitForInvitation } from './invitation';
 import { devLog, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
@@ -30,9 +30,16 @@ import { discardComposerIntent } from './composerIntent';
 import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
 import { advanceTransferActivity, isActiveTransfer } from './roomTransferActivity';
 import { revokeTrackedObjectUrl } from './objectUrlBlobs';
+import { countQueuedOutgoing, deriveRoomConnection, type RoomConnectionModel, type RoomConnectionSignals, type RoomConnectionState } from './roomConnection';
 
 interface SessionContextValue {
   session: SessionState;
+  /** Canonical room-wide connection projection. Every calm/alarm surface
+   *  consumes this instead of re-interpreting transport flags locally. */
+  roomConnection: RoomConnectionModel;
+  /** Same canonical derivation scoped to selected recipient ids (an empty or
+   *  omitted list means the room aggregate). */
+  connectionForTargets: (targetIds?: readonly string[]) => RoomConnectionModel;
   transferActivity: ChatMessage[];
   dismissTransferActivity: () => void;
   /** The saved room has not yet been accepted or rejected by the server. */
@@ -125,6 +132,15 @@ interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+const subscribeDeviceOnline = (notify: () => void) => {
+  window.addEventListener('online', notify);
+  window.addEventListener('offline', notify);
+  return () => {
+    window.removeEventListener('online', notify);
+    window.removeEventListener('offline', notify);
+  };
+};
+
 export function useSession() {
   const ctx = useContext(SessionContext);
   if (!ctx) throw new Error('useSession must be used within SessionProvider');
@@ -166,6 +182,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       isCreator: stored?.isCreator ?? false,
       partnerConnected: false,
       partnerConnecting: false,
+      peerEverJoined: storedRoomWasLinked(stored),
+      linkEverConnected: storedRoomWasLinked(stored),
       connectionType: stored?.roomId ? 'waiting' : 'disconnected',
       messages: sanitizeStoredMessages(stored?.messages),
       deviceName: stored?.deviceName || guessDeviceName(),
@@ -259,6 +277,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // CURRENT render's messages exactly as the original closures did.
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const roomConnectionRef = useRef<RoomConnectionModel | null>(null);
+  // Every render overwrites this mirror before anything can read it (the
+  // readers are dev/test hooks); the empty seat-less shape is only the type
+  // honest initial value, never a real room's picture.
+  const connectionSignalsRef = useRef<RoomConnectionSignals>({
+    roomSeated: false,
+    peers: [],
+    legacyConnected: false,
+    legacyConnecting: false,
+    legacyType: 'waiting',
+    peerEverJoined: false,
+    linkEverConnected: false,
+    signalingConnected: false,
+    deviceOnline: true,
+  });
+  const roomConnectionStatesRef = useRef<RoomConnectionState[]>([]);
   const { chatMountedRef, registerRoomViewer, claimSeen, catchUpSeenOnOpen, sendSeenWhenVisible } =
     useSeenReceipts(
       useCallback(() => messagesRef.current.filter(message => messageInDeviceTab(message, activeDeviceRef.current)), []),
@@ -291,6 +325,32 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // picker, room header and composer summary. One subscription per provider
   // — components never poll.
   const [peers, setPeers] = useState<PeerDevice[]>([]);
+  const peersRef = useRef<PeerDevice[]>([]);
+  peersRef.current = peers;
+  const deviceOnline = useSyncExternalStore(subscribeDeviceOnline, () => navigator.onLine, () => true);
+  // `socket.connected` is command readiness on the Cloudflare transport, not
+  // proof that the room socket exists. The canonical model consumes the
+  // narrower roomTransportReady signal whenever a transport exposes it.
+  const [roomSignalingReady, setRoomSignalingReady] = useState(false);
+  /** Explicit repair evidence for the canonical model. Transport flags alone
+   *  cannot tell a calm peer-away grace window from a user/system-triggered
+   *  re-establishment attempt during its first signaling round-trips. */
+  const [repairActive, setRepairActive] = useState(false);
+  useEffect(() => {
+    const socket = getSocket();
+    const update = () => setRoomSignalingReady(socket.roomTransportReady?.() ?? socket.connected);
+    update();
+    socket.on('connect', update);
+    socket.on('disconnect', update);
+    socket.on('reconnecting', update);
+    return () => {
+      socket.off('connect', update);
+      socket.off('disconnect', update);
+      socket.off('reconnecting', update);
+    };
+    // The runtime owns one socket for the room lifetime; room changes remake
+    // the relevant transport state and the immediate `update()` re-reads it.
+  }, [getSocket, session.roomId]);
   const peerRoomRef = useRef<string | null>(null);
   useEffect(() => {
     const mirror = () => {
@@ -341,7 +401,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       {
         onOpen: () => {
           roomRoster.setLink(participantId, 'connected');
-          setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false }));
+          setRepairActive(false);
+          setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false, peerEverJoined: true, linkEverConnected: true }));
           lastFailureCodeRef.current = null;
           // Recovery inside the grace window — cancel the calm timer.
           if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
@@ -398,7 +459,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // what summaries cannot carry (capability negotiation, wire state).
         pcmPeer: (pid: string) => pcmRef.current?.get(pid) ?? null,
         recipients: () => recipientsRef.current,
+        peers: () => peersRef.current,
         session: () => sessionRef.current,
+        roomConnection: () => roomConnectionRef.current,
+        roomConnectionFor: (targetIds?: readonly string[]) => deriveRoomConnection({
+          ...connectionSignalsRef.current,
+          targetIds,
+          queueDepth: countQueuedOutgoing(sessionRef.current.messages, targetIds),
+        }),
+        connectionSignals: () => connectionSignalsRef.current,
+        roomConnectionStates: () => [...roomConnectionStatesRef.current],
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -531,6 +601,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (cm === 'PAIRING' || cm === 'DISCOVERING' || cm === 'IDLE') connMachine.to('SIGNALING');
       setSession(s => ({
         ...s,
+        peerEverJoined: true,
         partnerConnecting: true,
         connectionType: s.connectionType === 'disconnected' || s.connectionType === 'waiting' ? 'connecting' : s.connectionType
       }));
@@ -554,7 +625,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           // senior at any time: the senior's parked link answers. Without it
           // the offer would find no handler and both devices would sit on
           // "Connecting…".
-          if (roomRoster.linkState(peerId) !== 'connected') roomRoster.setLink(peerId, 'connecting');
+          // Parking an answering link is not "connecting": no negotiation is
+          // in flight yet. Membership stays `none` (present) until an actual
+          // offer/answer begins, which onNegotiating then mirrors honestly.
           void ensureLinkFor(peerId).then(pm => {
             if (!pm) roomRoster.setLink(peerId, 'none'); // honest per-link failure
           }).catch(() => {
@@ -565,6 +638,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             diag('peer.joined_no_mesh', true, `roster=${roomSize} initiator=${amInitiator}`);
           }
         } else {
+          if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
@@ -585,6 +659,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       setSession(s => ({
         ...s,
+        peerEverJoined: true,
         partnerConnecting: true,
         connectionType: s.connectionType === 'disconnected' || s.connectionType === 'waiting' ? 'connecting' : s.connectionType
       }));
@@ -618,6 +693,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             roomRoster.setLink(peerId, 'none');
           })();
         } else {
+          if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
@@ -651,7 +727,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // partnerConnected tracks the CLASSIC link only in 1-to-1 rooms; in
         // a seated multi-device room other live links must keep it true (the
         // pcm onAnyLinkChange mirror below owns the truth).
-        if (roomRoster.size <= 2) setSession(s => ({ ...s, partnerConnected: false, connectionType: 'disconnected' }));
+        if (roomRoster.size <= 2) {
+          setRepairActive(false);
+          setSession(s => ({ ...s, partnerConnected: false, connectionType: 'disconnected' }));
+        }
       } else {
         peerManagerRef.current?.onDisconnectImmediate?.();
       }
@@ -724,6 +803,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // the UI can truthfully move from "Connecting…" to "Establishing secure
     // connection…". Never downgrades an established type (direct/relay).
     pm.onNegotiating = () => {
+      if (pm.boundId && roomRoster.linkState(pm.boundId) !== 'connected') roomRoster.setLink(pm.boundId, 'connecting');
       setSession(s => ({
         ...s,
         connectionType: s.connectionType === 'waiting' || s.connectionType === 'connecting' || s.connectionType === 'establishing' ? 'establishing' : s.connectionType,
@@ -741,7 +821,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // a link that predates the room's growth to 3+ is otherwise shown as
       // 'none' forever even while it carries live traffic.
       if (pm.boundId) roomRoster.setLink(pm.boundId, 'connected');
-      setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false }));
+      setRepairActive(false);
+      setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false, peerEverJoined: true, linkEverConnected: true }));
       // The one true "two devices connected" moment — the tracker listens
       // here so it counts real connections, not room creations.
       emitRoomConnected();
@@ -837,8 +918,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // (peer_disconnected) or the grace elapses without recovery.
     const DISCONNECT_CALM_MS = 60_000;
     pm.onDisconnect = () => {
+      // Membership and transport are separate facts: the roster row keeps
+      // the device, but its link immediately leaves the healthy evidence set.
+      if (pm.boundId) roomRoster.setLink(pm.boundId, 'reconnecting');
       if (roomRoster.size > 2 && pm.boundId) {
-        roomRoster.setLink(pm.boundId, 'reconnecting');
         return; // one device must not interrupt the room's other transfers
       }
       // Relay-transport drops ARE the connection — no WebRTC channel to
@@ -871,6 +954,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       disconnectCalmTimerRef.current = setTimeout(() => {
         // The peer never came back within the grace window — now it's real.
         diag('peer.grace_expired', true);
+        setRepairActive(false);
+        if (pm.boundId) roomRoster.setLink(pm.boundId, 'offline');
         setSession(s => ({
           ...s,
           connectionType: 'disconnected',
@@ -1483,6 +1568,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // being broken: a pull-to-refresh over a healthy link is a no-op,
       // not an outage, and must not cry wolf.
       diag('room.reconnect_failed', false, 'signaling socket unreachable');
+      setRepairActive(false);
       const failedSelected = activeDeviceRef.current;
       if (failedSelected || roomRoster.size > 2) {
         const failedTargets = failedSelected ? [failedSelected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
@@ -1496,6 +1582,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       return;
     }
+    setRepairActive(true);
     const selected = activeDeviceRef.current;
     if (selected || roomRoster.size > 2) {
       const targets = selected ? [selected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
@@ -1503,7 +1590,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         try {
           await ensureLinkFor(id);
           const pm = pcmRef.current?.retryLink(id);
-          roomRoster.setLink(id, pm?.isReady() ? 'connected' : 'reconnecting');
+          roomRoster.setLink(id, pm?.isReady() ? 'connected' : 'connecting');
         } catch { roomRoster.setLink(id, 'failed'); }
       }));
       return;
@@ -1712,6 +1799,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // IDLE → RECONNECTING rejection in the logs). Cancel it here where
     // every teardown path converges.
     if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
+    setRepairActive(false);
     // 6. Clear the URL bar (remove /s/<code> or ?join= params)
     try {
       if (isActive() && window.location.pathname !== '/' && window.location.pathname !== '/docs') {
@@ -1880,8 +1968,39 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setSession(s => ({ ...s, peers, recipients }));
   }, [peers, recipients]);
 
+  // ONE canonical projection for room chrome. The inputs remain heterogeneous
+  // because the facts are heterogeneous (membership ≠ socket ≠ data channel ≠
+  // durable outbox), but no component is allowed to re-interpret them locally.
+  const connectionSignals = useMemo(() => ({
+    roomSeated: Boolean(session.roomId && session.secret),
+    peers,
+    legacyConnected: session.partnerConnected,
+    legacyConnecting: session.partnerConnecting,
+    legacyType: session.connectionType,
+    peerEverJoined: session.peerEverJoined === true,
+    linkEverConnected: session.linkEverConnected === true || peers.some(peer => !peer.isSelf && peer.everConnected),
+    signalingConnected: roomSignalingReady,
+    deviceOnline,
+    repairActive,
+    queueDepth: countQueuedOutgoing(session.messages),
+  }), [session.roomId, session.secret, session.partnerConnected, session.partnerConnecting, session.connectionType, session.peerEverJoined, session.linkEverConnected, session.messages, peers, roomSignalingReady, deviceOnline, repairActive]);
+  connectionSignalsRef.current = connectionSignals;
+  const roomConnection = useMemo(() => deriveRoomConnection(connectionSignals), [connectionSignals]);
+  roomConnectionRef.current = roomConnection;
+  useEffect(() => {
+    const states = roomConnectionStatesRef.current;
+    if (states[states.length - 1] === roomConnection.state) return;
+    states.push(roomConnection.state);
+    if (states.length > 40) states.splice(0, states.length - 40);
+  }, [roomConnection.state]);
+  const connectionForTargets = useCallback((targetIds?: readonly string[]) => deriveRoomConnection({
+    ...connectionSignals,
+    targetIds,
+    queueDepth: countQueuedOutgoing(sessionRef.current.messages, targetIds),
+  }), [connectionSignals]);
+
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );
