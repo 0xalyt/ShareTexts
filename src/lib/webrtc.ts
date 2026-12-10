@@ -10,8 +10,6 @@ import type { RelayBinaryAssembler } from './relayBinary';
 import { currentDeviceKind } from './nearby';
 import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
 import { deleteOpfsReceiveState, getOpfsReceiveState, saveOpfsReceiveState, sweepExpiredOpfsReceiveStates, type OpfsReceiveStateRecord } from './transferStore';
-import { openOpfsSyncWriter } from './opfsSyncWriter';
-import { openOpfsStreamWriter } from './opfsStreamWriter';
 
 const loadRelayCodec = () => import('./relayBinary');
 
@@ -190,6 +188,9 @@ async function openOpfsSink(transferId: string, totalChunks: number, restored?: 
 
   let syncError: unknown = null;
   try {
+    // Large-receive machinery stays out of the room startup chunk: this sink
+    // opens only after a transfer at or above the OPFS threshold has arrived.
+    const { openOpfsSyncWriter } = await import('./opfsSyncWriter');
     const sync = await openOpfsSyncWriter(fileName, restored ? 'restore' : 'fresh');
     return {
       handle,
@@ -215,6 +216,7 @@ async function openOpfsSink(transferId: string, totalChunks: number, restored?: 
     // flush() is a close/reopen commit point. Checkpoints therefore remain
     // honest on this path too: the witness is written only after its bytes
     // have been committed to the backing file.
+    const { openOpfsStreamWriter } = await import('./opfsStreamWriter');
     const writable = await openOpfsStreamWriter(handle, restored ? 'restore' : 'fresh');
     return {
       handle,
