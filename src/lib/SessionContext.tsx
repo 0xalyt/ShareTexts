@@ -108,9 +108,12 @@ interface SessionContextValue {
   /** Mark every currently-rendered partner text message as seen — call only
    *  from the room viewer while mounted + visible. */
   claimSeen: () => void;
-  /** Re-enter the last Stay Connected room from the landing page. Resolves
-   *  false when no promise is remembered or the room is truly gone. */
-  rejoinStayRoom: () => Promise<boolean>;
+  /** Re-enter the last Stay Connected room from the landing page. The verdict
+   *  is three-way because the honest answer differs: 'gone' means the server
+   *  definitively rejected the room (it cannot come back — the credential is
+   *  already destroyed); 'unreachable' means we could not even ask, so the
+   *  room may still be alive and the offer must survive for a retry. */
+  rejoinStayRoom: () => Promise<'ok' | 'gone' | 'unreachable'>;
   /** Known room devices, including offline tabs; wire presence stays in RoomRoster. */
   peers: PeerDevice[];
   /** This device's stable participant id in the current room (or null). */
@@ -1113,9 +1116,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // The previous socket may not have been cleaned up yet; retry shortly.
         setTimeout(() => { if (!cancelled()) void tryResume(attempt + 1); }, 1500);
       } else {
-        // Room is gone or we lost the credential — start clean.
+        // Room is gone or we lost the credential — start clean. The Stay
+        // Connected re-entry record for THIS room dies with it: the server
+        // just gave a definitive verdict, so re-offering the same room on
+        // the landing would invite the user to retry a corpse. (A transient
+        // socket failure never reaches this branch — see the retry above.)
         saveStoredSession(null);
-        setSession(s => ({ ...s, roomId: null, secret: null, isCreator: false, closedReason: 'expired' }));
+        if (loadLastStayRoom()?.roomId === stored.roomId) saveLastStayRoom(null);
+        setSession(s => ({ ...s, roomId: null, secret: null, isCreator: false, closedReason: 'expired', lastStayRoom: loadLastStayRoom() }));
         setIsRestoringSession(false);
       }
     };
@@ -1839,14 +1847,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    * Resumes with the stored secret (server validates), keeps this device's
    * local history, and re-establishes WebRTC exactly like requestReconnect.
    */
-  const rejoinStayRoom = async (): Promise<boolean> => {
+  const rejoinStayRoom = async (): Promise<'ok' | 'gone' | 'unreachable'> => {
     if (landingPreviewRef.current) abandonSession();
     const stay = session.lastStayRoom || loadLastStayRoom();
-    if (!stay) return false;
+    if (!stay) return 'gone';
     try {
       await ensureSocketConnected();
     } catch {
-      return false;
+      return 'unreachable';
     }
     const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; stayConnected?: boolean }>((resolve) => {
       const socket = getSocket();
@@ -1864,8 +1872,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (/not.?found|expired|invalid|denied|secret|gone|closed/i.test(res.error || '')) {
         saveLastStayRoom(null);
         setSession(s => ({ ...s, lastStayRoom: null }));
+        return 'gone';
       }
-      return false;
+      return 'unreachable';
     }
     // History snapshot: the last-stay record keeps its own sanitized copy of
     // the room's messages (mirrored live by the persist effect), because the
@@ -1900,7 +1909,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       messages: history,
       stayConnected: true
     }));
-    return true;
+    return 'ok';
   };
 
   /** Toggle the room-wide Stay Connected promise. The server validates

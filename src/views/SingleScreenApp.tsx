@@ -372,7 +372,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [copiedCode, setCopiedCode] = useState(false);
   // Stay Connected re-entry: remembers failure so the button can honestly
   // say the room is gone (after a close or expiry) instead of blinking.
+  // stayUnreachable is the softer failure: the network or service kept us
+  // from even asking, so the offer stays and the card explains the retry.
   const [stayGone, setStayGone] = useState(false);
+  const [stayUnreachable, setStayUnreachable] = useState(false);
   const [isRejoining, setIsRejoining] = useState(false);
   // Desktop drop-to-send: files released anywhere over the idle home screen
   // stage instantly and create the room in one motion — the fastest path
@@ -503,7 +506,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // instantly instead of waiting for a handshake.
   // A fresh Stay Connected promise (or a new credential) clears the
   // "room gone" state so the landing button comes back.
-  useEffect(() => { if (session.lastStayRoom) setStayGone(false); }, [session.lastStayRoom]);
+  useEffect(() => { if (session.lastStayRoom) { setStayGone(false); setStayUnreachable(false); } }, [session.lastStayRoom]);
   useEffect(() => { prewarmSignaling(); }, []);
   useEffect(() => {
     const m = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i);
@@ -910,14 +913,20 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return () => { delete w.__stCommandSend; delete w.__stCommandReceive; };
   }, [handleSend, handleReceive]);
 
-  // One-tap re-entry into the last Stay Connected room. False = the room
-  // is really gone (close/expiry) — say so instead of blinking the button.
+  // One-tap re-entry into the last Stay Connected room. The verdict is
+  // three-way: 'gone' means the server definitively rejected the room, so
+  // the card mutates into the honest answer in place (never a silent
+  // vanish); 'unreachable' means nobody could even ask — the room may well
+  // still be alive, so the card keeps its offer and says why this try
+  // failed, leaving the retry in the user's hands.
   const handleStayRejoin = useCallback(async () => {
     if (isRejoining) return;
     setIsRejoining(true);
-    const ok = await rejoinStayRoom();
+    setStayUnreachable(false);
+    const verdict = await rejoinStayRoom();
     setIsRejoining(false);
-    if (!ok) setStayGone(true);
+    if (verdict === 'gone') setStayGone(true);
+    else if (verdict === 'unreachable') setStayUnreachable(true);
   }, [isRejoining, rejoinStayRoom]);
 
   // Stale re-entry choice: resuming must feel exactly like the reload the
@@ -1607,7 +1616,63 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <AnimatePresence>
                 {(() => {
                   const stay = session.lastStayRoom;
-                  if (!stay || stayGone) return null;
+                  // The rejoin came back with the server's definitive NO:
+                  // the room is gone and the credential is already destroyed.
+                  // The card does not vanish — it becomes the answer, in the
+                  // exact spot the user just tapped, with the one way forward
+                  // (a fresh room) beside a quiet dismissal.
+                  if (stayGone) {
+                    return (
+                      <motion.div
+                        key="stay-gone"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 4 }}
+                        transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
+                        className="order-8 mt-5 w-full"
+                      >
+                        <div
+                          data-testid="stay-gone"
+                          role="status"
+                          className="w-full rounded-[16px] st-card px-3.5 py-3"
+                        >
+                          <div className="flex items-center gap-3.5">
+                            <span className="shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
+                              <LogOut className="w-4 h-4" strokeWidth={2} />
+                            </span>
+                            <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
+                              <span className="text-[13px] font-medium text-apple-ink dark:text-white">
+                                {t('stay.goneTitle')}
+                              </span>
+                              <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65">
+                                {t('stay.goneBody')}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setStayGone(false)}
+                              aria-label={t('pair.dismiss')}
+                              data-testid="stay-gone-dismiss"
+                              className="shrink-0 w-11 h-11 -mr-1.5 rounded-full flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:text-white/65 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                            >
+                              <AlloSymbol name="close" size={16} />
+                            </button>
+                          </div>
+                          <div className="mt-2.5 flex items-center gap-2">
+                            <TactileButton
+                              variant="primary"
+                              size="md"
+                              data-testid="stay-gone-new"
+                              onClick={() => { setStayGone(false); void handleSend(); }}
+                            >
+                              {t('stay.goneAction')}
+                            </TactileButton>
+                          </div>
+                        </div>
+                      </motion.div>
+                    );
+                  }
+                  if (!stay) return null;
                   // The stale-room offer above already presents THIS room as a
                   // choice — two cards for one room would argue with each other.
                   if (staleRoom && stay.roomId === staleRoom.roomId) return null;
@@ -1653,7 +1718,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                           <span className="text-[13px] font-medium text-apple-ink dark:text-white">
                             {isRejoining ? t('stay.rejoining') : t('stay.rejoinTitle')}
                           </span>
-                          {facts.length > 0 ? (
+                          {stayUnreachable ? (
+                            /* The ask never reached the server, so the room may
+                               still be alive — the offer stays, and this line is
+                               why the last tap did nothing. Tapping again retries. */
+                            <span data-testid="stay-rejoin-error" role="status" className="text-[13px] font-medium text-status-danger truncate">
+                              {t('stay.unreachable')}
+                            </span>
+                          ) : facts.length > 0 ? (
                             <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 min-w-0">
                               {facts.map((f, i) => (
                                 <span key={i} className="flex items-center gap-1.5 min-w-0">
