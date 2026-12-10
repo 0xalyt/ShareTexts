@@ -1521,8 +1521,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 />
               </div>
               {/* Reading order follows the task: devices, alternate pairing,
-                  then personal tools. Marketing stays below the actions. */}
-              <div className="landing-hero-film st-hide-landscape order-5 w-full">
+                  then personal tools. Resume offers come next — ahead of the
+                  marketing film — because the returning user's unfinished
+                  business outranks a product demo, and on a phone the film
+                  is exactly what pushed "pick up where you left off" past
+                  the bottom edge of the first viewport. */}
+              <div className="landing-hero-film st-hide-landscape order-7 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
               {/* Stale re-entry: a disconnected room from hours ago is NOT
@@ -1557,7 +1561,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 4 }}
                       transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
-                      className="order-7 mt-5 w-full"
+                      className="order-5 mt-5 w-full"
                     >
                       <div
                         data-testid="stale-room-offer"
@@ -1629,7 +1633,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: 4 }}
                         transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
-                        className="order-8 mt-5 w-full"
+                        className="order-6 mt-5 w-full"
                       >
                         <div
                           data-testid="stay-gone"
@@ -1700,7 +1704,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 4 }}
                       transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
-                      className="order-8 mt-5 w-full"
+                      className="order-6 mt-5 w-full"
                     >
                       <button
                         type="button"
