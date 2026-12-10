@@ -60,10 +60,13 @@ export function useLandingInvitation(enabled: boolean) {
   }, []);
 
   useEffect(() => {
-    if (!context.isLandingPreview || (!context.session.partnerConnecting && !context.session.partnerConnected)) return;
+    const handoffActive = context.roomConnection.hasLiveDestination
+      || context.roomConnection.state === 'connecting'
+      || context.roomConnection.state === 'reconnecting';
+    if (!context.isLandingPreview || !handoffActive) return;
     current.current.promoted = true;
     context.promoteLandingPreview();
-  }, [context.isLandingPreview, context.session.partnerConnecting, context.session.partnerConnected, context.promoteLandingPreview]);
+  }, [context.isLandingPreview, context.roomConnection.hasLiveDestination, context.roomConnection.state, context.promoteLandingPreview]);
 
   useEffect(() => {
     if (!enabled || !desktop) {

@@ -23,6 +23,7 @@ import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { getNetStats, describeRoute } from '../lib/netStats';
 import { useScrollFade } from '../lib/useScrollFade';
 import { useRoomList } from '../lib/useRoomList';
+import { roomConnectionLabelKey } from '../lib/roomConnection';
 
 /**
  * CommandBar — the app's whole surface, one ⌘K away.
@@ -79,7 +80,7 @@ export interface CommandBarProps {
 
 export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
   const { t, lang, setLang } = useI18n();
-  const { session, createSession, requestReconnect, abandonSession, retryText, retryTransfer } = useSession();
+  const { session, roomConnection, createSession, requestReconnect, abandonSession, retryText, retryTransfer } = useSession();
   const { rooms, hasMultiple, selectRoom } = useRoomList();
   const { resolved, setChoice } = useTheme();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -101,7 +102,10 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const prevFocusRef = useRef<HTMLElement | null>(null);
   const inRoom = !!session.roomId;
 
-  const connected = session.partnerConnected && session.connectionType !== 'disconnected';
+  // Command availability follows the canonical projection: temporary absence
+  // still allows queue-compatible actions, but only a live usable link counts
+  // as "connected" for actions that need an answer now.
+  const connected = roomConnection.state === 'live';
 
   // Global toggle. Ctrl/⌘+K is captured even while typing — it never
   // conflicts with text entry, and GitHub/Slack-style palettes do the same.
@@ -208,7 +212,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         },
       );
     } else {
-      if (!connected) {
+      if (!connected && roomConnection.hasDestination) {
         list.push({
           id: 'reconnect', label: t('banner.reconnect'), group: t('command.group.actions'),
           icon: <RefreshCw className="w-4 h-4" />, keywords: 'resume repair',
@@ -321,7 +325,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         const name = room.label || `${t('room.title')} ${position + 1}`;
         return {
           id: `switch-room-${room.id}`, label: t('command.switchRoom', { name }), group: t('command.group.room'),
-          hint: t('room.connectedCompact', { count: room.connectedCount }),
+          hint: `${t(roomConnectionLabelKey[room.connectionState])} · ${t('room.connectedCompact', { count: room.connectedCount })}`,
           icon: <MessageSquare className="w-4 h-4" />, keywords: 'room switch workspace conversation',
           run: () => selectRoom(room.id),
         };
@@ -404,7 +408,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       },
     );
     return list;
-  }, [inRoom, connected, t, lang, resolved, createSession, requestReconnect, abandonSession, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable]);
+  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, abandonSession, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable]);
 
   const filtered = useMemo(() => {
     const q = query.trim();

@@ -68,7 +68,7 @@ import { InlineConfirm } from '../components/InlineConfirm';
 import { RoomRail } from '../components/RoomRail';
 import { useRoomList } from '../lib/useRoomList';
 import { PresenceDock } from '../components/PresenceDock';
-import { roomHasReadyRecipient } from '../lib/roomTabs';
+import { deriveDeviceConnection, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
 import type { PresenceEntry as PresenceEntryType } from '../components/PresenceDock';
 import { BookOpen } from 'lucide-react';
 /* The handshake drawing and the room's empty-state scene are decoration in
@@ -204,13 +204,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { loadStoredSession } = useRoomRuntime();
   const { hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
-  const { session, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
+  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
-  // "Is the link actually usable right now?" — during a stall the room
-  // settles into 'connecting' while partnerConnected stays true; every green
-  // "Connected" treatment must key off this, not the flag alone.
-  const partnerLinkHealthy = session.partnerConnected && session.connectionType !== 'disconnected' && session.connectionType !== 'connecting';
+  // Canonical room truth. `partnerLinkHealthy` is only a readability alias
+  // for the few pairing effects below; it is never a second derivation.
+  const partnerLinkHealthy = roomConnection.state === 'live';
   const [panelMode, setPanelMode] = useState<PanelMode>(() => {
     // REFRESH HONESTY: the stored session is the truth about where this
     // device was. Deriving the first panel from it (instead of always
@@ -577,20 +576,28 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }, [panelMode, session.roomId, session.partnerConnecting]);
   /* --- panel mode sync --- */
   useEffect(() => {
-    if (landingInvitation.isPreview && !session.partnerConnected && !session.partnerConnecting) {
-      setPanelMode('idle');
-      return;
-    }
     if (session.roomId !== everConnectedRoomRef.current) {
       everConnectedRoomRef.current = session.roomId;
       everConnectedRef.current = false;
       creatorLeftConnectingRef.current = false;
     }
-    if (session.partnerConnected) {
+    if (partnerLinkHealthy) {
       everConnectedRef.current = true;
       creatorLeftConnectingRef.current = false;
     }
-    if (session.partnerConnected) setPanelMode('connected');
+    // A SETTLED room is never re-derived away while its seat exists. Drops,
+    // stalls, reseats, grace windows and renegotiation are recoverable states
+    // the room itself narrates (canonical header state, banner, composer
+    // queue hint) — bouncing the panel unmounts the composer mid-keystroke,
+    // and the durable outbox exists precisely so writing continues through
+    // recovery. Every intentional exit (Disconnect, room closed, leaveView)
+    // clears the seat first, so this pin never fights the user.
+    if (session.roomId && panelMode === 'connected') return;
+    if (landingInvitation.isPreview && !partnerLinkHealthy && !session.partnerConnecting) {
+      setPanelMode('idle');
+      return;
+    }
+    if (partnerLinkHealthy) setPanelMode('connected');
     // Multi-device room (3+ members): this device is SEATED — the room is
     // real even before a personal WebRTC link opens (link-on-demand means a
     // member may hold NO link). Hiding behind "connecting" would strand
@@ -608,12 +615,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // in the room so the reconnect banner + retry live where the transfer
     // was, instead of bouncing the creator back to the pairing screen and
     // hiding the in-flight messages.
-    else if (session.roomId && session.connectionType === 'disconnected') setPanelMode('connected');
+    else if (session.roomId && roomConnection.state === 'offline-terminal') setPanelMode('connected');
     else if (session.roomId && session.isCreator) setPanelMode('sending');
     else if (session.roomId && !session.isCreator) setPanelMode(p => (p === 'connecting' ? 'connecting' : 'receiving'));
     else if (session.pendingRoomId) setPanelMode('sending');
     else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
-  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnected, session.partnerConnecting, session.connectionType, landingInvitation.isPreview]);
+  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
 
   /* --- tab status light (pill favicon + live title, room UI only) ---
      `connected` panel = the room UI is on screen. Landing, pairing and
@@ -629,27 +636,27 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       connected: partnerLinkHealthy,
       // Amber covers both first handshake and stall/recovery — neither is
       // the user's fault, and neither is a red "problem".
-      connecting: session.connectionType === 'connecting' || session.connectionType === 'establishing' || (session.roomId !== null && !partnerLinkHealthy && session.connectionType !== 'disconnected'),
+      connecting: session.roomId !== null && roomConnection.state !== 'live' && roomConnection.state !== 'offline-terminal' && roomConnection.state !== 'idle',
       partnerName: session.partnerName,
       unread: 0, // future: unread count when the tab is hidden
     });
-  }, [roomViewMounted, partnerLinkHealthy, session.connectionType, session.partnerName, session.roomId]);
+  }, [roomViewMounted, partnerLinkHealthy, roomConnection.state, session.partnerName, session.roomId]);
 
   // The QR overlay is a pairing tool — the moment the partner is actually
   // connected it has done its job. Close it automatically so the user never
   // has to dismiss it themselves while the room is already taking over.
   useEffect(() => {
-    if (session.partnerConnected && !qrDismissedForRoomRef.current) {
+    if (partnerLinkHealthy && !qrDismissedForRoomRef.current) {
       qrDismissedForRoomRef.current = session.roomId;
       setShowQROverlay(false);
     }
-  }, [session.partnerConnected, session.roomId]);
+  }, [partnerLinkHealthy, session.roomId]);
   // One celebration per room PER BROWSER, at the true channel-open moment.
   // The page-lifetime ref alone replayed the beat on every reload; the
   // durable record (localStorage) is what makes restore silent. Reconnects
   // and drops never replay it — the room's own banner owns those stories.
   useEffect(() => {
-    if (!session.partnerConnected || !session.roomId) return;
+    if (!partnerLinkHealthy || !session.roomId) return;
     if (celebratedRoomRef.current === session.roomId) return;
     celebratedRoomRef.current = session.roomId;
     if (wasRoomCelebrated(session.roomId)) return;
@@ -666,7 +673,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setCelebrateConnected(!reduceMotion);
     const timer = setTimeout(() => setCelebrateConnected(false), reduceMotion ? 0 : devBeat || 600);
     return () => { clearTimeout(timer); setCelebrateConnected(false); };
-  }, [session.partnerConnected, session.roomId, reduceMotion]);
+  }, [partnerLinkHealthy, session.roomId, reduceMotion]);
 
   // Keep panelMode honest when session flags move without a panel action:
   //  · creator: peer starts joining → handshake replaces the code screen
@@ -679,12 +686,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (!session.roomId) return;
     if (session.isCreator) {
       if (session.partnerConnecting && !creatorLeftConnectingRef.current) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
-      else if (!session.partnerConnected) setPanelMode(p => (p === 'connecting' ? 'sending' : p));
+      else if (!partnerLinkHealthy) setPanelMode(p => (p === 'connecting' ? 'sending' : p));
     } else {
-      const linking = session.partnerConnecting || session.connectionType === 'establishing' || session.connectionType === 'connecting';
+      const linking = session.partnerConnecting || roomConnection.state === 'connecting';
       if (linking) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
     }
-  }, [session.roomId, session.isCreator, session.partnerConnected, session.partnerConnecting, session.connectionType]);
+  }, [session.roomId, session.isCreator, partnerLinkHealthy, session.partnerConnecting, roomConnection.state]);
 
   // Focus traps for QR overlays
   const qrScanTrapRef = useFocusTrap(showQRScan, () => setShowQRScan(false), () => {
@@ -1221,15 +1228,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
   const hasRoster = (session.peers?.length ?? 0) > 0;
   const showRoomCount = hasRoster && peerRows.length !== 1;
-  // A relay route being available does not prove another device is reachable.
-  const roomHeaderState = roomHasReadyRecipient(session.peers ?? [], [], partnerLinkHealthy) ? 'connected'
-    : peerRows.some(peer => ['none', 'connecting', 'reconnecting'].includes(peer.link)) ? 'connecting'
-    : hasRoster || session.connectionType === 'disconnected' ? 'disconnected' : 'connecting';
+  // The desktop room header and presence dock consume the same canonical
+  // projection as the standalone room. Device tiles additionally keep their
+  // own per-device projection; one offline row never rewrites the whole room.
+  const roomHeaderState = roomConnection.state;
+  const roomHeaderLabel = t(roomConnectionLabelKey[roomHeaderState]);
   const PartnerDeviceIcon = deviceIconFor(showRoomCount ? 'group' : peerRows[0]?.platform);
-  // Presence dock data (rail): other devices only; this device is named above.
-  // Each keeps its own link state, so a multi-device room reads as tiles. The
-  // classic two-device room has no roster rows, so the connected partner
-  // becomes the single peer tile.
   const otherTiles: PresenceEntry[] = peerRows.length > 0
     ? peerRows.map(p => {
       const Icon = deviceIconFor(p.platform);
@@ -1237,17 +1241,17 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         id: p.id,
         label: p.name,
         icon: <Icon className="w-4 h-4" />,
-        state: p.link === 'connected' ? 'connected' : (p.link === 'connecting' || p.link === 'reconnecting') ? 'connecting' : 'offline',
+        state: deriveDeviceConnection(p),
       }); })
-    : !hasRoster && (session.partnerName || session.partnerConnected)
+    : !hasRoster && (session.partnerName || roomConnection.hasDestination)
       ? [{
           id: 'partner',
           label: session.partnerName ?? t('connect.otherDevice'),
           icon: <PartnerDeviceIcon className="w-4 h-4" />,
-          state: session.partnerConnected ? 'connected' as const : 'connecting' as const,
+          state: roomHeaderState,
         }]
       : [];
-  const connected = otherTiles.filter(peer => peer.state === 'connected').length;
+  const connected = roomConnection.liveCount || (roomConnection.hasLiveDestination ? 1 : 0);
   const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   // No ambient blobs: colored blur washes were template decor. The paper
   // canvas and the tile composition carry the screen now — quiet is the
@@ -1763,7 +1767,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     the moment the tiles settle into the room's own pair
                     visual (same tiles, same gap, same story). */}
                 <ConnectHandshake route={connectRoute}
-                  phase={session.partnerConnected ? 'connected' : 'connecting'}
+                  phase={partnerLinkHealthy ? 'connected' : 'connecting'}
                   localIcon={isMobileDevice ? 'phone' : 'monitor'}
                   partnerName={session.partnerName}
                 />
@@ -1868,6 +1872,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <PresenceDock
                 className="mb-4 px-1"
                 title={otherTiles.map(peer => peer.label).join(' · ')}
+                subtitle={roomHeaderLabel}
                 entries={otherTiles}
               />
 
@@ -2043,14 +2048,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-apple-ink-muted dark:text-white/65" />
               <span className={cn(
                 "relative flex items-center justify-center w-7 h-7 rounded-[8px] shrink-0 transition-colors",
-                roomHeaderState === 'disconnected'
-                  ? "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
-                  : roomHeaderState === 'connecting'
-                    ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
-                    : "bg-status-success/10 border border-status-success/20 text-status-success"
+                roomHeaderState === 'offline-terminal'
+                  ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
+                  : roomHeaderState === 'live'
+                    ? "bg-status-success/10 border border-status-success/20 text-status-success"
+                    : "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
               )}>
-                {roomHeaderState === 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-warning/20 st-halo-ring" />}
-                {roomHeaderState === 'connected' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
+                {(roomHeaderState === 'connecting' || roomHeaderState === 'reconnecting') && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-focus/15 st-halo-ring" />}
+                {roomHeaderState === 'live' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
                 <PartnerDeviceIcon className="relative w-4 h-4" />
               </span>
               <span className="hidden md:flex flex-col leading-tight min-w-0">
@@ -2062,22 +2067,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     ? connectedLabel
                     : (peerRows[0]?.name || session.partnerName || t('chat.pairedDevice'))}
                 </span>
-                {!showRoomCount && (
-                <span key="conn-word" className={cn("text-[12px] font-medium", roomHeaderState === 'connected' ? "text-status-success-ink dark:text-status-success-ink-dark" : "text-status-warning-ink dark:text-status-warning-ink-dark")}>
-                  {roomHeaderState === 'disconnected'
-                    ? t('chat.offline')
-                    : roomHeaderState === 'connecting'
-                      ? t('chat.reconnecting')
-                      : session.connectionType === 'direct' || session.connectionType === 'local'
-                        ? t('chat.directBadge')
-                        : session.connectionType === 'relay'
-                          ? t('conn.relay')
-                          : t('common.connected')}
+                <span key="conn-word" title={roomHeaderLabel} className={cn("inline-block w-[14ch] truncate text-[12px] font-medium", roomConnectionTextClass[roomHeaderState])}>
+                  {roomHeaderLabel}
                 </span>
-                )}
               </span>
               <span className="md:hidden w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" aria-hidden>
-                <span className={cn("block w-1.5 h-1.5 rounded-full", roomHeaderState === 'connected' ? "bg-status-success animate-pulse" : "bg-status-warning")} />
+                <span className={cn("block w-1.5 h-1.5 rounded-full", roomConnectionDotClass[roomHeaderState])} />
               </span>
               <StayBadge />
             </>

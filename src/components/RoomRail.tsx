@@ -4,6 +4,7 @@ import { AlloSymbol } from './AlloSymbol';
 import { useI18n } from '../lib/i18n';
 import { useRoomList } from '../lib/useRoomList';
 import { cn } from '../lib/utils';
+import { roomConnectionDotClass, roomConnectionLabelKey } from '../lib/roomConnection';
 
 /**
  * RoomRail — the master list at the top of the desktop left pane.
@@ -48,7 +49,9 @@ export function RoomRail({ className = '' }: { className?: string }) {
         {t('rail.rooms')}
       </p>
       <ul className="flex flex-col gap-1">
-        {rooms.map((room, index) => (
+        {rooms.map((room, index) => {
+          const stateLabel = t(roomConnectionLabelKey[room.connectionState]);
+          return (
           <li key={room.id}>
             <button
               type="button"
@@ -76,17 +79,18 @@ export function RoomRail({ className = '' }: { className?: string }) {
                 <span className="block truncate text-[14px] font-medium text-apple-ink dark:text-white">
                   {hasMultiple ? room.label || `${t('room.title')} ${index + 1}` : t(room.connectedCount === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: room.connectedCount })}
                 </span>
-                {hasMultiple && <span className="block st-meta text-apple-ink-muted dark:text-white/65">{t('room.connectedCompact', { count: room.connectedCount })}</span>}
+                <span className="block st-meta text-apple-ink-muted dark:text-white/65">{hasMultiple ? `${stateLabel} · ${t('room.connectedCompact', { count: room.connectedCount })}` : stateLabel}</span>
               </span>
               <span
-                className={cn('h-1.5 w-1.5 shrink-0 rounded-full', room.connected ? 'bg-status-success' : 'bg-status-warning')}
-                title={room.connected ? t('common.connected') : t('chat.disconnected')}
+                className={cn('h-1.5 w-1.5 shrink-0 rounded-full', roomConnectionDotClass[room.connectionState])}
+                title={stateLabel}
               >
-                <span className="sr-only">{room.connected ? t('common.connected') : t('chat.disconnected')}</span>
+                <span className="sr-only">{stateLabel}</span>
               </span>
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
       <button
         type="button"

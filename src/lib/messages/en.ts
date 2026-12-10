@@ -141,6 +141,28 @@ const en = {
   'xfer.cancelFor': 'Cancel for {name}',
 
   // ── multi-device room: header / room state ───────────────────────
+
+  // ── canonical room connection state ─────────────────────────────
+  'conn.state.idle': 'No room',
+  'conn.state.waiting': 'Waiting for device',
+  'conn.state.connecting': 'Connecting',
+  'conn.state.present': 'In the room',
+  'conn.state.live': 'Connected',
+  'conn.state.away': 'Away for a moment',
+  'conn.state.reconnecting': 'Reconnecting',
+  'conn.state.offline': 'Offline',
+  'conn.detail.waiting': 'Share the code. This room is ready when the other device joins.',
+  'conn.detail.away': '{name} is away for a moment. You can keep writing.',
+  'conn.detail.reconnecting': 'Reconnecting. You can keep writing.',
+  'conn.detail.offline': '{name} is offline. Reconnect when they return.',
+  'conn.queue.one': '1 item will send when {name} returns.',
+  'conn.queue.many': '{count} items will send when {name} returns.',
+  'conn.queue.room.one': '1 item will send when a device returns.',
+  'conn.queue.room.many': '{count} items will send when a device returns.',
+  'conn.composeWhenAway': 'You can keep writing. New items send when {name} returns.',
+  'conn.composeWhenAwayRoom': 'You can keep writing. New items send when a device returns.',
+  'picker.away': 'Away for a moment',
+  'picker.reconnecting': 'Reconnecting',
   'room.oneConnected': '1 device connected',
   'room.connectedCount': '{count} devices connected',
   'room.connectedCompact': '{count} connected',

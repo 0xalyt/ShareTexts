@@ -49,7 +49,7 @@ import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
 import { clearDraft } from '../lib/draftStore';
 import { useRoomDraft } from '../lib/useRoomDraft';
-import { messageInDeviceTab, roomDraftKey, roomHasReadyRecipient } from '../lib/roomTabs';
+import { messageInDeviceTab, roomDraftKey } from '../lib/roomTabs';
 import { DeviceTabs } from '../components/DeviceTabs';
 import { DevicePicker, RecipientSummary } from '../components/DevicePicker';
 import { composerIntentGeneration } from '../lib/composerIntent';
@@ -58,6 +58,7 @@ import { hasOpenLayer } from '../lib/layers';
 import { useI18n } from '../lib/i18n';
 import { fmtDayHeading, fmtShortDate, fmtTime } from '../lib/format';
 import { applyFormat, type FormatKind } from '../lib/richText';
+import { deriveDeviceConnection, deviceConnectionLabelKey, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
 
 const SavedItemsOverlay = React.lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
 
@@ -100,7 +101,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // lands later still speaks the CURRENT language.
   const tRef = useRef(t);
   tRef.current = t;
-  const { session, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
+  const { session, roomConnection, connectionForTargets, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
   // A receive is not complete when an attachment tile first appears: the
   // bytes still have to land. Text is complete on arrival; files count only
@@ -121,7 +122,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // The scroll pane itself, so the pull gesture can attach native listeners.
   const [pullEl, setPullEl] = useState<HTMLDivElement | null>(null);
   const others = useMemo(() => peers.filter(p => !p.isSelf), [peers]);
-  const connected = others.filter(peer => peer.link === 'connected').length;
+  const connected = roomConnection.liveCount || (roomConnection.hasLiveDestination ? 1 : 0);
   const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   const isMultiRoom = others.length > 1;
   const replyName = activeDevice?.name ?? (!isMultiRoom ? others[0]?.name ?? session.partnerName : null);
@@ -342,84 +343,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   useEffect(() => {
     return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [previewUrls]);
-  // partnerConnected is the session's durable mirror of REAL open links
-  // (anyOpen across the pcm): once every channel is dead it goes false and
-  // stays false until somebody genuinely answers again. The roster's per-
-  // link display states can lag behind that truth, so the mirror gates the
-  // readiness answer — a roster entry still painting 'connected' must not
-  // keep the composer believing a dead channel is listening.
-  const destinationReady = session.partnerConnected
-    && roomHasReadyRecipient(peers, activeDeviceId ? [activeDeviceId] : recipients, session.partnerConnected);
+  // ONE canonical connection projection. The scoped projection answers the
+  // composer/banner question for the selected conversation; the aggregate
+  // projection owns the room header. Neither re-interprets socket flags here.
+  const scopedTargetIds = activeDeviceId ? [activeDeviceId] : recipients.length > 0 ? recipients : undefined;
+  const destinationConnection = connectionForTargets(scopedTargetIds);
+  const destinationReady = destinationConnection.hasLiveDestination;
   // A dead channel is not a missing destination. The durable outbox exists
-  // precisely so a message composed while the peer is away is honestly
-  // queued — stamped sending, never sent — and delivered when the link
-  // rebuilds. Disabling the composer whenever the channel drops would
-  // recreate the silent-destruction trap the outbox cured: the user typing
-  // into a dead room and losing the thought. So the composer asks a weaker
-  // question than the banner does — not "is somebody listening right now"
-  // but "is there anybody this message belongs to at all". A peer that
-  // disconnected, even one already evicted, is still a destination: the
-  // outbox will retry, and if the peer rejoins under a fresh seat the
-  // history sync carries the room's content to it regardless. Only a room
-  // nobody else has ever joined truly has no destination — a send there
-  // could never mean anything, and the empty-composer state says so.
-  const destinationExists = destinationReady
-    || others.length > 0
-    || activeDeviceId != null
-    || recipients.length > 0
-    || session.partnerConnected;
-  // The banner is for SUSTAINED loss, never for a rejoin in flight — and the
-  // honest distinguisher is time. During a reload-restore the links rebuild
-  // in a few seconds; an intentional goodbye, a crash and a network drop all
-  // look identical at first (the 'bye' knowledge does not survive the
-  // channel teardown noise in the connection machinery), so the room gets
-  // one calm window to recover — the same window the reconnect button's
-  // attempt lives in. Inside it the header tells the calm reconnecting
-  // story. Past it the truth is simple enough to say out loud: the
-  // connection dropped and nothing has answered — which is exactly what the
-  // banner copy says, with the reconnect action and the rejoin code beside
-  // it. Server-confirmed evidence (an evicted seat, a terminal failure, a
-  // roster that seats nobody else) skips the wait because it is already
-  // durable fact. The window restarts only on real recovery, so the banner
-  // never flaps: once the room is unrecovered the clock runs monotonically.
-  const bannerTargets = activeDeviceId ? others.filter(p => p.id === activeDeviceId) : others;
-  const aloneInRosteredRoom = peers.length > 0 && others.length === 0;
-  const evictionEvidence = bannerTargets.some(p => p.link === 'offline' || p.link === 'failed');
-  const [calmExpired, setCalmExpired] = useState(false);
-  useEffect(() => {
-    if (destinationReady || isRestoringSession) { setCalmExpired(false); return; }
-    const timer = setTimeout(() => setCalmExpired(true), 8000);
-    return () => clearTimeout(timer);
-  }, [destinationReady, isRestoringSession]);
-  // classicGraceExpired was deliberately dropped from this disjunction: the
-  // connection machinery overwrites connectionType as the dead channel
-  // settles, so a derivation keyed on it can flash the banner for a second
-  // and then hide it again — worse than never. Everything in here is either
-  // durable roster truth or the monotone clock, so once the banner appears
-  // it stays until the room genuinely recovers.
-  const disconnected = !destinationReady && !isRestoringSession && (
-    aloneInRosteredRoom
-    || evictionEvidence
-    || calmExpired
-  );
+  // precisely so something composed while a known peer is away is queued —
+  // visibly waiting, never falsely delivered — and flushed when that peer's
+  // link returns. Only a room nobody ever joined has no destination at all.
+  const destinationExists = destinationConnection.hasDestination;
+  // Recoverable absence is deliberately calm and gets no alarm banner. The
+  // banner belongs to the terminal projection alone: a confirmed leave, a
+  // failed link, or grace expiring without an answer.
+  const disconnected = destinationConnection.state === 'offline-terminal' && !isRestoringSession;
   const disconnectedDeviceName = activeDeviceId ? activeDevice?.name : others.length === 1 ? others[0].name : peers.length === 0 ? session.partnerName : undefined;
-  // Truthful attribution for the disconnect banner: when THIS device loses
-  // its network, the honest sentence is "your device is offline" — not the
-  // false claim that the peer left. navigator.onLine + live events, so the
-  // banner flips correctly the moment Wi-Fi returns.
-  const [deviceOnline, setDeviceOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
-  useEffect(() => {
-    const up = () => setDeviceOnline(true);
-    const down = () => setDeviceOnline(false);
-    window.addEventListener('online', up);
-    window.addEventListener('offline', down);
-    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
-  }, []);
-  // "Is the link actually usable right now?" — one honest predicate the whole
-  // view shares. During a stall (channel dead, calm window running) the room
-  // settles into 'connecting' while partnerConnected stays true; every green
-  // "Connected" treatment must key off this, not the flag alone.
-  const partnerLinkHealthy = session.partnerConnected && session.connectionType !== 'disconnected' && session.connectionType !== 'connecting';
+  const deviceOnline = roomConnection.deviceOnline;
+  const partnerLinkHealthy = roomConnection.state === 'live';
   // "Keep these devices linked?" is only honest once something has actually
   // ARRIVED on the other side — never merely because a local composer message
   // exists. Two proofs count: an item the partner sent reaching this device
@@ -434,12 +375,36 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     const copies = [...(m.textRecipients ?? []), ...(m.attachment?.recipients ?? [])];
     return copies.some(r => r.delivered || r.seen);
   }), [session.messages]);
-  // The header's one line must not contradict itself. In a 3+ device room the
-  // legacy 1:1 connectionType says nothing useful (it can sit at 'connecting'
-  // while every seat is live), so the seat counts decide the dot and its
-  // colour — never "4 ready" painted in the warning tone.
-  const headerReadyCount = others.filter(p => p.link === 'connected').length;
-  const headerHealthy = !disconnected && (others.length > 1 ? headerReadyCount === others.length : partnerLinkHealthy);
+  // The header speaks only the canonical aggregate. Route details (direct,
+  // local, relay) remain secondary connection details, never a second status.
+  const headerState = roomConnection.state;
+  const headerHealthy = headerState === 'live';
+  const headerStatusLabel = t(roomConnectionLabelKey[headerState]);
+  // Queueing copy is part of the composer's availability contract: writing is
+  // still meaningful while a known destination is temporarily away. The same
+  // sentence carries the durable queue count once content is actually waiting.
+  const queueReturnName = activeDevice?.name ?? (!isMultiRoom ? others[0]?.name ?? session.partnerName : null);
+  const queueName = queueReturnName ?? t('chat.pairedDevice');
+  const composerConnectionHint = destinationConnection.queueDepth > 0 && !destinationConnection.hasLiveDestination
+    ? queueReturnName && !isMultiRoom
+      ? t(destinationConnection.queueDepth === 1 ? 'conn.queue.one' : 'conn.queue.many', { count: destinationConnection.queueDepth, name: queueName })
+      : t(destinationConnection.queueDepth === 1 ? 'conn.queue.room.one' : 'conn.queue.room.many', { count: destinationConnection.queueDepth })
+    : destinationConnection.state === 'away-returning' || destinationConnection.state === 'reconnecting'
+      ? queueReturnName ? t('conn.composeWhenAway', { name: queueReturnName }) : t('conn.composeWhenAwayRoom')
+      : null;
+  // Details can use a whole sentence because they have room to explain. The
+  // compact header still uses the single canonical state word above.
+  const roomDetailLabel = headerState !== 'live'
+    ? headerState === 'waiting-first-join'
+      ? t('conn.detail.waiting')
+      : headerState === 'away-returning' && !isMultiRoom
+        ? t('conn.detail.away', { name: queueName })
+        : headerState === 'reconnecting'
+          ? t('conn.detail.reconnecting')
+          : headerState === 'offline-terminal' && !isMultiRoom
+            ? t('conn.detail.offline', { name: queueName })
+            : headerStatusLabel
+    : null;
   // The session's start, as people say it: "07:24 PM" today, else "Sep 19,
   // 07:24 PM" — shaped by the APP language via format.ts (B16). Computed
   // once per room — createdAt never changes mid-room, lang can.
@@ -670,27 +635,22 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const connectedToastRoomRef = useRef<string | null>(null);
   useEffect(() => {
     const tr = tRef.current;
-    if (partnerLinkHealthy) {
+    if (headerState === 'live') {
       if (session.roomId) noteConnectedRoom(session.roomId);
       setAnnouncement(tr('common.connected'));
       if (connectedToastRoomRef.current !== session.roomId) {
         connectedToastRoomRef.current = session.roomId;
         // The physical "someone's here" moment — fires once per room,
         // alongside the toast. No-op where vibrate doesn't exist.
-        // No cleanup-return here: connectionType keeps settling for a few
-        // seconds after connect ('connecting' → 'local' → 'direct'), and an
-        // effect cleanup would cancel the dismissal mid-flight — leaving the
-        // toast stuck on screen. An uncancelled self-dismissal is correct:
-        // it runs once per room, then the toast goes away on its own.
       }
-    } else if (session.connectionType === 'connecting' && session.partnerConnected) {
-      // Stall/calm window: the channel is re-negotiating (or waiting to).
-      // Announce it — never "Connected" while the link is not usable.
-      setAnnouncement(tr('chat.reconnecting'));
-    } else if (session.connectionType === 'disconnected') {
+    } else if (headerState === 'away-returning') {
+      setAnnouncement(tr('conn.detail.away', { name: others[0]?.name ?? session.partnerName ?? tr('chat.pairedDevice') }));
+    } else if (headerState === 'reconnecting') {
+      setAnnouncement(tr('conn.detail.reconnecting'));
+    } else if (headerState === 'offline-terminal') {
       setAnnouncement(tr('chat.peerDisconnected'));
     }
-  }, [partnerLinkHealthy, session.connectionType, session.roomId]);
+  }, [headerState, session.roomId, others, session.partnerName]);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -1259,12 +1219,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // We never blur afterwards — stealing focus back would undo the benefit.
   const mountedAtRef = useRef(Date.now());
   // The retry chain lives in a ref, NOT in this effect's cleanup: during
-  // connect, session.partnerConnected can FLAP (true→false→true) while the
-  // link settles. An effect-cleanup timer would be cancelled by that first
+  // connect, the canonical live projection can FLAP (true→false→true) while
+  // the link settles. An effect-cleanup timer would be cancelled by that first
   // flap and a once-only guard would then block a restart — focus would
   // never land. The chain is instead restart-on-demand: any effect run with
-  // the peer connected and NO pending chain starts one. That stays correct
-  // across partnerConnected flaps AND StrictMode's double-mount (where a
+  // a live destination and NO pending chain starts one. That stays correct
+  // across live-state flaps AND StrictMode's double-mount (where a
   // once-ref would survive cleanup and eat the second mount's only chance).
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const aliveRef = useRef(true);
@@ -1279,7 +1239,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     };
   }, []);
   useEffect(() => {
-    if (!session.partnerConnected) return;
+    if (!headerHealthy) return;
     if (panelMode !== 'embedded' && panelMode !== 'standalone') return;
     // A chain already counting down? Let it run — re-runs are for flaps.
     if (focusTimerRef.current !== undefined) return;
@@ -1311,7 +1271,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       focusTimerRef.current = setTimeout(attempt, 200);
     };
     focusTimerRef.current = setTimeout(attempt, fresh ? 380 : 320);
-  }, [panelMode, session.partnerConnected]);
+  }, [panelMode, headerHealthy]);
 
   return (
     <div
@@ -1361,17 +1321,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {session.deviceName}
             </span>
             <span className="flex items-center gap-1 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
-              <span className={cn(
-                "w-1.5 h-1.5 rounded-full",
-                disconnected ? "bg-status-warning" : "bg-status-success"
-              )} />
-              {/* Trust signal, not jargon: "Direct connection" once ICE
-                  classifies the route — relay stays the plain label. */}
-              {disconnected
-                ? t('chat.offline')
-                : session.connectionType === 'direct' || session.connectionType === 'local'
-                  ? t('chat.directBadge')
-                  : t('chat.online')}
+              <span className={cn("w-1.5 h-1.5 rounded-full", roomConnectionDotClass[headerState])} />
+              {/* One canonical state label. The fixed minimum width is part
+                  of the no-layout-shift contract as the words change. */}
+              <span title={headerStatusLabel} className={cn('inline-block w-[14ch] truncate text-start', roomConnectionTextClass[headerState])}>{headerStatusLabel}</span>
             </span>
           </span>
           <ArrowRightLeft className="hidden sm:block w-3.5 h-3.5 shrink-0 text-apple-ink-muted dark:text-white/65" />
@@ -1379,13 +1332,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               connection earns motion; a healthy room stays quiet to read. */}
           <span className={cn(
             "relative shrink-0 flex items-center justify-center w-8 h-8 rounded-[12px] transition-colors",
-            disconnected
-              ? "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
-              : session.connectionType === 'connecting'
-                ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
-                : "bg-status-success/10 border border-status-success/20 text-status-success"
+            headerState === 'offline-terminal'
+              ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
+              : headerState === 'live'
+                ? "bg-status-success/10 border border-status-success/20 text-status-success"
+                : "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
           )}>
-            {session.connectionType === 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[12px] bg-status-warning/20 st-halo-ring" />}
+            {(headerState === 'connecting' || headerState === 'reconnecting') && <span aria-hidden className="absolute inset-0 rounded-[12px] bg-focus/15 st-halo-ring" />}
             <PartnerDeviceIcon className="relative w-4 h-4" />
             {arrivalPulse && !quietMotion && <span key={arrivalPulse} aria-hidden className="st-peer-arrival absolute inset-0 rounded-[12px] bg-ember/20" />}
           </span>
@@ -1393,47 +1346,39 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               Each device's name and individual status already live in its tab. */}
           <span className="flex flex-1 items-center gap-1.5 min-w-0">
             <motion.span
-              data-testid={showRoomCount ? 'room-device-count' : undefined}
               key={session.partnerName || 'paired'}
               initial={session.partnerName ? { opacity: 0, y: 3 } : false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
               className={cn(
                 'text-[13px] font-medium text-apple-ink dark:text-white truncate min-w-0 shrink-0 sm:max-w-[190px]',
-                // Only a single peer has a status dot beside its name.
-                showRoomCount ? 'max-w-full' : 'max-w-[calc(100%_-_1rem)]'
+                showRoomCount ? 'hidden sm:inline max-w-full' : 'max-w-[calc(100%_-_1rem)]'
               )}
             >
               {showRoomCount
-                ? <><span className="sm:hidden">{t('room.connectedCompact', { count: connected })}</span><span className="hidden sm:inline">{connectedLabel}</span></>
+                ? connectedLabel
                 : (others[0]?.name || session.partnerName || t('chat.pairedDevice'))}
             </motion.span>
-            {!showRoomCount && <><span
+            <span
               aria-hidden
               className={cn(
                 'shrink-0 w-1 h-1 rounded-full',
-                headerHealthy ? 'bg-status-success' : 'bg-status-warning'
+                roomConnectionDotClass[headerState]
               )}
             />
             <span
               data-testid="room-device-count"
+              title={headerStatusLabel}
               className={cn(
-                // Keep the peer's identity readable before the secondary
-                // link status. Its complete wording remains in details.
-                'text-[12px] font-medium truncate min-w-0',
-                headerHealthy
-                  ? 'text-apple-ink-muted dark:text-white/65'
-                  : 'text-status-warning-ink dark:text-status-warning-ink-dark'
+                // The fixed slot is deliberate: live → away → reconnecting
+                // must change information without moving the peer's name or
+                // the header controls beside it.
+                'inline-block w-[14ch] text-[12px] font-medium truncate',
+                roomConnectionTextClass[headerState]
               )}
             >
-              {disconnected
-                  ? t('chat.disconnected')
-                  : session.connectionType === 'connecting'
-                    ? t('chat.reconnecting')
-                    : session.connectionType === 'direct' || session.connectionType === 'local'
-                      ? t('chat.directBadge')
-                      : t('common.connected')}
-            </span></>}
+              {headerStatusLabel}
+            </span>
           </span>
         </button>
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
@@ -1506,13 +1451,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </div>
                 {peers.filter(peer => !peer.isSelf).map(peer => {
                   const Icon = deviceIconFor(peer.platform);
-                  const connected = peer.link === 'connected';
+                  const deviceState = deriveDeviceConnection(peer);
+                  const connected = deviceState === 'live';
                   return <div key={peer.id} data-testid="details-peer" data-connected={connected} className="flex flex-col items-center gap-1 rounded-[12px] bg-apple-parchment border border-apple-divider/60 dark:border-apple-tile-3 p-2.5 min-w-0">
                   <Icon className={cn('w-5 h-5', connected ? 'text-status-success' : 'text-apple-ink-muted')} />
                   <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-full">
                     {peer.name || t('chat.pairedDevice')}
                   </span>
-                  <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65">{t(connected ? 'picker.ready' : peer.link === 'offline' ? 'picker.offline' : peer.link === 'failed' ? 'picker.failed' : peer.link === 'none' ? 'picker.idle' : 'picker.connecting')}</span>
+                  <span className="inline-block min-w-[11ch] text-[12px] font-medium text-apple-ink-muted dark:text-white/65">{t(deviceConnectionLabelKey(peer))}</span>
                 </div>;
                 })}
               </div>
@@ -1520,10 +1466,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               <StayConnectedToggle className="mt-3" />
               <RoomRail className="mt-4 border-t border-apple-divider/60 pt-4 lg:hidden" />
               <div className="mt-3 text-[13px] text-apple-ink-muted dark:text-white/60 leading-relaxed">
-                {session.connectionType === 'relay' ? t('details.relay') :
-                  session.connectionType === 'local' ? t('details.local') :
-                    session.connectionType === 'direct' ? t('details.direct') :
-                      t('details.connecting')}
+                {headerState !== 'live' ? roomDetailLabel :
+                  session.connectionType === 'relay' ? t('details.relay') :
+                    session.connectionType === 'local' ? t('details.local') :
+                      session.connectionType === 'direct' ? t('details.direct') :
+                        t('details.connecting')}
               </div>
               {/* The session as a memory, not a socket: when it started.
                   "Today, 7:24 PM" — the room has a beginning people recall. */}
@@ -1567,11 +1514,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       {/* One quiet, scoped notice; an offline tab does not close the room. */}
         {disconnected && (
           <div>
-            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2 text-[13px] text-apple-ink-muted dark:text-white/65">
+            <div data-testid="disconnect-banner" className="max-w-3xl 2xl:max-w-4xl mx-auto px-4 sm:px-6 py-2 text-[13px] text-status-warning-ink dark:text-status-warning-ink-dark">
               <div className="flex items-center justify-between gap-3">
                 <span id="room-offline-notice" role="status" className="min-w-0 break-words">
                   {!deviceOnline ? t('banner.deviceOffline') : disconnectedDeviceName
-                    ? t('banner.deviceGone', { name: disconnectedDeviceName })
+                    ? t('conn.detail.offline', { name: disconnectedDeviceName })
                     : t('banner.peerGone')}
                   {/* The attempt's outcome, in the same breath: the button
                       never spins back into silence. */}
@@ -2066,6 +2013,20 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 {replyHint}
               </span>
             )}
+            {/* The slot is always reserved, so live → away → reconnecting
+                changes words without moving the composer or the thread. */}
+            <div className="min-h-[18px] px-4 pb-1 text-center" aria-live="polite">
+              {composerConnectionHint && (
+                <span
+                  id="composer-connection-hint"
+                  data-testid="composer-connection-hint"
+                  title={composerConnectionHint}
+                  className="block truncate text-[11px] leading-[18px] text-apple-ink-muted dark:text-white/60"
+                >
+                  {composerConnectionHint}
+                </span>
+              )}
+            </div>
             <MessageComposer
               inputRef={textareaRef}
               input={{
@@ -2109,7 +2070,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     ? t('composer.to', { name: activeDevice?.name ?? session.partnerName })
                     : t('composer.placeholderShort')),
                 'aria-label': t('composer.aria'),
-                'aria-describedby': [disconnected ? 'room-offline-notice' : null, replyHint ? 'composer-reply-hint' : null].filter(Boolean).join(' ') || undefined,
+                'aria-describedby': [disconnected ? 'room-offline-notice' : null, composerConnectionHint ? 'composer-connection-hint' : null, replyHint ? 'composer-reply-hint' : null].filter(Boolean).join(' ') || undefined,
                 'aria-keyshortcuts': 'Enter Control+V Meta+V',
                 title: t('composer.title'),
               }}

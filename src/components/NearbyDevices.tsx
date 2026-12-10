@@ -150,7 +150,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');
-  const { session, isLandingPreview, createSession, joinWithLink, abandonSession } = useSession();
+  const { session, roomConnection, isLandingPreview, createSession, joinWithLink, abandonSession } = useSession();
   const inRoom = !!session.roomId && !isLandingPreview;
   const idle = !inRoom;
 
@@ -606,13 +606,15 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     }
   }), [joinWithLink, t]);
 
-  // The existing flow takes over once peerConnecting/partnerConnected fire;
-  // any error from joinWithLink leaves the banner to the standard handlers.
+  // The existing flow takes over once the canonical room projection proves
+  // pairing work (or a live link); any error from joinWithLink leaves the
+  // banner to the standard handlers.
   useEffect(() => {
-    if (phase.kind === 'connecting' && (session.partnerConnected || session.partnerConnecting)) {
+    const handoffActive = roomConnection.hasLiveDestination || roomConnection.state === 'connecting' || roomConnection.state === 'reconnecting';
+    if (phase.kind === 'connecting' && handoffActive) {
       setPhase({ kind: 'idle' });
     }
-  }, [phase.kind, session.partnerConnected, session.partnerConnecting]);
+  }, [phase.kind, roomConnection.hasLiveDestination, roomConnection.state]);
 
   // Recovery stays until the person acts. A timer must not take Retry away
   // from someone reading the explanation or using a keyboard.
