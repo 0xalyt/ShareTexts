@@ -105,7 +105,6 @@ export default defineConfig(() => {
           manualChunks: {
             'vendor-react': ['react', 'react-dom'],
             'vendor-motion': ['motion/react'],
-            'vendor-icons': ['lucide-react'],
             // Statically preloaded: room startup keeps its immediate paint,
             // while the shared transfer protocol stays out of the shell chunk.
             'room-transport': ['./src/lib/webrtc.ts'],
