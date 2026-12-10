@@ -50,6 +50,7 @@
     "verify:chaos-matrix": "node scripts/verify-chaos.mjs",
     "verify:no-flash": "node scripts/verify-no-flash.mjs",
     "verify:room-feed": "node scripts/verify-room-feed.mjs",
+    "verify:room-connection": "node scripts/verify-room-connection.mjs",
     "verify:circle-crypto": "node scripts/verify-circle-crypto.mjs",
     "verify:sheets": "node scripts/verify-sheets.mjs",
     "verify:sheet-drag": "node scripts/verify-sheet-drag.mjs",

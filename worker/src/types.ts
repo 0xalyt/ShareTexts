@@ -27,6 +27,8 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** If set, GET /metrics requires `Authorization: Bearer <token>`. */
   METRICS_TOKEN?: string;
+  /** Test-only disconnect grace override in ms (never set in production). */
+  DISCONNECT_GRACE_MS?: string;
 }
 
 /** Day key used to shard the Registry — rooms live < 24h so entries never

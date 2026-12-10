@@ -43,6 +43,12 @@ const CODE_FAIL_WINDOW = 60 * 1000;
  *  tab or blips off the network holds its seat for this long before the other
  *  peer is told it is really gone. Makes a refresh invisible to the far side. */
 const DISCONNECT_GRACE_MS = 60_000;
+/** Test-only override: browser gates need a real eviction in seconds, not a
+ *  minute. Never set in production (wrangler.toml does not define it). */
+function graceMs(env: Env): number {
+  const override = Number(env.DISCONNECT_GRACE_MS);
+  return Number.isFinite(override) && override >= 1000 ? override : DISCONNECT_GRACE_MS;
+}
 /** How long an empty Stay Connected room survives with both devices gone
  *  (matches the server-side stay-registry prune: 30 idle days). */
 const STAY_EMPTY_MS = 30 * 24 * 60 * 60 * 1000;
@@ -926,7 +932,7 @@ export class Room extends DurableObject<Env> {
       // looking occupied forever ("room full" for a two-device room).
       await this.dropConn(cid);
       r.grace = r.grace ?? {};
-      r.grace[self.pid] = Date.now() + DISCONNECT_GRACE_MS;
+      r.grace[self.pid] = Date.now() + graceMs(this.env);
       r.lastActive = Date.now();
       await this.ctx.storage.put('room', r);
       // Re-arm the room alarm to also cover the earliest grace deadline.

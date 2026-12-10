@@ -65,6 +65,7 @@ const GATES = [
   ['sheets', 'verify-sheets.mjs'],
   ['desktop', 'verify-desktop.mjs'],
   ['room-feed', 'verify-room-feed.mjs'],
+  ['connection-lifecycle', 'verify-connection-lifecycle.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],
@@ -175,7 +176,14 @@ for (const [name, file] of GATES) {
     const ready = await new Promise((resolve) => {
       const worker = spawn(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], {
         stdio: 'inherit',
-        env: { ...process.env, CI_WORKER_PORT: localWorkerPort },
+        env: {
+          ...process.env,
+          CI_WORKER_PORT: localWorkerPort,
+          // The lifecycle gate proves the real grace-expiry eviction path.
+          // 8s is long enough that a brief offline repair never trips it,
+          // short enough that terminal departure is testable.
+          ...(name === 'connection-lifecycle' ? { CI_DISCONNECT_GRACE_MS: '8000' } : {}),
+        },
       });
       worker.on('exit', (code) => resolve(code ?? 1));
     });
