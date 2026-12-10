@@ -1,4 +1,3 @@
-import { io, Socket } from 'socket.io-client';
 import { DeferredSocket } from './deferredSocket';
 import { devLog } from './devlog';
 import { diag } from './diag';
@@ -230,8 +229,12 @@ function resolveEndpoints(): { mode: 'cloudflare' | 'socketio'; url?: string } {
 
 const { mode, url } = resolveEndpoints();
 // Start fetching before first paint; callers retain the synchronous socket API.
+// Each transport is fetched only when its mode selected it. In particular the
+// production Cloudflare default never downloads the socket.io client.
 const cloudflareTransport = mode === 'cloudflare' ? import('./cloudflareSocket') : null;
+const socketIoTransport = mode === 'socketio' ? import('socket.io-client') : null;
 void cloudflareTransport?.catch(() => {});
+void socketIoTransport?.catch(() => {});
 devLog('Signaling transport:', mode, url || '(same origin)');
 diag('transport.choose', true, `${mode}${url ? ' ' + url : ' (same origin)'}`);
 
@@ -343,27 +346,30 @@ export function createSignalingSocket(): SignalingSocket {
             const { CloudflareSocket } = await cloudflareTransport!;
             return () => new CloudflareSocket(endpoint!, () => kickEndpointProbe(), redirectPromise ?? undefined);
           })
-        : io(url, {
-            // WebSocket first (fastest), polling as automatic fallback. A
-            // websocket-only transport dies permanently behind proxies that
-            // don't forward upgrades (corporate networks, some preview
-            // environments) and the user saw an "internet connection" error
-            // that was never their internet's fault. socket.io downgrades to
-            // polling by itself when 'polling' is in the list.
-            transports: ['websocket', 'polling'],
-            // Try EVERY transport in the list before giving up. Without this,
-            // socket.io v4 attempts only the FIRST entry (websocket) and dies
-            // behind proxies that block the upgrade handshake — the user sat
-            // through the full 10s timeout and saw "Couldn't reach ShareTexts"
-            // even though polling worked fine the whole time.
-            tryAllTransports: true,
-            autoConnect: true,
-            reconnection: true,
-            // Cover multi-minute network blips so the recovery window can
-            // actually be used.
-            reconnectionAttempts: 60,
-            reconnectionDelay: 2000,
-            reconnectionDelayMax: 8000,
+        : new DeferredSocket(async () => {
+            const { io } = await socketIoTransport!;
+            return () => io(url, {
+              // WebSocket first (fastest), polling as automatic fallback. A
+              // websocket-only transport dies permanently behind proxies that
+              // don't forward upgrades (corporate networks, some preview
+              // environments) and the user saw an "internet connection" error
+              // that was never their internet's fault. socket.io downgrades to
+              // polling by itself when 'polling' is in the list.
+              transports: ['websocket', 'polling'],
+              // Try EVERY transport in the list before giving up. Without this,
+              // socket.io v4 attempts only the FIRST entry (websocket) and dies
+              // behind proxies that block the upgrade handshake — the user sat
+              // through the full 10s timeout and saw "Couldn't reach ShareTexts"
+              // even though polling worked fine the whole time.
+              tryAllTransports: true,
+              autoConnect: true,
+              reconnection: true,
+              // Cover multi-minute network blips so the recovery window can
+              // actually be used.
+              reconnectionAttempts: 60,
+              reconnectionDelay: 2000,
+              reconnectionDelayMax: 8000,
+            }) as unknown as SignalingSocket;
           }));
 }
 

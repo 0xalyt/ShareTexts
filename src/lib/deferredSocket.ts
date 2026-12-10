@@ -1,8 +1,7 @@
 import type { SignalingSocket } from './socket';
-import type { CloudflareSocket } from './cloudflareSocket';
 
 type Handler = (...args: any[]) => void;
-type DeferredTransport = SignalingSocket & Omit<CloudflareSocket, 'on' | 'once' | 'off' | 'emit'>;
+type DeferredTransport = SignalingSocket & { destroy?: () => void };
 
 export class DeferredSocket implements DeferredTransport {
   private transport: DeferredTransport | null = null;
@@ -98,7 +97,11 @@ export class DeferredSocket implements DeferredTransport {
 
   destroy(): void {
     this.destroyed = true;
-    this.transport?.destroy?.();
+    const transport = this.transport;
+    if (transport) {
+      if (transport.destroy) transport.destroy();
+      else transport.disconnect?.();
+    }
     for (const { args } of this.pending) this.failAck(args);
     this.pending = [];
   }
