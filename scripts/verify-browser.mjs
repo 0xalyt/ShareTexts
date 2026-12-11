@@ -74,6 +74,9 @@ const GATES = [
   ['key-at-rest', 'verify-key-at-rest.mjs'],
   ['hop', 'verify-hop.mjs'],
   ['stale-room', 'verify-stale-room.mjs'],
+  ['return-honesty', 'verify-return-honesty.mjs'],
+  ['hop-waiting', 'verify-hop-waiting.mjs'],
+  ['space-sharing', 'verify-space-sharing.mjs'],
 ];
 
 const only = (() => {
