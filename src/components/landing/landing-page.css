@@ -216,7 +216,7 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-trust-proofs {
   grid-column: 2;
   display: grid;
-  grid-template-columns: repeat(auto-fit,minmax(180px,1fr));
+  grid-template-columns: repeat(3,minmax(0,1fr));
   gap: 16px 24px;
   margin: 0;
   padding: 0;
@@ -321,6 +321,16 @@ html[st-theme-vt]:has(.landing-header) {
 }
 .landing-trust-verify:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 4px; }
 .landing-trust-verify:active { transform: scale(.96); }
+/* Below the wide desktop measure the proofs use the security row's full width,
+   aligned under the layer name. They stay three equals while that width is
+   comfortable, then stack; a two-column middle state makes one orphan and
+   cramps the longest technical wordmark. */
+@media (max-width:1119px) {
+  .landing-trust-proofs { grid-column: 1 / -1; padding-inline-start: 36px; }
+}
+@media (max-width:899px) {
+  .landing-trust-proofs { grid-template-columns: minmax(0,1fr); }
+}
 @media (max-width:767px) {
   .landing-trust { padding-block: 40px; }
   .landing-trust-head { grid-template-columns: minmax(0,1fr); gap: 16px; margin-bottom: 20px; }
