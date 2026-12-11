@@ -33,6 +33,12 @@ jobs:
       - name: Typecheck client
         run: npm run lint
 
+      - name: Dead-code ratchet
+        run: npm run verify:deadcode
+
+      - name: Import boundaries
+        run: npm run verify:import-boundaries
+
       - name: Haptic feedback contracts
         run: node scripts/verify-haptics.mjs
 
