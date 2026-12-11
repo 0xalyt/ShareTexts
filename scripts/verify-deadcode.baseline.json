@@ -1,0 +1,1002 @@
+{
+  "baselineVersion": 1,
+  "tool": "knip@6.51.1",
+  "scope": [
+    "files",
+    "exports",
+    "types",
+    "duplicates"
+  ],
+  "policy": "Exact no-growth ratchet. Fix dead code, then regenerate this file in the same commit. Never grow it to hide new dead code.",
+  "knownAnalysisLimits": [
+    "Browser gates can import modules through web-absolute /src/… strings inside page.evaluate(); Knip cannot resolve those as filesystem imports.",
+    "One-off diagnostic scripts remain baselined until they are either wired into npm/CI or deleted. The ratchet prevents new orphans while the archive is worked down.",
+    "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
+  ],
+  "counts": {
+    "files": 177,
+    "exports": 317,
+    "types": 56,
+    "duplicates": 36
+  },
+  "issues": {
+    "files": [
+      "scripts/align-audit.mjs",
+      "scripts/align-shots.mjs",
+      "scripts/audit-design.mjs",
+      "scripts/audit-flight.mjs",
+      "scripts/audit-imports.mjs",
+      "scripts/audit-pipeline.mjs",
+      "scripts/audit-tokens.mjs",
+      "scripts/bundle-report.mjs",
+      "scripts/capture-baseline.mjs",
+      "scripts/capture-launch-ui.mjs",
+      "scripts/capture-reference-pairing.mjs",
+      "scripts/capture-story-ui.mjs",
+      "scripts/check-contrast.mjs",
+      "scripts/connecting-state.mjs",
+      "scripts/contrast-audit.mjs",
+      "scripts/debug-flow-audit.mjs",
+      "scripts/debug-pick.mjs",
+      "scripts/diag-join-prod.mjs",
+      "scripts/diff-matrix.mjs",
+      "scripts/dist-server.mjs",
+      "scripts/find-dead-keys.mjs",
+      "scripts/gen-brand-assets.mjs",
+      "scripts/gen-favicons-from-glyph.mjs",
+      "scripts/gen-icons-from-artwork.mjs",
+      "scripts/gen-logo-glyphs.mjs",
+      "scripts/gen-og-card.mjs",
+      "scripts/inspect-surfaces.mjs",
+      "scripts/lint-hardcoded.mjs",
+      "scripts/lint-voice.mjs",
+      "scripts/locale-walk.mjs",
+      "scripts/make-film-textures.mjs",
+      "scripts/measure-do-usage.mjs",
+      "scripts/measure-fonts.mjs",
+      "scripts/measure-frames.mjs",
+      "scripts/optimize-og.mjs",
+      "scripts/p0-baseline.mjs",
+      "scripts/patch-guides-avatar.mjs",
+      "scripts/perf-check.mjs",
+      "scripts/probe-discovery.mjs",
+      "scripts/probe-fanout.mjs",
+      "scripts/probe-flip.mjs",
+      "scripts/probe-flip4.mjs",
+      "scripts/probe-live-site.mjs",
+      "scripts/probe-p8-docs-hit.mjs",
+      "scripts/probe-p8-esc-dialogs.mjs",
+      "scripts/probe-p8-find-overflow.mjs",
+      "scripts/probe-p8-over-run.mjs",
+      "scripts/probe-p8-pageheader-200.mjs",
+      "scripts/probe-p8-probe-b30.mjs",
+      "scripts/probe-p8-probe-robust.mjs",
+      "scripts/probe-p8-probe-stress.mjs",
+      "scripts/probe-p8-scrollable.mjs",
+      "scripts/probe-p8-unclipped.mjs",
+      "scripts/probe-radar-clip.mjs",
+      "scripts/probe-radar-shot.mjs",
+      "scripts/probe-rows-shot.mjs",
+      "scripts/probe-space-journey-f26.mjs",
+      "scripts/probe-states.mjs",
+      "scripts/qa-receive.mjs",
+      "scripts/render-ad.mjs",
+      "scripts/render-film.mjs",
+      "scripts/render-launch-film.mjs",
+      "scripts/render-story-film.mjs",
+      "scripts/repro-classic-relay.mjs",
+      "scripts/repro-cloudflare-resume.mjs",
+      "scripts/repro-explicit-reconnect.mjs",
+      "scripts/repro-file-integrity.mjs",
+      "scripts/repro-harness-totp.mjs",
+      "scripts/repro-heartbeat-transfer.mjs",
+      "scripts/repro-multidevice-heartbeat.mjs",
+      "scripts/repro-net-stats.mjs",
+      "scripts/repro-received-file-restore.mjs",
+      "scripts/repro-received-store.mjs",
+      "scripts/repro-roster.mjs",
+      "scripts/repro-seat-reclaim.mjs",
+      "scripts/repro-solo-visibility.mjs",
+      "scripts/repro-space-reminder.mjs",
+      "scripts/repro-transport-recovery.mjs",
+      "scripts/repro-worker-relay.mjs",
+      "scripts/room-shot.mjs",
+      "scripts/round04-file-relay-diag.mjs",
+      "scripts/round04-joiner-relay-diag.mjs",
+      "scripts/round04-relay-probe.mjs",
+      "scripts/seo-harden.mjs",
+      "scripts/shot-server.mjs",
+      "scripts/shot.mjs",
+      "scripts/shots-coreflow.mjs",
+      "scripts/shots-f13.mjs",
+      "scripts/shots-f15.mjs",
+      "scripts/shots-f17.mjs",
+      "scripts/shots-f18.mjs",
+      "scripts/shots-f19.mjs",
+      "scripts/shots-final.mjs",
+      "scripts/shots-m2-before.mjs",
+      "scripts/shots-room-flow.mjs",
+      "scripts/shots-space.mjs",
+      "scripts/smoke-live.mjs",
+      "scripts/stress-cases.mjs",
+      "scripts/stress-ui.mjs",
+      "scripts/transfer-proof.mjs",
+      "scripts/ux-audit.mjs",
+      "scripts/verify-a11y-confirm-lang.mjs",
+      "scripts/verify-a11y-p3.mjs",
+      "scripts/verify-a11y-thread.mjs",
+      "scripts/verify-abuse-budgets.mjs",
+      "scripts/verify-agent-push.mjs",
+      "scripts/verify-allo.mjs",
+      "scripts/verify-autoconnect-trusted.mjs",
+      "scripts/verify-axe.mjs",
+      "scripts/verify-brand-assets.mjs",
+      "scripts/verify-chunk-recovery.mjs",
+      "scripts/verify-code-refresh.mjs",
+      "scripts/verify-connection-lifecycle.mjs",
+      "scripts/verify-csp-round02.mjs",
+      "scripts/verify-demo-machine.mjs",
+      "scripts/verify-details.mjs",
+      "scripts/verify-dna.mjs",
+      "scripts/verify-f18.mjs",
+      "scripts/verify-guide-taps.mjs",
+      "scripts/verify-hop-waiting.mjs",
+      "scripts/verify-input-zoom.mjs",
+      "scripts/verify-integration-round.mjs",
+      "scripts/verify-intent-entry.mjs",
+      "scripts/verify-intent-placeholder.mjs",
+      "scripts/verify-landing-onescreen.mjs",
+      "scripts/verify-locales.mjs",
+      "scripts/verify-multi-device.mjs",
+      "scripts/verify-name-pairing.mjs",
+      "scripts/verify-nav.mjs",
+      "scripts/verify-nearby-browser.mjs",
+      "scripts/verify-node-relay-budgets.mjs",
+      "scripts/verify-orphan-sweep.mjs",
+      "scripts/verify-otp.mjs",
+      "scripts/verify-primitives.mjs",
+      "scripts/verify-prod-transfer.mjs",
+      "scripts/verify-qr.mjs",
+      "scripts/verify-quality.mjs",
+      "scripts/verify-relay-burst.mjs",
+      "scripts/verify-return-honesty.mjs",
+      "scripts/verify-room-flow.mjs",
+      "scripts/verify-room-reveal.mjs",
+      "scripts/verify-rtl.mjs",
+      "scripts/verify-saved-items.mjs",
+      "scripts/verify-seo.mjs",
+      "scripts/verify-share-intake.mjs",
+      "scripts/verify-socketio-dev-transport.mjs",
+      "scripts/verify-space-code.mjs",
+      "scripts/verify-space-experience.mjs",
+      "scripts/verify-space-files-do.mjs",
+      "scripts/verify-space-reminders.mjs",
+      "scripts/verify-space-sharing.mjs",
+      "scripts/verify-space-ui.mjs",
+      "scripts/verify-space.mjs",
+      "scripts/verify-stale-room.mjs",
+      "scripts/verify-toggle-desktop.mjs",
+      "scripts/verify-visual-system.mjs",
+      "scripts/verify-web-share-activation.mjs",
+      "scripts/verify-worker-prod.mjs",
+      "scripts/walk-layouts.mjs",
+      "src/components/DeviceLinkIllustration.tsx",
+      "src/components/HeroDeviceDemo.tsx",
+      "src/components/HeroFilm.tsx",
+      "src/components/isometric/IsometricIllustrations.tsx",
+      "src/components/landing/handoff-demo.css",
+      "src/components/landing/HandoffDemo.tsx",
+      "src/components/landing/ProductDetails.tsx",
+      "src/components/landing/ProductLoop.tsx",
+      "src/components/landing/StoryArt.tsx",
+      "src/components/marketing/DataFlow.tsx",
+      "src/components/marketing/PlatformStrip.tsx",
+      "src/components/mockups/LaptopFrame.tsx",
+      "src/components/TransferFlight.tsx",
+      "src/components/ui/PairingGuide.tsx",
+      "src/film/StudioScene.ts",
+      "src/lib/brand.ts",
+      "src/lib/loops.generated.ts",
+      "src/lib/motion.ts"
+    ],
+    "exports": {
+      "bridge/src/crypto/hkdf.js": [
+        "hkdfExpandSha256",
+        "hkdfExtractSha256"
+      ],
+      "bridge/src/crypto/secure-channel.js": [
+        "SecureChannelError"
+      ],
+      "bridge/src/crypto/ukey2.js": [
+        "computeP256Secret",
+        "decodeP256CoordinateSigned",
+        "deriveUkey2Secrets",
+        "encodeP256CoordinateSigned",
+        "generateP256KeyPair",
+        "pinCodeFromAuthKey",
+        "UKEY2_NEXT_PROTOCOL",
+        "uncompressedP256FromGenericPublicKey"
+      ],
+      "bridge/src/mdns/packet.js": [
+        "DnsClass",
+        "encodeDnsName",
+        "encodeQuestion",
+        "encodeResourceRecord",
+        "encodeTxtEntry",
+        "encodeTxtRdata",
+        "ipv4ToRdata",
+        "ipv6ToRdata",
+        "MDNS_IPV6_GROUP",
+        "MdnsPacketError"
+      ],
+      "bridge/src/net/frames.js": [
+        "FrameCodecError"
+      ],
+      "bridge/src/proto/messages.js": [
+        "encodeConnectionRequestFrame",
+        "encodeConnectionResponseFrame",
+        "encodeDisconnectionFrame",
+        "encodeEcP256PublicKey",
+        "encodeFileMetadata",
+        "encodeKeepAliveFrame",
+        "encodeOfflineFrame",
+        "encodeOsInfo",
+        "encodePayloadChunk",
+        "encodePayloadHeader",
+        "encodePayloadTransferFrame",
+        "encodeSharingCancelSharingFrame",
+        "encodeSharingConnectionResponseFrame",
+        "encodeSharingFrame",
+        "encodeSharingPairedKeyEncryptionFrame",
+        "encodeSharingPairedKeyResultFrame",
+        "OfflineVersion",
+        "OsType",
+        "parseConnectionRequestFrame",
+        "parseConnectionResponseFrame",
+        "parseFileMetadata",
+        "parseKeepAliveFrame",
+        "parsePayloadChunk",
+        "parsePayloadHeader",
+        "parsePayloadTransferFrame",
+        "parseSecureHeader",
+        "parseSharingConnectionResponseFrame",
+        "parseSharingIntroductionFrame",
+        "parseSharingPairedKeyEncryptionFrame",
+        "parseSharingPairedKeyResultFrame",
+        "parseTextMetadata",
+        "parseUkey2Alert",
+        "PayloadChunkFlag",
+        "PublicKeyType"
+      ],
+      "bridge/src/proto/wire.js": [
+        "encodeKey",
+        "expectNoTrailingBytes",
+        "fieldFixed32",
+        "fieldFixed64",
+        "parseMessage",
+        "WireType"
+      ],
+      "bridge/src/protocol/identity.js": [
+        "QUICK_SHARE_MDNS_SERVICE_TYPE"
+      ],
+      "bridge/src/protocol/session.js": [
+        "SessionError"
+      ],
+      "bridge/src/transfer/store.js": [
+        "normalizePayloadId",
+        "TransferStoreError"
+      ],
+      "scripts/lib.mjs": [
+        "TAP_TARGET_MIN"
+      ],
+      "scripts/lib/flow.mjs": [
+        "createRoom",
+        "IDS"
+      ],
+      "scripts/lib/two-devices.mjs": [
+        "inboxSnapshot"
+      ],
+      "src/components/AnimatedIcon.tsx": [
+        "CheckIcon",
+        "ChevronIcon",
+        "CopyIcon",
+        "DownloadIcon",
+        "InboxIcon",
+        "SendIcon"
+      ],
+      "src/components/AnnouncementBar.tsx": [
+        "default"
+      ],
+      "src/components/art/Beacon.tsx": [
+        "Beacon"
+      ],
+      "src/components/art/Scenes.tsx": [
+        "SceneArrived",
+        "SceneCodeExpired",
+        "SceneConnected",
+        "SceneEmptyRoom",
+        "SceneOffline",
+        "SceneRoomEnded",
+        "SceneSaved",
+        "SceneWaiting"
+      ],
+      "src/components/CommandBar.tsx": [
+        "CommandBarChip"
+      ],
+      "src/components/FileTypeIcon.tsx": [
+        "BUCKETS",
+        "fileBucket"
+      ],
+      "src/components/HeroTransferScene.tsx": [
+        "HeroMockupScene"
+      ],
+      "src/components/InstallNudge.tsx": [
+        "default"
+      ],
+      "src/components/IntentField.tsx": [
+        "default"
+      ],
+      "src/components/LogoTraceLoader.tsx": [
+        "default"
+      ],
+      "src/components/marketing/FaqSection.tsx": [
+        "default"
+      ],
+      "src/components/marketing/SiteFooter.tsx": [
+        "default"
+      ],
+      "src/components/MessageCard.tsx": [
+        "MessageRowTabContext"
+      ],
+      "src/components/mockups/PhoneFrame.tsx": [
+        "default",
+        "PhoneFrame"
+      ],
+      "src/components/MorphButton.tsx": [
+        "default"
+      ],
+      "src/components/NumberTicker.tsx": [
+        "default"
+      ],
+      "src/components/PullToRefresh.tsx": [
+        "default"
+      ],
+      "src/components/receive/ReceiveScreen.tsx": [
+        "default"
+      ],
+      "src/components/send/SendScreen.tsx": [
+        "default"
+      ],
+      "src/components/ShuffleHeading.tsx": [
+        "default"
+      ],
+      "src/components/spaceui/EmojiReaction.tsx": [
+        "default"
+      ],
+      "src/components/spaceui/OtpInput.tsx": [
+        "default"
+      ],
+      "src/components/spaceui/tooltip.tsx": [
+        "default"
+      ],
+      "src/components/TransferIcons.tsx": [
+        "ReceiveCircleIcon",
+        "SendCircleIcon"
+      ],
+      "src/components/TriLineGlyph.tsx": [
+        "default"
+      ],
+      "src/components/TypingIndicator.tsx": [
+        "TypingDots"
+      ],
+      "src/components/ui/Detent.tsx": [
+        "Announcement",
+        "HaloBands",
+        "HALOS"
+      ],
+      "src/components/ui/GlassCapsule.tsx": [
+        "default"
+      ],
+      "src/components/ui/GlassCircleButton.tsx": [
+        "default"
+      ],
+      "src/components/ui/LargeTitle.tsx": [
+        "default"
+      ],
+      "src/components/ui/ListRow.tsx": [
+        "default"
+      ],
+      "src/components/ui/Pressable.tsx": [
+        "default"
+      ],
+      "src/components/ui/ScreenStack.tsx": [
+        "default"
+      ],
+      "src/components/ui/Segmented.tsx": [
+        "default"
+      ],
+      "src/components/ui/StatePanel.tsx": [
+        "default"
+      ],
+      "src/components/XProfileLink.tsx": [
+        "default",
+        "XGlyph"
+      ],
+      "src/dev/FormStatesPage.tsx": [
+        "default"
+      ],
+      "src/dev/KitPage.tsx": [
+        "default"
+      ],
+      "src/dev/StatesPage.tsx": [
+        "default"
+      ],
+      "src/film/FilmStage.tsx": [
+        "default",
+        "DURATION",
+        "LAUNCH_DURATION",
+        "LOOP_DURATION"
+      ],
+      "src/film/FilmUI.tsx": [
+        "Glass"
+      ],
+      "src/film/HeroCut.tsx": [
+        "default",
+        "HERO_DURATION"
+      ],
+      "src/film/LandingFilm.tsx": [
+        "LANDING_DURATION",
+        "LANDING_POSTER_TIME"
+      ],
+      "src/film/LaunchFilm.tsx": [
+        "filmEase",
+        "LAUNCH_DURATION"
+      ],
+      "src/film/story-kit/phone.tsx": [
+        "LockScreen",
+        "Notification",
+        "WALLPAPER"
+      ],
+      "src/film/story-kit/window.tsx": [
+        "Bar",
+        "Caret",
+        "Prompt",
+        "Text"
+      ],
+      "src/film/StoryFilm.tsx": [
+        "Gallery",
+        "Pixels",
+        "STORY_DURATION"
+      ],
+      "src/lib/circle/api.ts": [
+        "CircleApiError",
+        "inviteFragment",
+        "parseInviteFragment"
+      ],
+      "src/lib/circle/inbox.ts": [
+        "hasInboxItem",
+        "inboxKey",
+        "pullInbox",
+        "sweepOrphanPieces"
+      ],
+      "src/lib/circle/items.ts": [
+        "CHUNK_BYTES"
+      ],
+      "src/lib/circle/keys.ts": [
+        "renameDevice"
+      ],
+      "src/lib/circle/outbox.ts": [
+        "OUTBOX_BACKOFF",
+        "OUTBOX_TTL_MS",
+        "OutboxError",
+        "pauseItem",
+        "PAYLOAD_SLICE_BYTES",
+        "resumeItem"
+      ],
+      "src/lib/circle/pairing.ts": [
+        "joinWithInvite",
+        "pairingProblem",
+        "pairingProblemKey",
+        "parseWrap",
+        "pendingJoiner",
+        "serializeWrap",
+        "unwrapFromInviter"
+      ],
+      "src/lib/circle/pqc.ts": [
+        "KEM_CIPHERTEXT_BYTES",
+        "KEM_PUBLIC_BYTES",
+        "KEM_SECRET_BYTES",
+        "KEM_SHARED_BYTES"
+      ],
+      "src/lib/circle/push.ts": [
+        "pushActive"
+      ],
+      "src/lib/circle/seal.ts": [
+        "AAD_SEP",
+        "base32",
+        "CURVE",
+        "deriveAesKeyFromBase",
+        "DH",
+        "entryDigest",
+        "importDhPublic",
+        "importPublicSpki",
+        "INFO_ITEM",
+        "INFO_SAS",
+        "INFO_WRAP_V2",
+        "INFO_WRAP",
+        "SAS_TABLE"
+      ],
+      "src/lib/circle/store.ts": [
+        "getWrapKey",
+        "loadCircle",
+        "withCircleKey"
+      ],
+      "src/lib/connectionState.ts": [
+        "canTransition"
+      ],
+      "src/lib/device.ts": [
+        "isApplePlatform",
+        "NO_GLASS_KEY",
+        "prefersNoGlass"
+      ],
+      "src/lib/diag.ts": [
+        "diagSnapshot",
+        "getRoomDiags"
+      ],
+      "src/lib/folderArchive.js": [
+        "DEFAULT_FOLDER_FILE_LIMIT_BYTES",
+        "estimateStoredZipBytes",
+        "planFolderArchive",
+        "ZIP_ENTRY_COUNT_LIMIT"
+      ],
+      "src/lib/folderIntake.ts": [
+        "supportsWebkitDirectory"
+      ],
+      "src/lib/format.ts": [
+        "fmtWeekdayTime",
+        "LOCALES"
+      ],
+      "src/lib/hop/flag.ts": [
+        "HOP_CACHE_KEY"
+      ],
+      "src/lib/hop/hop.ts": [
+        "clearStoredJoining",
+        "enableHopPush",
+        "hopPresence",
+        "refreshDevices",
+        "removeLinkedDevice"
+      ],
+      "src/lib/i18n.tsx": [
+        "deviceLang",
+        "resolveLang"
+      ],
+      "src/lib/itemState.ts": [
+        "attachmentState",
+        "isInFlight",
+        "ITEM_STATE_FAILED",
+        "showsStateWord"
+      ],
+      "src/lib/linkPreview.ts": [
+        "resetLinkPreviews"
+      ],
+      "src/lib/motion/tokens.ts": [
+        "STAGGER_STEP"
+      ],
+      "src/lib/nearby.ts": [
+        "detectBrowser",
+        "detectDeviceKind",
+        "detectDeviceModel",
+        "getOrCreateDeviceId",
+        "isPresenceVisible",
+        "NEARBY_VISIBLE_MS",
+        "NearbyPresence",
+        "parsePresenceList",
+        "startVisibleFor",
+        "stopVisible"
+      ],
+      "src/lib/pairing.ts": [
+        "getDeviceStats"
+      ],
+      "src/lib/protocol.ts": [
+        "OBJECT_TYPES",
+        "objectTypeOf"
+      ],
+      "src/lib/pwaInstall.ts": [
+        "isSnoozedOrMuted",
+        "noteVisit"
+      ],
+      "src/lib/rating.ts": [
+        "castRating",
+        "hasUsedApp",
+        "initialRatingState",
+        "RATING_SEED",
+        "silenceRating"
+      ],
+      "src/lib/richText.ts": [
+        "hasRichMarkup"
+      ],
+      "src/lib/roomBadge.ts": [
+        "resetRoomBadgeCache"
+      ],
+      "src/lib/roomRoster.ts": [
+        "forgetParticipantId"
+      ],
+      "src/lib/roomTabs.ts": [
+        "roomHasReadyRecipient"
+      ],
+      "src/lib/savedItems.ts": [
+        "useIsSaved"
+      ],
+      "src/lib/savedStore.ts": [
+        "isSavedItem",
+        "SAVED_SCHEMA_VERSION",
+        "saveItem",
+        "toStoreError"
+      ],
+      "src/lib/session/deviceIdentity.ts": [
+        "DEVICE_NAME_AUTO_KEY"
+      ],
+      "src/lib/session/persistence.ts": [
+        "DEVICE_NAME_KEY",
+        "LAST_STAY_KEY",
+        "STALE_ROOM_GRACE_MS",
+        "STORAGE_KEY"
+      ],
+      "src/lib/shareTarget.ts": [
+        "takeSharedItems"
+      ],
+      "src/lib/socket.ts": [
+        "activeSignalingBase",
+        "kickEndpointProbe",
+        "pushEndpoint",
+        "SIGNALING_WORKER"
+      ],
+      "src/lib/space/capabilities.ts": [
+        "NO_FILES",
+        "readSpaceCapabilities"
+      ],
+      "src/lib/space/constants.ts": [
+        "DIRECT_UPLOAD_MAX",
+        "PART_CAP",
+        "PART_MIN",
+        "partSizeFor",
+        "SPACE_TTL_CAP",
+        "TEXT_MAX"
+      ],
+      "src/lib/space/devSpaceBackend.ts": [
+        "sanitizeFilename"
+      ],
+      "src/lib/space/lifetime.ts": [
+        "lifetimeFraction"
+      ],
+      "src/lib/space/reminders.ts": [
+        "disableReminder"
+      ],
+      "src/lib/space/spaceCode.ts": [
+        "CODE_ALPHABET"
+      ],
+      "src/lib/theme.ts": [
+        "applyTheme",
+        "getStoredTheme",
+        "resolveTheme",
+        "storeTheme",
+        "systemDark"
+      ],
+      "src/lib/totp-sha1.ts": [
+        "TOTP_PERIOD_SECONDS"
+      ],
+      "src/lib/transferMetrics.ts": [
+        "getMetricsTotals",
+        "getTransferRing"
+      ],
+      "src/lib/transferStore.ts": [
+        "getTransferState",
+        "MESSAGE_INBOX_MAX_PER_SENDER",
+        "MESSAGE_INBOX_TTL_MS",
+        "MESSAGE_OUTBOX_MAX_BYTES_PER_RECIPIENT",
+        "MESSAGE_OUTBOX_MAX_PER_RECIPIENT",
+        "MESSAGE_OUTBOX_MAX_TOTAL_BYTES",
+        "MESSAGE_OUTBOX_MAX_TOTAL",
+        "MESSAGE_OUTBOX_TTL_MS",
+        "transferStoreAvailable"
+      ],
+      "src/lib/typing.ts": [
+        "isTypingFrame",
+        "typingIsLive"
+      ],
+      "src/lib/useLiveStats.ts": [
+        "onRoomConnected",
+        "useLiveStats"
+      ],
+      "src/lib/useTriggerOrigin.ts": [
+        "default"
+      ],
+      "src/lib/webrtc.ts": [
+        "clearAllTransferState",
+        "getAckedPosition"
+      ],
+      "worker/src/circle.ts": [
+        "isAllowedPushEndpoint",
+        "verifySig"
+      ],
+      "worker/src/limits.ts": [
+        "ByteLimitExceededError"
+      ],
+      "worker/src/registry.ts": [
+        "SHORT_CODE_RE",
+        "shortCodeOf"
+      ],
+      "worker/src/room.ts": [
+        "PROTOCOL_VERSION",
+        "ROOM_EMPTY_TTL",
+        "ROOM_TTL"
+      ],
+      "worker/src/shard.ts": [
+        "dailySalt",
+        "LOBBY_SHARD_CAPACITY",
+        "LOCAL_DEV_SHARD",
+        "networkKey"
+      ],
+      "worker/src/space.ts": [
+        "reminderOffsetFor",
+        "sanitizeFilename",
+        "sanitizeMemberName",
+        "sanitizeSpaceName",
+        "SPACE_DURATIONS",
+        "SPACE_TTL_CAP"
+      ],
+      "worker/src/spaceCode.ts": [
+        "CODE_ALPHABET",
+        "CODE_LENGTH",
+        "formatSpaceCode"
+      ],
+      "worker/src/totp.ts": [
+        "base32Decode",
+        "generateTOTP"
+      ],
+      "worker/src/vapid.ts": [
+        "encryptPayload"
+      ]
+    },
+    "types": {
+      "src/components/art/Scenes.tsx": [
+        "BeaconMood"
+      ],
+      "src/components/ConnectHandshake.tsx": [
+        "HandshakePhase",
+        "LinkRoute"
+      ],
+      "src/components/spaceui/EmojiReaction.tsx": [
+        "EmojiReactionSize"
+      ],
+      "src/components/SystemAlert.tsx": [
+        "AlertIcon"
+      ],
+      "src/components/ui/Detent.tsx": [
+        "HaloPalette"
+      ],
+      "src/film/story-kit/looks.ts": [
+        "Fidelity",
+        "Layout",
+        "Palette",
+        "Theme"
+      ],
+      "src/film/story-kit/phone.tsx": [
+        "LockScreenProps",
+        "NotificationProps",
+        "PhoneFrame"
+      ],
+      "src/film/story-kit/window.tsx": [
+        "BarProps",
+        "PromptProps",
+        "TextProps"
+      ],
+      "src/lib/circle/outbox.ts": [
+        "OutboxState"
+      ],
+      "src/lib/circle/pairing.ts": [
+        "PairingProblem"
+      ],
+      "src/lib/circle/store.ts": [
+        "SealedKey"
+      ],
+      "src/lib/diag.ts": [
+        "DiagEvent"
+      ],
+      "src/lib/draftStore.ts": [
+        "DraftAttachment"
+      ],
+      "src/lib/emoji.ts": [
+        "ReactionId"
+      ],
+      "src/lib/folderArchiveTypes.ts": [
+        "FolderArchiveBuildOptions"
+      ],
+      "src/lib/folderIntake.ts": [
+        "FolderScanIssue"
+      ],
+      "src/lib/i18n.tsx": [
+        "Dir"
+      ],
+      "src/lib/nearby.ts": [
+        "InviteResult"
+      ],
+      "src/lib/pairing.ts": [
+        "DeviceStats"
+      ],
+      "src/lib/protocol.ts": [
+        "ObjectType",
+        "TransferEnvelope",
+        "TransferMetadata"
+      ],
+      "src/lib/rating.ts": [
+        "RatingState"
+      ],
+      "src/lib/roomBadge.ts": [
+        "RoomBadgeState"
+      ],
+      "src/lib/roomConnection.ts": [
+        "RoomConnectionTone"
+      ],
+      "src/lib/savedStore.ts": [
+        "SavedItemDraft",
+        "SavedKind"
+      ],
+      "src/lib/shareTarget.ts": [
+        "SharedItems"
+      ],
+      "src/lib/socket.ts": [
+        "ShortCodeFailure"
+      ],
+      "src/lib/space/capabilities.ts": [
+        "SpaceCapabilities"
+      ],
+      "src/lib/space/types.ts": [
+        "SpaceCreds",
+        "SpaceItemKind",
+        "SpaceMember"
+      ],
+      "src/lib/space/uploader.ts": [
+        "UploadedFileMeta",
+        "UploadPhase"
+      ],
+      "src/lib/space/useSpaceClient.ts": [
+        "ConnState",
+        "KeyProblem"
+      ],
+      "src/lib/transferStore.ts": [
+        "MessageInboxCursorRecord",
+        "MessageInboxRecord",
+        "MessageInboxStoreRecord",
+        "MessageOutboxCursorRecord",
+        "MessageOutboxStoreRecord",
+        "SendableRecord"
+      ],
+      "src/lib/typing.ts": [
+        "TypingFrame"
+      ],
+      "src/lib/webrtc.ts": [
+        "TransferPayload"
+      ],
+      "src/types.ts": [
+        "DeviceLinkState"
+      ],
+      "worker/src/room.ts": [
+        "RoomPhase"
+      ],
+      "worker/src/vapid.ts": [
+        "EncryptInject"
+      ]
+    },
+    "duplicates": {
+      "src/components/AnnouncementBar.tsx": [
+        "OfflineBanner + default"
+      ],
+      "src/components/ConnectHandshake.tsx": [
+        "ConnectHandshake + default"
+      ],
+      "src/components/hop/HopSheet.tsx": [
+        "HopSheet + default"
+      ],
+      "src/components/InstallNudge.tsx": [
+        "InstallNudge + default"
+      ],
+      "src/components/IntentField.tsx": [
+        "IntentField + default"
+      ],
+      "src/components/LogoTraceLoader.tsx": [
+        "LogoTraceLoader + default"
+      ],
+      "src/components/marketing/FaqSection.tsx": [
+        "FaqSection + default"
+      ],
+      "src/components/marketing/SiteFooter.tsx": [
+        "SiteFooter + default"
+      ],
+      "src/components/mockups/PhoneFrame.tsx": [
+        "PhoneFrame + default"
+      ],
+      "src/components/MorphButton.tsx": [
+        "MorphButton + default"
+      ],
+      "src/components/NumberTicker.tsx": [
+        "NumberTicker + default"
+      ],
+      "src/components/PullToRefresh.tsx": [
+        "PullToRefresh + default"
+      ],
+      "src/components/receive/ReceiveScreen.tsx": [
+        "ReceiveScreen + default"
+      ],
+      "src/components/send/SendScreen.tsx": [
+        "SendScreen + default"
+      ],
+      "src/components/SettingsOverlay.tsx": [
+        "SettingsOverlay + default"
+      ],
+      "src/components/ShuffleHeading.tsx": [
+        "ShuffleHeading + default"
+      ],
+      "src/components/spaceui/EmojiReaction.tsx": [
+        "EmojiReaction + default"
+      ],
+      "src/components/spaceui/OtpInput.tsx": [
+        "OtpInput + default"
+      ],
+      "src/components/spaceui/tooltip.tsx": [
+        "Tooltip + default"
+      ],
+      "src/components/TriLineGlyph.tsx": [
+        "TriLineGlyph + default"
+      ],
+      "src/components/ui/GlassCapsule.tsx": [
+        "GlassCapsule + default"
+      ],
+      "src/components/ui/GlassCircleButton.tsx": [
+        "GlassCircleButton + default"
+      ],
+      "src/components/ui/LargeTitle.tsx": [
+        "LargeTitle + default"
+      ],
+      "src/components/ui/ListRow.tsx": [
+        "ListRow + default"
+      ],
+      "src/components/ui/Pressable.tsx": [
+        "Pressable + default"
+      ],
+      "src/components/ui/ScreenStack.tsx": [
+        "ScreenStack + default"
+      ],
+      "src/components/ui/Segmented.tsx": [
+        "Segmented + default"
+      ],
+      "src/components/ui/StatePanel.tsx": [
+        "StatePanel + default"
+      ],
+      "src/components/XProfileLink.tsx": [
+        "XProfileLink + default"
+      ],
+      "src/dev/FormStatesPage.tsx": [
+        "FormStatesPage + default"
+      ],
+      "src/dev/KitPage.tsx": [
+        "KitPage + default"
+      ],
+      "src/dev/StatesPage.tsx": [
+        "StatesPage + default"
+      ],
+      "src/film/FilmStage.tsx": [
+        "FilmStage + default"
+      ],
+      "src/film/HeroCut.tsx": [
+        "HeroCut + default"
+      ],
+      "src/lib/transferStore.ts": [
+        "MESSAGE_INBOX_TTL_MS + MESSAGE_OUTBOX_TTL_MS"
+      ],
+      "src/lib/useTriggerOrigin.ts": [
+        "default + useTriggerOrigin"
+      ]
+    }
+  }
+}

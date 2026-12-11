@@ -1,0 +1,42 @@
+{
+  "$schema": "https://unpkg.com/knip@6.51.1/schema.json",
+  "include": [
+    "files",
+    "exports",
+    "types",
+    "duplicates"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "index.html",
+        "film.html",
+        "src/film/main.tsx",
+        "server.ts",
+        "vite.config.ts",
+        "vite.test.config.ts",
+        "worker/src/index.ts",
+        "worker/test/cf-shim.ts",
+        "worker/test/measure-entry.ts"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,js,css}",
+        "worker/**/*.{ts,tsx}",
+        "scripts/**/*.{mjs,ts}",
+        "*.{ts,tsx,js,mjs}"
+      ]
+    },
+    "bridge": {
+      "entry": [
+        "src/cli.js",
+        "test/*.test.js",
+        "scripts/*.js"
+      ],
+      "project": [
+        "src/**/*.js",
+        "test/**/*.js",
+        "scripts/**/*.js"
+      ]
+    }
+  }
+}
