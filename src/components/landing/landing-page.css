@@ -132,6 +132,11 @@ html[st-theme-vt]:has(.landing-header) {
    security layer carrying its three verifiable technical lockups. It stays
    monochrome — ink, canvas, parchment and divider tokens only. */
 .landing-trust {
+  --trust-key-column: 240px;
+  --trust-column-gap: 32px;
+  --trust-number-column: 24px;
+  --trust-key-gap: 12px;
+  --trust-emblem: 44px;
   width: 100%;
   padding-block: 48px;
   border-top: 1px solid var(--color-apple-divider);
@@ -168,8 +173,8 @@ html[st-theme-vt]:has(.landing-header) {
 }
 .landing-trust-layer {
   display: grid;
-  grid-template-columns: minmax(176px,240px) minmax(0,1fr);
-  column-gap: 32px;
+  grid-template-columns: var(--trust-key-column) minmax(0,1fr);
+  column-gap: var(--trust-column-gap);
   min-height: 48px;
   padding-block: 8px;
 }
@@ -182,11 +187,11 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-trust-layer-key {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--trust-key-gap);
   min-width: 0;
 }
 .landing-trust-layer-number {
-  width: 24px;
+  width: var(--trust-number-column);
   flex-shrink: 0;
   color: var(--color-apple-ink-muted);
   font-size: var(--text-meta);
@@ -224,7 +229,7 @@ html[st-theme-vt]:has(.landing-header) {
 }
 .landing-trust-proofs li {
   display: grid;
-  grid-template-columns: 44px minmax(0,1fr);
+  grid-template-columns: var(--trust-emblem) minmax(0,1fr);
   align-items: center;
   column-gap: 12px;
   min-width: 0;
@@ -232,9 +237,9 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-trust-emblem {
   display: block;
   box-sizing: border-box;
-  width: 44px;
-  height: 44px;
-  padding: 6px;
+  width: var(--trust-emblem);
+  height: var(--trust-emblem);
+  padding: 4px;
   border: 1px solid var(--color-apple-divider);
   border-radius: var(--radius-sm);
   background: var(--color-apple-canvas);
@@ -258,7 +263,7 @@ html[st-theme-vt]:has(.landing-header) {
 }
 .landing-trust-internet {
   margin: 12px 0 0;
-  padding-inline-start: 272px;
+  padding-inline-start: calc(var(--trust-key-column) + var(--trust-column-gap));
   font-size: var(--text-meta);
   line-height: 1.5;
   text-wrap: pretty;
@@ -326,7 +331,7 @@ html[st-theme-vt]:has(.landing-header) {
    comfortable, then stack; a two-column middle state makes one orphan and
    cramps the longest technical wordmark. */
 @media (max-width:1119px) {
-  .landing-trust-proofs { grid-column: 1 / -1; padding-inline-start: 36px; }
+  .landing-trust-proofs { grid-column: 1 / -1; padding-inline-start: calc(var(--trust-number-column) + var(--trust-key-gap)); }
 }
 @media (max-width:899px) {
   .landing-trust-proofs { grid-template-columns: minmax(0,1fr); }
@@ -338,15 +343,15 @@ html[st-theme-vt]:has(.landing-header) {
   .landing-trust-layer { grid-template-columns: 128px minmax(0,1fr); column-gap: 16px; }
   .landing-trust-layer-security { row-gap: 12px; padding-block: 16px; }
   .landing-trust-layer-job { font-size: var(--text-meta); }
-  .landing-trust-proofs { grid-column: 1 / -1; gap: 12px 16px; padding-inline-start: 36px; }
-  .landing-trust-proofs li { grid-template-columns: 40px minmax(0,1fr); column-gap: 8px; }
-  .landing-trust-emblem { width: 40px; height: 40px; padding: 5px; }
+  .landing-trust-proofs { --trust-emblem: 40px; grid-column: 1 / -1; gap: 12px 16px; padding-inline-start: calc(var(--trust-number-column) + var(--trust-key-gap)); }
+  .landing-trust-proofs li { column-gap: 8px; }
+  .landing-trust-emblem { padding: 4px; }
   .landing-trust-internet { padding-inline-start: 0; }
   .landing-trust-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width:359px) {
   .landing-trust-layer { grid-template-columns: minmax(0,1fr); row-gap: 0; }
-  .landing-trust-layer-detail, .landing-trust-proofs { padding-inline-start: 36px; }
+  .landing-trust-layer-detail, .landing-trust-proofs { padding-inline-start: calc(var(--trust-number-column) + var(--trust-key-gap)); }
   .landing-trust-proofs { grid-column: 1; }
 }
 @media (max-width:399px) {
