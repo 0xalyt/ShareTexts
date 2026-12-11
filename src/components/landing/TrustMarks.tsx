@@ -21,16 +21,6 @@ function TrustEmblem({ children }: { children: ReactNode }) {
   );
 }
 
-function OpenPadlockEmblem() {
-  return (
-    <TrustEmblem>
-      <path d="M11 14v-3.4a5 5 0 0 1 9.9-1.1" />
-      <rect x="8" y="14" width="16" height="12" rx="3" />
-      <path d="M16 18.2v3" />
-    </TrustEmblem>
-  );
-}
-
 function ShieldCheckEmblem() {
   return (
     <TrustEmblem>
@@ -60,16 +50,24 @@ function BlindEyeEmblem() {
   );
 }
 
-/* Architecture facts, not certification bodies: the wording is fixed English
- * because these are technical names, while every explanatory string is copy. */
-const MARKS = [
-  { wordmark: 'No account', captionKey: 'home.trust.noAccount.caption', Emblem: OpenPadlockEmblem },
+/* Technical names stay fixed because they identify algorithms or named system
+ * capabilities. The explanatory copy around them is localized. */
+const PROOFS = [
   { wordmark: 'AES-256-GCM', captionKey: 'home.trust.aes.caption', Emblem: ShieldCheckEmblem },
   { wordmark: 'ML-KEM-768 hybrid', captionKey: 'home.trust.pq.caption', Emblem: LayeredDiamondsEmblem },
   { wordmark: 'Zero-knowledge Circles', captionKey: 'home.trust.zk.caption', Emblem: BlindEyeEmblem },
 ] as const;
 
-const PILLS: Array<{ key: MsgKey; Icon: LucideIcon }> = [
+const LAYERS: Array<{ number: number; nameKey: MsgKey; jobKey: MsgKey }> = [
+  { number: 6, nameKey: 'home.trust.layer.experience.name', jobKey: 'home.trust.layer.experience.job' },
+  { number: 5, nameKey: 'home.trust.layer.transfer.name', jobKey: 'home.trust.layer.transfer.job' },
+  { number: 4, nameKey: 'home.trust.layer.security.name', jobKey: 'home.trust.layer.security.job' },
+  { number: 3, nameKey: 'home.trust.layer.session.name', jobKey: 'home.trust.layer.session.job' },
+  { number: 2, nameKey: 'home.trust.layer.transport.name', jobKey: 'home.trust.layer.transport.job' },
+  { number: 1, nameKey: 'home.trust.layer.discovery.name', jobKey: 'home.trust.layer.discovery.job' },
+];
+
+const FACTS: Array<{ key: MsgKey; Icon: LucideIcon }> = [
   { key: 'home.trust.pill.noAccount', Icon: UserRoundX },
   { key: 'home.trust.pill.noInstall', Icon: Globe },
   { key: 'home.trust.pill.nearbyOptIn', Icon: Radar },
@@ -79,29 +77,52 @@ const PILLS: Array<{ key: MsgKey; Icon: LucideIcon }> = [
 export function TrustMarks() {
   const { t } = useI18n();
   return (
-    <section className="landing-trust" aria-label={t('home.trust.aria')} data-testid="trust-marks">
-      <div className="landing-trust-content">
-        <ul className="landing-trust-list">
-          {MARKS.map(({ wordmark, captionKey, Emblem }) => (
-            <li className="landing-trust-mark" key={wordmark}>
-              <Emblem />
-              <span className="landing-trust-copy">
-                <span className="landing-trust-wordmark" lang="en" dir="ltr">{wordmark}</span>
-                <span className="landing-trust-caption">{t(captionKey)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-        <ul className="landing-trust-pills">
-          {PILLS.map(({ key, Icon }) => (
-            <li key={key}>
-              <Icon aria-hidden="true" />
-              <span>{t(key)}</span>
-            </li>
-          ))}
-        </ul>
+    <section className="landing-trust" aria-labelledby="landing-trust-heading" data-testid="trust-marks">
+      <div className="landing-trust-head">
+        <div className="landing-trust-heading-copy">
+          <h2 id="landing-trust-heading">{t('home.trust.heading')}</h2>
+          <p>{t('home.trust.subhead')}</p>
+        </div>
+        <a className="landing-trust-verify" href="/docs#privacy">{t('home.trust.verify')}</a>
       </div>
-      <a className="landing-trust-verify" href="/docs#privacy">{t('home.trust.verify')}</a>
+      <ol className="landing-trust-stack" reversed>
+        {LAYERS.map(({ number, nameKey, jobKey }) => {
+          const security = number === 4;
+          return (
+            <li className={security ? 'landing-trust-layer landing-trust-layer-security' : 'landing-trust-layer'} key={number} value={number}>
+              <div className="landing-trust-layer-key">
+                <span className="landing-trust-layer-number" aria-hidden="true">{number}</span>
+                <span className="landing-trust-layer-name">{t(nameKey)}</span>
+              </div>
+              <div className="landing-trust-layer-detail">
+                <p className="landing-trust-layer-job">{t(jobKey)}</p>
+                {security ? (
+                  <ul className="landing-trust-proofs">
+                    {PROOFS.map(({ wordmark, captionKey, Emblem }) => (
+                      <li key={wordmark}>
+                        <Emblem />
+                        <span className="landing-trust-proof-copy">
+                          <span className="landing-trust-wordmark" lang="en" dir="ltr">{wordmark}</span>
+                          <span className="landing-trust-caption">{t(captionKey)}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="landing-trust-internet">{t('home.trust.internet')}</p>
+      <ul className="landing-trust-facts">
+        {FACTS.map(({ key, Icon }) => (
+          <li key={key}>
+            <Icon aria-hidden="true" />
+            <span>{t(key)}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
