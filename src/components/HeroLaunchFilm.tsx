@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { heroFilmAssets, heroFilmDarkAssets, heroFilmPhoneMedia } from '../lib/heroFilmAssets';
@@ -45,6 +45,10 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
   const [saveData, setSaveData] = useState(() => Boolean(connection()?.saveData));
   const [choice, setChoice] = useState(() => playback.current.choice);
   const [loaded, setLoaded] = useState(() => playback.current.loaded);
+  const [restartMovie, setRestartMovie] = useState<string | null>(null);
+  const videoKey = restartMovie === MOVIE ? `${MOVIE}:restart` : MOVIE;
+  const [soundMovie, setSoundMovie] = useState<string | null>(null);
+  const sound = soundMovie === videoKey;
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
   const permitted = choice === 'play' || (choice === 'auto' && !reduced && !saveData);
@@ -77,19 +81,32 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
     playback.current.choice = choice;
     playback.current.loaded = loaded;
   }, [choice, loaded, playback]);
+  // User activation belongs to the old video element, not to a replacement cut.
+  useLayoutEffect(() => { setRestartMovie(null); }, [MOVIE]);
+  useLayoutEffect(() => { setSoundMovie(null); }, [videoKey]);
   useLayoutEffect(() => {
     const previous = video.current;
     // One resize can swap the cut and then the entire landing tree. An
     // intermediate, not-yet-restored video must not replace the saved phase.
     return () => { if (previous && restoredVideo.current === previous) playback.current.phase = previous.currentTime; };
-  }, [MOVIE, playback]);
-  useEffect(() => { setFailed(false); setPlaying(false); }, [MOVIE]);
+  }, [videoKey, playback]);
+  useEffect(() => { setFailed(false); setPlaying(false); }, [videoKey]);
   useEffect(() => {
     const el = video.current;
     if (!el || !loaded || !shouldPlay) { el?.pause(); return; }
     void el.play().catch(() => setPlaying(false));
-    return () => el.pause();
-  }, [loaded, shouldPlay, MOVIE]);
+    const savedPhase = playback.current.phase;
+    const startingTime = el.currentTime;
+    const timer = restoredVideo.current !== el && restartMovie !== MOVIE && savedPhase > 0 ? window.setTimeout(() => {
+      const phase = Number.isFinite(el.duration) && el.duration > 0 ? savedPhase % el.duration : savedPhase;
+      if (video.current !== el || (restoredVideo.current === el && !el.paused && !el.seeking &&
+        el.currentTime > Math.max(phase, startingTime) + .05 && el.readyState > 2)) return;
+      restoredVideo.current = null;
+      playback.current.phase = 0;
+      setRestartMovie(MOVIE);
+    }, 1000) : undefined;
+    return () => { window.clearTimeout(timer); el.pause(); };
+  }, [loaded, shouldPlay, videoKey, MOVIE, playback, restartMovie]);
 
   const toggle = () => {
     if (playing) { setChoice('pause'); video.current?.pause(); }
@@ -100,26 +117,47 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
       if (loaded) void video.current?.play().catch(() => setPlaying(false));
     }
   };
+  const toggleSound = () => {
+    const el = video.current;
+    if (!el) return;
+    // Unmute in the actual gesture so Safari does not treat it as audible autoplay.
+    el.muted = sound;
+    setSoundMovie(sound ? null : videoKey);
+  };
+  const restorePhase = ({ currentTarget: el }: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (restoredVideo.current === el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+    const phase = playback.current.phase % el.duration;
+    if (phase > el.currentTime) {
+      // A metadata-time seek can stall WebKit if the target bytes aren't buffered yet.
+      const containsPhase = (ranges: TimeRanges) => {
+        for (let i = 0; i < ranges.length; i++) {
+          if (ranges.start(i) <= phase && phase < ranges.end(i)) return true;
+        }
+        return false;
+      };
+      if (!containsPhase(el.seekable) || (choice !== 'pause' && !containsPhase(el.buffered))) return;
+      el.currentTime = phase;
+    }
+    restoredVideo.current = el;
+  };
 
   return (
     <figure ref={root} className={cn('hero-film', className)} data-testid="hero-demo" data-state="film" aria-label={t('film.title')}>
       {/* WebKit may clear its native poster as play starts, before a frame is
           decoded. Reuse that artwork behind the transparent pending video. */}
       <div className="hero-film-picture" style={{ backgroundImage: `url("${POSTER}")` }}>
-        <video key={MOVIE} ref={video} src={loaded ? MOVIE : undefined} poster={POSTER}
-          muted loop playsInline preload={loaded ? 'metadata' : 'none'} {...dimensions}
+        <video key={videoKey} ref={video} src={loaded ? MOVIE : undefined} poster={POSTER}
+          muted={!sound} loop playsInline preload={loaded ? 'metadata' : 'none'} {...dimensions}
           aria-label={t('film.title')} aria-describedby={summaryId}
           onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)}
-          onLoadedMetadata={event => {
-            const el = event.currentTarget;
-            const phase = playback.current.phase;
-            if (phase > 0 && el.duration > 0) el.currentTime = phase % el.duration;
-            restoredVideo.current = el;
-          }}
+          onLoadedMetadata={restorePhase} onCanPlay={restorePhase} onProgress={restorePhase} onTimeUpdate={restorePhase}
           onError={() => { setFailed(true); setPlaying(false); }} />
         {failed && <img className="hero-film-fallback" src={POSTER} alt="" {...dimensions} />}
-        {!failed && <button className="hero-film-play" type="button" onClick={toggle} aria-label={t(playing ? 'film.pause' : 'film.play')} title={t(playing ? 'film.pause' : 'film.play')}>
+        {!failed && <button className="hero-film-play" type="button" data-no-press onClick={toggle} aria-label={t(playing ? 'film.pause' : 'film.play')} title={t(playing ? 'film.pause' : 'film.play')}>
           {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+        </button>}
+        {!failed && <button className="hero-film-sound" type="button" data-no-press onClick={toggleSound} aria-pressed={sound} aria-label={t('film.sound')} title={t('film.sound')}>
+          {sound ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
         </button>}
       </div>
       <figcaption id={summaryId} className="sr-only">

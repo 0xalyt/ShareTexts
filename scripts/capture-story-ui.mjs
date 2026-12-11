@@ -4,7 +4,7 @@
  * Start the app with VITE_SIGNALING_URL=http://localhost:8787 and a local Worker.
  */
 import { chromium } from 'playwright';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 const THEME = process.env.FILM_THEME === 'dark' ? 'dark' : 'light';
@@ -15,14 +15,14 @@ const FIXTURES = path.resolve('film/out/story-fixtures');
 mkdirSync(OUT, { recursive: true });
 const dimensions = { phone: [402, 774], laptop: [1008, 655] };
 const metadata = { dimensions, frames: { phone: [], laptop: [] }, states: { phone: {}, laptop: {} }, actions: [], anchors: {}, duration: 30 };
-const browser = await chromium.launch({ channel: 'chrome', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ channel: existsSync('/opt/google/chrome/chrome') ? 'chrome' : 'chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const pages = {};
 const MESSAGE = 'The weekend plan.\nhttps://maps.google.com';
 let start = 0;
 try {
   for (const actor of ['phone', 'laptop']) {
     const [width, height] = dimensions[actor];
-    const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 3, colorScheme: THEME, locale: 'en-US', acceptDownloads: true });
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: actor === 'phone', hasTouch: actor === 'phone', deviceScaleFactor: 3, colorScheme: THEME, locale: 'en-US', acceptDownloads: true });
     await context.route('**/sharetext-signaling.alighttt.workers.dev/**', route => route.abort());
     await context.routeWebSocket('**/sharetext-signaling.alighttt.workers.dev/**', socket => socket.close());
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -36,16 +36,24 @@ try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   }
   const source = pages.phone, receiver = pages.laptop;
+  const dismissReceipt = async () => {
+    const dismiss = receiver.getByTestId('transfer-pill-dismiss');
+    if (await dismiss.isVisible()) await dismiss.click();
+    await receiver.getByTestId('room-transfer-pill').waitFor({ state: 'hidden', timeout: 4000 });
+  };
   await source.getByTestId('home-send').click();
   const codeGroup = source.getByRole('group', { name: 'Pairing code' });
   await codeGroup.waitFor({ timeout: 30000 });
   const code = (await codeGroup.innerText()).replace(/\D/g, '');
   await receiver.getByTestId('home-receive').click();
   await receiver.getByTestId('join-code-input').locator('input').first().fill(code);
-  await Promise.all(Object.values(pages).map(page => page.getByTestId('composer').waitFor({ timeout: 30000 })));
+  await Promise.all([
+    source.getByPlaceholder('Message My laptop', { exact: true }).waitFor({ timeout: 30000 }),
+    receiver.getByPlaceholder('Message My phone', { exact: true }).waitFor({ timeout: 30000 }),
+  ]);
   // A real pre-roll exchange, then restore the real session. This is a room
   // already in use, so its first-transfer onboarding doesn't replay on camera.
-  await receiver.locator('textarea').first().fill('Ready when you are.');
+  await receiver.getByTestId('composer').fill('Ready when you are.');
   await receiver.getByRole('button', { name: 'Send', exact: true }).click();
   await source.getByText('Ready when you are.', { exact: true }).waitFor();
   await Promise.all(Object.values(pages).map(async page => {
@@ -101,9 +109,9 @@ try {
   };
   const click = async (actor, kind, locator) => {
     await locator.waitFor({ state: 'visible' });
-    await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
     await locator.click();
+    if (!box) throw Error(`Missing ${actor}/${kind} action coordinates`);
     metadata.actions.push({ actor, kind, t: Date.now() / 1000 - start, x: box.x + box.width / 2, y: box.y + box.height / 2 });
   };
   await Promise.all(['phone', 'laptop'].map(actor => state(actor, 'initial')));
@@ -153,6 +161,7 @@ try {
   await state('phone', 'archive-staged');
   await click('phone', 'send-archive', source.getByRole('button', { name: 'Send', exact: true }));
   await row(receiver, 'Weekend assets.zip').getByRole('button', { name: 'Download', exact: true }).waitFor();
+  await dismissReceipt();
   await anchor('laptop', 'pdf-paired', row(receiver, 'Weekend plans.pdf'));
   await anchor('laptop', 'archive', row(receiver, 'Weekend assets.zip'));
   const a = metadata.anchors['laptop-pdf-paired'], b = metadata.anchors['laptop-archive'];
@@ -164,9 +173,12 @@ try {
   await at(6.7);
   await source.locator('input[type=file]').last().setInputFiles(path.join(FIXTURES, 'Cover photo.jpg'));
   await at(6.9);
+  await state('phone', 'photo-staged');
   await click('phone', 'send-photo', source.getByRole('button', { name: 'Send', exact: true }));
   await receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }).waitFor();
+  await dismissReceipt();
   await anchor('laptop', 'photo', receiver.locator('[class~="group/msg"]').filter({ has: receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }) }));
+  await anchor('laptop', 'photo-image', receiver.getByRole('button', { name: 'View Cover photo.jpg', exact: true }));
   await state('phone', 'photo-sent');
   await state('laptop', 'photo-received');
   // The photograph is visibly a separate, received item BEFORE opening it.

@@ -8,26 +8,28 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync, s
 import { createServer } from 'node:http';
 import { build } from 'vite';
 import path from 'node:path';
+import { landingDuration, landingPosterTime } from '../film/landing-cut.mjs';
+import { writeLandingScore } from '../film/landing-score.mjs';
 
 const theme = process.env.FILM_THEME === 'dark' ? 'dark' : 'light';
 const phone = process.env.FILM_FRAMING === 'phone';
 const edit = process.env.FILM_EDIT || 'landing';
 if (!['landing', 'vertical'].includes(edit)) throw Error('FILM_EDIT must be landing or vertical');
 const vertical = edit === 'vertical';
-const family = `${vertical ? 'launch-v10' : 'landing-v9'}-${theme}${!vertical && phone ? '-mobile' : ''}`;
+const family = `${vertical ? 'launch-v10' : 'landing-v11'}-${theme}${!vertical && phone ? '-mobile' : ''}`;
 const out = path.resolve(`film/out/${family}`);
 // A preview must not overwrite the delivery family before design approval.
 const web = process.env.FILM_PREVIEW ? path.join(out, 'preview') : path.resolve('public/film');
 const mode = process.argv[2] || 'probe';
 if (!['probe', 'render'].includes(mode)) throw Error('Use probe or render');
-const duration = vertical ? 30 : 14, fps = Number(process.env.FILM_FPS || 60);
+const duration = vertical ? 30 : landingDuration, fps = Number(process.env.FILM_FPS || 60);
 const size = vertical ? '1080:1920' : phone ? '960:720' : '1440:810';
 if (![24, 30, 60].includes(fps)) throw Error('FILM_FPS must be 24, 30 or 60');
 // Optional incremental recapture for an explicitly bounded editorial change.
 // All other source frames must already exist; never silently encode holes.
 const range = process.env.FILM_RANGE?.split(':').map(Number) || [0, duration];
 if (range.length !== 2 || range.some(t => !Number.isFinite(t)) || range[0] < 0 || range[1] > duration || range[0] >= range[1]) throw Error('FILM_RANGE must be start:end seconds within 0:30');
-const probes = vertical ? [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 23.65, 23.9, 24, 24.15, 24.3, 24.4, 25.7, 27.3, 28.8, 29.8] : [0, .5, 1, 1.2, 1.5, 2.8, 3.6, 4.05, 4.3, 5.3, 6, 6.45, 6.7, 7.7, 8.5, 8.95, 9.2, 10.3, 11.3, 11.9, 12.5, 13, 13.9];
+const probes = vertical ? [0, .7, 1.5, 2.5, 3.2, 4.3, 5.6, 6.6, 7.3, 8.2, 9.4, 10.4, 11.3, 12.6, 13.5, 14.6, 15.5, 16.7, 17.6, 18.3, 19.5, 20.5, 21.8, 22.9, 23.65, 23.9, 24, 24.15, 24.3, 24.4, 25.7, 27.3, 28.8, 29.8] : [0, .66, 1.08, 1.53, 1.88, 1.94, 2.6, 4.58, 4.86, 5.5, 7.05, 7.36, 9.45, 10.18, 11.7, 12.8, 14, 15.8, 15.98];
 // Bounded previews must never reuse frames captured at a different FPS.
 const frames = path.join(out, `frames-${fps}fps`);
 mkdirSync(out, { recursive: true });
@@ -94,7 +96,7 @@ const server = createServer((request, response) => {
   createReadStream(file).pipe(response);
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-const browser = await chromium.launch({ channel: 'chrome', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ channel: existsSync('/opt/google/chrome/chrome') ? 'chrome' : 'chromium', args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 try {
   // The editorial preview is captured at its actual inline delivery resolution;
   // the final master retains a full-resolution source for the optional export.
@@ -110,7 +112,7 @@ try {
     await page.screenshot({ path: path.join(directory, file), type: 'jpeg', quality: 95, animations: 'disabled' });
   };
   for (const t of probes) await capture(t, `probe-${t}.jpg`);
-  await capture(vertical ? 1 : 13, 'poster-source.jpg');
+  await capture(vertical ? 1 : landingPosterTime, 'poster-source.jpg');
   ffmpeg(['-i', path.join(out, 'poster-source.jpg'), '-vf', `scale=${size}`, '-q:v', '4', '-frames:v', '1', path.join(web, `sharetexts-${family}-poster.jpg`)]);
   if (statSync(path.join(web, `sharetexts-${family}-poster.jpg`)).size > 150_000) throw Error('Poster exceeds 150 KB budget');
   if (mode === 'render') {
@@ -125,14 +127,18 @@ try {
 
 if (mode === 'render') {
   const input = ['-framerate', String(fps), '-i', path.join(frames, 'f%05d.jpg')];
-  const codec = ['-frames:v', String(duration * fps), '-c:v', 'libx264', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_trc', 'bt709', '-color_primaries', 'bt709', '-movflags', '+faststart'];
+  const codec = ['-t', String(duration), '-c:v', 'libx264', '-threads', '3', '-preset', 'slow', '-pix_fmt', 'yuv420p', '-colorspace', 'bt709', '-color_trc', 'bt709', '-color_primaries', 'bt709', '-movflags', '+faststart'];
   const movie = path.join(web, `sharetexts-${family}.mp4`);
   // Two-pass ABR gives every mutually-exclusive cut the same hard budget.
   const pass = path.join(out, 'encode-pass');
   const filter = ['-vf', `scale=${size}:out_color_matrix=bt709:out_range=tv,setsar=1`];
-  const bitrate = vertical ? '2500k' : '1400k';
+  const bitrate = vertical ? '2500k' : '1280k';
   ffmpeg([...input, ...filter, ...codec, '-b:v', bitrate, '-pass', '1', '-passlogfile', pass, '-an', '-f', 'mp4', '/dev/null']);
-  ffmpeg([...input, ...filter, ...codec, '-b:v', bitrate, '-pass', '2', '-passlogfile', pass, '-an', movie]);
+  const score = path.join(out, 'original-score.wav');
+  if (!vertical) writeLandingScore(score);
+  const audioInput = vertical ? [] : ['-i', score];
+  const audioCodec = vertical ? ['-an'] : ['-c:a', 'aac', '-b:a', '112k'];
+  ffmpeg([...input, ...audioInput, ...filter, ...codec, '-b:v', bitrate, '-pass', '2', '-passlogfile', pass, ...audioCodec, movie]);
   if (!vertical && statSync(movie).size >= 3_000_000) throw Error(`Inline movie exceeds budget: ${statSync(movie).size}`);
   if (vertical) ffmpeg(['-i', movie, '-i', soundtrack(), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-t', String(duration), '-movflags', '+faststart', path.join(web, `sharetexts-${family}-full.mp4`)]);
   ffmpeg(['-i', movie, '-vf', `fps=1,scale=${vertical ? 240 : 480}:-1,tile=4x${vertical ? 8 : 4}`, '-frames:v', '1', path.join(out, 'decoded-contact.jpg')]);
