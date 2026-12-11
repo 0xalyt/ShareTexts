@@ -39,6 +39,9 @@ jobs:
       - name: Import boundaries
         run: npm run verify:import-boundaries
 
+      - name: Connection-truth lint
+        run: npm run lint:connection-truth
+
       - name: Haptic feedback contracts
         run: node scripts/verify-haptics.mjs
 
