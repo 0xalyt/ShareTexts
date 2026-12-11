@@ -1097,6 +1097,7 @@ const en = {
   "hop.err.unsupported": "This browser cannot remember linked devices, usually because it is in private mode. Send and Receive still work.",
   "hop.err.offline": "No connection. Check the network and try again.",
   "hop.err.expired": "That code has run out. Make a new one on the other device.",
+  "hop.err.withdrawn": "The other device is no longer waiting. This code still works if they scan it again.",
   "hop.err.used": "That code was already used. Make a new one on the other device.",
   "hop.err.mismatch": "Linking stopped because the two devices did not match. Nothing was shared. Try again with a new code.",
   "hop.err.already": "This device is already linked. To add the other device, show a code here and scan it from there.",

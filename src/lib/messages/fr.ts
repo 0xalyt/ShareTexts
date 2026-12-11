@@ -1062,6 +1062,7 @@ const fr: Dict = {
   "hop.err.unsupported": "Ce navigateur ne peut pas mémoriser les appareils associés, en général à cause de la navigation privée. Envoyer et Recevoir fonctionnent toujours.",
   "hop.err.offline": "Pas de connexion. Vérifiez le réseau et réessayez.",
   "hop.err.expired": "Ce code a expiré. Créez-en un nouveau sur l’autre appareil.",
+  'hop.err.withdrawn': 'L’autre appareil n’attend plus. Ce code fonctionne toujours s’il le scanne à nouveau.',
   "hop.err.used": "Ce code a déjà servi. Créez-en un nouveau sur l’autre appareil.",
   "hop.err.mismatch": "L’association a été arrêtée car les deux appareils ne correspondaient pas. Rien n’a été partagé. Réessayez avec un nouveau code.",
   "hop.err.already": "Cet appareil est déjà associé. Pour ajouter l’autre, affichez un code ici et scannez-le depuis là-bas.",

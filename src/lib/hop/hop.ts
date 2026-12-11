@@ -59,7 +59,7 @@ interface SentRecord {
 }
 
 export type HopProblem =
-  | 'UNSUPPORTED' | 'OFFLINE' | 'UNREACHABLE' | 'EXPIRED' | 'USED' | 'MISMATCH' | 'ALREADY_LINKED' | 'FULL' | 'TOO_BIG' | 'STORAGE' | 'UNKNOWN';
+  | 'UNSUPPORTED' | 'OFFLINE' | 'UNREACHABLE' | 'EXPIRED' | 'USED' | 'MISMATCH' | 'ALREADY_LINKED' | 'FULL' | 'TOO_BIG' | 'STORAGE' | 'WITHDRAWN' | 'UNKNOWN';
 
 export class HopError extends Error {
   constructor(readonly problem: HopProblem) {
@@ -73,6 +73,10 @@ function problemOf(err: unknown): HopProblem {
   const code = (err as { code?: string })?.code ?? '';
   if (code === 'INVITE_EXPIRED' || code === 'NO_INVITE' || code === 'NO_CIRCLE') return 'EXPIRED';
   if (code === 'INVITE_USED') return 'USED';
+  // The joiner took the request back (or the sweep did): either way the
+  // other device is not waiting any more, and saying so beats a generic
+  // failure exactly when the inviter needs the real reason.
+  if (code === 'NO_PENDING') return 'WITHDRAWN';
   if (code === 'CIRCLE_FULL') return 'FULL';
   if (code === 'STORAGE') return 'STORAGE';
   if (code === 'TOO_BIG') return 'TOO_BIG';

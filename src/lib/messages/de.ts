@@ -1062,6 +1062,7 @@ const de: Dict = {
   "hop.err.unsupported": "Dieser Browser kann sich verbundene Geräte nicht merken, meist wegen des privaten Modus. Senden und Empfangen funktionieren weiter.",
   "hop.err.offline": "Keine Verbindung. Prüfe das Netzwerk und versuche es erneut.",
   "hop.err.expired": "Dieser Code ist abgelaufen. Erstelle auf dem anderen Gerät einen neuen.",
+  'hop.err.withdrawn': 'Das andere Gerät wartet nicht mehr. Dieser Code funktioniert weiterhin, wenn es ihn erneut scannt.',
   "hop.err.used": "Dieser Code wurde schon benutzt. Erstelle auf dem anderen Gerät einen neuen.",
   "hop.err.mismatch": "Das Verbinden wurde gestoppt, weil die beiden Geräte nicht übereinstimmten. Nichts wurde geteilt. Versuche es mit einem neuen Code.",
   "hop.err.already": "Dieses Gerät ist schon verbunden. Um das andere hinzuzufügen, zeige hier einen Code und scanne ihn von dort.",

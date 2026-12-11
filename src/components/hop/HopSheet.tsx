@@ -50,6 +50,7 @@ const PROBLEM_KEY: Record<HopProblem, DictKey> = {
   FULL: 'hop.err.full',
   TOO_BIG: 'hop.err.tooBig',
   STORAGE: 'hop.err.storage',
+  WITHDRAWN: 'hop.err.withdrawn',
   UNKNOWN: 'hop.err.unknown',
 };
 
@@ -154,6 +155,11 @@ export function HopSheet({
       .then((j) => {
         if (!current()) { j.cancel(); return null; }
         joinRef.current = j;
+        // The clock starts when the machine does, not when the sheet mounted:
+        // a stale `now` from an earlier render would show more time than the
+        // wait really has, and the countdown's whole point is that its
+        // numbers are the truth.
+        setNow(Date.now());
         setJoin(j);
         return j.done;
       })
@@ -325,7 +331,17 @@ export function HopSheet({
         setJoiner(null);
         setView('home');
       })
-      .catch(fail)
+      .catch((err) => {
+        fail(err);
+        // The joiner took the request back: there is nobody left to confirm,
+        // so the sheet must not keep asking about the ghost. The invite itself
+        // is still live — another device may still scan it — so the answer is
+        // the waiting screen with the reason spelled out, not a dead question.
+        if (problemOf(err) === 'WITHDRAWN') {
+          setJoiner(null);
+          setView('invite');
+        }
+      })
       .finally(() => setBusy(false));
   }, [invite, joiner, fail]);
 

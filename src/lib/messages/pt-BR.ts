@@ -1062,6 +1062,7 @@ const pt: Dict = {
   "hop.err.unsupported": "Este navegador não consegue lembrar dispositivos vinculados, geralmente por causa do modo privado. Enviar e Receber continuam funcionando.",
   "hop.err.offline": "Sem conexão. Verifique a rede e tente de novo.",
   "hop.err.expired": "Esse código expirou. Crie um novo no outro dispositivo.",
+  'hop.err.withdrawn': 'O outro dispositivo não está mais esperando. Este código ainda funciona se ele escaneá-lo de novo.',
   "hop.err.used": "Esse código já foi usado. Crie um novo no outro dispositivo.",
   "hop.err.mismatch": "A vinculação foi interrompida porque os dois dispositivos não coincidiram. Nada foi compartilhado. Tente de novo com um código novo.",
   "hop.err.already": "Este dispositivo já está vinculado. Para adicionar o outro, mostre um código aqui e escaneie de lá.",

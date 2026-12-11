@@ -265,6 +265,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'stay.unreachable': 'Não foi possível contactar o ShareTexts. Aguarde um momento e tente novamente.',
   'hop.join.left': 'A espera termina em {time}',
   'hop.stopWaiting': 'Deixar de esperar',
+  'hop.err.withdrawn': 'O outro dispositivo já não está à espera. Este código continua a funcionar se for lido outra vez.',
   "hop.join.starting": "A associar…",
   "hop.scan.title": "Ler um código QR",
   "hop.scan.noCamera": "Câmara indisponível. Mostre um código aqui ou abra uma ligação do outro dispositivo.",
