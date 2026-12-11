@@ -25,6 +25,7 @@ Free skills are installed in `.claude/skills/` (licences and sources in `.claude
 ## Checks before done
 ```
 npm run lint && npm run worker:typecheck
+npm run verify:deadcode && npm run verify:import-boundaries && npm run lint:connection-truth
 npm run smoke:local && npm run worker:test && npm run verify:layout
 npm run build && npm run verify:bundle && npm run verify:claims
 ```

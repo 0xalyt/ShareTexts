@@ -138,6 +138,9 @@ Cheap → expensive; stop when the change is covered:
 | `npm run smoke:local` | end-to-end: create room, pair, send text/link, no console errors |
 | `npm run verify:layout` | `desktop, sheets, no-flash, room-paint, basics` in a real browser |
 | `npm run verify:bundle` | entry ≤ 180 KB gzip, locale chunks, no empty chunk |
+| `npm run verify:deadcode` | exact no-growth ratchet over the Knip dead-file/export/type baseline |
+| `npm run verify:import-boundaries` | one-way runtime dependency graph; worker, browser, film, bridge and tooling stay separate |
+| `npm run lint:connection-truth` | views/components cannot fork the canonical reconnect model from raw connection signals |
 
 Feature-specific gates already exist and should be used instead of inventing
 new ones: `verify:landing-motion`, `verify:entrances`, `verify:tabs`,
@@ -146,6 +149,54 @@ new ones: `verify:landing-motion`, `verify:entrances`, `verify:tabs`,
 `verify:room-feed`, `verify:icons`, `verify:neutrals`, `test:theme`,
 `verify:reactions`, `verify:resume`, `verify:csp`, `verify:seo`,
 `verify:fast` (the pre-push-safe subset of unit-ish checks).
+
+### Software-factory architecture gates (12 Dec 2026)
+
+- `verify:deadcode` is a **ratchet**, not a cleanup fantasy. Knip 6.51.1
+  currently reports the historical baseline in
+  `scripts/verify-deadcode.baseline.json` (177 files / 317 exports / 56 types /
+  36 duplicate named/default pairs). New dead code fails immediately; fixing an
+  old item also fails until the baseline is regenerated with
+  `node scripts/verify-deadcode.mjs --write-baseline` in the same commit. The
+  baseline file records why dynamic `/src/...` browser-gate URLs, diagnostic
+  scripts and legacy dual export shapes are not blindly deleted.
+- `verify:import-boundaries` parses real static and dynamic imports with the
+  TypeScript AST. The product direction is composition → views → components →
+  lib → messages/types. Runtime code may not import `worker/`, `bridge/` or
+  `scripts/`; locale files may import only locale siblings; production may not
+  import `src/film`; dev pages may be lazy-loaded only by `src/main.tsx`; the
+  Worker may share only the pinned pure kernel `src/lib/sha256.ts` and
+  `src/lib/binaryUtils.ts`. There is no baseline: the graph was clean when the
+  gate was added, so new coupling fails.
+- `lint:connection-truth` is the one custom lint added from recurring git
+  history. Repeated stale/reconnect fixes led to the canonical
+  `deriveRoomConnection` model; the lint forbids `partnerConnected`,
+  `peerEverJoined` and `linkEverConnected` in `src/components` and `src/views`.
+  `partnerConnecting` remains allowed only because the landing orchestration
+  still uses that edge for its pre-room panel transition; do not treat it as a
+  general connection verdict.
+
+### Mutation spot-check evidence (12 Dec 2026)
+
+Eleven manual mutants were injected one at a time into four critical pure
+functions, the relevant gate was run, and the source was restored after every
+run. Initial score: **9 killed / 2 survived**. The survivors were real test
+holes, not acceptable behaviour, so regression assertions were added and both
+mutants were killed on rerun. Final score: **11/11 killed**.
+
+| Function | Mutation | Result and evidence |
+|---|---|---|
+| `deriveRoomConnection` | inverted live evidence (`liveCount > 0` → `=== 0`) | killed by `verify-room-connection.mjs` (`first handshake is connecting`) |
+| `deriveRoomConnection` | dropped the single-device repair guard around `linkEverConnected` | **survived initially**; added a multi-device never-connected assertion, rerun killed |
+| `deriveRoomConnection` | terminal `every` → `some` | killed (`one live recipient keeps the room aggregate live`) |
+| `roomMessageGroups` | one-minute boundary `<` → `<=` | **survived initially**; added exact 59.999s/60s boundary assertions, rerun killed |
+| `roomMessageGroups` | inverted sender equality | killed by grouped-file shape assertion |
+| `roomMessageGroups` | dropped fan-out recipient grouping guard | killed by recipient boundary assertion |
+| `transferActivitySummary` | percent cap 99 → 100 | killed (`100% bytes is not completion`) |
+| `transferActivitySummary` | inverted complete-progress condition | killed by byte-weighted progress assertion |
+| `transferActivitySummary` | dropped `recipients?.length` null-safety | killed with `TypeError` on ordinary messages |
+| `totpAt` | counter byte loop starts at 6 instead of 7 | killed: 0/400 Worker parity and 0/100 otpauth parity |
+| `totpAt` | HMAC inner pad `0x36` → `0x37` | killed: 0/200 HMAC vectors plus TOTP parity failures |
 
 **Known pre-existing reds / flakes** (not caused by your change — say so, don't
 "fix" them by weakening):
