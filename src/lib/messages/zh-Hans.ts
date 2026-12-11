@@ -1032,6 +1032,7 @@ const zh: Dict = {
   "hop.join.title": "即将关联",
   "hop.join.body": "确认另一台设备显示的也是这四个，然后在那台设备上确认。",
   'hop.join.left': '{time}后停止等待',
+  'hop.stopWaiting': '停止等待',
   "hop.join.starting": "正在关联…",
   "hop.scan.title": "扫描二维码",
   "hop.scan.noCamera": "相机不可用。请在此显示代码，或打开另一台设备发来的链接。",

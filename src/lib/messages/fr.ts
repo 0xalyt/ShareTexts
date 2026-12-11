@@ -1033,6 +1033,7 @@ const fr: Dict = {
   "hop.join.title": "Presque associé",
   "hop.join.body": "Vérifiez que votre autre appareil affiche ces quatre-là, puis confirmez là-bas.",
   'hop.join.left': 'L’attente prend fin dans {time}',
+  'hop.stopWaiting': 'Arrêter d’attendre',
   "hop.join.starting": "Association…",
   "hop.scan.title": "Scanner un code QR",
   "hop.scan.noCamera": "Caméra indisponible. Affichez un code ici ou ouvrez un lien depuis votre autre appareil.",

@@ -314,6 +314,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'stay.goneAction': '開始新的',
   'stay.unreachable': '無法連接到 ShareTexts。請稍後再試。',
   'hop.join.left': '{time}後停止等待',
+  'hop.stopWaiting': '停止等待',
   "hop.join.starting": "正在連結…",
   "hop.scan.title": "掃描 QR 碼",
   "hop.scan.noCamera": "相機無法使用。請在此顯示代碼，或開啟另一台裝置傳來的連結。",

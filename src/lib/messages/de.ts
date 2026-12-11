@@ -1033,6 +1033,7 @@ const de: Dict = {
   "hop.join.title": "Fast verbunden",
   "hop.join.body": "Prüfe, ob dein anderes Gerät diese vier zeigt, und bestätige dort.",
   'hop.join.left': 'Warten endet in {time}',
+  'hop.stopWaiting': 'Warten beenden',
   "hop.join.starting": "Wird verbunden…",
   "hop.scan.title": "QR-Code scannen",
   "hop.scan.noCamera": "Kamera nicht verfügbar. Zeige hier einen Code an oder öffne einen Link vom anderen Gerät.",

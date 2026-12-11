@@ -29,8 +29,8 @@ import { DUR, EASE } from '../../lib/motion/tokens';
 import './HopSheet.css';
 import { HOP_EVENT, parseHopLink, readHopCache, sendHopOverRoom, type HopDevice, type HopLink } from '../../lib/hop/flag';
 import {
-  HOP_MAX_BYTES, HopError, approve, autoCopiedId, autoCopy, beginInvite, fileOf, findJoiner, joinLink, markAllSeen,
-  retry, sendFile, sendText, setAutoCopy, startHop, subscribe, syncNow, timeline, unlink, withdraw,
+  HOP_MAX_BYTES, HopError, approve, autoCopiedId, autoCopy, beginInvite, clearStoredInvite, fileOf, findJoiner, joinLink, liveStoredInvite, markAllSeen,
+  readStoredInvite, readStoredJoining, resumeJoin, retry, sendFile, sendText, setAutoCopy, startHop, subscribe, syncNow, timeline, unlink, withdraw,
   type HopEntry, type HopInvite, type HopJoin, type HopJoiner, type HopProblem,
 } from '../../lib/hop/hop';
 
@@ -94,11 +94,19 @@ export function HopSheet({
   const { t, lang } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || document.documentElement.dataset.motionIntent !== 'pointer';
-  const [view, setView] = useState<View>(() => (readHopCache()?.devices.length ? 'home' : 'intro'));
+  // First paint already tells the truth when a pairing is in flight: a fresh
+  // mount after a reload must not open on "Link your devices" as if nothing
+  // ever happened. Unfinished business outranks the finished kind — a wait
+  // in flight first, then a live invite, then the devices already linked.
+  const [view, setView] = useState<View>(() => {
+    if (readStoredJoining()) return 'joining';
+    if (readStoredInvite()) return 'invite';
+    return readHopCache()?.devices.length ? 'home' : 'intro';
+  });
   const [problem, setProblem] = useState<HopProblem | null>(null);
   const [busy, setBusy] = useState(false);
   const [devices, setDevices] = useState<HopDevice[]>(() => readHopCache()?.devices ?? []);
-  const [invite, setInvite] = useState<HopInvite | null>(null);
+  const [invite, setInvite] = useState<HopInvite | null>(() => readStoredInvite());
   const [joiner, setJoiner] = useState<HopJoiner | null>(null);
   const [join, setJoin] = useState<HopJoin | null>(null);
   const [justLinked, setJustLinked] = useState(false);
@@ -116,6 +124,10 @@ export function HopSheet({
   const joinAttempt = useRef(0);
   const activeAt = useRef(Date.now());
   const takenLink = useRef<HopLink | null>(null);
+  // Set synchronously when this mount starts (or resumes) a pairing, so the
+  // restore effect never races it with a second one.
+  const pairingTouched = useRef(false);
+  const restored = useRef(false);
   const [sentOverRoom, setSentOverRoom] = useState(false);
   const askedOverRoom = useRef(false);
 
@@ -129,15 +141,16 @@ export function HopSheet({
   }, []);
 
   /* ── joining: this device opened or scanned a code ───────────────────── */
-  const beginJoin = useCallback((link: HopLink) => {
-    // A closed sheet or a second attempt makes this one stale; its late
-    // answer must not move the screen.
+  // One wiring for both ways a wait begins: a fresh scan (joinLink) and a
+  // remembered one picked back up (resumeJoin). A cancel or a second attempt
+  // makes this one stale; its late answer must not move the screen.
+  const runJoin = useCallback((machine: Promise<HopJoin>) => {
     const attempt = ++joinAttempt.current;
     const current = () => attempt === joinAttempt.current;
     setProblem(null);
     setJoin(null);
     setView('joining');
-    joinLink(link)
+    machine
       .then((j) => {
         if (!current()) { j.cancel(); return null; }
         joinRef.current = j;
@@ -160,6 +173,25 @@ export function HopSheet({
       });
   }, [fail]);
 
+  const beginJoin = useCallback((link: HopLink) => {
+    pairingTouched.current = true;
+    runJoin(joinLink(link));
+  }, [runJoin]);
+
+  /* Leaving the wait is the joiner's decision to make — once, visibly, in
+     the wait itself. Cancelling stops the poll, forgets the remembered wait
+     and takes the request back from the mailbox (best-effort: what the
+     network never hears, the invite's own sweep answers for). */
+  const cancelJoin = useCallback(() => {
+    joinAttempt.current += 1;
+    joinRef.current?.cancel();
+    joinRef.current = null;
+    setJoin(null);
+    setProblem(null);
+    hapticTap();
+    setView(readHopCache()?.devices.length ? 'home' : 'intro');
+  }, []);
+
   useEffect(() => {
     // One link, one join: an effect that runs twice must not ask twice.
     if (!open || !incomingLink || takenLink.current === incomingLink) return;
@@ -176,26 +208,62 @@ export function HopSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sharedText]);
 
-  /* Closing the sheet abandons a half-made link; a finished one is kept. */
+  /* Closing the sheet abandons nothing. The mailbox keeps a half-made link
+     alive for the rest of the invite's life whether or not anyone watches,
+     so resetting here never cancelled anything — it only hid reality, and
+     reopened on a sheet that pretended the pairing never began. The wait
+     state (and the engine's poll) survives the close; only the nested
+     unlink question is folded away, because a half-open confirmation must
+     not answer itself later. Escape stays deliberate: the waiting views
+     carry their own "Stop waiting". */
   useEffect(() => {
-    if (open) return;
-    joinAttempt.current += 1;
-    joinRef.current?.cancel();
-    joinRef.current = null;
-    setInvite(null);
-    setJoiner(null);
-    setProblem(null);
-    setConfirmUnlink(false);
-    setView(readHopCache()?.devices.length ? 'home' : 'intro');
+    if (!open) setConfirmUnlink(false);
   }, [open]);
+
+  /* A reloaded page is a fresh mount with amnesia: the link was stripped
+     from the address bar on arrival, and the component state died with the
+     last page. But the mailbox still holds the pairing, so the wait the
+     initial paint already showed is wired back to the engine here — a join
+     in flight first, then the live invite, whose circle is checked before
+     it is trusted (a circle this device has since left makes debris of it). */
+  useEffect(() => {
+    if (!open || restored.current) return;
+    restored.current = true;
+    if (pairingTouched.current) return;
+    const joining = readStoredJoining();
+    if (joining) {
+      pairingTouched.current = true;
+      runJoin(resumeJoin(joining));
+      return;
+    }
+    if (!readStoredInvite()) return;
+    void liveStoredInvite().then((inv) => {
+      if (inv) {
+        if (pairingTouched.current) return;
+        pairingTouched.current = true;
+        setInvite(inv);
+        setNow(Date.now());
+        setView('invite');
+      } else {
+        // The first paint trusted the record; the truth says it belongs to a
+        // circle this device no longer has. Falling back is the honest fix.
+        setInvite(null);
+        setView(readHopCache()?.devices.length ? 'home' : 'intro');
+      }
+    });
+  }, [open, runJoin]);
 
   /* ── inviting: this device shows the code ────────────────────────────── */
   const showCode = useCallback((viaRoom = false) => {
+    pairingTouched.current = true;
     setProblem(null);
     setBusy(true);
     setJoiner(null);
     setSentOverRoom(false);
-    beginInvite()
+    // A live invite this circle already minted is reused rather than doubled:
+    // the mailbox honors every invite for its full life, so a second code
+    // would only split the joiners across two waiting rooms.
+    void (async () => (await liveStoredInvite()) ?? (await beginInvite()))()
       .then((inv) => {
         // The room's channel carries the link when there is one; the code on
         // screen is still there for a device that missed it.
@@ -236,11 +304,20 @@ export function HopSheet({
     return () => { stopped = true; window.clearInterval(tick); window.clearInterval(poll); };
   }, [open, view, invite, expired]);
 
+  /* The joiner's countdown is honest arithmetic on a visible clock: when it
+     reaches zero the poll really does stop, so the numbers are the truth. */
+  useEffect(() => {
+    if (!open || view !== 'joining' || !join) return;
+    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(tick);
+  }, [open, view, join]);
+
   const confirmMatch = useCallback(() => {
     if (!invite || !joiner) return;
     setBusy(true);
     approve(invite, joiner)
       .then((list) => {
+        clearStoredInvite();
         setDevices(list);
         setJustLinked(true);
         hapticSuccess();
@@ -253,9 +330,22 @@ export function HopSheet({
   }, [invite, joiner, fail]);
 
   const rejectMatch = useCallback(() => {
+    clearStoredInvite();
     setInvite(null);
     setJoiner(null);
     setProblem('MISMATCH');
+    setView(readHopCache()?.devices.length ? 'home' : 'intro');
+  }, []);
+
+  /* "Stop waiting" ends this device's part in the invite. It cannot un-mint
+     the code — the mailbox honors it until it runs out — and the copy does
+     not pretend otherwise: it says what this device stops doing, nothing
+     about the link. */
+  const stopInvite = useCallback(() => {
+    clearStoredInvite();
+    setInvite(null);
+    setJoiner(null);
+    hapticTap();
     setView(readHopCache()?.devices.length ? 'home' : 'intro');
   }, []);
 
@@ -446,9 +536,16 @@ export function HopSheet({
               {expired ? (
                 <TactileButton variant="primary" size="lg" className="w-full" onClick={() => showCode()} loading={busy}>{t('hop.invite.again')}</TactileButton>
               ) : (
-                <TactileButton variant="secondary" size="lg" className="w-full" onClick={copyLink} data-testid="hop-copy-link">
-                  {linkCopied ? t('action.copied') : t('hop.invite.copy')}
-                </TactileButton>
+                <>
+                  <TactileButton variant="secondary" size="lg" className="w-full" onClick={copyLink} data-testid="hop-copy-link">
+                    {linkCopied ? t('action.copied') : t('hop.invite.copy')}
+                  </TactileButton>
+                  {/* Closing the sheet no longer ends the wait — reality does
+                      not — so leaving it has to be a choice that is named. */}
+                  <TactileButton variant="ghost" size="lg" className="w-full" onClick={stopInvite} data-testid="hop-stop-invite">
+                    {t('hop.stopWaiting')}
+                  </TactileButton>
+                </>
               )}
             </div>
           </div>
@@ -475,12 +572,24 @@ export function HopSheet({
                 {body(t('hop.join.body'))}
                 {fourEmoji(join.emoji)}
                 <p className="text-center text-[14px] font-medium text-apple-ink-muted dark:text-white/60" role="status">{t('hop.invite.waiting')}</p>
+                {/* Nobody can see whether the other device is still there —
+                    the mailbox offers no such signal — so the wait says how
+                    long it lasts instead of implying company it cannot
+                    vouch for, and the way out is a button, not a guess. */}
+                <p className="mt-1 text-center text-[13px] tabular-nums text-apple-ink-muted dark:text-white/50">
+                  {t('hop.join.left', { time: clock(join.deadline - now) })}
+                </p>
               </>
             ) : (
               <div className="my-6 flex items-center justify-center gap-3" aria-hidden>
                 {[0, 1, 2, 3].map((i) => <span key={i} className="h-16 w-16 rounded-[16px] bg-apple-parchment dark:bg-white/[0.06]" />)}
               </div>
             )}
+            <div className="mt-5 flex flex-col gap-3">
+              <TactileButton variant="ghost" size="lg" className="w-full" onClick={cancelJoin} data-testid="hop-cancel-join">
+                {t('hop.stopWaiting')}
+              </TactileButton>
+            </div>
           </div>
         )}
 

@@ -246,6 +246,80 @@ export interface HopInvite {
   baseline: number;
 }
 
+/* ── pairing that survives a closed sheet ────────────────────────────────
+ * The server keeps an invite — and the joiner's pending request — alive for
+ * the full invite TTL no matter what the sheet does. Forgetting everything
+ * on close therefore did not cancel anything; it only hid reality and, on
+ * the inviter's side, invited a second zombie invite beside the first. Both
+ * halves of a half-made link are written here for the rest of their short
+ * lives, so a reopened sheet (or a reloaded page — the joiner stripped the
+ * link out of the address bar on arrival) resumes the truth instead of
+ * starting over. The joinSecret is pairing bootstrap material of the same
+ * sensitivity as the circle keys already in IndexedDB, and it is wiped on
+ * completion, cancellation or expiry — never outliving the invite itself. */
+const STORED_INVITE_KEY = 'sharetext.hop.invite.v1';
+const STORED_JOINING_KEY = 'sharetext.hop.joining.v1';
+
+export interface StoredJoining extends HopLink {
+  /** When this device stops waiting, matching the approval poll's deadline. */
+  deadline: number;
+}
+
+function writeStoredInvite(invite: HopInvite): void {
+  try { localStorage.setItem(STORED_INVITE_KEY, JSON.stringify(invite)); } catch { /* private mode: pairing stays memory-only */ }
+}
+
+export function readStoredInvite(): HopInvite | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORED_INVITE_KEY) || 'null') as HopInvite | null;
+    if (!parsed || typeof parsed.circleId !== 'string' || typeof parsed.joinSecret !== 'string'
+      || typeof parsed.inviteId !== 'string' || typeof parsed.link !== 'string'
+      || typeof parsed.expiresAt !== 'number' || typeof parsed.baseline !== 'number') return null;
+    if (parsed.expiresAt <= Date.now()) { clearStoredInvite(); return null; }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredInvite(): void {
+  try { localStorage.removeItem(STORED_INVITE_KEY); } catch { /* nothing to forget */ }
+}
+
+/**
+ * The stored invite worth resuming: unexpired, and minted for the circle this
+ * device still belongs to. Anything else is debris from a circle that has
+ * since been left or forgotten, and offering it would resurrect a dead room's
+ * twin — so it is dropped instead.
+ */
+export async function liveStoredInvite(): Promise<HopInvite | null> {
+  const stored = readStoredInvite();
+  if (!stored) return null;
+  const circleId = await myCircleId();
+  if (circleId !== stored.circleId) { clearStoredInvite(); return null; }
+  return stored;
+}
+
+function writeStoredJoining(joining: StoredJoining): void {
+  try { localStorage.setItem(STORED_JOINING_KEY, JSON.stringify(joining)); } catch { /* private mode: pairing stays memory-only */ }
+}
+
+export function readStoredJoining(): StoredJoining | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORED_JOINING_KEY) || 'null') as StoredJoining | null;
+    if (!parsed || typeof parsed.circleId !== 'string' || typeof parsed.joinSecret !== 'string'
+      || typeof parsed.point !== 'string' || typeof parsed.deadline !== 'number') return null;
+    if (parsed.deadline <= Date.now()) { clearStoredJoining(); return null; }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredJoining(): void {
+  try { localStorage.removeItem(STORED_JOINING_KEY); } catch { /* nothing to forget */ }
+}
+
 let inviting: Promise<HopInvite> | null = null;
 
 /** Two callers at once share one invite; otherwise each would create a circle. */
@@ -281,7 +355,7 @@ function makeInvite(): Promise<HopInvite> {
       invite = await startInvite(client, circleId);
     }
     const { pending } = await client.pending(circleId).catch(() => ({ pending: [] as CircleMember[] }));
-    return {
+    const made: HopInvite = {
       circleId,
       joinSecret: invite.joinSecret,
       inviteId: invite.inviteId,
@@ -289,6 +363,12 @@ function makeInvite(): Promise<HopInvite> {
       link: `${window.location.origin}/#hop=${circleId}.${invite.joinSecret}.${pointOf(identity.dhPub)}`,
       baseline: Math.max(0, ...pending.map((p) => p.joinedAt)),
     };
+    // The mailbox will honor this invite for its full life whether or not the
+    // sheet stays open — remembering it is what lets a reopened sheet resume
+    // the wait (and what stops "show the code again" from minting zombie
+    // invites beside one a joiner may be scanning right now).
+    writeStoredInvite(made);
+    return made;
   });
 }
 
@@ -327,13 +407,128 @@ export function approve(invite: HopInvite, joiner: HopJoiner): Promise<HopDevice
 
 export interface HopJoin {
   emoji: string[];
+  /** When this device stops waiting — the honest end of the countdown. */
+  deadline: number;
   /** Resolves with the other devices once the first device confirms. */
   done: Promise<HopDevice[]>;
   cancel(): void;
 }
 
+/* The approval wait is engine work, not sheet work: it keeps asking while
+   the sheet is closed, because the mailbox's answer does not care whether
+   anyone is looking. At most one machine runs per circle — reopening the
+   sheet adopts it (see resumeJoin) instead of doubling the polls. */
+let activeJoin: { circleId: string; joinSecret: string; join: HopJoin } | null = null;
+
+/* A take-back in flight. Cancelling and immediately re-scanning is one
+   gesture for an impatient user, and the two requests must not race on the
+   wire: a withdrawal that lands AFTER the fresh join would delete the very
+   request the new wait is counting on. joinLink awaits this before posting. */
+let withdrawInFlight: Promise<unknown> | null = null;
+
+/** Clear the remembered wait only if it belongs to this circle, so a dying
+ *  machine can never erase the record of a newer one. */
+function clearStoredJoiningFor(circleId: string): void {
+  try {
+    const raw = localStorage.getItem(STORED_JOINING_KEY);
+    if (raw && (JSON.parse(raw) as StoredJoining).circleId === circleId) localStorage.removeItem(STORED_JOINING_KEY);
+  } catch { /* nothing to forget */ }
+}
+
+function approvalWait(args: {
+  client: CircleClient;
+  identity: DeviceIdentity;
+  link: HopLink;
+  inviterSpki: string;
+  deadline: number;
+  isCancelled: () => boolean;
+}): Promise<HopDevice[]> {
+  return guarded(async () => {
+    const { client, identity, link, inviterSpki, deadline, isCancelled } = args;
+    while (!isCancelled() && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      let state;
+      try {
+        state = await client.members(link.circleId);
+      } catch {
+        continue; // not approved yet, or a network blip: ask again
+      }
+      const wrap = state.wraps.filter((w) => w.deviceId === identity.deviceId).sort((a, b) => b.epoch - a.epoch)[0];
+      if (!wrap) continue;
+      const inviter = state.members.find((m) => m.deviceId === wrap.wrappedBy);
+      // The key must come from the device whose screen was scanned.
+      if (!inviter || !sameKey(inviter.ecdhPub, inviterSpki)) throw new HopError('MISMATCH');
+      const raw = await unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId, identity.kemPriv).catch(() => {
+        throw new HopError('MISMATCH');
+      });
+      const key = await importCircleKey(raw);
+      await saveCircle({ circleId: link.circleId, epoch: wrap.epoch, createdAt: Date.now(), key, keyRaw: raw });
+      void requestPersistence();
+      return linked(link.circleId);
+    }
+    throw new HopError(isCancelled() ? 'UNKNOWN' : 'EXPIRED');
+  });
+}
+
+function joinMachine(parts: {
+  client: CircleClient;
+  identity: DeviceIdentity;
+  link: HopLink;
+  inviterSpki: string;
+  emoji: string[];
+  deadline: number;
+}): HopJoin {
+  let cancelled = false;
+  let machine!: HopJoin;
+  const settle = <T>(fn: () => T): T => {
+    if (activeJoin?.join === machine) activeJoin = null;
+    clearStoredJoiningFor(parts.link.circleId);
+    return fn();
+  };
+  const done = approvalWait({
+    client: parts.client, identity: parts.identity, link: parts.link,
+    inviterSpki: parts.inviterSpki, deadline: parts.deadline, isCancelled: () => cancelled,
+  }).then(
+    (devices) => settle(() => devices),
+    (err: unknown) => settle(() => { throw err; }),
+  );
+  done.catch(() => {});
+  machine = {
+    emoji: parts.emoji,
+    deadline: parts.deadline,
+    done,
+    cancel: () => {
+      cancelled = true;
+      if (activeJoin?.join === machine) activeJoin = null;
+      clearStoredJoiningFor(parts.link.circleId);
+      // The take-back, so the other device's confirm screen stops offering a
+      // joiner who is no longer there. Best-effort: whatever the network
+      // never hears, the invite's own sweep answers for. Tracked so a fresh
+      // join can never overtake it on the wire (see withdrawInFlight).
+      const withdrawal: Promise<void> = parts.client.withdraw(parts.link.circleId).then(() => undefined, () => undefined);
+      withdrawInFlight = withdrawal;
+      void withdrawal.then(() => { if (withdrawInFlight === withdrawal) withdrawInFlight = null; });
+    },
+  };
+  // A machine still waiting on a DIFFERENT circle is orphaned by this one —
+  // one circle per browser — so it is cancelled (and its request withdrawn)
+  // rather than left to complete a link nobody is looking at any more.
+  if (activeJoin && activeJoin.circleId !== parts.link.circleId) activeJoin.join.cancel();
+  activeJoin = { circleId: parts.link.circleId, joinSecret: parts.link.joinSecret, join: machine };
+  return machine;
+}
+
 export function joinLink(link: HopLink): Promise<HopJoin> {
   return guarded(async () => {
+    // Scanning the same code twice does not start a second wait: the machine
+    // already running is the answer. The secret must match too — a re-minted
+    // invite for the same circle is a DIFFERENT pairing, with different
+    // emoji, and adopting the old wait would show yesterday's four.
+    // (Its join POST already happened — that is the invariant every machine
+    // is built on — so nothing is skipped.)
+    if (activeJoin && activeJoin.circleId === link.circleId && activeJoin.joinSecret === link.joinSecret) {
+      return activeJoin.join;
+    }
     const { identity, client } = await ctx();
     const existing = await myCircleId();
     if (existing && existing !== link.circleId) {
@@ -344,41 +539,48 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
       await client.leave(existing).catch(() => {});
       dropLive();
       await forgetCircle(existing);
+      // An invite minted for the circle this device just left is a corpse.
+      clearStoredInvite();
     }
     const inviteId = await inviteIdFor(link.joinSecret);
+    // A take-back must land before the fresh ask: cancelling and immediately
+    // re-scanning is one gesture, and a withdrawal that arrives second would
+    // delete the request this wait is about to count on.
+    if (withdrawInFlight) await withdrawInFlight;
     await client.join(link.circleId, { inviteId, code: '' });
     const inviterSpki = spkiOf(link.point);
     const transcript = await transcriptFor(link.circleId, inviteId, identity.deviceId);
     const emoji = await comparisonEmoji(identity.dh, inviterSpki, link.joinSecret, transcript);
 
-    let cancelled = false;
-    const done = guarded(async () => {
-      const deadline = Date.now() + 10 * 60 * 1000;
-      while (!cancelled && Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, POLL_MS));
-        let state;
-        try {
-          state = await client.members(link.circleId);
-        } catch {
-          continue; // not approved yet, or a network blip: ask again
-        }
-        const wrap = state.wraps.filter((w) => w.deviceId === identity.deviceId).sort((a, b) => b.epoch - a.epoch)[0];
-        if (!wrap) continue;
-        const inviter = state.members.find((m) => m.deviceId === wrap.wrappedBy);
-        // The key must come from the device whose screen was scanned.
-        if (!inviter || !sameKey(inviter.ecdhPub, inviterSpki)) throw new HopError('MISMATCH');
-        const raw = await unwrapRawFromInviter(identity.dh, inviterSpki, wrap.wrapped, link.circleId, identity.kemPriv).catch(() => {
-          throw new HopError('MISMATCH');
-        });
-        const key = await importCircleKey(raw);
-        await saveCircle({ circleId: link.circleId, epoch: wrap.epoch, createdAt: Date.now(), key, keyRaw: raw });
-        void requestPersistence();
-        return linked(link.circleId);
-      }
-      throw new HopError(cancelled ? 'UNKNOWN' : 'EXPIRED');
-    });
-    done.catch(() => {});
-    return { emoji, done, cancel: () => { cancelled = true; } };
+    // The mailbox now holds this device's request for the rest of the
+    // invite's life. Remembering the wait here — not in the sheet — is what
+    // lets a closed sheet or a reloaded page resume it instead of pretending
+    // it never began.
+    const deadline = Date.now() + 10 * 60 * 1000;
+    writeStoredJoining({ ...link, deadline });
+    return joinMachine({ client, identity, link, inviterSpki, emoji, deadline });
+  });
+}
+
+/**
+ * Pick a remembered wait back up. The join itself is not re-asked: the
+ * mailbox already holds this device's pending request (re-asking would
+ * fail on a spent invite the moment the other device has already confirmed,
+ * which is exactly the case a resumed wait must catch). The machine is
+ * identical otherwise — the same four emoji, the same poll, the same end.
+ */
+export function resumeJoin(stored: StoredJoining): Promise<HopJoin> {
+  return guarded(async () => {
+    if (activeJoin && activeJoin.circleId === stored.circleId && activeJoin.joinSecret === stored.joinSecret) {
+      return activeJoin.join;
+    }
+    const { identity, client } = await ctx();
+    const link: HopLink = { circleId: stored.circleId, joinSecret: stored.joinSecret, point: stored.point };
+    const inviterSpki = spkiOf(link.point);
+    const inviteId = await inviteIdFor(link.joinSecret);
+    const transcript = await transcriptFor(link.circleId, inviteId, identity.deviceId);
+    const emoji = await comparisonEmoji(identity.dh, inviterSpki, link.joinSecret, transcript);
+    return joinMachine({ client, identity, link, inviterSpki, emoji, deadline: stored.deadline });
   });
 }
 
@@ -440,6 +642,9 @@ export async function unlink(): Promise<void> {
   })));
   await clearInbox(circleId);
   await forgetCircle(circleId);
+  // A half-made link dies with the circle it pointed at, on either side of it.
+  clearStoredInvite();
+  clearStoredJoining();
   writeHopCache(null);
   notify();
 }

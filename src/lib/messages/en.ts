@@ -1068,6 +1068,7 @@ const en = {
   "hop.join.title": "Almost linked",
   "hop.join.body": "Check that your other device shows these four, then confirm there.",
   "hop.join.left": "Stops waiting in {time}",
+  "hop.stopWaiting": "Stop waiting",
   "hop.join.starting": "Linking…",
   "hop.scan.title": "Scan a QR code",
   "hop.scan.noCamera": "Camera unavailable. Show a code here, or open a link from your other device.",

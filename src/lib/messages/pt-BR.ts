@@ -1033,6 +1033,7 @@ const pt: Dict = {
   "hop.join.title": "Quase vinculado",
   "hop.join.body": "Confira se seu outro dispositivo mostra estes quatro e confirme por lá.",
   'hop.join.left': 'A espera termina em {time}',
+  'hop.stopWaiting': 'Parar de esperar',
   "hop.join.starting": "Vinculando…",
   "hop.scan.title": "Ler um código QR",
   "hop.scan.noCamera": "Câmera indisponível. Mostre um código aqui ou abra um link do outro dispositivo.",

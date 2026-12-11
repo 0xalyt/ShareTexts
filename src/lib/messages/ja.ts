@@ -1032,6 +1032,7 @@ const ja: Dict = {
   "hop.join.title": "あと少しでリンク完了",
   "hop.join.body": "もう一方のデバイスにこの 4 つが表示されているか確認し、そちらで承認してください。",
   'hop.join.left': 'あと{time}で待機を終了します',
+  'hop.stopWaiting': '待つのをやめる',
   "hop.join.starting": "リンク中…",
   "hop.scan.title": "QR コードをスキャン",
   "hop.scan.noCamera": "カメラを利用できません。ここでコードを表示するか、もう一方のデバイスからのリンクを開いてください。",

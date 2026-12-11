@@ -1032,6 +1032,7 @@ const ar: Dict = {
   "hop.join.title": "اقترب الربط",
   "hop.join.body": "تأكد أن جهازك الآخر يعرض هذه الأربعة، ثم أكِّد من هناك.",
   'hop.join.left': 'يتوقف الانتظار بعد {time}',
+  'hop.stopWaiting': 'إيقاف الانتظار',
   "hop.join.starting": "جارٍ الربط…",
   "hop.scan.title": "مسح رمز QR",
   "hop.scan.noCamera": "الكاميرا غير متاحة. اعرض رمزًا هنا أو افتح رابطًا من جهازك الآخر.",
