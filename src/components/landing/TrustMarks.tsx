@@ -96,20 +96,20 @@ export function TrustMarks() {
               </div>
               <div className="landing-trust-layer-detail">
                 <p className="landing-trust-layer-job">{t(jobKey)}</p>
-                {security ? (
-                  <ul className="landing-trust-proofs">
-                    {PROOFS.map(({ wordmark, captionKey, Emblem }) => (
-                      <li key={wordmark}>
-                        <Emblem />
-                        <span className="landing-trust-proof-copy">
-                          <span className="landing-trust-wordmark" lang="en" dir="ltr">{wordmark}</span>
-                          <span className="landing-trust-caption">{t(captionKey)}</span>
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
               </div>
+              {security ? (
+                <ul className="landing-trust-proofs">
+                  {PROOFS.map(({ wordmark, captionKey, Emblem }) => (
+                    <li key={wordmark}>
+                      <Emblem />
+                      <span className="landing-trust-proof-copy">
+                        <span className="landing-trust-wordmark" lang="en" dir="ltr">{wordmark}</span>
+                        <span className="landing-trust-caption">{t(captionKey)}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </li>
           );
         })}
