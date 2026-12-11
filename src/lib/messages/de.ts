@@ -59,7 +59,7 @@ const de: Dict = {
   "home.trust.internet": "Unter Discovery liegt der eigene Stack des Internets: TLS, TCP/UDP, IP und ICE.",
   "home.trust.layer.experience.name": "Erlebnis",
   "home.trust.layer.experience.job": "Nachrichten, Dateien und Spaces",
-  "home.trust.layer.transfer.name": "Transfer",
+  "home.trust.layer.transfer.name": "Übertragung",
   "home.trust.layer.transfer.job": "Frames, Bitmaps und Wiederaufnahme",
   "home.trust.layer.security.name": "Sicherheit",
   "home.trust.layer.security.job": "Schlüsselvereinbarung, AEAD und Signaturen",

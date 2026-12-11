@@ -341,7 +341,7 @@ html[st-theme-vt]:has(.landing-header) {
   .landing-trust { padding-block: 40px; }
   .landing-trust-head { grid-template-columns: minmax(0,1fr); gap: 16px; margin-bottom: 20px; }
   .landing-trust-verify { justify-self: start; }
-  .landing-trust-layer { grid-template-columns: 128px minmax(0,1fr); column-gap: 16px; }
+  .landing-trust-layer { grid-template-columns: 132px minmax(0,1fr); column-gap: 16px; }
   .landing-trust-layer-security { row-gap: 12px; padding-block: 16px; }
   .landing-trust-layer-job { font-size: var(--text-meta); }
   .landing-trust-proofs { --trust-emblem: 40px; grid-column: 1 / -1; gap: 12px 16px; padding-inline-start: calc(var(--trust-number-column) + var(--trust-key-gap)); }
