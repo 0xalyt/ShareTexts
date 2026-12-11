@@ -280,6 +280,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // CURRENT render's messages exactly as the original closures did.
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  // Rooms the server has definitively pronounced dead during this page's
+  // life. The verdict outranks every queued write: a debounced persist
+  // scheduled while the room still looked seated must never resurrect the
+  // credential after the failure branch has buried it — and the commit that
+  // would cancel that write can trail the burial by whole frames on a busy
+  // machine, which is exactly when the corpse used to come back.
+  const deadRoomsRef = useRef(new Set<string>());
   const roomConnectionRef = useRef<RoomConnectionModel | null>(null);
   // Every render overwrites this mirror before anything can read it (the
   // readers are dev/test hooks); the empty seat-less shape is only the type
@@ -487,6 +494,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       pending = false;
       const session = sessionRef.current;
       if (!session.roomId || !session.secret || landingPreviewRef.current) return;
+      // A room the server has already pronounced dead this page-life owns
+      // nothing in storage — this write may have been scheduled while the
+      // room still looked seated, and landing now would unbury the corpse.
+      if (deadRoomsRef.current.has(session.roomId)) return;
       const payload: StoredSession = {
         roomId: session.roomId,
         secret: session.secret,
@@ -1121,6 +1132,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // just gave a definitive verdict, so re-offering the same room on
         // the landing would invite the user to retry a corpse. (A transient
         // socket failure never reaches this branch — see the retry above.)
+        // The verdict is marked FIRST: it outranks the debounced persist
+        // that the seating already scheduled, whose write would otherwise
+        // unbury both records in the frames before this teardown commits.
+        deadRoomsRef.current.add(stored.roomId);
         saveStoredSession(null);
         if (loadLastStayRoom()?.roomId === stored.roomId) saveLastStayRoom(null);
         setSession(s => ({ ...s, roomId: null, secret: null, isCreator: false, closedReason: 'expired', lastStayRoom: loadLastStayRoom() }));
@@ -1870,6 +1885,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // a timeout or unreachable network is transient — the card must survive
       // so the user can retry from a better connection.
       if (/not.?found|expired|invalid|denied|secret|gone|closed/i.test(res.error || '')) {
+        deadRoomsRef.current.add(stay.roomId);
         saveLastStayRoom(null);
         setSession(s => ({ ...s, lastStayRoom: null }));
         return 'gone';
