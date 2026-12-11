@@ -91,6 +91,24 @@ try {
   const link = await A.getByTestId('hop-qr').getAttribute('data-hop-link');
   ok(/#hop=/.test(link ?? ''), 'the inviter has a link to share');
 
+  // The inviter's half of the unfinished business: closing the sheet must
+  // not end the wait either — the mailbox honors the invite for its whole
+  // life whether or not anyone watches. Reopening shows the SAME code, not
+  // a fresh intro (and not a doubled invite, which would split joiners).
+  await A.keyboard.press('Escape');
+  await until(async () => (await A.locator('[data-hop-view]').count()) === 0, 10_000);
+  await openHop(A);
+  ok(await until(async () => (await view(A)) === 'invite', 15_000), 'the inviter reopening the sheet finds the same wait, not a blank intro');
+  const linkAfterReopen = await A.getByTestId('hop-qr').getAttribute('data-hop-link').catch(() => null);
+  ok(linkAfterReopen === link, 'and it is the same code, not a doubled invite');
+  // A reloaded page owes the same answer.
+  await A.reload({ waitUntil: 'domcontentloaded', timeout: SLOW });
+  await A.getByTestId('home-nearby').waitFor({ timeout: SLOW });
+  await openHop(A);
+  ok(await until(async () => (await view(A)) === 'invite', 15_000), 'the inviter reloading the page finds the wait again');
+  const linkAfterReload = await A.getByTestId('hop-qr').getAttribute('data-hop-link').catch(() => null);
+  ok(linkAfterReload === link, 'the reloaded invite is the same pairing');
+
   await openLanding(B);
   await gotoPage(B, link, { waitUntil: 'domcontentloaded', timeout: SLOW });
   ok(await until(async () => (await view(B)) === 'joining', SLOW), 'scanning the link puts the joiner into the wait');
