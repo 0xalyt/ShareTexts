@@ -85,7 +85,7 @@ export function TrustMarks() {
         </div>
         <a className="landing-trust-verify" href="/docs#privacy">{t('home.trust.verify')}</a>
       </div>
-      <ol className="landing-trust-stack" reversed>
+      <ol className="landing-trust-stack" role="list" reversed>
         {LAYERS.map(({ number, nameKey, jobKey }) => {
           const security = number === 4;
           return (
@@ -98,7 +98,7 @@ export function TrustMarks() {
                 <p className="landing-trust-layer-job">{t(jobKey)}</p>
               </div>
               {security ? (
-                <ul className="landing-trust-proofs">
+                <ul className="landing-trust-proofs" role="list">
                   {PROOFS.map(({ wordmark, captionKey, Emblem }) => (
                     <li key={wordmark}>
                       <Emblem />
@@ -115,7 +115,7 @@ export function TrustMarks() {
         })}
       </ol>
       <p className="landing-trust-internet">{t('home.trust.internet')}</p>
-      <ul className="landing-trust-facts">
+      <ul className="landing-trust-facts" role="list">
         {FACTS.map(({ key, Icon }) => (
           <li key={key}>
             <Icon aria-hidden="true" />
