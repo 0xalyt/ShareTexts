@@ -310,6 +310,10 @@ export class Circle extends DurableObject<Env> {
       if (path === '/join' && method === 'POST') {
         return await this.handleJoin(request, url, existing, rawBody);
       }
+      // ── Withdraw: taking the join back is the joiner's, not a member's ──
+      if (path === '/withdraw' && method === 'POST') {
+        return await this.handleJoinWithdraw(request, url, rawBody);
+      }
 
       // Signatures bind the path the CLIENT sent ("PATH" in the ADR), not the
       // route tail this DO matched — otherwise a client and server disagree.
@@ -464,6 +468,36 @@ export class Circle extends DurableObject<Env> {
       )),
       members: members.size,
     });
+  }
+
+  /**
+   * The joiner's take-back, and the only other request answered before
+   * membership. The signature is verified against the stored pending
+   * record's own key — never a key the request merely claims — so the only
+   * device that can un-ask is the one that asked. Without this, a joiner
+   * who walks away leaves a request the inviter can still approve into a
+   * membership nobody on the other end knows about.
+   */
+  private async handleJoinWithdraw(request: Request, url: URL, rawBody: Uint8Array): Promise<Response> {
+    const body = this.parse<{ deviceId: string }>(rawBody);
+    if (!body || !DEVICE_RE.test(body.deviceId || '')) return json({ error: 'BAD_DEVICE' }, 400);
+    const pending = await this.ctx.storage.get<MemberRecord>(`pending:${body.deviceId}`);
+    if (!pending) return json({ error: 'NO_PENDING' }, 404);
+    const sig = request.headers.get('x-st-sig') || '';
+    const time = Number(request.headers.get('x-st-time') || '0');
+    const nonce = request.headers.get('x-st-nonce') || '';
+    if (!sig || !nonce) return json({ error: 'UNAUTHENTICATED' }, 401);
+    if (Math.abs(Date.now() - time) > L.clockSkewMs) {
+      // Same courtesy as the join: say what time it is, so a drifting clock
+      // can still take its own request back.
+      return json({ error: 'STALE', now: Date.now() }, 401);
+    }
+    const ok = await verifySig(pending.signPub, sig, request.method, url.pathname, rawBody, time, nonce);
+    if (!ok) return json({ error: 'BAD_SIGNATURE' }, 401);
+    if (await this.nonceSeen(body.deviceId, nonce)) return json({ error: 'REPLAY' }, 409);
+    await this.ctx.storage.delete(`pending:${body.deviceId}`);
+    this.announce({ t: 'pending' });
+    return json({ ok: true });
   }
 
   private async handleMembers(meta: CircleMeta): Promise<Response> {
