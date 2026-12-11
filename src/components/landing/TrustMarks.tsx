@@ -91,7 +91,7 @@ export function TrustMarks() {
           return (
             <li className={security ? 'landing-trust-layer landing-trust-layer-security' : 'landing-trust-layer'} key={number} value={number}>
               <div className="landing-trust-layer-key">
-                <span className="landing-trust-layer-number" aria-hidden="true">{number}</span>
+                <span className="landing-trust-layer-number">{number}</span>
                 <span className="landing-trust-layer-name">{t(nameKey)}</span>
               </div>
               <div className="landing-trust-layer-detail">
