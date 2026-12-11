@@ -39,6 +39,7 @@ const state = input => deriveRoomConnection({ ...base, ...input }).state;
 assert.equal(state({}), 'waiting-first-join', 'a room nobody joined is the first-join wait');
 assert.equal(state({ peers: [peer('a', 'connecting')], peerEverJoined: true }), 'connecting', 'first handshake is connecting, not reconnecting');
 assert.equal(state({ peers: [peer('a', 'connecting')], peerEverJoined: true, linkEverConnected: true }), 'reconnecting', "a restored classic room treats its one peer's renewed handshake as repair");
+assert.equal(state({ peers: [peer('a', 'connecting'), peer('b', 'connecting')], peerEverJoined: true, linkEverConnected: true }), 'connecting', 'aggregate link history must never relabel never-connected multi-device rows as repair');
 assert.equal(state({ peers: [peer('a', 'connected', { everConnected: true })], peerEverJoined: true, linkEverConnected: true }), 'live', 'an open usable link is live');
 assert.equal(state({ peers: [peer('a', 'reconnecting', { everConnected: true })], peerEverJoined: true, linkEverConnected: true }), 'away-returning', 'a dropped link inside grace is the calm away state');
 assert.equal(state({ peers: [peer('a', 'connecting', { everConnected: true })], peerEverJoined: true, linkEverConnected: true }), 'reconnecting', 'a renewed handshake after a previous link is reconnection');
