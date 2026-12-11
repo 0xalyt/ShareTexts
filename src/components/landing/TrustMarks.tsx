@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Code, Globe, Server, Timer, type LucideIcon } from 'lucide-react';
+import { Globe, Radar, Timer, UserRoundX, type LucideIcon } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 import type { MsgKey } from '../../lib/messages/types';
 
@@ -70,9 +70,9 @@ const MARKS = [
 ] as const;
 
 const PILLS: Array<{ key: MsgKey; Icon: LucideIcon }> = [
-  { key: 'home.trust.pill.publicCode', Icon: Code },
+  { key: 'home.trust.pill.noAccount', Icon: UserRoundX },
   { key: 'home.trust.pill.noInstall', Icon: Globe },
-  { key: 'home.trust.pill.selfHost', Icon: Server },
+  { key: 'home.trust.pill.nearbyOptIn', Icon: Radar },
   { key: 'home.trust.pill.spaceExpiry', Icon: Timer },
 ];
 
