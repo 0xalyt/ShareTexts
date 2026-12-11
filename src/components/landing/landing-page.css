@@ -292,6 +292,7 @@ html[st-theme-vt]:has(.landing-header) {
   font-size: var(--text-ui);
   line-height: 1.35;
   font-weight: 600;
+  text-wrap: pretty;
 }
 /* Localized fact rows stay sentence-case: uppercase tracking is a Latin
    display treatment, and it can harm Arabic and Indic shaping. Long German
