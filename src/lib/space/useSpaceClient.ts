@@ -83,6 +83,9 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
   useEffect(() => {
     let disposed = false;
     let disposeLive: (() => void) | null = null;
+    // A fresh attempt is a fresh question: the last failure's shape must not
+    // outlive the join that replaces it.
+    setKeyProblem(null);
 
     (async () => {
       try {

@@ -166,6 +166,12 @@ export class SpaceDev {
   /** spaceId → access token, so join-by-code can hand the device its
    *  credential after the code resolves. Same lifetime as the space. */
   private tokenIndex = new Map<string, string>();
+  /** spaceId → plaintext human code, so the join answer can hand every
+   *  member the typeable shape of the access they already hold — the same
+   *  parity the Worker's DO keeps. Memory-only, same lifetime as the space,
+   *  and no wider an exposure than the token index above: the code resolves
+   *  to exactly that token. */
+  private codeBySpace = new Map<string, string>();
 
   constructor(
     private io: SocketIOServer,
@@ -223,6 +229,7 @@ export class SpaceDev {
       if (sid === lower) this.codeIndex.delete(key);
     }
     this.tokenIndex.delete(lower);
+    this.codeBySpace.delete(lower);
   }
 
   /** The access token for a live space (join-by-code handoff). */
@@ -529,6 +536,7 @@ export class SpaceDev {
       }
     }
     try { fs.mkdirSync(path.join(this.root, spaceId), { recursive: true }); } catch { /* text-only */ }
+    if (code) this.codeBySpace.set(spaceId, code);
     this.registerMember(ndb, state.creatorId, deviceNameOf(ctx.req), ctx.now);
     log('space created', spaceId.slice(0, 8), 'code', code, 'closes', new Date(state.expiresAt).toISOString());
     jsonOut(ctx.res, {
@@ -561,6 +569,13 @@ export class SpaceDev {
       isCreator: isManager,
       participantId,
       items: this.listItems(db, 0),
+      // Same parity as the Worker's DO: every member already holds the access
+      // the code resolves to, so the join answer hands them the typeable
+      // shape of it — the share sheet's "tell the code" instruction depends
+      // on nobody less than the link-joiner, who never saw it before.
+      ...(this.codeBySpace.get(db.space.spaceId.toLowerCase())
+        ? { code: this.codeBySpace.get(db.space.spaceId.toLowerCase()) }
+        : {}),
     });
   }
 
