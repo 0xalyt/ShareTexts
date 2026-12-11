@@ -874,6 +874,8 @@ const en = {
   'space.closedBody': 'What was here is no longer available.',
   'space.errTitle': 'That didn\'t work.',
   'space.errGeneric': "Couldn't open this space. Check the link and try again.",
+  'space.errMissingKey': 'This link is missing its key — the part after #. Ask for the whole link again, or join with the space code.',
+  'space.errWrongKey': 'No space opens with this key. Check the link was copied in full, or ask for the space code.',
   'space.errCreate': "Couldn't create the space. Try again.",
   'space.errAdd': "Couldn't add it. Try again.",
   'space.errDownload': "Couldn't download the file. Try again.",

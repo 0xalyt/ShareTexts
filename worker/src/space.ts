@@ -756,6 +756,13 @@ export class Space extends DurableObject<Env> {
     }
     const items = await this.listItems(0);
     const s = this.space;
+    // The human code rides with the snapshot for every bearer. This is not a
+    // privilege question: the bearer token IS the space's access, and the
+    // code resolves to that same token — a member learns nothing here they
+    // do not already hold. What changes is who can follow the share sheet's
+    // own instruction ("tell the code to whoever should join"): a joiner who
+    // arrived by link never had the typeable shape before.
+    const code = await this.ctx.storage.get<string>('space-code');
     return json({
       spaceId: s.spaceId, name: s.name,
       createdAt: s.createdAt, expiresAt: s.expiresAt, durationMs: s.durationMs,
@@ -764,6 +771,7 @@ export class Space extends DurableObject<Env> {
       isCreator: isManager,
       participantId,
       items,
+      ...(code ? { code } : {}),
     });
   }
 

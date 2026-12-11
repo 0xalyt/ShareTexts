@@ -111,6 +111,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'space.closeConfirmTitle': "Eliminar este espaço?",
   'space.closeConfirmCta': "Eliminar espaço",
   'space.holdToDelete': "Manter premido para eliminar",
+  'space.errMissingKey': 'A esta ligação falta a chave — a parte depois de #. Peça novamente a ligação completa ou entre com o código do espaço.',
+  'space.errWrongKey': 'Nenhum espaço abre com esta chave. Verifique se a ligação foi copiada por inteiro ou peça o código do espaço.',
   "home.title": "Envia o que quiseres para o teu outro dispositivo.",
   "home.moreWays": "Mais formas de partilhar",
   "home.proof.open.title": "Abre nos dois dispositivos",

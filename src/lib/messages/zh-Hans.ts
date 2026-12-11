@@ -777,6 +777,8 @@ const zh: Dict = {
   'space.closedBody': '这里的内容已不再可用。',
   'space.errTitle': '出了点问题',
   'space.errGeneric': '无法打开此空间。请检查链接后重试。',
+  'space.errMissingKey': '此链接缺少密钥——# 之后的部分。请重新索要完整链接，或使用空间代码加入。',
+  'space.errWrongKey': '没有能用此密钥打开的空间。请检查链接是否完整复制，或索要空间代码。',
   'space.errCreate': '无法创建空间，请重试。',
   'space.errAdd': '添加失败，请重试。',
   'space.errDownload': '文件下载失败，请重试。',

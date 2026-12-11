@@ -36,6 +36,12 @@ export interface SpaceSnapshot {
   isCreator: boolean;
   participantId: string;
   items: SpaceItem[];
+  /** The space's human code. Everyone who holds the bearer token already
+   *  holds everything the code resolves to — the code is the same access in
+   *  a typeable shape — so the join answer hands it to every member: the
+   *  share sheet tells people to pass the code on, and a link-joiner who was
+   *  never shown one cannot follow that instruction without it. */
+  code?: string;
 }
 
 export interface CreateResult {

@@ -163,6 +163,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'space.closeConfirmCta': '刪除空間',
   'space.closedTitle': '此空間已關閉。',
   'space.errGeneric': '無法開啟此空間。請檢查連結後重試。',
+  'space.errMissingKey': '此連結缺少金鑰——# 之後的部分。請重新索取完整連結，或使用空間代碼加入。',
+  'space.errWrongKey': '沒有能用此金鑰開啟的空間。請檢查連結是否完整複製，或索取空間代碼。',
   'space.errCreate': '無法建立空間，請重試。',
   'space.errClose': '無法關閉空間，請重試。',
   'space.devicesLabel': '此空間中的裝置',

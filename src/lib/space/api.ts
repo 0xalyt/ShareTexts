@@ -247,6 +247,12 @@ export async function joinSpace(spaceId: string, token: string): Promise<SpaceSn
     throw new SpaceApiError(502, 'The server gave an unexpected response. Try again in a moment.');
   }
   saveCreds(spaceId, { token, name: out.name, expiresAt: out.expiresAt });
+  // The join answer carries the human code for every member now — remember it
+  // exactly like a typed-code join does, so the link-joiner's header chip and
+  // share sheet light up with the thing the share copy tells them to pass on.
+  if (typeof out.code === 'string' && out.code) {
+    try { localStorage.setItem(SPACE_CODE_KEY + out.spaceId, out.code); } catch { /* private mode */ }
+  }
   return out;
 }
 

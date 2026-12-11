@@ -778,6 +778,8 @@ const es: Dict = {
   'space.closedBody': 'Lo que había aquí ya no está disponible.',
   'space.errTitle': 'Algo salió mal',
   'space.errGeneric': 'No se pudo abrir este espacio. Comprueba el enlace e inténtalo de nuevo.',
+  'space.errMissingKey': 'A este enlace le falta su clave: la parte después de #. Pide de nuevo el enlace completo o entra con el código del espacio.',
+  'space.errWrongKey': 'Ningún espacio se abre con esta clave. Comprueba que el enlace se copió entero o pide el código del espacio.',
   'space.errCreate': 'No se pudo crear el espacio. Inténtalo de nuevo.',
   'space.errAdd': 'No se pudo añadir. Inténtalo de nuevo.',
   'space.errDownload': 'No se pudo descargar el archivo. Inténtalo de nuevo.',

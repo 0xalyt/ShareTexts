@@ -778,6 +778,8 @@ const fr: Dict = {
   'space.closedBody': 'Ce qui était ici n’est plus disponible.',
   'space.errTitle': 'Une erreur est survenue',
   'space.errGeneric': 'Impossible d’ouvrir cet espace. Vérifiez le lien et réessayez.',
+  'space.errMissingKey': 'Il manque la clé de ce lien — la partie après #. Redemandez le lien complet, ou rejoignez avec le code de l’espace.',
+  'space.errWrongKey': 'Aucun espace ne s’ouvre avec cette clé. Vérifiez que le lien a été copié en entier, ou demandez le code de l’espace.',
   'space.errCreate': 'Impossible de créer l’espace. Réessayez.',
   'space.errAdd': 'Impossible d’ajouter. Réessayez.',
   'space.errDownload': 'Impossible de télécharger ce fichier. Réessayez.',

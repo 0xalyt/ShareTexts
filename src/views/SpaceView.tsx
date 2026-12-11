@@ -910,9 +910,11 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
     else window.location.href = '/';
   };
   // The space's human code (F21): remembered locally at create/join so the
-  // code display and share sheet always have it, even after a refresh.
+  // code display and share sheet always have it, even after a refresh. The
+  // re-read follows the snapshot too, not only the id: a link-joiner learns
+  // the code from the join answer itself, and the chip must appear with it.
   const [spaceCode, setSpaceCode] = useState<string | null>(() => localCode(spaceId));
-  useEffect(() => { setSpaceCode(localCode(spaceId)); }, [spaceId]);
+  useEffect(() => { setSpaceCode(localCode(spaceId)); }, [spaceId, snapshot]);
   const [shareOpen, setShareOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [closeConfirm, setCloseConfirm] = useState(false);
@@ -1018,13 +1020,29 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   }
 
   if (conn === 'error' || (!snapshot && conn === 'offline')) {
+    // One screen, three stories. A missing key and a refused key are not the
+    // same accident and do not have the same fix — the copy names which one
+    // happened and what to ask for. Retrying is only a useful answer when
+    // the network or the service was the problem: a bad key will be exactly
+    // as bad after a reload, so that path leads home, where joining by code
+    // lives.
+    const keyProblem = client.keyProblem;
+    const body = keyProblem === 'missing' ? t('space.errMissingKey')
+      : keyProblem === 'wrong' ? t('space.errWrongKey')
+      : t('space.errGeneric');
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center px-6 text-center bg-apple-canvas dark:bg-night-900">
         <h1 className="st-h3 text-apple-ink dark:text-white">{t('space.errTitle')}</h1>
-        <p className="mt-2 text-[16px] text-apple-ink-muted dark:text-white/65 max-w-sm">{t('space.errGeneric')}</p>
-        <button onClick={() => window.location.reload()} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
-          {t('space.retry')}
-        </button>
+        <p className="mt-2 text-[16px] text-apple-ink-muted dark:text-white/65 max-w-sm">{body}</p>
+        {keyProblem ? (
+          <button onClick={leaveSpace} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
+            {t('space.backHome')}
+          </button>
+        ) : (
+          <button onClick={() => window.location.reload()} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
+            {t('space.retry')}
+          </button>
+        )}
       </div>
     );
   }
