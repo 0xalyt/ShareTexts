@@ -530,7 +530,7 @@ interface Room {
   /** Room creation time — also the pairing-code anchor until refreshed. */
   createdAt: number;
   /** The TOTP anchor. Re-anchored on refresh_code so the creator always sees
-   *  a fresh 40s code window on the connect screen; the previous code stays
+   *  a fresh 90s code window on the connect screen; the previous code stays
    *  valid for one more window (±1 validation) so a typing joiner isn't cut off. */
   codeAnchor: number;
   lastActive: number;
@@ -1425,9 +1425,9 @@ io.on('connection', (socket) => {
         secret: room.secret
       });
 
-      // Room-anchored window: counter = (now - createdAt) / 40s, so the
-      // first code is always a full 40s and both devices agree on it.
-      const delta = totp.validate({ token: code, window: 3, timestamp: Date.now() - room.codeAnchor });
+      // Room-anchored window: counter = (now - createdAt) / 90s, so the
+      // first code is always a full 90s and both devices agree on it.
+      const delta = totp.validate({ token: code, window: 1, timestamp: Date.now() - room.codeAnchor });
       if (delta !== null) {
         matchedRoom = room;
         break;

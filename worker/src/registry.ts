@@ -12,6 +12,16 @@ import {
   type SpaceQuotaLease,
   type SpaceQuotaTotals,
 } from './spaceQuota';
+import {
+  decayedDiscoveryLevel,
+  DISCOVERY_IP_ROWS_MAX,
+  DISCOVERY_PROOF_TTL_MS,
+  DISCOVERY_SCOPES,
+  isDiscoveryScope,
+  requiredDiscoveryDifficulty,
+  type DiscoveryProofChallenge,
+  type DiscoveryScope,
+} from './discoveryGuard';
 
 interface RegistryEntry {
   secret: string;
@@ -61,9 +71,66 @@ export function shortCodeOf(roomId: string): string {
 
 export const SHORT_CODE_RE = /^[0-9a-f]{8}$/;
 
+async function sha256Bytes(input: string): Promise<Uint8Array> {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input)));
+}
+
 async function sha256Hex(input: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
-  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return [...await sha256Bytes(input)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function base64UrlEncode(bytes: Uint8Array): string {
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlDecodeText(input: string): string | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(input)) return null;
+  try {
+    const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - input.length % 4) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let different = 0;
+  for (let i = 0; i < a.length; i++) different |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return different === 0;
+}
+
+function leadingZeroBits(digest: Uint8Array): number {
+  let bits = 0;
+  for (const byte of digest) {
+    if (byte === 0) { bits += 8; continue; }
+    bits += Math.clz32(byte) - 24;
+    break;
+  }
+  return bits;
+}
+
+interface DiscoveryBucket {
+  level: number;
+  updatedAt: number;
+}
+
+interface VerifiedDiscoveryProof {
+  challenge: DiscoveryProofChallenge;
+  spendKey: string;
+}
+
+const DISCOVERY_SECRET_KEY = 'dg:v1:secret';
+const DISCOVERY_GLOBAL_PREFIX = 'dg:v1:global:';
+const DISCOVERY_SPEND_PREFIX = 'dg:v1:spent:';
+
+function discoverySpendKey(expiresAt: number, digestHex: string): string {
+  return DISCOVERY_SPEND_PREFIX + String(expiresAt).padStart(15, '0') + ':' + digestHex;
 }
 
 /**
@@ -140,6 +207,9 @@ export class Registry extends DurableObject<Env> {
   private indexLoaded = false;
   private indexLock: Promise<void> = Promise.resolve();
   private spaceQuotaAlarmLock: Promise<void> = Promise.resolve();
+  private discoveryIpBuckets = new Map<string, DiscoveryBucket>();
+  private discoveryPowSecretCache: string | null = null;
+  private discoveryPowKeyPromise: Promise<CryptoKey> | null = null;
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -157,6 +227,14 @@ export class Registry extends DurableObject<Env> {
     }
     if (url.pathname === '/rate-lease' && request.method === 'POST') {
       return this.rateCheck(request, true);
+    }
+    // Internal adaptive proof-of-work ledger. The edge uses one dedicated
+    // singleton instance; these routes are never public.
+    if (url.pathname === '/discovery-guard/attempt' && request.method === 'POST') {
+      return this.discoveryAttempt(request);
+    }
+    if (url.pathname === '/discovery-guard/hit' && request.method === 'POST') {
+      return this.discoveryHit(request);
     }
     // ── Space-code index (F21) ────────────────────────────────────────
     // Runs on the dedicated singleton instance (idFromName('space-codes'));
@@ -235,6 +313,269 @@ export class Registry extends DurableObject<Env> {
     bucket.count += granted;
     if (!lease) return json({ ok: granted > 0 });
     return json({ ok: granted > 0, granted, resetAt: bucket.windowStart + cfg.windowMs });
+  }
+
+  private validDiscoveryBucket(value: unknown, now: number): DiscoveryBucket {
+    const candidate = value as Partial<DiscoveryBucket> | null | undefined;
+    return {
+      level: typeof candidate?.level === 'number' && Number.isFinite(candidate.level) && candidate.level > 0 ? candidate.level : 0,
+      updatedAt: typeof candidate?.updatedAt === 'number' && Number.isSafeInteger(candidate.updatedAt) ? candidate.updatedAt : now,
+    };
+  }
+
+  private discoveryMemoryLevel(scope: DiscoveryScope, ip: string, refillPerMinute: number, now: number): { level: number; missing: boolean } {
+    const key = scope + ':' + ip;
+    const stored = this.discoveryIpBuckets.get(key);
+    if (!stored) return { level: 0, missing: true };
+    return { level: decayedDiscoveryLevel(stored.level, stored.updatedAt, refillPerMinute, now), missing: false };
+  }
+
+  private putDiscoveryMemoryLevel(scope: DiscoveryScope, ip: string, level: number, now: number): void {
+    const key = scope + ':' + ip;
+    if (!this.discoveryIpBuckets.has(key) && this.discoveryIpBuckets.size >= DISCOVERY_IP_ROWS_MAX) {
+      let victimKey: string | null = null;
+      let victimRatio = Infinity;
+      let victimUpdatedAt = Infinity;
+      for (const [candidateKey, bucket] of this.discoveryIpBuckets) {
+        const rowScope = candidateKey.slice(0, candidateKey.indexOf(':')) as DiscoveryScope;
+        const rowConfig = DISCOVERY_SCOPES[rowScope];
+        const decayed = decayedDiscoveryLevel(bucket.level, bucket.updatedAt, rowConfig.ipRefillPerMinute, now);
+        if (decayed === 0) {
+          this.discoveryIpBuckets.delete(candidateKey);
+          continue;
+        }
+        const ratio = decayed / (rowConfig.ipCapacity * 3);
+        if (ratio < victimRatio || (ratio === victimRatio && bucket.updatedAt < victimUpdatedAt)) {
+          victimKey = candidateKey;
+          victimRatio = ratio;
+          victimUpdatedAt = bucket.updatedAt;
+        }
+      }
+      // The table is a bounded best-effort heuristic, not the authority. Keep
+      // it useful for legitimate fresh IPs by evicting the weakest row; the
+      // durable global bucket still carries cross-IP scan pressure.
+      if (this.discoveryIpBuckets.size >= DISCOVERY_IP_ROWS_MAX && victimKey) this.discoveryIpBuckets.delete(victimKey);
+    }
+    this.discoveryIpBuckets.set(key, { level, updatedAt: now });
+  }
+
+  private async discoverySecret(): Promise<string> {
+    if (this.discoveryPowSecretCache) return this.discoveryPowSecretCache;
+    const existing = await this.ctx.storage.get<string>(DISCOVERY_SECRET_KEY);
+    if (typeof existing === 'string' && existing.length >= 48) {
+      this.discoveryPowSecretCache = existing;
+      return existing;
+    }
+    const generated = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    const secret = await this.ctx.storage.transaction(async () => {
+      const again = await this.ctx.storage.get<string>(DISCOVERY_SECRET_KEY);
+      if (typeof again === 'string' && again.length >= 48) return again;
+      await this.ctx.storage.put(DISCOVERY_SECRET_KEY, generated);
+      return generated;
+    });
+    this.discoveryPowSecretCache = secret;
+    return secret;
+  }
+
+  private async discoveryHmacKey(): Promise<CryptoKey> {
+    if (!this.discoveryPowKeyPromise) {
+      const secret = await this.discoverySecret();
+      this.discoveryPowKeyPromise = crypto.subtle.importKey(
+        'raw',
+        new TextEncoder().encode(secret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+      );
+    }
+    return this.discoveryPowKeyPromise;
+  }
+
+  private async signDiscoveryPayload(payload: string): Promise<string> {
+    const signature = await crypto.subtle.sign('HMAC', await this.discoveryHmacKey(), new TextEncoder().encode(payload));
+    return base64UrlEncode(new Uint8Array(signature));
+  }
+
+  private async discoveryIpHash(ip: string): Promise<string> {
+    return sha256Hex('dg:v1:ip:' + await this.discoverySecret() + ':' + ip);
+  }
+
+  private discoveryPayload(scope: DiscoveryScope, ipHash: string, nonce: string, issuedAt: number, expiresAt: number, difficulty: number): string {
+    return ['v1', scope, ipHash, nonce, issuedAt, expiresAt, difficulty].join('|');
+  }
+
+  private async makeDiscoveryChallenge(scope: DiscoveryScope, ip: string, difficulty: number, now: number): Promise<DiscoveryProofChallenge> {
+    const nonce = base64UrlEncode(crypto.getRandomValues(new Uint8Array(12)));
+    const issuedAt = now;
+    const expiresAt = now + DISCOVERY_PROOF_TTL_MS;
+    const payload = this.discoveryPayload(scope, await this.discoveryIpHash(ip), nonce, issuedAt, expiresAt, difficulty);
+    return {
+      v: 1,
+      scope,
+      nonce,
+      issuedAt,
+      expiresAt,
+      difficulty,
+      payload,
+      signature: await this.signDiscoveryPayload(payload),
+    };
+  }
+
+  private async verifyDiscoveryProof(scope: DiscoveryScope, ip: string, encoded: string | undefined, now: number): Promise<VerifiedDiscoveryProof | null> {
+    if (!encoded || encoded.length > 2048) return null;
+    const decoded = base64UrlDecodeText(encoded);
+    if (!decoded || decoded.length > 2048) return null;
+    let parsed: { challenge?: unknown; solution?: unknown };
+    try { parsed = JSON.parse(decoded); } catch { return null; }
+    const candidate = parsed?.challenge as Partial<DiscoveryProofChallenge> | undefined;
+    if (!candidate || typeof candidate !== 'object') return null;
+    if (candidate.v !== 1 || candidate.scope !== scope
+      || typeof candidate.nonce !== 'string' || !/^[A-Za-z0-9_-]{8,80}$/.test(candidate.nonce)
+      || typeof candidate.issuedAt !== 'number' || !Number.isSafeInteger(candidate.issuedAt)
+      || typeof candidate.expiresAt !== 'number' || !Number.isSafeInteger(candidate.expiresAt)
+      || candidate.expiresAt - candidate.issuedAt !== DISCOVERY_PROOF_TTL_MS
+      || candidate.expiresAt <= now
+      || typeof candidate.difficulty !== 'number' || !Number.isSafeInteger(candidate.difficulty)
+      || candidate.difficulty < 1 || candidate.difficulty > 30
+      || typeof candidate.payload !== 'string' || candidate.payload.length > 512
+      || typeof candidate.signature !== 'string' || !/^[A-Za-z0-9_-]{32,96}$/.test(candidate.signature)
+      || typeof parsed.solution !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(parsed.solution)) {
+      return null;
+    }
+    const challenge: DiscoveryProofChallenge = {
+      v: 1,
+      scope,
+      nonce: candidate.nonce,
+      issuedAt: candidate.issuedAt,
+      expiresAt: candidate.expiresAt,
+      difficulty: candidate.difficulty,
+      payload: candidate.payload,
+      signature: candidate.signature,
+    };
+    const expectedPayload = this.discoveryPayload(
+      scope,
+      await this.discoveryIpHash(ip),
+      challenge.nonce,
+      challenge.issuedAt,
+      challenge.expiresAt,
+      challenge.difficulty,
+    );
+    if (challenge.payload !== expectedPayload) return null;
+    if (!timingSafeEqual(challenge.signature, await this.signDiscoveryPayload(challenge.payload))) return null;
+    const digest = await sha256Bytes(challenge.payload + '|' + parsed.solution);
+    if (leadingZeroBits(digest) < challenge.difficulty) return null;
+    // Spend the challenge, not one particular solution string. Otherwise a
+    // scanner could mine multiple solutions for one challenge and turn a
+    // nominally single-use proof into several oracle attempts.
+    const challengeDigestHex = [...await sha256Bytes(challenge.payload)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    return { challenge, spendKey: discoverySpendKey(challenge.expiresAt, challengeDigestHex) };
+  }
+
+  /** Atomically decide whether this discovery attempt may reach its oracle.
+   *  Every well-formed attempt precharges the miss weight. Levels are not
+   *  clamped: clamped charges would let attacker-controlled hits refund more
+   *  pressure than they added and drain victim-scan pressure. Difficulty is
+   *  capped separately, so unbounded accounting only affects recovery time. */
+  private async discoveryAttempt(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{ scope?: unknown; ip?: unknown; proof?: unknown }>(request, 4096);
+    if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) return json({ error: 'bad request' }, 400);
+    const { scope, ip, proof } = parsed.value;
+    if (!isDiscoveryScope(scope) || typeof ip !== 'string' || !ip || ip.length > 128
+      || (proof !== undefined && typeof proof !== 'string')) {
+      return json({ error: 'bad request' }, 400);
+    }
+    const config = DISCOVERY_SCOPES[scope];
+    const now = Date.now();
+    const verified = await this.verifyDiscoveryProof(scope, ip, proof, now);
+    if (verified) await this.armSpaceQuotaAlarm(verified.challenge.expiresAt);
+    const globalKey = DISCOVERY_GLOBAL_PREFIX + scope;
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const global = this.validDiscoveryBucket(await this.ctx.storage.get<DiscoveryBucket>(globalKey), now);
+      global.level = decayedDiscoveryLevel(global.level, global.updatedAt, config.globalRefillPerMinute, now);
+      global.updatedAt = now;
+      const memory = this.discoveryMemoryLevel(scope, ip, config.ipRefillPerMinute, now);
+      const ipLevel = memory.level;
+      const projectedGlobal = global.level + config.missWeight;
+      const projectedIp = ipLevel + config.missWeight;
+      const difficulty = Math.max(
+        requiredDiscoveryDifficulty(projectedGlobal, config.globalCapacity, config),
+        requiredDiscoveryDifficulty(projectedIp, config.ipCapacity, config),
+      );
+      if (difficulty > 0) {
+        if (!verified || verified.challenge.difficulty < difficulty) return { allowed: false as const, difficulty };
+        if (await this.ctx.storage.get(verified.spendKey)) return { allowed: false as const, difficulty };
+        await this.ctx.storage.put(verified.spendKey, now);
+      }
+      global.level = projectedGlobal;
+      await this.ctx.storage.put(globalKey, global);
+      this.putDiscoveryMemoryLevel(scope, ip, projectedIp, now);
+      return { allowed: true as const };
+    });
+    if (!outcome.allowed) {
+      return json({
+        error: 'proof_of_work_required',
+        proofOfWork: await this.makeDiscoveryChallenge(scope, ip, outcome.difficulty, now),
+      }, 428);
+    }
+    return json({ ok: true });
+  }
+
+  /** Refund exactly one precharge for a real hit. Because the refund never
+   *  exceeds the charge, attacker-controlled self-lookups are merely neutral;
+   *  they cannot erase pressure created by victim-directed misses. */
+  private async discoveryHit(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{ scope?: unknown; ip?: unknown }>(request, 1024);
+    if (!parsed.ok || !parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) return json({ error: 'bad request' }, 400);
+    const { scope, ip } = parsed.value;
+    if (!isDiscoveryScope(scope) || typeof ip !== 'string' || !ip || ip.length > 128) return json({ error: 'bad request' }, 400);
+    const config = DISCOVERY_SCOPES[scope];
+    const credit = config.missWeight;
+    const now = Date.now();
+    const globalKey = DISCOVERY_GLOBAL_PREFIX + scope;
+    await this.ctx.storage.transaction(async () => {
+      const global = this.validDiscoveryBucket(await this.ctx.storage.get<DiscoveryBucket>(globalKey), now);
+      global.level = Math.max(0, decayedDiscoveryLevel(global.level, global.updatedAt, config.globalRefillPerMinute, now) - credit);
+      global.updatedAt = now;
+      await this.ctx.storage.put(globalKey, global);
+      const memory = this.discoveryMemoryLevel(scope, ip, config.ipRefillPerMinute, now);
+      if (!memory.missing) {
+        this.putDiscoveryMemoryLevel(scope, ip, Math.max(0, memory.level - credit), now);
+      }
+    });
+    return json({ ok: true });
+  }
+
+  private async discoveryAlarm(): Promise<void> {
+    const now = Date.now();
+    for (;;) {
+      const page = await this.ctx.storage.list({ prefix: DISCOVERY_SPEND_PREFIX, limit: 128 });
+      if (page.size === 0) {
+        await this.withSpaceQuotaAlarmLock(async () => {
+          if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.deleteAlarm();
+        });
+        return;
+      }
+      const deleteKeys: string[] = [];
+      let nextFuture: number | null = null;
+      for (const key of page.keys()) {
+        const parts = key.split(':');
+        const expiresAt = Number(parts[3]);
+        if (parts.length !== 5 || !Number.isSafeInteger(expiresAt)) {
+          deleteKeys.push(key);
+          continue;
+        }
+        if (expiresAt > now) {
+          nextFuture = expiresAt;
+          break;
+        }
+        deleteKeys.push(key);
+      }
+      if (deleteKeys.length > 0) await this.ctx.storage.delete(deleteKeys);
+      if (nextFuture !== null) {
+        await this.armSpaceQuotaAlarm(nextFuture);
+        return;
+      }
+    }
   }
 
   private ownerLedgerKey(ownerKey: string): Promise<string> {
@@ -579,6 +920,13 @@ export class Registry extends DurableObject<Env> {
    *  promptly; this alarm exists for isolate loss and orphaned callbacks. The
    *  expiry keys are timestamp-ordered, so the sweep only reads due rows. */
   async alarm(): Promise<void> {
+    // Quotas and proof-of-work use dedicated Registry instances. The durable
+    // PoW secret is the discriminator; mixing the two sweepers in one object
+    // would make them compete for the single DO alarm slot.
+    if (typeof (await this.ctx.storage.get<string>(DISCOVERY_SECRET_KEY)) === 'string') {
+      await this.discoveryAlarm();
+      return;
+    }
     const now = Date.now();
     for (;;) {
       const page = await this.ctx.storage.list({ prefix: 'sq:exp:', limit: SPACE_QUOTA_EXPIRY_PAGE });

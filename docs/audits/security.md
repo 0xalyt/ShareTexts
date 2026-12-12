@@ -9,7 +9,7 @@ CORS, logging, marketing copy. `npm audit`: **0 vulnerabilities**.
 | Threat | Defense | Status |
 |---|---|---|
 | Random room discovery | roomId = crypto.randomUUID(); rooms never indexed/listed | ✅ |
-| Code guessing / brute force | 6-digit TOTP (90s rotation, ±3 validation steps) + per-room 10 fails/min (worker) + per-IP lookup limits (20/min on the Worker, 10/min on Node) | ✅ |
+| Code guessing / brute force | 6-digit TOTP (90s rotation, ±1 validation steps) + per-room 10 fails/min (worker) + per-IP lookup limits (20/min on the Worker, 10/min on Node) + adaptive discovery proof-of-work | ✅ |
 | Roster abuse | multi-device rooms are bounded by the internal 64-participant abuse guard; beyond it the join fails with `ROOM_FULL` | ✅ |
 | Room hijack / replay | TOTP window validation; resume requires the room-secret bearer credential | ✅ |
 | Message injection / malformed frames | protocol version check; event allowlist; type checks; unknown events → `INVALID_MESSAGE` | ✅ |

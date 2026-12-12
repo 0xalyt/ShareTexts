@@ -14,12 +14,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import * as OTPAuth from 'otpauth';
 import { tsImport } from 'tsx/esm/api';
 
 const { encryptText, generateKey } = await tsImport('../src/lib/crypto.ts', import.meta.url);
 const { makeInvitation } = await tsImport('../src/lib/invitation.ts', import.meta.url);
 const { generateTOTP } = await tsImport('../src/lib/totp.ts', import.meta.url);
+const { validateTOTP: validateWorkerTOTP } = await tsImport('../worker/src/totp.ts', import.meta.url);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -471,6 +473,11 @@ async function runInstantInvitation() {
   const fastJoiner = await connect(skewedRoom, fastInvitation.roomId);
   const initialCode = generateTOTP(fastInvitation.secret, Date.now()); // creator sees counter zero before acknowledgement
   check('the provisional initial code still joins with a fast creator clock', (await fastJoiner.send('join_with_code', { code: initialCode, pid: uuid() })).success);
+  const nearFastInvitation = { ...makeInvitation(), createdAt: Date.now() + 100_000 };
+  const nearFastRoom = new Room(new FakeCtx(), makeEnv());
+  const nearFastCreator = await connect(nearFastRoom, nearFastInvitation.roomId);
+  const nearFastCreated = await nearFastCreator.send('create_room', nearFastInvitation);
+  check('a clock outside the ±1 validation window falls back to server time', nearFastCreated.success && Math.abs(nearFastCreated.createdAt - Date.now()) < 1000, `anchor delta ${nearFastCreated.createdAt - Date.now()}`);
 }
 
 async function runLinkJoinAuth() {
@@ -1202,7 +1209,7 @@ const registryTotp = (secret) => new OTPAuth.TOTP({ issuer: 'ShareText', label: 
 const registryCodeAtStep = (secret, createdAt, at, step) => registryTotp(secret).generate({ timestamp: at - createdAt + step * 90_000 });
 const registryCodesValidAt = (secret, createdAt, at) => {
   const codes = new Set();
-  for (let step = -3; step <= 3; step++) codes.add(registryCodeAtStep(secret, createdAt, at, step));
+  for (let step = -1; step <= 1; step++) codes.add(registryCodeAtStep(secret, createdAt, at, step));
   return codes;
 };
 
@@ -1340,13 +1347,13 @@ async function runRegistryIndexedLookup() {
     for (const room of rooms) {
       for (const code of registryCodesValidAt(room.secret, room.createdAt, now)) validNow.add(code);
     }
-    for (const step of [-3, 3]) {
+    for (const step of [-1, 1]) {
       const edgeHit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: registryCodeAtStep(rooms[0].secret, rooms[0].createdAt, now, step) }) }));
       check('indexed lookup accepts the exact validation-window edges', edgeHit.status === 200 && (await edgeHit.json()).roomId === rooms[0].roomId, `step ${step}`);
     }
     const outsideCodes = [];
     for (const room of rooms) {
-      for (const step of [-4, 4]) {
+      for (const step of [-2, 2]) {
         const code = registryCodeAtStep(room.secret, room.createdAt, now, step);
         if (!validNow.has(code)) outsideCodes.push(code);
       }
@@ -1356,6 +1363,15 @@ async function runRegistryIndexedLookup() {
       const outside = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code }) }));
       check('indexed lookup rejects codes just outside the validation window', outside.status === 404);
     }
+    let twoStepOutside = null;
+    for (const room of rooms) {
+      for (const step of [-2, 2]) {
+        const code = registryCodeAtStep(room.secret, room.createdAt, now, step);
+        if (!validNow.has(code)) { twoStepOutside = { room, code, step }; break; }
+      }
+      if (twoStepOutside) break;
+    }
+    check('room validation rejects codes two TOTP steps away', !!twoStepOutside && !(await validateWorkerTOTP(twoStepOutside.room.secret, twoStepOutside.code, twoStepOutside.room.createdAt)), twoStepOutside ? `step ${twoStepOutside.step}` : 'no independent outside code');
     const absentCodes = [];
     for (let value = 0; value < 1_000_000 && absentCodes.length < 3; value++) {
       const code = String(value).padStart(6, '0');
@@ -1375,7 +1391,7 @@ async function runRegistryIndexedLookup() {
     check('indexed registry misses do not HMAC the room population', hmacSigns === 0, `${hmacSigns} HMACs`);
     hmacSigns = 0;
     const hitForHmacCount = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[0].secret, rooms[0].createdAt) }) }));
-    check('indexed registry hits validate only their candidates', hitForHmacCount.status === 200 && hmacSigns <= 7, `${hmacSigns} HMACs`);
+    check('indexed registry hits validate only their candidates', hitForHmacCount.status === 200 && hmacSigns <= 3, `${hmacSigns} HMACs`);
     crypto.subtle.sign = originalSign;
     check('warm indexed lookups do not scan stored room rows', listCalls === 0, `${listCalls} scans`);
 
@@ -1395,7 +1411,7 @@ async function runRegistryIndexedLookup() {
       const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(room.secret, room.createdAt) }) }));
       check('indexed lookup survives rolling TOTP windows', hit.status === 200 && (await hit.json()).roomId === room.roomId);
     }
-    const rolledEdge = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: registryCodeAtStep(rooms[0].secret, rooms[0].createdAt, now, 3) }) }));
+    const rolledEdge = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: registryCodeAtStep(rooms[0].secret, rooms[0].createdAt, now, 1) }) }));
     check('rolling maintenance preserves the forward validation edge', rolledEdge.status === 200 && (await rolledEdge.json()).roomId === rooms[0].roomId);
     check('rolling the TOTP index does not rescan stored room rows', listCalls === beforeRolling, `${listCalls - beforeRolling} scans`);
 
@@ -1630,6 +1646,233 @@ async function runRateLeaseIsolates() {
  * Room-side "counted once per room" behavior is covered by the recomputeState
  * flag, verified in the room-flow test.
  */
+
+const discoveryProofBits = (payload, solution) => {
+  const digest = createHash('sha256').update(`${payload}|${solution}`).digest();
+  let bits = 0;
+  for (const byte of digest) {
+    if (byte === 0) { bits += 8; continue; }
+    bits += Math.clz32(byte) - 24;
+    break;
+  }
+  return bits;
+};
+const encodeDiscoveryProof = (challenge, solution) => Buffer.from(JSON.stringify({ challenge, solution })).toString('base64url');
+const solveDiscoveryProofValue = (challenge, start = 0) => {
+  const payload = challenge?.payload || 'missing-challenge';
+  const difficulty = challenge?.difficulty || 1;
+  for (let i = start; i < 100_000_000; i++) {
+    const solution = String(i);
+    if (discoveryProofBits(payload, solution) >= difficulty) {
+      return { proof: encodeDiscoveryProof(challenge, solution), solution };
+    }
+  }
+  throw new Error('proof search exhausted');
+};
+const solveDiscoveryProof = (challenge) => solveDiscoveryProofValue(challenge).proof;
+const invalidDiscoveryProof = (challenge) => {
+  const payload = challenge?.payload || 'missing-challenge';
+  const difficulty = challenge?.difficulty || 1;
+  for (let i = 0; i < 1000; i++) {
+    const solution = 'bad-' + i;
+    if (discoveryProofBits(payload, solution) < difficulty) return encodeDiscoveryProof(challenge, solution);
+  }
+  throw new Error('could not construct an invalid proof');
+};
+
+async function runDiscoveryProofOfWork() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const realNow = Date.now;
+  let now = 1_800_000_000_000;
+  Date.now = () => now;
+  const attempt = (ip, scope = 'room-code', proof) => reg.fetch(new Request('http://x/discovery-guard/attempt', {
+    method: 'POST', body: JSON.stringify({ ip, scope, proof }),
+  }));
+  const hit = (ip, scope = 'room-code') => reg.fetch(new Request('http://x/discovery-guard/hit', {
+    method: 'POST', body: JSON.stringify({ ip, scope }),
+  }));
+  const roomPressure = () => ctx.storage.map.get('dg:v1:global:room-code')?.level ?? 0;
+  const spentCount = () => [...ctx.storage.map.keys()].filter((key) => key.startsWith('dg:v1:spent:')).length;
+  try {
+    const ip = '203.0.113.90';
+    const first = await attempt(ip);
+    const second = await attempt(ip);
+    check('discovery guard allows the room-code burst before proof is needed', first.status === 200 && second.status === 200, `${first.status},${second.status}`);
+    const challenged = await attempt(ip);
+    const challengeBody = await challenged.json();
+    const challenge = challengeBody.proofOfWork;
+    check('repeated room-code misses require adaptive proof of work', challenged.status === 428 && challengeBody.error === 'proof_of_work_required', `status ${challenged.status}`);
+    check('discovery challenge carries the signed v1 work contract', !!challenge
+      && challenge.v === 1 && challenge.scope === 'room-code'
+      && typeof challenge.payload === 'string' && /^[A-Za-z0-9_-]+$/.test(challenge.signature || '')
+      && Number.isSafeInteger(challenge.issuedAt) && challenge.expiresAt - now === 120_000
+      && challenge.difficulty >= 16 && challenge.difficulty <= 23, JSON.stringify(challengeBody));
+    check('an unproven challenge response does not spend scan budget', roomPressure() === 8, `level ${roomPressure()}`);
+
+    const wrong = await attempt(ip, 'room-code', invalidDiscoveryProof(challenge));
+    check('a wrong proof is rejected with a fresh challenge', wrong.status === 428, `status ${wrong.status}`);
+    const firstSolution = solveDiscoveryProofValue(challenge);
+    const secondSolution = solveDiscoveryProofValue(challenge, Number(firstSolution.solution) + 1);
+    const proof = firstSolution.proof;
+    const proved = await attempt(ip, 'room-code', proof);
+    check('a valid proof pays for exactly one discovery attempt', proved.status === 200 && roomPressure() === 12, `status ${proved.status}, level ${roomPressure()}`);
+    check('a valid proof is persisted as spent exactly once', spentCount() === 1, `${spentCount()} rows`);
+    const replay = await attempt(ip, 'room-code', proof);
+    check('replaying the same proof cannot pay for a second attempt', replay.status === 428 && roomPressure() === 12 && spentCount() === 1, `status ${replay.status}, level ${roomPressure()}, rows ${spentCount()}`);
+    const credit = await hit(ip);
+    check('a real hit refunds exactly its own miss precharge without refilling scan pressure', credit.status === 200 && roomPressure() === 8, `level ${roomPressure()}`);
+    const alternateReplay = await attempt(ip, 'room-code', secondSolution.proof);
+    check('another solution to the same challenge cannot pay for a second attempt', alternateReplay.status === 428 && roomPressure() === 8 && spentCount() === 1, `status ${alternateReplay.status}, level ${roomPressure()}, rows ${spentCount()}`);
+    const isolated = await attempt(ip, 'short-link');
+    check('discovery pressure is scoped so one oracle does not burn another', isolated.status === 200, `status ${isolated.status}`);
+
+    for (let i = 0; i < 20; i++) await attempt('203.0.113.' + (100 + i));
+    const distributed = await attempt('203.0.113.150');
+    check('fresh distributed IPs still meet the global scan budget', distributed.status === 428, `status ${distributed.status}`);
+
+    ctx.storage.map.set('dg:v1:global:room-code', { level: 240, updatedAt: now });
+    const heavy = await attempt('203.0.113.151');
+    const heavyChallenge = (await heavy.json()).proofOfWork;
+    check('sustained global pressure raises proof difficulty', heavy.status === 428 && heavyChallenge?.difficulty > (challenge?.difficulty ?? 0), `${challenge?.difficulty} → ${heavyChallenge?.difficulty}`);
+
+    const selfHitBefore = roomPressure();
+    const selfHitChallenge = (await (await attempt('203.0.113.160')).json()).proofOfWork;
+    const selfHitProof = solveDiscoveryProof(selfHitChallenge);
+    const selfHitAttempt = await attempt('203.0.113.160', 'room-code', selfHitProof);
+    await hit('203.0.113.160');
+    check('a self-hit at maximum pressure cannot drain victim scan pressure', selfHitAttempt.status === 200 && roomPressure() === selfHitBefore, `${selfHitBefore} → ${roomPressure()}`);
+
+    const raceChallenge = (await (await attempt('203.0.113.152')).json()).proofOfWork;
+    const raceProof = solveDiscoveryProof(raceChallenge);
+    const race = await Promise.all(Array.from({ length: 5 }, () => attempt('203.0.113.152', 'room-code', raceProof)));
+    check('concurrent replays spend one proof at most once', race.filter((res) => res.status === 200).length === 1 && race.filter((res) => res.status === 428).length === 4, race.map((res) => res.status).join(','));
+
+    const expiredChallenge = (await (await attempt('203.0.113.153')).json()).proofOfWork;
+    now += 121_000;
+    const expiredProof = solveDiscoveryProof(expiredChallenge);
+    const expired = await attempt('203.0.113.153', 'room-code', expiredProof);
+    check('an otherwise valid expired proof is rejected', expired.status === 428, `status ${expired.status}`);
+
+    now += 9 * 60_000;
+    const recovered = await attempt('203.0.113.154');
+    check('proof pressure decays after scanning stops', recovered.status === 200, `status ${recovered.status}`);
+    reg.discoveryIpBuckets.clear();
+    for (let i = 0; i < 4096; i++) reg.discoveryIpBuckets.set(`room-code:192.0.2.${i}`, { level: 0, updatedAt: now - 60_000 });
+    const admittedFreshIp = await attempt('198.51.100.200');
+    check('a full memory table evicts decayed rows instead of banning fresh users', admittedFreshIp.status === 200, `status ${admittedFreshIp.status}`);
+
+    await reg.alarm();
+    check('the discovery alarm sweeps expired spent-proof rows', spentCount() === 0, `${spentCount()} rows left`);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function runDiscoveryEdgeProofOfWork() {
+  const realNow = Date.now;
+  let now = 1_800_000_100_000;
+  Date.now = () => now;
+  try {
+    const dos = new Map();
+    const doFor = (name) => {
+      if (!dos.has(name)) dos.set(name, new Registry(new FakeCtx(), {}));
+      return dos.get(name);
+    };
+    let lookupCalls = 0;
+    let discoveryHitCalls = 0;
+    const env = {
+      REGISTRY: { idFromName: (name) => name, get: (name) => ({ fetch: (req) => {
+        const pathName = new URL(req.url).pathname;
+        if (name.startsWith('registry-') && pathName === '/lookup') lookupCalls++;
+        if (pathName === '/discovery-guard/hit') discoveryHitCalls++;
+        return doFor(name).fetch(req);
+      } }) },
+    };
+    const ip = '198.51.100.99';
+    const lookup = (proof, code = '123456', ipOverride = ip) => worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST',
+      headers: {
+        'cf-connecting-ip': ipOverride,
+        'content-type': 'application/json',
+        ...(proof ? { 'x-discovery-proof': proof } : {}),
+      },
+      body: JSON.stringify({ code }),
+    }), env);
+
+    const one = await lookup();
+    const two = await lookup();
+    const lookupsBeforeChallenge = lookupCalls;
+    const challenged = await lookup();
+    check('edge lookup allows ordinary mistakes before challenging', one.status === 404 && two.status === 404, `${one.status},${two.status}`);
+    const challengeBody = await challenged.json();
+    check('edge lookup returns the proof challenge instead of scanning the registry', challenged.status === 428 && challengeBody.error === 'proof_of_work_required' && lookupCalls === lookupsBeforeChallenge, `status ${challenged.status}, lookups ${lookupCalls}`);
+    const proof = solveDiscoveryProof(challengeBody.proofOfWork);
+    const proved = await lookup(proof);
+    check('a solved edge proof retries the same lookup once', proved.status === 404 && lookupCalls > lookupsBeforeChallenge, `status ${proved.status}, lookups ${lookupCalls}`);
+    const lookupsAfterProof = lookupCalls;
+    const replayed = await lookup(proof);
+    check('edge proof replay is rejected before the registry oracle', replayed.status === 428 && lookupCalls === lookupsAfterProof, `status ${replayed.status}, lookups ${lookupCalls}`);
+
+    const day = new Date(now).toISOString().slice(0, 10);
+    const roomId = uuid();
+    const secret = randomBase32Secret();
+    await doFor('registry-' + day).fetch(new Request('http://x/register', {
+      method: 'POST', body: JSON.stringify({ roomId, secret, createdAt: now, expiresAt: now + 3600e3 }),
+    }));
+    const correct = codeFor(secret, now);
+    const hitIp = '198.51.100.100';
+    const hitStatuses = [];
+    for (let i = 0; i < 3; i++) hitStatuses.push((await lookup(undefined, correct, hitIp)).status);
+    check('successful room lookups invoke the exact hit refund path', hitStatuses.every((status) => status === 200) && discoveryHitCalls === 3, `${hitStatuses.join(',')}, credits ${discoveryHitCalls}`);
+
+    const shortIp = '198.51.100.101';
+    const shortStatuses = [];
+    for (let i = 0; i < 5; i++) {
+      shortStatuses.push((await worker.fetch(new Request('https://worker.test/resolve-short', {
+        method: 'POST', headers: { 'cf-connecting-ip': shortIp, 'content-type': 'application/json' },
+        body: JSON.stringify({ code: 'deadbeef' }),
+      }), env)).status);
+    }
+    check('short-link discovery gets its own adaptive challenge budget', shortStatuses.slice(0, 4).every((status) => status === 404) && shortStatuses[4] === 428, shortStatuses.join(','));
+
+    const spaceIp = '198.51.100.102';
+    const checkStatuses = [];
+    for (let i = 0; i < 8; i++) {
+      checkStatuses.push((await worker.fetch(new Request('https://worker.test/space-code/check?code=AAAAAAAA', {
+        headers: { 'cf-connecting-ip': spaceIp },
+      }), env)).status);
+    }
+    check('space-code availability checks share the space scan budget', checkStatuses.slice(0, 7).every((status) => status === 200) && checkStatuses[7] === 428, checkStatuses.join(','));
+
+    const joinIp = '198.51.100.103';
+    const joinStatuses = [];
+    for (let i = 0; i < 8; i++) {
+      joinStatuses.push((await worker.fetch(new Request('https://worker.test/space/join-code', {
+        method: 'POST', headers: { 'cf-connecting-ip': joinIp, 'content-type': 'application/json' },
+        body: JSON.stringify({ code: 'AAAAAAAA' }),
+      }), env)).status);
+    }
+    check('space-code joins share the space scan budget', joinStatuses.slice(0, 7).every((status) => status === 404) && joinStatuses[7] === 428, joinStatuses.join(','));
+
+    const outageEnv = {
+      REGISTRY: { idFromName: (name) => name, get: (name) => ({
+        fetch: (req) => {
+          if (name === 'discovery-guard') throw new Error('guard unavailable');
+          return doFor(name).fetch(req);
+        },
+      }) },
+    };
+    const outage = await worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST', headers: { 'cf-connecting-ip': '198.51.100.104', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: correct }),
+    }), outageEnv);
+    check('the discovery oracle fails closed when the guard is unavailable', outage.status === 503, `status ${outage.status}`);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 async function runMetrics() {
   const metrics = new Metrics(new FakeCtx(), {});
   const post = (name) => metrics.fetch(new Request('http://x/event', {
@@ -1825,7 +2068,7 @@ async function runCorsPreflight() {
   const clients = [
     ['space', '/space/example/join', 'POST', ['content-type', 'authorization', 'x-device-key', 'x-device-name']],
     ['mailbox', '/circle/example/items/example/0', 'PUT', ['content-type', 'x-st-device', 'x-st-time', 'x-st-nonce', 'x-st-sig', 'x-st-chunks', 'x-st-epoch', 'x-st-size']],
-    ['lookup', '/lookup', 'POST', ['content-type']],
+    ['lookup', '/lookup', 'POST', ['content-type', 'x-discovery-proof']],
   ];
   for (const origin of ['https://sharetexts.online', 'http://localhost:3311', 'http://127.0.0.1:49123']) {
     for (const [client, pathname, method, headers] of clients) {
@@ -2258,6 +2501,8 @@ await runRegistryRegistrationRaces();
 await runRateLease();
 await runRegistryDayRollover();
 await runRateLeaseIsolates();
+await runDiscoveryProofOfWork();
+await runDiscoveryEdgeProofOfWork();
 await runMetrics();
 await runUncaughtErrors();
 await runSpace();

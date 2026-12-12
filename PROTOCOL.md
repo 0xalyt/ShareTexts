@@ -266,6 +266,12 @@ re-establishes WebRTC.
   origins (`ALLOWED_ORIGINS`, default: localhost dev + the Vercel frontend).
   Never `*`.
 - Per-IP rate limits on room creation and code attempts.
+- Public low-entropy discovery (`/lookup`, `/resolve-short`, space-code
+  check/join) is additionally protected by adaptive proof-of-work. Under scan
+  pressure the Worker answers HTTP 428 with a signed, expiring, single-use
+  SHA-256 challenge; clients retry the original request once with the solution
+  in `x-discovery-proof`. This is an abuse-cost control, not an authorization
+  secret.
 - Payload caps on signaling and relay messages; files always prefer the data
   channel.
 - Logs never contain message contents, secrets, or tokens (server logs print

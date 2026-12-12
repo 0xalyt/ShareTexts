@@ -1,6 +1,6 @@
 # ShareTexts worker red-team heatmap
 
-Status: **final** — read-only review completed. No application code was changed.
+Status: **living heatmap** — the original read-only review is complete; remediation status is updated as waves land.
 
 Scope: Cloudflare Worker authorization, abuse economics, Temporary Spaces lifecycle, and rejoin/resume token surface. Evidence uses current working-tree line numbers. “Confirmed” means the exploit path was traced through code, not that it was run against production.
 
@@ -15,6 +15,9 @@ Two priority-2 abuse-economics findings are also **fixed**:
 
 - **Gap-frame write amplification** — fixed in `c80b630f`. Offline relay ciphertext is stored once per room sequence number; recipients hold sequence references in bounded mailbox rows. Regression coverage: `runGapFanoutStorage` and `runGapEvictionRejoin` in `scripts/verify-worker.mjs`.
 - **Registry TOTP population scanning** — fixed in the indexed-registry wave. Registration maintains an in-memory code→room reverse index with rolling TOTP windows; a lookup checks only collision candidates and still validates the real TOTP before returning a room. Warm misses perform no room-population HMAC sweep. A cold Durable Object restart rebuilds the cache from durable rows once, paginated, rather than scanning on every lookup. Regression coverage: `runRegistryIndexedLookup`, `runRegistryColdPagination`, `runRegistryRegistrationRaces`, and `runRegistryDayRollover` in `scripts/verify-worker.mjs`, plus bounded-series checks in `scripts/verify-totp-parity.mjs`.
+- **Temporary Spaces aggregate storage quotas** — fixed in the aggregate-quota wave. Space objects open exact-once central leases before bytes/items are accepted; per-IP and deployment-wide item budgets plus separate DO/R2 byte lanes are enforced, streamed bytes are metered, ambiguous storage outcomes stay conservatively charged, and expiry-alarm reconciliation releases orphaned leases. Regression coverage: the cross-space aggregate ledger section of `scripts/verify-abuse-budgets.mjs`.
+
+The low-entropy discovery findings are **reduced, not eliminated**: validation is now ±1, and room-code, short-link, and space-code discovery attempts share adaptive proof-of-work with per-IP and deployment-wide pressure accounting, exact-once challenge spending, precise hit refunds, difficulty escalation, and fail-closed edge behavior. Regression coverage: `runDiscoveryProofOfWork` and `runDiscoveryEdgeProofOfWork` in `scripts/verify-worker.mjs`. The credential-shape weakness remains open because a correct low-entropy code or alias still discloses membership-equivalent bearer credentials.
 
 All other findings remain open and are the prioritized backlog for the next hardening wave.
 
@@ -122,11 +125,13 @@ All other findings remain open and are the prioritized backlog for the next hard
 **Confidence:** confirmed  
 **Area:** room join/rejoin authorization
 
+**Status (2026-12-12): reduced, not eliminated.** Validation is now ±1 step rather than ±3, registry lookup is indexed rather than population-scanning, and public discovery attempts pass through an adaptive proof-of-work guard with per-IP and deployment-wide pressure accounting. Misses precharge the buckets; real hits refund only their own charge, so attacker-controlled self-lookups cannot refill scan pressure. Proofs are single-use, IP/scope/expiry-bound, and their difficulty rises with pressure. Low-entropy bearer codes still become membership-equivalent access on a hit, so the credential-shape weakness remains.
+
 **Evidence.**
 
 - `/lookup` is public and rate-limited only per IP at 20 attempts/minute: `worker/src/index.ts:739-769`, with the configured limit at `worker/src/registry.ts:65-67`.
 - Registry lookup scans every live room entry and returns the room id if the presented six digits match that room's TOTP: `worker/src/registry.ts:295-312`.
-- `validateTOTP` accepts the current counter plus/minus three steps — seven valid 90-second counter values at once: `worker/src/totp.ts:90-97`.
+- Before the 2026-12-12 hardening, `validateTOTP` accepted the current counter plus/minus three steps — seven valid 90-second counter values at once. It now accepts ±1 — at most three counter values.
 - The same code then joins the room: `worker/src/room.ts:1054-1087`; the successful join acknowledgement returns the full room secret at `worker/src/room.ts:1204-1212`.
 
 **Reproduction.**
@@ -135,7 +140,7 @@ All other findings remain open and are the prioritized backlog for the next hard
 2. For each hit, open `/ws?room=<returned roomId>&cid=<fresh uuid>` and send `join_with_code` with the same code within its validation window.
 3. On success, the Worker seats the scanner and returns the room secret.
 
-**Arithmetic.** One random six-digit guess matches one live room with probability about `7 / 1,000,000` because seven counter values are accepted. If `N` victim rooms are currently live, a guess hits some room with probability roughly `7N / 1,000,000` (for small probabilities). Examples at 20 guesses/minute from one IP:
+**Arithmetic.** Before hardening, one random six-digit guess matched one live room with probability about `7 / 1,000,000` because seven counter values were accepted. The accepted window is now three counter values, so the unmitigated hit probability is roughly `3N / 1,000,000` for `N` live victim rooms. The adaptive guard additionally makes sustained misses cost proof-of-work both per source IP and across the deployment. The original examples at 20 unchallenged guesses/minute from one IP were:
 
 - 100 live victim rooms: expected hit after roughly 1,429 guesses, about 71 minutes.
 - 1,000 live victim rooms: expected hit after roughly 143 guesses, about 7 minutes.
@@ -143,13 +148,15 @@ All other findings remain open and are the prioritized backlog for the next hard
 
 **Impact.** This is not a targeted-room attack, and attacker-created rooms do not help because hits on the attacker's own rooms are useless. Nevertheless, opportunistic access to a random victim room is practical at plausible service-population sizes. The per-room 10-failures/minute guard at `worker/src/room.ts:1064-1078` does not blunt population scanning: failures are spread across victim rooms, while the scanner only needs one success.
 
-**Fix direction.** Treat code guessing as a global abuse problem, not only per room/IP: reduce the validation window (for example ±1), add a global/IP-reputation/proof-of-work challenge after aggregate failures, alert on scan-shaped lookup traffic, and consider a longer pairing secret or an additional server-issued join nonce. Registry lookup should also instrument aggregate misses rather than only returning 404.
+**Fix direction.** The ±1 window, indexed lookup, and adaptive proof-of-work layer are now implemented. Remaining reduction requires changing the credential shape: a longer pairing secret, an additional server-issued join nonce, approval-gated joins, or separating discovery from authorization. Operator alerting on scan-shaped traffic also remains open.
 
 ---
 ### High — Registry code lookup is an O(number-of-live-rooms) HMAC scan with no per-scan cap
 
 **Confidence:** confirmed  
 **Area:** abuse economics / algorithmic denial of service
+
+**Status (2026-12-12): fixed for the scan-cost gap.** Registry entries now maintain indexed current/near-future TOTP code candidates. Warm `/lookup` checks those keyed candidates instead of scanning every live room or evaluating HMACs for the population, including rollover, refresh, restart, malformed-row, pagination, concurrency, and expiry regressions. Discovery misses now carry adaptive proof-of-work cost as an additional abuse control.
 
 **Evidence.**
 
@@ -313,6 +320,8 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 **Confidence:** confirmed  
 **Area:** room join/rejoin authorization
 
+**Status (2026-12-12): scan cost reduced, bearer-alias weakness unchanged.** `/resolve-short` is now behind the adaptive proof-of-work guard with per-IP and deployment-wide pressure budgets. This raises distributed scanning cost, but a hit still returns the full room secret because the alias is only 32 bits and discovery remains authorization.
+
 **Evidence.**
 
 - The short code is only the first eight hexadecimal characters of the room UUID — 32 bits: `worker/src/registry.ts:14-24`.
@@ -336,6 +345,8 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 
 **Confidence:** confirmed  
 **Area:** space membership authorization
+
+**Status (2026-12-12): scan cost reduced, bearer-code weakness unchanged.** `/space-code/check` and `/space/join-code` now share the adaptive proof-of-work guard with per-IP and deployment-wide pressure budgets. This raises scanning cost, but a hit still returns the active shared access token and user-chosen low-entropy codes remain weak.
 
 **Evidence.**
 

@@ -16,6 +16,7 @@
  *   node scripts/verify-totp-parity.mjs
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { totpAt as workerTotpAt, totpSeries, base32Encode } from '../worker/src/totp.ts';
 import { sha1, hmacSha1, totpAt, base32Decode } from '../src/lib/totp-sha1.ts';
 
@@ -73,6 +74,11 @@ for (let i = 0; i < 100; i += 1) {
   if (ours !== theirs) otpBad += 1;
 }
 ok('totpAt matches otpauth for 100 secrets and counters', otpBad === 0, `${100 - otpBad}/100`);
+
+// 4b. The socket.io development/legacy transport must enforce the same
+// validation width as the Worker; otherwise it is a weaker pairing oracle.
+const serverSource = readFileSync(new URL('../server.ts', import.meta.url), 'utf8');
+ok('socket.io transport uses the same ±1 TOTP validation window', /totp\.validate\(\{ token: code, window: 1,/.test(serverSource));
 
 // 5. Indexed TOTP generation is bounded to small, exact counter ranges.
 const seriesSecret = base32Encode(new Uint8Array(randomBytes(16)));

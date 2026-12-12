@@ -7,6 +7,8 @@ import { Space } from './space';
 import { Circle } from './circle';
 import { CIRCLE_LIMITS, readBodyCapped, readJsonCapped } from './limits';
 import { shardFor } from './shard';
+import { DISCOVERY_PROOF_HEADER, type DiscoveryScope } from './discoveryGuard';
+import { isValidSpaceCode, normalizeSpaceCode } from './spaceCode';
 
 /**
  * The salt for today's shard. Owner-set LOBBY_SALT wins; otherwise a random
@@ -159,7 +161,7 @@ const routes = {
           // sender withdrew), plus the signature headers it signs with.
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers':
-            'content-type, authorization, x-device-key, x-device-name, x-st-device, x-st-time, x-st-nonce, x-st-sig, x-st-chunks, x-st-epoch, x-st-size',
+            'content-type, authorization, x-device-key, x-device-name, x-st-device, x-st-time, x-st-nonce, x-st-sig, x-st-chunks, x-st-epoch, x-st-size, x-discovery-proof',
           'Access-Control-Max-Age': '86400',
           'Vary': 'Origin',
         },
@@ -227,8 +229,21 @@ const routes = {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
       const code = url.searchParams.get('code') || '';
+      const validShape = isValidSpaceCode(normalizeSpaceCode(code));
+      if (validShape) {
+        const guard = await discoveryGuardAttempt(request, env, cors, 'space-code');
+        if (guard) return guard;
+      }
       const stub = env.REGISTRY.get(env.REGISTRY.idFromName('space-codes'));
       const res = await stub.fetch(new Request('https://internal/space-code/check?code=' + encodeURIComponent(code)));
+      if (validShape && res.status === 200) {
+        try {
+          const outcome = await res.clone().json() as { available?: unknown };
+          if (outcome.available === false) await discoveryGuardHit(request, env, 'space-code');
+        } catch {
+          // A malformed internal answer is conservatively treated as a miss.
+        }
+      }
       return new Response(res.body, {
         status: res.status,
         headers: {
@@ -272,6 +287,11 @@ const routes = {
       if (typeof body.code !== 'string') {
         return json({ error: 'No space with that code is open right now.' }, 404, cors);
       }
+      const validShape = isValidSpaceCode(normalizeSpaceCode(body.code));
+      if (validShape) {
+        const guard = await discoveryGuardAttempt(request, env, cors, 'space-code');
+        if (guard) return guard;
+      }
       const stub = env.REGISTRY.get(env.REGISTRY.idFromName('space-codes'));
       const lookup = await stub.fetch(new Request('https://internal/space-code/lookup', {
         method: 'POST',
@@ -294,6 +314,7 @@ const routes = {
       });
       const id = env.SPACES.idFromName(found.spaceId.toLowerCase());
       const res = await env.SPACES.get(id).fetch(internal);
+      if (validShape && res.ok) await discoveryGuardHit(request, env, 'space-code');
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
       out.headers.set('Access-Control-Expose-Headers', 'x-space-token');
@@ -735,6 +756,52 @@ async function rateLimited(env: Env, scope: string, ip: string): Promise<boolean
   return granted > 0;
 }
 
+/** Adaptive proof-of-work gate for low-entropy public discovery capabilities.
+ *  A 428 response is a solvable challenge, not a refusal; guard outages fail
+ *  closed because otherwise the scan budget silently disappears. */
+async function discoveryGuardAttempt(request: Request, env: Env, cors: Record<string, string>, scope: DiscoveryScope): Promise<Response | null> {
+  const ip = clientIp(request);
+  if (!ip || ip === 'unknown') return null;
+  let res: Response;
+  try {
+    const stub = env.REGISTRY.get(env.REGISTRY.idFromName('discovery-guard'));
+    res = await stub.fetch(new Request('https://internal/discovery-guard/attempt', {
+      method: 'POST',
+      body: JSON.stringify({ scope, ip, proof: request.headers.get(DISCOVERY_PROOF_HEADER) || undefined }),
+    }));
+  } catch {
+    return json({ error: 'Discovery is temporarily unavailable. Try again.' }, 503, cors);
+  }
+  if (res.status === 200) return null;
+  if (res.status === 428) {
+    return new Response(await res.text(), {
+      status: 428,
+      headers: {
+        'content-type': 'application/json',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'strict-transport-security': 'max-age=63072000; includeSubDomains',
+        ...cors,
+      },
+    });
+  }
+  return json({ error: 'Discovery is temporarily unavailable. Try again.' }, 503, cors);
+}
+
+async function discoveryGuardHit(request: Request, env: Env, scope: DiscoveryScope): Promise<void> {
+  const ip = clientIp(request);
+  if (!ip || ip === 'unknown') return;
+  try {
+    const stub = env.REGISTRY.get(env.REGISTRY.idFromName('discovery-guard'));
+    await stub.fetch(new Request('https://internal/discovery-guard/hit', {
+      method: 'POST',
+      body: JSON.stringify({ scope, ip }),
+    }));
+  } catch {
+    // A missing credit is conservative: the scan meter stays high.
+  }
+}
+
 /** Resolve a 6-digit code → roomId via the day-sharded Registry. */
 async function lookup(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   if (!(await rateLimited(env, 'lookup', clientIp(request)))) {
@@ -752,6 +819,8 @@ async function lookup(request: Request, env: Env, cors: Record<string, string>):
   if (!/^\d{6}$/.test(body.code)) {
     return json({ error: 'Invalid or expired code' }, 404, cors);
   }
+  const guard = await discoveryGuardAttempt(request, env, cors, 'room-code');
+  if (guard) return guard;
   const days = new Set([dayKey(), dayKey(Date.now() - 24 * 60 * 60 * 1000)]);
   for (const day of days) {
     const stub = env.REGISTRY.get(env.REGISTRY.idFromName('registry-' + day));
@@ -763,7 +832,10 @@ async function lookup(request: Request, env: Env, cors: Record<string, string>):
     );
     if (res.status === 200) {
       const found = (await res.json()) as { roomId?: string };
-      if (found.roomId) return json({ roomId: found.roomId }, 200, cors);
+      if (found.roomId) {
+        await discoveryGuardHit(request, env, 'room-code');
+        return json({ roomId: found.roomId }, 200, cors);
+      }
     }
   }
   return json({ error: 'Invalid or expired code' }, 404, cors);
@@ -786,6 +858,8 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
   if (!/^[0-9a-f]{8}$/i.test(body.code)) {
     return json({ error: 'Invalid link' }, 404, cors);
   }
+  const guard = await discoveryGuardAttempt(request, env, cors, 'short-link');
+  if (guard) return guard;
   const days = new Set([dayKey(), dayKey(Date.now() - 24 * 60 * 60 * 1000)]);
   for (const day of days) {
     const stub = env.REGISTRY.get(env.REGISTRY.idFromName('registry-' + day));
@@ -797,7 +871,10 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
     );
     if (res.status === 200) {
       const found = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number };
-      if (found.roomId && found.secret) return json({ roomId: found.roomId, secret: found.secret, createdAt: found.createdAt }, 200, cors);
+      if (found.roomId && found.secret) {
+        await discoveryGuardHit(request, env, 'short-link');
+        return json({ roomId: found.roomId, secret: found.secret, createdAt: found.createdAt }, 200, cors);
+      }
     }
   }
   return json({ error: 'Invalid link' }, 404, cors);

@@ -1,7 +1,7 @@
 /**
  * RFC 6238 TOTP implemented on Web Crypto — no dependencies, so it runs on
  * Cloudflare Workers. Must match the client's `otpauth` settings exactly:
- * HMAC-SHA1, 6 digits, 90s period, validation window ±3 steps.
+ * HMAC-SHA1, 6 digits, 90s period, validation window ±1 step.
  *
  * The counter is anchored to the room's creation time (epoch), so a code
  * window is [createdAt + N·90s, createdAt + (N+1)·90s) instead of a wall-
@@ -13,7 +13,7 @@
 export const TOTP_PERIOD = 90;
 /** Accepted counter steps around the current one. Registry indexing uses the
  *  same value so lookup can never disagree with room validation. */
-export const TOTP_VALIDATION_WINDOW = 3;
+export const TOTP_VALIDATION_WINDOW = 1;
 
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 

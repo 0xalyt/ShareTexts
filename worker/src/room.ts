@@ -1061,9 +1061,9 @@ export class Room extends DurableObject<Env> {
     const roomId = this.urlRoomId ?? crypto.randomUUID();
     const now = Date.now();
     // The anchor is an elapsed-time origin, not a trust credential. Bound
-    // client clock skew to less than two windows, inside validation's ±3
+    // client clock skew to less than one window, inside validation's ±1
     // tolerance. A further-ahead clock must not exclude the initial code.
-    const anchor = typeof payload?.createdAt === 'number' && Number.isFinite(payload.createdAt) && Math.abs(payload.createdAt - now) < 2 * TOTP_PERIOD * 1000
+    const anchor = typeof payload?.createdAt === 'number' && Number.isFinite(payload.createdAt) && Math.abs(payload.createdAt - now) < TOTP_PERIOD * 1000
       ? payload.createdAt : now;
     // The creator's stable participant id rides the create payload (the
     // client proved nothing yet, but the room secret gates every later

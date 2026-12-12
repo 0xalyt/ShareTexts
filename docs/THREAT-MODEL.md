@@ -93,11 +93,16 @@ can hand it to a joining device. It is deleted when expiry or a creator close be
 ### Room pairing codes
 
 A correct six-digit TOTP joins the room, and the join acknowledgement returns the
-room secret. Codes rotate every 90 seconds and validation accepts ±3 steps, so
-several counter values are valid at once. Mitigations are per-room failure limits
-(10 failures/minute), per-IP lookup limits (20/minute on the Worker), expiry, and
-the need to guess a currently valid code. This is suitable for short-lived human
-pairing, not as a long-lived access-control secret.
+room secret. Codes rotate every 90 seconds and validation accepts ±1 step, so up
+to three counter values are valid at once. Mitigations are per-room failure limits
+(10 failures/minute), per-IP lookup limits (20/minute on the Worker), expiry, the
+need to guess a currently valid code, and adaptive discovery proof-of-work. The
+discovery guard charges well-formed misses into per-IP and deployment-wide token
+buckets; successful lookups refund only their own charge. As pressure rises, the
+client must solve a hashcash-style SHA-256 puzzle whose cost increases with scan
+pressure. This preserves availability for clients that implement the proof flow,
+but it is a cost control, not a secrecy boundary: low-entropy codes remain suitable
+only for short-lived human pairing, not as long-lived access-control secrets.
 
 ### `/s/<8-hex>` room links
 
@@ -106,10 +111,12 @@ the alias returns the room id and room secret while the room is live. Anyone who
 sees the link receives full room credentials; that is the product's sharing model.
 
 Random room ids make the live population sparse inside the 32-bit alias space, and
-`/resolve-short` is limited to 20 attempts/minute/IP. Those controls make casual
-scanning impractical, but they do not make leaked links safe and they do not impose
-a global scan budget. A distributed botnet can multiply per-IP attempts. Residual
-risk: link disclosure, distributed guessing, and credential reuse for the room's lifetime.
+`/resolve-short` is limited to 20 attempts/minute/IP and shares the adaptive
+discovery proof-of-work guard, including its deployment-wide scan-pressure budget.
+Those controls raise distributed-scanning cost, but they do not make leaked links
+safe and they do not turn a 32-bit alias into a strong credential. Residual risk:
+link disclosure, distributed guessing, proof-solving botnets, and credential reuse
+for the room's lifetime.
 
 ### 8-character Space codes
 
@@ -119,9 +126,10 @@ access token (`x-space-token`) so the device can rejoin. The code is therefore a
 bearer capability while the space is open.
 
 Mitigations are the large random code space, per-IP code lookup limits (30/minute),
+adaptive discovery proof-of-work with a deployment-wide scan-pressure budget,
 no-oracle join responses, expiry, and unregistration at close. User-chosen codes can
-be much weaker than random codes. Distributed guessing and deliberate code sharing
-or disclosure remain residual risks.
+be much weaker than random codes. Distributed guessing, proof-solving botnets, and
+deliberate code sharing or disclosure remain residual risks.
 
 ## Abuse economics
 

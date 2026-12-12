@@ -406,14 +406,24 @@ In flight / pending when this was written, with later completion status inline:
   global DO/R2 byte lanes plus item budgets, exact-once release, expiry-alarm
   reconciliation, streamed byte metering, conservative ambiguous-write
   accounting, and duplicate-upload publication race fixes; pre-upgrade spaces
-  keep the old local-cap contract and age out within seven days). Operator
-  alerting and faster expiry for large inactive spaces remain separate work.
+  keep the old local-cap contract and age out within seven days), and
+  low-entropy discovery hardening (TOTP validation narrowed to ±1; public
+  room-code, short-link, and space-code discovery now share adaptive
+  hashcash-style proof-of-work with per-IP and deployment-wide pressure
+  buckets, exact-once proof spending, precise hit refunds, difficulty
+  escalation, expiry sweep, fail-closed edge behavior, and CORS support for
+  `x-discovery-proof`). The frontend proof solver/retry flow is intentionally
+  not implemented in that backend wave; `docs/paul-discovery-pow.md` is the
+  exact handoff for the frontend agent. Until that frontend ships, a user who
+  hits a 428 challenge can see an ordinary failure instead of automatic
+  progress, so coordinate deployment order carefully. Operator alerting and
+  faster expiry for large inactive spaces remain separate work.
   **Remaining backlog, in the report's own order**: abuse economics —
-  Sybil circle quotas; low-entropy discovery codes must be treated as
-  rate-limited public capabilities, not secrets; abandoned upload lease
-  squatting (lease expiry + creator-visible deletion); long-term: static
-  bearer credentials are equivalent to membership — accept and surface, or
-  redesign.
+  Sybil circle quotas; abandoned upload lease squatting (lease expiry +
+  creator-visible deletion); long-term: static bearer credentials are
+  equivalent to membership — accept and surface, or redesign. Low-entropy
+  discovery codes are still capabilities rather than secrets; proof-of-work
+  raises scan cost but does not remove that credential-shape weakness.
 - Physical-phone Quick Share test — owner-side, see §10.
 - Repo privacy — DONE: the owner flipped the GitHub repo to private.
 - Rams review — blocked on credentials, see §8.
