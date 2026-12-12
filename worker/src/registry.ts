@@ -1,20 +1,49 @@
 import { DurableObject } from 'cloudflare:workers';
-import { validateTOTP } from './totp';
+import { validateTOTP, totpSeries, TOTP_PERIOD, TOTP_VALIDATION_WINDOW } from './totp';
 import { json, type Env } from './types';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
 import { CIRCLE_LIMITS, readJsonCapped } from './limits';
 
 interface RegistryEntry {
   secret: string;
-  /** Anchors the pairing-code window (40s from room creation). */
+  /** Anchors the pairing-code window (90s from room creation). */
   createdAt: number;
   expiresAt: number;
 }
 
+function isTotpSecret(secret: unknown): secret is string {
+  return typeof secret === 'string' && /^[A-Z2-7]{26,64}$/i.test(secret.replace(/=+$/, ''));
+}
+
+function isStoredRegistryEntry(entry: unknown): entry is RegistryEntry {
+  const candidate = entry as Partial<RegistryEntry> | null;
+  return !!candidate
+    && isTotpSecret(candidate.secret)
+    && typeof candidate.createdAt === 'number' && Number.isSafeInteger(candidate.createdAt)
+    && typeof candidate.expiresAt === 'number' && Number.isSafeInteger(candidate.expiresAt);
+}
+
+interface IndexedRegistryEntry extends RegistryEntry {
+  /** Codes currently pointing at this room in memory. They are only lookup
+   *  candidates: every hit is still validated against the room TOTP before a
+   *  room id is returned. */
+  codes: string[];
+  reindexAt: number;
+  reindexSlot: number;
+}
+
+/** Extra counters indexed beyond validation's forward edge. The four-extra-
+ *  counter horizon gives one room a four-rotation maintenance cadence (six
+ *  minutes) rather than work on every 90-second rotation, while lookup
+ *  candidates remain only a few small strings per room. */
+const TOTP_INDEX_AHEAD_STEPS = 4;
+const TOTP_INDEX_SLOT_MS = 1000;
+const REGISTRY_INDEX_PAGE_SIZE = 512;
+
 /**
  * A stable short code for share links: the room's UUID with dashes removed,
  * truncated to 8 chars. Stable for the room's whole life (vs the 6-digit
- * TOTP pairing code, which rotates every 40s), so /s/<code> links keep
+ * TOTP pairing code, which rotates every 90s), so /s/<code> links keep
  * working long enough to be opened from a chat message.
  */
 export function shortCodeOf(roomId: string): string {
@@ -30,9 +59,9 @@ async function sha256Hex(input: string): Promise<string> {
 
 /**
  * Maps roomId → {secret, expiresAt} so a 6-digit TOTP code can locate the
- * room's Durable Object without scanning every room. One instance per UTC day:
- * rooms never outlive a day (12h TTL < 24h), so entries self-expire with the
- * shard. Stale entries are also swept opportunistically during lookup.
+ * room's Durable Object without scanning every room. One instance per UTC day;
+ * lookups query today and yesterday so a room created before midnight remains
+ * discoverable while its entry lives. Stale entries are swept opportunistically.
  *
  * The Registry holds pairing secrets — the same trust domain as today's Node
  * server (which keeps every room secret in memory). It never sees message
@@ -95,6 +124,12 @@ const RATE_LEASE_FIRST = 20;
 
 export class Registry extends DurableObject<Env> {
   private rateBuckets = new Map<string, RateBucket>();
+  private roomEntries = new Map<string, IndexedRegistryEntry>();
+  private codeIndex = new Map<string, Set<string>>();
+  private indexBuckets = new Map<number, Set<string>>();
+  private indexHeap: number[] = [];
+  private indexLoaded = false;
+  private indexLock: Promise<void> = Promise.resolve();
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -273,21 +308,203 @@ export class Registry extends DurableObject<Env> {
     return json({ ok: true });
   }
 
+  private async withIndexLock<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = this.indexLock;
+    let release!: () => void;
+    this.indexLock = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  private pushIndexSlot(slot: number): void {
+    const heap = this.indexHeap;
+    heap.push(slot);
+    let at = heap.length - 1;
+    while (at > 0) {
+      const parent = Math.floor((at - 1) / 2);
+      if (heap[parent] <= heap[at]) break;
+      [heap[parent], heap[at]] = [heap[at], heap[parent]];
+      at = parent;
+    }
+  }
+
+  private popIndexSlot(): number | undefined {
+    const heap = this.indexHeap;
+    const first = heap[0];
+    const last = heap.pop();
+    if (heap.length > 0 && last !== undefined) {
+      heap[0] = last;
+      let at = 0;
+      for (;;) {
+        const left = at * 2 + 1;
+        const right = left + 1;
+        let smallest = at;
+        if (left < heap.length && heap[left] < heap[smallest]) smallest = left;
+        if (right < heap.length && heap[right] < heap[smallest]) smallest = right;
+        if (smallest === at) break;
+        [heap[smallest], heap[at]] = [heap[at], heap[smallest]];
+        at = smallest;
+      }
+    }
+    return first;
+  }
+
+  private dropRoomIndex(roomId: string): void {
+    const indexed = this.roomEntries.get(roomId);
+    if (!indexed) return;
+    for (const code of indexed.codes) {
+      const holders = this.codeIndex.get(code);
+      if (!holders) continue;
+      holders.delete(roomId);
+      if (holders.size === 0) this.codeIndex.delete(code);
+    }
+    this.roomEntries.delete(roomId);
+  }
+
+  private scheduleRoomIndex(roomId: string, indexed: IndexedRegistryEntry): void {
+    const slot = Math.ceil(indexed.reindexAt / TOTP_INDEX_SLOT_MS);
+    indexed.reindexSlot = slot;
+    let bucket = this.indexBuckets.get(slot);
+    if (!bucket) {
+      bucket = new Set();
+      this.indexBuckets.set(slot, bucket);
+      this.pushIndexSlot(slot);
+    }
+    bucket.add(roomId);
+  }
+
+  /** Refresh one room's in-memory reverse index. The index deliberately
+   *  includes a few counters beyond the validation horizon; those extra
+   *  candidates cannot authorize anything because lookup still performs the
+   *  real TOTP validation, but they let maintenance run once every several
+   *  rotations instead of on every rotation. */
+  private async indexRoom(roomId: string, entry: RegistryEntry, now: number): Promise<void> {
+    this.dropRoomIndex(roomId);
+    const current = Math.floor((now - entry.createdAt) / 1000 / TOTP_PERIOD);
+    const first = current - TOTP_VALIDATION_WINDOW;
+    const last = current + TOTP_VALIDATION_WINDOW + TOTP_INDEX_AHEAD_STEPS;
+    const codes = await totpSeries(entry.secret, first, last);
+    const indexed: IndexedRegistryEntry = {
+      secret: entry.secret,
+      createdAt: entry.createdAt,
+      expiresAt: entry.expiresAt,
+      codes,
+      reindexAt: Math.max(
+        entry.createdAt + (current + TOTP_INDEX_AHEAD_STEPS) * TOTP_PERIOD * 1000,
+        now + TOTP_INDEX_SLOT_MS,
+      ),
+      reindexSlot: 0,
+    };
+    for (const code of codes) {
+      let holders = this.codeIndex.get(code);
+      if (!holders) {
+        holders = new Set();
+        this.codeIndex.set(code, holders);
+      }
+      holders.add(roomId);
+    }
+    this.roomEntries.set(roomId, indexed);
+    this.scheduleRoomIndex(roomId, indexed);
+  }
+
+  /** Load the durable room rows once after a cold start. Steady-state lookup
+   *  never repeats this scan: registrations update the reverse index on the
+   *  write path and rolling maintenance uses the in-memory schedule. The
+   *  reverse index is memory-only because every live room's TOTP rotates;
+   *  making every rotation durable would trade rare cold-start scans for
+   *  continuous write amplification in the hottest registry path. */
+  private async ensureRoomIndex(now: number): Promise<void> {
+    if (this.indexLoaded) return;
+    let startAfter: string | undefined;
+    for (;;) {
+      const stored = await this.ctx.storage.list<RegistryEntry>({
+        prefix: 'room:',
+        limit: REGISTRY_INDEX_PAGE_SIZE,
+        startAfter,
+      });
+      if (stored.size === 0) break;
+      let lastKey: string | undefined;
+      for (const [key, entry] of stored) {
+        lastKey = key;
+        const roomId = key.slice('room:'.length);
+        if (!isStoredRegistryEntry(entry) || entry.expiresAt < now) {
+          await this.ctx.storage.delete(key);
+          continue;
+        }
+        const indexed = this.roomEntries.get(roomId);
+        if (
+          indexed
+          && indexed.secret === entry.secret
+          && indexed.createdAt === entry.createdAt
+          && indexed.expiresAt === entry.expiresAt
+        ) {
+          continue;
+        }
+        await this.indexRoom(roomId, entry, now);
+      }
+      if (!lastKey || stored.size < REGISTRY_INDEX_PAGE_SIZE) break;
+      startAfter = lastKey;
+    }
+    this.indexLoaded = true;
+  }
+
+  private async expireIndexedRoom(roomId: string): Promise<void> {
+    this.dropRoomIndex(roomId);
+    await this.ctx.storage.delete('room:' + roomId);
+  }
+
+  private async advanceRoomIndex(now: number): Promise<void> {
+    const currentSlot = Math.floor(now / TOTP_INDEX_SLOT_MS);
+    for (;;) {
+      const slot = this.indexHeap[0];
+      if (slot === undefined || slot > currentSlot) return;
+      this.popIndexSlot();
+      const roomIds = this.indexBuckets.get(slot);
+      this.indexBuckets.delete(slot);
+      if (!roomIds) continue;
+      for (const roomId of roomIds) {
+        const indexed = this.roomEntries.get(roomId);
+        if (!indexed || indexed.reindexSlot !== slot) continue;
+        if (indexed.expiresAt < now) await this.expireIndexedRoom(roomId);
+        else await this.indexRoom(roomId, indexed, now);
+      }
+    }
+  }
+
   private async register(request: Request): Promise<Response> {
     const body = await this.jsonBody<{ roomId?: string; secret?: string; createdAt?: number; expiresAt?: number }>(request);
     if (!body) return json({ error: 'bad request' }, 400);
-    if (!body.roomId || !body.secret || typeof body.expiresAt !== 'number') {
+    const roomId = body.roomId;
+    const secret = body.secret;
+    if (
+      typeof roomId !== 'string' || !roomId
+      || !isTotpSecret(secret)
+      || typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt)
+      || (body.createdAt !== undefined && (typeof body.createdAt !== 'number' || !Number.isSafeInteger(body.createdAt)))
+    ) {
       return json({ error: 'bad request' }, 400);
     }
-    await this.ctx.storage.put('room:' + body.roomId, {
-      secret: body.secret,
+    const entry = {
+      secret,
       createdAt: typeof body.createdAt === 'number' ? body.createdAt : Date.now(),
       expiresAt: body.expiresAt,
-    } satisfies RegistryEntry);
-    // A stable short-code alias so /s/<code> share links resolve to the room.
-    await this.ctx.storage.put('short:' + shortCodeOf(body.roomId), {
-      roomId: body.roomId,
-      expiresAt: body.expiresAt,
+    } satisfies RegistryEntry;
+    // Durable state and the reverse index move in one serialized critical
+    // section: overlapping refreshes cannot make the newest room row win in
+    // storage while an older anchor wins the lookup index.
+    await this.withIndexLock(async () => {
+      const now = Date.now();
+      await this.ctx.storage.put('room:' + roomId, entry);
+      // A stable short-code alias so /s/<code> share links resolve to the room.
+      await this.ctx.storage.put('short:' + shortCodeOf(roomId), {
+        roomId,
+        expiresAt: body.expiresAt,
+      });
+      await this.indexRoom(roomId, entry, now);
     });
     return json({ ok: true });
   }
@@ -295,18 +512,31 @@ export class Registry extends DurableObject<Env> {
   private async lookup(request: Request): Promise<Response> {
     const body = await this.jsonBody<{ code?: string }>(request);
     if (!body) return json({ error: 'Invalid or expired code' }, 404);
-    if (!body.code || !/^\d{6}$/.test(body.code)) {
+    const code = body.code;
+    if (!code || !/^\d{6}$/.test(code)) {
       return json({ error: 'Invalid or expired code' }, 404);
     }
     const now = Date.now();
-    const entries = await this.ctx.storage.list<RegistryEntry>({ prefix: 'room:' });
-    for (const [key, entry] of entries) {
-      if (entry.expiresAt < now) {
-        await this.ctx.storage.delete(key); // sweep stale entries
-        continue;
+    const candidates: { roomId: string; entry: RegistryEntry }[] = [];
+    await this.withIndexLock(async () => {
+      await this.ensureRoomIndex(now);
+      await this.advanceRoomIndex(now);
+      for (const roomId of this.codeIndex.get(code) ?? []) {
+        const indexed = this.roomEntries.get(roomId);
+        if (!indexed) continue;
+        if (indexed.expiresAt < now) {
+          await this.expireIndexedRoom(roomId);
+          continue;
+        }
+        candidates.push({
+          roomId,
+          entry: { secret: indexed.secret, createdAt: indexed.createdAt, expiresAt: indexed.expiresAt },
+        });
       }
-      if (await validateTOTP(entry.secret, body.code, entry.createdAt)) {
-        return json({ roomId: key.slice('room:'.length) });
+    });
+    for (const candidate of candidates) {
+      if (await validateTOTP(candidate.entry.secret, code, candidate.entry.createdAt)) {
+        return json({ roomId: candidate.roomId });
       }
     }
     return json({ error: 'Invalid or expired code' }, 404);

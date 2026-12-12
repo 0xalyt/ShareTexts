@@ -381,7 +381,7 @@ proprietary positioning purge, SEO dominance wave, spaces storage-model truth
 corrections, software-factory governance (dead-code ratchet, import boundaries,
 connection-truth lint, mutation-tested gates), Quick Share bridge proof.
 
-In flight / pending when this was written:
+In flight / pending when this was written, with later completion status inline:
 
 - **Red-team heatmap — DONE, and it has teeth.** `docs/redteam-heatmap.md`:
   0 critical / high / medium / low findings, every one with file:line evidence
@@ -397,19 +397,19 @@ In flight / pending when this was written:
   nonce-less invitations and accept only results matching an in-flight nonce;
   regression test `runLobbyInviteCorrelation` covers forgery, replay,
   wrong-nonce-no-burn, cross-device, expiry, rate limit and the honest flow).
+  **Completed after this handoff**: gap-frame write amplification (commit
+  `c80b630f` — one canonical ciphertext per room sequence plus bounded
+  per-recipient sequence references) and registry TOTP population scanning
+  (indexed-registry wave — write-time in-memory reverse index, rolling-window
+  maintenance, candidate-only validation, paginated cold-start rebuild).
   **Remaining backlog, in the report's own order**: abuse economics —
-  gap-frame write amplification (store frames canonically per room, not per
-  receiver — a storage-format redesign with exactly-once subtleties, do it in
-  a dedicated session), registry TOTP scanning, aggregate byte/object quotas,
-  Sybil circle quotas; low-entropy discovery codes must be treated as
-  rate-limited public capabilities, not secrets; abandoned upload lease
-  squatting (lease expiry + creator-visible deletion); long-term: static
-  bearer credentials are equivalent to membership — accept and surface, or
-  redesign.
+  aggregate byte/object quotas, Sybil circle quotas; low-entropy discovery
+  codes must be treated as rate-limited public capabilities, not secrets;
+  abandoned upload lease squatting (lease expiry + creator-visible deletion);
+  long-term: static bearer credentials are equivalent to membership — accept
+  and surface, or redesign.
 - Physical-phone Quick Share test — owner-side, see §10.
-- Repo privacy — owner must flip GitHub repo to private
-  (Settings → General → Danger Zone). Until then the code and the distribution
-  playbook are world-readable.
+- Repo privacy — DONE: the owner flipped the GitHub repo to private.
 - Rams review — blocked on credentials, see §8.
 - Locale verification warnings — some natural technical translations trigger
   warnings; review individually, never weaken the checker.

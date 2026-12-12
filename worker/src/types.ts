@@ -31,8 +31,8 @@ export interface Env {
   DISCONNECT_GRACE_MS?: string;
 }
 
-/** Day key used to shard the Registry — rooms live < 24h so entries never
- *  outlive their shard; lookups check today + yesterday for the TOTP ±window. */
+/** Day key used to shard the Registry. Lookups check today + yesterday so a
+ *  room registered before midnight stays discoverable after the day rolls over. */
 export function dayKey(now: number = Date.now()): string {
   return new Date(now).toISOString().slice(0, 10);
 }

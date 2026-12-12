@@ -11,6 +11,11 @@ The two confirmed logic errors from priority 1 are **fixed**:
 - **Forgeable Nearby invitation acceptance** — fixed in `ea04fd5e`. The worker lobby records every outstanding invitation keyed to the exact inviter/invitee pair with a crypto nonce and 60s expiry, consumes it atomically single-use inside a storage transaction (wrong nonces do not burn the real invitation), rate-limits invitations to 10/min per inviter, and sweeps expired records. Clients drop nonce-less invitations and accept only results matching an invitation actually in flight. The socket.io dev transport (`server.ts`) implements the same protocol in process memory. Regression coverage: `runLobbyInviteCorrelation` in `scripts/verify-worker.mjs` (forgery, replay, wrong-nonce-no-burn, cross-device, expiry, rate limit, honest flow) and the forgery/replay/cross-device cases in `scripts/verify-nearby.mjs`.
 - **Stay Connected empty rooms never expire** — fixed in `0b504f97`. The empty-room deadline is persisted once as `stayExpiresAt` when the last remembered participant is finalized, never extended by intermediate alarms, cleared when a member rejoins, and destroys the room when reached. Regression coverage: `runStayEmptyExpiry` in `scripts/verify-worker.mjs`.
 
+Two priority-2 abuse-economics findings are also **fixed**:
+
+- **Gap-frame write amplification** — fixed in `c80b630f`. Offline relay ciphertext is stored once per room sequence number; recipients hold sequence references in bounded mailbox rows. Regression coverage: `runGapFanoutStorage` and `runGapEvictionRejoin` in `scripts/verify-worker.mjs`.
+- **Registry TOTP population scanning** — fixed in the indexed-registry wave. Registration maintains an in-memory code→room reverse index with rolling TOTP windows; a lookup checks only collision candidates and still validates the real TOTP before returning a room. Warm misses perform no room-population HMAC sweep. A cold Durable Object restart rebuilds the cache from durable rows once, paginated, rather than scanning on every lookup. Regression coverage: `runRegistryIndexedLookup`, `runRegistryColdPagination`, `runRegistryRegistrationRaces`, and `runRegistryDayRollover` in `scripts/verify-worker.mjs`, plus bounded-series checks in `scripts/verify-totp-parity.mjs`.
+
 All other findings remain open and are the prioritized backlog for the next hardening wave.
 
 ## Heatmap

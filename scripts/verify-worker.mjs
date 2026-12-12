@@ -1193,6 +1193,19 @@ async function runGapEvictionRejoin() {
   survivorReturn.close();
 }
 
+const randomBase32Secret = () => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  return [...crypto.getRandomValues(new Uint8Array(26))].map((byte) => alphabet[byte % 32]).join('');
+};
+
+const registryTotp = (secret) => new OTPAuth.TOTP({ issuer: 'ShareText', label: 'Session', algorithm: 'SHA1', digits: 6, period: 90, secret });
+const registryCodeAtStep = (secret, createdAt, at, step) => registryTotp(secret).generate({ timestamp: at - createdAt + step * 90_000 });
+const registryCodesValidAt = (secret, createdAt, at) => {
+  const codes = new Set();
+  for (let step = -3; step <= 3; step++) codes.add(registryCodeAtStep(secret, createdAt, at, step));
+  return codes;
+};
+
 async function runRegistry() {
   const ctx = new FakeCtx();
   const reg = new Registry(ctx, {});
@@ -1206,6 +1219,37 @@ async function runRegistry() {
   check('registry lookup finds room by code', ok.status === 200 && found.roomId === roomId);
   const miss = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: '000000' }) }));
   check('registry rejects a wrong code', miss.status === 404);
+
+  const infiniteExpiryId = uuid();
+  const infiniteExpiry = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${infiniteExpiryId}","secret":"${secret}","createdAt":${createdAt},"expiresAt":1e999}`,
+  }));
+  check('registry rejects a non-finite room expiry', infiniteExpiry.status === 400 && !ctx.storage.map.has(`room:${infiniteExpiryId}`));
+  const infiniteAnchorId = uuid();
+  const infiniteAnchor = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${infiniteAnchorId}","secret":"${secret}","createdAt":1e999,"expiresAt":${createdAt + 3600e3}}`,
+  }));
+  check('registry rejects a non-finite TOTP anchor', infiniteAnchor.status === 400 && !ctx.storage.map.has(`room:${infiniteAnchorId}`));
+  const unsafeExpiryId = uuid();
+  const unsafeExpiry = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${unsafeExpiryId}","secret":"${secret}","createdAt":${createdAt},"expiresAt":1e18}`,
+  }));
+  check('registry rejects an inexact room expiry', unsafeExpiry.status === 400 && !ctx.storage.map.has(`room:${unsafeExpiryId}`));
+  const unsafeAnchorId = uuid();
+  const unsafeAnchor = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${unsafeAnchorId}","secret":"${secret}","createdAt":1e18,"expiresAt":${createdAt + 3600e3}}`,
+  }));
+  check('registry rejects an inexact TOTP anchor', unsafeAnchor.status === 400 && !ctx.storage.map.has(`room:${unsafeAnchorId}`));
+  const badSecretId = uuid();
+  const badSecret = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: JSON.stringify({ roomId: badSecretId, secret: '!!!!!!!!', createdAt, expiresAt: createdAt + 3600e3 }),
+  }));
+  check('registry rejects a secret that cannot feed HMAC', badSecret.status === 400 && !ctx.storage.map.has(`room:${badSecretId}`));
 
   // Stable short-code share links: /s/<8 chars> resolves to full credentials.
   const shortCode = roomId.replace(/-/g, '').slice(0, 8);
@@ -1245,6 +1289,226 @@ async function runRegistry() {
   check('rate leases never exceed the per-window limit', granted === 20, `got ${granted}`);
 }
 
+async function runRegistryIndexedLookup() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const rooms = [];
+    const futureLookupAt = now + 9 * 90 * 1000;
+    const codesOverlap = (first, second, at) => {
+      const secondCodes = registryCodesValidAt(second.secret, second.createdAt, at);
+      return [...registryCodesValidAt(first.secret, first.createdAt, at)].some((code) => secondCodes.has(code));
+    };
+    const nonCollidingSecret = (createdAt) => {
+      for (;;) {
+        const secret = randomBase32Secret();
+        const candidate = { secret, createdAt };
+        if (rooms.every((other) => !codesOverlap(candidate, other, now) && !codesOverlap(candidate, other, futureLookupAt))) return secret;
+      }
+    };
+    for (let i = 0; i < 6; i++) {
+      const room = {
+        roomId: uuid(),
+        secret: nonCollidingSecret(now - i * 1000),
+        createdAt: now - i * 1000,
+        expiresAt: now + 3600e3,
+      };
+      rooms.push(room);
+      await reg.fetch(new Request('http://x/register', { method: 'POST', body: JSON.stringify(room) }));
+    }
+
+    const first = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[0].secret, rooms[0].createdAt) }) }));
+    check('indexed registry lookup finds the first registered room', first.status === 200 && (await first.json()).roomId === rooms[0].roomId);
+
+    const realList = ctx.storage.list.bind(ctx.storage);
+    let listCalls = 0;
+    ctx.storage.list = (opts) => {
+      listCalls++;
+      return realList(opts);
+    };
+
+    for (const room of rooms) {
+      const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(room.secret, room.createdAt) }) }));
+      check('indexed registry lookup finds every live room without rescanning', hit.status === 200 && (await hit.json()).roomId === room.roomId);
+    }
+    const parallel = await Promise.all(rooms.map((room) => reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(room.secret, room.createdAt) }) }))));
+    check('concurrent indexed lookups remain correct', parallel.every((res) => res.status === 200));
+    const validNow = new Set();
+    for (const room of rooms) {
+      for (const code of registryCodesValidAt(room.secret, room.createdAt, now)) validNow.add(code);
+    }
+    for (const step of [-3, 3]) {
+      const edgeHit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: registryCodeAtStep(rooms[0].secret, rooms[0].createdAt, now, step) }) }));
+      check('indexed lookup accepts the exact validation-window edges', edgeHit.status === 200 && (await edgeHit.json()).roomId === rooms[0].roomId, `step ${step}`);
+    }
+    const outsideCodes = [];
+    for (const room of rooms) {
+      for (const step of [-4, 4]) {
+        const code = registryCodeAtStep(room.secret, room.createdAt, now, step);
+        if (!validNow.has(code)) outsideCodes.push(code);
+      }
+    }
+    check('validation-window test has codes outside the accepted range', outsideCodes.length > 0, `${outsideCodes.length}`);
+    for (const code of outsideCodes.slice(0, 3)) {
+      const outside = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code }) }));
+      check('indexed lookup rejects codes just outside the validation window', outside.status === 404);
+    }
+    const absentCodes = [];
+    for (let value = 0; value < 1_000_000 && absentCodes.length < 3; value++) {
+      const code = String(value).padStart(6, '0');
+      if (!validNow.has(code)) absentCodes.push(code);
+    }
+    const originalSign = crypto.subtle.sign;
+    const realSign = originalSign.bind(crypto.subtle);
+    let hmacSigns = 0;
+    crypto.subtle.sign = async (...args) => {
+      hmacSigns++;
+      return realSign(...args);
+    };
+    for (const code of absentCodes) {
+      const miss = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code }) }));
+      check('indexed registry misses stay cheap and negative', miss.status === 404);
+    }
+    check('indexed registry misses do not HMAC the room population', hmacSigns === 0, `${hmacSigns} HMACs`);
+    hmacSigns = 0;
+    const hitForHmacCount = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[0].secret, rooms[0].createdAt) }) }));
+    check('indexed registry hits validate only their candidates', hitForHmacCount.status === 200 && hmacSigns <= 7, `${hmacSigns} HMACs`);
+    crypto.subtle.sign = originalSign;
+    check('warm indexed lookups do not scan stored room rows', listCalls === 0, `${listCalls} scans`);
+
+    ctx.storage.map.set('room:corrupt', { secret: rooms[0].secret, createdAt: Number.NaN, expiresAt: now + 3600e3 });
+    const beforeColdStart = listCalls;
+    const restarted = new Registry(ctx, {});
+    const coldHit = await restarted.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[0].secret, rooms[0].createdAt) }) }));
+    check('a registry restart rebuilds lookup state from durable rows', coldHit.status === 200 && (await coldHit.json()).roomId === rooms[0].roomId);
+    check('a cold restart drops malformed durable rows instead of poisoning lookup', !ctx.storage.map.has('room:corrupt'));
+    check('a cold restart scans durable rows once, not once per lookup', listCalls === beforeColdStart + 1, `${listCalls - beforeColdStart} scans`);
+    const warmAfterRestart = await restarted.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[1].secret, rooms[1].createdAt) }) }));
+    check('the rebuilt index is warm after one restart scan', warmAfterRestart.status === 200 && (await warmAfterRestart.json()).roomId === rooms[1].roomId && listCalls === beforeColdStart + 1, `${listCalls - beforeColdStart} scans`);
+
+    const beforeRolling = listCalls;
+    now += 9 * 90 * 1000;
+    for (const room of rooms) {
+      const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(room.secret, room.createdAt) }) }));
+      check('indexed lookup survives rolling TOTP windows', hit.status === 200 && (await hit.json()).roomId === room.roomId);
+    }
+    const rolledEdge = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: registryCodeAtStep(rooms[0].secret, rooms[0].createdAt, now, 3) }) }));
+    check('rolling maintenance preserves the forward validation edge', rolledEdge.status === 200 && (await rolledEdge.json()).roomId === rooms[0].roomId);
+    check('rolling the TOTP index does not rescan stored room rows', listCalls === beforeRolling, `${listCalls - beforeRolling} scans`);
+
+    let refreshedSecret = randomBase32Secret();
+    for (;;) {
+      const candidate = { secret: refreshedSecret, createdAt: now };
+      if (rooms.slice(1).every((other) => !codesOverlap(candidate, other, now))) break;
+      refreshedSecret = randomBase32Secret();
+    }
+    const refreshed = { ...rooms[0], secret: refreshedSecret, createdAt: now };
+    await reg.fetch(new Request('http://x/register', { method: 'POST', body: JSON.stringify(refreshed) }));
+    const refreshedHit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(refreshed.secret, refreshed.createdAt) }) }));
+    check('re-registering a refreshed anchor updates the lookup index', refreshedHit.status === 200 && (await refreshedHit.json()).roomId === refreshed.roomId);
+    const refreshedValid = registryCodesValidAt(refreshed.secret, refreshed.createdAt, now);
+    const staleCode = [...registryCodesValidAt(rooms[0].secret, rooms[0].createdAt, now)].find((code) => !refreshedValid.has(code));
+    const staleHit = staleCode
+      ? await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: staleCode }) }))
+      : null;
+    check('re-registering drops the room\'s stale codes from the lookup index', !!staleCode && staleHit?.status === 404);
+
+    now += 3601e3;
+    const expired = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[1].secret, rooms[1].createdAt) }) }));
+    check('expired rooms are never returned from the lookup index', expired.status === 404);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function runRegistryColdPagination() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const now = Date.now();
+  const roomId = uuid();
+  const secret = randomBase32Secret();
+  const createdAt = now;
+  const realList = ctx.storage.list.bind(ctx.storage);
+  let listCalls = 0;
+  ctx.storage.list = (opts) => {
+    listCalls++;
+    return realList(opts);
+  };
+  const registered = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: JSON.stringify({ roomId, secret, createdAt, expiresAt: now + 3600e3 }),
+  }));
+  check('registering a room does not cold-scan existing registry rows', registered.status === 200 && listCalls === 0, `${listCalls} scans`);
+  for (let i = 0; i < 513; i++) {
+    ctx.storage.map.set(`room:expired-${String(i).padStart(3, '0')}`, { secret, createdAt, expiresAt: now - 1 });
+  }
+  const originalSign = crypto.subtle.sign;
+  const realSign = originalSign.bind(crypto.subtle);
+  let hmacSigns = 0;
+  crypto.subtle.sign = async (...args) => {
+    hmacSigns++;
+    return realSign(...args);
+  };
+  const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(secret, createdAt) }) }));
+  crypto.subtle.sign = originalSign;
+  check('cold registry rebuild paginates large shards', hit.status === 200 && (await hit.json()).roomId === roomId && listCalls === 2, `${listCalls} scans`);
+  check('cold rebuild reuses write-path index entries instead of recomputing them', hmacSigns <= 7, `${hmacSigns} HMACs`);
+  check('cold registry rebuild sweeps expired rows across every page', ![...ctx.storage.map.keys()].some((key) => key.startsWith('room:expired-')));
+  const warm = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(secret, createdAt) }) }));
+  check('paginated cold rebuild is warm afterwards', warm.status === 200 && listCalls === 2, `${listCalls} scans`);
+}
+
+async function runRegistryRegistrationRaces() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const realNow = Date.now;
+  const now = realNow();
+  Date.now = () => now;
+  const realPut = ctx.storage.put.bind(ctx.storage);
+  try {
+    const roomId = uuid();
+    const secret = randomBase32Secret();
+    const firstCreatedAt = now - 4 * 90 * 1000;
+    const refreshedCreatedAt = now;
+    let releaseShortPut;
+    let firstShortSeen;
+    const firstShortPut = new Promise((resolve) => { releaseShortPut = resolve; });
+    const firstShortStarted = new Promise((resolve) => { firstShortSeen = resolve; });
+    let blockShortPut = true;
+    ctx.storage.put = async (key, value) => {
+      if (blockShortPut && key.startsWith('short:')) {
+        blockShortPut = false;
+        firstShortSeen();
+        await firstShortPut;
+      }
+      return realPut(key, value);
+    };
+
+    const firstRegister = reg.fetch(new Request('http://x/register', {
+      method: 'POST',
+      body: JSON.stringify({ roomId, secret, createdAt: firstCreatedAt, expiresAt: now + 3600e3 }),
+    }));
+    await firstShortStarted;
+    const refreshedRegisterPromise = reg.fetch(new Request('http://x/register', {
+      method: 'POST',
+      body: JSON.stringify({ roomId, secret, createdAt: refreshedCreatedAt, expiresAt: now + 3600e3 }),
+    }));
+    await sleep(10);
+    releaseShortPut();
+    const [initialRegister, refreshedRegister] = await Promise.all([firstRegister, refreshedRegisterPromise]);
+    check('overlapping room registrations both complete', initialRegister.status === 200 && refreshedRegister.status === 200);
+    check('the later registration wins durable room state', ctx.storage.map.get(`room:${roomId}`)?.createdAt === refreshedCreatedAt);
+    const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(secret, refreshedCreatedAt) }) }));
+    check('the lookup index cannot rewind to an older anchor after a registration race', hit.status === 200 && (await hit.json()).roomId === roomId);
+  } finally {
+    Date.now = realNow;
+    ctx.storage.put = realPut;
+  }
+}
+
 /** The router spends leased attempts locally: the 21st lookup from one IP
  *  still 429s, and the Registry is asked far less than once per request. */
 async function runRateLease() {
@@ -1272,6 +1536,38 @@ async function runRateLease() {
     body: JSON.stringify({ code: '123456' }),
   }), env);
   check('router rate limit stays per-IP', other.status !== 429, `got ${other.status}`);
+}
+
+async function runRegistryDayRollover() {
+  const realNow = Date.now;
+  let now = Date.UTC(2026, 0, 1, 23, 30, 0);
+  Date.now = () => now;
+  try {
+    const dayFor = (at) => new Date(at).toISOString().slice(0, 10);
+    const shards = new Map();
+    const shardFor = (name) => {
+      if (!shards.has(name)) shards.set(name, new Registry(new FakeCtx(), {}));
+      return shards.get(name);
+    };
+    const roomId = uuid();
+    const secret = randomBase32Secret();
+    const createdAt = now;
+    const createdShard = shardFor('registry-' + dayFor(createdAt));
+    await createdShard.fetch(new Request('http://x/register', {
+      method: 'POST',
+      body: JSON.stringify({ roomId, secret, createdAt, expiresAt: createdAt + 3 * 3600e3 }),
+    }));
+    now += 90 * 60 * 1000;
+    const env = { REGISTRY: { idFromName: (name) => name, get: shardFor } };
+    const hit = await worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': '198.51.100.30', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: codeFor(secret, createdAt) }),
+    }), env);
+    check('indexed lookup survives the UTC registry-shard rollover', hit.status === 200 && (await hit.json()).roomId === roomId, `status ${hit.status}`);
+  } finally {
+    Date.now = realNow;
+  }
 }
 
 /** Leases are per isolate and Cloudflare may spread one visitor's requests
@@ -1956,7 +2252,11 @@ await runGaplessRelay();
 await runGapFanoutStorage();
 await runGapEvictionRejoin();
 await runRegistry();
+await runRegistryIndexedLookup();
+await runRegistryColdPagination();
+await runRegistryRegistrationRaces();
 await runRateLease();
+await runRegistryDayRollover();
 await runRateLeaseIsolates();
 await runMetrics();
 await runUncaughtErrors();

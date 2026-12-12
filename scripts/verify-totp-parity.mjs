@@ -16,7 +16,7 @@
  *   node scripts/verify-totp-parity.mjs
  */
 import { createHash, createHmac, randomBytes } from 'node:crypto';
-import { totpAt as workerTotpAt, base32Encode } from '../worker/src/totp.ts';
+import { totpAt as workerTotpAt, totpSeries, base32Encode } from '../worker/src/totp.ts';
 import { sha1, hmacSha1, totpAt, base32Decode } from '../src/lib/totp-sha1.ts';
 
 let pass = 0;
@@ -74,7 +74,14 @@ for (let i = 0; i < 100; i += 1) {
 }
 ok('totpAt matches otpauth for 100 secrets and counters', otpBad === 0, `${100 - otpBad}/100`);
 
-// 5. A 16-byte base32 secret round-trips through the decoder.
+// 5. Indexed TOTP generation is bounded to small, exact counter ranges.
+const seriesSecret = base32Encode(new Uint8Array(randomBytes(16)));
+const wideSeriesRejected = await totpSeries(seriesSecret, 0, 40).then(() => false, () => true);
+ok('totpSeries rejects an unbounded counter range', wideSeriesRejected);
+const unsafeSeriesRejected = await totpSeries(seriesSecret, 2 ** 53, 2 ** 53 + 1).then(() => false, () => true);
+ok('totpSeries rejects counters outside exact integer range', unsafeSeriesRejected);
+
+// 6. A 16-byte base32 secret round-trips through the decoder.
 const round = base32Decode(base32Encode(new Uint8Array([0, 1, 2, 253, 254, 255])));
 ok('base32Decode reads what the Worker writes', Buffer.from(round).toString('hex') === '000102fdfeff',
   Buffer.from(round).toString('hex'));
