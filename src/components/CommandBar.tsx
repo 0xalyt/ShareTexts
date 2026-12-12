@@ -369,7 +369,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       ...(onSpace ? [
         {
           id: 'space-create', label: t('space.createCta'), group: t('command.group.actions'),
-          icon: <Clock className="w-4 h-4" />, keywords: 'temporary space shelf 7 days create share',
+          icon: <Clock className="w-4 h-4" />, keywords: 'temporary space shelf 30 days create share',
           run: () => onSpace('create'),
         },
         {

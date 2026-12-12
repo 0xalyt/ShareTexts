@@ -192,16 +192,16 @@ All other findings remain open and are the prioritized backlog for the next hard
 - The repository deployment configuration leaves `SPACE_BUCKET` commented out, so the fallback DO storage path is active in this configuration: `worker/wrangler.toml:42-47`; capabilities consequently advertise DO fallback whenever the bucket is absent: `worker/src/index.ts:254-258`.
 - Direct uploads below 90 MiB use the DO fallback when no R2 bucket exists: `worker/src/space.ts:1126-1152`; chunks are written into `fchunk:` keys by `storeDirectInDo`: `worker/src/space.ts:1056-1124`.
 - The per-space byte ceiling is enforced transactionally for individual chunk writes (`worker/src/space.ts:1021-1045`), but nothing limits how many independent Space DOs an attacker fills.
-- Spaces may live up to seven days (`worker/src/space.ts:65-69`), so filled storage persists rather than being immediately reclaimed.
+- Spaces may live up to 30 days (`worker/src/space.ts:65-69`), so filled storage persists rather than being immediately reclaimed.
 
 **Reproduction.**
 
 1. Create a space, then use direct uploads to fill it to its 256 MiB cap (for example two 90 MiB files plus one 76 MiB file).
 2. Repeat with new spaces. At the configured 40 space operations/minute/IP edge budget (`worker/src/registry.ts:65-72`), a complete create+fill cycle needs only about seven counted operations per space; bandwidth, not the operation budget, is the main constraint.
 3. Twenty filled spaces approximate the Cloudflare free-plan 5 GiB DO storage ceiling. On paid plans the attack converts directly into storage cost and can be scaled with more IPs.
-4. Because expiry can be seven days, the attacker does not need to sustain the full write rate continuously to keep storage occupied.
+4. Because expiry can be 30 days, the attacker does not need to sustain the full write rate continuously to keep storage occupied.
 
-**Impact.** Per-object caps only bound one space; they do not bound the attacker's aggregate footprint. A small number of filled spaces can exhaust the free-plan account storage allowance, while on paid plans the same behavior becomes direct operator cost for up to seven days per wave.
+**Impact.** Per-object caps only bound one space; they do not bound the attacker's aggregate footprint. A small number of filled spaces can exhaust the free-plan account storage allowance, while on paid plans the same behavior becomes direct operator cost for up to 30 days per wave.
 
 If an operator enables R2 later, the abuse shape changes rather than disappearing: R2 object bytes do not count toward the 256 MiB DO budget (`worker/src/space.ts:78-80`), multipart items can be up to about 4.5 TiB each (`worker/src/space.ts:85-87`), and there is still no cross-space owner/IP/account byte cap that includes R2 storage.
 
@@ -279,7 +279,7 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 2. Send REST requests with `Authorization: Bearer <token>` and any `x-device-key`.
 3. For the creator's `manageKey`, call creator-only close/delete-capable routes. For the normal token, list/download/add content until the expiry boundary.
 
-**Impact.** Up to seven days per space. Because the same token represents all members, the server cannot revoke only the compromised device or distinguish a legitimate token holder from a copied one. The server-side plaintext copy means a DO-storage exposure during the active lifetime also exposes the reusable credential, not only its hash.
+**Impact.** Up to 30 days per space. Because the same token represents all members, the server cannot revoke only the compromised device or distinguish a legitimate token holder from a copied one. The server-side plaintext copy means a DO-storage exposure during the active lifetime also exposes the reusable credential, not only its hash.
 
 **Assessment context.** The bearer-share model is deliberate, and the plaintext DO copy is explicitly there to support human-code joins. Those are product tradeoffs, but they remain concrete theft/replay costs.
 
@@ -361,7 +361,7 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 1. Scan random or dictionary-like space codes through `/space/join-code` (or use `/space-code/check` as an exact existence oracle).
 2. On a hit, read `x-space-token` and use it as a normal member bearer token until expiry.
 
-**Arithmetic.** The random-code space is about 2.8×10^11 entries. With 1,000 live spaces using random codes, one guess hits some space with probability about 1 in 282 million; one IP at 30 guesses/minute would need roughly 18 years in expectation, and even 100 IPs about 65 days. Population scanning becomes much more important only at large service scale: with 1,000,000 live random-code spaces, the expectation is about 282,000 guesses — roughly 6.5 days from one IP or 1.5 hours across 100 IPs. The nearer-term weakness is user selection: dictionary-like, calendar-like, repeated-character, or otherwise predictable eight-character codes can be far easier than the random-code model, and spaces can live up to seven days.
+**Arithmetic.** The random-code space is about 2.8×10^11 entries. With 1,000 live spaces using random codes, one guess hits some space with probability about 1 in 282 million; one IP at 30 guesses/minute would need roughly 18 years in expectation, and even 100 IPs about 65 days. Population scanning becomes much more important only at large service scale: with 1,000,000 live random-code spaces, the expectation is about 282,000 guesses — roughly 6.5 days from one IP or 1.5 hours across 100 IPs. The nearer-term weakness is user selection: dictionary-like, calendar-like, repeated-character, or otherwise predictable eight-character codes can be far easier than the random-code model, and spaces can live up to 30 days.
 
 **Impact.** A hit returns the active shared access token, so code scanning can become member-equivalent access to someone else's active space without receiving its link. Randomly generated codes are not trivially scanable at small populations, but weak chosen codes and large-scale/distributed scanning remain practical authorization concerns. This residual risk is acknowledged in `docs/THREAT-MODEL.md:114-124`; it remains a real bearer-capability weakness rather than a hypothetical misuse of links.
 

@@ -6,7 +6,7 @@
 
 - **Live rooms:** Open ShareTexts on both devices. Choose Send on one and Receive on the other, then enter the current six-digit code. You can also scan the QR code or open the room link. Keep both devices awake and online until the transfer finishes. Download the received file to keep a copy.
 - **Nearby:** Turn on visibility on the receiving device for 10 minutes. On the same network, look for that device in Nearby. The receiver has to accept the invitation. Use a code, QR scan, or link if the device does not appear.
-- **Temporary Spaces:** Leave text, links, and files for later. Content stays on the server for 6 hours to 7 days, or until the creator closes the space. Anyone with a working eight-character space code or link can join. Access ends at closure; deletion may need to retry.
+- **Temporary Spaces:** Leave text, links, and files for later. Content stays on the server for 6 hours to 30 days, or until the creator closes the space. Anyone with a working eight-character space code or link can join. Access ends at closure; deletion may need to retry.
 - **Hop:** Link your own devices and compare the four emoji before approving. Encrypted items can wait for a linked device to come online, with a 30-day expiry and a 190 MiB item limit.
 - **Saved Items:** Items you choose to save stay in that browser. They do not sync.
 

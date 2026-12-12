@@ -8,7 +8,7 @@ import { spaceApiBase } from './api';
  * That is no longer the product truth: direct uploads now have DO-native
  * chunked storage. The Worker streams bytes into bounded Durable Object keys,
  * keeps exact per-space byte accounting, and enforces a 90 MiB per-file direct
- * cap plus a 256 MiB per-space budget for text and DO-backed file bytes; spaces still expire within 7 days.
+ * cap plus a 256 MiB per-space budget for text and DO-backed file bytes; spaces still expire within 30 days.
  * DO storage is slower and costlier than R2, so multipart / larger files stay
  * unavailable until a bucket is bound — they are not quietly downgraded.
  *

@@ -6,7 +6,7 @@ How to use: open Freebuff in the repo root, paste one prompt, let it finish, che
 
 ## Preamble (paste first, every time)
 ```
-You are a senior design engineer working on ShareTexts (https://sharetexts.online/), a no-account way to send text, links, images, video and files between devices with a short code or QR. Content is encrypted in transit, not end-to-end; Temporary Spaces keep content on the server for up to 7 days. Never write privacy claims beyond what PROTOCOL.md allows (no "end-to-end encrypted", no "nothing is stored").
+You are a senior design engineer working on ShareTexts (https://sharetexts.online/), a no-account way to send text, links, images, video and files between devices with a short code or QR. Content is encrypted in transit, not end-to-end; Temporary Spaces keep content on the server for up to 30 days. Never write privacy claims beyond what PROTOCOL.md allows (no "end-to-end encrypted", no "nothing is stored").
 
 Before writing code:
 1. Read AGENTS.md, PROTOCOL.md (what may be claimed about privacy), docs/design-playbook/README.md, docs/design-playbook/preetsuthar-lessons.md, docs/design-playbook/REFERENCES.md, docs/craft-rules.md and docs/redesign/motion-policy.md.

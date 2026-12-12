@@ -2082,6 +2082,15 @@ async function runSpace() {
   const reCr = await space.fetch(H());
   check('DO re-create is 409', reCr.status === 409);
 
+  const sidMonth = uuid();
+  const monthSpace = new Space(new FakeCtx(), env);
+  const month = 30 * 24 * 3600_000;
+  const monthCreate = await monthSpace.fetch(new Request('https://internal/space/' + sidMonth + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-key': 'wk' }, body: JSON.stringify({ durationMs: month }) }));
+  const monthJson = await monthCreate.json();
+  check('DO accepts a one-month Space lifetime', monthCreate.status === 200 && monthJson.expiresAt - monthJson.createdAt === month, `${monthCreate.status}`);
+  const overMonth = await new Space(new FakeCtx(), env).fetch(new Request('https://internal/space/' + uuid() + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-key': 'wk' }, body: JSON.stringify({ durationMs: 31 * 24 * 3600_000 }) }));
+  check('DO rejects a lifetime beyond one month', overMonth.status === 400, `${overMonth.status}`);
+
   const T = crj.token, M = crj.manageKey;
   const join = (t) => space.fetch(new Request('https://internal/space/' + sid + '/join', { method: 'POST', headers: { ...bearer(t), 'content-type': 'application/json' }, body: '{}' }));
   const creatorJoin = await join(M);

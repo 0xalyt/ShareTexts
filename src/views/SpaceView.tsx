@@ -37,34 +37,21 @@ import { TriLineGlyph } from '../components/TriLineGlyph';
 import { ShareMenu } from '../components/ShareMenu';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
+import type { CSSProperties } from 'react';
 import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { spaceShareLink, localCreds, localCode, joinSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
 import { normalizeSpaceCode, formatSpaceCode, isValidSpaceCode, generateSpaceCode, CODE_LENGTH } from '../lib/space/spaceCode';
 import type { SpaceItem } from '../lib/space/types';
-import { closingTime, remainingShort, urgencyTier } from '../lib/space/time';
+import { closingWhen, remainingShort, urgencyTier } from '../lib/space/time';
 import { isRunningOut } from '../lib/space/lifetime';
 import { reminderSupport, requestReminderPermission, enableReminder } from '../lib/space/reminders';
+import { SPACE_DURATIONS } from '../lib/space/constants';
 
 
 
 const HOUR = 3_600_000;
-const DURATIONS: Array<{ ms: number; label: string }> = [
-  { ms: 6 * HOUR, label: '6h' },
-  { ms: 12 * HOUR, label: '12h' },
-  { ms: 24 * HOUR, label: '1d' },
-  { ms: 2 * 24 * HOUR, label: '2d' },
-  { ms: 3 * 24 * HOUR, label: '3d' },
-  { ms: 5 * 24 * HOUR, label: '5d' },
-  { ms: 7 * 24 * HOUR, label: '7d' },
-];
 
-function humanDuration(ms: number): string {
-  const h = ms / HOUR;
-  if (h < 24) return `${h}h`;
-  return `${ms / (24 * HOUR)}d`;
-}
-void humanDuration;
 
 function isUrlLike(s: string): boolean {
   return /^https?:\/\/\S+$/i.test(s.trim());
@@ -105,8 +92,8 @@ function Countdown({ expiresAt, now, createdAt }: { expiresAt: number; now: numb
         <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="2" opacity=".2" />
         <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="2" pathLength="1" strokeDasharray={`${fraction} 1`} strokeLinecap="round" />
       </svg>
-      <span className="truncate">{t('space.closesIn', { time: remainingShort(left) })}</span>
-      <span className="hidden shrink-0 whitespace-nowrap sm:inline text-apple-ink-muted dark:text-white/65">· {closingTime(lang, expiresAt)}</span>
+      <span className="truncate">{t('space.closesIn', { time: remainingShort(left, lang) })}</span>
+      <span className="hidden shrink-0 whitespace-nowrap sm:inline text-apple-ink-muted dark:text-white/65">· {closingWhen(lang, expiresAt)}</span>
     </span>
   );
 }
@@ -539,6 +526,8 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
     }
   };
 
+  const closesAt = Date.now() + duration;
+
   return (
     <OverlaySheet open={open} onClose={onClose} label={t('space.createHeading')} maxWidth={460} testId="space-create" returnFocusTo={returnFocusTo}>
       <h2 className="text-[17px] font-medium text-apple-ink dark:text-white tracking-[-0.01em]">{t('space.createHeading')}</h2>
@@ -587,21 +576,49 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
             Keep the selected lifetime visible before the create action. */}
         <fieldset className="mt-5" data-testid="space-create-duration">
           <legend className="text-[13px] font-medium text-apple-ink dark:text-white/80">{t('space.durationLabel')}</legend>
-          <select
-            aria-label={t('space.durationLabel')}
-            name="space-duration"
-            value={duration}
-            onChange={e => setDuration(Number(e.target.value))}
-            className="mt-2 w-full min-h-[48px] rounded-[12px] border border-apple-divider bg-white px-3 text-[16px] text-apple-ink dark:border-white/10 dark:bg-surface-dark dark:text-white focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            {DURATIONS.map(d => (
-              <option key={d.ms} value={d.ms}>
-                {new Intl.NumberFormat(lang, { style: 'unit', unit: d.ms >= 24 * HOUR ? 'day' : 'hour', unitDisplay: 'long' }).format(d.ms >= 24 * HOUR ? d.ms / (24 * HOUR) : d.ms / HOUR)}
-              </option>
-            ))}
-          </select>
-          <p className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/60" aria-live="polite">
-            {t('space.closesIn', { time: remainingShort(duration) })} · {closingTime(lang, Date.now() + duration)}
+          {(() => {
+            const index = Math.max(0, SPACE_DURATIONS.indexOf(duration));
+            const progress = (index / Math.max(1, SPACE_DURATIONS.length - 1)) * 100;
+            const unitFor = (ms: number) => new Intl.NumberFormat(lang, {
+              style: 'unit',
+              unit: ms >= 24 * HOUR ? 'day' : 'hour',
+              unitDisplay: 'narrow',
+            }).format(ms >= 24 * HOUR ? ms / (24 * HOUR) : ms / HOUR);
+            const selected = new Intl.NumberFormat(lang, {
+              style: 'unit',
+              unit: duration >= 24 * HOUR ? 'day' : 'hour',
+              unitDisplay: 'long',
+            }).format(duration >= 24 * HOUR ? duration / (24 * HOUR) : duration / HOUR);
+            return (
+              <>
+                <div className="mt-3 flex items-end justify-between gap-3">
+                  <output htmlFor="space-duration" className="text-[22px] font-medium tracking-[-0.02em] tabular-nums text-apple-ink dark:text-white">{selected}</output>
+                  <span className="pb-0.5 text-[12px] tabular-nums text-apple-ink-muted dark:text-white/55">{closingWhen(lang, closesAt)}</span>
+                </div>
+                <input
+                  id="space-duration"
+                  aria-label={t('space.durationLabel')}
+                  aria-valuetext={`${selected} — ${closingWhen(lang, closesAt)}`}
+                  name="space-duration"
+                  type="range"
+                  min={0}
+                  max={SPACE_DURATIONS.length - 1}
+                  step={1}
+                  value={index}
+                  onChange={e => setDuration(SPACE_DURATIONS[Number(e.target.value)] ?? duration)}
+                  className="space-duration-slider mt-1 w-full"
+                  style={{ '--space-duration-progress': `${progress}%` } as CSSProperties}
+                  data-testid="space-duration-slider"
+                />
+                <div className="flex justify-between text-[11px] font-medium text-apple-ink-muted dark:text-white/50" aria-hidden="true">
+                  <span>{unitFor(SPACE_DURATIONS[0])}</span>
+                  <span>{unitFor(SPACE_DURATIONS[SPACE_DURATIONS.length - 1])}</span>
+                </div>
+              </>
+            );
+          })()}
+          <p className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/60">
+            {t('space.closesIn', { time: remainingShort(duration, lang) })} · {closingWhen(lang, closesAt)}
           </p>
           <p className="mt-2 text-[12px] text-apple-ink-muted dark:text-white/65">{t('space.durationMax')}</p>
         </fieldset>

@@ -1669,3 +1669,64 @@ body:has(.st-room) .st-offline-floating {
   28%  { opacity: 0.9;  transform: scale(1.05); }
   100% { opacity: 0;    transform: scale(2.3); }
 }
+
+/* Temporary Space lifetime: a native range control keeps keyboard, touch,
+   screen-reader and RTL behavior while the track communicates progress. */
+.space-duration-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 44px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  box-sizing: border-box;
+  padding-inline: 13px;
+}
+.space-duration-slider:focus-visible {
+  outline: 2px solid var(--focus, #0a84ff);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+.space-duration-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-brand) 0 var(--space-duration-progress, 0%), rgba(120, 120, 128, 0.22) var(--space-duration-progress, 0%) 100%);
+}
+[dir="rtl"] .space-duration-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to left, var(--color-brand) 0 var(--space-duration-progress, 0%), rgba(120, 120, 128, 0.22) var(--space-duration-progress, 0%) 100%);
+}
+.space-duration-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.10);
+}
+.space-duration-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.22);
+}
+.space-duration-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-brand);
+}
+.space-duration-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.10);
+}
+.space-duration-slider:active::-webkit-slider-thumb {
+  transform: scale(1.06);
+}
+@media (prefers-reduced-motion: reduce) {
+  .space-duration-slider:active::-webkit-slider-thumb { transform: none; }
+}

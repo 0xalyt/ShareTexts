@@ -145,7 +145,7 @@ of them is a product-critical regression.
 5. **Hop is a choice, not a trap**: pending joins can be withdrawn; waiting
    state survives sheet close/reopen and reload on both inviter and joiner
    sides; a withdrawn join stops haunting the inviter.
-6. **Spaces truth**: server-backed, content retained up to 7 days, files
+6. **Spaces truth**: server-backed, content retained up to 30 days, files
    supported per the §3 storage model. Every member must be able to see and
    share the space code (the `codeBySpace` mirror in join responses). A broken
    space link must say which side of the link/token flow failed, not one
@@ -171,7 +171,7 @@ on a quiet machine before concluding anything.
   in transit. The zero-knowledge claim is scoped to **Circles only** (server
   cannot read Circle ciphertext) — never extend it to rooms or spaces.
 - **Never write "nothing is stored"** or equivalent. Temporary Spaces store
-  content server-side until closed or expiry (up to 7 days). Saved items live
+  content server-side until closed or expiry (up to 30 days). Saved items live
   in the user's browser.
 - Never claim DDoS-proof, unhackable, or absolute security anything. You may
   describe concrete mechanisms factually (rate limits, quotas, encryption in
@@ -182,7 +182,7 @@ on a quiet machine before concluding anything.
   self-tests. It must stay green.
 - Trust pills/facts on the landing page must be **verifiable by a skeptic**:
   "No account", "Nothing to install", "Nearby is opt-in", "Spaces expire within
-  7 days" — that is the caliber of every claim.
+  30 days" — that is the caliber of every claim.
 
 ---
 

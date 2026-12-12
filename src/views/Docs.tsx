@@ -150,7 +150,7 @@ function NearbySection() {
 function SpacesSection() {
   return <Chapter title="Leave content in a Temporary Space" intro="Use a space when people will open it at different times. Unlike a live room, its content is stored on the server.">
     <Steps items={[
-      { title: 'Create a space', text: 'Open the space creation page. Choose or generate an eight-character code and choose a lifetime, from 6 hours to 7 days.' },
+      { title: 'Create a space', text: 'Open the space creation page. Choose or generate an eight-character code and choose a lifetime, from 6 hours to 30 days.' },
       { title: 'Share its code or link', text: 'Give the invitation only to people you want in the space. They can open the space join page and enter the eight-character code.' },
       { title: 'Add content and save copies', text: 'Members can add text, links, and files. Files up to 90 MiB each work through the built-in storage path; larger multipart uploads depend on object-storage configuration. Copy anything you need before the space closes. The creator does not need to keep a tab open.' },
     ]} />
@@ -197,7 +197,7 @@ function PrivacySection() {
     <h3>Live rooms: share while both devices are open</h3>
     <p>Transfers are encrypted while they travel. When devices cannot connect directly, ShareTexts passes the encrypted data between them and may hold parts briefly while a device reconnects. The service has the room secret and could read data it passes along. It does not keep a room history you can open later.</p>
     <h3>Temporary Spaces: stored for later</h3>
-    <p>Space content is stored on the server for the chosen lifetime, from 6 hours to 7 days, or until the creator closes it. Anyone with a working space code or link can join. Closure ends access; deletion runs afterward.</p>
+    <p>Space content is stored on the server for the chosen lifetime, from 6 hours to 30 days, or until the creator closes it. Anyone with a working space code or link can join. Closure ends access; deletion runs afterward.</p>
     <h3>Hop: items wait for linked devices</h3>
     <p>Your browser encrypts each item before sending it. ShareTexts stores the encrypted copy and delivery information but does not have the key to read the item. Waiting items expire after 30 days.</p>
     <h3>The cryptography in plain words</h3>

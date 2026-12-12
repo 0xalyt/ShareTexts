@@ -452,7 +452,7 @@ destroys only that pair's links.
 
 A **Temporary Space** is a SERVER-BACKED shared shelf — not a WebRTC room that
 stays open. Contents persist independently of any browser; the space closes
-itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
+itself at a precise, server-authoritative `expiresAt` (6h → 30d, absolute).
 
 ### Deployment topology
 - **Worker**: one SQLite Durable Object per space (`SPACES` binding) holds
@@ -480,7 +480,7 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
   (creator). The Worker stores the manage key as a SHA-256 hash and the access
   token in plaintext while the space is active so a code join can return it.
   Per-device identity is `pid = sha256(tokenHash + '.' + deviceKey)`. These
-  spaces keep the old contract and age out within the normal seven-day cap.
+  spaces keep the old credential contract and age out within their configured lifetime.
 - Permissions in both generations: members add content, remove THEIR OWN
   items, download, copy; the creator additionally removes any item and closes
   early. No other roles.
@@ -513,7 +513,7 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
   delete objects (batched), wipe all state, retry on failure. Logical closure
   is precise; physical cleanup is background work.
 - One push reminder per space per subscribed device, at a lifetime-scaled
-  offset (6h→1h, 12h→3h, 1d→6h … 7d→24h; `reminderOffsetFor`), sent via the
+  offset (6h→1h, 12h→3h, 1d→6h … 7d or longer→24h; `reminderOffsetFor`), sent via the
   Worker's VAPID Web Push. Dead subscriptions are pruned. Push is a
   convenience: the in-app countdown always works, and unsupported contexts
   say "Reminders aren't available here" instead of promising.

@@ -2676,7 +2676,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             <ListRow
               key={r.spaceId}
               title={r.name}
-              subtitle={t('space.closesIn', { time: remainingShortOf(r.expiresAt - nowTick) })}
+              subtitle={t('space.closesIn', { time: remainingShortOf(r.expiresAt - nowTick, lang) })}
               leading={<Clock3 className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
               onClick={() => { window.location.href = `/space/${r.spaceId}`; }}
             />

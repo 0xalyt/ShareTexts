@@ -291,7 +291,7 @@ const docsMain = `
             <li>Download the file on the receiving device. Check the copy before deleting the original.</li>
           </ol>
           <h2>Leave content for later</h2>
-          <p><a href="/guides/temporary-spaces.html">Temporary Spaces</a> store text, links, and files on the server for 6 hours to 7 days, or until the creator closes them. Anyone with a working eight-character code or link can join at <a href="/space/join">the space join page</a>. Copy what you need before closure.</p>
+          <p><a href="/guides/temporary-spaces.html">Temporary Spaces</a> store text, links, and files on the server for 6 hours to 30 days, or until the creator closes them. Anyone with a working eight-character code or link can join at <a href="/space/join">the space join page</a>. Copy what you need before closure.</p>
           <h2>Share with linked devices</h2>
           <p>Hop links your own devices. Compare the four emoji on both screens before approving a link. The browser encrypts items before upload; encrypted copies wait in a server mailbox with a 30-day item lifetime. This is not permanent storage.</p>
           <h2>When a connection fails</h2>

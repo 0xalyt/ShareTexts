@@ -54,6 +54,20 @@ try {
   const optOpen = await A.page.locator('[data-testid="space-create-optional"]').evaluate(el => el.open);
   ok('create: advanced options collapsed by default', optOpen === false);
 
+  const slider = A.page.locator('[data-testid="space-duration-slider"]');
+  ok('create: duration selection is a slider', await slider.isVisible());
+  const durationOutput = () => A.page.locator('[data-testid="space-create-duration"] output').textContent();
+  ok('create: one day remains the default lifetime', /1 day/.test((await durationOutput()) || ''), await durationOutput());
+  await slider.focus();
+  await A.page.keyboard.press('End');
+  ok('create: slider reaches the one-month maximum', /30 days/.test((await durationOutput()) || ''), await durationOutput());
+  const monthCloseText = (await A.page.locator('[data-testid="space-create-duration"] p').first().textContent()) || '';
+  ok('create: month closing time includes the calendar date', /[A-Z][a-z]{2}\s+\d{1,2}/.test(monthCloseText), monthCloseText);
+  await A.page.keyboard.press('Home');
+  await A.page.keyboard.press('ArrowRight');
+  await A.page.keyboard.press('ArrowRight');
+  ok('create: slider returns precisely to one day', /1 day/.test((await durationOutput()) || ''), await durationOutput());
+
   await A.page.locator('[data-testid="space-code-generate"]').click();
   const gen = await A.page.inputValue('[data-testid="space-code-input"]');
   ok('create: generate fills a 4+4 formatted code', /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(gen), gen);

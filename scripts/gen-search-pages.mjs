@@ -25,14 +25,14 @@ const REVIEWED_LABEL = '12 December 2026';
 
 const transferConstraints = [
   ['Live room', 'Both devices need internet access and an open browser tab at the same time.', 'Practical file size depends on the browser, device memory, available storage, and connection. There is no server-side message history to reopen.'],
-  ['Temporary Space', 'The server stores content for 6 hours to 7 days, or until the creator closes it.', 'Text items can be up to 512 KiB. Built-in file uploads can be up to 90 MiB each; larger multipart uploads depend on object-storage configuration.'],
+  ['Temporary Space', 'The server stores content for 6 hours to 30 days, or until the creator closes it.', 'Text items can be up to 512 KiB. Built-in file uploads can be up to 90 MiB each; larger multipart uploads depend on object-storage configuration.'],
   ['Hop', 'Browser-encrypted items can wait up to 30 days for your own linked devices.', 'Each item can be up to 190 MiB. Hop is not for sending to arbitrary recipients.'],
   ['Saved Items', 'Saving is explicit and happens only in the browser where you save.', 'Saved copies do not sync and have no automatic expiry.'],
 ];
 
 const commonFaq = [
   ['How large can the file be?', 'Live transfer size depends on the browser, device memory, available storage, and connection quality. Try a small file first. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each.'],
-  ['Can the other device open it later?', 'A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 7 days or until the creator closes it.'],
+  ['Can the other device open it later?', 'A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 30 days or until the creator closes it.'],
 ];
 
 const commonRelated = [
@@ -225,7 +225,7 @@ const PAGES = [
     compareHeaders: ['Method', 'Where the text waits', 'Best use'],
     compare: [
       ['ShareTexts live room', 'No server-side message history to reopen; both devices are present', 'Copying a link, note, command, or snippet right now'],
-      ['ShareTexts Temporary Space', 'On the ShareTexts server for 6 hours to 7 days or until closed', 'Text or links several people may open later'],
+      ['ShareTexts Temporary Space', 'On the ShareTexts server for 6 hours to 30 days or until closed', 'Text or links several people may open later'],
       ['ShareTexts Hop', 'Browser-encrypted on the server for up to 30 days while waiting for linked devices', 'Sending text between your own devices when one is offline'],
       ['Email or chat yourself', 'In that email or chat account until you delete it', 'Occasional text where retention and account sign-in do not matter'],
       ['Cloud notes', 'In the note provider account and sync service', 'Documents you intentionally want synchronized and editable'],
@@ -267,7 +267,7 @@ const PAGES = [
       ['Across different networks', 'Current pages describe linked devices and optional stored links', 'Temporary public rooms and persistent pairing can cross networks', 'Room codes, QR codes, and links work across networks when both devices are online'],
       ['If direct connection fails', 'Current pages say the transfer is not silently relayed', 'The documentation describes TURN fallback for some paired/NAT situations', 'Encrypted data can use the relay; the service has the room secret and could read routed data'],
       ['Text and links', 'Primarily presented around files', 'Supports messages as well as files', 'Text, links, photos, videos, audio, and files share one composer'],
-      ['Open later', 'Optional LimeWire links can wait for a recipient', 'Live transfer remains the center of the product', 'Temporary Spaces are server-backed for 6 hours to 7 days; Hop can wait up to 30 days for linked devices'],
+      ['Open later', 'Optional LimeWire links can wait for a recipient', 'Live transfer remains the center of the product', 'Temporary Spaces are server-backed for 6 hours to 30 days; Hop can wait up to 30 days for linked devices'],
       ['Self-hosting', 'Classic Snapdrop source remains available; current hosted pairing server is not the same thing', 'Open-source self-hosting is a core reason to choose it', 'Use the hosted product; do not choose ShareTexts when self-hosting is the requirement'],
     ],
     steps: flow('the first device', 'the second device'),

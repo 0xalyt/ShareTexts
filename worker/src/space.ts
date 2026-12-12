@@ -21,7 +21,7 @@ import { hexOf } from '../../src/lib/binaryUtils';
  * than object storage and bills per GB-month. The cost is therefore bounded
  * four ways — one direct upload may not exceed DIRECT_UPLOAD_MAX, text and
  * DO chunks share SPACE_CONTENT_BYTES_MAX, item rows are capped, and every
- * space still dies within 7 days with full chunk cleanup. Multipart and larger
+ * space still dies within 30 days with full chunk cleanup. Multipart and larger
  * files remain honestly locked until R2 is available; they are not smuggled
  * into DO storage.
  *
@@ -31,7 +31,7 @@ import { hexOf } from '../../src/lib/binaryUtils';
  *     ongoing authority is an ECDSA proof of possession from that device.
  *     Creator power is the creator member role, not a manage key.
  *   · Legacy v1 Spaces keep the original access-token/manage-key bearer
- *     contract and age out within the normal seven-day lifetime.
+ *     contract and age out within their configured lifetime.
  *   · Creator-only operations (close space, rotate enrolment, remove devices
  *     or any item) require creator authority. Members can add content, remove
  *     THEIR OWN items, copy, download, subscribe to reminders.
@@ -58,11 +58,12 @@ import { hexOf } from '../../src/lib/binaryUtils';
  * authorization and device identity across hibernation wakes.
  */
 
-export const SPACE_TTL_CAP = 7 * 24 * 60 * 60 * 1000;          // hard max: 7 days
+export const SPACE_TTL_CAP = 30 * 24 * 60 * 60 * 1000;         // hard max: one month
 export const SPACE_DURATIONS: number[] = [
   6 * 60 * 60 * 1000, 12 * 60 * 60 * 1000, 1 * 24 * 60 * 60 * 1000,
   2 * 24 * 60 * 60 * 1000, 3 * 24 * 60 * 60 * 1000,
   5 * 24 * 60 * 60 * 1000, 7 * 24 * 60 * 60 * 1000,
+  14 * 24 * 60 * 60 * 1000, 21 * 24 * 60 * 60 * 1000, 30 * 24 * 60 * 60 * 1000,
 ];
 const TEXT_MAX = 512 * 1024;                  // text items live in DO state
 const TEXT_REQUEST_BYTES = 1024 * 1024 + 8192; // JSON transport cap for a 512 KiB item plus ordinary escaping
@@ -75,7 +76,7 @@ const SPACE_CHUNK_BYTES = 1024 * 1024;        // matches Circle's sealed-chunk s
  *  object bytes are not DO isolate/storage pressure and stay governed by R2. */
 const SPACE_CONTENT_BYTES_MAX = 256 * 1024 * 1024;
 /** Logical item rows, including unfinished uploads. Product batches are
- *  commonly ~20 files; 500 leaves weeks of ordinary notes/photos in a 7-day
+ *  commonly ~20 files; 500 leaves weeks of ordinary notes/photos in a 30-day
  *  space while bounding per-row metadata that a byte counter cannot see. */
 const SPACE_ITEMS_MAX = 500;
 const R2_PART_MIN = 8 * 1024 * 1024;          // 8 MiB parts → ≤10k parts ≈ 80 GiB; grows for bigger files
@@ -248,7 +249,8 @@ interface SpaceState {
   reminderAt: number;
   reminderSent: boolean;
   /** Present on spaces created after aggregate quota enforcement. Pre-upgrade
-   *  spaces keep their original contract and age out within the 7-day TTL. */
+   *  spaces keep their original contract and age out under the lifetime they
+   *  were created with. */
   quotaV?: number;
 }
 
