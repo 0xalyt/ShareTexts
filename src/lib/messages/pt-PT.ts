@@ -243,6 +243,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'action.save': 'Guardar',
   'action.download': 'Transferir',
   'action.copy': 'Copiar',
+  'action.share': 'Partilhar',
   'msg.copy': 'Copiar',
   // Landing: open a second browser and explore an expiring example.
   "home.browser.heading": "Funciona em navegadores modernos",

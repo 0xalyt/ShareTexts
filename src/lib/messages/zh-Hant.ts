@@ -287,6 +287,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'action.save': '儲存',
   'action.download': '下載',
   'action.copy': '複製',
+  'action.share': '分享',
   'msg.copy': '複製',
   // Landing: open a second browser and explore an expiring example.
   "home.browser.heading": "適用於現代瀏覽器",
