@@ -110,6 +110,46 @@
   ]
 }
   </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Is PairDrop better for self-hosting?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes. PairDrop is open-source and documents Docker and Node.js deployment. Choose it when self-hosting or controlling the transfer infrastructure is the main requirement; ShareTexts is the hosted browser product in this comparison."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can ShareTexts connect devices on different networks?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "Yes, when both devices have internet access. Use a six-digit code, QR scan, or room link. Nearby is different: it is opt-in, same-network-only, and lasts 10 minutes unless turned on again."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does either tool keep files for later?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ShareTexts can: Temporary Spaces keep server-backed content for 6 hours to 7 days or until closed, and Hop items can wait up to 30 days for your linked devices. PairDrop is centered on live transfer; check the instance you use before relying on anything beyond that."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can ShareTexts read routed live-room data?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "It could. Live rooms are encrypted in transit. ShareTexts sends directly when it can; otherwise encrypted data passes through its servers, and the service has the room secret and could read routed data."
+      }
+    }
+  ]
+}
+  </script>
   <link rel="stylesheet" href="/guides/_template.css" />
 </head>
 <body>
@@ -193,6 +233,16 @@
       <h3>Choose PairDrop if…</h3>
       <p>You want self-hosting control, automatic local-network discovery, or PairDrop's open-source code and deployment model.</p>
     </div>
+
+    <h2>Questions before you choose</h2>
+    <h3>Is PairDrop better for self-hosting?</h3>
+    <p>Yes. PairDrop is open-source and documents Docker and Node.js deployment. Choose it when self-hosting or controlling the transfer infrastructure is the main requirement; ShareTexts is the hosted browser product in this comparison.</p>
+    <h3>Can ShareTexts connect devices on different networks?</h3>
+    <p>Yes, when both devices have internet access. Use a six-digit code, QR scan, or room link. Nearby is different: it is opt-in, same-network-only, and lasts 10 minutes unless turned on again.</p>
+    <h3>Does either tool keep files for later?</h3>
+    <p>ShareTexts can: Temporary Spaces keep server-backed content for 6 hours to 7 days or until closed, and Hop items can wait up to 30 days for your linked devices. PairDrop is centered on live transfer; check the instance you use before relying on anything beyond that.</p>
+    <h3>Can ShareTexts read routed live-room data?</h3>
+    <p>It could. Live rooms are encrypted in transit. ShareTexts sends directly when it can; otherwise encrypted data passes through its servers, and the service has the room secret and could read routed data.</p>
 
     <div style="text-align:center; margin: 40px 0;"><a href="/" class="cta">Try ShareTexts Free →</a></div>
 

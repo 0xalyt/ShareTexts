@@ -108,6 +108,46 @@
   ]
 }
   </script>
+  <script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  "mainEntity": [
+    {
+      "@type": "Question",
+      "name": "Which tool works without internet access?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "LocalSend native apps can work on a local network without internet access. ShareTexts needs internet access because the hosted service connects the room. The official LocalSend web version must also load before the local transfer can begin."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Which is easier on a guest or locked-down computer?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ShareTexts is usually easier because the browser workflow needs no install or account. LocalSend Web also runs in a browser, but both devices still need the same local network; native LocalSend apps need installation."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Can ShareTexts replace LocalSend offline?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "No. Use LocalSend, built-in Apple sharing, Quick Share, or a cable when the devices cannot reach the internet. ShareTexts live rooms need both devices online at the same time."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "Does either tool keep files for later?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ShareTexts can: Temporary Spaces keep server-backed content for 6 hours to 7 days or until closed, and Hop items can wait up to 30 days for your linked devices. LocalSend is centered on direct local delivery rather than server-held later pickup."
+      }
+    }
+  ]
+}
+  </script>
   <link rel="stylesheet" href="/guides/_template.css" />
 </head>
 <body>
@@ -135,7 +175,7 @@
     <div class="vs-card">
       <div>
         <div class="tool-name">ShareTexts</div>
-        <div class="tool-desc">Browser-based. No installation. Works across any network. Pairing-code based.</div>
+        <div class="tool-desc">Browser-based. No installation. Works across networks when both devices have internet access. Pairing-code based.</div>
       </div>
       <div>
         <div class="tool-name">LocalSend</div>
@@ -189,6 +229,16 @@
       <h3>Choose LocalSend if…</h3>
       <p>Both devices are on the same local network and you want an open-source offline transfer, especially through its native apps.</p>
     </div>
+
+    <h2>Questions before you choose</h2>
+    <h3>Which tool works without internet access?</h3>
+    <p>LocalSend native apps can work on a local network without internet access. ShareTexts needs internet access because the hosted service connects the room. The official LocalSend web version must also load before the local transfer can begin.</p>
+    <h3>Which is easier on a guest or locked-down computer?</h3>
+    <p>ShareTexts is usually easier because the browser workflow needs no install or account. LocalSend Web also runs in a browser, but both devices still need the same local network; native LocalSend apps need installation.</p>
+    <h3>Can ShareTexts replace LocalSend offline?</h3>
+    <p>No. Use LocalSend, built-in Apple sharing, Quick Share, or a cable when the devices cannot reach the internet. ShareTexts live rooms need both devices online at the same time.</p>
+    <h3>Does either tool keep files for later?</h3>
+    <p>ShareTexts can: Temporary Spaces keep server-backed content for 6 hours to 7 days or until closed, and Hop items can wait up to 30 days for your linked devices. LocalSend is centered on direct local delivery rather than server-held later pickup.</p>
 
     <div style="text-align:center; margin: 40px 0;"><a href="/" class="cta">Try ShareTexts Free →</a></div>
 
