@@ -1215,6 +1215,9 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
                     item={item}
                     spaceId={spaceId}
                     mine={!!myPid && item.addedBy === myPid}
+                    // Download parity is intentional; removal is not. Members
+                    // remove only their own items, while the creator may remove
+                    // any item (PROTOCOL §Temporary Spaces, access model).
                     canRemove={!!myPid && (item.addedBy === myPid || canClose)}
                     onCopy={async (it) => {
                       try { await navigator.clipboard.writeText(it.text || ''); } catch { showNotice(t('composer.copyFailed')); }
