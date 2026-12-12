@@ -115,7 +115,7 @@
           "name": "ShareTexts",
           "alternateName": "ShareTexts",
           "url": "https://sharetexts.online/",
-          "description": "Move text, links, photos, and files between any two devices. No app, no account. Pair, send, done. Live rooms for handoffs. Temporary Spaces store text and links for later.",
+          "description": "Move text, links, photos, videos, and files between devices in a browser. No app or account. Live rooms handle present devices; Temporary Spaces are server-backed for later; Hop links your own devices.",
           "applicationCategory": "UtilitiesApplication",
           "operatingSystem": "Any modern browser with WebRTC support",
           "browserRequirements": "Requires a supported browser and an internet connection",
@@ -128,9 +128,11 @@
             "Six-digit live pairing code",
             "QR code pairing",
             "Shareable room links",
-            "Transfer text, links, photos, videos, audio, and any file",
-            "Encrypted transfers — direct when possible, relay otherwise",
-            "Works between iPhone, Android, Windows, macOS, and Linux"
+            "Transfer text, links, photos, videos, audio, and files",
+            "Live transfers encrypted in transit — direct when possible, encrypted relay otherwise",
+            "Temporary Spaces for server-backed text, links, and files for 6 hours to 7 days",
+            "Hop browser-encrypted items up to 190 MiB for linked devices",
+            "Works between iPhone, Android, Windows, macOS, Linux, and ChromeOS"
           ],
           "offers": {
             "@type": "Offer",
@@ -140,6 +142,38 @@
           "publisher": {
             "@id": "https://sharetexts.online/#organization"
           }
+        },
+        {
+          "@type": "FAQPage",
+          "@id": "https://sharetexts.online/#faq",
+          "isPartOf": { "@id": "https://sharetexts.online/#website" },
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What can I send?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Text, links and any file type, including photos, videos, PDFs and archives. Files keep their original quality." }
+            },
+            {
+              "@type": "Question",
+              "name": "Do both devices need to be online?",
+              "acceptedAnswer": { "@type": "Answer", "text": "For Send and Receive, keep ShareTexts open on both devices. To leave content for later, use a Space instead." }
+            },
+            {
+              "@type": "Question",
+              "name": "Is it free?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes. No account and no subscription. There is nothing to install either." }
+            },
+            {
+              "@type": "Question",
+              "name": "Does my device work?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Any phone, tablet, laptop or desktop with a current Chrome, Edge, Firefox, Safari or Samsung Internet." }
+            },
+            {
+              "@type": "Question",
+              "name": "Is it private and safe?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details." }
+            }
+          ]
         },
         {
           "@type": "WebSite",
@@ -456,29 +490,38 @@
             <li><strong>Send anything</strong> — text, links, photos, videos, audio, any file, arriving as the original bytes.</li>
             <li><strong>Receive it on the other device</strong> — then close the room. Copies you save remain on your device.</li>
           </ol>
+          <h2>Exact sharing modes and limits</h2>
+          <ul>
+            <li><strong>Live rooms:</strong> both devices need internet access and an open browser tab at the same time. Practical file size depends on the browser, device memory, available storage, and connection. There is no server-side message history to reopen.</li>
+            <li><strong>Temporary Spaces:</strong> the server stores text, links, and files for 6 hours to 7 days, or until the creator closes the space. Text items can be up to 512 KiB; built-in file uploads can be up to 90 MiB each.</li>
+            <li><strong>Hop:</strong> link your own devices and compare the four emoji before approving. Browser-encrypted items can wait up to 30 days, and each item can be up to 190 MiB.</li>
+            <li><strong>Saved Items:</strong> explicit copies stay in the browser where you save them. They do not sync and have no automatic expiry.</li>
+          </ul>
+          <p>Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data.</p>
           <h2>Frequently asked questions</h2>
-          <h3>What is ShareTexts?</h3>
-          <p>ShareTexts is a temporary bridge between two devices. Move text, links, photos, videos, and files from one screen to another. No app, no account. Live rooms for handoffs; Temporary Spaces store content for later. Saved items stay in your browser.</p>
-          <h3>Do I need to install an app or create an account?</h3>
-          <p>No. ShareTexts runs in the browser — no app, no account, nothing to install. It works between an iPhone and a Windows PC, or any two devices with a modern browser.</p>
           <h3>What can I send?</h3>
-          <p>Text, links, photos, videos, audio, documents — any file type, transferred as the original bytes. Transfers are encrypted in transit. Live rooms keep no server-side history; a relay may briefly hold encrypted pieces of a transfer for a reconnecting device. Temporary Spaces store text and links until closed or expired; saved items stay in your browser.</p>
+          <p>Text, links and any file type, including photos, videos, PDFs and archives. Files keep their original quality.</p>
+          <h3>Do both devices need to be online?</h3>
+          <p>For Send and Receive, keep ShareTexts open on both devices. To leave content for later, use a Space instead.</p>
+          <h3>Is it free?</h3>
+          <p>Yes. No account and no subscription. There is nothing to install either.</p>
+          <h3>Does my device work?</h3>
+          <p>Any phone, tablet, laptop or desktop with a current Chrome, Edge, Firefox, Safari or Samsung Internet.</p>
+          <h3>Is it private and safe?</h3>
+          <p>Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details.</p>
           <h3>How do devices find each other?</h3>
           <p>Four ways: Nearby (turn it on, on the device you want to send to, for 10 minutes — it then appears on devices on the same network), a six-digit code, a QR code, or a share link. The code, QR, and link work over any internet connection.</p>
           <h3>Is device discovery private?</h3>
           <p>Yes. Your device appears only when you turn Nearby on, for 10 minutes at a time, and only to devices on the same network. Those devices see a coarse label like “iPhone · Safari” — never your IP, accounts, or any permanent identifier.</p>
-          <h3>Is ShareTexts private?</h3>
-          <p>Live rooms encrypt transfers in transit, using a direct connection when available or an encrypted relay. The service issues room secrets; this is not a zero-knowledge system. Temporary Spaces store content until closed or expired; saved items stay in your browser.</p>
-          <h3>What happens if my internet drops mid-transfer?</h3>
-          <p>ShareTexts tells you whether the transfer can be retried. For large files, a stable connection is recommended.</p>
-          <h3>Can I use ShareTexts between an iPhone and an Android phone?</h3>
-          <p>Yes. ShareTexts works between any two devices with a modern browser — iPhone to Android, Android to Windows, iPhone to Mac.</p>
           <h3>What is a Temporary Space?</h3>
-          <p>A Temporary Space is a shared shelf that lives for a set time — 6 hours up to 7 days. You create it, get an 8-character space code, and share that code instead of files. Anyone with the code can add text and links, and everyone in the space sees them. When the time is up, the space closes and its content is deleted from the service.</p>
+          <p>A Temporary Space is a shared shelf that lives for a set time — 6 hours up to 7 days. You create it, get an 8-character space code, and share that code instead of files. Anyone with the code can add text, links, and files while file storage is enabled, and everyone in the space sees them. When the time is up, the space closes, access ends, and server content enters deletion.</p>
           <h3>How do I join a Temporary Space with a code?</h3>
           <p>Open sharetexts.online/space/join, enter the 8-character code the creator gave you, and tap Join space. You can also paste a full space link — it carries the same access. Both the code and the link stop working when the space closes.</p>
           <h2>More</h2>
-          <p><a href="/docs">Docs</a> · <a href="/guides">Guides</a> · <a href="/about">About</a> ·
+          <p><a href="/docs">Docs</a> · <a href="/guides">Guides</a> · <a href="/iphone-to-windows">iPhone to Windows</a> ·
+            <a href="/windows-to-iphone">Windows to iPhone</a> · <a href="/phone-to-laptop-without-cable">Phone to laptop</a> ·
+            <a href="/guides/send-text-between-devices.html">Send text between devices</a> · <a href="/snapdrop-alternative">Snapdrop alternatives</a> ·
+            <a href="/guides/security.html">Security and exact limits</a> · <a href="/about">About</a> ·
             <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> ·
             <a href="https://x.com/0xalyt" rel="noopener">x.com/0xalyt</a></p>
         </main>

@@ -126,7 +126,14 @@ async function entityChecks() {
 }
 
 async function faqHonestyCheck() {
-  console.log('\n[FAQ HONESTY] /docs');
+  console.log('\n[FAQ HONESTY] / and /docs');
+  const home = await get('/');
+  const homeFaq = parseLd(home.html).flatMap(ld => ld['@graph'] ?? [ld]).find(n => n['@type'] === 'FAQPage');
+  ok('FAQPage JSON-LD on /', !!homeFaq);
+  if (homeFaq) {
+    const matchedHome = visibleFaqMatches(home.html, homeFaq);
+    ok(`every homepage FAQ answer is visible verbatim (${matchedHome}/${homeFaq.mainEntity.length})`, matchedHome === homeFaq.mainEntity.length);
+  }
   const { html } = await get('/docs');
   const faq = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]).find(n => n['@type'] === 'FAQPage');
   ok('FAQPage JSON-LD on /docs', !!faq);
@@ -138,7 +145,7 @@ async function faqHonestyCheck() {
     if (pattern.test(html)) matched++;
     else console.log(`    ✗ no visible match for: ${q.name}`);
   }
-  ok(`every FAQ JSON-LD answer is visible verbatim (${matched}/${faq.mainEntity.length})`, matched === faq.mainEntity.length);
+  ok(`every docs FAQ JSON-LD answer is visible verbatim (${matched}/${faq.mainEntity.length})`, matched === faq.mainEntity.length);
 }
 
 // --- Browser pass: the same URLs must still work for real users --------------
