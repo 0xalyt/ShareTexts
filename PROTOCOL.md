@@ -449,19 +449,20 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
   live updates ride a dedicated socket.io namespace `/space-live`.
 
 ### Access model
-- 192-bit random access token (members) and manage key (creator). The
-  Worker stores the manage key as a SHA-256 hash. It also stores the access
+- **v2 (new protocol):** the share link carries a client-generated enrolment
+  secret in `/space/<uuid>#k=<secret>`; the Worker stores only its hash. Link
+  or code enrolment registers a device ECDSA public key, subsequent requests
+  are signed per device, and creator power comes from the creator member role.
+  The creator can rotate enrolment capabilities and remove devices. V2 mints
+  no access token or manage key.
+- **legacy v1:** 192-bit random access token (members) and manage key
+  (creator). The Worker stores the manage key as a SHA-256 hash and the access
   token in plaintext while the space is active so a code join can return it.
-- Share link: `/space/<uuid>#k=<token>` — the secret rides in the URL
-  fragment (never hits server logs, proxies, or Referer).
-- Per-device identity: `pid = sha256(tokenHash + '.' + deviceKey)` where
-  `deviceKey` is a stable LOCAL seed (not a secret, never stored). Two devices
-  sharing one link are two members; a rejoin keeps its pid. The manage key
-  authorizes creator actions but never registers a member row — the creator
-  counts once.
-- Permissions: members add content, remove THEIR OWN items, download, copy;
-  the creator (manage key) additionally removes any item and closes early.
-  No other roles.
+  Per-device identity is `pid = sha256(tokenHash + '.' + deviceKey)`. These
+  spaces keep the old contract and age out within the normal seven-day cap.
+- Permissions in both generations: members add content, remove THEIR OWN
+  items, download, copy; the creator additionally removes any item and closes
+  early. No other roles.
 
 ### Uploads & downloads
 - ≤90 MiB: one streaming PUT. With no R2 bucket, the worker stores bounded

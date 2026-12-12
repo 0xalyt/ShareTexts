@@ -2151,6 +2151,227 @@ async function runSpaceCors() {
   check('Space code join credential authorizes a normal rejoin', rejoined.status === 200);
 }
 
+// Space credential v2: enrolment secrets only enrol. Ongoing authority is a
+// per-device ECDSA key, and the server never stores the plaintext invite.
+async function runSpaceV2Enrollment() {
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const hexOfBytes = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const shaHex = async (data) => hexOfBytes(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? new TextEncoder().encode(data) : data));
+  const makeDevice = async (name) => {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const signPub = b64u(await crypto.subtle.exportKey('spki', pair.publicKey));
+    return { name, pair, signPub, deviceId: 'd_' + (await shaHex(signPub)).slice(0, 24) };
+  };
+  const signedHeaders = async (device, method, path, raw = '') => {
+    const bytes = typeof raw === 'string' ? new TextEncoder().encode(raw) : raw;
+    const time = Date.now();
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
+    const digest = await shaHex(bytes);
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.pair.privateKey,
+      new TextEncoder().encode(`${method}\n${path}\n${digest}\n${time}\n${nonce}`));
+    return {
+      'x-st-device': device.deviceId,
+      'x-st-time': String(time),
+      'x-st-nonce': nonce,
+      'x-st-sig': b64u(sig),
+      'x-device-name': device.name,
+    };
+  };
+
+  const ctx = new FakeCtx();
+  const registry = new Registry(new FakeCtx(), {});
+  const env = { REGISTRY: { idFromName: name => name, get: () => ({ fetch: request => registry.fetch(request) }) } };
+  const space = new Space(ctx, env);
+  const sid = uuid();
+  const invite = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const inviteHash = await shaHex(invite);
+  const creator = await makeDevice('Creator');
+  const joiner = await makeDevice('Joiner');
+  const stranger = await makeDevice('Stranger');
+  const pathFor = tail => `/space/${sid}${tail}`;
+  const req = (tail, method, body, device) => {
+    const raw = body === undefined ? '' : JSON.stringify(body);
+    return (async () => new Request('https://internal' + pathFor(tail), {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        ...(device ? await signedHeaders(device, method, pathFor(tail), raw) : {}),
+      },
+      ...(method === 'GET' || method === 'DELETE' ? {} : { body: raw }),
+    }))();
+  };
+
+  // Validation happens before code registration: a rejected create must not
+  // squat a human code in the global Registry.
+  const badSid = uuid();
+  const badSpace = new Space(new FakeCtx(), env);
+  const badCreate = await badSpace.fetch(new Request('https://internal/space/' + badSid + '/create', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ v: 2, durationMs: 6 * 3600_000, code: 'ACDE73QK', inviteHash, signPub: 'bad' }),
+  }));
+  check('Space v2 malformed create is rejected before code registration', badCreate.status === 400);
+  const squatted = await registry.fetch(new Request('https://internal/space-code/lookup', { method: 'POST', body: JSON.stringify({ code: 'ACDE73QK' }) }));
+  check('Space v2 rejected create does not squat its code', squatted.status !== 200);
+
+  const created = await space.fetch(await req('/create', 'POST', {
+    v: 2,
+    name: 'Signed space',
+    durationMs: 6 * 3600_000,
+    code: 'ACDE73QK',
+    inviteHash,
+    signPub: creator.signPub,
+  }));
+  const createdJson = await created.json();
+  check('Space v2 create returns no bearer credential', created.status === 200 && !createdJson.token && !createdJson.manageKey && createdJson.participantId === creator.deviceId);
+  check('Space v2 never stores the plaintext enrolment secret', !JSON.stringify([...ctx.storage.map.values()]).includes(invite));
+
+  const badJoin = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: 'wrong', signPub: joiner.signPub }));
+  check('Space v2 wrong enrolment secret cannot enrol', badJoin.status === 401);
+  const joined = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: invite, signPub: joiner.signPub }));
+  const joinedJson = await joined.json();
+  check('Space v2 enrolment registers the device key without issuing a token', joined.status === 200 && joinedJson.participantId === joiner.deviceId && !joinedJson.token && joinedJson.memberCount === 2);
+  check('Space v2 plaintext enrolment secret is still absent after join', !JSON.stringify([...ctx.storage.map.values()]).includes(invite));
+
+  const textBody = { text: 'signed item' };
+  const unsigned = await space.fetch(await req('/items/text', 'POST', textBody));
+  check('Space v2 rejects unsigned member writes', unsigned.status === 401);
+  const added = await space.fetch(await req('/items/text', 'POST', textBody, joiner));
+  const addedJson = await added.json();
+  check('Space v2 signed member write succeeds', added.status === 200 && addedJson.item.addedBy === joiner.deviceId);
+
+  const strangerDelete = await space.fetch(await req('/items/' + addedJson.item.id, 'DELETE', undefined, stranger));
+  check('Space v2 unknown device key is not a member', strangerDelete.status === 401);
+  const joinerClose = await space.fetch(await req('/close', 'POST', {}, joiner));
+  check('Space v2 member cannot close the space', joinerClose.status === 403);
+
+  const replayHeaders = await signedHeaders(joiner, 'POST', pathFor('/heartbeat'), '{}');
+  const heartbeat = () => space.fetch(new Request('https://internal' + pathFor('/heartbeat'), {
+    method: 'POST', headers: { 'content-type': 'application/json', ...replayHeaders }, body: '{}',
+  }));
+  check('Space v2 signed heartbeat succeeds once', (await heartbeat()).status === 200);
+  check('Space v2 replayed nonce is rejected', (await heartbeat()).status === 409);
+
+  const fileBytes = new TextEncoder().encode('signed streaming file');
+  const fileDigest = await shaHex(fileBytes);
+  const fileInit = await space.fetch(await req('/items/file/init', 'POST', { name: 'signed.txt', mime: 'text/plain', size: fileBytes.byteLength, sha256: fileDigest }, joiner));
+  const fileInitJson = await fileInit.json();
+  check('Space v2 signed file init succeeds', fileInit.status === 200 && !!fileInitJson.itemId);
+  const uploadPath = pathFor('/items/file/direct') + '?itemId=' + fileInitJson.itemId;
+  const uploadHeaders = await signedHeaders(joiner, 'PUT', pathFor('/items/file/direct'), '');
+  const upload = await space.fetch(new Request('https://internal' + uploadPath, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/octet-stream', ...uploadHeaders },
+    body: fileBytes,
+  }));
+  check('Space v2 streaming upload authenticates without buffering body bytes', upload.status === 200);
+
+  const memberRotate = await space.fetch(await req('/v2/invite/rotate', 'POST', { inviteHash: await shaHex('new-invite') }, joiner));
+  check('Space v2 member cannot rotate enrolment', memberRotate.status === 403);
+  const nextInvite = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const rotate = await space.fetch(await req('/v2/invite/rotate', 'POST', { inviteHash: await shaHex(nextInvite) }, creator));
+  check('Space v2 creator rotates the enrolment secret', rotate.status === 200);
+  const oldInviteJoin = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: invite, signPub: stranger.signPub }));
+  check('Space v2 rotated-out enrolment secret dies', oldInviteJoin.status === 401);
+  const newInviteJoin = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: nextInvite, signPub: stranger.signPub }));
+  check('Space v2 replacement enrolment secret works', newInviteJoin.status === 200);
+
+  const memberRemove = await space.fetch(await req('/v2/members/remove', 'POST', { deviceId: stranger.deviceId }, joiner));
+  check('Space v2 member cannot remove another device', memberRemove.status === 403);
+  const remove = await space.fetch(await req('/v2/members/remove', 'POST', { deviceId: stranger.deviceId }, creator));
+  check('Space v2 creator removes an enrolled device', remove.status === 200);
+  const removedHeartbeat = await space.fetch(await req('/heartbeat', 'POST', {}, stranger));
+  check('Space v2 removed device loses proof-of-possession access', removedHeartbeat.status === 401);
+
+  const rotateCode = await space.fetch(await req('/v2/code/rotate', 'POST', {}, creator));
+  const rotateCodeJson = await rotateCode.json();
+  check('Space v2 creator rotates the human enrolment code', rotateCode.status === 200 && typeof rotateCodeJson.code === 'string');
+  const oldCodeLookup = await registry.fetch(new Request('https://internal/space-code/lookup', { method: 'POST', body: JSON.stringify({ code: joinedJson.code }) }));
+  check('Space v2 old human code leaves discovery', oldCodeLookup.status !== 200);
+
+  await space.fetch(new Request(`https://internal/space-ws?space=${sid}`, { headers: { Upgrade: 'websocket' } }));
+  const { client: wsClient, server: wsServer } = lastPair;
+  const wsFrames = [];
+  wsClient.onmessage = event => wsFrames.push(JSON.parse(event.data));
+  const wsProof = await signedHeaders(joiner, 'GET', pathFor('/ws'), '');
+  await space.webSocketMessage(wsServer, JSON.stringify({
+    v: 1,
+    event: 'join_space',
+    payload: {
+      deviceId: joiner.deviceId,
+      time: Number(wsProof['x-st-time']),
+      nonce: wsProof['x-st-nonce'],
+      sig: wsProof['x-st-sig'],
+      name: joiner.name,
+    },
+  }));
+  check('Space v2 WebSocket joins by signed device proof', wsFrames.some(frame => frame.event === 'space_sync'));
+  check('Space v2 WebSocket attachment stores no enrolment secret', !JSON.stringify(wsServer.deserializeAttachment()).includes(nextInvite));
+
+  const close = await space.fetch(await req('/close', 'POST', {}, creator));
+  check('Space v2 creator closes by device role rather than manage key', close.status === 200);
+}
+
+// The edge owns a subtle part of v2: code join must forward only the joining
+// public key, and control-body canonicalization must be exact or signatures
+// that passed direct-DO tests would fail in production.
+async function runSpaceV2Edge() {
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const hexOfBytes = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const shaHex = async (data) => hexOfBytes(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? new TextEncoder().encode(data) : data));
+  const makeDevice = async () => {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const signPub = b64u(await crypto.subtle.exportKey('spki', pair.publicKey));
+    return { pair, signPub, deviceId: 'd_' + (await shaHex(signPub)).slice(0, 24) };
+  };
+  const sign = async (device, method, path, raw) => {
+    const time = Date.now();
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
+    const digest = await shaHex(new TextEncoder().encode(raw));
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.pair.privateKey,
+      new TextEncoder().encode(`${method}\n${path}\n${digest}\n${time}\n${nonce}`));
+    return { 'x-st-device': device.deviceId, 'x-st-time': String(time), 'x-st-nonce': nonce, 'x-st-sig': b64u(sig) };
+  };
+  const registry = new Registry(new FakeCtx(), {});
+  const spaces = new Map();
+  const env = {
+    REGISTRY: { idFromName: name => name, get: () => registry },
+    SPACES: { idFromName: name => name, get: id => {
+      if (!spaces.has(id)) spaces.set(id, new Space(new FakeCtx(), env));
+      return spaces.get(id);
+    } },
+  };
+  const origin = 'https://sharetexts.online';
+  const id = uuid();
+  const creator = await makeDevice();
+  const joiner = await makeDevice();
+  const invite = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const post = (path, body, headers = {}) => worker.fetch(new Request(`https://worker.test${path}`, {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  }), env);
+  const created = await post(`/space/${id}/create`, {
+    v: 2, durationMs: 6 * 3600_000, inviteHash: await shaHex(invite), signPub: creator.signPub,
+  });
+  const createdJson = await created.json();
+  check('Space v2 edge create mints no bearer credential', created.status === 200 && !createdJson.token && !createdJson.manageKey);
+  const codeJoin = await post('/space/join-code', { code: createdJson.code, signPub: joiner.signPub });
+  const codeJoinJson = await codeJoin.json();
+  check('Space v2 edge code join enrols without x-space-token', codeJoin.status === 200 && codeJoinJson.participantId === joiner.deviceId && !codeJoin.headers.get('x-space-token'));
+
+  const heartbeatPath = `/space/${id}/heartbeat`;
+  const heartbeat = await post(heartbeatPath, {}, await sign(joiner, 'POST', heartbeatPath, '{}'));
+  check('Space v2 edge canonical control body verifies', heartbeat.status === 200);
+  const textPath = `/space/${id}/items/text`;
+  const textRaw = JSON.stringify({ text: 'edge signed' });
+  const text = await worker.fetch(new Request(`https://worker.test${textPath}`, {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json', ...(await sign(joiner, 'POST', textPath, textRaw)) },
+    body: textRaw,
+  }), env);
+  check('Space v2 edge forwards exact signed JSON bytes', text.status === 200);
+}
 
 async function runRatings() {
   const registry = new Registry(new FakeCtx(), {});
@@ -2507,6 +2728,8 @@ await runMetrics();
 await runUncaughtErrors();
 await runSpace();
 await runSpaceHibernation();
+await runSpaceV2Enrollment();
+await runSpaceV2Edge();
 await runRatings();
 await runStatsHonesty();
 await runLobbyWithdrawal();

@@ -81,12 +81,16 @@ is outside what the storage proof covers.
 
 Spaces are server-backed by design. Text items are stored in DO storage and file
 bytes in R2 without application-level end-to-end encryption. The service can read
-them. Access tokens authorize API use; they are not a secrecy boundary against
+them. Access credentials authorize API use; they are not a secrecy boundary against
 the service operator.
 
-The manage key is stored only as a SHA-256 hash. The access token is different:
-while a space is active, its plaintext is stored under `access-token` so join-by-code
-can hand it to a joining device. It is deleted when expiry or a creator close begins.
+Legacy v1 Spaces store the manage key only as a SHA-256 hash, but store the active
+access token in plaintext so join-by-code can hand it to a joining device. The v2
+protocol stores only the hash of a high-entropy enrolment secret and authorizes
+ongoing access by per-device ECDSA signatures. A valid v2 link or code can still
+enrol a device while valid; rotation, device removal, expiry, and close are the
+revocation boundaries. Neither generation makes Space content unavailable to the
+service operator.
 
 ## Bearer links and codes
 
@@ -121,15 +125,19 @@ for the room's lifetime.
 ### 8-character Space codes
 
 Random Space codes use 8 characters from a 27-character alphabet, about 2.8×10^11
-possibilities. Join-by-code does more than identify the space: it returns the active
-access token (`x-space-token`) so the device can rejoin. The code is therefore a
-bearer capability while the space is open.
+possibilities. In legacy v1, join-by-code also returns the active access token
+(`x-space-token`), making the code equivalent to a reusable bearer credential while
+the space is open. In v2 the code is only an enrolment ticket: join-by-code enrols
+the joining device's public key and returns no reusable member credential. A correct
+code can still enrol while valid, so it remains a bootstrap capability rather than
+a secret boundary.
 
 Mitigations are the large random code space, per-IP code lookup limits (30/minute),
 adaptive discovery proof-of-work with a deployment-wide scan-pressure budget,
-no-oracle join responses, expiry, and unregistration at close. User-chosen codes can
-be much weaker than random codes. Distributed guessing, proof-solving botnets, and
-deliberate code sharing or disclosure remain residual risks.
+no-oracle join responses, expiry, unregistration at close, and v2 creator code
+rotation. User-chosen codes can be much weaker than random codes. Distributed
+guessing, proof-solving botnets, and deliberate code sharing or disclosure remain
+residual risks.
 
 ## Abuse economics
 

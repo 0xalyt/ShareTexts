@@ -26,21 +26,15 @@ import { hexOf } from '../../src/lib/binaryUtils';
  * into DO storage.
  *
  * Access model (per-device):
- *   · CREATE returns one ACCESS TOKEN (member credential) and one MANAGE KEY
- *     (creator credential). Both are 192-bit random; every request presents
- *     one via Bearer auth and is authorized against its SHA-256 hash. While
- *     the space is active the plaintext access token is ALSO stored under
- *     'access-token' so join-by-code can hand it to a joiner; it is deleted
- *     when expiry begins. The manage key is stored only as a hash.
- *   · Each DEVICE derives its participantId from its token's hash PLUS its
- *     own stable local seed (x-device-key header — NOT a secret, never
- *     stored): pid = sha256(tokenHash + '.' + deviceKey). Two devices that
- *     both hold the access token are two members — not one. A refresh/rejoin
- *     re-presents the same token + same seed → same stable id (no duplicate
- *     participants). The creator's identity comes from the manage key.
- *   · Creator-only operations (close space, remove any item) require the
- *     manage key. Members can add content, remove THEIR OWN items, copy,
- *     download, subscribe to reminders.
+ *   · v2 Spaces use capability enrolment: the client-generated enrolment
+ *     secret is stored only as a hash and can enrol a device public key;
+ *     ongoing authority is an ECDSA proof of possession from that device.
+ *     Creator power is the creator member role, not a manage key.
+ *   · Legacy v1 Spaces keep the original access-token/manage-key bearer
+ *     contract and age out within the normal seven-day lifetime.
+ *   · Creator-only operations (close space, rotate enrolment, remove devices
+ *     or any item) require creator authority. Members can add content, remove
+ *     THEIR OWN items, copy, download, subscribe to reminders.
  *
  * Expiry is server-authoritative: at `expiresAt` the space closes, live
  * clients are told, and cleanup runs as a retryable background phase.
@@ -58,6 +52,7 @@ import { hexOf } from '../../src/lib/binaryUtils';
  *   fchunk:<id>:<n>  → ArrayBuffer, one 1 MiB DO-storage file chunk
  *   sub:<n>          → PushSubscription (bounded per space)
  *   member:<id>      → MemberRecord (per-device names)
+ *   noncecache:<id>  → bounded recent signed-request nonces for v2
  *
  * Live updates: WebSocket Hibernation API. Socket attachments preserve
  * authorization and device identity across hibernation wakes.
@@ -137,6 +132,50 @@ function hexToBytes(hex: string): Uint8Array {
   return out;
 }
 
+function bytesFromBase64url(input: string): Uint8Array {
+  const base64 = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function validSignPub(signPub: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{80,180}$/.test(signPub)) return false;
+  try {
+    await crypto.subtle.importKey('spki', bytesFromBase64url(signPub), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function deviceIdFromSignPub(signPub: string): Promise<string> {
+  return 'd_' + (await sha256Hex(signPub)).slice(0, 24);
+}
+
+async function sha256BytesHex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function verifySignedDigest(
+  signPubB64: string, sigB64: string, method: string, path: string, digestHex: string, time: number, nonce: string,
+): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey(
+      'spki', bytesFromBase64url(signPubB64), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'],
+    );
+    const message = `${method}\n${path}\n${digestHex}\n${time}\n${nonce}`;
+    return await crypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' }, key, bytesFromBase64url(sigB64), new TextEncoder().encode(message),
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Sanitize a user-supplied display filename. Preserves the readable name;
  *  strips anything that could become a header, path, or key injection. */
 export function sanitizeFilename(raw: string): string {
@@ -191,14 +230,19 @@ function isPlausiblePushEndpoint(endpoint: string): boolean {
 interface SpaceState {
   spaceId: string;
   name: string;
-  tokenHash: string;        // SHA-256 of the member access token
-  manageHash: string;       // SHA-256 of the creator manage key
+  /** v1 bearer hashes remain populated only on pre-v2 spaces. */
+  tokenHash: string;
+  manageHash: string;
+  /** v2 spaces enrol devices with a high-entropy secret whose hash alone is
+   *  stored; after enrolment every device proves its own private key. */
+  credentialV?: number;
+  inviteHash?: string;
   createdAt: number;
   expiresAt: number;        // absolute — the single source of truth for lifetime
   durationMs: number;
   state: 'ACTIVE' | 'EXPIRED' | 'CLEANING_UP';
-  creatorId: string;        // the creator's token-identity participant id
-  members: Record<string, { name: string; joinedAt: number; lastSeen: number }>;
+  creatorId: string;        // v1 token identity or v2 creator device id
+  members: Record<string, { name: string; joinedAt: number; lastSeen: number; signPub?: string }>;
   itemSeq: number;          // cached sequence; acct:itemseq is authoritative
   filebytes?: number;       // legacy pre-migration mirror; acct:filebytes is authoritative
   reminderAt: number;
@@ -216,7 +260,7 @@ interface MemberRecord {
 /** The roster paired with every memberCount so a device list and its
  *  number can never disagree. Device names already label every item in the
  *  room, so the list leaks nothing the room doesn't know. */
-function rosterOf(members: Record<string, { name: string }>): Array<{ participantId: string; name: string }> {
+function rosterOf(members: Record<string, { name: string; signPub?: string }>): Array<{ participantId: string; name: string }> {
   return Object.entries(members).map(([participantId, m]) => ({ participantId, name: m.name }));
 }
 
@@ -285,6 +329,10 @@ function storedBytes(value: unknown): Uint8Array | null {
 }
 
 const PROTOCOL_VERSION = 1;
+const SPACE_CREDENTIAL_V2 = 2;
+const SIGNATURE_SKEW_MS = 60_000;
+const NONCE_WINDOW_MS = 5 * 60_000;
+const NONCE_CACHE_MAX = 64;
 
 function log(...parts: unknown[]) {
   console.log('[ShareText-space]', ...parts);
@@ -337,6 +385,7 @@ export class Space extends DurableObject<Env> {
     try {
       if (path === '/create' && method === 'POST') return await this.handleCreate(request, now);
       if (path === '/join' && method === 'POST') return await this.handleJoin(request, now);
+      if (path === '/v2/join' && method === 'POST') return await this.handleV2Join(request, now);
       // Internal: join-by-code handoff. index.ts has already resolved the
       // code through the Registry (rate-limited there); this completes the
       // join with the stored access token — the same path a link join takes.
@@ -344,22 +393,25 @@ export class Space extends DurableObject<Env> {
 
       const auth = await this.ensureAuthorized(request, now);
       if ('response' in auth) return auth.response;
-      const { participantId } = auth;
+      const { participantId, request: authorizedRequest } = auth;
 
       if (path === '/items' && method === 'GET') return await this.handleList(url);
-      if (path === '/items/text' && method === 'POST') return await this.handleAddText(request, participantId, now);
-      if (path === '/items/file/init' && method === 'POST') return await this.handleFileInit(request, participantId, now);
-      if (path === '/items/file/direct' && method === 'PUT') return await this.handleDirectUpload(request, participantId);
-      if (path === '/items/file/part' && method === 'PUT') return await this.handlePartUpload(request, participantId);
-      if (path === '/items/file/complete' && method === 'POST') return await this.handleFileComplete(request, participantId, now);
-      if (path === '/items/file/abort' && method === 'POST') return await this.handleFileAbort(request, participantId);
+      if (path === '/items/text' && method === 'POST') return await this.handleAddText(authorizedRequest, participantId, now);
+      if (path === '/items/file/init' && method === 'POST') return await this.handleFileInit(authorizedRequest, participantId, now);
+      if (path === '/items/file/direct' && method === 'PUT') return await this.handleDirectUpload(authorizedRequest, participantId);
+      if (path === '/items/file/part' && method === 'PUT') return await this.handlePartUpload(authorizedRequest, participantId);
+      if (path === '/items/file/complete' && method === 'POST') return await this.handleFileComplete(authorizedRequest, participantId, now);
+      if (path === '/items/file/abort' && method === 'POST') return await this.handleFileAbort(authorizedRequest, participantId);
       if (path === '/items/file/status' && method === 'GET') return await this.handleFileStatus(url, participantId);
       if (/^\/items\/[0-9a-f-]+\/download$/.test(path) && method === 'GET') return await this.handleDownload(path, now);
-      if (/^\/items\/[0-9a-f-]+$/.test(path) && method === 'DELETE') return await this.handleDelete(path, request, participantId);
-      if (path === '/subscribe' && method === 'POST') return await this.handleSubscribe(request, participantId);
-      if (path === '/unsubscribe' && method === 'POST') return await this.handleUnsubscribe(request, participantId);
+      if (/^\/items\/[0-9a-f-]+$/.test(path) && method === 'DELETE') return await this.handleDelete(path, authorizedRequest, participantId);
+      if (path === '/subscribe' && method === 'POST') return await this.handleSubscribe(authorizedRequest, participantId);
+      if (path === '/unsubscribe' && method === 'POST') return await this.handleUnsubscribe(authorizedRequest, participantId);
       if (path === '/heartbeat' && method === 'POST') return this.handleHeartbeat(participantId, now);
-      if (path === '/close' && method === 'POST') return await this.handleClose(request, participantId, now);
+      if (path === '/close' && method === 'POST') return await this.handleClose(authorizedRequest, participantId, now);
+      if (path === '/v2/invite/rotate' && method === 'POST') return await this.handleV2InviteRotate(authorizedRequest, participantId);
+      if (path === '/v2/members/remove' && method === 'POST') return await this.handleV2MemberRemove(authorizedRequest, participantId, now);
+      if (path === '/v2/code/rotate' && method === 'POST') return await this.handleV2CodeRotate(authorizedRequest, participantId);
       if (path === '/info' && method === 'GET') return this.handleInfo(now);
 
       return json({ error: 'Not found' }, 404);
@@ -593,7 +645,7 @@ export class Space extends DurableObject<Env> {
 
   /** Register (or refresh) a member. Member records live under member:<pid>
    *  so a device's name survives DO restarts without bloating SpaceState. */
-  private async registerMember(participantId: string, name: string | null, now: number): Promise<boolean> {
+  private async registerMember(participantId: string, name: string | null, now: number, signPub?: string): Promise<boolean> {
     const s = this.space!;
     if (s.members[participantId]) {
       s.members[participantId].lastSeen = now;
@@ -607,7 +659,7 @@ export class Space extends DurableObject<Env> {
       return true;
     }
     if (Object.keys(s.members).length >= MEMBERS_SOFT_CAP) return false;
-    s.members[participantId] = { name: name || 'A device', joinedAt: now, lastSeen: now };
+    s.members[participantId] = { name: name || 'A device', joinedAt: now, lastSeen: now, ...(signPub ? { signPub } : {}) };
     await this.ctx.storage.put('member:' + participantId, { name: name || 'A device', joinedAt: now } satisfies MemberRecord);
     await this.saveSpace();
     this.broadcast('members_changed', { memberCount: Object.keys(s.members).length, members: rosterOf(s.members) });
@@ -616,7 +668,8 @@ export class Space extends DurableObject<Env> {
 
   /** Async authorization: hash the presented token, timing-compare, check expiry.
    *  Returns the DEVICE-scoped participantId (hash-derived → stable per device). */
-  private async ensureAuthorized(request: Request, now: number): Promise<{ participantId: string } | { response: Response }> {
+  private async ensureAuthorized(request: Request, now: number): Promise<{ participantId: string; request: Request } | { response: Response }> {
+    if (this.space?.credentialV === SPACE_CREDENTIAL_V2) return this.ensureV2Authorized(request, now);
     const cred = bearerOf(request);
     const deny = () => ({ response: json({ error: 'Unauthorized' }, 401) });
     if (!cred || !this.space) return deny();
@@ -641,7 +694,82 @@ export class Space extends DurableObject<Env> {
         return { response: json({ error: 'This space has too many members right now.' }, 429) };
       }
     }
-    return { participantId };
+    return { participantId, request };
+  }
+
+  /** v2 authority is proof of possession of a device key. Control bodies are
+   *  small enough to hash exactly before the handler consumes them. Streaming
+   *  file bodies are never buffered; because Space content is server-backed
+   *  rather than end-to-end sealed, those proofs authenticate method, path,
+   *  time and nonce with the empty-body digest instead of pretending to make
+   *  the server unable to alter plaintext content. */
+  private async ensureV2Authorized(request: Request, now: number): Promise<{ participantId: string; request: Request } | { response: Response }> {
+    const unauthorized = () => ({ response: json({ error: 'Unauthorized' }, 401) });
+    if (!this.space) return unauthorized();
+    const deviceId = (request.headers.get('x-st-device') || '').toLowerCase();
+    const time = Number(request.headers.get('x-st-time') || '0');
+    const nonce = request.headers.get('x-st-nonce') || '';
+    const sig = request.headers.get('x-st-sig') || '';
+    if (!/^d_[0-9a-f]{24}$/.test(deviceId) || !sig || !/^[A-Za-z0-9_-]{8,128}$/.test(nonce)) return unauthorized();
+    const member = this.space.members[deviceId];
+    if (!member?.signPub) return unauthorized();
+    if (!Number.isFinite(time) || Math.abs(now - time) > SIGNATURE_SKEW_MS) {
+      return { response: json({ error: 'STALE', now }, 401) };
+    }
+
+    const url = new URL(request.url);
+    const streaming = request.method === 'PUT' && /\/items\/file\/(direct|part)$/.test(url.pathname);
+    let digest: string;
+    let authorizedRequest = request;
+    if (streaming) {
+      digest = await sha256BytesHex(new Uint8Array(0));
+    } else {
+      let bodyBytes = new Uint8Array(0);
+      if (request.method !== 'GET' && request.method !== 'HEAD' && request.method !== 'DELETE') {
+        bodyBytes = new Uint8Array(await request.arrayBuffer());
+        authorizedRequest = new Request(request.url, {
+          method: request.method,
+          headers: request.headers,
+          body: bodyBytes.byteLength ? bodyBytes : null,
+        });
+      }
+      digest = await sha256BytesHex(bodyBytes);
+    }
+
+    const ok = await verifySignedDigest(member.signPub, sig, request.method, url.pathname, digest, time, nonce);
+    if (!ok) return unauthorized();
+    if (await this.nonceReplayed(deviceId, nonce, now)) return { response: json({ error: 'REPLAY' }, 409) };
+    if (this.space.state !== 'ACTIVE' || now >= this.space.expiresAt) {
+      return { response: json({ error: 'Gone', closed: true }, 410) };
+    }
+    let name: string | null = request.headers.get('x-device-name');
+    if (name) name = sanitizeMemberName(name).slice(0, 40) || null;
+    if (!(await this.registerMember(deviceId, name, now))) {
+      return { response: json({ error: 'This space has too many members right now.' }, 429) };
+    }
+    return { participantId: deviceId, request: authorizedRequest };
+  }
+
+  /** Per-device nonce cache inside one row. A valid member cannot turn the
+   *  replay cache itself into unbounded metadata because the cache is capped
+   *  and expires with the nonce window. */
+  private async nonceReplayed(deviceId: string, nonce: string, now: number): Promise<boolean> {
+    const key = 'noncecache:' + deviceId;
+    return this.ctx.storage.transaction(async () => {
+      const cache = (await this.ctx.storage.get<Record<string, number>>(key)) ?? {};
+      for (const [seenNonce, seenAt] of Object.entries(cache)) {
+        if (now - seenAt >= NONCE_WINDOW_MS) delete cache[seenNonce];
+      }
+      if (cache[nonce] !== undefined && now - cache[nonce] < NONCE_WINDOW_MS) return true;
+      const entries = Object.entries(cache).sort((a, b) => a[1] - b[1]);
+      while (entries.length >= NONCE_CACHE_MAX) {
+        const oldest = entries.shift();
+        if (oldest) delete cache[oldest[0]];
+      }
+      cache[nonce] = now;
+      await this.ctx.storage.put(key, cache);
+      return false;
+    });
   }
 
   /** True when the presented credential is the creator's manage key. */
@@ -700,6 +828,46 @@ export class Space extends DurableObject<Env> {
     const now = this.nowMs();
 
     if (msg.event === 'join_space') {
+      if (this.space?.credentialV === SPACE_CREDENTIAL_V2) {
+        const payload = msg.payload ?? {};
+        const deviceId = typeof payload.deviceId === 'string' ? payload.deviceId.toLowerCase() : '';
+        const time = Number(payload.time || 0);
+        const nonce = typeof payload.nonce === 'string' ? payload.nonce : '';
+        const sig = typeof payload.sig === 'string' ? payload.sig : '';
+        const member = this.space.members[deviceId];
+        const active = this.space.state === 'ACTIVE' && now < this.space.expiresAt;
+        const emptyDigest = await sha256BytesHex(new Uint8Array(0));
+        const signed = active && member?.signPub && Number.isFinite(time) && Math.abs(now - time) <= SIGNATURE_SKEW_MS
+          ? await verifySignedDigest(member.signPub, sig, 'GET', `/space/${this.space.spaceId}/ws`, emptyDigest, time, nonce)
+          : false;
+        if (!signed || await this.nonceReplayed(deviceId, nonce, now)) {
+          meta.authorized = false;
+          ws.serializeAttachment(meta);
+          try { ws.send(JSON.stringify({ type: 'event', event: 'space_auth_failed' })); } catch { /* noop */ }
+          try { ws.close(4001, 'unauthorized'); } catch { /* noop */ }
+          return;
+        }
+        meta.authorized = true;
+        meta.participantId = deviceId;
+        ws.serializeAttachment(meta);
+        const devName = typeof payload.name === 'string' ? payload.name : null;
+        await this.registerMember(deviceId, devName, now);
+        const items = await this.listItems(0);
+        const s = this.space;
+        try {
+          ws.send(JSON.stringify({
+            type: 'event', event: 'space_sync', payload: {
+              name: s.name, expiresAt: s.expiresAt, seq: s.itemSeq,
+              memberCount: Object.keys(s.members).length,
+              members: rosterOf(s.members),
+              isCreator: deviceId === s.creatorId,
+              items,
+            },
+          }));
+        } catch { /* noop */ }
+        this.broadcast('members_changed', { memberCount: Object.keys(s.members).length, members: rosterOf(s.members) });
+        return;
+      }
       const token = typeof msg.payload?.token === 'string' ? msg.payload.token : '';
       let hash: string | null = null;
       let joinerIsCreator = false;
@@ -769,12 +937,20 @@ export class Space extends DurableObject<Env> {
 
   private async handleCreate(request: Request, now: number): Promise<Response> {
     if (this.space) return json({ error: 'This space already exists.' }, 409);
-    const parsed = await readJsonCapped<{ name?: unknown; durationMs?: unknown; code?: unknown }>(request, 8192);
+    const parsed = await readJsonCapped<{ name?: unknown; durationMs?: unknown; code?: unknown; v?: unknown; inviteHash?: unknown; signPub?: unknown }>(request, 8192);
     if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
     const body = parsed.value;
     const durationMs = Number(body.durationMs);
     if (!SPACE_DURATIONS.includes(durationMs)) {
       return json({ error: 'Choose how long the space should stay open.' }, 400);
+    }
+    const credentialV2 = body.v === SPACE_CREDENTIAL_V2;
+    const signPub = typeof body.signPub === 'string' ? body.signPub : '';
+    const inviteHash = typeof body.inviteHash === 'string' ? body.inviteHash.toLowerCase() : '';
+    if (credentialV2) {
+      if (!/^[0-9a-f]{64}$/.test(inviteHash) || !(await validSignPub(signPub))) {
+        return json({ error: 'Bad request' }, 400);
+      }
     }
     // Optional human code (F21): re-validated server-side (shape + global
     // collision in the Registry). A taken code 409s with codeTaken — no
@@ -793,13 +969,13 @@ export class Space extends DurableObject<Env> {
       }
       code = rawCode;
     }
-    const token = randomToken();
-    const manage = randomToken();
-    const tokenHash = await sha256Hex(token);
-    const manageHash = await sha256Hex(manage);
+    const token = credentialV2 ? '' : randomToken();
+    const manage = credentialV2 ? '' : randomToken();
+    const tokenHash = credentialV2 ? '' : await sha256Hex(token);
+    const manageHash = credentialV2 ? '' : await sha256Hex(manage);
     const spaceId = this.urlSpaceId || crypto.randomUUID();
     const reminderAt = now + Math.max(60_000, durationMs - reminderOffsetFor(durationMs));
-    const creatorId = await pidFor(tokenHash, deviceKeyOf(request));
+    const creatorId = credentialV2 ? await deviceIdFromSignPub(signPub) : await pidFor(tokenHash, deviceKeyOf(request));
     this.space = {
       spaceId,
       name: sanitizeSpaceName(body.name),
@@ -809,13 +985,14 @@ export class Space extends DurableObject<Env> {
       expiresAt,
       durationMs,
       state: 'ACTIVE',
-      creatorId,      // token identity — manage key only authorizes
+      creatorId,
       members: {},
       itemSeq: 0,
       filebytes: 0,
       reminderAt,
       reminderSent: false,
       quotaV: SPACE_QUOTA_VERSION,
+      ...(credentialV2 ? { credentialV: SPACE_CREDENTIAL_V2, inviteHash } : {}),
     };
     await this.saveSpace();
     await this.ctx.storage.put('acct:filebytes', 0);
@@ -834,20 +1011,24 @@ export class Space extends DurableObject<Env> {
         if (reg.ok) { code = candidate; break; }
       }
     }
-    await this.ctx.storage.put('access-token', token);
+    if (!credentialV2) await this.ctx.storage.put('access-token', token);
     if (code) await this.ctx.storage.put('space-code', code);
-    // Creator joins as the first member under their manage identity.
-    await this.registerMember(this.space.creatorId, sanitizeMemberName(request.headers.get('x-device-name')), now);
+    await this.registerMember(this.space.creatorId, sanitizeMemberName(request.headers.get('x-device-name')), now, credentialV2 ? signPub : undefined);
     log('space created', spaceId.slice(0, 8), code ? 'with-code' : 'no-code', 'closes', new Date(this.space.expiresAt).toISOString());
     return json({
-      spaceId, token, manageKey: manage, name: this.space.name, code,
+      spaceId, name: this.space.name, code,
       createdAt: this.space.createdAt, expiresAt: this.space.expiresAt, reminderAt,
       isCreator: true, participantId: this.space.creatorId,
+      ...(credentialV2 ? { credentialVersion: SPACE_CREDENTIAL_V2 } : { token, manageKey: manage }),
     });
-    // Creator identity: token-derived (manage key only authorizes).
   }
 
   private async handleJoin(request: Request, now: number): Promise<Response> {
+    if (this.space?.credentialV === SPACE_CREDENTIAL_V2) {
+      const auth = await this.ensureV2Authorized(request, now);
+      if ('response' in auth) return auth.response;
+      return this.snapshotResponse(auth.participantId, auth.participantId === this.space.creatorId);
+    }
     // Join = verify credential + return snapshot. Unknown space, wrong
     // credential, and expired space share one 401/410 shape (no oracle).
     const cred = bearerOf(request);
@@ -865,21 +1046,46 @@ export class Space extends DurableObject<Env> {
     if (isMember && !(await this.registerMember(participantId, name, now))) {
       return json({ error: 'This space has too many members right now.' }, 429);
     }
+    return this.snapshotResponse(participantId, isManager);
+  }
+
+  /** Enrol a new device into a v2 space. The enrolment secret is proof that
+   *  the person received the link/code; it is not an ongoing credential, and
+   *  only its SHA-256 hash ever reaches server storage. */
+  private async handleV2Join(request: Request, now: number): Promise<Response> {
+    if (!this.space || this.space.credentialV !== SPACE_CREDENTIAL_V2) return json({ error: 'Unauthorized' }, 401);
+    if (this.space.state !== 'ACTIVE' || now >= this.space.expiresAt) return json({ error: 'Gone', closed: true }, 410);
+    const parsed = await readJsonCapped<{ inviteSecret?: unknown; signPub?: unknown }>(request, 4096);
+    if (!parsed.ok) return json({ error: 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const inviteSecret = typeof parsed.value?.inviteSecret === 'string' ? parsed.value.inviteSecret : '';
+    const signPub = typeof parsed.value?.signPub === 'string' ? parsed.value.signPub : '';
+    if (!inviteSecret || !(await validSignPub(signPub))) return json({ error: 'Unauthorized' }, 401);
+    const presentedHash = await sha256Hex(inviteSecret);
+    if (!this.space.inviteHash || !timingSafeEqual(presentedHash, this.space.inviteHash)) {
+      return json({ error: 'Unauthorized' }, 401);
+    }
+    const participantId = await deviceIdFromSignPub(signPub);
+    let name: string | null = request.headers.get('x-device-name');
+    if (name) name = sanitizeMemberName(name).slice(0, 40) || null;
+    if (!(await this.registerMember(participantId, name, now, signPub))) {
+      return json({ error: 'This space has too many members right now.' }, 429);
+    }
+    return this.snapshotResponse(participantId, false);
+  }
+
+  private async snapshotResponse(participantId: string, isCreator: boolean): Promise<Response> {
     const items = await this.listItems(0);
-    const s = this.space;
-    // The human code rides with the snapshot for every bearer. This is not a
-    // privilege question: the bearer token IS the space's access, and the
-    // code resolves to that same token — a member learns nothing here they
-    // do not already hold. What changes is who can follow the share sheet's
-    // own instruction ("tell the code to whoever should join"): a joiner who
-    // arrived by link never had the typeable shape before.
+    const s = this.space!;
+    // The human code rides with the snapshot. In v1 it is equivalent to the
+    // bearer it resolves to; in v2 it is only an enrolment ticket, never an
+    // ongoing member credential.
     const code = await this.ctx.storage.get<string>('space-code');
     return json({
       spaceId: s.spaceId, name: s.name,
       createdAt: s.createdAt, expiresAt: s.expiresAt, durationMs: s.durationMs,
       memberCount: Object.keys(s.members).length,
       members: rosterOf(s.members),
-      isCreator: isManager,
+      isCreator,
       participantId,
       items,
       ...(code ? { code } : {}),
@@ -1809,8 +2015,9 @@ export class Space extends DurableObject<Env> {
     const itemId = path.split('/')[2];
     const item = await this.ctx.storage.get<ItemMeta>('item:' + itemId);
     if (!item) return json({ error: 'Not found' }, 404);
-    const hash = await sha256Hex(bearerOf(request));
-    const isCreator = this.isManageCred(hash);
+    const isCreator = this.space?.credentialV === SPACE_CREDENTIAL_V2
+      ? participantId === this.space.creatorId
+      : this.isManageCred(await sha256Hex(bearerOf(request)));
     if (item.addedBy !== participantId && !isCreator) {
       return json({ error: "Only the device that added this — or the space's creator — can remove it." }, 403);
     }
@@ -1932,10 +2139,10 @@ export class Space extends DurableObject<Env> {
 
   private async handleClose(request: Request, participantId: string, now: number): Promise<Response> {
     if (!this.space) return json({ error: 'Not found' }, 404);
-    const hash = await sha256Hex(bearerOf(request));
-    // The manage key alone is the creator credential — exactly one exists,
-    // minted at create time.
-    if (!this.isManageCred(hash)) {
+    const isCreator = this.space.credentialV === SPACE_CREDENTIAL_V2
+      ? participantId === this.space.creatorId
+      : this.isManageCred(await sha256Hex(bearerOf(request)));
+    if (!isCreator) {
       return json({ error: 'Only the space creator can close it early.' }, 403);
     }
     if (now >= this.space.expiresAt) return json({ ok: true }); // already closing
@@ -1956,6 +2163,81 @@ export class Space extends DurableObject<Env> {
     });
   }
 
+  private v2CreatorError(participantId: string): Response | null {
+    if (!this.space || this.space.credentialV !== SPACE_CREDENTIAL_V2) return json({ error: 'Not found' }, 404);
+    if (participantId !== this.space.creatorId) return json({ error: 'Only the space creator can do that.' }, 403);
+    return null;
+  }
+
+  private async handleV2InviteRotate(request: Request, participantId: string): Promise<Response> {
+    const denied = this.v2CreatorError(participantId);
+    if (denied) return denied;
+    const parsed = await readJsonCapped<{ inviteHash?: unknown }>(request, 2048);
+    const inviteHash = parsed.ok && typeof parsed.value?.inviteHash === 'string' ? parsed.value.inviteHash.toLowerCase() : '';
+    if (!/^[0-9a-f]{64}$/.test(inviteHash)) return json({ error: 'Bad request' }, 400);
+    this.space!.inviteHash = inviteHash;
+    await this.saveSpace();
+    return json({ ok: true });
+  }
+
+  private async handleV2MemberRemove(request: Request, participantId: string, now: number): Promise<Response> {
+    const denied = this.v2CreatorError(participantId);
+    if (denied) return denied;
+    const parsed = await readJsonCapped<{ deviceId?: unknown }>(request, 2048);
+    const deviceId = parsed.ok && typeof parsed.value?.deviceId === 'string' ? parsed.value.deviceId.toLowerCase() : '';
+    if (!/^d_[0-9a-f]{24}$/.test(deviceId)) return json({ error: 'Bad request' }, 400);
+    if (deviceId === this.space!.creatorId) return json({ error: 'The creator cannot remove their own creator device.' }, 400);
+    if (!this.space!.members[deviceId]) return json({ ok: true });
+    delete this.space!.members[deviceId];
+    await this.ctx.storage.delete('member:' + deviceId);
+    await this.saveSpace();
+    for (const ws of this.ctx.getWebSockets()) {
+      const meta = ws.deserializeAttachment() as ConnMeta | null;
+      if (meta?.participantId === deviceId) {
+        ws.serializeAttachment({ authorized: false, participantId: null } satisfies ConnMeta);
+        try { ws.send(JSON.stringify({ type: 'event', event: 'space_auth_failed' })); } catch { /* closing anyway */ }
+        try { ws.close(4001, 'removed'); } catch { /* already closed */ }
+      }
+    }
+    this.broadcast('members_changed', { memberCount: Object.keys(this.space!.members).length, members: rosterOf(this.space!.members) });
+    void now;
+    return json({ ok: true });
+  }
+
+  /** Rotate the human discovery/enrolment code. Register the replacement
+   *  before retiring the old code so a collision or Registry failure never
+   *  leaves an otherwise healthy space without its existing enrolment path. */
+  private async handleV2CodeRotate(request: Request, participantId: string): Promise<Response> {
+    const denied = this.v2CreatorError(participantId);
+    if (denied) return denied;
+    const parsed = await readJsonCapped<{ code?: unknown }>(request, 2048);
+    if (!parsed.ok) return json({ error: 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
+    const requested = typeof parsed.value?.code === 'string' ? normalizeSpaceCode(parsed.value.code) : '';
+    if (requested && !isValidSpaceCode(requested)) {
+      return json({ error: 'Codes use 8 letters/numbers — no 0, O, 1, I, L, 5, S or B.' }, 400);
+    }
+    const oldCode = await this.ctx.storage.get<string>('space-code');
+    let nextCode = '';
+    if (requested) {
+      const reg = await this.registryRequest('/space-code/register', { code: requested, spaceId: this.space!.spaceId, expiresAt: this.space!.expiresAt });
+      if (!reg.ok) {
+        const out = (await reg.json().catch(() => ({}))) as { suggestion?: string };
+        return json({ error: 'This code is already in use. Try another one.', codeTaken: true, suggestion: out.suggestion }, 409);
+      }
+      nextCode = requested;
+    } else {
+      for (let attempt = 0; attempt < 10 && !nextCode; attempt++) {
+        const candidate = generateSpaceCode();
+        const reg = await this.registryRequest('/space-code/register', { code: candidate, spaceId: this.space!.spaceId, expiresAt: this.space!.expiresAt });
+        if (reg.ok) nextCode = candidate;
+      }
+    }
+    if (!nextCode) return json({ error: 'Could not rotate the code right now. Try again.' }, 503);
+    await this.ctx.storage.put('space-code', nextCode);
+    if (oldCode && oldCode !== nextCode) await this.registryRequest('/space-code/unregister', { code: oldCode }).catch(() => undefined);
+    return json({ ok: true, code: nextCode });
+  }
+
   // ── expiry + cleanup ──────────────────────────────────────────────────
 
   /** Mark the space closed authoritatively and tell live clients. */
@@ -1963,11 +2245,24 @@ export class Space extends DurableObject<Env> {
    *  (rate-limited, no oracle). This completes the join with the stored
    *  access token — identical to a link join from here on. */
   private async handleCodeJoin(request: Request, now: number): Promise<Response> {
-    const token = await this.ctx.storage.get<string>('access-token');
-    if (!token || !this.space) return json({ error: 'No space with that code is open right now.' }, 404);
+    if (!this.space) return json({ error: 'No space with that code is open right now.' }, 404);
     if (this.space.state !== 'ACTIVE' || now >= this.space.expiresAt) {
       return json({ error: 'No space with that code is open right now.' }, 404);
     }
+    if (this.space.credentialV === SPACE_CREDENTIAL_V2) {
+      const parsed = await readJsonCapped<{ signPub?: unknown }>(request, 2048);
+      const signPub = parsed.ok && typeof parsed.value?.signPub === 'string' ? parsed.value.signPub : '';
+      if (!(await validSignPub(signPub))) return json({ error: 'No space with that code is open right now.' }, 404);
+      const participantId = await deviceIdFromSignPub(signPub);
+      let name: string | null = request.headers.get('x-device-name');
+      if (name) name = sanitizeMemberName(name).slice(0, 40) || null;
+      if (!(await this.registerMember(participantId, name, now, signPub))) {
+        return json({ error: 'This space has too many members right now.' }, 429);
+      }
+      return this.snapshotResponse(participantId, false);
+    }
+    const token = await this.ctx.storage.get<string>('access-token');
+    if (!token) return json({ error: 'No space with that code is open right now.' }, 404);
     const inner = new Request('https://internal/join', request);
     inner.headers.set('authorization', `Bearer ${token}`);
     const res = await this.handleJoin(inner, now);

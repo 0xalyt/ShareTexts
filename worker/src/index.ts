@@ -276,7 +276,7 @@ const routes = {
       if (!(await rateLimited(env, 'space-code', clientIp(request)))) {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
-      const parsed = await readJsonCapped<{ code?: unknown }>(request, 2048);
+      const parsed = await readJsonCapped<{ code?: unknown; signPub?: unknown }>(request, 2048);
       if (!parsed.ok) {
         return json({ error: 'No space with that code is open right now.' }, parsed.reason === 'too_large' ? 413 : 404, cors);
       }
@@ -310,7 +310,7 @@ const routes = {
       const internal = new Request('https://internal/space/' + found.spaceId + '/code-join', {
         method: 'POST',
         headers: request.headers,
-        body: JSON.stringify({ code: body.code }),
+        body: JSON.stringify({ code: body.code, ...(typeof body.signPub === 'string' ? { signPub: body.signPub } : {}) }),
       });
       const id = env.SPACES.idFromName(found.spaceId.toLowerCase());
       const res = await env.SPACES.get(id).fetch(internal);
@@ -358,9 +358,9 @@ const routes = {
         }
       }
 
-      // /join, /close and /heartbeat authenticate via the bearer header and never
-      // read the request body. Cancel it here (clients send a tiny '{}') and
-      // rebuild the internal request — an end-to-end-unread body makes the
+      // /join, /close and /heartbeat have no semantic body. Canonicalize it to
+      // the exact '{}' v2 clients sign, while still consuming the original body —
+      // an end-to-end-unread body makes the
       // wrangler dev loopback proxy error after the response is sent (real
       // Cloudflare discards unread bodies; only the local proxy trips on it).
       let internal: Request;
@@ -371,6 +371,7 @@ const routes = {
         internal = new Request('https://internal' + path + url.search, {
           method: request.method,
           headers,
+          body: '{}',
         });
       } else {
         // Rewrite the internal URL so the DO sees the per-space path tail.
