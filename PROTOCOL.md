@@ -432,8 +432,10 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
   metadata/items/membership. Text rows and direct-upload chunks can live in
   Durable Object storage; R2 (`SPACE_BUCKET`) is used for object storage when
   bound, keys `spaces/<spaceId>/<itemId>/object`. Direct file uploads are
-  always available up to the DO-backed 90 MiB per-file cap; multipart uploads
-  above that threshold require the bucket binding.
+  available up to the 90 MiB per-file direct cap; multipart uploads above
+  that threshold require the bucket binding. DO-backed text and file bytes
+  share a 256 MiB per-space budget, and logical item rows (including
+  unfinished uploads) are capped at 500.
 - The public Space UI accepts text, links, and files
   (`FEATURE_SPACE_FILES` in `src/lib/space/capabilities.ts`).
 - **Dev/self-hosted** (`tsx server.ts`): `src/lib/space/devSpaceBackend.ts`
@@ -463,9 +465,13 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
   bounded client concurrency (3), pause/resume/cancel, `/items/file/status` for
   resume. Without R2 these larger uploads are unavailable rather than silently
   downgraded.
-- SHA-256 computed client-side (incremental, chunked) and verified SERVER-side
-  before an item goes READY; mismatch → never published. Only READY items are
-  listable/downloadable.
+- The browser client computes SHA-256 incrementally while reading the file.
+  Direct uploads validate a supplied hash before READY (the DO path hashes
+  the received stream; the R2 path uses it as the object-write integrity
+  check) and confirm the stored size. Multipart completion validates the
+  server-recorded part numbers/etags and final object size before READY; it
+  does not re-verify the whole-file SHA-256. Failed checks are not published.
+  Only READY items are listable/downloadable.
 - Downloads are per-request authorized and stream; headers are
   `attachment` + `nosniff` + `private, no-store`. Uploaded content is never
   executed on the app origin. A download can never outlive the space.

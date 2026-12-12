@@ -866,7 +866,6 @@ const en = {
   'space.defaultName': "Space",
   'space.composerPlaceholder': 'Add a note…',
   'space.addFile': 'File',
-  'space.textOnly': 'Text and links for now.',
   'space.addText': 'Add',
   'space.dropToAdd': 'Drop to add',
   'space.addedBy': 'Added by {name}',

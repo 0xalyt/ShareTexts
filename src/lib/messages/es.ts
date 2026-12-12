@@ -770,7 +770,6 @@ const es: Dict = {
   'space.defaultName': "Espacio",
   'space.composerPlaceholder': 'Añade una nota…',
   'space.addFile': 'Archivo',
-  'space.textOnly': 'Por ahora, texto y enlaces.',
   'space.addText': 'Añadir',
   'space.dropToAdd': 'Suelta para añadir',
   'space.addedBy': 'Añadido por {name}',

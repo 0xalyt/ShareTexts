@@ -769,7 +769,6 @@ const ja: Dict = {
   'space.defaultName': "スペース",
   'space.composerPlaceholder': 'メモを追加…',
   'space.addFile': 'ファイル',
-  'space.textOnly': '今はテキストとリンクのみ。',
   'space.addText': '追加',
   'space.dropToAdd': 'ドロップで追加',
   'space.addedBy': '{name} が追加',

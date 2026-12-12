@@ -14,9 +14,8 @@ import { spaceApiBase } from './api';
  *
  * The flag is still a build constant so the default copy is static: no request,
  * no layout that waits for one, and no flicker from "files" to "no files". The
- * Worker still answers `GET /space/capabilities`; that is the second lock, so a
- * stale or deliberately altered client cannot invent storage the server does
- * not actually have.
+ * Worker also answers `GET /space/capabilities` for runtime callers; the
+ * server-side upload routes remain the enforcement either way.
  */
 export const FEATURE_SPACE_FILES = true;
 

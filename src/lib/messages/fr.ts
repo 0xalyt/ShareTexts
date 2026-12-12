@@ -770,7 +770,6 @@ const fr: Dict = {
   'space.defaultName': "Espace",
   'space.composerPlaceholder': 'Écrire une note…',
   'space.addFile': 'Fichier',
-  'space.textOnly': 'Pour l\'instant : du texte et des liens.',
   'space.addText': 'Ajouter',
   'space.dropToAdd': 'Déposez pour ajouter',
   'space.addedBy': 'Ajouté par {name}',

@@ -769,7 +769,6 @@ const zh: Dict = {
   'space.defaultName': "空间",
   'space.composerPlaceholder': '添加笔记…',
   'space.addFile': '文件',
-  'space.textOnly': '目前仅支持文字和链接。',
   'space.addText': '添加',
   'space.dropToAdd': '拖放即可添加',
   'space.addedBy': '由 {name} 添加',

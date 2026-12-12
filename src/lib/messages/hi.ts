@@ -769,7 +769,6 @@ const hi: Dict = {
   'space.defaultName': "स्पेस",
   'space.composerPlaceholder': 'नोट लिखें…',
   'space.addFile': 'फ़ाइल',
-  'space.textOnly': 'अभी केवल टेक्स्ट और लिंक।',
   'space.addText': 'जोड़ें',
   'space.dropToAdd': 'जोड़ने के लिए छोड़ें',
   'space.addedBy': '{name} ने जोड़ा',

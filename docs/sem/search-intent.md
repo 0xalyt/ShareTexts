@@ -11,7 +11,7 @@ product truth enforced by `scripts/verify-seo.mjs` and the in-app copy.*
 
 **ShareTexts moves text, links, photos, videos, and files between devices in
 the browser — no app or account.** Live rooms are encrypted in transit.
-Temporary Spaces store text and links on the server for up to 7 days.
+Temporary Spaces store text, links, and files on the server for up to 7 days.
 
 Ad copy may not claim anything this sentence does not support. No "instant,"
 no "fastest," no numbers we have not measured.

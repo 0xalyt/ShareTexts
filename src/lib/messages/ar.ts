@@ -769,7 +769,6 @@ const ar: Dict = {
   'space.defaultName': "مساحة",
   'space.composerPlaceholder': 'أضف ملاحظة…',
   'space.addFile': 'ملف',
-  'space.textOnly': 'نصوص وروابط في الوقت الحالي.',
   'space.addText': 'إضافة',
   'space.dropToAdd': 'أفلِت للإضافة',
   'space.addedBy': 'أضافه {name}',
