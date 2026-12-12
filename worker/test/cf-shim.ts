@@ -66,15 +66,23 @@ if (typeof (globalThis as any).WebSocketPair === 'undefined') {
 export class FakeStorage {
   map = new Map<string, unknown>();
   alarm: number | null = null;
-  get<T>(key: string): Promise<T | undefined> {
-    return Promise.resolve(this.map.get(key) as T | undefined);
+  get<T>(key: string): Promise<T | undefined>;
+  get<T>(keys: string[]): Promise<Map<string, T>>;
+  get<T>(keyOrKeys: string | string[]): Promise<T | undefined | Map<string, T>> {
+    if (Array.isArray(keyOrKeys)) {
+      if (keyOrKeys.length > 128) throw new Error('Maximum number of keys is 128');
+      return Promise.resolve(new Map(keyOrKeys.filter((key) => this.map.has(key)).map((key) => [key, this.map.get(key) as T])));
+    }
+    return Promise.resolve(this.map.get(keyOrKeys) as T | undefined);
   }
   put(key: string, value: unknown): Promise<void> {
     this.map.set(key, value);
     return Promise.resolve();
   }
   delete(key: string | string[]): Promise<void> {
-    for (const k of Array.isArray(key) ? key : [key]) this.map.delete(k);
+    const keys = Array.isArray(key) ? key : [key];
+    if (keys.length > 128) throw new Error('Maximum number of keys is 128');
+    for (const k of keys) this.map.delete(k);
     return Promise.resolve();
   }
   deleteAll(): Promise<void> {

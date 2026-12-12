@@ -37,6 +37,8 @@ function check(name, cond, extra = '') {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const uuid = () => crypto.randomUUID();
+const isGapStorageKey = (key) => key.startsWith('gap:') || key.startsWith('gapframe:') || key.startsWith('gapbox:');
+const gapMailboxSeqs = (ctx, pid) => ctx.storage.map.get(`gapbox:${pid}`)?.seqs ?? [];
 
 // ---- build the real classes against the shim ------------------------------
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'sharetext-worker-'));
@@ -932,8 +934,7 @@ async function runGaplessRelay() {
     for (const data of ['enc:RA==', 'enc:Rg==', 'enc:Rw==']) {
       await creator.send('relay_message', { data });
     }
-    const heldKeys = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
-    check('frames for an away device are held', heldKeys.length === 3, `${heldKeys.length} held`);
+    check('frames for an away device are held', gapMailboxSeqs(ctx, 'joiner-device').length === 3, `${gapMailboxSeqs(ctx, 'joiner-device').length} held`);
 
     const returning = await connect(room, roomId);
     const resumed = await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
@@ -942,8 +943,8 @@ async function runGaplessRelay() {
     check('held frames arrive on return', flushed.length === 3, `${flushed.length} arrived`);
     check('held frames arrive in order', flushed.length === 3 && flushed.every((m, i) => i === 0 || m.payload.s > flushed[i - 1].payload.s), flushed.map(m => m.payload?.s).join(','));
     check('held frames arrive with their payloads intact', ['enc:RA==', 'enc:Rg==', 'enc:Rw=='].every(d => flushed.some(m => m.payload?.data === d)));
-    const afterFlush = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
-    check('the hold is empty after delivery', afterFlush.length === 0);
+    const afterFlush = [...ctx.storage.map.keys()].filter(isGapStorageKey);
+    check('the hold is empty after delivery', afterFlush.length === 0, `${afterFlush.length} keys left`);
 
     // 3. frames delivered live are NOT re-delivered after a resume (no dupes).
     const beforeLive = returning.inbox.filter(m => m.event === 'relay_message').length;
@@ -961,7 +962,7 @@ async function runGaplessRelay() {
     again.client.close();
     await room.webSocketClose(again.server);
     await creator.send('relay_message', { to: 'joiner-device', data: 'enc:UA==' });
-    check('targeted frame held for its away addressee', [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:')).length === 1);
+    check('targeted frame held for its away addressee', gapMailboxSeqs(ctx, 'joiner-device').length === 1);
     const returning2 = await connect(room, roomId);
     await returning2.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
     check('targeted frame reaches its addressee on return', returning2.inbox.some(m => m.event === 'relay_message' && m.payload?.data === 'enc:UA=='));
@@ -997,17 +998,199 @@ async function runGaplessRelay() {
     } finally {
       Date.now = realNow;
     }
-    const held = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
-    check('the hold caps at 200 frames', held.length === 200, `${held.length} held`);
+    check('the hold caps at 200 frames', gapMailboxSeqs(ctx, 'joiner-device').length === 200, `${gapMailboxSeqs(ctx, 'joiner-device').length} held`);
+    const canonicalHeld = [...ctx.storage.map.keys()].filter(k => k.startsWith('gapframe:'));
+    check('the cap keeps exactly the surviving canonical payloads', canonicalHeld.length === 200, `frames=${canonicalHeld.length}`);
     const returning = await connect(room, roomId);
     await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
     const flushed = returning.inbox.filter(m => m.event === 'relay_message').map(m => m.payload.s).sort((a, b) => a - b);
     check('exactly the newest 200 frames survive', flushed.length === 200, `${flushed.length}`);
     check('the dropped oldest frames leave a visible hole (first surviving seq = 6)', flushed[0] === 6, `first=${flushed[0]}`);
     check('the surviving frames are contiguous after the hole', flushed.every((v, i) => i === 0 || v === flushed[i - 1] + 1));
+    const residue = [...ctx.storage.map.keys()].filter(isGapStorageKey);
+    check('a fully flushed capped mailbox leaves no gap storage behind', residue.length === 0, `${residue.length} keys left`);
     creator.close();
     returning.close();
   }
+
+  // 6. rows written by the pre-canonical deploy remain deliverable: storage
+  //    migration must never turn a room upgrade into silent message loss.
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    for (let seq = 1; seq <= 150; seq++) {
+      ctx.storage.map.set(`gap:joiner-device:${String(seq).padStart(12, '0')}`, { s: seq, from: 'creator-device', data: `enc:legacy-row-${seq}` });
+    }
+    const returning = await connect(room, roomId);
+    await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    check('legacy per-recipient rows still flush after the storage migration', returning.inbox.filter((m) => m.event === 'relay_message').length === 150);
+    check('legacy rows are consumed after delivery beyond the 128-key storage batch limit', [...ctx.storage.map.keys()].filter((key) => key.startsWith('gap:joiner-device:')).length === 0);
+    creator.close();
+    returning.close();
+  }
+
+  // 7. deployment straddle: legacy rows and canonical rows can coexist for
+  //    one recipient. Ordering is by sequence number across both formats.
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    const roomRow = ctx.storage.map.get('room');
+    roomRow.relaySeq = 2;
+    ctx.storage.map.set('room', roomRow);
+    ctx.storage.map.set('gap:joiner-device:000000000001', { s: 1, from: 'creator-device', data: 'enc:legacy-one' });
+    ctx.storage.map.set('gap:joiner-device:000000000002', { s: 2, from: 'creator-device', data: 'enc:legacy-two' });
+    await creator.send('relay_message', { data: 'enc:bW9kZXJuT25l' });
+    await creator.send('relay_message', { data: 'enc:bW9kZXJuVHdv' });
+    const returning = await connect(room, roomId);
+    await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    const payloads = returning.inbox.filter((m) => m.event === 'relay_message').map((m) => m.payload?.data);
+    check('legacy and canonical frames flush in sequence order across formats', payloads.join('|') === 'enc:legacy-one|enc:legacy-two|enc:bW9kZXJuT25l|enc:bW9kZXJuVHdv', payloads.join('|'));
+    check('mixed-format flush leaves no gap storage behind', [...ctx.storage.map.keys()].filter(isGapStorageKey).length === 0);
+    creator.close();
+    returning.close();
+  }
+
+  // 8. a store that commits while the flush is in flight must not fall into
+  //    a now-open socket's blind spot: the same return visit keeps draining
+  //    until the mailbox is genuinely quiet.
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    await creator.send('relay_message', { data: 'enc:Zmlyc3Q' });
+
+    const realTransaction = ctx.storage.transaction.bind(ctx.storage);
+    let injectedMidFlush = false;
+    ctx.storage.transaction = async (fn) => {
+      if (!injectedMidFlush) {
+        injectedMidFlush = true;
+        ctx.storage.map.set('gapframe:000000000002', { s: 2, from: 'creator-device', data: 'enc:c2Vjb25k' });
+        ctx.storage.map.set('gapbox:joiner-device', { seqs: [1, 2] });
+      }
+      return realTransaction(fn);
+    };
+    const returning = await connect(room, roomId);
+    await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    const payloads = returning.inbox.filter((m) => m.event === 'relay_message').map((m) => m.payload?.data);
+    check('a frame committed mid-flush is delivered on the same return', payloads.join('|') === 'enc:Zmlyc3Q|enc:c2Vjb25k', payloads.join('|'));
+    check('a drained mid-flush mailbox leaves no gap storage behind', [...ctx.storage.map.keys()].filter(isGapStorageKey).length === 0);
+    creator.close();
+    returning.close();
+  }
+}
+
+async function runGapFanoutStorage() {
+  // ── abuse economics: fan-out must not photocopy the ciphertext ──────────
+  // Red-team proof: 63 away recipients turned one 512 KiB relay frame into
+  // 63 stored copies. The product behavior is store-and-forward for every
+  // away recipient; the storage behavior must be one canonical ciphertext
+  // plus tiny per-recipient sequence indexes.
+  const ctx = new FakeCtx();
+  const roomId = uuid();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const code = codeFor(created.secret, created.createdAt);
+  const first = await connect(room, roomId);
+  await first.send('join_with_code', { code, pid: 'away-device-one' });
+  const second = await connect(room, roomId);
+  await second.send('join_with_code', { code, pid: 'away-device-two' });
+  first.client.close();
+  await room.webSocketClose(first.server);
+  second.client.close();
+  await room.webSocketClose(second.server);
+
+  const payload = 'enc:' + 'A'.repeat(32 * 1024);
+  const realPut = ctx.storage.put.bind(ctx.storage);
+  let canonicalWriteBytes = 0;
+  ctx.storage.put = async (key, value) => {
+    if (key.startsWith('gapframe:')) canonicalWriteBytes += (JSON.stringify(value) ?? '').length;
+    return realPut(key, value);
+  };
+  await creator.send('relay_message', { data: payload });
+  const afterStoreWriteBytes = canonicalWriteBytes;
+  const gapEntries = [...ctx.storage.map.entries()].filter(([key]) => isGapStorageKey(key));
+  const footprint = gapEntries.reduce((sum, [key, value]) => {
+    const serialized = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+    return sum + key.length + serialized.length;
+  }, 0);
+  check('fan-out stores one ciphertext copy, not one per away recipient', footprint < payload.length * 1.5, `${footprint} stored bytes for a ${payload.length}-byte frame`);
+  check('fan-out indexes do not multiply storage rows per frame', gapEntries.length <= 3, `${gapEntries.length} rows for one frame and two recipients`);
+
+  const firstReturn = await connect(room, roomId);
+  await firstReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-one' });
+  check('first away recipient receives the shared frame intact', firstReturn.inbox.some((m) => m.event === 'relay_message' && m.payload?.data === payload));
+  check('consuming one mailbox never rewrites the shared ciphertext', canonicalWriteBytes === afterStoreWriteBytes, `${afterStoreWriteBytes} → ${canonicalWriteBytes} canonical write bytes`);
+  const secondReturn = await connect(room, roomId);
+  await secondReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-two' });
+  check('second away recipient receives the same frame intact exactly once', secondReturn.inbox.filter((m) => m.event === 'relay_message' && m.payload?.data === payload).length === 1);
+  const leftBehind = [...ctx.storage.map.keys()].filter(isGapStorageKey);
+  check('shared fan-out storage is empty after every recipient returns', leftBehind.length === 0, `${leftBehind.length} keys left`);
+  creator.close();
+  firstReturn.close();
+  secondReturn.close();
+}
+
+async function runGapEvictionRejoin() {
+  // Grace eviction removes the seat, not the device's entitlement to frames
+  // already held for it: the product promise is that a device with the room
+  // credential can rejoin and recover. The shared ciphertext must survive
+  // until every owed recipient has consumed it.
+  const ctx = new FakeCtx();
+  const roomId = uuid();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const code = codeFor(created.secret, created.createdAt);
+  const evicted = await connect(room, roomId);
+  await evicted.send('join_with_code', { code, pid: 'away-device-one' });
+  const survivor = await connect(room, roomId);
+  await survivor.send('join_with_code', { code, pid: 'away-device-two' });
+  evicted.client.close();
+  await room.webSocketClose(evicted.server);
+  survivor.client.close();
+  await room.webSocketClose(survivor.server);
+  const payload = 'enc:' + 'B'.repeat(1024);
+  await creator.send('relay_message', { data: payload });
+
+  const roomRow = ctx.storage.map.get('room');
+  roomRow.grace['away-device-one'] = Date.now() - 1;
+  ctx.storage.map.set('room', roomRow);
+  await room.alarm();
+
+  check('grace eviction keeps the evicted device’s held frame for rejoin', gapMailboxSeqs(ctx, 'away-device-one').length === 1, `${gapMailboxSeqs(ctx, 'away-device-one').length} seqs held`);
+  check('eviction preserves the other recipient’s reference to the shared frame', gapMailboxSeqs(ctx, 'away-device-two').length === 1 && [...ctx.storage.map.keys()].some((key) => key.startsWith('gapframe:')));
+  const evictedReturn = await connect(room, roomId);
+  await evictedReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-one' });
+  check('evicted device rejoins and receives its held frame exactly once', evictedReturn.inbox.filter((m) => m.event === 'relay_message' && m.payload?.data === payload).length === 1);
+  check('one rejoin does not consume the survivor’s shared frame', gapMailboxSeqs(ctx, 'away-device-two').length === 1 && [...ctx.storage.map.keys()].some((key) => key.startsWith('gapframe:')));
+  const survivorReturn = await connect(room, roomId);
+  await survivorReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-two' });
+  check('surviving recipient receives the shared frame after the evicted device', survivorReturn.inbox.some((m) => m.event === 'relay_message' && m.payload?.data === payload));
+  check('shared storage empties only after every owed recipient returns', [...ctx.storage.map.keys()].filter(isGapStorageKey).length === 0);
+  creator.close();
+  evictedReturn.close();
+  survivorReturn.close();
 }
 
 async function runRegistry() {
@@ -1770,6 +1953,8 @@ await runGraceHeartbeat();
 await runGraceReclaim();
 await runConnectionReclaims();
 await runGaplessRelay();
+await runGapFanoutStorage();
+await runGapEvictionRejoin();
 await runRegistry();
 await runRateLease();
 await runRateLeaseIsolates();

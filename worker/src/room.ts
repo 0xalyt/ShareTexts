@@ -419,6 +419,34 @@ const BUFFERED_METRICS = new Set(['relay.text_messages', 'relay.binary_messages'
  *  dropping. 200 texts or control frames is a long afternoon apart; beyond
  *  that the room's 5h idle death is the real horizon anyway. */
 const GAP_CAP_PER_PID = 200;
+const DO_BATCH_MAX = 128;
+
+interface CanonicalGapFrame {
+  s: number;
+  from: string;
+  data: string;
+}
+
+interface GapMailbox {
+  /** Sequence numbers still owed to one participant. One mutable row per
+   *  recipient keeps storage-row count flat as frames accumulate; the shared
+   *  ciphertext remains immutable in its own row. */
+  seqs: number[];
+}
+
+type LegacyGapFrame = CanonicalGapFrame;
+
+const gapSeqKey = (seq: number) => String(seq).padStart(12, '0');
+const gapFrameKey = (seq: number) => `gapframe:${gapSeqKey(seq)}`;
+const gapRefPrefix = (pid: string) => `gap:${pid}:`;
+const GAP_BOX_PREFIX = 'gapbox:';
+const gapBoxKey = (pid: string) => `${GAP_BOX_PREFIX}${pid}`;
+
+function isLegacyGapFrame(value: unknown): value is LegacyGapFrame {
+  const frame = value as LegacyGapFrame | null;
+  return !!frame && typeof frame === 'object'
+    && typeof frame.s === 'number' && typeof frame.from === 'string' && typeof frame.data === 'string';
+}
 
 /**
  * Report this room's current seated-peer count to the Stats DO (best-effort,
@@ -1316,51 +1344,115 @@ export class Room extends DurableObject<Env> {
       for (const pid of r.stayMembers ?? []) if (pid !== from) targets.add(pid);
     }
 
+    const offline: string[] = [];
     for (const pid of targets) {
       const seat = r.participants.find((p) => p.pid === pid);
       const ws = seat ? this.openSocket(seat.cid) : null;
       if (ws) {
         ws.send(JSON.stringify({ type: 'event', event: 'relay_message', payload: { from, data, s: seq } }));
       } else {
-        await this.storeGapFrame(pid, seq, from, data);
+        offline.push(pid);
       }
     }
+    await this.storeGapFrames(offline, seq, from, data);
   }
 
   /**
-   * Hold a relayed frame for a participant whose socket is closed. Capped per
-   * receiver: past the cap the OLDEST frames are dropped — the sequence
-   * numbers make that hole visible to the receiver, so even the overflow
-   * story is honest. Keys are zero-padded so storage.list returns them in
-   * delivery order.
+   * Hold one relayed frame for participants whose sockets are closed. The
+   * ciphertext is stored once at the room sequence number; each recipient's
+   * mailbox stores only sequence numbers. That preserves the mailbox cap and
+   * return ordering without photocopying a 512 KiB payload into every offline
+   * inbox (the red-team write-amplification hole) or keeping one index row
+   * per frame per recipient. The whole fan-out is one transaction, so a partial
+   * store never tells some devices a frame exists while making it unreachable to
+   * others.
    */
-  private async storeGapFrame(pid: string, seq: number, from: string, data: string): Promise<void> {
-    const key = `gap:${pid}:${String(seq).padStart(12, '0')}`;
-    await this.ctx.storage.put(key, { s: seq, from, data });
-    const held = await this.ctx.storage.list({ prefix: `gap:${pid}:` });
-    if (held.size <= GAP_CAP_PER_PID) return;
-    // list() is ordered by key, so the first keys past the floor are the
-    // oldest frames: exactly the ones a capped mailbox drops.
-    const excess = [...held.keys()].slice(0, held.size - GAP_CAP_PER_PID);
-    await this.ctx.storage.delete(excess);
+  private async storeGapFrames(pids: string[], seq: number, from: string, data: string): Promise<void> {
+    const recipients = [...new Set(pids)];
+    if (recipients.length === 0) return;
+    await this.ctx.storage.transaction(async (txn) => {
+      await txn.put(gapFrameKey(seq), { s: seq, from, data } satisfies CanonicalGapFrame);
+      const droppedSeqs = new Set<number>();
+      for (const pid of recipients) {
+        const boxKey = gapBoxKey(pid);
+        const box = await txn.get<GapMailbox>(boxKey);
+        const seqs = [...new Set([...(box?.seqs ?? []), seq])];
+        // Pre-deploy gap rows are already capped and cannot grow after this
+        // deploy; counting them here would read their ciphertext on every new
+        // frame. They flush separately below, while modern entries cap exactly.
+        if (seqs.length > GAP_CAP_PER_PID) {
+          for (const dropped of seqs.splice(0, seqs.length - GAP_CAP_PER_PID)) droppedSeqs.add(dropped);
+        }
+        await txn.put(boxKey, { seqs } satisfies GapMailbox);
+      }
+      if (droppedSeqs.size === 0) return;
+      const referenced = await this.referencedGapSeqs(txn);
+      for (const dropped of droppedSeqs) {
+        if (!referenced.has(dropped)) await txn.delete(gapFrameKey(dropped));
+      }
+    });
+  }
+
+  /** All sequence numbers still owned by any modern mailbox. Rooms are small
+   *  enough that one scan of the mailbox rows is cheaper and simpler than a
+   *  mutable per-frame refcount that would have to be rewritten on delivery. */
+  private async referencedGapSeqs(txn: DurableObjectTransaction): Promise<Set<number>> {
+    const boxes = await txn.list<GapMailbox>({ prefix: GAP_BOX_PREFIX });
+    const referenced = new Set<number>();
+    for (const box of boxes.values()) {
+      for (const seq of box?.seqs ?? []) if (Number.isFinite(seq)) referenced.add(seq);
+    }
+    return referenced;
   }
 
   /**
    * Deliver everything held for a returning participant, oldest first, then
-   * erase it. Sent on the member's own socket right after the join/resume
-   * ack — FIFO ordering on one socket means the frames arrive exactly where
-   * the live stream would have put them. The client dedupes by sequence,
-   * so a frame that raced the close is never shown twice.
+   * erase exactly the sequence numbers that were read. New frames stored while
+   * the flush was in flight are absent from the delivered set, so cleanup can
+   * never eat them; the loop then drains them on the same return while the
+   * socket is still open. Legacy rows are honored until their pre-deploy
+   * ciphertext is consumed.
    */
   private async flushGapFrames(pid: string, cid: string): Promise<void> {
-    const held = await this.ctx.storage.list<{ s: number; from: string; data: string }>({ prefix: `gap:${pid}:` });
-    if (held.size === 0) return;
-    const ws = this.openSocket(cid);
-    if (!ws) return; // left again before the flush — keep the frames for next time
-    for (const frame of held.values()) {
-      ws.send(JSON.stringify({ type: 'event', event: 'relay_message', payload: { from: frame.from, data: frame.data, s: frame.s } }));
+    const boxKey = gapBoxKey(pid);
+    for (;;) {
+      const legacy = await this.ctx.storage.list<LegacyGapFrame>({ prefix: gapRefPrefix(pid) });
+      const box = await this.ctx.storage.get<GapMailbox>(boxKey);
+      const modernSeqs = [...new Set((box?.seqs ?? []).filter((seq) => Number.isFinite(seq)))];
+      if (legacy.size === 0 && modernSeqs.length === 0) return;
+      const ws = this.openSocket(cid);
+      if (!ws) return; // left again before the flush — keep the frames for next time
+      const frames: CanonicalGapFrame[] = [];
+      for (const frame of legacy.values()) if (isLegacyGapFrame(frame)) frames.push(frame);
+      const stored = new Map<string, CanonicalGapFrame>();
+      for (let i = 0; i < modernSeqs.length; i += DO_BATCH_MAX) {
+        const part = await this.ctx.storage.get<CanonicalGapFrame>(modernSeqs.slice(i, i + DO_BATCH_MAX).map(gapFrameKey));
+        for (const [key, frame] of part) stored.set(key, frame);
+      }
+      for (const seq of modernSeqs) {
+        const frame = stored.get(gapFrameKey(seq));
+        if (frame) frames.push(frame);
+      }
+      frames.sort((a, b) => a.s - b.s);
+      for (const frame of frames) {
+        ws.send(JSON.stringify({ type: 'event', event: 'relay_message', payload: { from: frame.from, data: frame.data, s: frame.s } }));
+      }
+      await this.ctx.storage.transaction(async (txn) => {
+        const legacyKeys = [...legacy.keys()];
+        for (let i = 0; i < legacyKeys.length; i += DO_BATCH_MAX) {
+          await txn.delete(legacyKeys.slice(i, i + DO_BATCH_MAX));
+        }
+        const current = await txn.get<GapMailbox>(boxKey);
+        const delivered = new Set(modernSeqs);
+        const remaining = (current?.seqs ?? []).filter((seq) => !delivered.has(seq));
+        if (remaining.length > 0) await txn.put(boxKey, { seqs: remaining } satisfies GapMailbox);
+        else await txn.delete(boxKey);
+        const referenced = await this.referencedGapSeqs(txn);
+        for (const seq of delivered) {
+          if (!referenced.has(seq)) await txn.delete(gapFrameKey(seq));
+        }
+      });
     }
-    await this.ctx.storage.delete([...held.keys()]);
   }
 
   private async markTransferring() {
