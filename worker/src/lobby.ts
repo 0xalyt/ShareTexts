@@ -54,6 +54,14 @@ interface LobbyConnMeta {
   deviceId: string | null; // set once the socket announces
 }
 
+interface InvitationRecord {
+  inviterToken: string;
+  inviteeToken: string;
+  nonce: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
 interface WireMsg {
   v?: unknown;
   id?: string;
@@ -276,10 +284,28 @@ export class Lobby extends DurableObject<Env> {
     return { deviceId, entry };
   }
 
+  private async dropInvitationsForToken(token: string, before: number) {
+    const invites = await this.ctx.storage.list<InvitationRecord>({ prefix: 'inv:' });
+    for (const [key, invite] of invites) {
+      // Only burn offers that already existed when the presence ended. A
+      // device re-announcing during this async cleanup must not have a brand
+      // new invitation swept away by the old one's finalizer.
+      const existedBeforeRemoval = typeof invite.createdAt !== 'number' || invite.createdAt <= before;
+      if ((invite.inviterToken === token || invite.inviteeToken === token) && existedBeforeRemoval) {
+        await this.ctx.storage.delete(key);
+      }
+    }
+  }
+
   private async removeDevice(deviceId: string) {
+    const removedAt = Date.now();
     const entry = await this.ctx.storage.get<LobbyEntry>('dev:' + deviceId);
     await this.ctx.storage.delete('dev:' + deviceId);
     if (entry) {
+      // Withdrawal, close and expiry all end every outstanding invitation
+      // either side of this token. Re-announcing must never resurrect a
+      // pairing offer the user already walked away from.
+      await this.dropInvitationsForToken(entry.token, removedAt);
       const conns = await this.ensureConns();
       if (conns.get(entry.cid)?.deviceId === deviceId) {
         conns.set(entry.cid, { deviceId: null });
@@ -344,8 +370,17 @@ export class Lobby extends DurableObject<Env> {
     // the record any present device could steer a victim into its own room
     // with a forged acceptance (red-team heatmap, high).
     const nonce = crypto.randomUUID().replace(/-/g, '');
-    const invKey = 'inv:' + from.entry.token + ':' + targetToken;
-    await this.ctx.storage.put(invKey, { nonce, expiresAt: now + INVITE_TTL_MS });
+    // The lookup identity is the invitee: only that device can answer this
+    // key. The record still carries both party tokens explicitly so storage
+    // inspection and validation never rely on positional key conventions.
+    const invKey = 'inv:' + targetToken + ':' + from.entry.token;
+    await this.ctx.storage.put(invKey, {
+      inviterToken: from.entry.token,
+      inviteeToken: targetToken,
+      nonce,
+      createdAt: now,
+      expiresAt: now + INVITE_TTL_MS,
+    } satisfies InvitationRecord);
     this.sendTo(target.cid, { type: 'event', event: 'presence_invitation', payload: { from: from.entry.token, name: from.entry.name, kind: from.entry.kind, browser: from.entry.browser, model: from.entry.model, nonce } });
     this.ackOk(cid, id, { success: true, nonce });
   }
@@ -388,20 +423,28 @@ export class Lobby extends DurableObject<Env> {
     // match exactly, the deadline must not have passed, and the delete inside
     // the transaction makes every invitation single-use — a replayed or
     // forged result finds nothing and dies here.
-    const invKey = 'inv:' + to + ':' + from.entry.token;
-    let record: { nonce: string; expiresAt: number } | undefined;
+    const invKey = 'inv:' + from.entry.token + ':' + to;
+    let record: InvitationRecord | undefined;
     let consumed = false;
+    const now = Date.now();
     await this.ctx.storage.transaction(async (txn) => {
-      record = await txn.get<{ nonce: string; expiresAt: number }>(invKey);
-      // Burn inside the same transaction ONLY when the nonce matches — a
-      // wrong-nonce frame must not destroy the invitation it failed to
-      // answer, while a correct answer can never be replayed.
-      if (record && record.nonce === nonce) {
-        await txn.delete(invKey);
-        consumed = true;
-      }
+      record = await txn.get<InvitationRecord>(invKey);
+      // Burn inside the same transaction ONLY when every correlation field
+      // matches — a wrong-nonce frame must not destroy the invitation it
+      // failed to answer, while a correct answer can never be replayed. The
+      // deadline and shape are validated against the same atomic read.
+      const matches = !!record &&
+        record.inviterToken === to &&
+        record.inviteeToken === from.entry.token &&
+        record.nonce === nonce;
+      const usable = matches && !!record &&
+        typeof record.createdAt === 'number' &&
+        typeof record.expiresAt === 'number' &&
+        record.expiresAt > now;
+      if (matches) await txn.delete(invKey);
+      consumed = usable;
     });
-    if (!consumed || !record || record.expiresAt < Date.now()) {
+    if (!consumed || !record) {
       return this.ackErr(cid, id, 'INVITE_INVALID', 'Invitation expired or unknown.');
     }
     this.sendTo(target.cid, { type: 'event', event: 'presence_invite_result', payload: fwd });
@@ -426,7 +469,7 @@ export class Lobby extends DurableObject<Env> {
     if (deviceId) {
       const entry = await this.ctx.storage.get<LobbyEntry>('dev:' + deviceId);
       if (entry && entry.cid === cid) {
-        await this.ctx.storage.delete('dev:' + deviceId);
+        await this.removeDevice(deviceId);
         this.scheduleBroadcast();
       }
     }
@@ -443,6 +486,7 @@ export class Lobby extends DurableObject<Env> {
       const socketGone = this.ctx.getWebSockets(entry.cid)[0]?.readyState !== 1;
       if (stale || socketGone) {
         await this.ctx.storage.delete(key);
+        await this.dropInvitationsForToken(entry.token, now);
         const conns = await this.ensureConns();
         if (conns.get(entry.cid)?.deviceId === key.slice(4)) {
           conns.delete(entry.cid);
@@ -462,9 +506,18 @@ export class Lobby extends DurableObject<Env> {
     // Expired invitation records: results can never validate against them
     // (the deadline check in handleInviteResult), so this is pure dust — but
     // dust still costs storage, and the sweep is already walking.
-    const invites = await this.ctx.storage.list<{ expiresAt: number }>({ prefix: 'inv:' });
+    const invites = await this.ctx.storage.list<InvitationRecord>({ prefix: 'inv:' });
     for (const [key, rec] of invites) {
-      if (rec && typeof rec.expiresAt === 'number' && rec.expiresAt < now) {
+      if (rec && typeof rec.expiresAt === 'number' && rec.expiresAt <= now) {
+        await this.ctx.storage.delete(key);
+      }
+    }
+    // Invitation rate windows are similarly short-lived; once the minute has
+    // passed the row can never influence a later invite and should not become
+    // permanent per-token dust.
+    const inviteRates = await this.ctx.storage.list<{ windowStart: number }>({ prefix: 'invrate:' });
+    for (const [key, rate] of inviteRates) {
+      if (!rate || typeof rate.windowStart !== 'number' || now - rate.windowStart >= 60_000) {
         await this.ctx.storage.delete(key);
       }
     }

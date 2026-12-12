@@ -590,7 +590,10 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   /* --- the inviter side: accept carries fresh room credentials ------------ */
   useEffect(() => nearbyPresence.onInviteResult(result => {
     const prev = phaseRef.current;
-    if (prev.kind !== 'inviting') return;
+    // The nonce already proves this answer came back for an invitation we
+    // sent; the token check pins it to the invitation the UI is still waiting
+    // on, so a late answer from an earlier target can never steer this flow.
+    if (prev.kind !== 'inviting' || prev.device.id !== result.deviceToken) return;
     const next: Phase = result.accepted && result.roomId && result.secret
       ? { kind: 'connecting', device: prev.device }
       : { kind: 'error', text: t('nearby.declined') };

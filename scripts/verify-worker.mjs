@@ -1690,6 +1690,8 @@ async function runLobbyInviteCorrelation() {
   check('invite-correlation: invite acked with nonce', inviteAck.success === true && typeof inviteAck.nonce === 'string');
   const invitation = await b.waitFor(frame => frame.event === 'presence_invitation');
   check('invite-correlation: invitation carries the same nonce', invitation?.nonce === inviteAck.nonce);
+  const stored = ctx.storage.map.get('inv:' + tokB + ':' + tokA);
+  check('invite-correlation: stored record binds both parties with created-at and expiry', stored?.inviterToken === tokA && stored?.inviteeToken === tokB && typeof stored?.createdAt === 'number' && stored?.expiresAt > stored?.createdAt, stored);
   a.inbox.length = 0;
   const answer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce });
   check('invite-correlation: honest accept succeeds', answer.success === true, answer.error || '');
@@ -1719,13 +1721,28 @@ async function runLobbyInviteCorrelation() {
 
   // 6. Expired invitations die even with the correct nonce.
   const invite4 = await a.send('presence_invite', { deviceId: tokB });
-  const key = 'inv:' + tokA + ':' + tokB;
+  const key = 'inv:' + tokB + ':' + tokA; // invitee first, then inviter
   const rec = ctx.storage.map.get(key);
   ctx.storage.map.set(key, { ...rec, expiresAt: Date.now() - 1000 });
   const expired = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite4.nonce });
   check('invite-correlation: expired invitation rejected', expired.success === false, expired.error || '');
 
-  // 7. Rate limit: ten invites a minute per inviter, the eleventh is refused.
+  // 7. Withdrawal ends the offer. Tokens are deterministic for a device in
+  // this DO, so re-announcing would resurrect the old pairing without the
+  // explicit invitation cleanup — these two answers must stay invalid.
+  const invite5 = await a.send('presence_invite', { deviceId: tokB });
+  await b.send('presence_withdraw');
+  await b.send('presence_announce', { deviceId: devB, name: 'Invitee' });
+  const afterInviteeReturn = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite5.nonce });
+  check('invite-correlation: invitee withdrawal invalidates invitation', afterInviteeReturn.success === false, afterInviteeReturn.error || '');
+
+  const invite6 = await a.send('presence_invite', { deviceId: tokB });
+  await a.send('presence_withdraw');
+  await a.send('presence_announce', { deviceId: devA, name: 'Inviter' });
+  const afterInviterReturn = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite6.nonce });
+  check('invite-correlation: inviter withdrawal invalidates invitation', afterInviterReturn.success === false, afterInviterReturn.error || '');
+
+  // 8. Rate limit: ten invites a minute per inviter, the eleventh is refused.
   let rateLimited = false;
   for (let i = 0; i < 12; i++) {
     const r = await a.send('presence_invite', { deviceId: tokC });

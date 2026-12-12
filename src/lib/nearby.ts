@@ -138,6 +138,7 @@ export interface NearbyDevice {
 }
 
 const TOKEN_RE = /^[0-9a-f]{32}$/;
+const INVITE_NONCE_RE = /^[0-9a-f]{32}$/;
 const NAME_MAX = 32;
 const BROWSER_MAX = 20;
 const MODEL_MAX = 40;
@@ -229,7 +230,7 @@ const ACK_TIMEOUT_MS = 8000;
 
 type ChangeListener = (devices: NearbyDevice[], selfToken: string | null) => void;
 export interface IncomingInvitation { from: string; name: string; kind: NearbyDevice['kind']; browser: string; model?: string; nonce: string }
-export interface InviteResult { accepted: boolean; roomId?: string; secret?: string }
+export interface InviteResult { accepted: boolean; deviceToken: string; roomId?: string; secret?: string }
 type InvitationListener = (inv: IncomingInvitation) => void;
 type InviteResultListener = (r: InviteResult) => void;
 
@@ -324,27 +325,36 @@ export class NearbyPresence {
     return new Promise((resolve) => {
       const socket = this.socket;
       if (!socket || this.unsupported) return resolve(false);
-      const timer = setTimeout(() => resolve(false), ACK_TIMEOUT_MS);
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(ok);
+      };
+      timer = setTimeout(() => finish(false), ACK_TIMEOUT_MS);
       try {
         socket.emit('presence_invite', { deviceId: deviceToken }, (res: { success?: boolean; nonce?: unknown }) => {
-          clearTimeout(timer);
-          if (res?.success === true && typeof res.nonce === 'string') {
-            this.pendingInvites.set(deviceToken, res.nonce);
+          if (settled) return; // the UI already failed this attempt; don't resurrect its nonce
+          const nonce = typeof res?.nonce === 'string' ? res.nonce : '';
+          const correlated = res?.success === true && INVITE_NONCE_RE.test(nonce);
+          if (correlated) {
+            this.pendingInvites.set(deviceToken, nonce);
           }
-          resolve(res?.success === true);
+          finish(correlated);
         });
       } catch {
-        clearTimeout(timer);
-        resolve(false);
+        finish(false);
       }
     });
   }
 
   /** The invitee's answer; on accept the invitee's client passes the fresh
    *  roomId+secret it just created, which the server relays to the inviter. */
-  answerInvite(to: string, accepted: boolean, room?: { roomId: string; secret: string }, nonce?: string): void {
+  answerInvite(to: string, accepted: boolean, room: { roomId: string; secret: string } | undefined, nonce: string): void {
     const socket = this.socket;
-    if (!socket || !nonce) return; // no nonce → the worker rejects it anyway; don't emit noise
+    if (!socket || !INVITE_NONCE_RE.test(nonce)) return; // malformed ids can never correlate; don't emit noise
     try {
       socket.emit('presence_invite_result', { to, accepted, nonce, ...(accepted && room ? room : {}) });
     } catch { /* best effort */ }
@@ -377,7 +387,7 @@ export class NearbyPresence {
     // from before the correlation protocol or a forgery attempt — either way
     // it can never be answered (the worker rejects nonce-less results), so it
     // must not surface in the UI at all.
-    if (typeof p.nonce !== 'string' || !/^[0-9a-f]{32}$/.test(p.nonce)) return;
+    if (typeof p.nonce !== 'string' || !INVITE_NONCE_RE.test(p.nonce)) return;
     const name = p.name.replace(/[\x00-\x1F\x7F]/g, '').trim().replace(/\s+/g, ' ').slice(0, NAME_MAX);
     if (!name) return;
     const kind = typeof p.kind === 'string' && KINDS.has(p.kind) ? (p.kind as NearbyDevice['kind']) : 'desktop';
@@ -394,14 +404,14 @@ export class NearbyPresence {
     // replay, a cross-device answer, a forgery that somehow reached us — is
     // dropped before it can steer us into a stranger's room. Consumed on
     // first match so even a perfect replay of a real answer is inert.
-    if (typeof p.nonce !== 'string') return;
+    if (typeof p.nonce !== 'string' || !INVITE_NONCE_RE.test(p.nonce)) return;
     let matchedToken: string | null = null;
     for (const [token, nonce] of this.pendingInvites) {
       if (nonce === p.nonce) { matchedToken = token; break; }
     }
     if (!matchedToken) return;
     this.pendingInvites.delete(matchedToken);
-    const r: InviteResult = { accepted: p.accepted };
+    const r: InviteResult = { accepted: p.accepted, deviceToken: matchedToken };
     if (p.accepted) {
       if (typeof p.roomId !== 'string' || typeof p.secret !== 'string') return;
       r.roomId = p.roomId;
@@ -426,8 +436,10 @@ export class NearbyPresence {
   };
 
   private onDown = (): void => {
-    // The server withdraws us on disconnect; local list goes stale-fast.
+    // The server withdraws us on disconnect; local list goes stale-fast, and
+    // withdrawal also burns every outstanding invitation server-side.
     this.clearTimer();
+    this.pendingInvites.clear();
     this.selfToken = null;
     this.pendingList = null;
     this.devices = [];
@@ -459,6 +471,7 @@ export class NearbyPresence {
       const socket = this.socket;
       this.selfToken = null;
       this.clearTimer();
+      this.pendingInvites.clear(); // withdrawal burns their server records too
       if (socket) { try { socket.emit('presence_withdraw'); } catch { /* best effort */ } }
       this.emit();
     }, wait);
@@ -491,6 +504,7 @@ export class NearbyPresence {
     if (!isPresenceVisible()) {
       this.selfToken = null;
       this.clearTimer();
+      this.pendingInvites.clear(); // withdrawal burns their server records too
       try { socket.emit('presence_withdraw'); } catch { /* best effort */ }
       return;
     }

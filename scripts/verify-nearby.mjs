@@ -101,10 +101,10 @@ try {
   const tokenA = annA.token, tokenB = annB.token;
   const invB = waitEvent(B, 'presence_invitation');
   const invRes = await emitAck(A, 'presence_invite', { deviceId: tokenB });
-  check('invite delivered', invRes.success === true);
+  check('invite delivered with server nonce', invRes.success === true && typeof invRes.nonce === 'string' && /^[0-9a-f]{32}$/.test(invRes.nonce));
   const gotB = await invB;
   check('invitee receives invitation with sanitized name', gotB?.from === tokenA && gotB?.name === 'Windows PC', gotB);
-  check('invitation carries a server nonce', typeof gotB?.nonce === 'string' && /^[0-9a-f]{32}$/.test(gotB.nonce));
+  check('invitation carries the same server nonce', gotB?.nonce === invRes.nonce);
 
   // Invitee creates a room, answers accept with credentials.
   const acceptedRoom = await emitBare(B, 'create_room');
@@ -117,7 +117,8 @@ try {
 
   // Decline path.
   const D = await connect();
-  const annD = await emitAck(D, 'presence_announce', { deviceId: uuid(), name: 'MacBook' });
+  const devD = uuid();
+  const annD = await emitAck(D, 'presence_announce', { deviceId: devD, name: 'MacBook' });
   const invD = waitEvent(D, 'presence_invitation');
   await emitAck(A, 'presence_invite', { deviceId: annD.token });
   const gotD = await invD;
@@ -144,6 +145,15 @@ try {
   const gotB2 = await invB2;
   check('cross-device answer rejected', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotB2?.nonce })).success === false);
   await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotB2?.nonce });
+  // Withdrawal burns the offer even though the same deviceId re-announces to
+  // the same per-process token: the old nonce must not resurrect it.
+  const invD3 = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotD3 = await invD3;
+  D.emit('presence_withdraw');
+  await waitMs(100);
+  await emitAck(D, 'presence_announce', { deviceId: devD, name: 'MacBook' });
+  check('withdrawal invalidates outstanding invitation', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD3?.nonce })).success === false);
 
   /* ================= VALIDATION ================= */
   console.log('\n— payload validation —');
