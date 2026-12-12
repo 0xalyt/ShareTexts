@@ -70,7 +70,7 @@ export class QuickShareSession extends EventEmitter {
     maxControlPayloadBytes = 5 * 1024 * 1024,
     maxFileBytes,
     maxTotalBytes,
-    handshakeTimeoutMs = 10000,
+    handshakeTimeoutMs = 30000,
     idleTimeoutMs = 120000,
     consentTimeoutMs = 120000,
     keepAliveIntervalMs = 10000,

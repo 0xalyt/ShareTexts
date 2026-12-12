@@ -1,0 +1,14 @@
+{"type":"receiver-ready","advertisement":{"serviceType":"_FC9F5ED42C8A._tcp.","wireServiceType":"_FC9F5ED42C8A._tcp.local.","instanceName":"I3R5TkT8n14AAA","fullServiceName":"I3R5TkT8n14AAA._FC9F5ED42C8A._tcp.local.","hostName":"garv.local.","port":49678,"endpointId":"tyND","txt":{"n":"BgJigxctUIeJUdgfyAtBV7wER0FSVg"},"endpointInfoHex":"06026283172d50878951d81fc80b4157bc0447415256","deviceName":"GARV","deviceType":3}}
+Quick Share bridge listening on TCP 49678; receiving into C:\Users\garvd\ShareTexts\.freebuff\ShareTexts\bridge\received
+{"type":"connection-open","at":"2026-12-12T06:04:02.115Z","state":"initial","pinCode":null,"remoteAddress":"192.168.71.34","remotePort":54907}
+{"type":"connection-request","at":"2026-12-12T06:04:02.839Z","state":"received-connection-request","pinCode":null,"endpointId":"FPMI","remoteDevice":{"version":1,"visible":true,"deviceType":1,"deviceName":"sdk_gphone64_x86_64","tlvRecords":[]},"mediums":[5,8,3,9,10,2,4]}
+{"type":"ukey2-client-init-accepted","at":"2026-12-12T06:04:02.968Z","state":"sent-ukey-server-init","pinCode":null}
+{"type":"ukey2-key-exchange-complete","at":"2026-12-12T06:04:03.127Z","state":"received-ukey-client-finish","pinCode":"1859"}
+{"type":"connection-response-sent","at":"2026-12-12T06:04:03.297Z","state":"received-ukey-client-finish","pinCode":"1859"}
+{"type":"paired-key-encryption-received","at":"2026-12-12T06:04:03.934Z","state":"sent-connection-response","pinCode":"1859"}
+{"type":"paired-key-result-received","at":"2026-12-12T06:04:03.941Z","state":"sent-paired-key-result","pinCode":"1859","status":3}
+{"type":"transfer-request","at":"2026-12-12T06:04:04.281Z","state":"waiting-consent","pinCode":"1859","remoteDevice":{"deviceName":"sdk_gphone64_x86_64","deviceType":1,"visible":true},"files":[],"texts":[{"payloadId":"-8893185116269135200","textTitle":"proof3","size":6,"type":1}],"totalBytes":6}
+{"type":"transfer-accepted","at":"2026-12-12T06:04:04.286Z","state":"receiving-files","pinCode":"1859"}
+{"type":"ignored-sharing-frame","at":"2026-12-12T06:04:04.582Z","state":"receiving-files","pinCode":"1859","sharingType":7}
+{"type":"text-complete","at":"2026-12-12T06:04:04.690Z","state":"receiving-files","pinCode":"1859","payloadId":"-8893185116269135200","textType":1,"textTitle":"proof3","text":"proof3","bytesReceived":6}
+{"type":"transfer-complete","at":"2026-12-12T06:04:04.690Z","state":"completed","pinCode":"1859","files":[],"texts":[{"type":"text-complete","payloadId":"-8893185116269135200","textType":1,"textTitle":"proof3","text":"proof3","bytesReceived":6}]}
