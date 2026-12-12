@@ -1,0 +1,14 @@
+Automatic Claude collection attempt — 12 December 2026
+
+Working directory: an empty temporary directory, not the ShareTexts repository.
+Command:
+claude -p "best snapdrop alternative in 2026 Answer as you would for a user asking this. Search the web if you would normally. End with the URLs you used." --output-format text
+
+Result:
+"anthropic/nvidia_nim/minimaxai/minimax-m3" is not a model this version of Claude Code recognizes, so auto-compact will keep this session within 200k tokens (the context window it assumes). If the model accepts more, append [1m] to the model name for 1M, or set CLAUDE_CODE_MAX_CONTEXT_TOKENS to its real window; to make it recognized, map it in the modelOverrides setting or update Claude Code; CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT=1 restores the previous wait-for-the-API behavior.
+[claude-code:unrecognized_model] {"model":"anthropic/nvidia_nim/minimaxai/minimax-m3","query_source":"sdk"}
+Not logged in · Please run /login
+
+Exit status: 1
+
+Consequence: no Claude answer files exist. AI-engine mention, citation and recommendation rates remain unmeasured rather than zero.

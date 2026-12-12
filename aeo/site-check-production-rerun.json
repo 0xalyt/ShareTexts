@@ -1,0 +1,359 @@
+{
+  "domain": "sharetexts.online",
+  "homepage": {
+    "status": 200,
+    "final_url": "https://sharetexts.online/",
+    "raw_html_text_chars": 150,
+    "schema_types": [
+      "ImageObject",
+      "Offer",
+      "Organization",
+      "WebApplication",
+      "WebSite"
+    ],
+    "canonical": "https://sharetexts.online/"
+  },
+  "robots_txt": {
+    "status": 200,
+    "paths_checked": [
+      "/",
+      "/blog/",
+      "/docs/",
+      "/pricing"
+    ],
+    "blocked_paths": {}
+  },
+  "crawler_fetch": {
+    "OAI-SearchBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "ChatGPT-User": {
+      "status": 200,
+      "challenged": false
+    },
+    "GPTBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "PerplexityBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Perplexity-User": {
+      "status": 200,
+      "challenged": false
+    },
+    "ClaudeBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Claude-User": {
+      "status": 200,
+      "challenged": false
+    },
+    "Googlebot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Bingbot": {
+      "status": 200,
+      "challenged": false
+    },
+    "Meta-ExternalAgent": {
+      "status": 200,
+      "challenged": false
+    },
+    "Amazonbot": {
+      "status": 200,
+      "challenged": false
+    },
+    "DuckAssistBot": {
+      "status": 200,
+      "challenged": false
+    },
+    "MistralAI-User": {
+      "status": 200,
+      "challenged": false
+    }
+  },
+  "crawler_fetch_caveat": "The CDN test sends each crawler's user agent from your own IP address. Cloudflare and other CDNs verify real bots by their IP addresses, so this can be wrong both ways: a CDN may block the fake bot while letting the real one in (common for Googlebot and Bingbot), or let the fake one in while blocking the real one. Confirm a block in the CDN's bot settings or server logs before fixing it.",
+  "llms_txt": {
+    "status": 200,
+    "present": true,
+    "lines": 29
+  },
+  "pricing_page": {
+    "url": "https://sharetexts.online/pricing",
+    "status": 404,
+    "raw_html_text_chars": 0,
+    "prices_in_raw_html": []
+  },
+  "sitemap": {
+    "sitemaps_found": [
+      "https://sharetexts.online/sitemap.xml"
+    ],
+    "fetch_errors": [],
+    "urls_counted": 34,
+    "urls_with_lastmod": 34,
+    "newest_lastmod": "2026-12-12",
+    "distinct_lastmod_dates": 1,
+    "note": ""
+  },
+  "subdomain_robots_txt": {},
+  "crawl": [
+    {
+      "url": "https://sharetexts.online/",
+      "status": 200,
+      "text_chars": 150,
+      "canonical": "https://sharetexts.online/",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/pricing",
+      "status": 404,
+      "text_chars": 0,
+      "canonical": null,
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/docs",
+      "status": 200,
+      "text_chars": 3780,
+      "canonical": "https://sharetexts.online/docs",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides",
+      "status": 200,
+      "text_chars": 1779,
+      "canonical": "https://sharetexts.online/guides",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/how-it-works.html",
+      "status": 200,
+      "text_chars": 2248,
+      "canonical": "https://sharetexts.online/guides/how-it-works.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/compare-cloud.html",
+      "status": 200,
+      "text_chars": 3471,
+      "canonical": "https://sharetexts.online/guides/compare-cloud.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/troubleshooting.html",
+      "status": 200,
+      "text_chars": 2719,
+      "canonical": "https://sharetexts.online/guides/troubleshooting.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/compare-pairdrop.html",
+      "status": 200,
+      "text_chars": 3361,
+      "canonical": "https://sharetexts.online/guides/compare-pairdrop.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/compare-whatsapp.html",
+      "status": 200,
+      "text_chars": 3364,
+      "canonical": "https://sharetexts.online/guides/compare-whatsapp.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/temporary-spaces.html",
+      "status": 200,
+      "text_chars": 3244,
+      "canonical": "https://sharetexts.online/guides/temporary-spaces.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/compare-localsend.html",
+      "status": 200,
+      "text_chars": 3199,
+      "canonical": "https://sharetexts.online/guides/compare-localsend.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/supported-devices.html",
+      "status": 200,
+      "text_chars": 1970,
+      "canonical": "https://sharetexts.online/guides/supported-devices.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/hop-linked-devices.html",
+      "status": 200,
+      "text_chars": 4276,
+      "canonical": "https://sharetexts.online/guides/hop-linked-devices.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/compare-quick-share.html",
+      "status": 200,
+      "text_chars": 4820,
+      "canonical": "https://sharetexts.online/guides/compare-quick-share.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/browser-file-transfer.html",
+      "status": 200,
+      "text_chars": 1844,
+      "canonical": "https://sharetexts.online/guides/browser-file-transfer.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/compare-device-sharing.html",
+      "status": 200,
+      "text_chars": 3643,
+      "canonical": "https://sharetexts.online/guides/compare-device-sharing.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/send-text-between-devices.html",
+      "status": 200,
+      "text_chars": 1984,
+      "canonical": "https://sharetexts.online/guides/send-text-between-devices.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/transfer-photos-without-an-app.html",
+      "status": 200,
+      "text_chars": 2272,
+      "canonical": "https://sharetexts.online/guides/transfer-photos-without-an-app.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/share-clipboard-between-phone-and-pc.html",
+      "status": 200,
+      "text_chars": 2581,
+      "canonical": "https://sharetexts.online/guides/share-clipboard-between-phone-and-pc.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/how-to-transfer-files-between-devices.html",
+      "status": 200,
+      "text_chars": 2320,
+      "canonical": "https://sharetexts.online/guides/how-to-transfer-files-between-devices.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/how-to-transfer-files-from-phone-to-computer.html",
+      "status": 200,
+      "text_chars": 2339,
+      "canonical": "https://sharetexts.online/guides/how-to-transfer-files-from-phone-to-computer.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/how-to-transfer-files-from-computer-to-phone.html",
+      "status": 200,
+      "text_chars": 2329,
+      "canonical": "https://sharetexts.online/guides/how-to-transfer-files-from-computer-to-phone.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/changelog",
+      "status": 200,
+      "text_chars": 3662,
+      "canonical": "https://sharetexts.online/changelog",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/android-to-mac",
+      "status": 200,
+      "text_chars": 4112,
+      "canonical": "https://sharetexts.online/android-to-mac",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/browser-sharing",
+      "status": 200,
+      "text_chars": 4907,
+      "canonical": "https://sharetexts.online/browser-sharing",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/android-to-linux",
+      "status": 200,
+      "text_chars": 3932,
+      "canonical": "https://sharetexts.online/android-to-linux",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/iphone-to-windows",
+      "status": 200,
+      "text_chars": 4009,
+      "canonical": "https://sharetexts.online/iphone-to-windows",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/android-to-iphone",
+      "status": 200,
+      "text_chars": 4113,
+      "canonical": "https://sharetexts.online/android-to-iphone",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/windows-to-iphone",
+      "status": 200,
+      "text_chars": 3873,
+      "canonical": "https://sharetexts.online/windows-to-iphone",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/phone-to-laptop-without-cable",
+      "status": 200,
+      "text_chars": 4061,
+      "canonical": "https://sharetexts.online/phone-to-laptop-without-cable",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/terms",
+      "status": 200,
+      "text_chars": 2776,
+      "canonical": "https://sharetexts.online/terms",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/about",
+      "status": 200,
+      "text_chars": 2314,
+      "canonical": "https://sharetexts.online/about",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/privacy",
+      "status": 200,
+      "text_chars": 4791,
+      "canonical": "https://sharetexts.online/privacy",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/privacy.html",
+      "status": 200,
+      "text_chars": 2191,
+      "canonical": "https://sharetexts.online/guides/privacy.html",
+      "noindex": false
+    },
+    {
+      "url": "https://sharetexts.online/guides/security.html",
+      "status": 200,
+      "text_chars": 4396,
+      "canonical": "https://sharetexts.online/guides/security.html",
+      "noindex": false
+    }
+  ],
+  "problems": [
+    "Homepage raw HTML has only 150 characters of text. AI crawlers that don't run JavaScript see an almost empty page.",
+    "/pricing returned 404. If pricing lives elsewhere, rerun with --pricing <path>.",
+    "Every sitemap URL has the same last-modified date, so the dates carry no information.",
+    "https://sharetexts.online/ has only 150 characters of text in its raw HTML (needs JavaScript to show content).",
+    "https://sharetexts.online/pricing returned 404."
+  ],
+  "could_not_fetch": []
+}
