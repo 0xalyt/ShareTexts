@@ -172,6 +172,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'space.createSub': 'Um espaço partilhado para este dispositivo e os que convidar. Fecha-se automaticamente.',
   'space.empty': 'Comece com uma nota',
   'space.emptyTextHint': 'Ou cole uma ligação abaixo. Todos neste espaço podem adicionar conteúdo.',
+  'space.emptyShareHint': "As pessoas entram com o código ou a ligação de convite. Ambos estão em {share}, acima.",
   'space.composerPlaceholder': 'Adicionar nota…',
   'reading.englishOnly': "Esta página está atualmente disponível apenas em inglês.",
   'footer.devices': 'Os seus dispositivos',

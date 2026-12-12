@@ -765,6 +765,7 @@ const hi: Dict = {
   'space.empty': 'एक नोट से शुरू करें',
   'space.emptyTextHint': 'या नीचे कोई लिंक पेस्ट करें। इस स्पेस में मौजूद सभी लोग कुछ जोड़ सकते हैं।',
   'space.emptyHint': 'नीचे टेक्स्ट, लिंक, तस्वीरें या कोई भी फ़ाइल जोड़ें।',
+  'space.emptyShareHint': "दूसरे लोग स्पेस कोड या निमंत्रण लिंक से जुड़ते हैं। दोनों ऊपर {share} में हैं।",
   'space.defaultName': "स्पेस",
   'space.composerPlaceholder': 'नोट लिखें…',
   'space.addFile': 'फ़ाइल',

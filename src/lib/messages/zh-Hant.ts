@@ -214,6 +214,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'footer.language': '語言',
   'space.empty': '從一則筆記開始',
   'space.emptyTextHint': '也可以在下方貼上連結。此空間中的每個人都能新增內容。',
+  'space.emptyShareHint': "其他人可使用空間代碼或邀請連結加入。兩者都在上方的{share}中。",
   'footer.devices': '你的裝置',
   'demo.s7': '用完後關閉房間。',
   "home.faq.a6": "即時房間在傳輸過程中加密。ShareTexts 提供房間金鑰。空間將文字、連結和檔案儲存在伺服器上，直到空間關閉或到期。已儲存的項目保留在你的瀏覽器中。詳情請參閱隱私政策。",

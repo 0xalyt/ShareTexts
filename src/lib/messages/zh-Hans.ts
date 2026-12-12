@@ -765,6 +765,7 @@ const zh: Dict = {
   'space.empty': '先写一条笔记',
   'space.emptyTextHint': '也可以在下方粘贴链接。此空间中的每个人都可以添加内容。',
   'space.emptyHint': '在下方添加文字、链接、照片或任意文件。',
+  'space.emptyShareHint': "其他人可使用空间码或邀请链接加入。两者都在上方的{share}中。",
   'space.defaultName': "空间",
   'space.composerPlaceholder': '添加笔记…',
   'space.addFile': '文件',

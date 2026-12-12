@@ -765,6 +765,7 @@ const ar: Dict = {
   'space.empty': 'ابدأ بملاحظة',
   'space.emptyTextHint': 'أو الصق رابطًا أدناه. يمكن لكل من في هذه المساحة إضافة محتوى.',
   'space.emptyHint': 'أضف نصًا أو روابط أو صورًا أو أي ملف أدناه.',
+  'space.emptyShareHint': "ينضم الآخرون باستخدام رمز المساحة أو رابط الدعوة. ستجدهما في {share} أعلاه.",
   'space.defaultName': "مساحة",
   'space.composerPlaceholder': 'أضف ملاحظة…',
   'space.addFile': 'ملف',

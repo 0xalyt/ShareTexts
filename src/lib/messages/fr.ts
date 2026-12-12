@@ -766,6 +766,7 @@ const fr: Dict = {
   'space.empty': 'Commencez par une note',
   'space.emptyTextHint': 'Ou collez un lien ci-dessous. Tout le monde peut ajouter du contenu à cet espace.',
   'space.emptyHint': 'Ajoutez du texte, des liens, des photos ou n’importe quel fichier ci-dessous.',
+  'space.emptyShareHint': "Les autres rejoignent l’espace avec le code ou le lien d’invitation. Les deux sont dans {share}, en haut.",
   'space.defaultName': "Espace",
   'space.composerPlaceholder': 'Écrire une note…',
   'space.addFile': 'Fichier',

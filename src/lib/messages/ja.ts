@@ -765,6 +765,7 @@ const ja: Dict = {
   'space.empty': 'まずはメモから',
   'space.emptyTextHint': '下にリンクを貼り付けることもできます。このスペースに参加した人は誰でも追加できます。',
   'space.emptyHint': '下からテキスト、リンク、写真、ファイルを追加できます。',
+  'space.emptyShareHint': "他の人はスペースコードまたは招待リンクで参加できます。どちらも上の{share}にあります。",
   'space.defaultName': "スペース",
   'space.composerPlaceholder': 'メモを追加…',
   'space.addFile': 'ファイル',

@@ -96,6 +96,7 @@
 .st-space-empty-mark { display: grid; place-items: center; color: var(--color-apple-ink); }
 .st-space-empty-copy h2 { margin: 0; font-size: clamp(24px, 2.5vw, 32px); font-weight: 500; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; }
 .st-space-empty-copy p { max-width: 34ch; margin: 12px auto 0; font-size: var(--text-body); line-height: 1.5; color: var(--task-muted); text-wrap: pretty; }
+.st-space-empty-copy .st-space-empty-share { margin-top: 8px; font-size: var(--text-meta); }
 /* At high zoom/short heights, spend the available space on words and input,
    not the decorative mark. The empty footer stays in flow, never over copy. */
 @media (max-height: 560px) {

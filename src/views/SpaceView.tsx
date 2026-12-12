@@ -80,6 +80,7 @@ function SpaceEmptyState({ canUploadFiles }: { canUploadFiles: boolean }) {
       <div className="st-space-empty-copy">
         <h2 id="space-empty-title">{t('space.empty')}</h2>
         <p id="space-empty-hint">{t(canUploadFiles ? 'space.emptyHint' : 'space.emptyTextHint')}</p>
+        <p className="st-space-empty-share">{t('space.emptyShareHint', { share: t('action.share') })}</p>
       </div>
     </section>
   );

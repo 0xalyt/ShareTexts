@@ -862,6 +862,7 @@ const en = {
   'space.empty': 'Start with a note',
   'space.emptyTextHint': 'Or paste a link below. Everyone in this space can add to it.',
   'space.emptyHint': 'Add text, links, photos, or any file below.',
+  'space.emptyShareHint': "People join with the code or invite link. Both are in {share} above.",
   'space.defaultName': "Space",
   'space.composerPlaceholder': 'Add a note…',
   'space.addFile': 'File',
