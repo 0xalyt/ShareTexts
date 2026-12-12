@@ -1094,6 +1094,19 @@ export class Room extends DurableObject<Env> {
       const alarm = await this.ctx.storage.getAlarm();
       if (!alarm || alarm > tombstoneUntil) await this.ctx.storage.setAlarm(tombstoneUntil);
     } else if (live.length === 0 || idleExpired) {
+      if (!idleExpired && r.participants.length > 0) {
+        // Zero open sockets is NOT an empty room while seats are still inside
+        // disconnect grace. Deadlines are staggered in the real world: the
+        // first finalized eviction must leave the room alive for the second
+        // seat's remaining grace. Deleting here made Stay Connected vanish
+        // minutes after both devices closed their tabs.
+        const next = [r.lastActive + ROOM_TTL, ...Object.values(r.grace ?? {})]
+          .filter((t) => t >= now)
+          .reduce((a, b) => Math.min(a, b), Infinity);
+        if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
+        else await this.ctx.storage.setAlarm(now + 1000); // clock-edge guard: never strand a seated room without a re-check
+        return;
+      }
       if (live.length > 0) await this.destroyRoom('idle_timeout');
       else await this.ctx.storage.deleteAll();
       this.room = null;

@@ -75,6 +75,8 @@ const GATES = [
   ['key-at-rest', 'verify-key-at-rest.mjs'],
   ['hop', 'verify-hop.mjs'],
   ['stale-room', 'verify-stale-room.mjs'],
+  ['stay-continuity', 'verify-stay-continuity.mjs'],
+  ['stay-toggle-truth', 'verify-stay-toggle-truth.mjs'],
   ['return-honesty', 'verify-return-honesty.mjs'],
   ['hop-waiting', 'verify-hop-waiting.mjs'],
   ['space-sharing', 'verify-space-sharing.mjs'],
@@ -183,10 +185,11 @@ for (const [name, file] of GATES) {
         env: {
           ...process.env,
           CI_WORKER_PORT: localWorkerPort,
-          // The lifecycle gate proves the real grace-expiry eviction path.
-          // 8s is long enough that a brief offline repair never trips it,
-          // short enough that terminal departure is testable.
+          // The lifecycle and Stay gates prove the real grace-expiry eviction
+          // path. These overrides only exist in the private CI Worker; the
+          // production wrangler config never defines them.
           ...(name === 'connection-lifecycle' ? { CI_DISCONNECT_GRACE_MS: '8000' } : {}),
+          ...(name === 'stay-continuity' ? { CI_DISCONNECT_GRACE_MS: '3000' } : {}),
         },
       });
       worker.on('exit', (code) => resolve(code ?? 1));
@@ -196,7 +199,14 @@ for (const [name, file] of GATES) {
   const code = await new Promise((resolve) => {
     const child = spawn(process.execPath, [`scripts/${file}`], {
       stdio: 'inherit',
-      env: { ...process.env, BASE_URL: BASE, URL: BASE },
+      env: {
+        ...process.env,
+        BASE_URL: BASE,
+        URL: BASE,
+        // stay-continuity's CI grace is 3s; waiting past it makes the first
+        // return cross the real both-seats-empty eviction boundary.
+        ...(name === 'stay-continuity' ? { STAY_TEST_EMPTY_WAIT_MS: '6500' } : {}),
+      },
     });
     child.on('exit', (c) => resolve(c ?? 1));
   });

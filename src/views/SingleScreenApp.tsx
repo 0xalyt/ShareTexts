@@ -921,13 +921,22 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // failed, leaving the retry in the user's hands.
   const handleStayRejoin = useCallback(async () => {
     if (isRejoining) return;
+    // A rejoined room is a room that already existed, not a new joiner
+    // waiting on the first handshake. Prime the same “linked before” memory
+    // the stale-resume path primes, or the panel ladder strands the restored
+    // room on a connecting screen whenever the other device is still away.
+    const stay = session.lastStayRoom;
+    if (stay?.roomId && (stay.partnerName || (stay.messageCount ?? 0) > 0)) {
+      everConnectedRoomRef.current = stay.roomId;
+      everConnectedRef.current = true;
+    }
     setIsRejoining(true);
     setStayUnreachable(false);
     const verdict = await rejoinStayRoom();
     setIsRejoining(false);
     if (verdict === 'gone') setStayGone(true);
     else if (verdict === 'unreachable') setStayUnreachable(true);
-  }, [isRejoining, rejoinStayRoom]);
+  }, [isRejoining, rejoinStayRoom, session.lastStayRoom]);
 
   // Stale re-entry choice: resuming must feel exactly like the reload the
   // room never got — the panel refs are primed BEFORE hydration so the sync
@@ -1714,8 +1723,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                         className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card hover:border-apple-ink-muted/45 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
                       >
                         <span className="relative shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
-                          {/* Live pulse: this room is still breathing upstream. */}
-                          <span className="absolute inset-0 rounded-full bg-ember/20 dark:bg-azure-400/20 st-halo-ring motion-reduce:animate-none" />
+                          {/* No live pulse here: this card is a local recovery
+                              offer, and only the server can prove the room is
+                              still available. The tap itself performs that check. */}
                           <InfinityIcon className="relative w-4 h-4" strokeWidth={2} />
                         </span>
                         <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">

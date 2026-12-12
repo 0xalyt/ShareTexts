@@ -343,6 +343,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.join.title": "即將連結",
   "hop.join.body": "確認另一台裝置顯示的也是這四個，然後在那台裝置上確認。",
   'stay.goneTitle': '該房間已不存在。',
+  'stay.updating': '正在更新…',
+  'stay.error': '無法更改此設定。請檢查連線後重試。',
   'stay.goneBody': '已結束的房間無法重新開啟。',
   'stay.goneAction': '開始新的',
   'stay.unreachable': '無法連接到 ShareTexts。請稍後再試。',

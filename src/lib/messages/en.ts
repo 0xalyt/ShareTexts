@@ -708,8 +708,10 @@ const en = {
   'select.clear': 'Clear selection',
   // ── stay connected ────────────────────────────────────────────────
   'stay.title': 'Stay connected',
-  'stay.hint': 'Keeps this room alive until you disconnect it yourself.',
-  'stay.badge': 'This room will stay connected',
+  'stay.hint': 'Keeps this room ready when you come back. If every device leaves, it waits up to 30 days.',
+  'stay.updating': 'Updating…',
+  'stay.error': 'Couldn’t change this setting. Check your connection and try again.',
+  'stay.badge': 'Stay connected is on',
   'stay.rejoinTitle': 'Rejoin your room',
   'stay.rejoinHint': 'Your last room is waiting, with your history.',
   'stay.rejoinMsgs': '{n} messages',

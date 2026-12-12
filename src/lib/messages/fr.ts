@@ -612,8 +612,10 @@ const fr: Dict = {
   'select.clear': 'Effacer la sélection',
   // ── stay connected ────────────────────────────────────────────────
   'stay.title': 'Rester connecté',
-  'stay.hint': 'Garde cette salle active jusqu’à ce que vous la fermiez vous-même.',
-  'stay.badge': 'Cette salle restera connectée',
+  'stay.hint': 'Garde cette salle prête pour votre retour. Si tous les appareils quittent, elle attend jusqu’à 30 jours.',
+  'stay.updating': 'Mise à jour…',
+  'stay.error': 'Impossible de modifier ce réglage. Vérifiez votre connexion et réessayez.',
+  'stay.badge': 'Rester connecté est activé',
   'stay.rejoinTitle': 'Revenir à votre salle',
   'stay.rejoinHint': 'Votre dernière salle vous attend, avec votre historique.',
   'stay.rejoinMsgs': '{n} messages',

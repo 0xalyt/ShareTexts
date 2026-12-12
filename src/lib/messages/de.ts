@@ -612,8 +612,10 @@ const de: Dict = {
   'select.clear': 'Auswahl aufheben',
   // ── stay connected ────────────────────────────────────────────────
   'stay.title': 'Verbunden bleiben',
-  'stay.hint': 'Hält diesen Raum offen, bis du ihn selbst trennst.',
-  'stay.badge': 'Dieser Raum bleibt verbunden',
+  'stay.hint': 'Hält diesen Raum bereit, wenn du zurückkommst. Wenn alle Geräte weg sind, wartet er bis zu 30 Tage.',
+  'stay.updating': 'Wird aktualisiert…',
+  'stay.error': 'Diese Einstellung konnte nicht geändert werden. Prüfe deine Verbindung und versuche es erneut.',
+  'stay.badge': 'Verbunden bleiben ist aktiv',
   'stay.rejoinTitle': 'Zurück in deinen Raum',
   'stay.rejoinHint': 'Dein letzter Raum wartet – mit deinem Verlauf.',
   'stay.rejoinMsgs': '{n} Nachrichten',

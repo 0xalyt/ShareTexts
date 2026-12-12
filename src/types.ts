@@ -179,9 +179,9 @@ export interface SessionState {
   nameAutoAdjusted?: boolean;
   /** Historical name assigned at collision time, not the mutable current name. */
   autoAdjustedName?: string;
-  /** Stay Connected: both devices agreed to keep the room alive until one
-   *  explicitly disconnects. Server exempts the room from expiry; both sides
-   *  show the badge, and the landing page offers one-tap re-entry. */
+  /** Stay Connected: the room is exempt from the ordinary idle sweep and
+   *  can be re-entered after normal disconnects. An empty room still has a
+   *  bounded server lifetime; explicit close ends the promise immediately. */
   stayConnected: boolean;
   /** Multi-device room roster (this device INCLUDED, isSelf marks it).
    *  Mirrored from the authoritative RoomRoster store; absent in legacy
@@ -192,8 +192,17 @@ export interface SessionState {
   recipients?: string[];
   /** Credentials for the last Stay Connected room this device was in, kept
    *  after a normal disconnect so the landing page can offer re-entry with
-   *  history. Cleared when the user explicitly closes the room. */
-  lastStayRoom?: { roomId: string; secret: string } | null;
+   *  history. Cleared when the user explicitly closes the room. The display
+   *  facts are local hints only; membership and Stay truth come back from
+   *  the server during re-entry. */
+  lastStayRoom?: {
+    roomId: string;
+    secret: string;
+    messages?: ChatMessage[];
+    partnerName?: string | null;
+    messageCount?: number;
+    lastActiveAt?: number;
+  } | null;
   /** Incoming history-sync progress for the UI ("Syncing history…"). Set
    *  when an offer is accepted; reaches 'complete' or 'failed'. Ephemeral —
    *  never persisted to storage. */

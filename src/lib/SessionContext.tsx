@@ -98,9 +98,10 @@ interface SessionContextValue {
   closeSession: () => void;
   leaveView: () => void;
   abandonSession: () => void;
-  /** Flip this room's Stay Connected promise (server echoes the state to
-   *  both devices). No-op when not seated in a room. */
-  setStayConnected: (enabled: boolean) => void;
+  /** Flip this room's Stay Connected promise. Resolves true only after the
+   *  service acknowledges the new state; false means the UI must not keep
+   *  painting a promise the server never accepted. */
+  setStayConnected: (enabled: boolean) => Promise<boolean>;
   /** Room viewer registration: ChatView calls this on mount/unmount and
    *  whenever the tab's visibility flips. Seen receipts are ONLY claimed
    *  while a viewer is registered and the page is visible. */
@@ -1363,13 +1364,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // join_with_code has no roomId yet (the code IS the address) — mint a
       // provisional pid; the server echoes the authoritative one back and
       // setupJoiner persists it under the real room.
-      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID() }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID() }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         clearTimeout(timeout);
         if (generation !== creationGeneration.current) return resolve({ success: false });
         diag('room.join', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
           roomCreateDiagEnd(requestId, 'success');
-          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never);
+          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected);
         } else {
           roomCreateDiagEnd(requestId, 'failure', 'ROOM_CREATE_REJECTED', res.code);
         }
@@ -1412,11 +1413,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
-      getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+      getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         clearTimeout(timeout);
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
-          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never);
+          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected);
         }
         resolve({ ...res, error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
       });
@@ -1475,7 +1476,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return joined.success ? joined : { ...joined, reason: 'not_found' as const };
   };
 
-  const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null) => {
+  const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null, joinStayConnected = false) => {
     abandonedRef.current = false;
     // Rejoining the SAME room (device dropped, re-entered the code): keep
     // this device's own history. Stored messages are reloaded below, and
@@ -1495,7 +1496,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     pcmRef.current?.destroy();
     pcmRef.current = new PeerConnectionManager(roomId, secret, id => roomRoster.canConnect(id));
     setPcm(pcmRef.current); // fan-out legs route through per-recipient links
-    saveStoredSession({ roomId, secret, isCreator: false, createdAt, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
+    saveStoredSession({ roomId, secret, isCreator: false, createdAt, stayConnected: joinStayConnected, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
     setStaleRoom(null); // joining something new answers the offer
     connMachine.to('PAIRING');
     setSession({
@@ -1510,7 +1511,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       closedReason: null,
       deviceName: session.deviceName,
       partnerName: null,
-      stayConnected: false,
+      stayConnected: joinStayConnected,
       lastStayRoom: session.lastStayRoom
     });
     startSeatKeepalive();
@@ -1896,12 +1897,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // the room's messages (mirrored live by the persist effect), because the
     // main stored session was cleared when the device disconnected.
     const history = sanitizeStoredMessages(loadLastStayRoom()?.messages || []);
+    const stayConnected = !!res.stayConnected;
     saveStoredSession({
       roomId: stay.roomId,
       secret: stay.secret,
       isCreator: false,
       createdAt: res.createdAt,
-      stayConnected: true,
+      stayConnected,
+      partnerName: stay.partnerName ?? null,
       messages: history
     });
     setStaleRoom(null); // the stay rejoin IS the answer
@@ -1920,22 +1923,49 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       createdAt: res.createdAt,
       partnerConnected: false,
       partnerConnecting: false,
+      partnerName: stay.partnerName ?? null,
       connectionType: 'connecting',
       closedReason: null,
       messages: history,
-      stayConnected: true
+      stayConnected
     }));
     return 'ok';
   };
 
-  /** Toggle the room-wide Stay Connected promise. The server validates
-   *  membership, flips its source-of-truth flag, and echoes the new state to
-   *  BOTH devices — so the client only optimistically paints, then trusts
-   *  the echo (stay_connected_state) as the real badge. */
-  const setStayConnected = (enabled: boolean) => {
-    if (!session.roomId) return;
-    setSession(s => ({ ...s, stayConnected: enabled }));
-    getSocket().emit(enabled ? 'stay_connected_enable' : 'stay_connected_disable', { roomId: session.roomId });
+  /** Toggle the room-wide Stay Connected promise. There is deliberately no
+   *  optimistic local truth here: the switch changes only after the server
+   *  acknowledges (or echoes) the new state, so closing the tab in the same
+   *  instant cannot persist a promise the service never accepted. */
+  const stayRequestGenRef = useRef(0);
+  const setStayConnected = async (enabled: boolean): Promise<boolean> => {
+    const roomId = sessionRef.current.roomId;
+    if (!roomId) return false;
+    const request = ++stayRequestGenRef.current;
+    const res = await new Promise<{ success?: boolean; enabled?: boolean; error?: string }>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const finish = (value: { success?: boolean; enabled?: boolean; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      timer = setTimeout(() => finish({ success: false, error: 'timeout' }), 6000);
+      try {
+        getSocket().emit(enabled ? 'stay_connected_enable' : 'stay_connected_disable', { roomId }, finish);
+      } catch {
+        finish({ success: false, error: 'emit failed' });
+      }
+    });
+    // A newer flip or a room teardown owns the control now. The server echo
+    // still carries the real state; this stale acknowledgement must not paint
+    // over it.
+    if (request !== stayRequestGenRef.current || sessionRef.current.roomId !== roomId) return false;
+    diag('stay.toggle', !!res.success, res.success ? (enabled ? 'enabled' : 'disabled') : (res.error || 'rejected'));
+    if (!res.success) return false;
+    const confirmed = typeof res.enabled === 'boolean' ? res.enabled : enabled;
+    setSession(s => s.roomId === roomId ? { ...s, stayConnected: confirmed } : s);
+    return true;
   };
 
   // ---- Multi-recipient selection + send ------------------------------------

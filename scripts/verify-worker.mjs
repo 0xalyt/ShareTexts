@@ -761,6 +761,98 @@ async function runStayEmptySurvival() {
   returning.close();
 }
 
+// Regression for the real return-later failure shape: two devices rarely
+// close in the same millisecond, so their disconnect-grace deadlines are
+// staggered. Finalizing the FIRST seat must not destroy the room while the
+// second seat is still inside grace; only the last eviction may enter the
+// empty-room phase. The browser continuity gate proved this red end-to-end.
+async function runStayStaggeredGraceSurvival() {
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const secret = created.secret;
+  const joiner = await connect(room, roomId);
+  const code = codeFor(secret, ctx.storage.map.get('room').codeAnchor);
+  await joiner.send('join_with_code', { code, pid: 'joiner-device' });
+  await joiner.send('stay_connected_enable');
+
+  creator.client.close();
+  await room.webSocketClose(creator.server);
+  joiner.client.close();
+  await room.webSocketClose(joiner.server);
+
+  const st = ctx.storage.map.get('room');
+  const joinerDeadline = Date.now() + 60_000;
+  ctx.storage.map.set('room', {
+    ...st,
+    grace: { 'creator-device': Date.now() - 10, 'joiner-device': joinerDeadline },
+  });
+  await new Room(ctx, makeEnv()).alarm();
+  const afterFirst = ctx.storage.map.get('room');
+  check('stay-staggered: first grace eviction does not destroy the room', afterFirst != null);
+  check('stay-staggered: later seat survives inside its grace', afterFirst?.participants?.length === 1 && afterFirst.participants[0].pid === 'joiner-device');
+  const nextAlarm = await ctx.storage.getAlarm();
+  check('stay-staggered: next grace deadline stays armed', typeof nextAlarm === 'number' && nextAlarm <= joinerDeadline);
+
+  if (afterFirst) {
+    ctx.storage.map.set('room', {
+      ...afterFirst,
+      grace: { 'joiner-device': Date.now() - 10 },
+    });
+    await new Room(ctx, makeEnv()).alarm();
+    const empty = ctx.storage.map.get('room');
+    check('stay-staggered: final eviction enters the empty stay phase', empty != null && empty.participants.length === 0 && typeof empty.stayExpiresAt === 'number');
+    const postEviction = new Room(ctx, makeEnv());
+    const returning = await connect(postEviction, roomId);
+    const resumed = await returning.send('resume_room', { roomId, secret, pid: 'creator-device' });
+    check('stay-staggered: remembered member re-enters after real eviction', resumed.success === true, resumed.error || '');
+    check('stay-staggered: server Stay truth survives re-entry', resumed.stayConnected === true);
+    returning.close();
+  }
+}
+
+// The staggered-grace invariant is not Stay-specific. An ordinary room also
+// has to survive the first eviction while the second seat is still inside
+// grace; after the LAST eviction it becomes the normal rejoinable tombstone.
+async function runOrdinaryStaggeredGraceSurvival() {
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const secret = created.secret;
+  const joiner = await connect(room, roomId);
+  const code = codeFor(secret, ctx.storage.map.get('room').codeAnchor);
+  await joiner.send('join_with_code', { code, pid: 'joiner-device' });
+
+  creator.client.close();
+  await room.webSocketClose(creator.server);
+  joiner.client.close();
+  await room.webSocketClose(joiner.server);
+  const st = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', {
+    ...st,
+    grace: { 'creator-device': Date.now() - 10, 'joiner-device': Date.now() + 60_000 },
+  });
+  await new Room(ctx, makeEnv()).alarm();
+  const afterFirst = ctx.storage.map.get('room');
+  check('ordinary-staggered: first grace eviction does not destroy the room', afterFirst != null);
+  check('ordinary-staggered: later ordinary seat survives inside grace', afterFirst?.participants?.length === 1 && afterFirst.participants[0].pid === 'joiner-device');
+  if (!afterFirst) return;
+  ctx.storage.map.set('room', { ...afterFirst, grace: { 'joiner-device': Date.now() - 10 } });
+  await new Room(ctx, makeEnv()).alarm();
+  const empty = ctx.storage.map.get('room');
+  check('ordinary-staggered: final eviction leaves a rejoinable tombstone', empty != null && empty.participants.length === 0 && empty.stayExpiresAt === undefined);
+  const postEviction = new Room(ctx, makeEnv());
+  const returning = await connect(postEviction, roomId);
+  const resumed = await returning.send('resume_room', { roomId, secret, pid: 'creator-device' });
+  check('ordinary-staggered: member re-enters the ordinary tombstone', resumed.success === true, resumed.error || '');
+  check('ordinary-staggered: ordinary re-entry stays ordinary', resumed.stayConnected === false);
+  returning.close();
+}
+
 // Regression for the red-team heatmap high finding "Stay Connected empty
 // rooms never actually expire": the empty-stay alarm used to recompute
 // `now + STAY_EMPTY_MS` on every fire, so the 30-day cap slid forward
@@ -2838,6 +2930,8 @@ await runLinkJoinAuth();
 await runRefreshCode();
 await runStayConnected();
 await runStayEmptySurvival();
+await runStayStaggeredGraceSurvival();
+await runOrdinaryStaggeredGraceSurvival();
 await runStayEmptyExpiry();
 await runFreshCidRejoin();
 await runPush();

@@ -90,7 +90,8 @@
     "verify:chaos": "node scripts/verify-live-chaos.mjs",
     "verify:circle-e2e": "node scripts/verify-circle-e2e.mjs",
     "verify:zk": "node scripts/verify-zero-knowledge.mjs",
-    "verify:history-sync": "node scripts/verify-history-sync.mjs"
+    "verify:history-sync": "node scripts/verify-history-sync.mjs",
+    "verify:stay": "node scripts/verify-browser.mjs stay-continuity,stay-toggle-truth"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",

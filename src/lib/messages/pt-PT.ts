@@ -293,6 +293,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.join.title": "Quase associado",
   "hop.join.body": "Verifique que o seu outro dispositivo mostra estes quatro e confirme lá.",
   'stay.goneTitle': 'Essa sala já não existe.',
+  'stay.updating': 'A atualizar…',
+  'stay.error': 'Não foi possível alterar esta definição. Verifique a sua ligação e tente novamente.',
   'stay.goneBody': 'Uma sala terminada não pode ser reaberta.',
   'stay.goneAction': 'Começar uma nova',
   'stay.unreachable': 'Não foi possível contactar o ShareTexts. Aguarde um momento e tente novamente.',

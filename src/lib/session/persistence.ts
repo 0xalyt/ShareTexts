@@ -78,6 +78,11 @@ export const STALE_ROOM_GRACE_MS = 10 * 60 * 1000;
  *  the first persist after upgrade stamps them. */
 export function storedRoomIsStale(s: StoredSession | null, now = Date.now()): boolean {
   if (!s?.roomId) return false;
+  // Stay Connected is the explicit exception to the stale-visit gate: the
+  // user already chose continuity, so a later visit resumes the room instead
+  // of making them rediscover it behind a "pick up where you left off" card.
+  // Server expiry still gives the final verdict when the resume is attempted.
+  if (s.stayConnected) return false;
   if (typeof s.lastActiveAt !== 'number') return false;
   return now - s.lastActiveAt > STALE_ROOM_GRACE_MS;
 }

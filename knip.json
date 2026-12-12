@@ -18,7 +18,9 @@
         "worker/src/index.ts",
         "worker/test/cf-shim.ts",
         "worker/test/measure-entry.ts",
-        "scripts/verify-first-transfer.mjs"
+        "scripts/verify-first-transfer.mjs",
+        "scripts/verify-stay-continuity.mjs",
+        "scripts/verify-stay-toggle-truth.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",
