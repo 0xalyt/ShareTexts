@@ -384,19 +384,28 @@ connection-truth lint, mutation-tested gates), Quick Share bridge proof.
 In flight / pending when this was written:
 
 - **Red-team heatmap — DONE, and it has teeth.** `docs/redteam-heatmap.md`:
-  0 critical / 6 high / 9 medium / 2 low, 17 findings, every one with
-  file:line evidence and confidence classification, plus honest "looked solid"
-  sections (space expiry authz, READY-only visibility, ownership-checked
-  deletes, hashed manage keys all verified sound). **The prioritized fix
-  backlog, in the report's own order**: (1) Nearby invite acceptances are
-  forgeable — a victim can be steered into an attacker's room (confirmed logic
-  error); the Stay Connected expiry bug — concrete logic error; (2) abuse
-  economics — gap-frame write amplification, registry TOTP scanning, aggregate
-  byte/object quotas; (3) low-entropy discovery codes must be treated as
-  rate-limited public capabilities, not secrets; (4) long-term: static bearer
-  credentials are equivalent to membership — accept and surface, or redesign.
-  These fixes are the next engineering wave. Do not skip (1) — both are
-  confirmed logic errors, not theoretical tradeoffs.
+  0 critical / high / medium / low findings, every one with file:line evidence
+  and confidence classification, plus honest "looked solid" sections (space
+  expiry authz, READY-only visibility, ownership-checked deletes, hashed
+  manage keys all verified sound). **Both confirmed logic errors are FIXED**:
+  the Stay Connected expiry bug (commit `0b504f97` — persisted `stayExpiresAt`
+  deadline, regression test `runStayEmptyExpiry`; never reintroduce recomputed
+  deadlines) and the forgeable Nearby invitation acceptance (commit
+  `ea04fd5e` — worker records invitations keyed inviter/invitee with crypto
+  nonce + 60s expiry, consumes them atomically single-use in a transaction,
+  rate-limits 10/min per inviter, sweeps expired records; clients drop
+  nonce-less invitations and accept only results matching an in-flight nonce;
+  regression test `runLobbyInviteCorrelation` covers forgery, replay,
+  wrong-nonce-no-burn, cross-device, expiry, rate limit and the honest flow).
+  **Remaining backlog, in the report's own order**: abuse economics —
+  gap-frame write amplification (store frames canonically per room, not per
+  receiver — a storage-format redesign with exactly-once subtleties, do it in
+  a dedicated session), registry TOTP scanning, aggregate byte/object quotas,
+  Sybil circle quotas; low-entropy discovery codes must be treated as
+  rate-limited public capabilities, not secrets; abandoned upload lease
+  squatting (lease expiry + creator-visible deletion); long-term: static
+  bearer credentials are equivalent to membership — accept and surface, or
+  redesign.
 - Physical-phone Quick Share test — owner-side, see §10.
 - Repo privacy — owner must flip GitHub repo to private
   (Settings → General → Danger Zone). Until then the code and the distribution

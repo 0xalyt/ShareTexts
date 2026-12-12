@@ -104,11 +104,12 @@ try {
   check('invite delivered', invRes.success === true);
   const gotB = await invB;
   check('invitee receives invitation with sanitized name', gotB?.from === tokenA && gotB?.name === 'Windows PC', gotB);
+  check('invitation carries a server nonce', typeof gotB?.nonce === 'string' && /^[0-9a-f]{32}$/.test(gotB.nonce));
 
   // Invitee creates a room, answers accept with credentials.
   const acceptedRoom = await emitBare(B, 'create_room');
   const ackA = waitEvent(A, 'presence_invite_result');
-  const ans = await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, roomId: acceptedRoom.roomId, secret: acceptedRoom.secret });
+  const ans = await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, nonce: gotB.nonce, roomId: acceptedRoom.roomId, secret: acceptedRoom.secret });
   check('invite_result accepted ok', ans.success === true);
   const gotA = await ackA;
   check('inviter receives accept + room credentials', gotA?.accepted === true && gotA?.roomId === acceptedRoom.roomId && gotA?.secret === acceptedRoom.secret, gotA);
@@ -119,10 +120,30 @@ try {
   const annD = await emitAck(D, 'presence_announce', { deviceId: uuid(), name: 'MacBook' });
   const invD = waitEvent(D, 'presence_invitation');
   await emitAck(A, 'presence_invite', { deviceId: annD.token });
-  await invD;
+  const gotD = await invD;
   const ackD = waitEvent(A, 'presence_invite_result');
-  await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false });
+  await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD?.nonce });
   check('decline relayed', (await ackD)?.accepted === false);
+
+  /* ============ FORGERY / REPLAY REGRESSION ============ */
+  // The red-team heatmap high finding: results used to be accepted from any
+  // present device with only shape validation. Every one of these must fail.
+  const evilNonce = uuid().replace(/-/g, '');
+  check('forged result (no invitation) rejected', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: true, nonce: evilNonce, roomId: uuid(), secret: 'x'.repeat(32) })).success === false);
+  check('nonce-less result rejected', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false })).success === false);
+  // Real invitation A→D, then D's honest answer — and a byte-identical replay.
+  const invD2 = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotD2 = await invD2;
+  const honest = await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD2?.nonce });
+  check('honest nonce answer accepted', honest.success === true);
+  check('replayed answer rejected (single-use)', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD2?.nonce })).success === false);
+  // Cross-device: an invitation for B cannot be answered by D even with B's nonce.
+  const invB2 = waitEvent(B, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: tokenB });
+  const gotB2 = await invB2;
+  check('cross-device answer rejected', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotB2?.nonce })).success === false);
+  await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotB2?.nonce });
 
   /* ================= VALIDATION ================= */
   console.log('\n— payload validation —');
@@ -130,7 +151,7 @@ try {
   check('announce rejects missing deviceId', (await emitAck(A, 'presence_announce', { name: 'x' })).success === false);
   check('invite rejects unknown token', (await emitAck(A, 'presence_invite', { deviceId: 'f'.repeat(32) })).success === false);
   check('invite rejects malformed token', (await emitAck(A, 'presence_invite', { deviceId: '<script>' })).success === false);
-  check('invite_result rejects bad room shape', (await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, roomId: 'x', secret: 'y' })).success === false);
+  check('invite_result rejects bad room shape', (await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, nonce: 'a'.repeat(32), roomId: 'x', secret: 'y' })).success === false);
   check('announce from seated device rejected', (await emitAck(joiner, 'presence_announce', { deviceId: uuid(), name: 'seated' })).success === false);
 
   /* ================= DUPLICATES & WITHDRAWAL ================= */

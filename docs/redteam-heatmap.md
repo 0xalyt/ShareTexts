@@ -4,6 +4,15 @@ Status: **final** — read-only review completed. No application code was change
 
 Scope: Cloudflare Worker authorization, abuse economics, Temporary Spaces lifecycle, and rejoin/resume token surface. Evidence uses current working-tree line numbers. “Confirmed” means the exploit path was traced through code, not that it was run against production.
 
+## Remediation status
+
+The two confirmed logic errors from priority 1 are **fixed**:
+
+- **Forgeable Nearby invitation acceptance** — fixed in `ea04fd5e`. The worker lobby records every outstanding invitation keyed to the exact inviter/invitee pair with a crypto nonce and 60s expiry, consumes it atomically single-use inside a storage transaction (wrong nonces do not burn the real invitation), rate-limits invitations to 10/min per inviter, and sweeps expired records. Clients drop nonce-less invitations and accept only results matching an invitation actually in flight. The socket.io dev transport (`server.ts`) implements the same protocol in process memory. Regression coverage: `runLobbyInviteCorrelation` in `scripts/verify-worker.mjs` (forgery, replay, wrong-nonce-no-burn, cross-device, expiry, rate limit, honest flow) and the forgery/replay/cross-device cases in `scripts/verify-nearby.mjs`.
+- **Stay Connected empty rooms never expire** — fixed in `0b504f97`. The empty-room deadline is persisted once as `stayExpiresAt` when the last remembered participant is finalized, never extended by intermediate alarms, cleared when a member rejoins, and destroys the room when reached. Regression coverage: `runStayEmptyExpiry` in `scripts/verify-worker.mjs`.
+
+All other findings remain open and are the prioritized backlog for the next hardening wave.
+
 ## Heatmap
 
 | Area | Critical | High | Medium | Low | Notes |
@@ -11,16 +20,16 @@ Scope: Cloudflare Worker authorization, abuse economics, Temporary Spaces lifecy
 | Room join/rejoin authorization | 0 | 1 | 1 | 1 | TOTP population scan; 32-bit `/s/` aliases; client-selected socket ids |
 | Space membership authorization | 0 | 0 | 2 | 0 | Human-code scanning; member-slot squatting |
 | Lobby presence invite/withdraw authorization | 0 | 1 | 0 | 0 | Invite acceptance is forgeable |
-| Hop/circle invite/withdraw authorization | 0 | 0 | 0 | 0 | No finding in scoped paths; signatures and pending records are enforced |
-| Abuse economics / resource exhaustion | 0 | 4 | 3 | 0 | Gap fanout, permanent Stay rooms, registry scan, aggregate storage, unauthenticated object creation, lobby frames, broad origin |
+| Hop/circle invite/withdraw authorization | 0 | 0 | 0 | 1 | Invite single-use is not atomic; signatures and pending ownership otherwise enforced |
+| Abuse economics / resource exhaustion | 0 | 5 | 4 | 0 | Gap fanout, permanent Stay rooms, registry scan, aggregate space storage, Sybil circle quota bypass, unauthenticated object creation/push parsing, lobby frames, broad origin |
 | Temporary Spaces lifecycle | 0 | 0 | 1 | 0 | Abandoned upload lease squatting |
 | Rejoin/resume token theft and replay | 0 | 0 | 2 | 1 | Static bearer credentials, no revocation, URL fragment hygiene |
-| **Total** | **0** | **6** | **9** | **2** | 17 findings |
+| **Total** | **0** | **7** | **10** | **3** | 20 findings |
 
 ## Priority summary
 
 1. Fix the Nearby invitation correlation flaw and the Stay Connected expiry bug first: both are concrete logic errors rather than inherent bearer-tradeoff risks.
-2. Then reduce write amplification and scanning economics: canonicalize gap-frame storage, redesign/cap registry TOTP scans, and add aggregate byte/object quotas.
+2. Then reduce write amplification and scanning economics: canonicalize gap-frame storage, redesign/cap registry TOTP scans, make Circle owner quotas Sybil-resistant, and add aggregate byte/object quotas.
 3. Treat low-entropy room/space discovery codes as rate-limited public capabilities, not secrets; the arithmetic in the findings should drive the next design.
 4. Longer term, move room/space recovery away from static unbound bearer secrets or explicitly accept and surface that copyable credentials are equivalent to membership.
 
@@ -49,7 +58,7 @@ Scope: Cloudflare Worker authorization, abuse economics, Temporary Spaces lifecy
 4. The attacker uploads roughly `200 × 0.5 MiB = 100 MiB`. The Worker stores a separate copy for each of the 63 offline participants, or about `200 × 63 × 0.5 MiB ≈ 6.2 GiB` before object/plan limits intervene. This is roughly 63× write amplification.
 5. Repeat in more rooms. There is no account-wide quota or per-IP aggregate byte budget.
 
-On the free-plan 1 GiB per-object ceiling the writes fail/degrade the room sooner, but that is still a successful denial/cost attack; on paid plans the per-object ceiling is higher. Even where storage errors occur, they occur after substantial write work.
+**Impact.** On the free-plan 1 GiB per-object ceiling the writes fail/degrade the room sooner, but that is still a successful denial/cost attack; on paid plans the per-object ceiling is higher. Even where storage errors occur, they occur after substantial write work.
 
 **Fix direction.** Store one canonical ciphertext copy per room sequence number and store only references per recipient; alternatively charge relay payload bytes once per room, not once per absent recipient. Add per-room cumulative gap bytes, per-IP/day write budgets, and lower or tiered relay size limits. Consider refusing untargeted large broadcasts when many recipients are offline.
 
@@ -73,7 +82,7 @@ On the free-plan 1 GiB per-object ceiling the writes fail/degrade the room soone
 3. At that alarm, `live` and `participants` are still zero and `stayConnected` is still true. The code re-arms another 30-day alarm and returns.
 4. The room and all its DO state repeat forever unless someone explicitly closes it.
 
-This contradicts the in-code 30-idle-day cap and the protocol-level retention expectation. Combined with the gap-write amplification above, it turns temporary storage into permanent storage. Even without malicious gap fills, it creates unbounded durable object/object-row accumulation.
+**Impact.** This contradicts the in-code 30-idle-day cap and the protocol-level retention expectation. Combined with the gap-write amplification above, it turns temporary storage into permanent storage. Even without malicious gap fills, it creates unbounded durable object/object-row accumulation.
 
 **Fix direction.** Persist an absolute `stayEmptySince` or `stayExpiresAt` when the last participant is finalized, clear it on rejoin, and destroy/tombstone the room once `now` reaches that deadline. Re-arm only for the remaining time, never for a fresh `now + STAY_EMPTY_MS` after the deadline. Add regression coverage for the first and second empty-room alarm.
 
@@ -98,7 +107,7 @@ This contradicts the in-code 30-idle-day cap and the protocol-level retention ex
 4. When the victim invites any nearby device, the victim client is in `inviting` state. The attacker's forged acceptance can arrive before the real invitee's answer. The victim client labels the intended device but joins the attacker's room at `src/components/NearbyDevices.tsx:602-605`.
 5. The victim is now in a room with the attacker rather than the displayed nearby device. Because the attacker knows the room secret and is a room peer, subsequent content sent in that room is exposed to the attacker under the room's stated encrypted-in-transit model.
 
-**Why this matters.** The intended consent ceremony (“I selected that device; it accepted”) is not actually bound to the invited device. Same-network attackers can race or denial-of-service legitimate pairing and can turn a user-initiated nearby pairing into a malicious-room join.
+**Impact.** The intended consent ceremony (“I selected that device; it accepted”) is not actually bound to the invited device. Same-network attackers can race or denial-of-service legitimate pairing and can turn a user-initiated nearby pairing into a malicious-room join.
 
 **Fix direction.** Persist an outstanding invitation record keyed by `(invitee token/device, inviter token/device)` with a nonce/expiry. Accept results only from the recorded invitee, only for the recorded inviter, and only once. Include the invitation id and inviter token in the result so clients can correlate it. Add lobby frame-rate and invitation-rate limits.
 
@@ -127,9 +136,9 @@ This contradicts the in-code 30-idle-day cap and the protocol-level retention ex
 - 1,000 live victim rooms: expected hit after roughly 143 guesses, about 7 minutes.
 - 100 source IPs reduce those wall-clock expectations by another factor of 100.
 
-This is not a targeted-room attack, and attacker-created rooms do not help because hits on the attacker's own rooms are useless. Nevertheless, opportunistic access to a random victim room is practical at plausible service-population sizes. The per-room 10-failures/minute guard at `worker/src/room.ts:1064-1078` does not blunt population scanning: failures are spread across victim rooms, while the scanner only needs one success.
+**Impact.** This is not a targeted-room attack, and attacker-created rooms do not help because hits on the attacker's own rooms are useless. Nevertheless, opportunistic access to a random victim room is practical at plausible service-population sizes. The per-room 10-failures/minute guard at `worker/src/room.ts:1064-1078` does not blunt population scanning: failures are spread across victim rooms, while the scanner only needs one success.
 
-**Fix direction.** Treat code guessing as a global abuse problem, not only per room/IP: reduce the validation window (for example ±1), add a global/IP-reputation/POF challenge after aggregate failures, alert on scan-shaped lookup traffic, and consider a longer pairing secret or an additional server-issued join nonce. Registry lookup should also instrument aggregate misses rather than only returning 404.
+**Fix direction.** Treat code guessing as a global abuse problem, not only per room/IP: reduce the validation window (for example ±1), add a global/IP-reputation/proof-of-work challenge after aggregate failures, alert on scan-shaped lookup traffic, and consider a longer pairing secret or an additional server-issued join nonce. Registry lookup should also instrument aggregate misses rather than only returning 404.
 
 ---
 ### High — Registry code lookup is an O(number-of-live-rooms) HMAC scan with no per-scan cap
@@ -139,7 +148,7 @@ This is not a targeted-room attack, and attacker-created rooms do not help becau
 
 **Evidence.**
 
-- Every `/lookup` miss or hit scans **all** entries in the daily registry shard: `worker/src/registry.ts:301-310`.
+- Every `/lookup` miss or hit scans **all** entries in each queried daily registry shard; the edge tries today's shard and then yesterday's: `worker/src/registry.ts:301-310`, `worker/src/index.ts:755-768`.
 - For each entry it calls `validateTOTP`, which imports the room secret as an HMAC key and evaluates up to seven counter windows: `worker/src/totp.ts:90-97`, `worker/src/totp.ts:36-68`.
 - Entries are retained in the registry until their initial `expiresAt`, even if the room enters reconnect grace or becomes empty; registration stores the expiry once and lookup sweeps only entries whose time has passed: `worker/src/registry.ts:276-293`, `worker/src/registry.ts:301-307`.
 - Room creation is limited to 30 WebSocket connections/minute/IP (`worker/src/registry.ts:65-70`), but at that limit one IP can create up to about 9,000 registry entries over the five-hour retention window.
@@ -149,8 +158,10 @@ This is not a targeted-room attack, and attacker-created rooms do not help becau
 
 1. From one or more source IPs, create rooms continuously at the allowed 30/minute connection rate. Close or retain the sockets; either way the registry entries persist for their initial expiry window.
 2. After several hours, the daily shard contains thousands of attacker-created entries.
-3. Send syntactically valid six-digit `/lookup` requests. Each request performs a full storage list plus thousands × seven WebCrypto HMAC operations in one Registry DO.
+3. Send syntactically valid six-digit `/lookup` requests. Each miss performs full storage scans in up to two daily Registry DOs and thousands × seven WebCrypto HMAC operations in each populated shard.
 4. Because all entries are in the same daily shard object, this concentrates work in one DO and can saturate its CPU/time budget, causing latency or failure for legitimate lookups.
+
+**Impact.** The attacker can use cheap creation traffic to make every later unauthenticated lookup disproportionately expensive. The scan cost grows with the attacker-controlled room population rather than with the six-digit input, so ordinary pairing availability can be degraded without valid room credentials.
 
 **Fix direction.** Avoid scan-based lookup entirely where possible: index a keyed digest of the current code window, or maintain per-window lookup keys. At minimum cap the number of entries scanned, cache HMAC keys or derived codes inside the entry write path, rate-limit registry writes per IP/aggregate, and split registry shards further. Also treat `/lookup` misses as costly abuse signals.
 
@@ -176,9 +187,38 @@ This is not a targeted-room attack, and attacker-created rooms do not help becau
 3. Twenty filled spaces approximate the Cloudflare free-plan 5 GiB DO storage ceiling. On paid plans the attack converts directly into storage cost and can be scaled with more IPs.
 4. Because expiry can be seven days, the attacker does not need to sustain the full write rate continuously to keep storage occupied.
 
-If an operator enables R2 later, the abuse shape changes rather than disappearing: R2 object bytes do not count toward the 256 MiB DO budget (`worker/src/space.ts:78-80`), multipart items can be up to about 4.5 TiB each (`worker/src/space.ts:85-87`), and there is still no aggregate per-space/owner byte cap.
+**Impact.** Per-object caps only bound one space; they do not bound the attacker's aggregate footprint. A small number of filled spaces can exhaust the free-plan account storage allowance, while on paid plans the same behavior becomes direct operator cost for up to seven days per wave.
+
+If an operator enables R2 later, the abuse shape changes rather than disappearing: R2 object bytes do not count toward the 256 MiB DO budget (`worker/src/space.ts:78-80`), multipart items can be up to about 4.5 TiB each (`worker/src/space.ts:85-87`), and there is still no cross-space owner/IP/account byte cap that includes R2 storage.
 
 **Fix direction.** Introduce an authenticated-owner and unauthenticated-IP aggregate byte budget, an account-wide circuit breaker, faster expiry for large inactive spaces, and operator alerting on storage growth. If R2 is enabled, carry a cumulative byte budget across DO and R2 rather than exempting R2 objects.
+
+---
+### High — Circle owner quotas are Sybil-bypassable; every fresh key receives another 512 MiB of Durable Object storage
+
+**Confidence:** confirmed  
+**Area:** abuse economics / Circle storage
+
+**Evidence.**
+
+- Circle creation is intentionally unauthenticated-as-member. It validates only device/key shape and length, then stores the attacker-supplied `signPub` as the circle's `ownerKey`: `worker/src/circle.ts:263-297`.
+- The aggregate ledger is keyed only by `sha256(ownerKey)` and enforces 512 MiB across at most four byte-bearing circles for that key: `worker/src/registry.ts:181-240`, with the limits at `worker/src/limits.ts:29-42`.
+- Nothing expensive or scarce is needed to mint another owner key. A new P-256 keypair is a fresh quota identity even though the attacker controls all of them.
+- Chunk uploads do authenticate the member key (`worker/src/circle.ts:1293-1337`), but the attacker possesses the keys they created. Chunks are up to 1 MiB (`worker/src/limits.ts:8-13`) and are written as Durable Object chunk rows after owner/circle accounting checks: `worker/src/circle.ts:790-914`.
+- The edge allows 240 Circle operations/minute/IP and 30 creations/hour/IP: `worker/src/index.ts:393-418`, `worker/src/registry.ts:72-80`.
+- Items live for 30 days and idle circles for 35 days: `worker/src/limits.ts:15-16`, `worker/src/limits.ts:43-47`.
+
+**Reproduction.**
+
+1. For each new random circle id, generate a fresh P-256 signing keypair and device id, then call `/circle/<uuid>/create`. The first device needs no invitation or prior membership.
+2. Sign chunk-upload requests with that circle's key and write 512 one-MiB chunks spread across the permitted item/chunk shape. Stop at the circle's 512 MiB cap.
+3. Repeat with a fresh owner key. The owner ledger sees a different quota identity rather than another circle belonging to the same attacker.
+4. At the 240 operations/minute edge budget, chunk traffic alone can approach 240 MiB/minute before network and Worker overhead. Ten filled circles approximate 5 GiB — the current free-plan total SQLite DO storage allowance — in roughly 21 minutes of chunk-cap traffic, while 30 creations/hour is not the bottleneck. On paid plans the same shape becomes ongoing storage cost.
+5. Because items/circles are retained for weeks, the attacker does not need to rewrite bytes every day to keep storage occupied.
+
+**Impact.** The per-owner control is mechanically correct but ineffective against its main adversary: a deliberate storage abuser who can mint unlimited keys. One source IP can exhaust the free storage allowance or create meaningful paid-plan storage cost; distributed IPs multiply both creation and chunk budgets.
+
+**Fix direction.** Do not treat a self-minted public key as the scarce quota identity for abuse prevention. Add an IP/device/attestation or proof-of-work-weighted aggregate byte budget, an account-wide storage circuit breaker, stricter byte-bearing-circle creation throttles, and operator alerting. If key-based owner quotas remain for product continuity, treat them as cleanup/accident protection rather than the primary anti-abuse boundary and enforce a separate global tenant cost ceiling.
 
 ---
 ### Medium — Abandoned upload leases are invisible, creator-undeletable, and can consume all 500 item slots without uploading a byte
@@ -278,7 +318,9 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 1. Iterate or randomly sample eight-hex codes against `/resolve-short`.
 2. On any hit, use the returned `roomId` and `secret` in the normal `join_with_link` flow.
 
-**Arithmetic.** The full alias space is 2^32 ≈ 4.29 billion. With 1,000 live victim rooms, one random guess hits some live alias with probability about 1 in 4.29 million. One IP at 20 guesses/minute would take months in expectation, but a 1,000-IP distributed scanner reduces that to hours. This is already documented as residual bearer-link risk in `docs/THREAT-MODEL.md:102-112`; it is included here because it is directly in the requested token-theft/authorization scope and remains a weak credential shape.
+**Arithmetic.** The full alias space is 2^32 ≈ 4.29 billion. With 1,000 live victim rooms, one random guess hits some live alias with probability about 1 in 4.29 million. One IP at 20 guesses/minute would take months in expectation, but a 1,000-IP distributed scanner reduces that to hours.
+
+**Impact.** A successful scan discloses the full room secret, so it is not merely room discovery: it is reusable membership-equivalent access for that room. This is already documented as residual bearer-link risk in `docs/THREAT-MODEL.md:102-112`; it is included here because it is directly in the requested token-theft/authorization scope and remains a weak credential shape.
 
 **Fix direction.** Do not derive bearer aliases from a 32-bit truncation of the room id. Use an independent high-entropy link token, store only its hash, and preferably make links expiring or one-time. If human-readable stability is required, separate discovery from authorization so resolving the alias does not itself disclose the room secret.
 
@@ -301,7 +343,9 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 1. Scan random or dictionary-like space codes through `/space/join-code` (or use `/space-code/check` as an exact existence oracle).
 2. On a hit, read `x-space-token` and use it as a normal member bearer token until expiry.
 
-**Arithmetic.** With 1,000 live spaces using random codes, one guess hits some space with probability about 1 in 282,000. One IP at 30 guesses/minute has an expected hit in roughly 6.5 days of continuous guessing; 100 IPs reduce that to about 1.5 hours. Spaces can live up to seven days, and user-selected dictionary/calendar/repeated-character codes are much easier than the random-codes model. This residual risk is acknowledged in `docs/THREAT-MODEL.md:114-124`, but it remains a real authorization weakness rather than a hypothetical misuse of links.
+**Arithmetic.** The random-code space is about 2.8×10^11 entries. With 1,000 live spaces using random codes, one guess hits some space with probability about 1 in 282 million; one IP at 30 guesses/minute would need roughly 18 years in expectation, and even 100 IPs about 65 days. Population scanning becomes much more important only at large service scale: with 1,000,000 live random-code spaces, the expectation is about 282,000 guesses — roughly 6.5 days from one IP or 1.5 hours across 100 IPs. The nearer-term weakness is user selection: dictionary-like, calendar-like, repeated-character, or otherwise predictable eight-character codes can be far easier than the random-code model, and spaces can live up to seven days.
+
+**Impact.** A hit returns the active shared access token, so code scanning can become member-equivalent access to someone else's active space without receiving its link. Randomly generated codes are not trivially scanable at small populations, but weak chosen codes and large-scale/distributed scanning remain practical authorization concerns. This residual risk is acknowledged in `docs/THREAT-MODEL.md:114-124`; it remains a real bearer-capability weakness rather than a hypothetical misuse of links.
 
 **Fix direction.** Do not treat human codes as sufficient long-term bearer credentials. Require an additional high-entropy join secret for sensitive spaces, shorten code lifetimes, reject weak user-chosen codes, add aggregate scan detection/challenges, and consider making code joins one-time or approval-gated.
 
@@ -329,6 +373,29 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 **Fix direction.** Issue per-device membership credentials after join, or at least bind one access-token presentation to a small number of device keys. Add member-slot reclamation for inactive devices and creator removal of squatting member rows. Do not treat a self-asserted non-secret as the only membership identity.
 
 ---
+### Medium — Unauthenticated agent-push requests buffer and transcode up to 12 MiB before the room secret is checked
+
+**Confidence:** confirmed  
+**Area:** abuse economics / unauthenticated request cost
+
+**Evidence.**
+
+- `/api/push` is public apart from the room secret and is limited to 30 attempts/minute/IP: `worker/src/index.ts:451-453`, `worker/src/index.ts:581-587`, `worker/src/registry.ts:65-69`.
+- The JSON branch buffers and parses up to 12 MiB before authorization; the binary branch buffers up to 8 MiB, converts it to a binary string, base64-encodes it, and serializes another JSON payload: `worker/src/index.ts:593-637`.
+- The shared bounded reader concatenates accepted bodies into one contiguous memory buffer: `worker/src/limits.ts:77-114`.
+- Missing credentials and malformed room ids are rejected only after that work (`worker/src/index.ts:645-647`); actual secret verification happens later inside the Room DO (`worker/src/room.ts:1409-1428`). Ironically, the DO checks the secret before parsing its JSON body, but the edge has already performed the expensive read/transcode.
+
+**Reproduction.**
+
+1. Send `POST /api/push` with a random UUID `roomId`, no `Authorization` header or a random bearer value, `Content-Type: application/octet-stream`, and an 8 MiB body.
+2. Repeat at the per-IP budget. Every accepted-size request is read into memory, copied/transcoded, and only then rejected or forwarded for an authorization failure.
+3. Use many parallel or slow uploads, or multiple source IPs, to multiply Worker CPU-time, memory pressure, bandwidth absorption, and downstream Room DO lookups. No valid room credential is needed for the edge-side cost.
+
+**Impact.** This does not persist attacker bytes, so it is less severe than the storage fills above. It is still a cheap unauthenticated way to convert small attacker concurrency into repeated multi-megabyte Worker work and can crowd out legitimate traffic or increase compute cost.
+
+**Fix direction.** Validate room-id shape and the presence/shape of `Authorization` before reading the body. Better, stream the original body through to the Room DO so the existing secret check runs before any large parse/transcode, or perform a cheap secret/room precheck before accepting bytes. Add per-IP byte and concurrency budgets for this endpoint rather than counting only requests.
+
+---
 ### Medium — Unauthenticated sockets can create one Durable Object and one storage row each without joining, and unjoined rooms have no expiry alarm
 
 **Confidence:** confirmed  
@@ -348,6 +415,8 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 2. Keep the socket open. Repeat over time at or below the per-IP budget, or use multiple source IPs.
 3. Each connection creates/keeps a separate DO namespace object and writes one SQL row. The rows are small, but the operation consumes DO requests/writes and accumulates objects/metadata with no lifecycle cleanup while the sockets remain open.
 
+**Impact.** This is not large-byte storage exhaustion, but it is unauthenticated object/metadata amplification: long-lived sockets convert a fixed per-minute connection budget into a growing concurrent object/row population and ongoing DO occupancy. Distributed source IPs multiply it further.
+
 **Fix direction.** Schedule a short unauthenticated-expiry alarm for every newly instantiated room, reject or close sockets that do not join within a few seconds, and avoid writing the `conn` row until the first authenticated join/resume. Add a global cap/circuit breaker for room-object creation.
 
 ---
@@ -360,7 +429,7 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 
 - `/lobby` is rate-limited only when the WebSocket is established: `worker/src/index.ts:198-211`.
 - After upgrade, `webSocketMessage` dispatches lobby frames without any analogue of the room `allowFrame` limiter: `worker/src/lobby.ts:187-213`.
-- Every valid `presence_announce` performs storage writes and schedules broadcast work: `worker/src/lobby.ts:229-265`; broadcasts are coalesced but each broadcast serializes the full device list: `worker/src/lobby.ts:165-181`, `worker/src/lobby.ts:335-350`.
+- Every valid `presence_announce` performs storage writes and schedules broadcast work: `worker/src/lobby.ts:229-265`; broadcasts are coalesced but each broadcast serializes the full device list: `worker/src/lobby.ts:165-181`, `worker/src/lobby.ts:184-190`.
 - `presence_invite` and `presence_invite_result` scan all live entries to resolve tokens: `worker/src/lobby.ts:310-359`.
 - Presence rows expire after 90 seconds (`worker/src/lobby.ts:29-36`), but an attacker can churn them continuously; pool capacity limits simultaneous entries, not write rate.
 
@@ -369,6 +438,8 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 1. Open one or more lobby sockets in the attacker’s network shard.
 2. Continuously send well-formed `presence_announce` frames with changed names/platforms and intersperse valid-shaped invites.
 3. Each frame is an incoming billable DO message and causes storage writes, token scans, broadcast coalescing, and/or alarm scheduling. There is no protocol-level need to send announcements more often than the client heartbeat cadence.
+
+**Impact.** A single upgraded socket can generate continuous DO work after paying only one connection-rate-limit token. With multiple sockets or shards, this can degrade nearby presence latency and increase DO message/storage cost even though individual presence rows expire quickly.
 
 **Fix direction.** Add per-socket frame/token-bucket limits, minimum announce intervals, heartbeat coalescing that writes only when content changes, and upper bounds on invite/result frequency per sender and target. Close sockets that exceed the budget.
 
@@ -387,10 +458,37 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 **Reproduction.**
 
 1. Deploy a static page to an attacker-controlled Vercel preview/domain.
-2. Serve JavaScript that calls `/lookup`, `/space/join-code`, `/s/...`, or upload/create endpoints.
+2. Serve JavaScript that calls `/lookup`, `/space/join-code`, `/resolve-short`, or upload/create endpoints.
 3. Because the origin suffix is accepted and the response carries permissive CORS headers, the page can read results and iterate. Each visitor contributes their own IP budget.
 
+**Impact.** The policy converts arbitrary third-party Vercel deployments into a distributed browser botnet for the scan and cost endpoints above. It does not by itself bypass bearer authentication, but it undermines per-IP economics and makes oracle responses directly readable by attacker-controlled browser code.
+
 **Fix direction.** Allow only explicitly owned production/preview hostnames or use a deployment-generated secret/custom domain. Do not use broad platform suffixes as trusted origins. Treat CORS strictly as a browser-exposure control, not authentication.
+
+---
+### Low — Circle invites are not actually single-use until after approval; several pending joiners can be admitted from one invite
+
+**Confidence:** confirmed  
+**Area:** Hop/circle invite authorization
+
+**Evidence.**
+
+- The design requires a ten-minute, single-use invite, with approval and emoji comparison as the pairing ceremony: `docs/adr/0001-circle.md:61-71`.
+- Joining rejects an invite only when `usedAt` is already set or it is expired; it does not reserve, lock, or consume the invite when writing a pending joiner: `worker/src/circle.ts:412-455`.
+- Up to five pending joiners may coexist: `worker/src/limits.ts:48-49`.
+- Approval checks only that the target pending row exists, writes membership, and then marks the originating invite used: `worker/src/circle.ts:516-536`. It does not require that the invite is still live, unused, or uniquely associated with only this pending row.
+- A joiner's withdraw deletes only that joiner's pending row and likewise does not burn or release the invite: `worker/src/circle.ts:481-500`.
+
+**Reproduction.**
+
+1. A circle member mints one invite and the join secret/link becomes known to two attacker-controlled devices (or one attacker plus the intended recipient).
+2. Both devices submit `/join` with the same invite before any approval. Because `usedAt` is still null, both are accepted as separate `pending:` rows, subject only to the five-pending cap.
+3. A member approves the first pending device; only then is the invite marked used. The second pending row remains.
+4. The same or another member later approves the second pending row. Approval succeeds because it never re-checks the invite state, so one “single-use” invite produced two memberships.
+
+**Impact.** This does not bypass member approval: every admitted device still has to be approved by an existing member, and the emoji comparison is the intended human check. It is therefore Low rather than a direct unauthenticated-membership bug. Nevertheless, the server does not enforce the documented single-use boundary. A leaked invite can create multiple concurrent pending requests for the rest of its ten-minute life, increasing race/social-engineering exposure and weakening the containment expected after the legitimate recipient uses the invite.
+
+**Fix direction.** Make invite consumption an atomic state machine. Reserve the invite to the first pending device at `/join` (or consume it immediately and validate that consumed state at approval), reject concurrent joiners, and make approval require the reservation to match the pending device. Decide whether joiner withdrawal releases or burns the reservation, and implement that state explicitly. If a pairing mismatch should burn the invite as the ADR says, add an authenticated burn/report path rather than relying on expiry.
 
 ---
 ### Low — Space access tokens intentionally remain in the browser address bar and history after navigation
@@ -434,6 +532,8 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 2. While the victim is seated, open `/ws?room=<same roomId>&cid=<copied cid>` without presenting the room secret in the handshake.
 3. Because the DO tags the new socket with the same cid and `memberOf` checks only that value, member-only frames sent over the attacker socket can pass the connection check. The victim's cid is a random UUID and is not intentionally exposed to other room clients, so no direct remote exploitation path was traced; this is a defense-in-depth authorization weakness rather than a standalone remote exploit.
 
+**Impact.** If a cid is disclosed together with the room id, the attacker can act through member-only socket paths without presenting the room secret on that connection. The precondition keeps this Low, but the authorization model unnecessarily makes a routing identifier security-sensitive.
+
 **Fix direction.** Ignore client-supplied cids and mint them server-side, enforce one live socket per cid, and avoid putting even bearer-like connection identifiers in URLs. If client-selected cids are needed for recovery, bind them to the room secret during the first authenticated join.
 
 ---
@@ -444,13 +544,13 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 - **Space bearer shape:** access and manage credentials are 192-bit random values (`worker/src/space.ts:129-131`); the manage key is stored only as a hash and creator-only close/delete checks are present (`worker/src/space.ts:1555-1562`, `worker/src/space.ts:1432-1445`). Wrong credentials and expired credentials are distinguished as designed (`worker/src/space.ts:509-535`).
 - **Direct `/code-join` exposure:** the edge explicitly rejects externally supplied `/space/<id>/code-join` tails at `worker/src/index.ts:314-320` before dispatch. The DO handler itself trusts the edge (`worker/src/space.ts:1587-1597`), so this separation is fragile, but no concrete path normalization or encoding bypass was confirmed.
 - **Lobby withdraw/update ownership:** withdraw and update resolve the caller's own connection/device through `entryForCid` before mutation (`worker/src/lobby.ts:267-307`), so a caller cannot directly withdraw another device merely by naming its public token.
-- **Hop/circle join and withdraw:** join requires a live invite plus a signature with the joiner's submitted key (`worker/src/circle.ts:399-436`); pending joiners are not members (`worker/src/circle.ts:454-456`); withdrawal verifies against the stored pending record's key rather than caller-supplied key material (`worker/src/circle.ts:481-500`); ordinary member routes require membership plus ECDSA signature and nonce replay checks (`worker/src/circle.ts:1293-1337`). Invites are marked used on approval at `worker/src/circle.ts:532-536`. No unauthenticated invite withdrawal or direct member-approval bypass was found in the scoped code.
+- **Hop/circle join and withdraw:** join requires a live invite plus a signature with the joiner's submitted key (`worker/src/circle.ts:399-436`); pending joiners are not members (`worker/src/circle.ts:454-456`); withdrawal verifies against the stored pending record's key rather than caller-supplied key material (`worker/src/circle.ts:481-500`); ordinary member routes require membership plus ECDSA signature and nonce replay checks (`worker/src/circle.ts:1293-1337`). Invites are marked used on approval at `worker/src/circle.ts:532-536`, but that consumption is late rather than atomic — see the Low single-use finding above. No unauthenticated join withdrawal or direct member-approval bypass was found in the scoped code.
 ### Abuse controls that looked solid
 
 - Circle bodies have an explicit edge content-length cap before DO dispatch, with the DO streaming reader remaining authoritative (`worker/src/index.ts:409-418`, `worker/src/limits.ts:61-63`).
 - Room payloads and frame rates have explicit caps (`worker/src/room.ts:21-34`, `worker/src/room.ts:181-185`, `worker/src/room.ts:445-468`). The problem is what those permitted frames can write, not the absence of any cap.
 - Space routes are member-authorized before dispatch (`worker/src/space.ts:334-352`); direct uploads validate the pending lease/uploader and stream through bounded readers (`worker/src/space.ts:1128-1167`, `worker/src/space.ts:1056-1124`).
-- Circle storage has per-item, per-circle, and per-owner accounting that is transactionally maintained (`worker/src/circle.ts:790-914`). No comparable aggregate exists for Spaces.
+- Circle storage accounting is transactional for individual writes (`worker/src/circle.ts:790-914`). That mechanical consistency is real, but it does not negate the Sybil quota bypass above because the owner identity itself is cheap to mint. Spaces do have per-object byte/item caps, but no comparable cross-space owner or account aggregate.
 ### Lifecycle behavior that looked solid
 
 - **Logical expiry is authoritative before every authenticated REST route:** `fetch` calls `ensureAuthorized` before items, uploads, downloads, subscription, heartbeat, close, or info dispatch (`worker/src/space.ts:334-352`). A valid credential on an expired/closed space receives `410 {closed:true}` rather than access (`worker/src/space.ts:517-522`); invalid credentials receive 401 first, avoiding a simple existence oracle (`worker/src/space.ts:509-516`). Downloads independently re-check active state at `worker/src/space.ts:1375-1378`.

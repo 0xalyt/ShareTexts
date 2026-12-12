@@ -736,13 +736,32 @@ const PRESENCE_SWEEP_MS = 30_000;     // sweep cadence (also broadcasts removals
 const PRESENCE_BROADCAST_MIN_MS = 800;// coalesce list broadcasts (no per-announce spam)
 const PRESENCE_MAX_DEVICES = 24;      // pool cap — this is a pairing lobby, not a directory
 const PRESENCE_NAME_MAX = 32;
+const PRESENCE_INVITE_TTL_MS = 60_000;      // an unanswered invitation dies after 60s
+const PRESENCE_INVITE_RATE_PER_MIN = 10;    // per inviter — pairing is rare by nature
+const PRESENCE_NONCE_RE = /^[0-9a-f]{32}$/; // crypto-random hex, binds invitation to result
 
 // Rotating-token salt: a random per-process value. Tokens are thus only
 // meaningful within one server lifetime — another ephemeral layer.
 const presenceSalt = crypto.randomBytes(16).toString('hex');
 interface PresenceEntry { socketId: string; name: string; token: string; announcedAt: number; kind: string; browser: string; model: string; }
+interface PresenceInvitation { nonce: string; inviterToken: string; inviteeToken: string; createdAt: number; expiresAt: number; }
 const presenceByDevice = new Map<string, PresenceEntry>();
 const presenceBySocket = new Map<string, string>(); // socketId → deviceId
+// Outstanding invitations, keyed by invitee token then inviter token. The
+// socket.io development transport keeps presence in memory, so these live in
+// the same process-local scope as the entries they correlate.
+const presenceInvitations = new Map<string, PresenceInvitation>();
+const presenceInviteRates = new Map<string, { count: number; windowStart: number }>();
+
+function presenceInvitationKey(inviteeToken: string, inviterToken: string): string {
+  return inviteeToken + ':' + inviterToken;
+}
+
+function dropPresenceInvitationsForToken(token: string): void {
+  for (const [key, invite] of presenceInvitations) {
+    if (invite.inviterToken === token || invite.inviteeToken === token) presenceInvitations.delete(key);
+  }
+}
 
 function presenceToken(deviceId: string): string {
   return crypto.createHash('sha256').update(deviceId + presenceSalt).digest('hex').slice(0, 32);
@@ -802,6 +821,7 @@ function withdrawPresence(socketId: string): void {
   presenceBySocket.delete(socketId);
   if (entry && entry.socketId === socketId) {
     presenceByDevice.delete(deviceId);
+    dropPresenceInvitationsForToken(entry.token);
     broadcastPresenceList();
   }
 }
@@ -814,9 +834,16 @@ setInterval(() => {
   for (const [deviceId, entry] of presenceByDevice.entries()) {
     if (now - entry.announcedAt > PRESENCE_TTL || !io.sockets.sockets.has(entry.socketId)) {
       presenceByDevice.delete(deviceId);
+      dropPresenceInvitationsForToken(entry.token);
       if (presenceBySocket.get(entry.socketId) === deviceId) presenceBySocket.delete(entry.socketId);
       changed = true;
     }
+  }
+  for (const [key, invite] of presenceInvitations) {
+    if (invite.expiresAt <= now) presenceInvitations.delete(key);
+  }
+  for (const [token, rate] of presenceInviteRates) {
+    if (now - rate.windowStart >= 60_000) presenceInviteRates.delete(token);
   }
   if (changed) broadcastPresenceList();
 }, PRESENCE_SWEEP_MS);
@@ -1717,6 +1744,7 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
   for (const [id, e] of presenceByDevice) {
     if (id !== payload.deviceId && e.socketId === socket.id) {
       presenceByDevice.delete(id);
+      dropPresenceInvitationsForToken(e.token);
       count('presence.evicted_stale');
     }
   }
@@ -1775,38 +1803,75 @@ safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
   const targetSocket = io.sockets.sockets.get(targetEntry.socketId);
   if (!targetSocket) {
     presenceByDevice.delete(targetDeviceId);
+    dropPresenceInvitationsForToken(targetEntry.token);
     broadcastPresenceList();
     return cb?.({ success: false, error: 'Device no longer available' });
   }
-  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model });
+  // Pairing is a rare human act. The cap mirrors the worker lobby and keeps
+  // the invitation records themselves from becoming a write-amplification surface.
+  const now = Date.now();
+  const rate = presenceInviteRates.get(entry.token) ?? { count: 0, windowStart: now };
+  const inWindow = now - rate.windowStart < 60_000;
+  const countInWindow = inWindow ? rate.count : 0;
+  if (countInWindow >= PRESENCE_INVITE_RATE_PER_MIN) {
+    count('presence.invite_failed:rate_limited');
+    return cb?.({ success: false, error: 'Too many invitations — wait a moment.' });
+  }
+  presenceInviteRates.set(entry.token, { count: countInWindow + 1, windowStart: inWindow ? rate.windowStart : now });
+  // Persist the outstanding invitation BEFORE forwarding it: the result is
+  // accepted only against this inviter/invitee/nonce/expiry record and is
+  // consumed exactly once.
+  const nonce = crypto.randomUUID().replace(/-/g, '');
+  presenceInvitations.set(presenceInvitationKey(targetEntry.token, entry.token), {
+    nonce,
+    inviterToken: entry.token,
+    inviteeToken: targetEntry.token,
+    createdAt: now,
+    expiresAt: now + PRESENCE_INVITE_TTL_MS,
+  });
+  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce });
   count('presence.invited');
-  cb?.({ success: true });
+  cb?.({ success: true, nonce });
 });
 
 // The invitee's answer. For accept, the invitee's client ALSO created a room
 // and passes its fresh roomId+secret; the server relays those to the inviter
 // only (never broadcast). The inviter then runs the ordinary join_with_link.
-safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; roomId?: unknown; secret?: unknown }, cb) => {
+safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; nonce?: unknown; roomId?: unknown; secret?: unknown }, cb) => {
   const fromDeviceId = presenceBySocket.get(socket.id);
   if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
   const entry = presenceByDevice.get(fromDeviceId);
   if (!entry) return cb?.({ success: false, error: 'Not present' });
-  if (typeof payload?.to !== 'string' || payload.to.length !== 32) {
+  if (typeof payload?.to !== 'string' || !/^[0-9a-f]{32}$/.test(payload.to)) {
     return cb?.({ success: false, error: 'Invalid target' });
   }
+  const nonce = payload?.nonce;
+  if (typeof nonce !== 'string' || !PRESENCE_NONCE_RE.test(nonce)) {
+    return cb?.({ success: false, error: 'Invalid invitation nonce' });
+  }
   const accepted = payload.accepted === true;
-  let fwd: { accepted: boolean; roomId?: string; secret?: string } = { accepted };
+  let fwd: { accepted: boolean; nonce: string; roomId?: string; secret?: string } = { accepted, nonce };
   if (accepted) {
     if (typeof payload.roomId !== 'string' || !UUID_RE.test(payload.roomId) ||
         typeof payload.secret !== 'string' || payload.secret.length < 16 || payload.secret.length > 64) {
       return cb?.({ success: false, error: 'Invalid room' });
     }
-    fwd = { accepted: true, roomId: payload.roomId, secret: payload.secret };
+    fwd = { accepted: true, roomId: payload.roomId, secret: payload.secret, nonce };
   }
   const target = [...presenceByDevice.entries()].find(([, e]) => e.token === payload.to);
   if (!target) return cb?.({ success: false, error: 'Device no longer available' });
   const targetSocket = io.sockets.sockets.get(target[1].socketId);
   if (!targetSocket) return cb?.({ success: false, error: 'Device no longer available' });
+  const key = presenceInvitationKey(entry.token, payload.to);
+  const invite = presenceInvitations.get(key);
+  const now = Date.now();
+  if (invite && invite.expiresAt <= now) presenceInvitations.delete(key);
+  if (!invite || invite.expiresAt <= now || invite.nonce !== nonce || invite.inviterToken !== payload.to || invite.inviteeToken !== entry.token) {
+    return cb?.({ success: false, error: 'Invitation expired or unknown.' });
+  }
+  // One invitation, one answer. The map is process-local and this handler is
+  // synchronous, so deleting here is the socket.io transport's single-use burn.
+  presenceInvitations.delete(key);
   targetSocket.emit('presence_invite_result', fwd);
   count(accepted ? 'presence.accepted' : 'presence.declined');
   cb?.({ success: true });
