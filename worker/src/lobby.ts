@@ -33,6 +33,9 @@ const PRESENCE_NAME_MAX = 32;
 const SECRET_MAX = 64;
 const SECRET_MIN = 16;
 const BROADCAST_COALESCE_MS = 500;  // coalesce list broadcasts (no per-announce spam)
+const INVITE_TTL_MS = 60_000;       // an unanswered invitation dies after 60s
+const INVITE_RATE_PER_MIN = 10;     // per inviter — pairing is rare by nature
+const NONCE_RE = /^[0-9a-f]{32}$/;  // crypto-random hex, binds invitation to result
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^[0-9a-f]{32}$/;
@@ -322,8 +325,29 @@ export class Lobby extends DurableObject<Env> {
     if (!target || this.ctx.getWebSockets(target.cid)[0]?.readyState !== 1) {
       return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');
     }
-    this.sendTo(target.cid, { type: 'event', event: 'presence_invitation', payload: { from: from.entry.token, name: from.entry.name, kind: from.entry.kind, browser: from.entry.browser, model: from.entry.model } });
-    this.ackOk(cid, id, { success: true });
+    // Rate limit BEFORE recording: pairing is a rare human act, so ten
+    // invitations a minute from one device is already generous. Without this
+    // cap the recorded-invitation machinery itself becomes a storage-write
+    // amplification surface.
+    const now = Date.now();
+    const rateKey = 'invrate:' + from.entry.token;
+    const rate = (await this.ctx.storage.get<{ count: number; windowStart: number }>(rateKey)) ?? { count: 0, windowStart: now };
+    const inWindow = now - rate.windowStart < 60_000;
+    const count = inWindow ? rate.count : 0;
+    if (count >= INVITE_RATE_PER_MIN) {
+      return this.ackErr(cid, id, 'INVITE_RATE_LIMITED', 'Too many invitations — wait a moment.');
+    }
+    await this.ctx.storage.put(rateKey, { count: count + 1, windowStart: inWindow ? rate.windowStart : now });
+    // Persist the outstanding invitation BEFORE forwarding it: the result is
+    // only ever accepted against this record — inviter, invitee, nonce and
+    // expiry must all match, and consumption burns it exactly once. Without
+    // the record any present device could steer a victim into its own room
+    // with a forged acceptance (red-team heatmap, high).
+    const nonce = crypto.randomUUID().replace(/-/g, '');
+    const invKey = 'inv:' + from.entry.token + ':' + targetToken;
+    await this.ctx.storage.put(invKey, { nonce, expiresAt: now + INVITE_TTL_MS });
+    this.sendTo(target.cid, { type: 'event', event: 'presence_invitation', payload: { from: from.entry.token, name: from.entry.name, kind: from.entry.kind, browser: from.entry.browser, model: from.entry.model, nonce } });
+    this.ackOk(cid, id, { success: true, nonce });
   }
 
   /**
@@ -339,8 +363,12 @@ export class Lobby extends DurableObject<Env> {
     if (typeof to !== 'string' || !TOKEN_RE.test(to)) {
       return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid target');
     }
+    const nonce = payload?.nonce;
+    if (typeof nonce !== 'string' || !NONCE_RE.test(nonce)) {
+      return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid invitation nonce');
+    }
     const accepted = payload?.accepted === true;
-    let fwd: { accepted: boolean; roomId?: string; secret?: string } = { accepted };
+    let fwd: { accepted: boolean; roomId?: string; secret?: string; nonce: string } = { accepted, nonce };
     if (accepted) {
       const roomId = payload?.roomId;
       const secret = payload?.secret;
@@ -348,12 +376,33 @@ export class Lobby extends DurableObject<Env> {
           typeof secret !== 'string' || secret.length < SECRET_MIN || secret.length > SECRET_MAX) {
         return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid room');
       }
-      fwd = { accepted: true, roomId, secret };
+      fwd = { accepted: true, roomId, secret, nonce };
     }
     const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
     const target = [...entries.values()].find(e => e.token === to);
     if (!target || this.ctx.getWebSockets(target.cid)[0]?.readyState !== 1) {
       return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');
+    }
+    // Consume the outstanding invitation atomically BEFORE relaying: the
+    // record key binds inviter (to) and invitee (the sender), the nonce must
+    // match exactly, the deadline must not have passed, and the delete inside
+    // the transaction makes every invitation single-use — a replayed or
+    // forged result finds nothing and dies here.
+    const invKey = 'inv:' + to + ':' + from.entry.token;
+    let record: { nonce: string; expiresAt: number } | undefined;
+    let consumed = false;
+    await this.ctx.storage.transaction(async (txn) => {
+      record = await txn.get<{ nonce: string; expiresAt: number }>(invKey);
+      // Burn inside the same transaction ONLY when the nonce matches — a
+      // wrong-nonce frame must not destroy the invitation it failed to
+      // answer, while a correct answer can never be replayed.
+      if (record && record.nonce === nonce) {
+        await txn.delete(invKey);
+        consumed = true;
+      }
+    });
+    if (!consumed || !record || record.expiresAt < Date.now()) {
+      return this.ackErr(cid, id, 'INVITE_INVALID', 'Invitation expired or unknown.');
     }
     this.sendTo(target.cid, { type: 'event', event: 'presence_invite_result', payload: fwd });
     this.ackOk(cid, id, { success: true });
@@ -408,6 +457,15 @@ export class Lobby extends DurableObject<Env> {
       if (this.ctx.getWebSockets(cid)[0]?.readyState !== 1) {
         conns.delete(cid);
         await this.ctx.storage.delete('conn:' + cid);
+      }
+    }
+    // Expired invitation records: results can never validate against them
+    // (the deadline check in handleInviteResult), so this is pure dust — but
+    // dust still costs storage, and the sweep is already walking.
+    const invites = await this.ctx.storage.list<{ expiresAt: number }>({ prefix: 'inv:' });
+    for (const [key, rec] of invites) {
+      if (rec && typeof rec.expiresAt === 'number' && rec.expiresAt < now) {
+        await this.ctx.storage.delete(key);
       }
     }
     if (changed) await this.broadcastNow();

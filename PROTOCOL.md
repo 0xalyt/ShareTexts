@@ -333,16 +333,16 @@ Client → server (JSON payloads, existing socket):
 | `presence_announce` | `{ deviceId: UUIDv4, name }` | `{ success, token }` | Roomless sockets only. Name sanitized (control chars + `<>` stripped, ≤32 chars). Joins the `presence` lobby room. Acts as keepalive — entries expire after 90s without one. |
 | `presence_withdraw` | — | — | Leave the pool (also implied by disconnect or seating into a room). |
 | `presence_update` | `{ name }` | — | Rename while present. |
-| `presence_invite` | `{ deviceId: token }` | `{ success }` | Server resolves the token to the target's CURRENT socket and relays `{ from: token, name }`. |
-| `presence_invite_result` | `{ to, accepted, roomId?, secret? }` | `{ success }` | Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. |
+| `presence_invite` | `{ deviceId: token }` | `{ success, nonce }` | Server records the outstanding invitation (inviter+invitee bound, crypto nonce, 60s expiry), resolves the token to the target's CURRENT socket and relays `{ from: token, name, nonce }`. Rate limited to 10/min per inviter. |
+| `presence_invite_result` | `{ to, accepted, nonce, roomId?, secret? }` | `{ success }` | The nonce MUST match the outstanding invitation's: the worker consumes the record atomically (single-use) inside a transaction and rejects forged, replayed, cross-device, wrong-nonce or expired answers with `INVITE_INVALID`. Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. |
 
 Server → client:
 
 | Event | Payload | Notes |
 |---|---|---|
 | `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart). Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
-| `presence_invitation` | `{ from: token, name }` | To the invited device. |
-| `presence_invite_result` | `{ accepted, roomId?, secret? }` | To the inviter. |
+| `presence_invitation` | `{ from: token, name, nonce }` | To the invited device. Clients drop nonce-less frames without surfacing them. |
+| `presence_invite_result` | `{ accepted, nonce, roomId?, secret? }` | To the inviter. Clients accept only results whose nonce matches an invitation they actually have in flight, consuming it on first match. |
 
 Flow: select device → invite → invitee accepts → invitee's client runs the
 NORMAL `create_room` → answers with credentials → inviter runs the NORMAL

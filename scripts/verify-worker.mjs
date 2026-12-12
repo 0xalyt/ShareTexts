@@ -1654,6 +1654,88 @@ async function runLobbyDiscovery() {
   }
 }
 
+// Regression for the red-team heatmap high finding "Nearby invite acceptances
+// are forgeable": any present device could send presence_invite_result straight
+// at a victim and steer it into an attacker's room. The worker now records
+// every outstanding invitation (inviter+invitee bound, nonce, 60s expiry) and
+// consumes it atomically — forged, replayed, cross-device, wrong-nonce and
+// expired answers must all die, while the honest flow keeps working.
+async function runLobbyInviteCorrelation() {
+  const ctx = new FakeCtx();
+  const lobby = new Lobby(ctx, {});
+  const a = await connect(lobby, uuid());
+  const b = await connect(lobby, uuid());
+  const c = await connect(lobby, uuid());
+  const devA = uuid(), devB = uuid(), devC = uuid();
+  await a.send('presence_announce', { deviceId: devA, name: 'Inviter' });
+  await b.send('presence_announce', { deviceId: devB, name: 'Invitee' });
+  await c.send('presence_announce', { deviceId: devC, name: 'Attacker' });
+  const listFrame = await a.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 3);
+  const tokenOf = name => listFrame.devices.find(d => d.name === name)?.id;
+  const tokA = tokenOf('Inviter'), tokB = tokenOf('Invitee'), tokC = tokenOf('Attacker');
+  check('invite-correlation: all three tokens present', !!(tokA && tokB && tokC));
+  const roomId = uuid();
+  const secret = 'x'.repeat(32);
+  const fakeNonce = () => crypto.randomUUID().replace(/-/g, '');
+
+  // 1. Forged result with NO outstanding invitation at all — the original attack.
+  a.inbox.length = 0;
+  const forged = await c.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: fakeNonce() });
+  check('invite-correlation: forged result rejected', forged.success === false, forged.error || '');
+  await sleep(50);
+  check('invite-correlation: victim receives nothing forged', !a.inbox.some(f => f.event === 'presence_invite_result'));
+
+  // 2. The honest flow still works end to end.
+  const inviteAck = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-correlation: invite acked with nonce', inviteAck.success === true && typeof inviteAck.nonce === 'string');
+  const invitation = await b.waitFor(frame => frame.event === 'presence_invitation');
+  check('invite-correlation: invitation carries the same nonce', invitation?.nonce === inviteAck.nonce);
+  a.inbox.length = 0;
+  const answer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce });
+  check('invite-correlation: honest accept succeeds', answer.success === true, answer.error || '');
+  const delivered = await a.waitFor(frame => frame.event === 'presence_invite_result', 400);
+  check('invite-correlation: inviter receives room credentials', delivered?.roomId === roomId && delivered?.nonce === inviteAck.nonce);
+
+  // 3. Replay of the byte-identical honest answer — consumed, must fail.
+  a.inbox.length = 0;
+  const replay = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce });
+  check('invite-correlation: replayed result rejected', replay.success === false, replay.error || '');
+  await sleep(50);
+  check('invite-correlation: replay delivers nothing', !a.inbox.some(f => f.event === 'presence_invite_result'));
+
+  // 4. A wrong-nonce answer must neither validate NOR burn the real invitation.
+  const invite2 = await a.send('presence_invite', { deviceId: tokB });
+  const wrong = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: fakeNonce() });
+  check('invite-correlation: wrong nonce rejected', wrong.success === false, wrong.error || '');
+  const stillValid = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite2.nonce });
+  check('invite-correlation: real invitation survives wrong-nonce noise', stillValid.success === true, stillValid.error || '');
+
+  // 5. Cross-device binding: the attacker cannot answer an invitation meant for B.
+  const invite3 = await a.send('presence_invite', { deviceId: tokB });
+  const cross = await c.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: invite3.nonce });
+  check('invite-correlation: cross-device answer rejected', cross.success === false, cross.error || '');
+  const legit = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite3.nonce });
+  check('invite-correlation: intended invitee still answered', legit.success === true, legit.error || '');
+
+  // 6. Expired invitations die even with the correct nonce.
+  const invite4 = await a.send('presence_invite', { deviceId: tokB });
+  const key = 'inv:' + tokA + ':' + tokB;
+  const rec = ctx.storage.map.get(key);
+  ctx.storage.map.set(key, { ...rec, expiresAt: Date.now() - 1000 });
+  const expired = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite4.nonce });
+  check('invite-correlation: expired invitation rejected', expired.success === false, expired.error || '');
+
+  // 7. Rate limit: ten invites a minute per inviter, the eleventh is refused.
+  let rateLimited = false;
+  for (let i = 0; i < 12; i++) {
+    const r = await a.send('presence_invite', { deviceId: tokC });
+    if (r.success === false) { rateLimited = true; break; }
+  }
+  check('invite-correlation: invite spray is rate limited', rateLimited);
+
+  for (const peer of [a, b, c]) peer.close();
+}
+
 await runCorsPreflight();
 await runSpaceCors();
 await runRoomProtocol();
@@ -1683,6 +1765,7 @@ await runStatsHonesty();
 await runLobbyWithdrawal();
 await runLobbySaltRouting();
 await runLobbyDiscovery();
+await runLobbyInviteCorrelation();
 
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

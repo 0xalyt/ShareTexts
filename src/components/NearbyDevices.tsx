@@ -400,7 +400,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // a redelivered invite from a churned socket) must NOT pop an overlay on
     // top of an active room — and must not be accepted.
     if (inRoom) {
-      nearbyPresence.answerInvite(inv.from, false);
+      nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
     // Any auto-accept below decides the pairing — an overlay about THIS
@@ -433,7 +433,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     if (phase.kind === 'inviting' && phase.device.id === inv.from) {
       const self = nearbyPresence.getSelfToken();
       if (self && self < inv.from) {
-        nearbyPresence.answerInvite(inv.from, false); // my invite wins; its result completes the join
+        nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce); // my invite wins; its result completes the join
         return () => {};
       }
       clearOverlayFor();
@@ -441,7 +441,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       return () => clearTimeout(timer);
     }
     if (!['idle', 'error'].includes(phaseRef.current.kind) || (overlayTarget && overlayTarget.id !== inv.from)) {
-      nearbyPresence.answerInvite(inv.from, false);
+      nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
     pendingInviteRef.current = inv;
@@ -524,7 +524,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     const pending = pendingInviteRef.current;
     if (pending && overlayTarget && pending.from === overlayTarget.id) {
       pendingInviteRef.current = null;
-      nearbyPresence.answerInvite(pending.from, false);
+      nearbyPresence.answerInvite(pending.from, false, undefined, pending.nonce);
     }
     closeOverlay();
   }, [overlayTarget, closeOverlay]);
@@ -561,7 +561,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     const inv = override;
     if (!inv) return;
     if (!accepted) {
-      nearbyPresence.answerInvite(inv.from, false);
+      nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
     if (inRoom || phaseRef.current.kind === 'connecting') return;
@@ -576,10 +576,10 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       // Memory: remember who we just paired with (both sides learn the other
       // — the inviter learns on the invite-result below).
       recordRecentDevice(inv.from, inv.name);
-      nearbyPresence.answerInvite(inv.from, true, { roomId, secret });
+      nearbyPresence.answerInvite(inv.from, true, { roomId, secret }, inv.nonce);
       setPhase({ kind: 'connecting', device });
     } catch {
-      nearbyPresence.answerInvite(inv.from, false);
+      nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       setFailedDevice({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
