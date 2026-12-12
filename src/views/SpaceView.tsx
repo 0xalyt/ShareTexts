@@ -112,7 +112,7 @@ function Countdown({ expiresAt, now, createdAt }: { expiresAt: number; now: numb
 
 /** Releasing, leaving, losing focus or scrolling cancels the hold. Assistive
  * activation retains the explicit confirmation path instead of timing a click. */
-function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): void }) {
+function HoldToClose({ onClose, onConfirm }: { onClose(): void; onConfirm(): void }) {
   const { t } = useI18n();
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -127,7 +127,7 @@ function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): 
     timer.current = setTimeout(() => {
       timer.current = null;
       setHolding(false);
-      onDelete();
+      onClose();
     }, 900);
   };
   useEffect(() => {
@@ -140,7 +140,7 @@ function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): 
     };
   }, []);
   return (
-    <button type="button" data-testid="space-hold-delete" data-sheet-no-drag
+    <button type="button" data-testid="space-hold-close" data-sheet-no-drag
       className="relative flex min-h-[48px] w-full touch-none select-none items-center justify-center gap-2 overflow-hidden rounded-[12px] bg-status-danger/10 px-4 text-[15px] font-medium text-status-danger"
       onPointerDown={e => { if (e.isPrimary && e.button === 0) start(); }}
       onPointerMove={e => {
@@ -157,8 +157,8 @@ function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): 
       onClick={e => { if (e.detail === 0) onConfirm(); }}
     >
       <span aria-hidden className="st-space-hold-progress absolute inset-0 origin-left bg-status-danger/15" style={{ transform: `scaleX(${holding ? 1 : 0})`, transition: holding ? 'transform 900ms linear' : 'none' }} />
-      <Trash2 className="relative h-4 w-4" aria-hidden />
-      <span className="relative">{t('space.holdToDelete')}</span>
+      <XCircle className="relative h-4 w-4" aria-hidden />
+      <span className="relative">{t('space.holdToClose')}</span>
     </button>
   );
 }
@@ -1307,8 +1307,8 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
       <OverlaySheet open={actionsOpen} onClose={() => setActionsOpen(false)} label={t('nav.more')} testId="space-actions-sheet" maxWidth={380}>
         <h2 className="mb-2 pr-10 text-[17px] font-medium text-apple-ink dark:text-white">{snapshot?.name}</h2>
         <p className="mb-5 text-[13px] text-apple-ink-muted dark:text-white/65">{t('space.closeConfirmBody')}</p>
-        {actionsOpen && <HoldToDelete
-          onDelete={() => { setActionsOpen(false); client.closeNow().catch(() => showNotice(t('space.errClose'))); }}
+        {actionsOpen && <HoldToClose
+          onClose={() => { setActionsOpen(false); client.closeNow().catch(() => showNotice(t('space.errClose'))); }}
           onConfirm={() => setCloseConfirm(true)}
         />}
       </OverlaySheet>

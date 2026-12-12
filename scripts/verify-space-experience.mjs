@@ -214,30 +214,30 @@ try {
   ok('RTL: space view is dir=rtl lang=ar', rt.dir === 'rtl' && rt.lang === 'ar', `${rt.dir}/${rt.lang}`);
   ok('RTL: no sideways scroll', rt.overflowX === 0, `ox=${rt.overflowX}`);
 
-  // Deletion is not a red close icon. A short press must be harmless; only
-  // a completed hold deletes, and both devices see the authoritative result.
+  // Closing is destructive and irreversible. A short press must be harmless;
+  // only a completed hold closes the space, and both devices see the authoritative result.
   await A.page.getByTestId('space-actions').click();
-  const hold = A.page.getByTestId('space-hold-delete');
+  const hold = A.page.getByTestId('space-hold-close');
   await hold.click();
   await A.page.waitForTimeout(1000);
-  ok('short delete press keeps the space open', await A.page.getByTestId('space-composer').isVisible());
+  ok('short close press keeps the space open', await A.page.getByTestId('space-composer').isVisible());
   await hold.focus();
   await A.page.keyboard.down('Space');
   await A.page.waitForTimeout(200);
   await A.page.keyboard.up('Space');
   await A.page.waitForTimeout(1000);
-  ok('released keyboard hold does not delete', await A.page.getByTestId('space-composer').isVisible());
+  ok('released keyboard hold does not close the space', await A.page.getByTestId('space-composer').isVisible());
   // Assistive activation has no sustained press. Offer the explicit
-  // confirmation instead of leaving those users unable to delete.
+  // confirmation instead of leaving those users unable to close it.
   await hold.evaluate(button => button.click());
-  const deleteConfirm = A.page.getByRole('dialog', { name: 'Delete this Space?', exact: true });
-  await deleteConfirm.waitFor();
-  ok('assistive activation has an explicit confirmation', await deleteConfirm.isVisible());
-  await deleteConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await deleteConfirm.waitFor({ state: 'detached' });
-  ok('cancelled assistive deletion keeps the Space', await A.page.getByTestId('space-composer').isVisible());
-  await A.page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'space-hold-delete', null, { timeout: 1500 }).catch(() => {});
-  ok('cancelled assistive deletion restores focus to its menu action', await hold.evaluateAll(buttons => buttons.some(button => button === document.activeElement)), await A.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 180)));
+  const closeConfirm = A.page.getByRole('dialog', { name: 'Close this space?', exact: true });
+  await closeConfirm.waitFor();
+  ok('assistive activation has an explicit confirmation', await closeConfirm.isVisible());
+  await closeConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await closeConfirm.waitFor({ state: 'detached' });
+  ok('cancelled assistive close keeps the space', await A.page.getByTestId('space-composer').isVisible());
+  await A.page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'space-hold-close', null, { timeout: 1500 }).catch(() => {});
+  ok('cancelled assistive close restores focus to its menu action', await hold.evaluateAll(buttons => buttons.some(button => button === document.activeElement)), await A.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 180)));
   if (await A.page.getByTestId('space-actions-sheet').isVisible()) {
     await A.page.keyboard.press('Escape');
     await A.page.getByTestId('space-actions-sheet').waitFor({ state: 'detached' });
@@ -274,20 +274,20 @@ try {
     await C.page.locator('[data-testid="space-join-cta"]').isEnabled());
 
   // Touch implicit capture delivers outside movement to the held button,
-  // without pointerleave. That motion must cancel deletion, not finish it.
+  // without pointerleave. That motion must cancel the close hold, not finish it.
   const T = await mk({ viewport: { width: 390, height: 844 } });
   await T.page.goto(URL + '/space/create', { waitUntil: 'domcontentloaded' });
   await T.page.getByTestId('space-code-generate').click();
   await T.page.getByTestId('space-create-cta').click();
   await T.page.waitForURL(/\/space\/[0-9a-f-]{36}#k=/, { timeout: 15000 });
   await T.page.getByTestId('space-actions').click();
-  const touchHold = T.page.getByTestId('space-hold-delete');
+  const touchHold = T.page.getByTestId('space-hold-close');
   const touchBox = await touchHold.boundingBox();
   const touchPointer = { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, buttons: 1, clientX: touchBox.x + touchBox.width / 2, clientY: touchBox.y + touchBox.height / 2 };
   await touchHold.dispatchEvent('pointerdown', touchPointer);
   await touchHold.dispatchEvent('pointermove', { ...touchPointer, clientY: touchBox.y - 40 });
   await T.page.waitForTimeout(1100);
-  ok('sliding outside a captured touch hold does not delete', await T.page.getByTestId('space-composer').isVisible());
+  ok('sliding outside a captured touch hold does not close the space', await T.page.getByTestId('space-composer').isVisible());
   if (await touchHold.isVisible()) {
     await touchHold.dispatchEvent('pointerup', { ...touchPointer, buttons: 0, clientY: touchBox.y - 40 });
   }
