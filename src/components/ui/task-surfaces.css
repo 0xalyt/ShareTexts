@@ -12,7 +12,7 @@
 /* Task surfaces deliberately share the product's type, neutral canvas and
    motion tokens. Nothing here reaches the landing or reading pages. */
 .st-task, .st-task-sheet, .st-room, .st-space {
-  --task-surface: #fff;
+  --task-surface: var(--color-surface);
   --task-ink: var(--color-apple-ink);
   --task-inset: var(--color-apple-parchment);
   --task-line: var(--color-apple-divider);
@@ -23,10 +23,10 @@
 }
 .dark :is(.st-task, .st-task-sheet, .st-room, .st-space) {
   --task-surface: var(--color-apple-tile-2);
-  --task-ink: #fff;
+  --task-ink: var(--color-apple-ink);
   --task-inset: var(--color-apple-tile-1);
   --task-line: rgb(255 255 255 / .12);
-  --task-muted: #b0b0b0;
+  --task-muted: var(--color-apple-ink-muted);
   --task-accent: var(--color-text);
   --task-soft: var(--color-interaction);
 }
@@ -74,16 +74,17 @@
 }
 .st-task [data-testid='pairing-code'] { direction: ltr; margin-top: 18px; margin-bottom: 18px; }
 .st-task [data-testid='send-status'] > div { background: var(--task-inset); border-color: var(--task-line); }
-.st-task-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--task-accent); flex-shrink: 0; }
-.st-task-status-dot[data-state='offline'] { background: var(--task-muted); }
-.st-task [data-testid='receive-join']:not(:disabled) { background: var(--color-ember-ink); color: #fff; font-size: var(--text-card); box-shadow: var(--st-elev-raised); }
+.st-task-status-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--task-accent); flex-shrink: 0; }
+/* Offline is hollow as well as muted, so state never depends on hue alone. */
+.st-task-status-dot[data-state='offline'] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--task-muted); }
+.st-task [data-testid='receive-join']:not(:disabled) { background: var(--color-ember-ink); color: var(--color-on-ember-ink); font-size: var(--text-card); box-shadow: var(--st-elev-raised); }
 .st-task [data-testid='receive-join']:disabled { cursor: not-allowed; }
 .st-task [data-testid='receive-scan'] { border-radius: 16px; background: var(--task-surface); border-color: var(--task-line); }
 .st-task [data-testid='receive-scan']:disabled { opacity: .5; cursor: wait; }
-.st-task [data-testid='share-link'] { --morph-fill: var(--color-brand); color: #1d1d1f; text-shadow: none; }
+.st-task [data-testid='share-link'] { --morph-fill: var(--color-brand); color: var(--color-on-brand); text-shadow: none; }
 .st-task [data-testid='share-link'] .morph-btn__surface { box-shadow: var(--task-shadow); }
 .st-task-sheet .st-task-sheet-heading { display: flex; gap: 12px; align-items: center; min-width: 0; }
-.st-task-sheet .st-task-sheet-title { font-size: 22px; font-weight: 500; letter-spacing: -.02em; line-height: 1.25; text-wrap: balance; }
+.st-task-sheet .st-task-sheet-title { font-size: 22px; font-weight: 500; line-height: 1.25; text-wrap: balance; }
 .st-task-sheet .st-task-local-note { margin: 10px 0 2px; color: var(--task-muted); font-size: 12px; line-height: 1.5; max-width: 48ch; text-wrap: pretty; }
 .st-task-settings-group > div { background: var(--task-surface); border-color: var(--task-line); box-shadow: var(--task-shadow); }
 .st-room-start { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 480px; margin-inline: auto; padding-block: 32px; text-align: center; }
@@ -119,7 +120,7 @@
   .st-space-item:focus-within .st-space-item-actions,
   .st-space-item[data-actions-open] .st-space-item-actions { opacity: 1; pointer-events: auto; }
 }
-.st-space [data-testid='space-send'] { background: var(--color-brand); color: #1d1d1f; border: 1px solid transparent; }
+.st-space [data-testid='space-send'] { background: var(--color-brand); color: var(--color-on-brand); border: 1px solid transparent; }
 .st-space [data-testid='space-send']:disabled { background: var(--task-inset); color: var(--task-muted); border-color: var(--task-line); opacity: 1; cursor: not-allowed; }
 
 /* A small physical answer on contact; the arrow hints at its destination.
@@ -134,7 +135,7 @@
 .st-linked-seal > svg { width: 20px; height: 20px; }
 .st-linked-seal > svg:first-child { --join-offset: -4px; }
 .st-linked-seal > svg:nth-child(2) { --join-offset: 4px; }
-.st-linked-seal > span { position: absolute; left: 21px; top: 6px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--color-status-success); color: white; }
+.st-linked-seal > span { position: absolute; left: 21px; top: 6px; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--color-success); color: var(--color-on-success); }
 .st-linked-seal > span svg { width: 10px; height: 10px; }
 @media (prefers-reduced-motion: no-preference) {
   [data-testid='connected-toast'][data-motion-enter='true'] .st-linked-seal > svg { animation: st-linked-close var(--st-dur-short) var(--ease-out) both; }
@@ -221,4 +222,4 @@
 }
 
 /* Shared primary treatment, including empty-state actions. */
-.st-task-sheet [data-testid='saved-empty-cta'] { min-width: 44px; padding-inline: 16px; background: var(--color-ember-ink); color: #fff; border-radius: 12px; }
+.st-task-sheet [data-testid='saved-empty-cta'] { min-width: 44px; padding-inline: 16px; background: var(--color-ember-ink); color: var(--color-on-ember-ink); border-radius: 12px; }

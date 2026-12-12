@@ -71,6 +71,10 @@
      and 4.94:1 behind white labels (docs/design-tokens.md §4). */
   --color-ember-ink: #c04b09;
   --color-ember-ink-hover: #a83f08;
+  /* Label colors paired with fixed ember fills; unlike page ink, these do
+     not flip with the theme because their fill/label contrast pair is fixed. */
+  --color-on-brand: #1d1d1f;
+  --color-on-ember-ink: #fff;
   --color-honey: #feab30;
   --gradient-ember: linear-gradient(165deg, #feab30 0%, #f97b3d 55%, #f06413 100%);
   --gradient-ember-dark: linear-gradient(165deg, #ffc25c 0%, #fb9243 55%, #fb7a2e 100%);
@@ -96,6 +100,7 @@
   /* ── Status ─────────────────────────────────────────────────────────── */
   --color-success: #34c759;
   --color-success-light: #e8f9ec;
+  --color-on-success: #fff;
   --color-warning: #ff9500;
   --color-warning-light: #fff4e5;
   --color-error: #ff3b30;
@@ -416,6 +421,7 @@
     --color-brand-light: #2a170a;
     --color-success: #3dd68c;
     --color-success-light: #0d2a1a;
+    --color-on-success: #052e1b;
     --color-warning: #f0b84d;
     --color-warning-light: #2a1c08;
     --color-error: #ff6b6b;
