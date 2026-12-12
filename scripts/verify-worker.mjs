@@ -752,6 +752,65 @@ async function runStayEmptySurvival() {
   returning.close();
 }
 
+// Regression for the red-team heatmap high finding "Stay Connected empty
+// rooms never actually expire": the empty-stay alarm used to recompute
+// `now + STAY_EMPTY_MS` on every fire, so the 30-day cap slid forward
+// forever. The deadline must now be set once, survive intermediate alarms
+// unchanged, destroy the room when reached, and clear when a member rejoins.
+async function runStayEmptyExpiry() {
+  const STAY_EMPTY_MS = 30 * 24 * 60 * 60 * 1000;
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room');
+  const secret = created.secret;
+  const joiner = await connect(room, roomId);
+  const code = codeFor(secret, ctx.storage.map.get('room').codeAnchor);
+  await joiner.send('join_with_code', { code });
+  await joiner.send('stay_connected_enable');
+
+  // Both devices go away; back-date grace so the alarm evicts both seats.
+  creator.close();
+  joiner.close();
+  await sleep(50);
+  const st1 = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', { ...st1, grace: Object.fromEntries(Object.entries(st1.grace ?? {}).map(([k, v]) => [k, Date.now() - 10])) });
+  const fresh = new Room(ctx, makeEnv());
+  await fresh.alarm();
+  const afterFirst = ctx.storage.map.get('room');
+  check('stay-expiry: room survives first empty alarm', afterFirst != null);
+  check('stay-expiry: absolute deadline persisted once', typeof afterFirst?.stayExpiresAt === 'number' && afterFirst.stayExpiresAt > Date.now());
+  const firstDeadline = afterFirst?.stayExpiresAt;
+
+  // Second and third alarms must NOT move the deadline — this was the bug.
+  await new Room(ctx, makeEnv()).alarm();
+  await new Room(ctx, makeEnv()).alarm();
+  const afterMore = ctx.storage.map.get('room');
+  check('stay-expiry: repeated alarms never extend the deadline', afterMore?.stayExpiresAt === firstDeadline);
+
+  // A remembered member re-entering before the deadline clears the countdown.
+  const returning = await connect(room, roomId);
+  const resumed = await returning.send('resume_room', { roomId, secret });
+  check('stay-expiry: member re-enters before deadline', resumed.success === true, resumed.error || '');
+  check('stay-expiry: rejoin clears the deadline', ctx.storage.map.get('room')?.stayExpiresAt === undefined);
+  returning.close();
+  await sleep(50);
+
+  // Empty again (grace back-dated): a FRESH deadline is earned, not the old one.
+  const st2 = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', { ...st2, grace: Object.fromEntries(Object.entries(st2.grace ?? {}).map(([k, v]) => [k, Date.now() - 10])) });
+  await new Room(ctx, makeEnv()).alarm();
+  const secondDeadline = ctx.storage.map.get('room')?.stayExpiresAt;
+  check('stay-expiry: fresh empty period earns a fresh deadline', typeof secondDeadline === 'number' && secondDeadline > Date.now() + STAY_EMPTY_MS - 60_000);
+
+  // Past the deadline the room is actually destroyed — no more renewal loop.
+  const st3 = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', { ...st3, stayExpiresAt: Date.now() - 1000 });
+  await new Room(ctx, makeEnv()).alarm();
+  check('stay-expiry: room destroyed once the deadline passes', ctx.storage.map.size === 0);
+}
+
 // Regression for the "rejoin doesn't always work" bug: a device whose
 // connection id CHANGED (every real reconnect after the old socket dies)
 // must be able to re-enter a room it holds the secret for — stay promise or
@@ -1603,6 +1662,7 @@ await runLinkJoinAuth();
 await runRefreshCode();
 await runStayConnected();
 await runStayEmptySurvival();
+await runStayEmptyExpiry();
 await runFreshCidRejoin();
 await runPush();
 await runLiveIdleExpiry();

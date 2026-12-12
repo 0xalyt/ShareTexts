@@ -140,6 +140,13 @@ interface RoomState {
    *  a random third device cannot close the promise room. Snapshot on
    *  enable; survives hibernation because it lives on RoomState. */
   stayMembers?: string[];
+  /** Absolute deadline for an empty Stay Connected room, persisted so the
+   *  30-idle-day cap is real: set once when the room first becomes empty,
+   *  cleared when any seat is filled again (a fresh empty period earns a
+   *  fresh window), and never extended while the room stays empty. Without
+   *  this the empty-stay alarm re-armed `now + STAY_EMPTY_MS` on every fire
+   *  and abandoned promise rooms lived forever (red-team heatmap, high). */
+  stayExpiresAt?: number;
   /** Monotonic relay sequence — stamped on every relayed text frame. The
    *  payload is client-side ciphertext, so a sequence number teaches the
    *  server nothing it does not already see (frame count and timing); what
@@ -658,6 +665,10 @@ export class Room extends DurableObject<Env> {
     // rejoinable WAITING phase (empty-room tombstone); DISCONNECTED is only
     // reached once the roster itself has been emptied (grace evictions ran).
     r.state = live.length >= 2 ? 'CONNECTED' : live.length === 1 ? 'WAITING' : (r.participants.length === 0 ? 'DISCONNECTED' : 'WAITING');
+    // A seated or remembered member ends the empty-stay countdown: if the
+    // room ever empties again, the next empty period earns its own fresh
+    // deadline rather than inheriting the one this rejoin interrupted.
+    if ((live.length > 0 || r.participants.length > 0) && r.stayExpiresAt) delete r.stayExpiresAt;
     await this.ctx.storage.put('room', r);
     if (r.state === 'CONNECTED' && !wasConnected && !r.countedConnected) {
       r.countedConnected = true;
@@ -970,10 +981,19 @@ export class Room extends DurableObject<Env> {
         // hours later from the landing card and it must still be there.
         // Re-arm long, not tombstone-short. The 30-day idle cap matches the
         // server's stay-registry pruning so an abandoned promise can't pile
-        // up forever.
-        const stayUntil = now + STAY_EMPTY_MS;
+        // up forever — and it is an ABSOLUTE deadline, not a sliding one:
+        // recomputing `now + STAY_EMPTY_MS` on every alarm re-armed the cap
+        // forever, so empty stay rooms never actually expired.
+        if (!r.stayExpiresAt) {
+          r.stayExpiresAt = now + STAY_EMPTY_MS;
+          await this.ctx.storage.put('room', r);
+        }
+        if (now >= r.stayExpiresAt) {
+          await this.destroyRoom('idle_timeout');
+          return;
+        }
         const alarm = await this.ctx.storage.getAlarm();
-        if (!alarm || alarm > stayUntil) await this.ctx.storage.setAlarm(stayUntil);
+        if (!alarm || alarm > r.stayExpiresAt) await this.ctx.storage.setAlarm(r.stayExpiresAt);
         return;
       }
       // Last seat just finalized → DISCONNECTED tombstone keeps the 5h rejoin
