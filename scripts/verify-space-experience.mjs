@@ -72,6 +72,8 @@ try {
   const chip0 = (await A.page.locator('[data-testid="space-code-chip"]').textContent()).trim();
   ok('create lands in the space with the code in the header', chip0 === gen, chip0);
   ok('space is empty and honest about it', await A.page.locator('[data-testid="space-empty"]').isVisible());
+  const emptyShare = ((await A.page.locator('.st-space-empty-share').textContent()) || '').replace(/\s+/g, ' ').trim();
+  ok('empty space says how people join', emptyShare === 'People join with the code or invite link. Both are in Share above.', emptyShare);
 
   // ── share sheet: CODE first, then copy → optional QR ─────────────────
   await A.page.locator('[data-testid="space-share-btn"]').click();
