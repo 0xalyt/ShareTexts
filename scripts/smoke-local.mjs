@@ -124,6 +124,13 @@ let browser;
 try {
   await waitForServer(BASE);
   out(true, 'dist server answers 200', BASE);
+  const homeResponse = await fetch(BASE);
+  const csp = homeResponse.headers.get('content-security-policy') ?? '';
+  out([47653, 47654, 47655, 47656, 47657].every((port) => csp.includes(`http://127.0.0.1:${port}`)) && !csp.includes('http://127.0.0.1:*'),
+    'production CSP permits only the consented Quick Share loopback companion ports');
+  const helperResponse = await fetch(`${BASE}/downloads/sharetexts-quickshare-helper.zip`);
+  const helperMagic = Buffer.from(await helperResponse.arrayBuffer()).subarray(0, 4).toString('hex');
+  out(helperResponse.ok && helperMagic === '504b0304', 'production server serves the commandless Quick Share helper zip', `status ${helperResponse.status}`);
   lap('server up');
 
   browser = await launchBrowser();

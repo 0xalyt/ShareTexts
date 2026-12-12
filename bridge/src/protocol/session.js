@@ -77,6 +77,7 @@ export class QuickShareSession extends EventEmitter {
   }) {
     super();
     this.socket = socket;
+    this.sessionId = crypto.randomUUID();
     this.codec = new LengthPrefixedFrameCodec(socket, { maxFrameBytes });
     this.state = 'initial';
     this.startedAt = Date.now();
@@ -122,6 +123,7 @@ export class QuickShareSession extends EventEmitter {
   emitEvent(type, details = {}) {
     this.emit('event', {
       type,
+      sessionId: this.sessionId,
       at: new Date().toISOString(),
       state: this.state,
       pinCode: this.pinCode,
@@ -454,6 +456,7 @@ export class QuickShareSession extends EventEmitter {
     }
     this.state = 'waiting-consent';
     const request = {
+      sessionId: this.sessionId,
       pinCode: this.pinCode,
       remoteDevice: this.remoteDevice ? {
         deviceName: this.remoteDevice.deviceName,

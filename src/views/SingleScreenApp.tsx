@@ -98,6 +98,7 @@ import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggl
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
 const IncomingFileOffer = lazy(() => import('../components/IncomingFileOffer').then(m => ({ default: m.IncomingFileOffer })));
+const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { useI18n } from '../lib/i18n';
@@ -2593,6 +2594,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       </AnimatePresence>
       {/* Settings — theme, language, saved items, stay connected, reconnection. */}
       <Suspense fallback={null}><IncomingFileOffer /></Suspense>
+      <Suspense fallback={null}><QuickShareIncoming /></Suspense>
       <Suspense fallback={null}>
       <SettingsOverlay
         open={showSettings}

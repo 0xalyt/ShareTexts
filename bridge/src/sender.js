@@ -360,6 +360,7 @@ export class QuickShareLoopbackSender {
     }
 
     return {
+      accepted: true,
       pinCode: secrets.pinCode,
       endpointInfoBase64: base64UrlNoPad(endpointInfo),
       bytesSent,

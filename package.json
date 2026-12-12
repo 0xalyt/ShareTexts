@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node scripts/gen-favicon-ico.mjs && node scripts/gen-locale-status.mjs && node scripts/update-sitemap-dates.mjs && vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node scripts/seo-routes.mjs && node scripts/pin-csp.mjs --check && rm -f dist/server.cjs.map",
+    "build": "node scripts/gen-favicon-ico.mjs && node scripts/gen-locale-status.mjs && node scripts/update-sitemap-dates.mjs && vite build && node scripts/build-quickshare-helper.mjs && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs && node scripts/seo-routes.mjs && node scripts/pin-csp.mjs --check && rm -f dist/server.cjs.map",
     "pin-csp": "npm run build && node scripts/pin-csp.mjs --write",
     "start": "node -e \"process.env.NODE_ENV=process.env.NODE_ENV||'production';require('./dist/server.cjs')\"",
     "preview": "vite preview",
@@ -91,7 +91,8 @@
     "verify:circle-e2e": "node scripts/verify-circle-e2e.mjs",
     "verify:zk": "node scripts/verify-zero-knowledge.mjs",
     "verify:history-sync": "node scripts/verify-history-sync.mjs",
-    "verify:stay": "node scripts/verify-browser.mjs stay-continuity,stay-toggle-truth"
+    "verify:stay": "node scripts/verify-browser.mjs stay-continuity,stay-toggle-truth",
+    "verify:quickshare-package": "node scripts/verify-quickshare-package.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",

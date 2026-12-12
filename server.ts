@@ -15,6 +15,10 @@ const app = express();
 // so the shipped CSP is strict — no unsafe-inline/unsafe-eval. The dev server
 // (Vite middleware) needs them for HMR, so they're dev-only.
 const isProd = process.env.NODE_ENV === 'production';
+// The Quick Share companion is a user-consented loopback service. CSP must
+// name that scheme/host explicitly: `https:` does not cover http://127.0.0.1,
+// and omitting it silently makes native receiving impossible in production.
+const companionConnectSrc = [47653, 47654, 47655, 47656, 47657].map((port) => `http://127.0.0.1:${port}`);
 
 // Hash-pin the inline scripts we actually ship, computed from the built HTML
 // at boot. A hand-maintained pin drifts the first time its script changes —
@@ -99,7 +103,8 @@ const securityOptions = {
         "ws:",
         "wss:",
         "https:",
-        ...(isProd ? (process.env.VITE_CI_LOCAL_WORKER === '1' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(process.env.VITE_SIGNALING_URL || '') ? [process.env.VITE_SIGNALING_URL!] : []) : ["http://localhost:*", "ws://localhost:*"]),
+        ...companionConnectSrc,
+        ...(isProd ? (process.env.VITE_CI_LOCAL_WORKER === '1' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(process.env.VITE_SIGNALING_URL || '') ? [process.env.VITE_SIGNALING_URL!] : []) : ["ws://localhost:*"]),
       ],
       frameAncestors: ["'none'"],
     }

@@ -1,8 +1,8 @@
-# ShareTexts Quick Share LAN receive bridge (proof of concept)
+# ShareTexts Quick Share LAN receive companion
 
-This directory is an isolated Node.js experiment. It implements the Wi-Fi LAN receive side of Android Quick Share / Nearby Share: the bridge advertises a protocol-shaped mDNS service, listens on TCP, performs the UKEY2-style key exchange, decrypts SecureMessage frames, asks for local consent, and writes accepted file payloads into a staging directory.
+This directory implements the Wi-Fi LAN receive side of Android Quick Share / Nearby Share: the bridge advertises a protocol-shaped mDNS service, listens on TCP, performs the UKEY2-style key exchange, decrypts SecureMessage frames, asks for local consent, and writes accepted file payloads into a staging directory.
 
-It is **not** integrated into the ShareTexts browser app, worker, UI, or production server. Nothing outside `bridge/` is required to run it.
+The browser integration lives in `src/lib/quickShareBridge.ts`, `src/components/QuickShareBridgeCard.tsx`, and `src/components/QuickShareIncoming.tsx`; regression proof lives in `scripts/verify-quickshare-bridge.mjs`.
 
 ## Status: honest proof boundary
 
@@ -19,17 +19,17 @@ Proven on this machine by `npm test` / `npm run verify`:
 
 Not proven yet:
 
-- appearance in a physical Android phone's native Quick Share picker;
+- appearance in a physical Android phone's native Quick Share picker (emulator proof exists in `docs/emulator-proof/`);
 - interoperability with the current production Google Play services implementation across Android versions;
 - exact Android PIN/consent UI behavior for this receiver;
 - behavior on every firewall, VPN, virtual network interface, IPv6-only network, or client-isolated Wi-Fi network;
-- production security. This is a reverse-engineered protocol implementation and has not had an independent security review.
+- physical-hardware behavior. This is a reverse-engineered protocol implementation and has not had an independent security review.
 
-Do not represent this PoC as Android-compatible or production-ready until the hardware checklist below passes.
+Do not represent this as physical-device-proven until the hardware checklist passes. The honest current claim is: proven against Google's real Nearby Share implementation in emulation, plus byte-exact loopback file proof.
 
 ## Requirements and dependencies
 
-- Node.js 20 or newer.
+- Node.js 24 or newer for the packaged helper path.
 - No npm runtime or development dependencies. The implementation uses only Node standard-library modules and local source files.
 - UDP/5353 multicast must be permitted for mDNS. The ephemeral TCP listener port must be permitted for inbound LAN connections.
 
@@ -41,14 +41,19 @@ npm run licenses
 
 Google `nearby` and `ukey2` protocol behavior/schemas were used as Apache-2.0 references. NearDrop/RQuickShare were used only to understand behavior; no GPL implementation code was intentionally copied into this bridge.
 
-## Run the receiver
+## Product integration and trust boundary
+
+The helper is now integrated with ShareTexts through a loopback-only control API. The browser never owns the LAN radio or mDNS advertisement. The helper owns Quick Share protocol I/O; the browser owns user consent, visibility, progress, and download actions.
+
+Run it in control mode for local development:
 
 ```sh
-cd bridge
-npm start
+node src/cli.js receive --control --device-name "My Laptop" --staging-dir ./received
 ```
 
-Useful options:
+The control API binds only to `127.0.0.1`, uses the fixed first-free port range `47653..47657`, accepts only the exact production ShareTexts origin by default, requires a browser-only custom header plus JSON for mutations, and never exposes local filesystem paths. `--dev-browser` is only for local development origin allowlisting. `--control` is incompatible with `--auto-accept`: consent must remain a user decision.
+
+For terminal-only protocol experiments the legacy consent prompt remains available without `--control`:
 
 ```sh
 node src/cli.js receive \
@@ -59,15 +64,13 @@ node src/cli.js receive \
   --max-total-bytes 1073741824
 ```
 
-`--port 0` selects an ephemeral port and advertises that port. For an unattended local experiment only:
+For an unattended local experiment only:
 
 ```sh
 node src/cli.js receive --auto-accept
 ```
 
-Without `--auto-accept`, consent is a local terminal prompt. It displays the sender device name, files, sizes, and the four-digit PIN. Compare the PIN with the sender before answering `y`. There is deliberately no LAN-facing control API in this PoC.
-
-Events are emitted as JSON lines. Received files are written in the staging directory. Partial `.part` files are removed when a connection fails or is interrupted.
+Without `--auto-accept`, terminal consent displays the sender device name, files, sizes, and the four-digit PIN. Compare the PIN with the sender before answering `y`. Events are emitted as JSON lines. Received files are written in the staging directory. Partial `.part` files are removed when a connection fails or is interrupted. At most 16 unauthenticated protocol sessions are held open at once.
 
 ## Run the machine-verifiable proof
 

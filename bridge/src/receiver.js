@@ -36,6 +36,7 @@ export class QuickShareReceiver extends EventEmitter {
     handshakeTimeoutMs,
     idleTimeoutMs,
     consentTimeoutMs,
+    maxSessions = 16,
   } = {}) {
     super();
     this.deviceName = deviceName;
@@ -58,6 +59,7 @@ export class QuickShareReceiver extends EventEmitter {
     this.server = null;
     this.mdns = null;
     this.sessions = new Set();
+    this.maxSessions = maxSessions;
     this.endpointId = generateEndpointId();
     this.identity16 = randomBytes(16);
     this.endpointInfo = buildEndpointInfo({
@@ -120,6 +122,10 @@ export class QuickShareReceiver extends EventEmitter {
   }
 
   acceptSocket(socket) {
+    if (this.sessions.size >= this.maxSessions) {
+      socket.destroy();
+      return;
+    }
     const session = new QuickShareSession(socket, {
       stagingDir: this.stagingDir,
       requestConsent: this.requestConsent,
@@ -130,7 +136,7 @@ export class QuickShareReceiver extends EventEmitter {
     session.on('event', (event) => this.emit('event', event));
     socket.on('close', () => this.sessions.delete(session));
     session.start().catch((error) => {
-      this.emit('event', { type: 'error', at: new Date().toISOString(), message: error.message });
+      this.emit('event', { type: 'error', sessionId: session.sessionId, at: new Date().toISOString(), message: error.message });
       socket.destroy();
     });
   }

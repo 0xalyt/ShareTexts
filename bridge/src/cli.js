@@ -1,6 +1,7 @@
 import path from 'node:path';
 import readline from 'node:readline/promises';
 
+import { QuickShareBridgeRuntime } from './control/runtime.js';
 import { QuickShareReceiver } from './receiver.js';
 import { QuickShareLoopbackSender } from './sender.js';
 
@@ -51,7 +52,47 @@ async function promptConsent(request) {
   }
 }
 
+async function receiveControlCommand(args) {
+  if (args['auto-accept'] || args.yes) throw new Error('--control cannot be combined with --auto-accept; browser consent is the security boundary');
+  const receiverOptions = {
+    deviceName: args['device-name'] ?? undefined,
+    host: args.host ?? '0.0.0.0',
+    port: numberArg(args, 'port', 0),
+    stagingDir: path.resolve(args['staging-dir'] ?? 'received'),
+    advertise: args['no-mdns'] ? false : true,
+    advertiseAddresses: args.address ? [String(args.address)] : undefined,
+    maxFileBytes: numberArg(args, 'max-file-bytes', undefined),
+    maxTotalBytes: numberArg(args, 'max-total-bytes', undefined),
+    consentTimeoutMs: numberArg(args, 'consent-timeout-ms', undefined),
+  };
+  const runtime = new QuickShareBridgeRuntime({
+    deviceName: args['device-name'] ?? undefined,
+    receiver: receiverOptions,
+    control: {
+      host: '127.0.0.1',
+      port: numberArg(args, 'control-port', Number(process.env.SHARETEXTS_QUICKSHARE_CONTROL_PORT) || 47653),
+      allowLocalhostOrigins: Boolean(args['dev-browser']),
+    },
+  });
+  runtime.on('event', (event) => console.log(jsonify(event)));
+  await runtime.start();
+  console.log(jsonify({
+    type: 'control-ready',
+    url: `http://127.0.0.1:${runtime.controlPort}`,
+    deviceName: runtime.deviceName,
+    receiverPort: runtime.receiverPort,
+  }));
+  console.error(`Quick Share helper is ready. Return to ShareTexts in your browser. Receiving into ${receiverOptions.stagingDir}`);
+  const shutdown = async () => {
+    await runtime.stop();
+    process.exit(0);
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+}
+
 async function receiveCommand(args) {
+  if (args.control) return receiveControlCommand(args);
   const autoAccept = Boolean(args['auto-accept'] ?? args.yes);
   const receiver = new QuickShareReceiver({
     deviceName: args['device-name'] ?? undefined,
