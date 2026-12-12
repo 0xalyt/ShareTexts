@@ -871,10 +871,14 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
       })
     );
     if (res.status === 200) {
-      const found = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number };
-      if (found.roomId && found.secret) {
+      const found = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number; credentialVersion?: number };
+      if (found.roomId && (found.secret || found.credentialVersion === 2)) {
         await discoveryGuardHit(request, env, 'short-link');
-        return json({ roomId: found.roomId, secret: found.secret, createdAt: found.createdAt }, 200, cors);
+        return json({
+          roomId: found.roomId,
+          createdAt: found.createdAt,
+          ...(found.credentialVersion === 2 ? { credentialVersion: 2 } : { secret: found.secret }),
+        }, 200, cors);
       }
     }
   }

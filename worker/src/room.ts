@@ -32,6 +32,49 @@ function timingSafeEqual(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+const ROOM_CREDENTIAL_V2 = 2;
+const ROOM_SIGN_SKEW_MS = 60_000;
+const ROOM_NONCE_WINDOW_MS = 5 * 60_000;
+const ROOM_NONCE_CACHE_MAX = 64;
+const ROOM_MEMBER_KEYS_MAX = 128;
+
+function bytesFromBase64url(input: string): Uint8Array {
+  const base64 = input.replace(/-/g, '+').replace(/_/g, '/');
+  const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function validSignPub(signPub: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{80,180}$/.test(signPub)) return false;
+  try {
+    await crypto.subtle.importKey('spki', bytesFromBase64url(signPub), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function deviceIdFromSignPub(signPub: string): Promise<string> {
+  return 'd_' + (await sha256Hex(signPub)).slice(0, 24);
+}
+
+async function verifyRoomProof(signPub: string, sig: string, message: string): Promise<boolean> {
+  try {
+    const key = await crypto.subtle.importKey('spki', bytesFromBase64url(signPub), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, bytesFromBase64url(sig), new TextEncoder().encode(message));
+  } catch {
+    return false;
+  }
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Wire protocol version. Bump on breaking message-shape changes. */
@@ -73,6 +116,7 @@ interface Participant {
   name: string;        // display hint only — never identity
   platform: string;    // 'phone' | 'tablet' | 'desktop'
   joinedAt: number;    // membership start; also the deterministic initiator tiebreak
+  signPub?: string;    // v2 proof-of-possession public key
 }
 
 /** Internal abuse guard on roster size — a resource policy, NOT a product
@@ -99,7 +143,14 @@ function initiatorOf(participants: Participant[]): string | null {
 
 interface RoomState {
   roomId: string;
+  /** v1 master secret; in v2 this is ONLY the pairing-code seed. */
   secret: string;
+  credentialV?: number;
+  contentSecret?: string;
+  linkHash?: string;
+  pushHash?: string;
+  creatorPid?: string;
+  memberKeys?: Record<string, { signPub: string; joinedAt: number }>;
   state: RoomPhase;
   createdAt: number;
   /** The TOTP anchor. Re-anchored on refresh_code so the creator always sees
@@ -649,9 +700,20 @@ export class Room extends DurableObject<Env> {
    *  two-seat cap is gone). A participant in disconnect grace still owns
    *  its roster entry, so a newcomer never steals a seat a departing device
    *  is entitled to reclaim. */
-  private async assignSlot(cid: string, pid: string, name = 'Device', platform = 'desktop'): Promise<'seated' | 'reclaimed' | 'full'> {
+  private async assignSlot(cid: string, pid: string, name = 'Device', platform = 'desktop', signPub?: string): Promise<'seated' | 'reclaimed' | 'full'> {
     const r = this.room;
     if (!r) return 'full';
+    signPub = signPub ?? r.memberKeys?.[pid]?.signPub;
+    if (signPub) {
+      r.memberKeys = r.memberKeys ?? {};
+      r.memberKeys[pid] = { signPub, joinedAt: r.memberKeys[pid]?.joinedAt ?? Date.now() };
+      const entries = Object.entries(r.memberKeys).sort((a, b) => a[1].joinedAt - b[1].joinedAt);
+      if (entries.length > ROOM_MEMBER_KEYS_MAX) {
+        const overflow = entries.length - ROOM_MEMBER_KEYS_MAX;
+        const removable = entries.filter(([oldPid]) => oldPid !== r.creatorPid);
+        for (const [oldPid] of removable.slice(0, overflow)) delete r.memberKeys[oldPid];
+      }
+    }
     const existing = r.participants.find((p) => p.pid === pid);
     if (existing) {
       existing.cid = cid;
@@ -661,7 +723,7 @@ export class Room extends DurableObject<Env> {
       return 'reclaimed';
     }
     if (r.participants.length >= MAX_PARTICIPANTS) return 'full';
-    r.participants.push({ pid, cid, name, platform, joinedAt: Date.now() });
+    r.participants.push({ pid, cid, name, platform, joinedAt: Date.now(), ...(signPub ? { signPub } : {}) });
     r.rosterSeq++;
     return 'seated';
   }
@@ -787,7 +849,7 @@ export class Room extends DurableObject<Env> {
     // checked (a 500 is not success), and one retry absorbs the common case —
     // a cold registry DO waking up behind the room's creation.
     const stub = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-' + dayKey(r.createdAt)));
-    const body = JSON.stringify({ roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, expiresAt: r.expiresAt });
+    const body = JSON.stringify({ roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, expiresAt: r.expiresAt, ...(r.credentialV === ROOM_CREDENTIAL_V2 ? { credentialV: 2 } : {}) });
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await stub.fetch(
@@ -927,6 +989,8 @@ export class Room extends DurableObject<Env> {
         return this.handleResume(cid, msg.id, msg.payload);
       case 'refresh_code':
         return this.handleRefreshCode(cid, msg.id, msg.payload);
+      case 'rotate_link':
+        return this.handleRotateLink(cid, msg.id, msg.payload);
       case 'signal':
         return this.handleSignal(cid, msg.id, msg.payload);
       case 'relay_message':
@@ -1050,14 +1114,26 @@ export class Room extends DurableObject<Env> {
 
   // ---- handlers ----------------------------------------------------------
 
-  private async handleCreate(cid: string, id?: string, payload?: { pid?: unknown; secret?: unknown; createdAt?: unknown }) {
+  private async handleCreate(cid: string, id?: string, payload?: { pid?: unknown; secret?: unknown; createdAt?: unknown; v?: unknown; pairingSecret?: unknown; contentSecret?: unknown; linkHash?: unknown; pushHash?: unknown; signPub?: unknown }) {
     const r = await this.loadRoom();
     // Retrying a lost creation acknowledgement must keep the same invitation.
     // Only possession of its full secret can reclaim the existing room.
     if (r && typeof payload?.secret === 'string' && timingSafeEqual(payload.secret, r.secret)) return this.handleResume(cid, id, payload);
     if (r) return this.ackErr(cid, id, 'ROOM_EXISTS', 'This room already exists.');
-    const secret = typeof payload?.secret === 'string' && /^[A-Z2-7]{26}$/.test(payload.secret)
-      ? payload.secret : base32Encode(crypto.getRandomValues(new Uint8Array(16)));
+    const credentialV2 = payload?.v === ROOM_CREDENTIAL_V2;
+    const pairingSecret = typeof payload?.pairingSecret === 'string' ? payload.pairingSecret : '';
+    const contentSecret = typeof payload?.contentSecret === 'string' ? payload.contentSecret : '';
+    const linkHash = typeof payload?.linkHash === 'string' ? payload.linkHash.toLowerCase() : '';
+    const pushHash = typeof payload?.pushHash === 'string' ? payload.pushHash.toLowerCase() : '';
+    const signPub = typeof payload?.signPub === 'string' ? payload.signPub : '';
+    if (credentialV2) {
+      if (!/^[A-Z2-7]{26}$/.test(pairingSecret) || !/^[A-Z2-7]{26}$/.test(contentSecret)
+        || !/^[0-9a-f]{64}$/.test(linkHash) || !/^[0-9a-f]{64}$/.test(pushHash) || !(await validSignPub(signPub))) {
+        return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid v2 room credentials.');
+      }
+    }
+    const secret = credentialV2 ? pairingSecret : (typeof payload?.secret === 'string' && /^[A-Z2-7]{26}$/.test(payload.secret)
+      ? payload.secret : base32Encode(crypto.getRandomValues(new Uint8Array(16))));
     const roomId = this.urlRoomId ?? crypto.randomUUID();
     const now = Date.now();
     // The anchor is an elapsed-time origin, not a trust credential. Bound
@@ -1068,9 +1144,11 @@ export class Room extends DurableObject<Env> {
     // The creator's stable participant id rides the create payload (the
     // client proved nothing yet, but the room secret gates every later
     // action — a forged pid only mislabels the creator to itself).
-    const pid = typeof payload?.pid === 'string' && payload.pid.length >= 8 && payload.pid.length <= 64
-      ? payload.pid
-      : crypto.randomUUID();
+    const pid = credentialV2
+      ? await deviceIdFromSignPub(signPub)
+      : typeof payload?.pid === 'string' && payload.pid.length >= 8 && payload.pid.length <= 64
+        ? payload.pid
+        : crypto.randomUUID();
     this.room = {
       roomId,
       secret,
@@ -1079,9 +1157,10 @@ export class Room extends DurableObject<Env> {
       codeAnchor: anchor,
       lastActive: now,
       expiresAt: now + ROOM_TTL,
-      participants: [{ pid, cid, name: 'Creator', platform: 'desktop', joinedAt: now }],
+      participants: [{ pid, cid, name: 'Creator', platform: 'desktop', joinedAt: now, ...(credentialV2 ? { signPub } : {}) }],
       rosterSeq: 1,
       codeFails: 0,
+      ...(credentialV2 ? { credentialV: ROOM_CREDENTIAL_V2, contentSecret, linkHash, pushHash, creatorPid: pid, memberKeys: { [pid]: { signPub, joinedAt: now } } } : {}),
       codeFailReset: 0,
     };
     await this.ctx.storage.put('room', this.room);
@@ -1096,10 +1175,19 @@ export class Room extends DurableObject<Env> {
     // holds two live participants.
     await reportPresence(this.env, roomId, (await this.livePeers()).length);
     // createdAt anchors the pairing-code window (90s from room creation).
-    this.ackOk(cid, id, { roomId, secret, createdAt: anchor, participantId: pid, myParticipantId: pid, roster: this.rosterSnapshot(this.room) });
+    this.ackOk(cid, id, {
+      roomId,
+      createdAt: anchor,
+      participantId: pid,
+      myParticipantId: pid,
+      roster: this.rosterSnapshot(this.room),
+      ...(credentialV2
+        ? { credentialVersion: ROOM_CREDENTIAL_V2, pairingSecret: secret, contentSecret }
+        : { secret }),
+    });
   }
 
-  private async handleJoinWithCode(cid: string, id?: string, payload?: { code?: unknown; pid?: unknown }) {
+  private async handleJoinWithCode(cid: string, id?: string, payload?: { code?: unknown; pid?: unknown; v?: unknown; signPub?: unknown }) {
     const r = await this.loadRoom();
     if (!r || r.participants.some((p) => p.cid === cid)) {
       return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
@@ -1126,7 +1214,17 @@ export class Room extends DurableObject<Env> {
       return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
     }
     r.codeFails = 0;
-    const slot = await this.assignSlot(cid, this.pidFrom(payload));
+    let pid = this.pidFrom(payload);
+    let signPub: string | undefined;
+    if (r.credentialV === ROOM_CREDENTIAL_V2) {
+      signPub = typeof payload?.signPub === 'string' ? payload.signPub : '';
+      if (!(await validSignPub(signPub))) {
+        await this.metric('joins.failed:invalid_code');
+        return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
+      }
+      pid = await deviceIdFromSignPub(signPub);
+    }
+    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub);
     if (slot === 'full') {
       await this.metric('joins.failed:room_full');
       return this.ackErr(cid, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
@@ -1134,22 +1232,42 @@ export class Room extends DurableObject<Env> {
     await this.completeJoin(cid, id);
   }
 
-  private async handleJoinWithLink(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown }) {
+  private async handleJoinWithLink(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; v?: unknown; linkSecret?: unknown; signPub?: unknown }) {
     const r = await this.loadRoom();
     if (!r) {
       await this.metric('joins.failed:session_expired');
       return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
     }
-    // The room UUID alone is not a credential: a link join must carry the
-    // room secret (the /s/ resolver and Nearby invites both hand it out).
-    if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
+    if (r.credentialV === ROOM_CREDENTIAL_V2) {
+      const linkSecret = typeof payload?.linkSecret === 'string' ? payload.linkSecret : '';
+      const presentedHash = linkSecret ? await sha256Hex(linkSecret) : '';
+      if (!r.linkHash || !timingSafeEqual(presentedHash, r.linkHash)) {
+        await this.metric('joins.failed:invalid_session');
+        return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
+      }
+    } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
       await this.metric('joins.failed:invalid_session');
       return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
     }
     if (r.participants.some((p) => p.cid === cid)) {
-      return this.ackOk(cid, id, { roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, roster: this.rosterSnapshot(r) });
+      return this.ackOk(cid, id, {
+        roomId: r.roomId,
+        createdAt: r.codeAnchor,
+        roster: this.rosterSnapshot(r),
+        ...this.credentialAck(r, this.participantOf(cid)),
+      });
     }
-    const slot = await this.assignSlot(cid, this.pidFrom(payload));
+    let pid = this.pidFrom(payload);
+    let signPub: string | undefined;
+    if (r.credentialV === ROOM_CREDENTIAL_V2) {
+      signPub = typeof payload?.signPub === 'string' ? payload.signPub : '';
+      if (!(await validSignPub(signPub))) {
+        await this.metric('joins.failed:invalid_session');
+        return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
+      }
+      pid = await deviceIdFromSignPub(signPub);
+    }
+    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub);
     if (slot === 'full') {
       await this.metric('joins.failed:room_full');
       return this.ackErr(cid, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
@@ -1163,9 +1281,44 @@ export class Room extends DurableObject<Env> {
       : `legacy-${crypto.randomUUID()}`;
   }
 
-  private async handleResume(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; reconnect?: unknown }) {
+  private async consumeResumeNonce(pid: string, nonce: string, now: number): Promise<boolean> {
+    return await this.ctx.storage.transaction(async () => {
+      const key = 'roomnonce:' + pid;
+      const rows = (await this.ctx.storage.get<Record<string, number>>(key)) ?? {};
+      for (const [value, expiresAt] of Object.entries(rows)) {
+        if (expiresAt <= now) delete rows[value];
+      }
+      if (rows[nonce]) return false;
+      rows[nonce] = now + ROOM_NONCE_WINDOW_MS;
+      const ordered = Object.entries(rows).sort((a, b) => a[1] - b[1]).slice(-ROOM_NONCE_CACHE_MAX);
+      await this.ctx.storage.put(key, Object.fromEntries(ordered));
+      return true;
+    });
+  }
+
+  private async validDeviceProof(r: RoomState, action: string, payload: { pid?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }): Promise<boolean> {
+    const pid = typeof payload.pid === 'string' ? payload.pid : '';
+    const member = r.participants.find((p) => p.pid === pid);
+    const memberSignPub = member?.signPub ?? r.memberKeys?.[pid]?.signPub;
+    if (!memberSignPub) return false;
+    const time = typeof payload.time === 'number' ? payload.time : NaN;
+    const nonce = typeof payload.nonce === 'string' ? payload.nonce : '';
+    const sig = typeof payload.sig === 'string' ? payload.sig : '';
+    const now = Date.now();
+    if (!Number.isSafeInteger(time) || Math.abs(now - time) > ROOM_SIGN_SKEW_MS) return false;
+    if (!/^[A-Za-z0-9_-]{12,128}$/.test(nonce) || !/^[A-Za-z0-9_-]{80,160}$/.test(sig)) return false;
+    const ok = await verifyRoomProof(memberSignPub, sig, `${action}\n${r.roomId}\n${time}\n${nonce}`);
+    return ok ? await this.consumeResumeNonce(pid, nonce, now) : false;
+  }
+
+  private async handleResume(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; reconnect?: unknown; v?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }) {
     const r = await this.loadRoom();
-    if (!r || typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
+    if (!r) return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
+    if (r.credentialV === ROOM_CREDENTIAL_V2) {
+      if (!(await this.validDeviceProof(r, 'resume_room', payload ?? {}))) {
+        return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
+      }
+    } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
       return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
     }
     // PID-BASED RECLAIM: a resume carrying a participant id the roster knows
@@ -1193,7 +1346,15 @@ export class Room extends DurableObject<Env> {
       await this.touch();
       await this.recomputeState();
       if (!sameSeat || payload?.reconnect === true) await this.notifyOthers(cid, 'peer_recovered', { peerId: known.pid, roster: this.rosterSnapshot(r) });
-      this.ackOk(cid, id, { roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, stayConnected: !!r.stayConnected, participantId: known.pid, myParticipantId: known.pid, roster: this.rosterSnapshot(r) });
+      this.ackOk(cid, id, {
+        roomId: r.roomId,
+        createdAt: r.codeAnchor,
+        stayConnected: !!r.stayConnected,
+        participantId: known.pid,
+        myParticipantId: known.pid,
+        roster: this.rosterSnapshot(r),
+        ...this.credentialAck(r, known),
+      });
       // What was sent while this device was away arrives now, in order — the
       // ack went first on the same socket, so the client is seated and ready.
       await this.flushGapFrames(known.pid, cid);
@@ -1232,6 +1393,16 @@ export class Room extends DurableObject<Env> {
     await this.completeJoin(cid, id);
   }
 
+  private credentialAck(r: RoomState, self: Participant | null | undefined) {
+    if (r.credentialV !== ROOM_CREDENTIAL_V2) return { secret: r.secret };
+    const creator = !!self && self.pid === r.creatorPid;
+    return {
+      credentialVersion: ROOM_CREDENTIAL_V2,
+      contentSecret: r.contentSecret,
+      ...(creator ? { pairingSecret: r.secret } : {}),
+    };
+  }
+
   private async completeJoin(cid: string, id?: string) {
     const r = this.room!;
     await this.ensureConns();
@@ -1251,12 +1422,12 @@ export class Room extends DurableObject<Env> {
     await reportPresence(this.env, r.roomId, (await this.livePeers()).length);
     this.ackOk(cid, id, {
       roomId: r.roomId,
-      secret: r.secret,
       createdAt: r.codeAnchor,
       stayConnected: !!r.stayConnected,
       participantId: self?.pid,
       myParticipantId: self?.pid,
       roster: this.rosterSnapshot(r),
+      ...this.credentialAck(r, this.participantOf(cid) ?? self),
     });
     if (self) await this.flushGapFrames(self.pid, cid);
   }
@@ -1267,13 +1438,20 @@ export class Room extends DurableObject<Env> {
    * ±1 validation window, so a joiner mid-typing still connects. Requires the
    * room secret — only a device that already joined the room can refresh.
    */
-  private async handleRefreshCode(cid: string, id?: string, payload?: { secret?: unknown }) {
+  private async handleRefreshCode(cid: string, id?: string, payload?: { secret?: unknown; v?: unknown; pid?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }) {
     const r = await this.loadRoom();
     // The secret is the room credential (128-bit random) — possession of it
     // means the device already joined this room. No seat check on purpose:
     // right after a reload this socket re-joins via resume_room
     // asynchronously, and the creator's code screen must re-anchor first.
-    if (!r || typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
+    if (!r) return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+    if (r.credentialV === ROOM_CREDENTIAL_V2) {
+      // Membership — not possession of the pairing seed — authorizes refresh.
+      // Proof-of-possession works even while the socket is still resuming.
+      if (payload?.v !== ROOM_CREDENTIAL_V2 || payload?.pid !== r.creatorPid || !(await this.validDeviceProof(r, 'refresh_code', payload))) {
+        return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+      }
+    } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
       return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
     }
     r.codeAnchor = Date.now();
@@ -1281,6 +1459,20 @@ export class Room extends DurableObject<Env> {
     await this.registerInRegistry(r); // keep the registry's lookup anchor in sync
     await this.metric('rooms.code_refreshed');
     this.ackOk(cid, id, { createdAt: r.codeAnchor });
+  }
+
+  private async handleRotateLink(cid: string, id?: string, payload?: { v?: unknown; pid?: unknown; time?: unknown; nonce?: unknown; sig?: unknown; linkHash?: unknown }) {
+    const r = await this.loadRoom();
+    if (!r || r.credentialV !== ROOM_CREDENTIAL_V2) return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+    const linkHash = typeof payload?.linkHash === 'string' ? payload.linkHash.toLowerCase() : '';
+    if (!/^[0-9a-f]{64}$/.test(linkHash) || payload?.v !== ROOM_CREDENTIAL_V2 || payload?.pid !== r.creatorPid
+      || !(await this.validDeviceProof(r, 'rotate_link', payload))) {
+      return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+    }
+    r.linkHash = linkHash;
+    r.lastActive = Date.now();
+    await this.ctx.storage.put('room', r);
+    this.ackOk(cid, id, { rotated: true });
   }
 
   private async handleSignal(cid: string, _id: string | undefined, payload?: { to?: unknown; signal?: unknown }) {
@@ -1527,7 +1719,10 @@ export class Room extends DurableObject<Env> {
 
     const auth = request.headers.get('authorization') || '';
     const secret = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-    if (!secret || !timingSafeEqual(secret, r.secret)) {
+    const pushAuthorized = r.credentialV === ROOM_CREDENTIAL_V2
+      ? !!secret && !!r.pushHash && timingSafeEqual(await sha256Hex(secret), r.pushHash)
+      : !!secret && timingSafeEqual(secret, r.secret);
+    if (!pushAuthorized) {
       await this.metric('push.failed:unauthorized');
       return json({ error: 'Invalid secret. Copy the command from the connect screen.' }, 401);
     }

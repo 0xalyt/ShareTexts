@@ -124,6 +124,27 @@ remaining chunks go through the signaling relay (socket.io `relay_message` /
 worker room socket) automatically — the transfer degrades in speed, never in
 correctness.
 
+
+## Room credential generations
+
+Existing v1 rooms use one room `secret` as the shared bearer credential and
+encryption seed. The v1 descriptions in this document remain accurate for
+those rooms while they age out.
+
+New capability-enrolled v2 rooms separate those uses: a pairing secret only
+feeds the rotating human code, a content secret only feeds the existing
+AES-GCM key derivation, a high-entropy link secret only enrols a device, and
+a scoped push secret only authorizes the agent-push API. A joining device
+enrols an ECDSA P-256 public key; resume and code-refresh require a signed,
+single-use proof of possession. A valid code or link can still enrol while
+valid — that is the instant-join product contract — but enrolment no longer
+discloses one reusable master credential.
+
+For v2, `/s/<8-hex>` resolution is discovery-only and returns no secret; the
+enrolment secret belongs in the URL fragment. Rooms remain encrypted in
+transit, not end-to-end encrypted: the Cloudflare room service still holds
+the content secret in this compatibility phase and can read relayed content.
+
 ## Temporary Space credentials and upload integrity
 
 Temporary Spaces are a separate server-backed surface, not a room. Two

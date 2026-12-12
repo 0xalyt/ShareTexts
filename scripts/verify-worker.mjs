@@ -1263,6 +1263,20 @@ async function runRegistry() {
   const short = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: shortCode }) }));
   const shortFound = await short.json();
   check('registry resolves a short share code to the room', short.status === 200 && shortFound.roomId === roomId && shortFound.secret === secret && shortFound.createdAt === createdAt);
+  const v2RoomId = uuid();
+  const v2Pairing = new OTPAuth.Secret({ size: 16 }).base32;
+  const v2Register = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: JSON.stringify({ roomId: v2RoomId, secret: v2Pairing, credentialV: 2, createdAt, expiresAt: createdAt + 3600e3 }),
+  }));
+  check('registry accepts a v2 room registration using only the pairing seed', v2Register.status === 200);
+  const v2Short = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: v2RoomId.replace(/-/g, '').slice(0, 8) }) }));
+  const v2ShortFound = await v2Short.json();
+  check('registry v2 short links are discovery-only', v2Short.status === 200
+    && v2ShortFound.roomId === v2RoomId
+    && v2ShortFound.credentialVersion === 2
+    && v2ShortFound.secret === undefined);
+
   const shortMiss = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: 'deadbeef' }) }));
   check('registry rejects an unknown short code', shortMiss.status === 404);
   const shortBad = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: 'not-a-code' }) }));
@@ -1917,6 +1931,117 @@ async function runMetrics() {
   check('a batch adds every count once', okBatch.status === 200 && snap.lifetime_rooms_created === 2 && snap.totals['relay.binary_messages'] === 5, JSON.stringify(snap.totals));
   const badBatch = await batch.fetch(new Request('http://x/event', { method: 'POST', body: JSON.stringify({ counts: { 'rooms.created': -3 } }) }));
   check('a batch with a bad count is rejected whole', badBatch.status === 400);
+}
+
+// Room credential v2: pairing, content, link enrolment, and membership proof
+// are separate objects. The old room secret must not be a master bearer.
+async function runRoomV2CredentialEnrollment() {
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const shaHex = async (data) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? new TextEncoder().encode(data) : data))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const makeDevice = async () => {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const signPub = b64u(await crypto.subtle.exportKey('spki', pair.publicKey));
+    return { pair, signPub, deviceId: 'd_' + (await shaHex(signPub)).slice(0, 24) };
+  };
+  const deviceProof = async (device, action, roomId) => {
+    const time = Date.now();
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.pair.privateKey,
+      new TextEncoder().encode(`${action}\n${roomId}\n${time}\n${nonce}`));
+    return { v: 2, pid: device.deviceId, time, nonce, sig: b64u(sig) };
+  };
+  const resumeProof = (device, roomId) => deviceProof(device, 'resume_room', roomId);
+  const creator = await makeDevice();
+  const joiner = await makeDevice();
+  const linker = await makeDevice();
+  const pairingSecret = new OTPAuth.Secret({ size: 16 }).base32;
+  const contentSecret = new OTPAuth.Secret({ size: 16 }).base32;
+  const linkSecret = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const linkHash = await shaHex(linkSecret);
+  const pushSecret = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const pushHash = await shaHex(pushSecret);
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+
+  const a = await connect(room, roomId);
+  const created = await a.send('create_room', {
+    v: 2,
+    pairingSecret,
+    contentSecret,
+    linkHash,
+    pushHash,
+    signPub: creator.signPub,
+  });
+  check('Room v2 create splits credentials and returns no master secret', created.success === true
+    && created.credentialVersion === 2
+    && created.secret === undefined
+    && created.pairingSecret === pairingSecret
+    && created.contentSecret === contentSecret
+    && created.myParticipantId === creator.deviceId);
+
+  const refreshBearer = await a.send('refresh_code', { secret: pairingSecret });
+  check('Room v2 pairing secret alone cannot refresh codes', refreshBearer.success === false);
+  const refreshProof = await deviceProof(creator, 'refresh_code', roomId);
+  const refreshSeated = await a.send('refresh_code', refreshProof);
+  check('Room v2 signed membership proof can refresh pairing codes', refreshSeated.success === true);
+  const refreshReplay = await a.send('refresh_code', refreshProof);
+  check('Room v2 refresh proof cannot be replayed', refreshReplay.success === false);
+
+  const code = codeFor(pairingSecret, created.createdAt);
+  const b = await connect(room, roomId);
+  const joined = await b.send('join_with_code', { v: 2, code, signPub: joiner.signPub });
+  check('Room v2 code enrolment returns content access without master authority', joined.success === true
+    && joined.secret === undefined
+    && joined.contentSecret === contentSecret
+    && joined.myParticipantId === joiner.deviceId);
+
+  check('Room v2 non-creator enrolment does not receive the pairing seed', joined.pairingSecret === undefined);
+  const joinerRefreshProof = await deviceProof(joiner, 'refresh_code', roomId);
+  const joinerRefresh = await b.send('refresh_code', joinerRefreshProof);
+  check('Room v2 non-creator cannot rotate the pairing window', joinerRefresh.success === false);
+  const c = await connect(room, roomId);
+  const linked = await c.send('join_with_link', { v: 2, linkSecret, signPub: linker.signPub });
+  check('Room v2 link secret is enrolment-only', linked.success === true && linked.secret === undefined && linked.contentSecret === contentSecret);
+
+  const duplicateLink = await c.send('join_with_link', { v: 2, linkSecret, signPub: linker.signPub });
+  check('Room v2 duplicate link acknowledgement never reissues a master secret', duplicateLink.success === true && duplicateLink.secret === undefined);
+
+  const rotatedLinkSecret = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const rotateProof = await deviceProof(creator, 'rotate_link', roomId);
+  const rotateBad = await a.send('rotate_link', { ...rotateProof, linkHash: '00'.repeat(32) });
+  const rotateOk = rotateBad.success === false ? await a.send('rotate_link', { ...await deviceProof(creator, 'rotate_link', roomId), linkHash: await shaHex(rotatedLinkSecret) }) : rotateBad;
+  check('Room v2 creator can rotate link enrolment', rotateOk.success === true);
+  const oldLinkJoin = await connect(room, roomId);
+  const oldLinkResult = await oldLinkJoin.send('join_with_link', { v: 2, linkSecret, signPub: (await makeDevice()).signPub });
+  check('Room v2 rotated-out link secret cannot enrol', oldLinkResult.success === false);
+  oldLinkJoin.close();
+
+  const pushBody = JSON.stringify({ roomId, text: 'hello from an agent' });
+  const deniedPush = await room.fetch(new Request('http://x/push', { method: 'POST', headers: { authorization: 'Bearer ' + contentSecret }, body: pushBody }));
+  check('Room v2 content secret cannot authorize agent push', deniedPush.status === 401);
+  const pushed = await room.fetch(new Request('http://x/push', { method: 'POST', headers: { authorization: 'Bearer ' + pushSecret }, body: pushBody }));
+  check('Room v2 scoped push capability authorizes only agent push', pushed.status === 200);
+
+  b.close();
+  const returning = await connect(room, roomId);
+  const bearerOnly = await returning.send('resume_room', { secret: contentSecret, pid: joiner.deviceId });
+  check('Room v2 content secret alone cannot resume membership', bearerOnly.success === false);
+  const proof = await resumeProof(joiner, roomId);
+  const resumed = await returning.send('resume_room', proof);
+  check('Room v2 signed device proof resumes membership', resumed.success === true && resumed.contentSecret === contentSecret && resumed.myParticipantId === joiner.deviceId);
+  const replayed = await returning.send('resume_room', proof);
+  check('Room v2 resume proof cannot be replayed', replayed.success === false);
+  const stored = ctx.storage.map.get('room');
+  stored.participants = stored.participants.filter((p) => p.pid !== joiner.deviceId);
+  const evictedReturn = await connect(room, roomId);
+  const evictedProof = await resumeProof(joiner, roomId);
+  const evictedResume = await evictedReturn.send('resume_room', evictedProof);
+  check('Room v2 evicted member can re-enter with device proof', evictedResume.success === true && evictedResume.myParticipantId === joiner.deviceId);
+  evictedReturn.close();
+  a.close();
+  c.close();
+  returning.close();
 }
 
 // ── Temporary Space (F14) DO ──────────────────────────────────────────────
@@ -2713,6 +2838,7 @@ await runGraceHeartbeat();
 await runGraceReclaim();
 await runConnectionReclaims();
 await runGaplessRelay();
+await runRoomV2CredentialEnrollment();
 await runGapFanoutStorage();
 await runGapEvictionRejoin();
 await runRegistry();

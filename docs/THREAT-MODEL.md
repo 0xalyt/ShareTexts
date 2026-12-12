@@ -6,8 +6,9 @@ trust shape but different operational details.
 
 ## Assets
 
-- Room secrets: 128-bit bearer credentials from which room content keys are derived.
-- Room pairing codes: six-digit TOTP codes whose successful use discloses the room secret.
+- Legacy v1 room secrets: 128-bit bearer credentials from which room content keys are derived.
+- v2 room credentials: pairing seeds, content seeds, enrolment link secrets, scoped push secrets, and device private keys. Pairing/content seeds are still server-held in this compatibility phase.
+- Room pairing codes: six-digit TOTP codes. In v1 their successful use discloses the master secret; in v2 they only enrol a device key.
 - Circle keys: the circle key `K`, derived item keys, and device private keys.
   These are client assets; the current server design never receives `K`.
 - Space credentials: the 192-bit access token, 192-bit manage key, and 8-character codes.
@@ -111,8 +112,11 @@ only for short-lived human pairing, not as long-lived access-control secrets.
 ### `/s/<8-hex>` room links
 
 The 8 hex characters are a stable 32-bit alias derived from the room id. Resolving
-the alias returns the room id and room secret while the room is live. Anyone who
-sees the link receives full room credentials; that is the product's sharing model.
+a v1 alias returns the room id and room secret while the room is live. For v2
+rooms the alias returns only discovery metadata; the high-entropy enrolment
+secret travels in the URL fragment. Anyone who sees a valid complete link can
+still enrol while it is valid; that is the product's sharing model, but the
+link is not an ongoing membership credential.
 
 Random room ids make the live population sparse inside the 32-bit alias space, and
 `/resolve-short` is limited to 20 attempts/minute/IP and shares the adaptive

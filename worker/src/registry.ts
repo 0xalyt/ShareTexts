@@ -25,6 +25,7 @@ import {
 
 interface RegistryEntry {
   secret: string;
+  credentialV?: number;
   /** Anchors the pairing-code window (90s from room creation). */
   createdAt: number;
   expiresAt: number;
@@ -1132,7 +1133,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   private async register(request: Request): Promise<Response> {
-    const body = await this.jsonBody<{ roomId?: string; secret?: string; createdAt?: number; expiresAt?: number }>(request);
+    const body = await this.jsonBody<{ roomId?: string; secret?: string; credentialV?: number; createdAt?: number; expiresAt?: number }>(request);
     if (!body) return json({ error: 'bad request' }, 400);
     const roomId = body.roomId;
     const secret = body.secret;
@@ -1141,11 +1142,13 @@ export class Registry extends DurableObject<Env> {
       || !isTotpSecret(secret)
       || typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt)
       || (body.createdAt !== undefined && (typeof body.createdAt !== 'number' || !Number.isSafeInteger(body.createdAt)))
+      || (body.credentialV !== undefined && body.credentialV !== 2)
     ) {
       return json({ error: 'bad request' }, 400);
     }
     const entry = {
       secret,
+      ...(body.credentialV === 2 ? { credentialV: 2 } : {}),
       createdAt: typeof body.createdAt === 'number' ? body.createdAt : Date.now(),
       expiresAt: body.expiresAt,
     } satisfies RegistryEntry;
@@ -1159,6 +1162,7 @@ export class Registry extends DurableObject<Env> {
       await this.ctx.storage.put('short:' + shortCodeOf(roomId), {
         roomId,
         expiresAt: body.expiresAt,
+        ...(body.credentialV === 2 ? { credentialV: 2 } : {}),
       });
       await this.indexRoom(roomId, entry, now);
     });
@@ -1204,7 +1208,7 @@ export class Registry extends DurableObject<Env> {
     if (!body.code || !SHORT_CODE_RE.test(body.code)) {
       return json({ error: 'Invalid link' }, 404);
     }
-    const entry = await this.ctx.storage.get<{ roomId: string; expiresAt: number }>('short:' + body.code.toLowerCase());
+    const entry = await this.ctx.storage.get<{ roomId: string; expiresAt: number; credentialV?: number }>('short:' + body.code.toLowerCase());
     if (!entry || entry.expiresAt < Date.now()) {
       return json({ error: 'Invalid link' }, 404);
     }
@@ -1214,8 +1218,10 @@ export class Registry extends DurableObject<Env> {
     if (!roomEntry) return json({ error: 'Invalid link' }, 404);
     return json({
       roomId: entry.roomId,
-      secret: roomEntry.secret,
       createdAt: roomEntry.createdAt,
+      ...(entry.credentialV === 2
+        ? { credentialVersion: 2 }
+        : { secret: roomEntry.secret }),
     });
   }
 
