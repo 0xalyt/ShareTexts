@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { json, utf8ByteLength, type Env } from './types';
-import { capStreamBytes, readJsonCapped } from './limits';
+import { ByteLimitExceededError, readJsonCapped } from './limits';
+import { SPACE_QUOTA_LEASE_GRACE_MS, SPACE_QUOTA_VERSION, type SpaceQuotaStorage } from './spaceQuota';
 import { sendSpaceReminderPush } from './vapid';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
 import { Sha256Stream } from '../../src/lib/sha256';
@@ -202,6 +203,9 @@ interface SpaceState {
   filebytes?: number;       // legacy pre-migration mirror; acct:filebytes is authoritative
   reminderAt: number;
   reminderSent: boolean;
+  /** Present on spaces created after aggregate quota enforcement. Pre-upgrade
+   *  spaces keep their original contract and age out within the 7-day TTL. */
+  quotaV?: number;
 }
 
 interface MemberRecord {
@@ -246,6 +250,9 @@ interface MultipartState {
   addedByName: string;
   partSize: number;
   parts: Record<number, string>; // partNumber → etag (server-side record)
+  /** Measured bytes accepted for each part. Optional only for upload rows
+   *  created before aggregate quota accounting; new rows maintain it. */
+  partBytes?: Record<number, number>;
   createdAt: number;
 }
 
@@ -261,7 +268,7 @@ interface ConnMeta { authorized: boolean; participantId: string | null; }
 interface WireMsg { v?: unknown; id?: string; event?: string; payload?: any; }
 
 class DirectUploadError extends Error {
-  constructor(readonly kind: 'size' | 'cap' | 'integrity', message: string) {
+  constructor(readonly kind: 'size' | 'cap' | 'integrity' | 'quota' | 'conflict' | 'unavailable', message: string) {
     super(message);
   }
 }
@@ -286,6 +293,10 @@ function log(...parts: unknown[]) {
 export class Space extends DurableObject<Env> {
   private space: SpaceState | null = null;
   private urlSpaceId: string | null = null;
+  /** In-memory concurrency count for overlapping direct DO uploads in this
+   *  live DO instance. It is not upload state; it only tells failure cleanup
+   *  whether another twin can still overwrite the shared deterministic keys. */
+  private directUploadsInFlight = new Map<string, number>();
   /** Set while handling a request that carries the test clock header, so
    *  async helpers (alarm timing) can share the same injected time. */
   private testNow: number | null = null;
@@ -475,6 +486,105 @@ export class Space extends DurableObject<Env> {
         ? undefined
         : { headers: { 'content-type': 'application/json' } }),
     }));
+  }
+
+  /** Call the dedicated aggregate-quota Registry singleton. Space-code lookup
+   *  deliberately uses a different instance so pairing discovery and storage
+   *  accounting do not share one hot object's failure domain. */
+  private quotaRequest(path: string, body: unknown): Promise<Response> {
+    const id = this.env.REGISTRY.idFromName('space-quotas');
+    return this.env.REGISTRY.get(id).fetch(new Request('https://internal' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }));
+  }
+
+  private quotaEnabled(): boolean {
+    return this.space?.quotaV === SPACE_QUOTA_VERSION;
+  }
+
+  private quotaFailure(reason: 'bytes' | 'items' | 'unavailable'): Response {
+    if (reason === 'bytes') {
+      return json({ error: 'Temporary space storage is at its safety limit right now. Try a smaller item, remove something, or try again later.' }, 413);
+    }
+    if (reason === 'items') {
+      return json({ error: 'Too many space items are active right now. Try again later.' }, 413);
+    }
+    return json({ error: 'Storage accounting is unavailable right now. Try again.' }, 503);
+  }
+
+  private async openQuotaLease(request: Request, itemId: string, storage: SpaceQuotaStorage, bytes: number): Promise<'ok' | 'bytes' | 'items' | 'unavailable'> {
+    if (!this.quotaEnabled()) return 'ok';
+    if (!this.env.REGISTRY || !this.space) return 'unavailable';
+    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+    try {
+      const res = await this.quotaRequest('/space-quota/open', {
+        spaceId: this.space.spaceId,
+        itemId,
+        storage,
+        bytes,
+        ip,
+        expiresAt: this.space.expiresAt + SPACE_QUOTA_LEASE_GRACE_MS,
+      });
+      if (res.ok) return 'ok';
+      const detail = await res.json().catch(() => ({})) as { error?: string };
+      if (detail.error === 'SPACE_QUOTA_IP_BYTES' || detail.error === 'SPACE_QUOTA_GLOBAL_BYTES') return 'bytes';
+      if (detail.error === 'SPACE_QUOTA_IP_ITEMS' || detail.error === 'SPACE_QUOTA_GLOBAL_ITEMS') return 'items';
+      return 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  }
+
+  /** Charge bytes immediately before accepting a stream slice. Credits are
+   *  applied only after the failure/overwrite boundary proves those bytes are
+   *  not retained; uncertainty always resolves toward overcount, never toward
+   *  making stored bytes invisible. */
+  private async chargeQuotaBytes(itemId: string, bytes: number): Promise<'ok' | 'bytes' | 'unavailable'> {
+    if (!this.quotaEnabled() || bytes <= 0) return 'ok';
+    if (!this.env.REGISTRY || !this.space) return 'unavailable';
+    try {
+      const res = await this.quotaRequest('/space-quota/charge', {
+        spaceId: this.space.spaceId,
+        itemId,
+        bytes,
+      });
+      if (res.ok) return 'ok';
+      const detail = await res.json().catch(() => ({})) as { error?: string };
+      if (detail.error === 'SPACE_QUOTA_IP_BYTES' || detail.error === 'SPACE_QUOTA_GLOBAL_BYTES') return 'bytes';
+      return 'unavailable';
+    } catch {
+      return 'unavailable';
+    }
+  }
+
+  /** Return bytes for an attempt proven not to have become retained storage.
+   *  This is reconciliation, not a user-facing gate: if the call is lost, the
+   *  lease simply remains conservatively overcounted until close/expiry. */
+  private async creditQuotaBytes(itemId: string, bytes: number): Promise<void> {
+    if (!this.quotaEnabled() || bytes <= 0 || !this.env.REGISTRY || !this.space) return;
+    try {
+      await this.quotaRequest('/space-quota/credit', {
+        spaceId: this.space.spaceId,
+        itemId,
+        bytes: Math.floor(bytes),
+      });
+    } catch { /* conservative overcount is safe; expiry reconciles the lease */ }
+  }
+
+  /** Release is best-effort after the local bytes/metadata are already gone.
+   *  The central lease expiry alarm is the reconciliation backstop; making user
+   *  deletion wait on this singleton would trade privacy retention for accounting. */
+  private async releaseQuotaLease(spaceId: string, itemId: string): Promise<void> {
+    if (!this.quotaEnabled() || !this.env.REGISTRY) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await this.quotaRequest('/space-quota/release', { spaceId, itemId });
+        if (res.ok) return;
+      } catch { /* one retry below, then the expiry sweeper reconciles */ }
+    }
+    log('space quota release deferred', itemId);
   }
 
   private nowMs(): number {
@@ -705,6 +815,7 @@ export class Space extends DurableObject<Env> {
       filebytes: 0,
       reminderAt,
       reminderSent: false,
+      quotaV: SPACE_QUOTA_VERSION,
     };
     await this.saveSpace();
     await this.ctx.storage.put('acct:filebytes', 0);
@@ -806,6 +917,8 @@ export class Space extends DurableObject<Env> {
     const member = this.space!.members[participantId];
     await this.ensureAccounting();
     const itemId = crypto.randomUUID();
+    const quota = await this.openQuotaLease(request, itemId, 'do', textBytes);
+    if (quota !== 'ok') return this.quotaFailure(quota);
     const outcome = await this.ctx.storage.transaction(async () => {
       const storedSpace = await this.ctx.storage.get<SpaceState>('space');
       if (!storedSpace) return { status: 'gone' as const };
@@ -828,6 +941,7 @@ export class Space extends DurableObject<Env> {
       await this.ctx.storage.put('acct:itemseq', seq);
       return { status: 'ok' as const, item };
     });
+    if (outcome.status !== 'ok') await this.releaseQuotaLease(this.space?.spaceId ?? '', itemId);
     if (outcome.status === 'gone') return json({ error: 'This space is no longer available.' }, 410);
     if (outcome.status === 'items') {
       return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
@@ -872,6 +986,8 @@ export class Space extends DurableObject<Env> {
       } else {
         meta.storage = 'do';
       }
+      const quota = await this.openQuotaLease(request, itemId, meta.storage === 'r2' ? 'r2' : 'do', 0);
+      if (quota !== 'ok') return this.quotaFailure(quota);
       const staged = await this.ctx.storage.transaction(async () => {
         const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
         if (count >= SPACE_ITEMS_MAX) return 'items' as const;
@@ -886,6 +1002,7 @@ export class Space extends DurableObject<Env> {
         await this.ctx.storage.put('acct:items', count + 1);
         return 'ok' as const;
       });
+      if (staged !== 'ok') await this.releaseQuotaLease(space.spaceId, itemId);
       if (staged === 'items') {
         return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
       }
@@ -900,11 +1017,19 @@ export class Space extends DurableObject<Env> {
     meta.storage = 'r2';
     meta.r2Key = `spaces/${space.spaceId}/${itemId}/object`;
     const partSize = this.partSizeFor(size);
-    const mpu = await this.env.SPACE_BUCKET.createMultipartUpload(meta.r2Key!);
+    const quota = await this.openQuotaLease(request, itemId, 'r2', 0);
+    if (quota !== 'ok') return this.quotaFailure(quota);
+    let mpu: Awaited<ReturnType<R2Bucket['createMultipartUpload']>>;
+    try {
+      mpu = await this.env.SPACE_BUCKET.createMultipartUpload(meta.r2Key!);
+    } catch (e) {
+      await this.releaseQuotaLease(space.spaceId, itemId);
+      throw e;
+    }
     const state: MultipartState = {
       itemId, uploadId: mpu.uploadId, name, mime, size, sha256,
       addedBy: participantId, addedByName: member?.name || 'A device',
-      partSize, parts: {}, createdAt: now,
+      partSize, parts: {}, partBytes: {}, createdAt: now,
     };
     const staged = await this.ctx.storage.transaction(async () => {
       const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
@@ -915,6 +1040,7 @@ export class Space extends DurableObject<Env> {
     });
     if (staged !== 'ok') {
       try { await mpu.abort(); } catch { /* never started usefully */ }
+      await this.releaseQuotaLease(space.spaceId, itemId);
       return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
     }
     const partCount = Math.ceil(size / partSize);
@@ -963,12 +1089,17 @@ export class Space extends DurableObject<Env> {
    *  sweep but before the lease disappears. Keeping the lease write, chunk
    *  deletion, byte reversal, and item-count release in one transaction makes
    *  abort a single serialization point instead. */
-  private async closeUploadLease(itemId: string): Promise<{ hadLease: boolean; nextBytes: number | null }> {
+  private async closeUploadLease(itemId: string): Promise<{ hadLease: boolean; nextBytes: number | null; holdQuota: boolean }> {
     await this.ensureAccounting();
     const outcome = await this.ctx.storage.transaction(async () => {
       const hadUpload = !!(await this.ctx.storage.get<MultipartState>('upload:' + itemId));
       const hadPending = !!(await this.ctx.storage.get<ItemMeta>('pending:' + itemId));
-      if (!hadUpload && !hadPending) return { hadLease: false as const, nextBytes: null as number | null };
+      if (!hadUpload && !hadPending) return { hadLease: false as const, nextBytes: null as number | null, holdQuota: false };
+      // A direct R2 object can still commit after its body finished streaming.
+      // Once that write has started, abort cannot prove object ownership is
+      // clean synchronously; keep the central lease until the in-flight writer
+      // deletes/proves the object away or the lease-expiry sweeper reconciles it.
+      const holdQuota = hadPending && !!(await this.ctx.storage.get('upload-started:' + itemId));
 
       let bytes = 0;
       if (hadPending) {
@@ -989,17 +1120,19 @@ export class Space extends DurableObject<Env> {
 
       await this.ctx.storage.delete('upload:' + itemId);
       await this.ctx.storage.delete('pending:' + itemId);
+      await this.ctx.storage.delete('upload-started:' + itemId);
       const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
       await this.ctx.storage.put('acct:items', Math.max(0, count - 1));
       if (bytes > 0) {
         const used = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
         const nextBytes = Math.max(0, used - bytes);
         await this.ctx.storage.put('acct:filebytes', nextBytes);
-        return { hadLease: true as const, nextBytes };
+        return { hadLease: true as const, nextBytes, holdQuota };
       }
-      return { hadLease: true as const, nextBytes: null as number | null };
+      return { hadLease: true as const, nextBytes: null as number | null, holdQuota };
     });
     if (this.space && outcome.nextBytes !== null) this.space.filebytes = outcome.nextBytes;
+    if (outcome.hadLease && !outcome.holdQuota && this.space) await this.releaseQuotaLease(this.space.spaceId, itemId);
     return outcome;
   }
 
@@ -1008,7 +1141,8 @@ export class Space extends DurableObject<Env> {
    *  the uploader hoped one day to write. */
   private async cleanPartialFileChunks(itemId: string): Promise<void> {
     try {
-      await this.deleteFileChunks(itemId);
+      const removed = await this.deleteFileChunks(itemId);
+      if (removed > 0) await this.creditQuotaBytes(itemId, removed);
     } catch (e) {
       log('partial file chunk cleanup failed', itemId, e instanceof Error ? e.message : e);
     }
@@ -1020,36 +1154,74 @@ export class Space extends DurableObject<Env> {
    *  and counter exist together or neither does. */
   private async putFileChunkWithAccounting(key: string, bytes: ArrayBuffer, itemId: string): Promise<void> {
     await this.ensureAccounting();
+    // A resumed direct upload can overwrite a chunk left by an interrupted
+    // first attempt. Reserve only the replacement delta observed before the
+    // write; the transaction then re-reads the same key and rejects if a
+    // concurrent writer needed more aggregate bytes than were reserved.
+    const priorBefore = storedBytes(await this.ctx.storage.get(key));
+    const estimatedDelta = bytes.byteLength - (priorBefore?.byteLength ?? 0);
+    let chargedBytes = 0;
+    if (estimatedDelta > 0) {
+      const quota = await this.chargeQuotaBytes(itemId, estimatedDelta);
+      if (quota !== 'ok') {
+        throw new DirectUploadError(
+          quota === 'bytes' ? 'quota' : 'unavailable',
+          quota === 'bytes'
+            ? 'Temporary space storage is at its safety limit right now. Try a smaller item, remove something, or try again later.'
+            : 'Storage accounting is unavailable right now. Try again.',
+        );
+      }
+      chargedBytes = estimatedDelta;
+    }
     const outcome = await this.ctx.storage.transaction(async () => {
       const stored = await this.ctx.storage.get<SpaceState>('space');
       // The pending row is the upload's lease. Without this check an abort
       // racing an in-flight stream could delete the row while later chunks
       // continued to land as counted orphans until expiry.
       if (!stored || !(await this.ctx.storage.get<ItemMeta>('pending:' + itemId))) {
-        return { ok: false as const, reason: 'gone' as const, nextBytes: 0 };
+        return { ok: false as const, reason: 'gone' as const, nextBytes: 0, delta: 0 };
       }
       const filebytes = (await this.ctx.storage.get<number>('acct:filebytes')) ?? 0;
       const textbytes = (await this.ctx.storage.get<number>('acct:textbytes')) ?? 0;
-      // A resumed direct upload can overwrite a chunk left by an interrupted
-      // first attempt. Charge only the replacement delta; charging the key
-      // again would overcount forever, while deleting an already-removed key
-      // must never make the counter negative.
       const prior = storedBytes(await this.ctx.storage.get(key));
       const delta = bytes.byteLength - (prior?.byteLength ?? 0);
+      if (delta > chargedBytes) {
+        return { ok: false as const, reason: 'race' as const, nextBytes: filebytes, delta };
+      }
       if (filebytes + textbytes + delta > SPACE_CONTENT_BYTES_MAX) {
-        return { ok: false as const, reason: 'cap' as const, nextBytes: filebytes };
+        return { ok: false as const, reason: 'cap' as const, nextBytes: filebytes, delta };
       }
       await this.ctx.storage.put(key, bytes);
       const nextBytes = Math.max(0, filebytes + delta);
       await this.ctx.storage.put('acct:filebytes', nextBytes);
-      return { ok: true as const, reason: 'stored' as const, nextBytes };
+      return { ok: true as const, reason: 'stored' as const, nextBytes, delta };
+    }).catch(async (error) => {
+      // Transaction failure is ambiguous until the key is re-read. Because a
+      // positive reservation only happens when the replacement is longer than
+      // the prior chunk, the new length is proof the bytes really committed;
+      // any other state means no replacement byte was retained and the charge
+      // can be returned without making stored bytes invisible.
+      if (chargedBytes > 0) {
+        try {
+          const after = storedBytes(await this.ctx.storage.get(key));
+          if (after?.byteLength !== bytes.byteLength) await this.creditQuotaBytes(itemId, chargedBytes);
+        } catch { /* keep the conservative charge when even reconciliation is unavailable */ }
+      }
+      throw error;
     });
     if (!outcome.ok) {
+      if (chargedBytes > 0) await this.creditQuotaBytes(itemId, chargedBytes);
       throw new DirectUploadError(
-        outcome.reason === 'cap' ? 'cap' : 'size',
-        outcome.reason === 'cap' ? this.contentFullError() : 'This space is no longer available.',
+        outcome.reason === 'cap' ? 'cap' : outcome.reason === 'race' ? 'conflict' : 'size',
+        outcome.reason === 'cap'
+          ? this.contentFullError()
+          : outcome.reason === 'race'
+            ? 'That upload changed while it was being written. Try again.'
+            : 'This space is no longer available.',
       );
     }
+    const unused = chargedBytes - Math.max(0, outcome.delta);
+    if (unused > 0) await this.creditQuotaBytes(itemId, unused);
     if (this.space) this.space.filebytes = outcome.nextBytes;
   }
 
@@ -1116,16 +1288,125 @@ export class Space extends DurableObject<Env> {
       return { bytes: total, chunks: chunkIndex, digest };
     } catch (e) {
       try { await reader.cancel(); } catch { /* the network side is already gone */ }
-      await this.cleanPartialFileChunks(meta.id);
+      const twinActive = (this.directUploadsInFlight.get(meta.id) ?? 0) > 1;
+      const published = !!(await this.ctx.storage.get<ItemMeta>('item:' + meta.id));
+      if (!twinActive && !published) await this.cleanPartialFileChunks(meta.id);
       throw e;
     } finally {
       try { reader.releaseLock(); } catch { /* already released */ }
     }
   }
 
+  /** Meter an R2 upload in bounded slices. A slice is charged before it is
+   *  allowed into the bucket stream; the object is never publishable when the
+   *  quota lane runs out midway, so uncharged bytes cannot become retained
+   *  storage. One 1 MiB assembly buffer is the memory ceiling regardless of
+   *  the declared object size. */
+  private quotaMeteredStream(
+    body: ReadableStream<Uint8Array>,
+    maxBytes: number,
+    itemId: string,
+  ): { stream: ReadableStream<Uint8Array>; chargedBytes: () => number } {
+    const chargeQuotaBytes = this.chargeQuotaBytes.bind(this);
+    const reader = body.getReader();
+    const assembly = new Uint8Array(SPACE_CHUNK_BYTES);
+    let current: Uint8Array | null = null;
+    let offset = 0;
+    let fill = 0;
+    let seen = 0;
+    let eof = false;
+    let released = false;
+    let charged = 0;
+    const release = () => {
+      if (released) return;
+      released = true;
+      try { reader.releaseLock(); } catch { /* a read/cancel transition already released it */ }
+    };
+    const stream = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          while (fill < SPACE_CHUNK_BYTES && !eof) {
+            if (!current) {
+              const next = await reader.read();
+              if (next.done) {
+                eof = true;
+                break;
+              }
+              if (!next.value || next.value.byteLength === 0) continue;
+              current = next.value;
+              offset = 0;
+            }
+            while (current && offset < current.byteLength && fill < SPACE_CHUNK_BYTES) {
+              if (seen >= maxBytes) throw new ByteLimitExceededError(maxBytes);
+              const take = Math.min(
+                current.byteLength - offset,
+                maxBytes - seen,
+                SPACE_CHUNK_BYTES - fill,
+              );
+              assembly.set(current.subarray(offset, offset + take), fill);
+              fill += take;
+              seen += take;
+              offset += take;
+            }
+            if (current && offset >= current.byteLength) current = null;
+          }
+          if (fill === 0 && eof) {
+            release();
+            controller.close();
+            return;
+          }
+          if (fill === 0) return;
+          const out = assembly.slice(0, fill);
+          fill = 0;
+          const quota = await chargeQuotaBytes(itemId, out.byteLength);
+          if (quota !== 'ok') {
+            throw new DirectUploadError(
+              quota === 'bytes' ? 'quota' : 'unavailable',
+              quota === 'bytes'
+                ? 'Temporary space storage is at its safety limit right now. Try a smaller item, remove something, or try again later.'
+                : 'Storage accounting is unavailable right now. Try again.',
+            );
+          }
+          charged += out.byteLength;
+          controller.enqueue(out);
+          if (eof) release();
+        } catch (error) {
+          try { await reader.cancel(error); } catch { /* the network side is already gone */ }
+          release();
+          controller.error(error);
+        }
+      },
+      async cancel(reason) {
+        try { await reader.cancel(reason); } catch { /* already closed */ }
+        release();
+      },
+    });
+    return { stream, chargedBytes: () => charged };
+  }
+
+  /** Small-file path wrapper. Overlapping DO retries share deterministic
+   *  chunk keys, so keep a live twin count for the whole streaming+publication
+   *  boundary; failure cleanup uses it to avoid deleting chunks a twin still
+   *  owns. R2 objects use the object-key winner logic instead. */
+  private async handleDirectUpload(request: Request, participantId: string): Promise<Response> {
+    const itemId = new URL(request.url).searchParams.get('itemId') || '';
+    const meta = await this.ctx.storage.get<ItemMeta>('pending:' + itemId);
+    const useDo = !!meta && (meta.storage === 'do' || (!meta.storage && !this.env.SPACE_BUCKET));
+    if (useDo) this.directUploadsInFlight.set(itemId, (this.directUploadsInFlight.get(itemId) ?? 0) + 1);
+    try {
+      return await this.handleDirectUploadInner(request, participantId);
+    } finally {
+      if (useDo) {
+        const count = this.directUploadsInFlight.get(itemId) ?? 0;
+        if (count <= 1) this.directUploadsInFlight.delete(itemId);
+        else this.directUploadsInFlight.set(itemId, count - 1);
+      }
+    }
+  }
+
   /** Small-file path: one streaming request body. With R2 it streams into the
    *  bucket; without one it streams into bounded DO chunks instead of failing. */
-  private async handleDirectUpload(request: Request, participantId: string): Promise<Response> {
+  private async handleDirectUploadInner(request: Request, participantId: string): Promise<Response> {
     const itemId = new URL(request.url).searchParams.get('itemId') || '';
     const meta = await this.ctx.storage.get<ItemMeta>('pending:' + itemId);
     if (!meta) return json({ error: 'Unknown upload.' }, 404);
@@ -1145,19 +1426,48 @@ export class Space extends DurableObject<Env> {
         meta.bytes = stored.bytes;
       } catch (e) {
         if (e instanceof DirectUploadError) {
-          return json({ error: e.message }, e.kind === 'cap' ? 413 : e.kind === 'size' ? 400 : 502);
+          return json({ error: e.message }, e.kind === 'cap' || e.kind === 'quota' ? 413 : e.kind === 'conflict' ? 409 : e.kind === 'unavailable' ? 503 : e.kind === 'size' ? 400 : 502);
         }
         log('DO direct upload failed', meta.name, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
       }
     } else {
       if (!this.env.SPACE_BUCKET || !meta.r2Key) return json({ error: 'Storage is not configured.' }, 503);
+      // Mark the atomic R2 write as started before any byte can commit. The
+      // mark and abort's lease close serialize in DO storage, so abort can
+      // tell whether it must retain the central lease for post-commit cleanup.
+      const started = await this.ctx.storage.transaction(async () => {
+        if (!(await this.ctx.storage.get<ItemMeta>('pending:' + itemId))) return false;
+        await this.ctx.storage.put('upload-started:' + itemId, true);
+        return true;
+      });
+      if (!started) {
+        const winner = await this.ctx.storage.get<ItemMeta>('item:' + itemId);
+        if (winner) return json({ item: winner });
+        return json({ error: 'Unknown upload.' }, 404);
+      }
+      const metered = this.quotaMeteredStream(request.body, meta.size, itemId);
       try {
-        await this.env.SPACE_BUCKET.put(meta.r2Key, capStreamBytes(request.body, meta.size), {
+        await this.env.SPACE_BUCKET.put(meta.r2Key, metered.stream, {
           httpMetadata: { contentType: meta.mime },
           sha256: meta.sha256 ? hexToBytes(meta.sha256) : undefined,
         });
       } catch (e) {
+        // Errors raised by the metered input itself happen before a complete
+        // object can be committed. Other storage/network failures are ambiguous:
+        // the object may exist even though the response failed, so only credit
+        // after a head proves there is no retained object. When even that proof
+        // is unavailable, keep the conservative charge.
+        const inputFailedBeforeCommit = e instanceof ByteLimitExceededError || e instanceof DirectUploadError;
+        let objectProvenAbsent = false;
+        if (!inputFailedBeforeCommit) {
+          try {
+            objectProvenAbsent = !(await this.env.SPACE_BUCKET.head(meta.r2Key));
+          } catch { /* ambiguity stays charged */ }
+        }
+        if (inputFailedBeforeCommit || objectProvenAbsent) await this.creditQuotaBytes(itemId, metered.chargedBytes());
+        if (e instanceof DirectUploadError && e.kind === 'quota') return json({ error: e.message }, 413);
+        if (e instanceof DirectUploadError && e.kind === 'unavailable') return json({ error: e.message }, 503);
         log('direct upload failed', meta.name, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
       }
@@ -1168,6 +1478,7 @@ export class Space extends DurableObject<Env> {
       const head = await this.env.SPACE_BUCKET.head(meta.r2Key);
       if (!head || head.size !== meta.size) {
         await this.env.SPACE_BUCKET.delete(meta.r2Key);
+        await this.creditQuotaBytes(itemId, metered.chargedBytes());
         return json({ error: "The file didn't upload completely. Try again." }, 502);
       }
       meta.storage = 'r2';
@@ -1180,17 +1491,28 @@ export class Space extends DurableObject<Env> {
       meta.state = 'READY';
       await this.ctx.storage.put('item:' + itemId, meta);
       await this.ctx.storage.delete('pending:' + itemId);
+      await this.ctx.storage.delete('upload-started:' + itemId);
       await this.ctx.storage.put('acct:itemseq', seq);
       return seq;
     });
     if (published === null) {
+      // Another overlapping retry may have won publication while this request
+      // was streaming. Both requests target the same object/chunk keys, so the
+      // loser must treat that item as the successful outcome rather than
+      // deleting the bytes from underneath the winner.
+      const winner = await this.ctx.storage.get<ItemMeta>('item:' + itemId);
+      if (winner) return json({ item: winner });
       await this.cleanPartialFileChunks(itemId);
+      let objectProvenGone = true;
       if (!useDo && this.env.SPACE_BUCKET && meta.r2Key) {
         // An abort/close may have removed the pending lease while the object
         // stream was still in flight. The object cannot become an item now,
-        // so do not leave it billed as an orphan.
-        try { await this.env.SPACE_BUCKET.delete(meta.r2Key); } catch { /* expiry cleanup is the backstop */ }
+        // so do not leave it billed as an orphan. Only a successful delete is
+        // proof that the central lease can close before terminal cleanup.
+        try { await this.env.SPACE_BUCKET.delete(meta.r2Key); }
+        catch { objectProvenGone = false; /* expiry cleanup is the backstop */ }
       }
+      if (objectProvenGone && this.space) await this.releaseQuotaLease(this.space.spaceId, itemId);
       return json({ error: 'Unknown upload.' }, 404);
     }
     if (this.space) this.space.itemSeq = published;
@@ -1222,25 +1544,55 @@ export class Space extends DurableObject<Env> {
     const partBytes = Math.min(state.partSize, state.size - partStart);
     const key = `spaces/${(await this.loadSpace())!.spaceId}/${itemId}/object`;
     const upload = this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId);
+    const metered = this.quotaMeteredStream(request.body, partBytes, itemId);
+    let part: { etag: string };
     try {
-      const part = await upload.uploadPart(partNumber, capStreamBytes(request.body, partBytes));
-      state.parts[partNumber] = part.etag;
-      // uploadPart is outside DO storage. If abort/expire removed the upload
-      // lease while the part was in flight, re-writing the row here would
-      // resurrect it after its item-count reservation had been released.
-      // Persist the etag only when the lease still exists in the same
-      // transaction as the write.
-      const stillLeased = await this.ctx.storage.transaction(async () => {
-        if (!(await this.ctx.storage.get<MultipartState>('upload:' + itemId))) return false;
-        await this.ctx.storage.put('upload:' + itemId, state);
-        return true;
-      });
-      if (!stillLeased) return json({ error: 'Unknown upload.' }, 404);
-      return json({ partNumber, etag: part.etag, uploadedParts: Object.keys(state.parts).length });
+      part = await upload.uploadPart(partNumber, metered.stream);
     } catch (e) {
+      // Only errors raised by the metered input are proof the part could not
+      // have committed: the stream failed before the complete replacement was
+      // accepted. A storage/network error can instead be post-commit ambiguity,
+      // and R2 exposes no per-part head here, so that uncertainty stays charged.
+      if (e instanceof ByteLimitExceededError || e instanceof DirectUploadError) {
+        await this.creditQuotaBytes(itemId, metered.chargedBytes());
+      }
+      if (e instanceof DirectUploadError && e.kind === 'quota') return json({ error: e.message }, 413);
+      if (e instanceof DirectUploadError && e.kind === 'unavailable') return json({ error: e.message }, 503);
       log('part upload failed', itemId, partNumber, e instanceof Error ? e.message : e);
       return json({ error: "That part didn't upload. Retry it." }, 502);
     }
+
+    const newPartBytes = metered.chargedBytes();
+    // uploadPart is outside DO storage. If abort/expire removed the upload
+    // lease while the part was in flight, re-writing the row here would
+    // resurrect it after its item-count reservation had been released. Read
+    // the current row inside the transaction as well: concurrent retries are
+    // atomic replacements, and only that serialization point knows how many
+    // bytes the superseded record accounted for. Once uploadPart has succeeded
+    // the new bytes are retained regardless of a bookkeeping failure here, so
+    // this catch must not credit them away.
+    let recorded: { leased: boolean; priorPartBytes: number; uploadedParts: number };
+    try {
+      recorded = await this.ctx.storage.transaction(async () => {
+        const current = await this.ctx.storage.get<MultipartState>('upload:' + itemId);
+        if (!current) return { leased: false, priorPartBytes: 0, uploadedParts: 0 };
+        const priorPartBytes = current.partBytes?.[partNumber] ?? 0;
+        current.parts[partNumber] = part.etag;
+        if (!current.partBytes) current.partBytes = {};
+        current.partBytes[partNumber] = newPartBytes;
+        await this.ctx.storage.put('upload:' + itemId, current);
+        return { leased: true, priorPartBytes, uploadedParts: Object.keys(current.parts).length };
+      });
+    } catch (e) {
+      log('part bookkeeping failed after bytes were stored', itemId, partNumber, e instanceof Error ? e.message : e);
+      return json({ error: "That part didn't finish saving. Retry it." }, 502);
+    }
+    if (!recorded.leased) return json({ error: 'Unknown upload.' }, 404);
+    // A retry atomically replaces the previous part. The fresh stream charged
+    // its own measured bytes above, so return only the superseded part's bytes
+    // after the replacement record is durable.
+    if (recorded.priorPartBytes > 0) await this.creditQuotaBytes(itemId, recorded.priorPartBytes);
+    return json({ partNumber, etag: part.etag, uploadedParts: recorded.uploadedParts });
   }
 
   private async handleFileComplete(request: Request, participantId: string, now: number): Promise<Response> {
@@ -1250,7 +1602,15 @@ export class Space extends DurableObject<Env> {
     const body = parsed.value;
     const itemId = typeof body.itemId === 'string' ? body.itemId : '';
     const state = await this.ctx.storage.get<MultipartState>('upload:' + itemId);
-    if (!state) return json({ error: 'Unknown upload.' }, 404);
+    if (!state) {
+      // Completion is naturally retried by upload clients. Once the first
+      // completion has published, later duplicates are idempotent success —
+      // not a reason to delete or invalidate the shared object key.
+      const winner = await this.ctx.storage.get<ItemMeta>('item:' + itemId);
+      if (winner && winner.addedBy === participantId) return json({ item: winner });
+      if (winner) return json({ error: 'Unauthorized' }, 401);
+      return json({ error: 'Unknown upload.' }, 404);
+    }
     if (state.addedBy !== participantId) return json({ error: 'Unauthorized' }, 401);
     const key = `spaces/${(await this.loadSpace())!.spaceId}/${itemId}/object`;
     const upload = this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId);
@@ -1293,6 +1653,8 @@ export class Space extends DurableObject<Env> {
             const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
             await this.ctx.storage.put('acct:items', Math.max(0, count - 1));
           });
+          const space = await this.loadSpace();
+          if (space) await this.releaseQuotaLease(space.spaceId, itemId);
         }
         return json({ error: "The file didn't upload completely. Try again." }, 502);
       }
@@ -1314,6 +1676,11 @@ export class Space extends DurableObject<Env> {
         return assigned;
       });
       if (!published) {
+        // A duplicate completion retry can win while this one was inside R2.
+        // The object key is shared, so the loser must not delete the published
+        // winner's object merely because its own lease row disappeared first.
+        const winner = await this.ctx.storage.get<ItemMeta>('item:' + itemId);
+        if (winner) return json({ item: winner });
         try { await this.env.SPACE_BUCKET.delete(key); } catch { /* expiry cleanup retries by prefix ownership metadata elsewhere */ }
         return json({ error: 'Unknown upload.' }, 404);
       }
@@ -1337,7 +1704,16 @@ export class Space extends DurableObject<Env> {
       try {
         const key = `spaces/${(await this.loadSpace())!.spaceId}/${itemId}/object`;
         await this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId).abort();
-      } catch { /* already gone */ }
+      } catch (e) {
+        // Only a genuinely absent multipart session is already clean. A
+        // transient abort failure may leave uploaded parts billable, so the
+        // local lease row and central quota lease must survive for a retry.
+        const message = e instanceof Error ? e.message : String(e);
+        if (!/nosuchupload|not found|does not exist|no such upload/i.test(message)) {
+          log('multipart abort failed; lease retained', itemId, message);
+          return json({ error: "Couldn't cancel that upload. Try again." }, 502);
+        }
+      }
     }
     // A direct DO upload can also be cancelled. Close the lease and delete
     // already streamed chunks in one transaction: afterwards a late chunk
@@ -1510,7 +1886,9 @@ export class Space extends DurableObject<Env> {
     if (outcome && typeof outcome === 'object' && outcome.nextBytes !== null && this.space) {
       this.space.filebytes = outcome.nextBytes;
     }
-    return typeof outcome === 'object' ? outcome.deleted : false;
+    const deleted = typeof outcome === 'object' ? outcome.deleted : false;
+    if (deleted && this.space) await this.releaseQuotaLease(this.space.spaceId, item.id);
+    return deleted;
   }
 
   private async handleSubscribe(request: Request, participantId: string): Promise<Response> {
@@ -1672,6 +2050,31 @@ export class Space extends DurableObject<Env> {
     }
   }
 
+  /** Promptly return every central item lease owned by this space. Rows are
+   *  paged like the rest of cleanup; the central expiry alarm remains the
+   *  backstop if one of these best-effort calls is lost. */
+  private async releaseSpaceQuotaLeases(spaceId: string): Promise<void> {
+    if (!this.quotaEnabled()) return;
+    for (const prefix of ['item:', 'pending:', 'upload:']) {
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await this.ctx.storage.list({ prefix, limit: 100, startAfter: cursor });
+        if (page.size === 0) break;
+        for (const key of page.keys()) {
+          cursor = key;
+          const itemId = key.slice(prefix.length);
+          // A started direct R2 write can still commit after this cleanup's
+          // prefix sweep. Its writer owns the final delete/proof boundary; if
+          // that proof never arrives, the central lease-expiry alarm is safer
+          // than pretending post-commit bytes are impossible.
+          if (itemId && prefix === 'pending:' && await this.ctx.storage.get('upload-started:' + itemId)) continue;
+          if (itemId) await this.releaseQuotaLease(spaceId, itemId);
+        }
+        if (page.size < 100) break;
+      }
+    }
+  }
+
   private async runCleanup() {
     const s = this.space!;
     if (this.env.SPACE_BUCKET) {
@@ -1761,7 +2164,11 @@ export class Space extends DurableObject<Env> {
       await this.ctx.storage.delete(chunkKeys);
       if (fileChunks.size < 16) break;
     }
-    // 4. All DO state — metadata, items, subs, everything.
+    // 4. Return central quota leases before the rows that name them vanish.
+    // Failures are safe: the quota ledger's lease-expiry alarm is the backstop,
+    // while deletion itself must never be held hostage by the accounting path.
+    await this.releaseSpaceQuotaLeases(s.spaceId);
+    // 5. All DO state — metadata, items, subs, everything.
     await this.ctx.storage.deleteAll();
     this.space = null;
     log('space cleaned up', s.spaceId.slice(0, 8));

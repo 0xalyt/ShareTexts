@@ -26,6 +26,7 @@ const SPACE_CONTENT_BYTES_MAX = Number(spaceSource.match(/SPACE_CONTENT_BYTES_MA
 const SPACE_ITEMS_MAX = Number(spaceSource.match(/SPACE_ITEMS_MAX\s*=\s*(\d+)/)?.[1] ?? 500);
 const TEXT_MAX = Number(spaceSource.match(/TEXT_MAX\s*=\s*(\d+)\s*\*\s*1024/)?.[1] ?? 512) * 1024;
 const DIRECT_UPLOAD_MAX = Number(spaceSource.match(/DIRECT_UPLOAD_MAX\s*=\s*(\d+)\s*\*\s*1024\s*\*\s*1024/)?.[1] ?? 90) * 1024 * 1024;
+const SPACE_CHUNK_BYTES = Number(spaceSource.match(/SPACE_CHUNK_BYTES\s*=\s*(\d+)\s*\*\s*1024\s*\*\s*1024/)?.[1] ?? 1) * 1024 * 1024;
 const limitSource = readFileSync(path.join(root, 'worker', 'src', 'limits.ts'), 'utf8');
 const bytesPerOwner = Number(limitSource.match(/bytesPerOwner:\s*(\d+)\s*\*\s*1024\s*\*\s*1024/)?.[1] ?? 512) * 1024 * 1024;
 const idleMs = Number(limitSource.match(/idleMs:\s*(\d+)\s*\*\s*24\s*\*\s*60\s*\*\s*60\s*\*\s*1000/)?.[1] ?? 35) * 24 * 60 * 60 * 1000;
@@ -215,6 +216,789 @@ try {
       && ctx.storage.map.get('acct:items') === 10
       && ctx.storage.map.get('acct:itemseq') === 108,
       `text ${ctx.storage.map.get('acct:textbytes')}, file ${ctx.storage.map.get('acct:filebytes')}, items ${ctx.storage.map.get('acct:items')}`);
+  }
+
+  // ── Cross-space aggregate quota ledger ───────────────────────────────────
+  // The per-space budget alone cannot stop many independent spaces from
+  // multiplying account storage. These proofs use tiny test-only ceilings and
+  // real Registry/Space DO classes: one network cannot sum bytes across spaces,
+  // the global circuit breaker is independent of IP, item leases are released
+  // exactly once, and DO/R2 byte lanes both charge streamed bytes rather than
+  // trusting a declaration.
+  {
+    const makeQuotaWorld = (limits) => {
+      const registryCtx = new FakeCtx();
+      const registry = new Registry(registryCtx, limits);
+      const quotaEnv = { REGISTRY: { idFromName: (name) => name, get: () => registry } };
+      const spawn = async (ip, extraEnv = {}) => {
+        const ctx = new FakeCtx();
+        const space = new Space(ctx, { ...quotaEnv, ...extraEnv });
+        const spaceId = crypto.randomUUID();
+        const call = async (method, tail, { token, body, headers = {}, raw } = {}) => {
+          const init = { method, headers: { 'cf-connecting-ip': ip, ...headers } };
+          if (raw !== undefined) {
+            init.body = raw;
+            if (raw instanceof ReadableStream) init.duplex = 'half';
+          } else if (body !== undefined) {
+            init.body = typeof body === 'string' ? body : JSON.stringify(body);
+            init.headers['content-type'] = 'application/json';
+          }
+          if (token) init.headers.authorization = `Bearer ${token}`;
+          return parse(await space.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+        };
+        const created = await call('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000, name: 'aggregate quota proof' } });
+        return { ctx, space, spaceId, call, created, token: created.body?.token, manageKey: created.body?.manageKey };
+      };
+      return { registryCtx, registry, quotaEnv, spawn };
+    };
+    const leaseKeys = (ctx) => [...ctx.storage.map.keys()].filter((key) => key.startsWith('sq:lease:'));
+    const postText = (space, text) => space.call('POST', '/items/text', { token: space.token, body: { text, kind: 'text' } });
+
+    // Direct ledger proof: open is atomic, release is idempotent, aggregate
+    // rows return to zero, and the raw client IP never becomes durable state.
+    const directWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '4096', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '4096', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '4', SPACE_QUOTA_GLOBAL_ITEMS: '8',
+    });
+    const leaseSpaceId = crypto.randomUUID();
+    const leaseItemId = crypto.randomUUID();
+    const quotaCall = async (world, path, body) => parse(await world.registry.fetch(new Request('https://internal' + path, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })));
+    const opened = await quotaCall(directWorld, '/space-quota/open', {
+      spaceId: leaseSpaceId, itemId: leaseItemId, storage: 'do', bytes: 1000,
+      ip: '203.0.113.10', expiresAt: Date.now() + 60_000,
+    });
+    const globalAfterOpen = directWorld.registryCtx.storage.map.get('sq:global');
+    check('the central space quota lease charges bytes and items atomically',
+      opened.status === 200 && leaseKeys(directWorld.registryCtx).length === 1
+      && globalAfterOpen?.doBytes === 1000 && globalAfterOpen?.items === 1,
+      `status ${opened.status}, rows ${leaseKeys(directWorld.registryCtx).length}, global ${JSON.stringify(globalAfterOpen)}`);
+    check('quota owner state never persists the raw client IP',
+      !JSON.stringify([...directWorld.registryCtx.storage.map.entries()]).includes('203.0.113.10'));
+    const releasedOnce = await quotaCall(directWorld, '/space-quota/release', { spaceId: leaseSpaceId, itemId: leaseItemId });
+    const releasedTwice = await quotaCall(directWorld, '/space-quota/release', { spaceId: leaseSpaceId, itemId: leaseItemId });
+    const globalAfterRelease = directWorld.registryCtx.storage.map.get('sq:global');
+    check('releasing a space quota lease is exact-once',
+      releasedOnce.status === 200 && releasedTwice.status === 200
+      && leaseKeys(directWorld.registryCtx).length === 0
+      && (globalAfterRelease?.doBytes ?? 0) === 0 && (globalAfterRelease?.items ?? 0) === 0,
+      `rows ${leaseKeys(directWorld.registryCtx).length}, global ${JSON.stringify(globalAfterRelease)}`);
+
+    const expiredOpen = await quotaCall(directWorld, '/space-quota/open', {
+      spaceId: leaseSpaceId, itemId: crypto.randomUUID(), storage: 'do', bytes: 10,
+      ip: '203.0.113.10', expiresAt: Date.now() - 1,
+    });
+    if (typeof directWorld.registry.alarm === 'function') await directWorld.registry.alarm();
+    check('the quota ledger alarm sweeps expired leases without a callback from the space',
+      expiredOpen.status === 200 && leaseKeys(directWorld.registryCtx).length === 0
+      && ((directWorld.registryCtx.storage.map.get('sq:global')?.doBytes ?? 0) === 0),
+      `open ${expiredOpen.status}, rows ${leaseKeys(directWorld.registryCtx).length}`);
+
+    // Alarm arming is read-modify-write. Force both concurrent opens to read a
+    // stale empty alarm; without serialization the later lease would overwrite
+    // the earlier deadline and leave that earlier lease without its backstop.
+    const alarmRaceWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '4096', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '4096', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '8', SPACE_QUOTA_GLOBAL_ITEMS: '16',
+    });
+    const earlyExpiry = Date.now() + 60_000;
+    const lateExpiry = earlyExpiry + 60_000;
+    const realGetAlarm = alarmRaceWorld.registryCtx.storage.getAlarm.bind(alarmRaceWorld.registryCtx.storage);
+    alarmRaceWorld.registryCtx.storage.getAlarm = async () => {
+      const value = await realGetAlarm();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return value;
+    };
+    let earlyOpen;
+    let lateOpen;
+    try {
+      const earlyPromise = quotaCall(alarmRaceWorld, '/space-quota/open', {
+        spaceId: crypto.randomUUID(), itemId: crypto.randomUUID(), storage: 'do', bytes: 1,
+        ip: '203.0.113.12', expiresAt: earlyExpiry,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      const latePromise = quotaCall(alarmRaceWorld, '/space-quota/open', {
+        spaceId: crypto.randomUUID(), itemId: crypto.randomUUID(), storage: 'do', bytes: 1,
+        ip: '203.0.113.12', expiresAt: lateExpiry,
+      });
+      [earlyOpen, lateOpen] = await Promise.all([earlyPromise, latePromise]);
+    } finally {
+      alarmRaceWorld.registryCtx.storage.getAlarm = realGetAlarm;
+    }
+    check('concurrent quota opens preserve the earliest lease-expiry alarm',
+      earlyOpen?.status === 200 && lateOpen?.status === 200
+      && alarmRaceWorld.registryCtx.storage.alarm === earlyExpiry,
+      `early ${earlyOpen?.status}, late ${lateOpen?.status}, alarm ${alarmRaceWorld.registryCtx.storage.alarm}, expected ${earlyExpiry}`);
+
+    // Rows created before this enforcement wave do not gain a central lease
+    // retroactively. They remain under their original per-space caps and age
+    // out within the maximum seven-day space lifetime.
+    const legacySpace = await directWorld.spawn('203.0.113.11');
+    const legacyState = legacySpace.ctx.storage.map.get('space');
+    delete legacyState.quotaV;
+    legacySpace.ctx.storage.map.set('space', legacyState);
+    legacySpace.space = legacyState;
+    const legacyOne = await postText(legacySpace, 'legacy-one');
+    const legacyTwo = await postText(legacySpace, 'legacy-two');
+    check('pre-upgrade spaces keep their original local-cap contract without central leases',
+      legacyOne.status === 200 && legacyTwo.status === 200 && leaseKeys(directWorld.registryCtx).length === 0,
+      `${legacyOne.status}/${legacyTwo.status}, rows ${leaseKeys(directWorld.registryCtx).length}`);
+
+    // Per-IP bytes are cumulative across otherwise independent spaces.
+    const ipWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '1536', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const ipA1 = await ipWorld.spawn('198.51.100.1');
+    const ipA2 = await ipWorld.spawn('198.51.100.1');
+    const firstBig = await postText(ipA1, 'x'.repeat(1000));
+    const overIpBytes = await postText(ipA2, 'x'.repeat(600));
+    check('per-IP aggregate DO bytes reject across separate spaces',
+      firstBig.status === 200 && overIpBytes.status === 413,
+      `first ${firstBig.status}, second ${overIpBytes.status}`);
+    const firstId = firstBig.body?.item?.id;
+    await ipA1.call('DELETE', `/items/${firstId}`, { token: ipA1.token });
+    const afterIpRelease = await postText(ipA2, 'x'.repeat(600));
+    check('deleting a space item releases the per-IP byte budget',
+      afterIpRelease.status === 200,
+      `status ${afterIpRelease.status}`);
+
+    // The global circuit breaker is independent of source IP: distributed
+    // clients cannot multiply the account-level storage ceiling.
+    const globalWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '2048', SPACE_QUOTA_GLOBAL_DO_BYTES: '2048',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const g1 = await globalWorld.spawn('192.0.2.1');
+    const g2 = await globalWorld.spawn('192.0.2.2');
+    const g3 = await globalWorld.spawn('192.0.2.3');
+    const ga = await postText(g1, 'a'.repeat(1000));
+    const gb = await postText(g2, 'b'.repeat(1000));
+    const gc = await postText(g3, 'c'.repeat(100));
+    check('the global aggregate byte circuit breaker rejects distributed growth',
+      ga.status === 200 && gb.status === 200 && gc.status === 413,
+      `${ga.status}/${gb.status}/${gc.status}`);
+    await g1.call('DELETE', `/items/${ga.body?.item?.id}`, { token: g1.token });
+    const gcAfterRelease = await postText(g3, 'c'.repeat(100));
+    check('global aggregate byte budget is reclaimed after deletion',
+      gcAfterRelease.status === 200,
+      `status ${gcAfterRelease.status}`);
+
+    // Logical item rows are quota objects too: an unfinished upload may not
+    // squat unlimited item slots even before its first byte arrives.
+    const itemWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '1', SPACE_QUOTA_GLOBAL_ITEMS: '10',
+    });
+    const itemSpace = await itemWorld.spawn('198.51.100.20');
+    const stagedFile = await itemSpace.call('POST', '/items/file/init', {
+      token: itemSpace.token, body: { name: 'lease.bin', mime: 'application/octet-stream', size: 64 },
+    });
+    const itemDenied = await postText(itemSpace, 'x');
+    check('an unfinished upload consumes the per-IP aggregate item quota',
+      stagedFile.status === 200 && itemDenied.status === 413,
+      `init ${stagedFile.status}, text ${itemDenied.status}`);
+    await itemSpace.call('POST', `/items/file/abort?itemId=${stagedFile.body?.itemId}`, { token: itemSpace.token });
+    const itemAfterAbort = await postText(itemSpace, 'x');
+    check('aborting an unfinished upload releases the aggregate item quota',
+      itemAfterAbort.status === 200,
+      `status ${itemAfterAbort.status}`);
+
+    // DO-native file chunks are metered as bytes actually stream, not as a
+    // trusted whole-file declaration at init time.
+    const fileWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '1536', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const fileSpace = await fileWorld.spawn('198.51.100.30');
+    const fileInit = await fileSpace.call('POST', '/items/file/init', {
+      token: fileSpace.token, body: { name: 'metered.bin', mime: 'application/octet-stream', size: 900 },
+    });
+    const filePut = await fileSpace.call('PUT', `/items/file/direct?itemId=${fileInit.body?.itemId}`, {
+      token: fileSpace.token, raw: new Uint8Array(900), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const textAfterFile = await postText(fileSpace, 'y'.repeat(700));
+    check('streamed DO file bytes count toward the aggregate byte quota',
+      fileInit.status === 200 && filePut.status === 200 && textAfterFile.status === 413,
+      `init ${fileInit.status}, put ${filePut.status}, text ${textAfterFile.status}`);
+
+    // Mid-stream accounting outages are retryable service unavailability, not
+    // corruption in the user's file. The status contract has to preserve that
+    // distinction for resume logic and honest client copy.
+    const outageWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const baseRegistryBinding = outageWorld.quotaEnv.REGISTRY;
+    const outageRegistry = {
+      idFromName: baseRegistryBinding.idFromName,
+      get: (name) => {
+        const stub = baseRegistryBinding.get(name);
+        return {
+          fetch: (request) => new URL(request.url).pathname === '/space-quota/charge'
+            ? Promise.reject(new Error('injected quota outage'))
+            : stub.fetch(request),
+        };
+      },
+    };
+    const outageSpace = await outageWorld.spawn('198.51.100.34', { REGISTRY: outageRegistry });
+    const outageInit = await outageSpace.call('POST', '/items/file/init', {
+      token: outageSpace.token, body: { name: 'outage.bin', mime: 'application/octet-stream', size: 900 },
+    });
+    const outagePut = await outageSpace.call('PUT', `/items/file/direct?itemId=${outageInit.body?.itemId}`, {
+      token: outageSpace.token, raw: new Uint8Array(900), headers: { 'content-type': 'application/octet-stream' },
+    });
+    check('a mid-stream quota outage returns retryable service unavailability',
+      outageInit.status === 200 && outagePut.status === 503,
+      `init ${outageInit.status}, put ${outagePut.status}`);
+
+    // A central charge is not a punishment for a write the space never stored.
+    // Force the local byte cap to reject the first attempt after charging, then
+    // restore the local counter: the honest retry must fit the same aggregate
+    // budget instead of paying for phantom bytes twice.
+    const retryWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '1000', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const retrySpace = await retryWorld.spawn('198.51.100.31');
+    const retryInit = await retrySpace.call('POST', '/items/file/init', {
+      token: retrySpace.token, body: { name: 'retry.bin', mime: 'application/octet-stream', size: 900 },
+    });
+    const retryItemId = retryInit.body?.itemId;
+    await retrySpace.ctx.storage.put('acct:filebytes', SPACE_CONTENT_BYTES_MAX);
+    const retryRejected = await retrySpace.call('PUT', `/items/file/direct?itemId=${retryItemId}`, {
+      token: retrySpace.token, raw: new Uint8Array(900), headers: { 'content-type': 'application/octet-stream' },
+    });
+    await retrySpace.ctx.storage.put('acct:filebytes', 0);
+    const retryAccepted = await retrySpace.call('PUT', `/items/file/direct?itemId=${retryItemId}`, {
+      token: retrySpace.token, raw: new Uint8Array(900), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const retryGlobal = retryWorld.registryCtx.storage.map.get('sq:global');
+    check('a failed DO upload does not strand aggregate bytes against its retry',
+      retryRejected.status === 413 && retryAccepted.status === 200 && retryGlobal?.doBytes === 900,
+      `first ${retryRejected.status}, retry ${retryAccepted.status}, doBytes ${retryGlobal?.doBytes}`);
+
+    // Infrastructure can fail after the central reservation succeeds but
+    // before the local transaction commits. That uncertainty must still not
+    // become a permanent phantom charge when the chunk demonstrably did not
+    // commit; the retry proves the reservation was returned.
+    const crashWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '1000', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const crashSpace = await crashWorld.spawn('198.51.100.33');
+    const crashInit = await crashSpace.call('POST', '/items/file/init', {
+      token: crashSpace.token, body: { name: 'crash.bin', mime: 'application/octet-stream', size: 900 },
+    });
+    const crashItemId = crashInit.body?.itemId;
+    const originalTransaction = crashSpace.ctx.storage.transaction.bind(crashSpace.ctx.storage);
+    let failTransaction = true;
+    crashSpace.ctx.storage.transaction = async (fn) => {
+      if (failTransaction) {
+        failTransaction = false;
+        throw new Error('injected storage transaction failure');
+      }
+      return originalTransaction(fn);
+    };
+    const crashedPut = await crashSpace.call('PUT', `/items/file/direct?itemId=${crashItemId}`, {
+      token: crashSpace.token, raw: new Uint8Array(900), headers: { 'content-type': 'application/octet-stream' },
+    });
+    crashSpace.ctx.storage.transaction = originalTransaction;
+    const crashRetry = await crashSpace.call('PUT', `/items/file/direct?itemId=${crashItemId}`, {
+      token: crashSpace.token, raw: new Uint8Array(900), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const crashGlobal = crashWorld.registryCtx.storage.map.get('sq:global');
+    check('a DO transaction crash does not strand aggregate bytes against its retry',
+      crashedPut.status === 502 && crashRetry.status === 200 && crashGlobal?.doBytes === 900,
+      `crash ${crashedPut.status}, retry ${crashRetry.status}, doBytes ${crashGlobal?.doBytes}`);
+
+    // A truncated multi-chunk upload has already committed its first chunk
+    // before the short body is discovered. Cleanup removes that partial data
+    // locally; it must also return the same measured bytes centrally so the
+    // honest retry is not charged for phantom chunks.
+    const partialSize = SPACE_CHUNK_BYTES + 100;
+    const partialWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: String(partialSize + 50), SPACE_QUOTA_GLOBAL_DO_BYTES: '8388608',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const partialSpace = await partialWorld.spawn('198.51.100.32');
+    const partialInit = await partialSpace.call('POST', '/items/file/init', {
+      token: partialSpace.token, body: { name: 'partial.bin', mime: 'application/octet-stream', size: partialSize },
+    });
+    const partialItemId = partialInit.body?.itemId;
+    const truncated = await partialSpace.call('PUT', `/items/file/direct?itemId=${partialItemId}`, {
+      token: partialSpace.token, raw: new Uint8Array(SPACE_CHUNK_BYTES), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const partialChunksLeft = [...partialSpace.ctx.storage.map.keys()].filter((key) => key.startsWith(`fchunk:${partialItemId}:`)).length;
+    const partialRetry = await partialSpace.call('PUT', `/items/file/direct?itemId=${partialItemId}`, {
+      token: partialSpace.token, raw: new Uint8Array(partialSize), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const partialGlobal = partialWorld.registryCtx.storage.map.get('sq:global');
+    check('truncated DO cleanup returns partial aggregate bytes before retry',
+      truncated.status === 400 && partialChunksLeft === 0 && partialRetry.status === 200 && partialGlobal?.doBytes === partialSize,
+      `truncated ${truncated.status}, chunks ${partialChunksLeft}, retry ${partialRetry.status}, doBytes ${partialGlobal?.doBytes}`);
+
+    // R2 lanes are separate because their cost model differs from DO storage,
+    // but bytes still charge before the object stream is allowed through.
+    const objects = new Map();
+    const multipartParts = new Map();
+    let storeThenFailNextPart = false;
+    let storeThenFailNextPut = false;
+    let failNextAbort = false;
+    let failNextDelete = false;
+    let putGate = null;
+    let partGate = null;
+    let completeGate = null;
+    const completeSizes = new Map();
+    const finishMultipartComplete = (key) => {
+      const size = completeSizes.get(key) ?? 1;
+      objects.set(key, { size });
+      return { key, size };
+    };
+    const bucket = {
+      put: async (key, body) => {
+        const bytes = await new Response(body).arrayBuffer();
+        if (putGate) await putGate;
+        objects.set(key, { size: bytes.byteLength });
+        if (storeThenFailNextPut) {
+          storeThenFailNextPut = false;
+          throw new Error('injected post-store object failure');
+        }
+        return { key, size: bytes.byteLength };
+      },
+      head: async (key) => objects.has(key) ? { key, size: objects.get(key).size } : null,
+      list: async ({ prefix = '', limit = 1000 } = {}) => ({
+        objects: [...objects.keys()].filter((key) => key.startsWith(prefix)).sort().slice(0, limit).map((key) => ({ key, size: objects.get(key).size })),
+        truncated: false,
+        cursor: undefined,
+      }),
+      delete: async (keys) => {
+        if (failNextDelete) {
+          failNextDelete = false;
+          throw new Error('injected transient object delete failure');
+        }
+        for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
+      },
+      createMultipartUpload: async (key) => {
+        const uploadId = crypto.randomUUID();
+        return {
+          key,
+          uploadId,
+          uploadPart: async (partNumber, body) => {
+            const bytes = await new Response(body).arrayBuffer();
+            if (partGate) await partGate;
+            multipartParts.set(`${key}:${partNumber}`, bytes.byteLength);
+            if (storeThenFailNextPart) {
+              storeThenFailNextPart = false;
+              throw new Error('injected post-store part failure');
+            }
+            return { etag: `etag-${partNumber}` };
+          },
+          complete: async () => {
+            if (completeGate) await completeGate;
+            return finishMultipartComplete(key);
+          },
+          abort: async () => {
+            if (failNextAbort) {
+              failNextAbort = false;
+              throw new Error('injected transient abort failure');
+            }
+            for (const partKey of [...multipartParts.keys()]) if (partKey.startsWith(key + ':')) multipartParts.delete(partKey);
+          },
+        };
+      },
+      resumeMultipartUpload: (key) => ({
+        uploadPart: async (partNumber, body) => {
+          const bytes = await new Response(body).arrayBuffer();
+          if (partGate) await partGate;
+          multipartParts.set(`${key}:${partNumber}`, bytes.byteLength);
+          if (storeThenFailNextPart) {
+            storeThenFailNextPart = false;
+            throw new Error('injected post-store part failure');
+          }
+          return { etag: `etag-${partNumber}` };
+        },
+        complete: async () => {
+          if (completeGate) await completeGate;
+          return finishMultipartComplete(key);
+        },
+        abort: async () => {
+          if (failNextAbort) {
+            failNextAbort = false;
+            throw new Error('injected transient abort failure');
+          }
+          for (const partKey of [...multipartParts.keys()]) if (partKey.startsWith(key + ':')) multipartParts.delete(partKey);
+        },
+      }),
+    };
+    const r2World = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '1536', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const r2Space = await r2World.spawn('198.51.100.40', { SPACE_BUCKET: bucket });
+    const r2Init = await r2Space.call('POST', '/items/file/init', {
+      token: r2Space.token, body: { name: 'r2-one.bin', mime: 'application/octet-stream', size: 900 },
+    });
+    const r2Put = await r2Space.call('PUT', `/items/file/direct?itemId=${r2Init.body?.itemId}`, {
+      token: r2Space.token, raw: new Uint8Array(900), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const r2SecondInit = await r2Space.call('POST', '/items/file/init', {
+      token: r2Space.token, body: { name: 'r2-two.bin', mime: 'application/octet-stream', size: 700 },
+    });
+    const r2SecondKey = `spaces/${r2Space.spaceId}/${r2SecondInit.body?.itemId}/object`;
+    const r2SecondPut = await r2Space.call('PUT', `/items/file/direct?itemId=${r2SecondInit.body?.itemId}`, {
+      token: r2Space.token, raw: new Uint8Array(700), headers: { 'content-type': 'application/octet-stream' },
+    });
+    check('streamed R2 bytes enforce their own aggregate lane before publication',
+      r2Put.status === 200 && r2SecondInit.status === 200 && r2SecondPut.status === 413 && !objects.has(r2SecondKey),
+      `first ${r2Put.status}, second ${r2SecondPut.status}, object ${objects.has(r2SecondKey)}`);
+
+    // A size-mismatch object is deleted before the uploader retries. Its
+    // failed attempt must not keep aggregate bytes: the exact retry should
+    // leave the lease at the one object actually stored.
+    const r2RetryWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '1000', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const r2RetrySpace = await r2RetryWorld.spawn('198.51.100.41', { SPACE_BUCKET: bucket });
+    const r2RetryInit = await r2RetrySpace.call('POST', '/items/file/init', {
+      token: r2RetrySpace.token, body: { name: 'r2-retry.bin', mime: 'application/octet-stream', size: 8 },
+    });
+    const r2RetryItemId = r2RetryInit.body?.itemId;
+    const shortPut = await r2RetrySpace.call('PUT', `/items/file/direct?itemId=${r2RetryItemId}`, {
+      token: r2RetrySpace.token, raw: new Uint8Array(7), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const exactRetry = await r2RetrySpace.call('PUT', `/items/file/direct?itemId=${r2RetryItemId}`, {
+      token: r2RetrySpace.token, raw: new Uint8Array(8), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const r2RetryGlobal = r2RetryWorld.registryCtx.storage.map.get('sq:global');
+    check('a deleted size-mismatch R2 object releases its aggregate bytes before retry',
+      shortPut.status === 502 && exactRetry.status === 200 && r2RetryGlobal?.r2Bytes === 8,
+      `short ${shortPut.status}, retry ${exactRetry.status}, r2Bytes ${r2RetryGlobal?.r2Bytes}`);
+
+    // A storage response can fail after the backing store accepted the write.
+    // That ambiguity is not proof of deletion: conservative accounting must
+    // keep the bytes charged rather than opening an undercounting hole.
+    const ambiguousWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const ambiguousSpace = await ambiguousWorld.spawn('198.51.100.42', { SPACE_BUCKET: bucket });
+    const ambiguousInit = await ambiguousSpace.call('POST', '/items/file/init', {
+      token: ambiguousSpace.token, body: { name: 'ambiguous.bin', mime: 'application/octet-stream', size: 8 },
+    });
+    const ambiguousItemId = ambiguousInit.body?.itemId;
+    storeThenFailNextPut = true;
+    const ambiguousPut = await ambiguousSpace.call('PUT', `/items/file/direct?itemId=${ambiguousItemId}`, {
+      token: ambiguousSpace.token, raw: new Uint8Array(8), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const ambiguousKey = `spaces/${ambiguousSpace.spaceId}/${ambiguousItemId}/object`;
+    const ambiguousGlobal = ambiguousWorld.registryCtx.storage.map.get('sq:global');
+    check('an ambiguous direct R2 failure keeps bytes charged while the object exists',
+      ambiguousPut.status === 502 && objects.has(ambiguousKey) && ambiguousGlobal?.r2Bytes === 8,
+      `put ${ambiguousPut.status}, object ${objects.has(ambiguousKey)}, r2Bytes ${ambiguousGlobal?.r2Bytes}`);
+
+    const ambiguousPartWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: String(DIRECT_UPLOAD_MAX + SPACE_CHUNK_BYTES), SPACE_QUOTA_GLOBAL_R2_BYTES: String(DIRECT_UPLOAD_MAX + SPACE_CHUNK_BYTES),
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const ambiguousPartSpace = await ambiguousPartWorld.spawn('198.51.100.43', { SPACE_BUCKET: bucket });
+    const ambiguousPartInit = await ambiguousPartSpace.call('POST', '/items/file/init', {
+      token: ambiguousPartSpace.token, body: { name: 'ambiguous-part.bin', mime: 'application/octet-stream', size: DIRECT_UPLOAD_MAX + 1 },
+    });
+    const ambiguousPartItemId = ambiguousPartInit.body?.itemId;
+    const ambiguousPartSize = Number(ambiguousPartInit.body?.partSize ?? 0);
+    storeThenFailNextPart = true;
+    const ambiguousPartPut = await ambiguousPartSpace.call('PUT', `/items/file/part?itemId=${ambiguousPartItemId}&partNumber=1`, {
+      token: ambiguousPartSpace.token, raw: new Uint8Array(ambiguousPartSize), headers: { 'content-type': 'application/octet-stream' },
+    });
+    const ambiguousPartKey = `spaces/${ambiguousPartSpace.spaceId}/${ambiguousPartItemId}/object:1`;
+    const ambiguousPartGlobal = ambiguousPartWorld.registryCtx.storage.map.get('sq:global');
+    check('an ambiguous multipart failure keeps bytes charged while the part exists',
+      ambiguousPartPut.status === 502 && multipartParts.get(ambiguousPartKey) === ambiguousPartSize
+      && ambiguousPartGlobal?.r2Bytes === ambiguousPartSize,
+      `put ${ambiguousPartPut.status}, part ${multipartParts.get(ambiguousPartKey)}, r2Bytes ${ambiguousPartGlobal?.r2Bytes}`);
+
+    // Concurrent retries of the same multipart part atomically replace one
+    // object-store part. The second success must credit the superseded byte
+    // record exactly once instead of charging both copies forever.
+    const partRaceWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: String((DIRECT_UPLOAD_MAX + SPACE_CHUNK_BYTES) * 2), SPACE_QUOTA_GLOBAL_R2_BYTES: String((DIRECT_UPLOAD_MAX + SPACE_CHUNK_BYTES) * 2),
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const partRaceSpace = await partRaceWorld.spawn('198.51.100.49', { SPACE_BUCKET: bucket });
+    const partRaceInit = await partRaceSpace.call('POST', '/items/file/init', {
+      token: partRaceSpace.token, body: { name: 'part-race.bin', mime: 'application/octet-stream', size: DIRECT_UPLOAD_MAX + 1 },
+    });
+    const partRaceItemId = partRaceInit.body?.itemId;
+    const partRaceSize = Number(partRaceInit.body?.partSize ?? 0);
+    let releasePartRace;
+    partGate = new Promise((resolve) => { releasePartRace = resolve; });
+    // Real DO storage returns stored-object copies rather than shared object
+    // references. Clone reads here so the regression measures the production
+    // interleaving instead of accidentally sharing one in-memory lease object.
+    const realPartRaceGet = partRaceSpace.ctx.storage.get.bind(partRaceSpace.ctx.storage);
+    partRaceSpace.ctx.storage.get = async (key) => structuredClone(await realPartRaceGet(key));
+    let firstPart;
+    let secondPart;
+    try {
+      const firstPartPromise = partRaceSpace.call('PUT', `/items/file/part?itemId=${partRaceItemId}&partNumber=1`, {
+        token: partRaceSpace.token, raw: new Uint8Array(partRaceSize), headers: { 'content-type': 'application/octet-stream' },
+      });
+      const secondPartPromise = partRaceSpace.call('PUT', `/items/file/part?itemId=${partRaceItemId}&partNumber=1`, {
+        token: partRaceSpace.token, raw: new Uint8Array(partRaceSize), headers: { 'content-type': 'application/octet-stream' },
+      });
+      for (let i = 0; i < 80 && partRaceWorld.registryCtx.storage.map.get('sq:global')?.r2Bytes !== partRaceSize * 2; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      releasePartRace();
+      [firstPart, secondPart] = await Promise.all([firstPartPromise, secondPartPromise]);
+    } finally {
+      partRaceSpace.ctx.storage.get = realPartRaceGet;
+    }
+    partGate = null;
+    const partRaceGlobal = partRaceWorld.registryCtx.storage.map.get('sq:global');
+    check('overlapping multipart part retries charge only the surviving replacement',
+      firstPart.status === 200 && secondPart.status === 200
+      && partRaceGlobal?.r2Bytes === partRaceSize,
+      `first ${firstPart.status}, second ${secondPart.status}, r2Bytes ${partRaceGlobal?.r2Bytes}, expected ${partRaceSize}`);
+
+    // A retry can overlap the original slow upload. Whichever request reaches
+    // publication first owns the same object key; the loser must recognize the
+    // published item rather than deleting that object from underneath it.
+    const raceWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const raceSpace = await raceWorld.spawn('198.51.100.44', { SPACE_BUCKET: bucket });
+    const raceInit = await raceSpace.call('POST', '/items/file/init', {
+      token: raceSpace.token, body: { name: 'race.bin', mime: 'application/octet-stream', size: 8 },
+    });
+    const raceItemId = raceInit.body?.itemId;
+    let slowController;
+    const slowBody = new ReadableStream({
+      start(controller) {
+        slowController = controller;
+        controller.enqueue(new Uint8Array(8));
+      },
+    });
+    const slowPutPromise = raceSpace.call('PUT', `/items/file/direct?itemId=${raceItemId}`, {
+      token: raceSpace.token, raw: slowBody, headers: { 'content-type': 'application/octet-stream' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const fastPut = await raceSpace.call('PUT', `/items/file/direct?itemId=${raceItemId}`, {
+      token: raceSpace.token, raw: new Uint8Array(8), headers: { 'content-type': 'application/octet-stream' },
+    });
+    slowController.close();
+    const slowPut = await slowPutPromise;
+    const raceKey = `spaces/${raceSpace.spaceId}/${raceItemId}/object`;
+    check('an overlapping direct retry cannot delete the object published by its twin',
+      fastPut.status === 200 && slowPut.status === 200 && objects.has(raceKey),
+      `fast ${fastPut.status}, slow ${slowPut.status}, object ${objects.has(raceKey)}`);
+
+    // DO-backed direct retries share deterministic chunk keys too. If the
+    // slower twin fails after the faster twin published, its partial-upload
+    // cleanup must not delete the published file's chunks.
+    const doRaceWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const doRaceSpace = await doRaceWorld.spawn('198.51.100.51');
+    const doRaceInit = await doRaceSpace.call('POST', '/items/file/init', {
+      token: doRaceSpace.token, body: { name: 'do-race.bin', mime: 'application/octet-stream', size: 8 },
+    });
+    const doRaceItemId = doRaceInit.body?.itemId;
+    let slowDoController;
+    const slowDoBody = new ReadableStream({
+      start(controller) {
+        slowDoController = controller;
+        controller.enqueue(new Uint8Array(8));
+      },
+    });
+    const slowDoPromise = doRaceSpace.call('PUT', `/items/file/direct?itemId=${doRaceItemId}`, {
+      token: doRaceSpace.token, raw: slowDoBody, headers: { 'content-type': 'application/octet-stream' },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const fastDoPut = await doRaceSpace.call('PUT', `/items/file/direct?itemId=${doRaceItemId}`, {
+      token: doRaceSpace.token, raw: new Uint8Array(8), headers: { 'content-type': 'application/octet-stream' },
+    });
+    slowDoController.error(new Error('injected client reset'));
+    const slowDoPut = await slowDoPromise;
+    check('a failed overlapping DO retry cannot delete the chunks published by its twin',
+      fastDoPut.status === 200 && slowDoPut.status !== 200
+      && doRaceSpace.ctx.storage.map.has('item:' + doRaceItemId)
+      && doRaceSpace.ctx.storage.map.has(`fchunk:${doRaceItemId}:0`),
+      `fast ${fastDoPut.status}, slow ${slowDoPut.status}, item ${doRaceSpace.ctx.storage.map.has('item:' + doRaceItemId)}, chunk ${doRaceSpace.ctx.storage.map.has(`fchunk:${doRaceItemId}:0`)}`);
+
+    // A direct R2 object is atomic, but it can commit after the client body
+    // has finished while the abort request is already in flight. If deleting
+    // that orphan then fails, the central lease must still be there to account
+    // for the retained bytes; abort must not make post-commit storage invisible.
+    const abortDirectWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const abortDirectSpace = await abortDirectWorld.spawn('198.51.100.47', { SPACE_BUCKET: bucket });
+    const abortDirectInit = await abortDirectSpace.call('POST', '/items/file/init', {
+      token: abortDirectSpace.token, body: { name: 'abort-direct.bin', mime: 'application/octet-stream', size: 8 },
+    });
+    const abortDirectItemId = abortDirectInit.body?.itemId;
+    const abortDirectKey = `spaces/${abortDirectSpace.spaceId}/${abortDirectItemId}/object`;
+    let releaseDirectPut;
+    putGate = new Promise((resolve) => { releaseDirectPut = resolve; });
+    const abortDirectPutPromise = abortDirectSpace.call('PUT', `/items/file/direct?itemId=${abortDirectItemId}`, {
+      token: abortDirectSpace.token, raw: new Uint8Array(8), headers: { 'content-type': 'application/octet-stream' },
+    });
+    for (let i = 0; i < 50 && abortDirectWorld.registryCtx.storage.map.get('sq:global')?.r2Bytes !== 8; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    const abortDirectAbort = await abortDirectSpace.call('POST', `/items/file/abort?itemId=${abortDirectItemId}`, { token: abortDirectSpace.token });
+    failNextDelete = true;
+    releaseDirectPut();
+    const abortDirectPut = await abortDirectPutPromise;
+    putGate = null;
+    const abortDirectGlobal = abortDirectWorld.registryCtx.storage.map.get('sq:global');
+    check('an abort racing a committing direct R2 object cannot orphan bytes outside the ledger',
+      abortDirectAbort.status === 200 && abortDirectPut.status === 404 && objects.has(abortDirectKey)
+      && leaseKeys(abortDirectWorld.registryCtx).length === 1
+      && abortDirectGlobal?.r2Bytes === 8 && abortDirectGlobal?.items === 1,
+      `abort ${abortDirectAbort.status}, put ${abortDirectPut.status}, object ${objects.has(abortDirectKey)}, leases ${leaseKeys(abortDirectWorld.registryCtx).length}, global ${JSON.stringify(abortDirectGlobal)}`);
+
+    // Terminal cleanup has the same post-commit race: it can sweep the prefix
+    // before an already-streaming direct object commits. Started uploads keep
+    // their central lease unless the writer later proves the orphan deleted.
+    const cleanupRaceWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const cleanupRaceSpace = await cleanupRaceWorld.spawn('198.51.100.48', { SPACE_BUCKET: bucket });
+    const cleanupRaceInit = await cleanupRaceSpace.call('POST', '/items/file/init', {
+      token: cleanupRaceSpace.token, body: { name: 'cleanup-race.bin', mime: 'application/octet-stream', size: 8 },
+    });
+    const cleanupRaceItemId = cleanupRaceInit.body?.itemId;
+    const cleanupRaceKey = `spaces/${cleanupRaceSpace.spaceId}/${cleanupRaceItemId}/object`;
+    let releaseCleanupPut;
+    putGate = new Promise((resolve) => { releaseCleanupPut = resolve; });
+    const cleanupRacePutPromise = cleanupRaceSpace.call('PUT', `/items/file/direct?itemId=${cleanupRaceItemId}`, {
+      token: cleanupRaceSpace.token, raw: new Uint8Array(8), headers: { 'content-type': 'application/octet-stream' },
+    });
+    for (let i = 0; i < 50 && cleanupRaceWorld.registryCtx.storage.map.get('sq:global')?.r2Bytes !== 8; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await cleanupRaceSpace.call('POST', '/close', { token: cleanupRaceSpace.manageKey });
+    await cleanupRaceSpace.space.alarm();
+    failNextDelete = true;
+    releaseCleanupPut();
+    const cleanupRacePut = await cleanupRacePutPromise;
+    putGate = null;
+    const cleanupRaceGlobal = cleanupRaceWorld.registryCtx.storage.map.get('sq:global');
+    check('space cleanup cannot release the lease for a direct object that commits afterward',
+      cleanupRacePut.status === 404 && objects.has(cleanupRaceKey)
+      && leaseKeys(cleanupRaceWorld.registryCtx).length === 1
+      && cleanupRaceGlobal?.r2Bytes === 8 && cleanupRaceGlobal?.items === 1,
+      `put ${cleanupRacePut.status}, object ${objects.has(cleanupRaceKey)}, leases ${leaseKeys(cleanupRaceWorld.registryCtx).length}, global ${JSON.stringify(cleanupRaceGlobal)}`);
+
+    // Multipart completion has the same twin-retry race at its publication
+    // transaction. The losing completion must recognize the winner, not delete
+    // the object that the winning completion just made visible.
+    const completeRaceWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: String(DIRECT_UPLOAD_MAX + SPACE_CHUNK_BYTES), SPACE_QUOTA_GLOBAL_R2_BYTES: String(DIRECT_UPLOAD_MAX + SPACE_CHUNK_BYTES),
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const completeRaceSpace = await completeRaceWorld.spawn('198.51.100.45', { SPACE_BUCKET: bucket });
+    const completeRaceInit = await completeRaceSpace.call('POST', '/items/file/init', {
+      token: completeRaceSpace.token, body: { name: 'complete-race.bin', mime: 'application/octet-stream', size: DIRECT_UPLOAD_MAX + 1 },
+    });
+    const completeRaceItemId = completeRaceInit.body?.itemId;
+    const completeRaceKey = `spaces/${completeRaceSpace.spaceId}/${completeRaceItemId}/object`;
+    const completeRaceLease = completeRaceSpace.ctx.storage.map.get('upload:' + completeRaceItemId);
+    const completeRacePartCount = Math.ceil((completeRaceLease?.size ?? 1) / (completeRaceLease?.partSize ?? 1));
+    for (let n = 1; n <= completeRacePartCount; n++) {
+      completeRaceLease.parts[n] = 'fake-etag';
+      completeRaceLease.partBytes[n] = completeRaceLease.partSize;
+    }
+    completeRaceSpace.ctx.storage.map.set('upload:' + completeRaceItemId, completeRaceLease);
+    completeSizes.set(completeRaceKey, DIRECT_UPLOAD_MAX + 1);
+    let releaseCompleteRace;
+    completeGate = new Promise((resolve) => { releaseCompleteRace = resolve; });
+    const completeBody = { itemId: completeRaceItemId, parts: Array.from({ length: completeRacePartCount }, (_, i) => ({ partNumber: i + 1, etag: 'fake-etag' })) };
+    const firstCompletePromise = completeRaceSpace.call('POST', '/items/file/complete', { token: completeRaceSpace.token, body: completeBody });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const secondCompletePromise = completeRaceSpace.call('POST', '/items/file/complete', { token: completeRaceSpace.token, body: completeBody });
+    releaseCompleteRace();
+    const [firstComplete, secondComplete] = await Promise.all([firstCompletePromise, secondCompletePromise]);
+    completeGate = null;
+    check('an overlapping multipart completion cannot delete the object published by its twin',
+      firstComplete.status === 200 && secondComplete.status === 200 && objects.has(completeRaceKey),
+      `first ${firstComplete.status}, second ${secondComplete.status}, object ${objects.has(completeRaceKey)}, item ${completeRaceSpace.ctx.storage.map.has('item:' + completeRaceItemId)}`);
+
+    // Abort is destructive only after R2 proves the multipart session is gone.
+    // A transient abort failure must keep the upload row and central lease so
+    // billable parts cannot become invisible to the aggregate ledger.
+    const abortWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '20', SPACE_QUOTA_GLOBAL_ITEMS: '50',
+    });
+    const abortSpace = await abortWorld.spawn('198.51.100.46', { SPACE_BUCKET: bucket });
+    const abortInit = await abortSpace.call('POST', '/items/file/init', {
+      token: abortSpace.token, body: { name: 'abort-failure.bin', mime: 'application/octet-stream', size: DIRECT_UPLOAD_MAX + 1 },
+    });
+    const abortItemId = abortInit.body?.itemId;
+    const abortCharge = await quotaCall(abortWorld, '/space-quota/charge', {
+      spaceId: abortSpace.spaceId, itemId: abortItemId, bytes: 100,
+    });
+    failNextAbort = true;
+    const failedAbort = await abortSpace.call('POST', `/items/file/abort?itemId=${abortItemId}`, { token: abortSpace.token });
+    const failedAbortGlobal = abortWorld.registryCtx.storage.map.get('sq:global');
+    const leaseAfterFailedAbort = leaseKeys(abortWorld.registryCtx).length;
+    const uploadRowAfterFailedAbort = abortSpace.ctx.storage.map.has('upload:' + abortItemId);
+    const retryAbort = await abortSpace.call('POST', `/items/file/abort?itemId=${abortItemId}`, { token: abortSpace.token });
+    const retryAbortGlobal = abortWorld.registryCtx.storage.map.get('sq:global');
+    check('a transient multipart abort failure keeps the lease visible until a successful retry',
+      abortCharge.status === 200 && failedAbort.status === 502 && leaseAfterFailedAbort === 1 && uploadRowAfterFailedAbort
+      && failedAbortGlobal?.r2Bytes === 100 && failedAbortGlobal?.items === 1
+      && retryAbort.status === 200 && leaseKeys(abortWorld.registryCtx).length === 0
+      && (retryAbortGlobal?.r2Bytes ?? 0) === 0 && (retryAbortGlobal?.items ?? 0) === 0,
+      `charge ${abortCharge.status}, first ${failedAbort.status}, lease ${leaseAfterFailedAbort}, row ${uploadRowAfterFailedAbort}, retry ${retryAbort.status}, global ${JSON.stringify(retryAbortGlobal)}`);
+
+    // Creator close is the normal expiry path too: cleanup must release the
+    // central leases promptly rather than waiting for the ledger's backstop.
+    const closeWorld = makeQuotaWorld({
+      SPACE_QUOTA_IP_DO_BYTES: '8192', SPACE_QUOTA_GLOBAL_DO_BYTES: '8192',
+      SPACE_QUOTA_IP_R2_BYTES: '8192', SPACE_QUOTA_GLOBAL_R2_BYTES: '8192',
+      SPACE_QUOTA_IP_ITEMS: '1', SPACE_QUOTA_GLOBAL_ITEMS: '10',
+    });
+    const closing = await closeWorld.spawn('198.51.100.50');
+    const closingText = await postText(closing, 'z');
+    await closing.call('POST', '/close', { token: closing.manageKey });
+    await closing.space.alarm();
+    const nextSpace = await closeWorld.spawn('198.51.100.50');
+    const afterClose = await postText(nextSpace, 'z');
+    check('space cleanup releases central aggregate item leases',
+      closingText.status === 200 && afterClose.status === 200,
+      `first ${closingText.status}, after close ${afterClose.status}`);
   }
 
   // ── R2 object length and terminal orphan cleanup ─────────────────────────

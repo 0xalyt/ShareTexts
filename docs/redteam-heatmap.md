@@ -176,6 +176,8 @@ All other findings remain open and are the prioritized backlog for the next hard
 **Confidence:** confirmed  
 **Area:** abuse economics / Temporary Spaces storage
 
+**Status (2026-12-12): fixed for the quota gap.** Temporary Spaces now open central exact-once leases in the `space-quotas` registry object before accepting items/bytes. The ledger enforces per-IP and global item budgets plus separate DO and R2 byte lanes, meters streamed bytes rather than trusting declarations, reconciles lost callbacks through a lease-expiry alarm, and preserves charges when a storage failure cannot prove bytes are absent. Pre-upgrade spaces remain on the original per-space contract and age out within seven days. Operator alerting and faster expiry for large inactive spaces are still not implemented; NAT-heavy networks can share one per-IP budget, and the singleton ledger is a scaling hotspot to revisit before much larger traffic.
+
 **Evidence.**
 
 - Per-space DO storage is capped at 256 MiB (`worker/src/space.ts:74-76`), but there is no global/account/per-creator/per-IP cumulative byte limit.

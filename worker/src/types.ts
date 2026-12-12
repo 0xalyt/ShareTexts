@@ -29,6 +29,14 @@ export interface Env {
   METRICS_TOKEN?: string;
   /** Test-only disconnect grace override in ms (never set in production). */
   DISCONNECT_GRACE_MS?: string;
+  /** Optional aggregate Temporary Spaces quota overrides, integer bytes/items
+   *  encoded as strings. Defaults live in spaceQuota.ts; tests use small ones. */
+  SPACE_QUOTA_IP_DO_BYTES?: string;
+  SPACE_QUOTA_GLOBAL_DO_BYTES?: string;
+  SPACE_QUOTA_IP_R2_BYTES?: string;
+  SPACE_QUOTA_GLOBAL_R2_BYTES?: string;
+  SPACE_QUOTA_IP_ITEMS?: string;
+  SPACE_QUOTA_GLOBAL_ITEMS?: string;
 }
 
 /** Day key used to shard the Registry. Lookups check today + yesterday so a

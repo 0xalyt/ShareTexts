@@ -130,11 +130,13 @@ and bytes, space membership/subscription counts, upload sizes, room roster size 
 and per-IP request rates. Spaces and circle items expire. These controls raise the
 cost of simple abuse and bound the blast radius of a single tenant.
 
-Known gap: limits are primarily per IP and per object. There is no aggregate global
-quota for room creation, space storage, circle storage, or bandwidth across all
-tenants beyond Cloudflare/account-level limits. A distributed abusive tenant can
-amplify cost even while each IP stays under its own limit. Malicious legitimate
-members can consume the quota of objects they belong to until caps stop them.
+Known gap: limits are primarily per IP and per object. Temporary Spaces storage
+now has central per-IP and deployment-wide byte/item quotas with exact-once
+leases, but there is still no aggregate global quota for room creation, circle
+storage, or bandwidth across all tenants beyond Cloudflare/account-level
+limits. A distributed abusive tenant can amplify cost even while each IP stays
+under its own limit. Malicious legitimate members can consume the quota of
+objects they belong to until caps stop them.
 
 ## Compromised server operator
 

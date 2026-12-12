@@ -14,8 +14,8 @@
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
-    "files": 177,
-    "exports": 317,
+    "files": 176,
+    "exports": 316,
     "types": 56,
     "duplicates": 36
   },
@@ -125,7 +125,6 @@
       "scripts/verify-a11y-confirm-lang.mjs",
       "scripts/verify-a11y-p3.mjs",
       "scripts/verify-a11y-thread.mjs",
-      "scripts/verify-abuse-budgets.mjs",
       "scripts/verify-agent-push.mjs",
       "scripts/verify-allo.mjs",
       "scripts/verify-autoconnect-trusted.mjs",
@@ -718,9 +717,6 @@
       "worker/src/circle.ts": [
         "isAllowedPushEndpoint",
         "verifySig"
-      ],
-      "worker/src/limits.ts": [
-        "ByteLimitExceededError"
       ],
       "worker/src/registry.ts": [
         "SHORT_CODE_RE",

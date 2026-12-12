@@ -109,13 +109,21 @@ export class FakeStorage {
     this.alarm = null;
     return Promise.resolve();
   }
-  // Real DO storage serializes transactions against each other and returns
-  // the callback's value; the harness is single-threaded, so running the body
-  // inline is the faithful shim. The transaction object is passed because
-  // SQLite-backed storage treats ctx.storage operations as transactional —
-  // the shim models both interfaces with the same object.
+  // Real DO storage serializes transactions against each other. A promise
+  // chain is the harness equivalent: without it, async callbacks interleave
+  // and races that production serializes become impossible to test honestly.
+  private transactionLock: Promise<void> = Promise.resolve();
+
   async transaction<T>(fn: (txn: FakeStorage) => Promise<T>): Promise<T> {
-    return await fn(this);
+    const previous = this.transactionLock;
+    let release!: () => void;
+    this.transactionLock = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await fn(this);
+    } finally {
+      release();
+    }
   }
 }
 

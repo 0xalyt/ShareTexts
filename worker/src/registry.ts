@@ -3,6 +3,15 @@ import { validateTOTP, totpSeries, TOTP_PERIOD, TOTP_VALIDATION_WINDOW } from '.
 import { json, type Env } from './types';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
 import { CIRCLE_LIMITS, readJsonCapped } from './limits';
+import {
+  spaceQuotaExpiryKey,
+  spaceQuotaLeaseKey,
+  spaceQuotaLimits,
+  SPACE_QUOTA_CHARGE_MAX,
+  SPACE_QUOTA_EXPIRY_PAGE,
+  type SpaceQuotaLease,
+  type SpaceQuotaTotals,
+} from './spaceQuota';
 
 interface RegistryEntry {
   secret: string;
@@ -130,6 +139,7 @@ export class Registry extends DurableObject<Env> {
   private indexHeap: number[] = [];
   private indexLoaded = false;
   private indexLock: Promise<void> = Promise.resolve();
+  private spaceQuotaAlarmLock: Promise<void> = Promise.resolve();
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -170,6 +180,20 @@ export class Registry extends DurableObject<Env> {
     }
     if (url.pathname === '/circle-owner/release' && request.method === 'POST') {
       return this.circleOwnerRelease(request);
+    }
+    // Internal cross-space aggregate quota ledger. The edge never routes these;
+    // Space objects use the dedicated idFromName('space-quotas') singleton.
+    if (url.pathname === '/space-quota/open' && request.method === 'POST') {
+      return this.spaceQuotaOpen(request);
+    }
+    if (url.pathname === '/space-quota/charge' && request.method === 'POST') {
+      return this.spaceQuotaCharge(request);
+    }
+    if (url.pathname === '/space-quota/credit' && request.method === 'POST') {
+      return this.spaceQuotaCredit(request);
+    }
+    if (url.pathname === '/space-quota/release' && request.method === 'POST') {
+      return this.spaceQuotaRelease(request);
     }
     return json({ error: 'not found' }, 404);
   }
@@ -306,6 +330,290 @@ export class Registry extends DurableObject<Env> {
       else await this.ctx.storage.put(key, rec);
     });
     return json({ ok: true });
+  }
+
+  // ── Cross-space aggregate quota ledger ──────────────────────────────────
+  // One lease row is the exact-once guard for a logical space item/upload. It
+  // accumulates bytes as they stream; release removes the lease and reverses
+  // precisely the amount the lease had counted. Aggregate totals are rows in
+  // the same singleton DO transaction, so concurrent spaces cannot observe the
+  // same headroom. Raw IPs never become durable owner keys.
+
+  private validSpaceQuotaTotals(value: unknown, now: number): SpaceQuotaTotals {
+    const candidate = value as Partial<SpaceQuotaTotals> | null | undefined;
+    const clean = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0;
+    return {
+      doBytes: clean(candidate?.doBytes),
+      r2Bytes: clean(candidate?.r2Bytes),
+      items: clean(candidate?.items),
+      updatedAt: typeof candidate?.updatedAt === 'number' && Number.isSafeInteger(candidate.updatedAt) ? candidate.updatedAt : now,
+    };
+  }
+
+  private async spaceQuotaSalt(): Promise<string> {
+    const existing = await this.ctx.storage.get<string>('sq:salt');
+    if (typeof existing === 'string' && existing.length >= 32) return existing;
+    const generated = [...crypto.getRandomValues(new Uint8Array(24))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+    return await this.ctx.storage.transaction(async () => {
+      const again = await this.ctx.storage.get<string>('sq:salt');
+      if (typeof again === 'string' && again.length >= 32) return again;
+      await this.ctx.storage.put('sq:salt', generated);
+      return generated;
+    });
+  }
+
+  private async spaceQuotaOwnerKey(ip: string): Promise<string> {
+    return sha256Hex((await this.spaceQuotaSalt()) + ':space-quota-owner:' + ip);
+  }
+
+  private async withSpaceQuotaAlarmLock<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = this.spaceQuotaAlarmLock;
+    let release!: () => void;
+    this.spaceQuotaAlarmLock = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
+  private async armSpaceQuotaAlarm(expiresAt: number): Promise<void> {
+    // getAlarm→setAlarm is read-modify-write. Concurrent opens otherwise can
+    // overwrite an earlier deadline with a later one and strand the backstop
+    // for the earlier lease, so serialize only this tiny critical section.
+    await this.withSpaceQuotaAlarmLock(async () => {
+      const current = await this.ctx.storage.getAlarm();
+      if (current === null || expiresAt < current) await this.ctx.storage.setAlarm(expiresAt);
+    });
+  }
+
+  private spaceQuotaValidation(body: {
+    spaceId?: unknown; itemId?: unknown; bytes?: unknown; expiresAt?: unknown; storage?: unknown; ip?: unknown;
+  }, open: boolean): { spaceId: string; itemId: string; bytes: number; expiresAt: number; storage: 'do' | 'r2'; ip: string } | null {
+    const bytes = Math.floor(Number(body.bytes ?? 0));
+    const expiresAt = Math.floor(Number(body.expiresAt));
+    if (typeof body.spaceId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.spaceId)
+      || typeof body.itemId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.itemId)
+      || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > SPACE_QUOTA_CHARGE_MAX
+      || (open && (typeof body.ip !== 'string' || !body.ip || body.ip.length > 128))
+      || (open && (body.storage !== 'do' && body.storage !== 'r2'))
+      || (open && (!Number.isSafeInteger(expiresAt) || expiresAt <= 0))) {
+      return null;
+    }
+    return {
+      spaceId: body.spaceId.toLowerCase(),
+      itemId: body.itemId.toLowerCase(),
+      bytes,
+      expiresAt,
+      storage: body.storage === 'r2' ? 'r2' : 'do',
+      ip: typeof body.ip === 'string' ? body.ip : '',
+    };
+  }
+
+  private async spaceQuotaOpen(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{
+      spaceId?: unknown; itemId?: unknown; storage?: unknown; ip?: unknown; bytes?: unknown; expiresAt?: unknown;
+    }>(request, 2048);
+    if (!parsed.ok) return json({ error: 'bad request' }, 400);
+    const body = this.spaceQuotaValidation(parsed.value, true);
+    if (!body || body.bytes < 0) return json({ error: 'bad request' }, 400);
+    const limits = spaceQuotaLimits(this.env);
+    const now = Date.now();
+    const ownerKey = await this.spaceQuotaOwnerKey(body.ip);
+    const ownerRowKey = 'sq:owner:' + ownerKey;
+    const byteKey = body.storage === 'r2' ? 'r2Bytes' as const : 'doBytes' as const;
+    const byteIpLimit = body.storage === 'r2' ? limits.ipR2Bytes : limits.ipDoBytes;
+    const byteGlobalLimit = body.storage === 'r2' ? limits.globalR2Bytes : limits.globalDoBytes;
+    // Arm before committing the lease: a crash may leave a harmless extra
+    // alarm, but must never leave a committed lease with no expiry backstop.
+    await this.armSpaceQuotaAlarm(body.expiresAt);
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const leaseKey = spaceQuotaLeaseKey(body.spaceId, body.itemId);
+      if (await this.ctx.storage.get<SpaceQuotaLease>(leaseKey)) return { ok: true as const };
+      const global = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>('sq:global'), now);
+      const owner = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>(ownerRowKey), now);
+      if (owner.items + 1 > limits.ipItems) return { ok: false as const, error: 'SPACE_QUOTA_IP_ITEMS' as const };
+      if (global.items + 1 > limits.globalItems) return { ok: false as const, error: 'SPACE_QUOTA_GLOBAL_ITEMS' as const };
+      if (owner[byteKey] + body.bytes > byteIpLimit) return { ok: false as const, error: 'SPACE_QUOTA_IP_BYTES' as const };
+      if (global[byteKey] + body.bytes > byteGlobalLimit) return { ok: false as const, error: 'SPACE_QUOTA_GLOBAL_BYTES' as const };
+      const lease: SpaceQuotaLease = {
+        spaceId: body.spaceId,
+        itemId: body.itemId,
+        ownerKey,
+        storage: body.storage,
+        bytes: body.bytes,
+        items: 1,
+        expiresAt: body.expiresAt,
+        createdAt: now,
+        updatedAt: now,
+      };
+      owner[byteKey] += body.bytes;
+      owner.items += 1;
+      owner.updatedAt = now;
+      global[byteKey] += body.bytes;
+      global.items += 1;
+      global.updatedAt = now;
+      await this.ctx.storage.put(leaseKey, lease);
+      await this.ctx.storage.put(spaceQuotaExpiryKey(body.spaceId, body.itemId, body.expiresAt), '');
+      await this.ctx.storage.put(ownerRowKey, owner);
+      await this.ctx.storage.put('sq:global', global);
+      return { ok: true as const };
+    });
+    if (!outcome.ok) return json({ error: outcome.error }, 413);
+    return json({ ok: true });
+  }
+
+  /** Charge bytes that are about to be accepted for an already-open item lease.
+   *  The lease—not client input—decides the owner and storage lane, so moving
+   *  networks cannot turn one upload into a fresh quota identity. */
+  private async spaceQuotaCharge(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{ spaceId?: unknown; itemId?: unknown; bytes?: unknown }>(request, 2048);
+    if (!parsed.ok) return json({ error: 'bad request' }, 400);
+    const body = this.spaceQuotaValidation(parsed.value, false);
+    if (!body || body.bytes <= 0) return json({ error: 'bad request' }, 400);
+    const limits = spaceQuotaLimits(this.env);
+    const now = Date.now();
+    const outcome = await this.ctx.storage.transaction(async () => {
+      const leaseKey = spaceQuotaLeaseKey(body.spaceId, body.itemId);
+      const lease = await this.ctx.storage.get<SpaceQuotaLease>(leaseKey);
+      if (!lease) return { ok: false as const, error: 'NO_SPACE_QUOTA_LEASE' as const, status: 404 as const };
+      const byteKey = lease.storage === 'r2' ? 'r2Bytes' as const : 'doBytes' as const;
+      const byteIpLimit = lease.storage === 'r2' ? limits.ipR2Bytes : limits.ipDoBytes;
+      const byteGlobalLimit = lease.storage === 'r2' ? limits.globalR2Bytes : limits.globalDoBytes;
+      const ownerRowKey = 'sq:owner:' + lease.ownerKey;
+      const global = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>('sq:global'), now);
+      const owner = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>(ownerRowKey), now);
+      if (!Number.isSafeInteger(lease.bytes + body.bytes)) return { ok: false as const, error: 'SPACE_QUOTA_IP_BYTES' as const, status: 413 as const };
+      if (owner[byteKey] + body.bytes > byteIpLimit) return { ok: false as const, error: 'SPACE_QUOTA_IP_BYTES' as const, status: 413 as const };
+      if (global[byteKey] + body.bytes > byteGlobalLimit) return { ok: false as const, error: 'SPACE_QUOTA_GLOBAL_BYTES' as const, status: 413 as const };
+      lease.bytes += body.bytes;
+      lease.updatedAt = now;
+      owner[byteKey] += body.bytes;
+      owner.updatedAt = now;
+      global[byteKey] += body.bytes;
+      global.updatedAt = now;
+      await this.ctx.storage.put(leaseKey, lease);
+      await this.ctx.storage.put(ownerRowKey, owner);
+      await this.ctx.storage.put('sq:global', global);
+      return { ok: true as const };
+    });
+    if (!outcome.ok) return json({ error: outcome.error }, outcome.status);
+    return json({ ok: true });
+  }
+
+  /** Return bytes charged for an upload attempt that did not become retained
+   *  storage. Crediting is capped at the lease's own counted bytes and is a
+   *  no-op once the lease is gone, so reconciliation can never push an owner or
+   *  the global lane negative. */
+  private async spaceQuotaCredit(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{ spaceId?: unknown; itemId?: unknown; bytes?: unknown }>(request, 2048);
+    if (!parsed.ok) return json({ error: 'bad request' }, 400);
+    const body = this.spaceQuotaValidation(parsed.value, false);
+    if (!body || body.bytes <= 0) return json({ error: 'bad request' }, 400);
+    const now = Date.now();
+    await this.ctx.storage.transaction(async () => {
+      const leaseKey = spaceQuotaLeaseKey(body.spaceId, body.itemId);
+      const lease = await this.ctx.storage.get<SpaceQuotaLease>(leaseKey);
+      if (!lease) return;
+      const reduction = Math.min(body.bytes, Math.max(0, lease.bytes));
+      if (reduction <= 0) return;
+      const byteKey = lease.storage === 'r2' ? 'r2Bytes' as const : 'doBytes' as const;
+      const ownerRowKey = 'sq:owner:' + lease.ownerKey;
+      const global = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>('sq:global'), now);
+      const owner = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>(ownerRowKey), now);
+      lease.bytes = Math.max(0, lease.bytes - reduction);
+      lease.updatedAt = now;
+      owner[byteKey] = Math.max(0, owner[byteKey] - reduction);
+      owner.updatedAt = now;
+      global[byteKey] = Math.max(0, global[byteKey] - reduction);
+      global.updatedAt = now;
+      await this.ctx.storage.put(leaseKey, lease);
+      if (owner.doBytes === 0 && owner.r2Bytes === 0 && owner.items === 0) await this.ctx.storage.delete(ownerRowKey);
+      else await this.ctx.storage.put(ownerRowKey, owner);
+      await this.ctx.storage.put('sq:global', global);
+    });
+    return json({ ok: true });
+  }
+
+  /** Release one lease exactly once. The lease row is the guard; after it is
+   *  gone, repeated delete/abort/expiry callbacks are harmless no-ops. */
+  private async releaseSpaceQuotaLease(spaceId: string, itemId: string): Promise<boolean> {
+    const leaseKey = spaceQuotaLeaseKey(spaceId, itemId);
+    return await this.ctx.storage.transaction(async () => {
+      const lease = await this.ctx.storage.get<SpaceQuotaLease>(leaseKey);
+      if (!lease) return false;
+      const now = Date.now();
+      const byteKey = lease.storage === 'r2' ? 'r2Bytes' as const : 'doBytes' as const;
+      const ownerRowKey = 'sq:owner:' + lease.ownerKey;
+      const global = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>('sq:global'), now);
+      const owner = this.validSpaceQuotaTotals(await this.ctx.storage.get<SpaceQuotaTotals>(ownerRowKey), now);
+      const bytes = Math.max(0, lease.bytes);
+      global[byteKey] = Math.max(0, global[byteKey] - bytes);
+      global.items = Math.max(0, global.items - lease.items);
+      global.updatedAt = now;
+      owner[byteKey] = Math.max(0, owner[byteKey] - bytes);
+      owner.items = Math.max(0, owner.items - lease.items);
+      owner.updatedAt = now;
+      await this.ctx.storage.delete([
+        leaseKey,
+        spaceQuotaExpiryKey(spaceId, itemId, lease.expiresAt),
+      ]);
+      if (owner.doBytes === 0 && owner.r2Bytes === 0 && owner.items === 0) await this.ctx.storage.delete(ownerRowKey);
+      else await this.ctx.storage.put(ownerRowKey, owner);
+      await this.ctx.storage.put('sq:global', global);
+      return true;
+    });
+  }
+
+  private async spaceQuotaRelease(request: Request): Promise<Response> {
+    const parsed = await readJsonCapped<{ spaceId?: unknown; itemId?: unknown }>(request, 2048);
+    if (!parsed.ok) return json({ error: 'bad request' }, 400);
+    const body = this.spaceQuotaValidation(parsed.value, false);
+    if (!body) return json({ error: 'bad request' }, 400);
+    await this.releaseSpaceQuotaLease(body.spaceId, body.itemId);
+    return json({ ok: true });
+  }
+
+  /** Backstop sweeper. Normal delete/abort/cleanup callbacks release leases
+   *  promptly; this alarm exists for isolate loss and orphaned callbacks. The
+   *  expiry keys are timestamp-ordered, so the sweep only reads due rows. */
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    for (;;) {
+      const page = await this.ctx.storage.list({ prefix: 'sq:exp:', limit: SPACE_QUOTA_EXPIRY_PAGE });
+      if (page.size === 0) {
+        // The firing alarm is already consumed, so there is normally nothing
+        // to delete. If a concurrent open re-armed while this handler ran,
+        // getAlarm is non-null; deleting then would erase its only backstop.
+        await this.withSpaceQuotaAlarmLock(async () => {
+          if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.deleteAlarm();
+        });
+        return;
+      }
+      let nextFuture: number | null = null;
+      for (const key of page.keys()) {
+        const parts = key.split(':');
+        const expiresAt = Number(parts[2]);
+        const spaceId = parts[3] ?? '';
+        const itemId = parts[4] ?? '';
+        if (parts.length !== 5 || !Number.isSafeInteger(expiresAt) || !spaceId || !itemId) {
+          await this.ctx.storage.delete(key);
+          continue;
+        }
+        if (expiresAt > now) {
+          nextFuture = expiresAt;
+          break;
+        }
+        const leaseKey = spaceQuotaLeaseKey(spaceId, itemId);
+        if (!(await this.ctx.storage.get(leaseKey))) await this.ctx.storage.delete(key);
+        else await this.releaseSpaceQuotaLease(spaceId, itemId);
+      }
+      if (nextFuture !== null) {
+        await this.armSpaceQuotaAlarm(nextFuture);
+        return;
+      }
+    }
   }
 
   private async withIndexLock<T>(fn: () => Promise<T>): Promise<T> {

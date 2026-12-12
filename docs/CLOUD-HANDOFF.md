@@ -399,15 +399,21 @@ In flight / pending when this was written, with later completion status inline:
   wrong-nonce-no-burn, cross-device, expiry, rate limit and the honest flow).
   **Completed after this handoff**: gap-frame write amplification (commit
   `c80b630f` — one canonical ciphertext per room sequence plus bounded
-  per-recipient sequence references) and registry TOTP population scanning
+  per-recipient sequence references), registry TOTP population scanning
   (indexed-registry wave — write-time in-memory reverse index, rolling-window
-  maintenance, candidate-only validation, paginated cold-start rebuild).
+  maintenance, candidate-only validation, paginated cold-start rebuild), and
+  Temporary Spaces aggregate quotas (central leased ledger with per-IP and
+  global DO/R2 byte lanes plus item budgets, exact-once release, expiry-alarm
+  reconciliation, streamed byte metering, conservative ambiguous-write
+  accounting, and duplicate-upload publication race fixes; pre-upgrade spaces
+  keep the old local-cap contract and age out within seven days). Operator
+  alerting and faster expiry for large inactive spaces remain separate work.
   **Remaining backlog, in the report's own order**: abuse economics —
-  aggregate byte/object quotas, Sybil circle quotas; low-entropy discovery
-  codes must be treated as rate-limited public capabilities, not secrets;
-  abandoned upload lease squatting (lease expiry + creator-visible deletion);
-  long-term: static bearer credentials are equivalent to membership — accept
-  and surface, or redesign.
+  Sybil circle quotas; low-entropy discovery codes must be treated as
+  rate-limited public capabilities, not secrets; abandoned upload lease
+  squatting (lease expiry + creator-visible deletion); long-term: static
+  bearer credentials are equivalent to membership — accept and surface, or
+  redesign.
 - Physical-phone Quick Share test — owner-side, see §10.
 - Repo privacy — DONE: the owner flipped the GitHub repo to private.
 - Rams review — blocked on credentials, see §8.

@@ -121,56 +121,6 @@ export class ByteLimitExceededError extends Error {
   }
 }
 
-/**
- * Pass-through body stream with a hard byte ceiling. Unlike readBodyCapped it
- * does not buffer: callers can hand the returned stream to R2 while the reader
- * still cancels/error propagates at the first byte beyond the declared object
- * or part length. That keeps a chunked/dishonest client from turning a small
- * reservation into many stored megabytes before a completion-time size check.
- */
-export function capStreamBytes(body: ReadableStream<Uint8Array>, maxBytes: number): ReadableStream<Uint8Array> {
-  const reader = body.getReader();
-  let seen = 0;
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    try { reader.releaseLock(); } catch { /* a read/cancel transition already released it */ }
-  };
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) {
-            release();
-            controller.close();
-            return;
-          }
-          if (!value || value.byteLength === 0) continue;
-          seen += value.byteLength;
-          if (seen > maxBytes) {
-            const error = new ByteLimitExceededError(maxBytes);
-            try { await reader.cancel(error); } catch { /* the network side is already gone */ }
-            release();
-            controller.error(error);
-            return;
-          }
-          controller.enqueue(value);
-          return;
-        }
-      } catch (error) {
-        release();
-        controller.error(error);
-      }
-    },
-    async cancel(reason) {
-      try { await reader.cancel(reason); } catch { /* already closed */ }
-      release();
-    },
-  });
-}
-
 export type BoundedJson<T> =
   | { ok: true; value: T }
   | { ok: false; reason: 'too_large' | 'bad_json' | 'unreadable' };
