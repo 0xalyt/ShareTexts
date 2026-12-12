@@ -260,9 +260,12 @@ def main():
         print(f"\nSaved {path}. {len(discovery) - len(filled)} of {len(discovery)} answers still need their "
               "'recommended' list: read each answer and list the brands it recommends, in order ([] for none). "
               "Then run this again; your lists are kept.")
-    else:
+    elif filled:
         print(f"\nSaved {path}. Recommended: {summary['brand_recommended']} | first: {summary['brand_recommended_first']} "
               f"| share of voice: {summary['share_of_voice'].get(me, '0%')}")
+    else:
+        print(f"\nSaved {path}. No discovery answer files were collected, so mention, citation and recommendation "
+              "rates are unmeasured rather than zero. Collect answers as described in aeo/paste-pack.md, then rerun.")
 
 
 if __name__ == "__main__":

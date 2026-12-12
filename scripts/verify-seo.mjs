@@ -128,15 +128,17 @@ async function entityChecks() {
 async function faqHonestyCheck() {
   console.log('\n[FAQ HONESTY] / and /docs');
   const home = await get('/');
-  const homeFaq = parseLd(home.html).flatMap(ld => ld['@graph'] ?? [ld]).find(n => n['@type'] === 'FAQPage');
-  ok('FAQPage JSON-LD on /', !!homeFaq);
+  const homeFaqs = parseLd(home.html).flatMap(ld => ld['@graph'] ?? [ld]).filter(n => n['@type'] === 'FAQPage');
+  const homeFaq = homeFaqs[0];
+  ok('exactly one FAQPage JSON-LD node on /', homeFaqs.length === 1, String(homeFaqs.length));
   if (homeFaq) {
     const matchedHome = visibleFaqMatches(home.html, homeFaq);
     ok(`every homepage FAQ answer is visible verbatim (${matchedHome}/${homeFaq.mainEntity.length})`, matchedHome === homeFaq.mainEntity.length);
   }
   const { html } = await get('/docs');
-  const faq = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]).find(n => n['@type'] === 'FAQPage');
-  ok('FAQPage JSON-LD on /docs', !!faq);
+  const faqs = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]).filter(n => n['@type'] === 'FAQPage');
+  const faq = faqs[0];
+  ok('exactly one FAQPage JSON-LD node on /docs', faqs.length === 1, String(faqs.length));
   if (!faq) return;
   const strip = s => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   let matched = 0;

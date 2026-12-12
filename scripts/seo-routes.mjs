@@ -228,8 +228,30 @@ function swapBody(html, body) {
   return html.slice(0, start) + body + '\n  ' + html.slice(end);
 }
 
+/** The prerendered routes derive from the homepage shell, but the homepage's
+ *  FAQ markup is only about the homepage. Parse the inherited JSON-LD and
+ *  remove that FAQ node before adding each route's own structured data; a
+ *  route must never mark up questions that are not visible on that route. */
+function withoutHomepageFaq(html) {
+  return html.replace(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g, (full, json) => {
+    try {
+      const data = JSON.parse(json);
+      const stripNode = node => {
+        if (!node || typeof node !== 'object' || !Array.isArray(node['@graph'])) return false;
+        const before = node['@graph'].length;
+        node['@graph'] = node['@graph'].filter(item => item?.['@type'] !== 'FAQPage' && item?.['@id'] !== 'https://sharetexts.online/#faq');
+        return node['@graph'].length !== before;
+      };
+      const changed = Array.isArray(data) ? data.map(stripNode).some(Boolean) : stripNode(data);
+      return changed ? `<script type="application/ld+json">${JSON.stringify(data, null, 2)}</script>` : full;
+    } catch {
+      return full;
+    }
+  });
+}
+
 function emit(route, { head, body, jsonLd = '' }) {
-  const html = swapBody(head.replace('</head>', `${SHELL_CSS}${jsonLd}</head>`), body);
+  const html = swapBody(withoutHomepageFaq(head).replace('</head>', `${SHELL_CSS}${jsonLd}</head>`), body);
   writeFileSync(path.join(seoDir, route), html);
   console.log(`seo-routes: wrote dist/seo/${route} (${(html.length / 1024).toFixed(1)} kB)`);
   // 404.html ALSO goes to the dist root: Vercel serves a root-level 404.html

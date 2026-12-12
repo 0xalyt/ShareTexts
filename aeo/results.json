@@ -13,8 +13,7 @@
     "answers_naming_no_tracked_brand": [],
     "recommended_names_matching_no_tracked_brand": {},
     "recommended_lists_filled": "0/0",
-    "skipped_files": [],
-    "measurement_note": "No consumer AI-engine answers were available in this workspace; these zero denominators mean unmeasured, not zero visibility. Use paste-pack.md and rerun score_answers.py after collecting real answers."
+    "skipped_files": []
   },
   "answers": []
 }
