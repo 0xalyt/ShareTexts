@@ -19,7 +19,29 @@ const shell = fs.readFileSync('public/guides/how-to-transfer-files-between-devic
 const shellFooter = shell.match(/<footer class="footer-rich">[\s\S]*?<\/footer>/)?.[0];
 if (!shellFooter) throw new Error('guide shell footer not found');
 
-const privacy = 'Live rooms are temporary and encrypted in transit. When a direct peer connection is not possible, encrypted traffic uses the relay. The service issues the room secret and could derive its key, so this is not a zero-knowledge promise. Save received files you want to keep.';
+const privacy = 'Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data. Save received files you want to keep.';
+const REVIEWED_ISO = '2026-12-12';
+const REVIEWED_LABEL = '12 December 2026';
+
+const transferConstraints = [
+  ['Live room', 'Both devices need internet access and an open browser tab at the same time.', 'Practical file size depends on the browser, device memory, available storage, and connection. There is no server-side message history to reopen.'],
+  ['Temporary Space', 'The server stores content for 6 hours to 7 days, or until the creator closes it.', 'Text items can be up to 512 KiB. Built-in file uploads can be up to 90 MiB each; larger multipart uploads depend on object-storage configuration.'],
+  ['Hop', 'Browser-encrypted items can wait up to 30 days for your own linked devices.', 'Each item can be up to 190 MiB. Hop is not for sending to arbitrary recipients.'],
+  ['Saved Items', 'Saving is explicit and happens only in the browser where you save.', 'Saved copies do not sync and have no automatic expiry.'],
+];
+
+const commonFaq = [
+  ['How large can the file be?', 'Live transfer size depends on the browser, device memory, available storage, and connection quality. Try a small file first. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each.'],
+  ['Can the other device open it later?', 'A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 7 days or until the creator closes it.'],
+];
+
+const commonRelated = [
+  ['/guides/security.html', 'Exact security and storage limits'],
+  ['/guides/send-text-between-devices.html', 'Send text between devices'],
+  ['/guides/temporary-spaces.html', 'Leave content in a Temporary Space'],
+  ['/guides/hop-linked-devices.html', 'Link your devices with Hop'],
+  ['/guides/troubleshooting.html', 'Fix a stalled transfer'],
+];
 
 const notBestChoices = [
   ['Nearby Apple devices', 'Use built-in Apple sharing when both Apple devices support it and are nearby. It is already integrated and can be faster for large files.'],
@@ -47,6 +69,14 @@ const PAGES = [
       ['What ShareTexts does instead', `Both devices meet in a browser room. The iPhone can send text, links, photos, videos, and files to the PC. After the room connects, the PC can also send something back; Send and Receive only choose how the room starts.`],
       ['Before a large transfer', `Keep Safari visible on the iPhone and keep both devices awake until the transfer finishes. iOS can pause a background tab. A weak mobile network or limited browser memory can make very large videos slow.`],
     ],
+    compareTitle: 'Ways to move files from iPhone to Windows',
+    compareHeaders: ['Method', 'What it asks of you', 'When it fits'],
+    compare: [
+      ['ShareTexts browser room', 'Both devices online with browser tabs open; no account or install', 'One-off or repeated transfers across the Apple–Windows boundary'],
+      ['USB cable and Windows device access', 'A cable, device trust prompts, and sometimes extra software or app-specific file sharing', 'Large camera-roll copies or situations without internet access'],
+      ['iCloud or another cloud drive', 'An account, an upload, then a second download; the file is stored in that cloud account', 'Files you want to keep available later on several devices'],
+      ['Apple sharing or Quick Share', 'A supported Apple or Android ecosystem combination', 'Not a general path for sending from an iPhone to Windows'],
+    ],
     steps: flow('the iPhone', 'the Windows PC'),
     faq: [
       ['Do I need iTunes or a cable?', 'No. The transfer happens in the two browsers. iTunes, iCloud for Windows, and a USB cable are not required.'],
@@ -67,6 +97,14 @@ const PAGES = [
       ['Why Windows does not join Apple device sharing', `Apple device sharing belongs to iOS, iPadOS, and macOS. Windows does not include a receiver for it, and an iPhone cannot use Quick Share for Windows. That leaves a cable, a cloud service, email, or a browser room.`],
       ['What changes in the reverse direction', `The PC starts as the sender, but the room is two-way after pairing. You can reply from the iPhone with a photo, a note, or a file using the same composer.`],
       ['Where received items go', `ShareTexts shows the received item in the browser. Use its download or save control, then open the copy from the browser downloads list or the iPhone's Files app. Save anything you want to keep before closing the room.`],
+    ],
+    compareTitle: 'Ways to move files from Windows to iPhone',
+    compareHeaders: ['Method', 'What it asks of you', 'When it fits'],
+    compare: [
+      ['ShareTexts browser room', 'Both browsers open and online; no account, cable, iTunes, or app install', 'Sending chosen documents, photos, videos, links, or text to the phone'],
+      ['Cable or Apple device software', 'A cable, trust prompts, and the file-sharing rules of the Windows software or destination app', 'Large local copies or a device managed through Apple software'],
+      ['Cloud storage', 'An account, upload time, then download time on the iPhone', 'Files that should remain available later or be shared with several people'],
+      ['Email or messaging yourself', 'An account and a message/thread you may need to clean up later', 'Very small files where compression, clutter, and retention are acceptable'],
     ],
     steps: flow('the Windows PC', 'the iPhone'),
     faq: [
@@ -131,6 +169,14 @@ const PAGES = [
       ['One flow for mixed devices', `A browser room gives the same send flow on iPhone, Android, Windows, Mac, Linux, and ChromeOS. It is useful for a few photos, a document, a video, a link, or a note you need on the larger screen.`],
       ['What to check before sending', `Both devices need internet access. Keep both browser tabs visible and the devices awake until the transfer finishes, then save the copies you want to keep.`],
     ],
+    compareTitle: 'Cable-free ways to move phone files to a laptop',
+    compareHeaders: ['Method', 'What it asks of you', 'When it fits'],
+    compare: [
+      ['ShareTexts browser room', 'Both devices online with browser tabs open; no account or install', 'Mixed phone and laptop systems, guest computers, and one-off transfers'],
+      ['Built-in nearby sharing', 'Both devices nearby and inside a supported Apple or Android/Windows combination', 'Large local transfers when the exact combination is supported'],
+      ['USB cable', 'A working cable, unlock and trust prompts, and sometimes extra software', 'Large camera-roll copies or no internet access'],
+      ['Cloud storage', 'An account, upload time, then download time; a server copy remains until deleted', 'Later access, sharing with several people, or a lasting folder'],
+    ],
     steps: flow('the phone', 'the laptop'),
     faq: [
       ['Can I do this without installing an app?', 'Yes. The phone and laptop use their browsers. No account or email is required.'],
@@ -164,6 +210,83 @@ const PAGES = [
     related: [['/iphone-to-windows', 'iPhone to Windows'], ['/android-to-mac', 'Android to Mac'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/browser-sharing', 'Browser sharing compared'], ['/guides/compare-quick-share.html', 'Compare Quick Share']],
   },
   {
+    slug: 'send-text-between-devices', path: '/guides/send-text-between-devices.html',
+    title: 'How to send text from phone to laptop without an app',
+    description: 'Copy a link, note, code snippet, or message from phone to laptop in the browser. No account, cable, or app install; choose live, later, or linked-device delivery.',
+    h1: 'How to send text from phone to laptop without an app',
+    lead: 'Open sharetexts.online on the phone and laptop, connect them with the QR code or six-digit code, paste the text, and choose Send. Use the copy control on the receiving device. No account, cable, app install, email thread, or messaging-yourself workaround is needed.',
+    native: [
+      ['Why copying text across devices is awkward', `Apple's universal clipboard does not reach Windows or Linux. Android clipboard sharing depends on the devices and accounts involved. Email, chat, and cloud notes work, but they leave threads, require sign-in, and turn a ten-second copy job into a search later.`],
+      ['Use the right kind of delivery', `Use a live room when both devices are open now. Use a Temporary Space when someone should open the text later; that content is stored on the server until closure or expiry. Use Hop when your own linked devices should collect browser-encrypted text after coming back online. Saved Items are only local copies in one browser.`],
+      ['What the live room is good for', `Links, addresses, one-time codes you are allowed to move, commands, configuration snippets, paragraphs, error messages, and drafts can use the same composer. The receiving device can copy the exact text instead of relying on a screenshot or retyping it.`],
+      ['Be careful with secrets', `A room code, QR code, or link is an invitation. Share it only with the intended device or person. Live transfers are encrypted in transit, but ShareTexts has the room secret and could read routed data when the encrypted relay path is used. Do not treat the service as a password manager or zero-knowledge secret store.`],
+    ],
+    compareTitle: 'Ways to move text between phone and laptop',
+    compareHeaders: ['Method', 'Where the text waits', 'Best use'],
+    compare: [
+      ['ShareTexts live room', 'No server-side message history to reopen; both devices are present', 'Copying a link, note, command, or snippet right now'],
+      ['ShareTexts Temporary Space', 'On the ShareTexts server for 6 hours to 7 days or until closed', 'Text or links several people may open later'],
+      ['ShareTexts Hop', 'Browser-encrypted on the server for up to 30 days while waiting for linked devices', 'Sending text between your own devices when one is offline'],
+      ['Email or chat yourself', 'In that email or chat account until you delete it', 'Occasional text where retention and account sign-in do not matter'],
+      ['Cloud notes', 'In the note provider account and sync service', 'Documents you intentionally want synchronized and editable'],
+    ],
+    steps: [
+      ['Open ShareTexts on both devices', 'Use the browser already on the phone and laptop. Go to sharetexts.online on both; no account or email is needed.'],
+      ['Connect the two devices', 'Choose Send on one device. On the other, choose Receive and scan the QR code or type the six digits. A room link also works.'],
+      ['Paste and send the text', 'Paste the link, note, command, code, or paragraph into the composer and choose Send. Keep both tabs open until it appears.'],
+      ['Copy it where it arrives', 'Use the copy control on the receiving device, then paste it into the destination app. Save it explicitly only if you want a copy in that browser.'],
+    ],
+    faq: [
+      ['Does this work from iPhone to Windows?', 'Yes. Use Safari or another modern browser on the iPhone and a modern browser on Windows. No Apple ID, Microsoft account, iTunes, or cable is required.'],
+      ['Does this work from Android to Mac or Linux?', 'Yes. The browsers are the common ground, so the phone and laptop do not need matching brands or accounts.'],
+      ['Do the devices need the same Wi-Fi network?', 'No. They need internet access. Nearby is an optional same-network shortcut; the QR code, six-digit code, and room link can connect devices on different networks.'],
+      ['Is this automatic clipboard synchronization?', 'No. In a live room you choose what to send. That is deliberate: copying something on one device does not silently send it to the other.'],
+      ['Can the laptop send text back to the phone?', 'Yes. After the room connects, either device can use the same composer to send text, links, photos, videos, or files.'],
+      ['How long can the text be?', 'Ordinary links, notes, commands, and snippets fit the live-room flow. Very long text can hit browser or relay limits; split it or send it as a text file. Temporary Space text items can be up to 512 KiB.'],
+      ['Is the text private?', privacy],
+    ],
+    related: [['/guides/share-clipboard-between-phone-and-pc.html', 'Copy text across phone and PC'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/iphone-to-windows', 'iPhone to Windows'], ['/windows-to-iphone', 'Windows to iPhone'], ['/guides/temporary-spaces.html', 'Temporary Spaces']],
+  },
+  {
+    slug: 'snapdrop-alternative', path: '/snapdrop-alternative',
+    title: 'Snapdrop alternatives compared: PairDrop, ShareDrop, ShareTexts',
+    description: 'A candid comparison of Snapdrop, ShareDrop, PairDrop, and ShareTexts for browser file transfer, text sharing, cross-network pairing, storage, and later delivery.',
+    h1: 'Snapdrop alternatives compared',
+    lead: 'PairDrop is the closest open-source Snapdrop-style choice for local discovery and self-hosting. Snapdrop and ShareDrop now describe direct browser transfer plus optional LimeWire links. ShareTexts fits when you want one browser tool for text, files, cross-network rooms, Temporary Spaces, and linked-device delivery.',
+    native: [
+      ['What changed around Snapdrop', `Snapdrop began as a browser page for local device-to-device sharing. Its official repository says the project was acquired by LimeWire and that the classic code remains available for self-hosting. The current Snapdrop and ShareDrop pages describe direct transfer and optional LimeWire links as separate paths.`],
+      ['The closest Snapdrop-style alternative', `PairDrop is the clearest successor for people who want the familiar same-network radar, open-source code, self-hosting, temporary public rooms, or persistent device pairing. If those are your requirements, choose PairDrop rather than ShareTexts.`],
+      ['Where ShareTexts is different', `ShareTexts is not a clone of the classic radar page. It uses opt-in Nearby visibility, six-digit codes, QR codes, and room links for live transfers. It also covers text and links, server-backed Temporary Spaces for later access, and Hop for encrypted items waiting on your own linked devices.`],
+      ['The honest network trade-off', `Snapdrop's current pages say a blocked direct transfer is not silently relayed. PairDrop documents direct WebRTC and TURN fallback in some network situations. ShareTexts chooses availability: when a direct connection is impossible, encrypted data can pass through its servers. The service has the room secret and could read routed data.`],
+    ],
+    compareTitle: 'Snapdrop, ShareDrop, PairDrop, and ShareTexts side by side',
+    compareHeaders: ['Question', 'Snapdrop / ShareDrop', 'PairDrop', 'ShareTexts'],
+    compare: [
+      ['Browser use without an account', 'Yes, for direct transfer; optional links are provided through LimeWire', 'Yes, on the public instance or a self-hosted instance', 'Yes; open the site and pair with a code, QR code, link, or Nearby'],
+      ['Same-network discovery', 'Automatic discovery is central to the current product', 'Automatic local discovery is central', 'Nearby is opt-in for 10 minutes and same-network only; codes always remain available'],
+      ['Across different networks', 'Current pages describe linked devices and optional stored links', 'Temporary public rooms and persistent pairing can cross networks', 'Room codes, QR codes, and links work across networks when both devices are online'],
+      ['If direct connection fails', 'Current pages say the transfer is not silently relayed', 'The documentation describes TURN fallback for some paired/NAT situations', 'Encrypted data can use the relay; the service has the room secret and could read routed data'],
+      ['Text and links', 'Primarily presented around files', 'Supports messages as well as files', 'Text, links, photos, videos, audio, and files share one composer'],
+      ['Open later', 'Optional LimeWire links can wait for a recipient', 'Live transfer remains the center of the product', 'Temporary Spaces are server-backed for 6 hours to 7 days; Hop can wait up to 30 days for linked devices'],
+      ['Self-hosting', 'Classic Snapdrop source remains available; current hosted pairing server is not the same thing', 'Open-source self-hosting is a core reason to choose it', 'Use the hosted product; do not choose ShareTexts when self-hosting is the requirement'],
+    ],
+    steps: flow('the first device', 'the second device'),
+    faq: [
+      ['Is ShareTexts the closest replacement for classic Snapdrop?', 'No. PairDrop is closer when you want the same-network radar, open-source code, or self-hosting. ShareTexts is a better fit when text, cross-network rooms, Temporary Spaces, or linked-device delivery matter more.'],
+      ['Does ShareTexts discover every nearby device automatically?', 'No. Nearby is opt-in, same-network-only, and lasts 10 minutes unless turned on again. A six-digit code, QR scan, or room link is the dependable path.'],
+      ['Is ShareTexts direct-only?', privacy],
+      ['Which tool should I self-host?', 'Choose PairDrop or classic Snapdrop when self-hosting is the main requirement. ShareTexts is the hosted browser product compared here.'],
+    ],
+    sources: [
+      ['https://github.com/SnapDrop/snapdrop/', 'Snapdrop repository and acquisition notice'],
+      ['https://snapdrop.net/', 'Current Snapdrop direct-transfer explanation'],
+      ['https://sharedrop.io/', 'Current ShareDrop direct-transfer and link explanation'],
+      ['https://github.com/schlagmichdoch/PairDrop/', 'PairDrop README'],
+      ['https://github.com/schlagmichdoch/PairDrop/blob/HEAD/docs/faq.md', 'PairDrop connection and TURN documentation'],
+    ],
+    related: [['/guides/compare-pairdrop.html', 'ShareTexts and PairDrop'], ['/browser-sharing', 'Browser sharing compared'], ['/guides/compare-localsend.html', 'ShareTexts and LocalSend'], ['/iphone-to-windows', 'iPhone to Windows'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable']],
+  },
+  {
     slug: 'browser-sharing', path: '/browser-sharing',
     title: 'Share files across iPhone, Android, Windows, Mac, and Linux in a browser',
     description: 'How browser sharing compares with Apple device sharing and Quick Share, when native tools win, and how ShareTexts covers mixed devices with no app install or account.',
@@ -183,19 +306,38 @@ const PAGES = [
       ['Supported Android to Apple nearby', 'Quick Share can be the built-in path', 'Browser room also works'],
       ['Install or account', 'Native tools are built in', 'No install or account'],
     ],
-    steps: flow('one device', 'the other device'),
+    steps: flow('the first device', 'the second device'),
     faq: [
       ['Is browser sharing a replacement for Apple device sharing?', 'Not always. Built-in sharing is often better when both nearby devices support it. Browser sharing is most useful when support is missing, the devices are apart, or installing software is not an option.'],
       ['Does ShareTexts need internet?', 'Yes. Both devices need internet access, even when they are next to each other.'],
       ['Can more than two devices join?', 'Yes. More devices can join the same room, and the sender can choose recipients when the room offers device selection.'],
       ['Is it private?', privacy],
     ],
-    related: [['/iphone-to-windows', 'iPhone to Windows'], ['/android-to-mac', 'Android to Mac'], ['/android-to-linux', 'Android to Linux'], ['/guides/compare-device-sharing.html', 'Compare built-in sharing'], ['/guides/compare-quick-share.html', 'Compare Quick Share']],
+    related: [['/iphone-to-windows', 'iPhone to Windows'], ['/android-to-mac', 'Android to Mac'], ['/android-to-linux', 'Android to Linux'], ['/snapdrop-alternative', 'Snapdrop alternatives compared'], ['/guides/compare-device-sharing.html', 'Compare built-in sharing'], ['/guides/compare-quick-share.html', 'Compare Quick Share']],
   },
 ];
 
+function faqsFor(page) {
+  const seen = new Set();
+  return [...page.faq, ...commonFaq].filter(([question]) => {
+    if (seen.has(question)) return false;
+    seen.add(question);
+    return true;
+  });
+}
+
+function relatedFor(page) {
+  const seen = new Set();
+  return [...page.related, ...commonRelated].filter(([href]) => {
+    if (seen.has(href)) return false;
+    seen.add(href);
+    return true;
+  });
+}
+
 function head(page) {
   const url = `${ORIGIN}${page.path}`;
+  const faqs = faqsFor(page);
   const graph = {
     '@context': 'https://schema.org', '@graph': [
       { '@type': 'BreadcrumbList', itemListElement: [
@@ -203,7 +345,9 @@ function head(page) {
         { '@type': 'ListItem', position: 2, name: 'Guides', item: `${ORIGIN}/guides` },
         { '@type': 'ListItem', position: 3, name: page.h1, item: url },
       ]},
-      { '@type': 'FAQPage', mainEntity: page.faq.map(([name, text]) => ({ '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text } })) },
+      { '@type': 'TechArticle', headline: page.h1, description: page.description, dateModified: REVIEWED_ISO, author: { '@type': 'Organization', name: 'ShareTexts', url: `${ORIGIN}/` }, mainEntityOfPage: url },
+      { '@type': 'HowTo', name: page.h1, description: page.lead, step: page.steps.map(([name, text], index) => ({ '@type': 'HowToStep', position: index + 1, name, text })) },
+      { '@type': 'FAQPage', mainEntity: faqs.map(([name, text]) => ({ '@type': 'Question', name, acceptedAnswer: { '@type': 'Answer', text } })) },
     ],
   };
   return `<!DOCTYPE html>
@@ -242,12 +386,17 @@ function head(page) {
 function sections(page) {
   const custom = page.native.map(([h, text]) => `      <h2>${esc(h)}</h2>\n      <p>${esc(text)}</p>`).join('\n\n');
   const stepHtml = `      <h2>The exact ShareTexts flow</h2>\n      <ol class="steps">\n${page.steps.map(([h, p]) => `        <li><div><h3>${esc(h)}</h3><p>${esc(p)}</p></div></li>`).join('\n')}\n      </ol>`;
-  const compare = page.compare ? `      <h2>Native sharing and browser sharing</h2>\n      <table>\n        <thead><tr><th scope="col">Case</th><th scope="col">Native tools</th><th scope="col">ShareTexts</th></tr></thead>\n        <tbody>\n${page.compare.map(row => `          <tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td></tr>`).join('\n')}\n        </tbody>\n      </table>` : '';
+  const headers = page.compareHeaders ?? ['Case', 'Native tools', 'ShareTexts'];
+  const compare = page.compare ? `      <h2>${esc(page.compareTitle ?? 'Native sharing and browser sharing')}</h2>\n      <table>\n        <thead><tr>${headers.map(h => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead>\n        <tbody>\n${page.compare.map(row => `          <tr>${row.map(cell => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('\n')}\n        </tbody>\n      </table>` : '';
+  const constraints = `      <h2>Exact limits before you start</h2>\n      <table>\n        <thead><tr><th scope="col">ShareTexts mode</th><th scope="col">Availability</th><th scope="col">Size and storage truth</th></tr></thead>\n        <tbody>\n${transferConstraints.map(row => `          <tr><td>${esc(row[0])}</td><td>${esc(row[1])}</td><td>${esc(row[2])}</td></tr>`).join('\n')}\n        </tbody>\n      </table>\n      <p>These modes are different tools. Do not treat a live room as storage, a Temporary Space as zero-knowledge, or Hop as a backup.</p>`;
   const notBest = `      <h2>When ShareTexts is not the best choice</h2>\n      <ul>\n${notBestChoices.map(([h, text]) => `        <li><strong>${esc(h)}:</strong> ${esc(text)}</li>`).join('\n')}\n      </ul>`;
-  return `${custom}\n\n${compare ? `${compare}\n\n` : ''}${notBest}\n\n${stepHtml}`;
+  const sources = page.sources ? `      <h2>Sources checked</h2>\n      <ul>\n${page.sources.map(([href, label]) => `        <li><a href="${href}" target="_blank" rel="noopener noreferrer">${esc(label)}</a></li>`).join('\n')}\n      </ul>` : '';
+  return `${custom}\n\n${compare ? `${compare}\n\n` : ''}${constraints}\n\n${notBest}\n\n${stepHtml}${sources ? `\n\n${sources}` : ''}`;
 }
 
 function body(page) {
+  const faqs = faqsFor(page);
+  const related = relatedFor(page);
   return `<body>
   <header class="header"><div class="header-inner">
     <a href="/" class="header-brand" aria-label="ShareTexts home">
@@ -267,6 +416,7 @@ function body(page) {
       </nav>
       <h1>${esc(page.h1)}</h1>
       <p class="subtitle">${esc(page.lead)}</p>
+      <p class="muted" style="font-size:13px;margin-top:-12px">Guide last checked ${REVIEWED_LABEL}. Limits reflect the current ShareTexts documentation, not competitor claims.</p>
       <div class="callout">
         <p><strong>Quick answer:</strong> open <a href="/">ShareTexts</a> in both browsers, choose Send on one device, join with the QR code or six-digit code on the other, then send and save the item. No account is needed.</p>
       </div>
@@ -274,14 +424,14 @@ function body(page) {
 ${sections(page)}
 
       <h2>Questions people ask</h2>
-${page.faq.map(([q, a]) => `      <h3>${esc(q)}</h3>\n      <p>${esc(a)}</p>`).join('\n')}
+${faqs.map(([q, a]) => `      <h3>${esc(q)}</h3>\n      <p>${esc(a)}</p>`).join('\n')}
 
       <p class="cta-row"><a href="/" class="cta">Open ShareTexts</a></p>
 
       <section class="related" aria-labelledby="related-guides">
         <h2 id="related-guides">Related guides</h2>
         <div class="related-links">
-${page.related.map(([href, label]) => `          <a href="${href}">${esc(label)}</a>`).join('\n')}
+${related.map(([href, label]) => `          <a href="${href}">${esc(label)}</a>`).join('\n')}
         </div>
       </section>
     </article>

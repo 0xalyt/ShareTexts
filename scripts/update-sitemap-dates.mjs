@@ -51,6 +51,7 @@ const ROUTES = [
   ['/android-to-mac', generated('android-to-mac'), 'monthly', '0.9'],
   ['/android-to-linux', generated('android-to-linux'), 'monthly', '0.9'],
   ['/phone-to-laptop-without-cable', generated('phone-to-laptop-without-cable'), 'monthly', '0.9'],
+  ['/snapdrop-alternative', generated('snapdrop-alternative'), 'monthly', '0.9'],
   ['/browser-sharing', generated('browser-sharing'), 'monthly', '0.9'],
 ];
 

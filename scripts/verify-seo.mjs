@@ -222,6 +222,7 @@ const WEDGE_GUIDES = [
   '/android-to-mac',
   '/android-to-linux',
   '/phone-to-laptop-without-cable',
+  '/snapdrop-alternative',
   '/browser-sharing',
 ];
 
@@ -260,7 +261,11 @@ async function wedgeGuideChecks() {
     const graph = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]);
     const faq = graph.find(n => n['@type'] === 'FAQPage');
     const crumbs = graph.find(n => n['@type'] === 'BreadcrumbList');
+    const howto = graph.find(n => n['@type'] === 'HowTo');
+    const article = graph.find(n => n['@type'] === 'TechArticle');
     ok(`${route} has FAQ and breadcrumb JSON-LD`, !!faq && !!crumbs);
+    ok(`${route} has honest HowTo and article JSON-LD`, !!howto && !!article && Array.isArray(howto?.step) && howto.step.length >= 4);
+    ok(`${route} shows review date and exact constraints`, lower.includes('guide last checked') && lower.includes('exact limits before you start') && lower.includes('190 mib') && lower.includes('90 mib'));
     if (faq) {
       const matched = visibleFaqMatches(html, faq);
       ok(`${route} FAQ schema matches visible answers`, matched === faq.mainEntity.length, `${matched}/${faq.mainEntity.length}`);

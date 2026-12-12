@@ -16,6 +16,11 @@ Live transfers are encrypted in transit. ShareTexts sends directly when it can; 
 
 - [Start sharing](https://sharetexts.online/docs)
 - [Browse step-by-step guides](https://sharetexts.online/guides)
+- [iPhone to Windows](https://sharetexts.online/iphone-to-windows)
+- [Windows to iPhone](https://sharetexts.online/windows-to-iphone)
+- [Phone to laptop without a cable](https://sharetexts.online/phone-to-laptop-without-cable)
+- [Send text between devices](https://sharetexts.online/guides/send-text-between-devices.html)
+- [Snapdrop alternatives compared](https://sharetexts.online/snapdrop-alternative)
 - [Browsers and devices](https://sharetexts.online/guides/supported-devices.html)
 - [Temporary Spaces](https://sharetexts.online/guides/temporary-spaces.html)
 - [Hop linked devices](https://sharetexts.online/guides/hop-linked-devices.html)

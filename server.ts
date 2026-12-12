@@ -1922,6 +1922,9 @@ async function start() {
     app.get('/phone-to-laptop-without-cable', (_req, res) => {
       res.sendFile(path.join(process.cwd(), 'public', 'guides', 'phone-to-laptop-without-cable.html'));
     });
+    app.get('/snapdrop-alternative', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'snapdrop-alternative.html'));
+    });
     // Keep previously shared guide links working without old branding.
     app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));
     app.get('/guides/compare-airdrop.html', (_req, res) => res.redirect(301, '/guides/compare-device-sharing.html'));
@@ -1960,6 +1963,9 @@ async function start() {
     });
     app.get('/phone-to-laptop-without-cable', (_req, res) => {
       res.sendFile(path.join(distPath, 'guides', 'phone-to-laptop-without-cable.html'));
+    });
+    app.get('/snapdrop-alternative', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'snapdrop-alternative.html'));
     });
     // Keep previously shared guide links working without old branding.
     app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));

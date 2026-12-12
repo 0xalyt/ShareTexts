@@ -27,7 +27,7 @@
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from Android to Linux","item":"https://sharetexts.online/android-to-linux"}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does Linux need a package install?","acceptedAnswer":{"@type":"Answer","text":"No package install is required for ShareTexts. Use a modern browser such as Firefox or Chrome."}},{"@type":"Question","name":"Does this replace KDE Connect?","acceptedAnswer":{"@type":"Answer","text":"Not for everything. KDE Connect can integrate devices more deeply after installation. ShareTexts is for moving chosen text, links, photos, videos, and files in a browser without that setup."}},{"@type":"Question","name":"Can I send from Linux back to Android?","acceptedAnswer":{"@type":"Answer","text":"Yes. Once the room is connected, the Linux computer can use the same composer to send back text, links, photos, videos, or files."}},{"@type":"Question","name":"Does it work across different networks?","acceptedAnswer":{"@type":"Answer","text":"Yes, when both devices have internet access. The connection can be direct when possible or use the encrypted relay path."}},{"@type":"Question","name":"Is this a backup tool?","acceptedAnswer":{"@type":"Answer","text":"No. A live room is temporary. Save the files you receive before closing the room."}}]}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from Android to Linux","item":"https://sharetexts.online/android-to-linux"}]},{"@type":"TechArticle","headline":"How to send files from Android to Linux","description":"Move photos, videos, text, links, and files from Android to a Linux laptop without a cable or account. Pair the browsers with a QR code or six digits.","dateModified":"2026-12-12","author":{"@type":"Organization","name":"ShareTexts","url":"https://sharetexts.online/"},"mainEntityOfPage":"https://sharetexts.online/android-to-linux"},{"@type":"HowTo","name":"How to send files from Android to Linux","description":"Open sharetexts.online on the Android phone and the Linux computer. Choose Send on Android, join from Linux with the QR code or six-digit code, then send the item. Download it in the Linux browser when it arrives. Keep both browser tabs open while the bytes move.","step":[{"@type":"HowToStep","position":1,"name":"Open ShareTexts on both devices","text":"Use the browser already on the Android phone and the Linux computer. Go to sharetexts.online on both. No account or email is needed."},{"@type":"HowToStep","position":2,"name":"Start the room on the sending device","text":"Choose Send. ShareTexts shows a QR code, a room link, and a six-digit code."},{"@type":"HowToStep","position":3,"name":"Join from the receiving device","text":"Choose Receive, then scan the QR code or type the six digits. The browser connects the two devices."},{"@type":"HowToStep","position":4,"name":"Send and save","text":"Choose text, a link, photos, videos, or files on the Android phone. When they arrive on the Linux computer, download or save the copies you want to keep."}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Does Linux need a package install?","acceptedAnswer":{"@type":"Answer","text":"No package install is required for ShareTexts. Use a modern browser such as Firefox or Chrome."}},{"@type":"Question","name":"Does this replace KDE Connect?","acceptedAnswer":{"@type":"Answer","text":"Not for everything. KDE Connect can integrate devices more deeply after installation. ShareTexts is for moving chosen text, links, photos, videos, and files in a browser without that setup."}},{"@type":"Question","name":"Can I send from Linux back to Android?","acceptedAnswer":{"@type":"Answer","text":"Yes. Once the room is connected, the Linux computer can use the same composer to send back text, links, photos, videos, or files."}},{"@type":"Question","name":"Does it work across different networks?","acceptedAnswer":{"@type":"Answer","text":"Yes, when both devices have internet access. The connection can be direct when possible or use the encrypted relay path."}},{"@type":"Question","name":"Is this a backup tool?","acceptedAnswer":{"@type":"Answer","text":"No. A live room is temporary. Save the files you receive before closing the room."}},{"@type":"Question","name":"How large can the file be?","acceptedAnswer":{"@type":"Answer","text":"Live transfer size depends on the browser, device memory, available storage, and connection quality. Try a small file first. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each."}},{"@type":"Question","name":"Can the other device open it later?","acceptedAnswer":{"@type":"Answer","text":"A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 7 days or until the creator closes it."}}]}]}</script>
 </head>
 <body>
   <header class="header"><div class="header-inner">
@@ -48,6 +48,7 @@
       </nav>
       <h1>How to send files from Android to Linux</h1>
       <p class="subtitle">Open sharetexts.online on the Android phone and the Linux computer. Choose Send on Android, join from Linux with the QR code or six-digit code, then send the item. Download it in the Linux browser when it arrives. Keep both browser tabs open while the bytes move.</p>
+      <p class="muted" style="font-size:13px;margin-top:-12px">Guide last checked 12 December 2026. Limits reflect the current ShareTexts documentation, not competitor claims.</p>
       <div class="callout">
         <p><strong>Quick answer:</strong> open <a href="/">ShareTexts</a> in both browsers, choose Send on one device, join with the QR code or six-digit code on the other, then send and save the item. No account is needed.</p>
       </div>
@@ -60,6 +61,18 @@
 
       <h2>Know the browser limits</h2>
       <p>Keep both tabs open while bytes move. Large files depend on browser memory, free storage, and the network. If the transfer reports failure, retry it after checking the connection.</p>
+
+      <h2>Exact limits before you start</h2>
+      <table>
+        <thead><tr><th scope="col">ShareTexts mode</th><th scope="col">Availability</th><th scope="col">Size and storage truth</th></tr></thead>
+        <tbody>
+          <tr><td>Live room</td><td>Both devices need internet access and an open browser tab at the same time.</td><td>Practical file size depends on the browser, device memory, available storage, and connection. There is no server-side message history to reopen.</td></tr>
+          <tr><td>Temporary Space</td><td>The server stores content for 6 hours to 7 days, or until the creator closes it.</td><td>Text items can be up to 512 KiB. Built-in file uploads can be up to 90 MiB each; larger multipart uploads depend on object-storage configuration.</td></tr>
+          <tr><td>Hop</td><td>Browser-encrypted items can wait up to 30 days for your own linked devices.</td><td>Each item can be up to 190 MiB. Hop is not for sending to arbitrary recipients.</td></tr>
+          <tr><td>Saved Items</td><td>Saving is explicit and happens only in the browser where you save.</td><td>Saved copies do not sync and have no automatic expiry.</td></tr>
+        </tbody>
+      </table>
+      <p>These modes are different tools. Do not treat a live room as storage, a Temporary Space as zero-knowledge, or Hop as a backup.</p>
 
       <h2>When ShareTexts is not the best choice</h2>
       <ul>
@@ -88,6 +101,10 @@
       <p>Yes, when both devices have internet access. The connection can be direct when possible or use the encrypted relay path.</p>
       <h3>Is this a backup tool?</h3>
       <p>No. A live room is temporary. Save the files you receive before closing the room.</p>
+      <h3>How large can the file be?</h3>
+      <p>Live transfer size depends on the browser, device memory, available storage, and connection quality. Try a small file first. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each.</p>
+      <h3>Can the other device open it later?</h3>
+      <p>A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 7 days or until the creator closes it.</p>
 
       <p class="cta-row"><a href="/" class="cta">Open ShareTexts</a></p>
 
@@ -99,6 +116,11 @@
           <a href="/phone-to-laptop-without-cable">Phone to laptop without a cable</a>
           <a href="/browser-sharing">Browser sharing compared</a>
           <a href="/guides/compare-quick-share.html">Compare Quick Share</a>
+          <a href="/guides/security.html">Exact security and storage limits</a>
+          <a href="/guides/send-text-between-devices.html">Send text between devices</a>
+          <a href="/guides/temporary-spaces.html">Leave content in a Temporary Space</a>
+          <a href="/guides/hop-linked-devices.html">Link your devices with Hop</a>
+          <a href="/guides/troubleshooting.html">Fix a stalled transfer</a>
         </div>
       </section>
     </article>

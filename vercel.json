@@ -134,6 +134,10 @@
       "destination": "/guides/phone-to-laptop-without-cable.html"
     },
     {
+      "source": "/snapdrop-alternative",
+      "destination": "/guides/snapdrop-alternative.html"
+    },
+    {
       "source": "/browser-sharing",
       "destination": "/guides/browser-sharing.html"
     }
