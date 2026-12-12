@@ -15,6 +15,19 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  "home.trust.modes.heading": "O que acontece ao seu conteúdo",
+  "home.trust.mode.live.name": "Salas em direto",
+  "home.trust.mode.live.body": "Encriptado enquanto se move entre dispositivos. As transferências diretas evitam o relé quando possível.",
+  "home.trust.mode.space.name": "Espaços",
+  "home.trust.mode.space.body": "Ficam guardados no servidor até serem fechados ou expirarem.",
+  "home.trust.mode.hop.name": "Os meus dispositivos",
+  "home.trust.mode.hop.body": "Cópias encriptadas esperam pelos dispositivos que associar.",
+  "home.trust.mode.saved.name": "Itens guardados",
+  "home.trust.mode.saved.body": "Ficam neste navegador e não são sincronizados.",
+  'send.draftHint': "Ficará pronto quando o outro dispositivo entrar.",
+  'send.validFor': 'Válido por {t} · renova automaticamente',
+  "chat.empty.staged": "O que preparou está à espera abaixo. Confirme e envie.",
+  'chat.empty.kinds': 'Texto · ligações · fotografias · ficheiros',
   'settings.shareProduct': 'Partilhar o ShareTexts',
   'space.durationMax': '30 dias é o máximo. Tudo é removido ao fechar.',
   'settings.shareProductText': 'Envia o que quiseres entre os teus dispositivos, diretamente no navegador.',
@@ -159,7 +172,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "receive.note": "O código muda a cada 90 segundos. Se deixar de funcionar, use o código atual do outro dispositivo.",
   "qr.scan.typeCode": "Introduzir código",
   "chat.empty.dest": "Enviar para {name}",
-  "chat.empty.body": "Escreva uma nota, cole uma ligação ou adicione um ficheiro abaixo.",
+  "chat.empty.body": 'Escreva uma nota, cole uma ligação ou adicione um ficheiro abaixo. Qualquer um dos dispositivos pode enviar. Mantenha os dois separadores abertos enquanto partilha.',
   "chat.empty.title": "Tudo pronto para partilhar",
   "art.fileBoxLift": "Levantar as pastas do desenho",
   "saved.emptyBody": "Toque no marcador de uma mensagem para a guardar aqui.",

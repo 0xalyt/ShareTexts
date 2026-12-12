@@ -61,6 +61,7 @@ const GATES = [
   ['overlay-focus', 'verify-overlay-focus.mjs'],
   ['keyboard', 'verify-a11y-thread.mjs'],
   ['handoff', 'verify-handoff.mjs'],
+  ['first-transfer', 'verify-first-transfer.mjs'],
   ['typing', 'verify-typing.mjs'],
   ['sheets', 'verify-sheets.mjs'],
   ['desktop', 'verify-desktop.mjs'],

@@ -74,6 +74,16 @@ const FACTS: Array<{ key: MsgKey; Icon: LucideIcon }> = [
   { key: 'home.trust.pill.spaceExpiry', Icon: Timer },
 ];
 
+/* One scan line per retention/trust model. The algorithm names above prove
+ * how the system is built; these rows answer the user's actual question:
+ * where does my content go, and how long does it stay there? */
+const MODES: Array<{ nameKey: MsgKey; bodyKey: MsgKey }> = [
+  { nameKey: 'home.trust.mode.live.name', bodyKey: 'home.trust.mode.live.body' },
+  { nameKey: 'home.trust.mode.space.name', bodyKey: 'home.trust.mode.space.body' },
+  { nameKey: 'home.trust.mode.hop.name', bodyKey: 'home.trust.mode.hop.body' },
+  { nameKey: 'home.trust.mode.saved.name', bodyKey: 'home.trust.mode.saved.body' },
+];
+
 export function TrustMarks() {
   const { t } = useI18n();
   return (
@@ -115,6 +125,17 @@ export function TrustMarks() {
         })}
       </ol>
       <p className="landing-trust-internet">{t('home.trust.internet')}</p>
+      <div className="landing-trust-modes" aria-labelledby="landing-trust-modes-heading">
+        <h3 id="landing-trust-modes-heading">{t('home.trust.modes.heading')}</h3>
+        <ul role="list">
+          {MODES.map(({ nameKey, bodyKey }) => (
+            <li key={nameKey}>
+              <strong>{t(nameKey)}</strong>
+              <span>{t(bodyKey)}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
       <ul className="landing-trust-facts" role="list">
         {FACTS.map(({ key, Icon }) => (
           <li key={key}>

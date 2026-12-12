@@ -17,7 +17,8 @@
         "vite.test.config.ts",
         "worker/src/index.ts",
         "worker/test/cf-shim.ts",
-        "worker/test/measure-entry.ts"
+        "worker/test/measure-entry.ts",
+        "scripts/verify-first-transfer.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",

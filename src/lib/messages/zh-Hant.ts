@@ -15,6 +15,19 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  "home.trust.modes.heading": "你的內容會如何保存",
+  "home.trust.mode.live.name": "即時房間",
+  "home.trust.mode.live.body": "在裝置之間傳輸時加密。可行時，直接傳輸會避開中繼。",
+  "home.trust.mode.space.name": "臨時空間",
+  "home.trust.mode.space.body": "在關閉或過期前保存在伺服器上。",
+  "home.trust.mode.hop.name": "我的裝置",
+  "home.trust.mode.hop.body": "加密副本會等待你連結的裝置。",
+  "home.trust.mode.saved.name": "已保存項目",
+  "home.trust.mode.saved.body": "保留在此瀏覽器中，不會同步。",
+  'send.draftHint': "另一台裝置加入後就會準備好。",
+  'send.validFor': '剩餘 {t} · 自動更新',
+  "chat.empty.staged": "你準備好的內容在下方。檢查後傳送。",
+  'chat.empty.kinds': '文字 · 連結 · 照片 · 檔案',
   'settings.shareProduct': '分享 ShareTexts',
   'space.durationMax': '最長 30 天。關閉時一切都會清除。',
   'settings.shareProductText': '直接用瀏覽器，在你的裝置之間傳送任何內容。',
@@ -151,7 +164,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "receive.note": "代碼每 90 秒更換一次。如果目前的代碼失效，請使用另一台裝置上顯示的最新代碼。",
   "qr.scan.typeCode": "輸入代碼",
   "chat.empty.dest": "傳送到 {name}",
-  "chat.empty.body": "在下方寫筆記、貼上連結或加入檔案。",
+  "chat.empty.body": '在下方寫筆記、貼上連結或加入檔案。兩台裝置都可以傳送。分享時請保持兩個分頁開啟。',
   "chat.empty.title": "可以開始分享了",
   "art.fileBoxLift": "提起插圖中的資料夾",
   "saved.emptyBody": "點按訊息上的書籤，即可將它保存在這裡。",

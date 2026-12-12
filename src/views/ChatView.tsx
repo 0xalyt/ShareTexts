@@ -1621,7 +1621,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           aria-label={t('chat.threadAria')}
         >
           {messages.length === 0 ? (
-            <div data-testid="room-empty" className="flex-1" />
+            <div data-testid="room-empty" className="flex-1 flex items-center justify-center px-6 py-10 text-center">
+              <div className="max-w-[340px]">
+                <p className="text-[12px] font-medium tracking-[0.01em] text-apple-ink-muted/80 dark:text-white/50">
+                  {replyName ? t('chat.empty.dest', { name: replyName }) : t('chat.empty.kinds')}
+                </p>
+                <h2 className="mt-2 text-[24px] font-medium tracking-[-0.02em] text-apple-ink dark:text-white [text-wrap:balance]">
+                  {t('chat.empty.title')}
+                </h2>
+                <p className="mt-2 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/65 [text-wrap:pretty]">
+                  {inputText.trim() || attachments.length > 0 ? t('chat.empty.staged') : t('chat.empty.body')}
+                </p>
+                {replyName && !inputText.trim() && attachments.length === 0 && (
+                  <p className="mt-4 text-[12px] font-medium text-apple-ink-muted/75 dark:text-white/45">
+                    {t('chat.empty.kinds')}
+                  </p>
+                )}
+              </div>
+            </div>
           ) : (
             <>
               {/* Pushes a short thread to the bottom of the pane. It collapses

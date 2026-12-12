@@ -1,14 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Link2, QrCode, Share2, WifiOff } from 'lucide-react';
+import { Copy, Link2, Paperclip, QrCode, Share2, WifiOff } from 'lucide-react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Segmented } from '../ui/Segmented';
 import { generateTOTP, getTOTPRemainingSeconds } from '../../lib/totp';
 import { useI18n } from '../../lib/i18n';
-import { cn } from '../../lib/utils';
+import { cn, formatBytes } from '../../lib/utils';
 import { LogoTraceLoader } from '../LogoTraceLoader';
 import { MorphButton } from '../MorphButton';
 import { ShowQr } from '../ui/ShowQr';
 import { readSendSegment, rememberSendSegment, type SendSegment } from '../../lib/sendPreference';
+import { stageComposerIntent } from '../../lib/composerIntent';
 import './pairing.css';
 
 /**
@@ -84,6 +85,37 @@ export function SendScreen({
     if (saved) return saved;
     return window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches ? 'qr' : 'code';
   });
+
+  /* Content can be prepared while the other device is still joining. The
+     pairing screen is not a dead wait: text/files park in the same handoff
+     the landing field and system share target use, then the room composer
+     picks them up as a draft (never auto-sent). */
+  const parked = () => {
+    const w = window as Window & { __stHomeDropFiles?: File[]; __stPendingIntentText?: string };
+    return { text: w.__stPendingIntentText ?? '', files: w.__stHomeDropFiles ?? [] };
+  };
+  const [draftText, setDraftText] = useState(() => parked().text);
+  const [draftFiles, setDraftFiles] = useState<File[]>(() => parked().files);
+  const draftFileInput = useRef<HTMLInputElement>(null);
+  const syncDraft = useCallback((text: string, files: File[]) => {
+    stageComposerIntent({ text, files });
+  }, []);
+  const changeDraftText = useCallback((text: string) => {
+    setDraftText(text);
+    syncDraft(text, draftFiles);
+  }, [draftFiles, syncDraft]);
+  const addDraftFiles = useCallback((list: FileList | File[]) => {
+    const incoming = Array.from(list);
+    if (!incoming.length) return;
+    const next = [...draftFiles, ...incoming];
+    setDraftFiles(next);
+    syncDraft(draftText, next);
+  }, [draftFiles, draftText, syncDraft]);
+  const removeDraftFile = useCallback((index: number) => {
+    const next = draftFiles.filter((_, i) => i !== index);
+    setDraftFiles(next);
+    syncDraft(draftText, next);
+  }, [draftFiles, draftText, syncDraft]);
   const choose = useCallback((next: Segment) => {
     setSegment(next);
     rememberSendSegment(next);
@@ -320,9 +352,70 @@ export function SendScreen({
       )}
       </div>
 
+      {/* Prepare the payload during the wait. It is quiet while empty, and
+          the hint appears only once there is something to explain. */}
+      <section className="send-draft shrink-0" data-testid="send-draft" aria-labelledby="send-draft-label">
+        <label id="send-draft-label" htmlFor="send-draft-input" className="send-draft-label">
+          {t('intent.label')}
+        </label>
+        <div className="send-draft-row">
+          <input
+            id="send-draft-input"
+            value={draftText}
+            onChange={event => changeDraftText(event.target.value)}
+            placeholder={t('composer.placeholderShort')}
+            autoComplete="off"
+            enterKeyHint="done"
+            data-testid="send-draft-input"
+            className="send-draft-input"
+          />
+          <button
+            type="button"
+            onClick={() => draftFileInput.current?.click()}
+            aria-label={t('attach.add')}
+            data-testid="send-draft-attach-button"
+            className="send-draft-attach"
+          >
+            <Paperclip className="h-4 w-4" aria-hidden />
+          </button>
+          <input
+            ref={draftFileInput}
+            type="file"
+            multiple
+            hidden
+            data-testid="send-draft-attach"
+            onChange={event => {
+              if (event.target.files) addDraftFiles(event.target.files);
+              event.target.value = '';
+            }}
+          />
+        </div>
+        {(draftText || draftFiles.length > 0) && (
+          <p className="send-draft-hint" data-testid="send-draft-hint">{t('send.draftHint')}</p>
+        )}
+        {draftFiles.length > 0 && (
+          <ul className="send-draft-files" data-testid="send-draft-files">
+            {draftFiles.map((file, index) => (
+              <li key={`${file.name}-${file.size}-${file.lastModified}-${index}`}>
+                <span className="min-w-0 flex-1 truncate">{file.name}</span>
+                <span className="shrink-0 tabular-nums text-apple-ink-muted dark:text-white/55">{formatBytes(file.size)}</span>
+                <button
+                  type="button"
+                  aria-label={`${t('attach.remove')}: ${file.name}`}
+                  onClick={() => removeDraftFile(index)}
+                  className="send-draft-remove"
+                >
+                  <AlloSymbol name="close" size={11} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* Keep the waiting state beside the invitation it describes. */}
       <div
-        className="shrink-0 mt-6 [@media(max-height:520px)]:mt-3"
+        className="shrink-0 mt-4 [@media(max-height:520px)]:mt-2"
         aria-live="polite"
         data-testid="send-status"
       >

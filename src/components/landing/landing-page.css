@@ -513,3 +513,16 @@ html[st-theme-vt]:has(.landing-header) {
   .landing-browser-marquee { overflow-x: auto; scrollbar-width: thin; padding-bottom: 8px; }
   .landing-text-action svg, .landing-intro .landing-actions .glossy-btn, .landing-quiet-button, .landing-copy-icon svg, .landing-trust-verify { transition: none; }
 }
+
+/* Mode-specific trust copy: four factual rows, not a second certification
+   strip. The grid collapses before the text ever has to squeeze. */
+.landing-trust-modes { margin-top: 28px; padding-top: 24px; border-top: 1px solid var(--color-apple-divider); }
+.landing-trust-modes h3 { margin: 0 0 14px; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--color-apple-ink); }
+.landing-trust-modes ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 24px; }
+.landing-trust-modes li { display: grid; gap: 5px; min-width: 0; align-content: start; }
+.landing-trust-modes strong { font-size: 13px; font-weight: 600; color: var(--color-apple-ink); }
+.landing-trust-modes span { font-size: 13px; line-height: 1.45; color: var(--color-apple-ink-muted); text-wrap: pretty; }
+.dark .landing-trust-modes h3, .dark .landing-trust-modes strong { color: white; }
+.dark .landing-trust-modes span { color: rgb(255 255 255 / .66); }
+@media (max-width: 900px) { .landing-trust-modes ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 520px) { .landing-trust-modes ul { grid-template-columns: minmax(0, 1fr); gap: 13px; } }
