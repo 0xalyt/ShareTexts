@@ -2706,8 +2706,11 @@ export class PeerManager {
     const accepted = await new Promise<boolean>((resolve, reject) => {
       const finish = (ok: boolean) => { cleanup(); resolve(ok); };
       const onAbort = () => { cleanup(); reject(signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError()); };
-      const cleanup = () => { clearTimeout(timer); signal.removeEventListener('abort', onAbort); this.outgoingFileOffers.delete(transferId); };
-      const timer = setTimeout(() => finish(false), 120_000);
+      // There is deliberately no sender-side consent timeout: time passing
+      // while the receiver is frozen is not a human answer. Once the offer is
+      // processed, the receiver's visible-offer lease answers or declines it;
+      // disconnect/abort remains this side's honesty boundary.
+      const cleanup = () => { signal.removeEventListener('abort', onAbort); this.outgoingFileOffers.delete(transferId); };
       this.outgoingFileOffers.set(transferId, finish);
       signal.addEventListener('abort', onAbort, { once: true });
       // A false resolution means the offer never left this device — fail the

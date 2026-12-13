@@ -12,7 +12,12 @@ condition could not be produced here — it is a gap, not a pass.
 the receiver renderer with the Chrome debugger so timers and WebSocket tasks
 cannot run, then proves that the sender keeps the message in a truthful
 waiting/sending state, no receipt is claimed, exactly one copy appears on
-wake, and the receipt arrives only after wake. (Headless Chrome accepts
+wake, and the receipt arrives only after wake. `scripts/verify-frozen-file-offer.mjs`
+extends the same suspension proof to file consent: sender time passing is not
+a human answer, the offer is actionable exactly once after wake, acceptance
+completes, an ignored visible offer still expires on the receiver, and a
+sender cancellation cannot leave a stale consent sheet behind.
+(Headless Chrome accepts
 `Page.setWebLifecycleState` without reliably stopping those tasks, so the
 legacy S5 measurement was not a valid freeze.) `scripts/verify-reload-resume.mjs`
 uses the forced-relay path, 20 MiB deterministic files, byte-for-byte download
@@ -28,6 +33,7 @@ cleanup.
 | S3 | repeated wrong codes hit a rate limit | PASS | 12 attempts, last: "Too many attempts. Try again later." — measured 2026-11-14 in `verify-chaos.mjs` (`be53dd0`), not re-run here |
 | S4 | A sends while B is closed: honest waiting, delivered once on return | PASS | send enabled while away=false, A claimed sent=false, honest=true, delivered after return=1 |
 | S5 | A sends while B is frozen: honest waiting, delivered once on wake | PASS | hard gate: receiver renderer is verifiably suspended; sender stays waiting/sending with no receipt; exactly one copy arrives on wake; receipt follows wake |
+| S5b | A offers a file while B is frozen: consent waits for wake, not sender time | PASS | hard gate: sender stays waiting after accelerated time, exactly one actionable offer appears on wake, acceptance completes byte transfer, ignored visible offers expire receiver-side, sender cancellation leaves no actionable stale offer |
 | S6 | 20 MB file, B reloads at 40%: resumes, checksum OK | PASS | hard gate: OPFS witness survives reload, first resumed wire chunk is the honest floor, no pre-floor retransmission, bytes arrive byte-identical |
 | S6b | receiver OPFS backing file is lost while the witness remains | PASS | hard gate: witness is invalidated, transfer restarts from chunk zero, bytes arrive byte-identical, completed witness is retired |
 | S7 | A reloads at 40%: resumes from the IndexedDB sendable | PASS | hard gate: byte-identical after sender reload; durable sendable is cleaned after completion |
