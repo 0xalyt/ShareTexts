@@ -18,6 +18,7 @@
         "worker/src/index.ts",
         "worker/test/cf-shim.ts",
         "worker/test/measure-entry.ts",
+        "scripts/verify-entry-graph.mjs",
         "scripts/verify-first-transfer.mjs",
         "scripts/verify-transfer-status.mjs",
         "scripts/verify-multidevice-speed.mjs",

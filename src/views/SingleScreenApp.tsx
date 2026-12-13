@@ -35,18 +35,22 @@ const QrArt = lazy(() => import('../components/qr/QrArt').then(m => ({ default: 
 import { BrandLockup } from '../components/BrandLockup';
 import { IconButton3D } from '../components/IconButton3D';
 import { ThemeToggle } from '../components/ThemeToggle';
-import { SendScreen } from '../components/send/SendScreen';
-import { ReceiveScreen, type ReceiveError } from '../components/receive/ReceiveScreen';
+// Pairing screens are post-intent surfaces. Keep their OTP/Quick Share/copy
+// machinery out of the anonymous landing entry, then warm the chunks after
+// first paint so a tap still feels immediate.
+const loadSendScreen = () => import('../components/send/SendScreen');
+const loadReceiveScreen = () => import('../components/receive/ReceiveScreen');
+const SendScreen = lazy(() => loadSendScreen().then(m => ({ default: m.SendScreen })));
+const ReceiveScreen = lazy(() => loadReceiveScreen().then(m => ({ default: m.ReceiveScreen })));
+import type { ReceiveError } from '../components/receive/ReceiveScreen';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { DisconnectGlyph } from '../components/TransferIcons';
-import { IntentField } from '../components/IntentField';
 import { UploadFolder } from '../components/ui/Detent';
 import { ShuffleHeading } from '../components/ShuffleHeading';
 import { GlassCapsule } from '../components/ui/GlassCapsule';
 import { GlassCircleButton } from '../components/ui/GlassCircleButton';
 import { ListRow } from '../components/ui/ListRow';
 import { HomeTools } from '../components/ui/HomeTools';
-import { RecentDevicesRow } from '../components/RecentDevicesRow';
 import { ScreenStack } from '../components/ui/ScreenStack';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { TactileButton } from '../components/TactileButton';
@@ -84,12 +88,14 @@ import { storedRoomWasLinked, storedRoomIsStale, wasRoomCelebrated, markRoomCele
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/errors';
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
+// Reassurance copy, shortcuts and the grouped footer are below the first
+// screen; they load one frame after the usable hero instead of sharing its
+// critical parse/evaluation budget.
+const loadLandingBelowFold = () => import('../components/landing/LandingBelowFold');
+const LandingBelowFold = lazy(() => loadLandingBelowFold().then(m => ({ default: m.LandingBelowFold })));
+const LandingBelowFoldFooter = lazy(() => loadLandingBelowFold().then(m => ({ default: m.LandingBelowFoldFooter })));
 import '../components/landing/landing-page.css';
 import { XProfileLink } from '../components/XProfileLink';
-import { ThreeThings, LandingFaq, BrowserCompatibility } from '../components/marketing/LandingSections';
-import { LandingActivity } from '../components/landing/LandingActivity';
-import { TrustMarks } from '../components/landing/TrustMarks';
-import { LandingFooter } from '../components/landing/LandingFooter';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
 import { ConfirmSheet } from '../components/ConfirmSheet';
@@ -176,6 +182,23 @@ function visibleActiveElement(): HTMLElement | null {
 /* ------------------------------------------------------------------ */
 /*  Tiny hooks                                                        */
 /* ------------------------------------------------------------------ */
+function useMountedAfterFirstOpen(open: boolean) {
+  const [mounted, setMounted] = useState(open);
+  useEffect(() => {
+    if (open) setMounted(true);
+  }, [open]);
+  return mounted;
+}
+
+function useMountedAfterDelay(ms: number) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMounted(true), ms);
+    return () => window.clearTimeout(timer);
+  }, [ms]);
+  return mounted;
+}
+
 /**
  * True when the two-pane desktop layout is active. Desktop and mobile layout
  * branches both reference the same leftPanel/roomPanel elements; only mounting
@@ -209,6 +232,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
+  const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
+  useEffect(() => {
+    setShowLandingBelowFold(true);
+    const warmPairing = window.setTimeout(() => {
+      void loadSendScreen();
+      void loadReceiveScreen();
+    }, 700);
+    return () => window.clearTimeout(warmPairing);
+  }, []);
   // Canonical room truth. `partnerLinkHealthy` is only a readability alias
   // for the few pairing effects below; it is never a second derivation.
   const partnerLinkHealthy = roomConnection.state === 'live';
@@ -394,6 +426,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // layer replacement: the palette never becomes a second dialog stacked over
   // the sheet the user was already inside.
   const [cmdOpen, setCmdOpen] = useState(false);
+  const commandBarMounted = useMountedAfterFirstOpen(cmdOpen);
+  const settingsMounted = useMountedAfterFirstOpen(showSettings);
+  const savedMounted = useMountedAfterFirstOpen(showSaved);
+  const spaceFlowMounted = useMountedAfterFirstOpen(spaceSheet !== null);
+  const incomingOfferMounted = useMountedAfterFirstOpen(panelMode !== 'idle' || Boolean(session.roomId));
+  const quickShareIncomingMounted = useMountedAfterDelay(1200);
   const openCommandBar = useCallback(() => {
     setSpaceSheet(null);
     setNearbySheet(false);
@@ -1419,28 +1457,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const inApp = React.useMemo(() => detectInApp(), []);
   const showInAppNotice = inApp.inApp && !inAppDismissed && (inApp.limited || inApp.ios || inApp.android);
 
-  const moreWaysNode = (
-    <section className="landing-more w-full" aria-labelledby="more-ways-title">
-      <h2 id="more-ways-title" className="st-h2">{t('home.moreWays')}</h2>
-      <div>
-              <div className="landing-shortcut w-full">
-                <IntentField
-                  onCreate={handleIntentCreate}
-                  onJoin={handleIntentJoin}
-                  busy={isCreating || isJoining}
-                />
-              </div>
-
-              {/* Recent rooms stay beside the code shortcut. Device discovery
-                  and personal tools have one home in the hero above. */}
-              <div className="landing-utilities flex w-full flex-col" data-testid="home-rows">
-                <RecentDevicesRow onOpen={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }} />
-              </div>
-
-      </div>
-    </section>
-  );
-
   const idleHeroNode = (
             // Deterministic first paint: the hero renders visible immediately;
             // only the swap-out fades. Never gate first paint on animation.
@@ -1817,32 +1833,36 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {/* ── SENDING: the code hand-over (§18, P3) ─────────────── */}
           {panelMode === 'sending' && (
             <motion.div key="sending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <SendScreen
-                secret={session.secret}
-                createdAt={session.createdAt}
-                isCreating={isCreating}
-                error={createError}
-                partnerConnecting={session.partnerConnecting}
-                onRefreshCode={refreshCode}
-                onRetry={handleSend}
-                onNewCode={handleSend}
-                onCopyCode={copyCode}
-                shareUrl={shareUrl}
-                onShareLink={shareLink}
-              />
+              <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
+                <SendScreen
+                  secret={session.secret}
+                  createdAt={session.createdAt}
+                  isCreating={isCreating}
+                  error={createError}
+                  partnerConnecting={session.partnerConnecting}
+                  onRefreshCode={refreshCode}
+                  onRetry={handleSend}
+                  onNewCode={handleSend}
+                  onCopyCode={copyCode}
+                  shareUrl={shareUrl}
+                  onShareLink={shareLink}
+                />
+              </Suspense>
             </motion.div>
           )}
 
           {/* ── RECEIVING: flat code entry (§18, P3) ─────────────── */}
           {panelMode === 'receiving' && (
             <motion.div key="receiving" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <ReceiveScreen
-                onComplete={handleCodeComplete}
-                isJoining={isJoining}
-                error={receiveError}
-                accepted={codeAccepted}
-                onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
-              />
+              <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
+                <ReceiveScreen
+                  onComplete={handleCodeComplete}
+                  isJoining={isJoining}
+                  error={receiveError}
+                  accepted={codeAccepted}
+                  onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
+                />
+              </Suspense>
             </motion.div>
           )}
 
@@ -2024,7 +2044,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     </AnimatePresence>
     </div>
   );
-  const footerNode = <LandingFooter />;
 
   /* The compact footer for APP surfaces (desktop room left panel, pairing,
       mobile single-screen): one quiet line — brand · links · X. The grouped
@@ -2370,18 +2389,26 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 Keep the same source order as the phone, not a CSS reorder. */}
             <div className="w-full min-w-0">{idleHeroNode}</div>
           </div>
-          <LandingActivity />
-          <TrustMarks />
-          <ThreeThings />
-          <BrowserCompatibility />
-          {moreWaysNode}
-          <LandingFaq />
+          {showLandingBelowFold && (
+            <Suspense fallback={null}>
+              <LandingBelowFold
+                onCreate={handleIntentCreate}
+                onJoin={handleIntentJoin}
+                busy={isCreating || isJoining}
+                onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+              />
+            </Suspense>
+          )}
           {/* No repeat CTA down here. The hero already owns Send / Receive,
               and a second pair at the foot of the page made the same two
               decisions twice — the thing people kept asking was which one
               was "the" button. */}
         </div>
-        {footerNode}
+        {showLandingBelowFold && (
+          <Suspense fallback={null}>
+            <LandingBelowFoldFooter />
+          </Suspense>
+        )}
       </main>
     </div>
   );
@@ -2408,6 +2435,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           boolean, so the command palette could open on top of the Nearby
           sheet (two live dialogs, two Escape handlers, an ambiguous tab
           order). Opening any of them now closes the others. */}
+      {commandBarMounted && (
       <Suspense fallback={null}>
         <CommandBar
           open={cmdOpen}
@@ -2423,6 +2451,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           composerAvailable={panelMode === 'connected' && !celebrateConnected}
         />
       </Suspense>
+      )}
       {/* Only the ACTIVE layout is mounted — the other branch stays unmounted
           so components (ChatView, composer, pairing input) exist exactly once
           in the DOM instead of twice with one hidden copy. */}
@@ -2498,17 +2527,25 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </ScreenStack>
                   {panelMode === 'idle' && (
                     <div className="w-full">
-                      <LandingActivity />
-                      <TrustMarks />
-                      <ThreeThings />
-                      <BrowserCompatibility />
-                      {moreWaysNode}
-                      <LandingFaq />
+                      {showLandingBelowFold && (
+                        <Suspense fallback={null}>
+                          <LandingBelowFold
+                            onCreate={handleIntentCreate}
+                            onJoin={handleIntentJoin}
+                            busy={isCreating || isJoining}
+                            onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+                          />
+                        </Suspense>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
-              {panelMode === 'idle' && footerNode}
+              {panelMode === 'idle' && showLandingBelowFold && (
+                <Suspense fallback={null}>
+                  <LandingBelowFoldFooter />
+                </Suspense>
+              )}
             </div>
           </div>
         )
@@ -2594,8 +2631,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         )}
       </AnimatePresence>
       {/* Settings — theme, language, saved items, stay connected, reconnection. */}
-      <Suspense fallback={null}><IncomingFileOffer /></Suspense>
-      <Suspense fallback={null}><QuickShareIncoming /></Suspense>
+      {incomingOfferMounted && <Suspense fallback={null}><IncomingFileOffer /></Suspense>}
+      {quickShareIncomingMounted && <Suspense fallback={null}><QuickShareIncoming /></Suspense>}
+      {settingsMounted && (
       <Suspense fallback={null}>
       <SettingsOverlay
         open={showSettings}
@@ -2604,6 +2642,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         onOpenSaved={() => { setSettingsEditName(false); openSaved(); }}
       />
       </Suspense>
+      )}
       {hopMounted && (
         <Suspense fallback={null}>
           <HopSheet
@@ -2618,9 +2657,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         </Suspense>
       )}
       {/* The ONE Saved Items library — landing header and settings both open it. */}
+      {savedMounted && (
       <Suspense fallback={null}>
         <SavedItemsOverlay open={showSaved} onClose={() => setShowSaved(false)} returnFocusTo={() => savedReturnFocusRef.current} />
       </Suspense>
+      )}
       {/* More — the phone header's overflow (§18). A sheet on phones, and the
           same rows on a desktop popover-sized sheet; every destination the
           capsule can't hold without becoming a toolbar. */}
@@ -2696,10 +2737,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           ))}
         </div>
       </OverlaySheet>
+      {spaceFlowMounted && (
       <Suspense fallback={null}>
         <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} returnFocusTo={spaceReturnFocus} />
         <SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} returnFocusTo={spaceReturnFocus} />
       </Suspense>
+      )}
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <ConfirmSheet
         open={confirmDisconnect}

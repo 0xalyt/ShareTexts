@@ -3,7 +3,9 @@ import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types'
 import { makeInvitation, waitForInvitation } from './invitation';
 import { devLog, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
 import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
-import { PeerManager, clearTransferState, getPartialInfo, setDeviceNameOverride } from './webrtc';
+import type { PeerManager } from './webrtc';
+import { clearTransferState, getPartialInfo } from './transferShared';
+import { setDeviceNameOverride } from './deviceNameOverride';
 import { humanizeError, ConnectError, describeConnectFailure } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
 import { mapToConnState } from './connectionState';

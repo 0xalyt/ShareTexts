@@ -19,7 +19,7 @@
 import { startTransition, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { SessionState, ChatMessage } from '../../types';
-import { TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState } from '../webrtc';
+import { CHUNK_SIZE, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState } from '../transferShared';
 import type { PeerManager } from '../webrtc';
 import { diag } from '../diag';
 import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
@@ -173,8 +173,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const progressPublishedAtRef = useRef<Map<string, number>>(new Map());
   /** Rolling speed readings per transfer, consumed by MessageCard rows. */
   const lastSpeedReadings = useRef<Map<string, { bytesPerSec: number; etaSec: number | null; progressAt: number }>>(new Map());
-  /** Fixed chunk grid of the wire protocol (mirrors webrtc.ts CHUNK_SIZE). */
-  const CHUNK_BYTES = 128 * 1024;
+  const CHUNK_BYTES = CHUNK_SIZE;
   const SPEED_IDLE_MS = 3000;
   // In-memory File references for failed transfers, so "Retry" can resend
   // the actual bytes. Files aren't serializable (JSON.stringify drops them),

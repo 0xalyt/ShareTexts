@@ -88,6 +88,22 @@ window.addEventListener('error', (e) => {
 // finally commits. The connection is reused as-is by both flows.
 prewarmSignaling();
 
+// The room wire protocol stays out of the first-paint preload path, but it
+// should still be ready before intent. Warm it after the document has loaded
+// and the browser has had a quiet beat; Save-Data users pay only on demand.
+if (import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
+    window.setTimeout(() => {
+      const warm = () => { void import('./lib/webrtc').catch(() => {}); };
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (ric) ric(warm, { timeout: 1500 });
+      else warm();
+    }, 1200);
+  }, { once: true });
+}
+
 // Listen for the browser's install offer from the very first tick: Chromium
 // can fire beforeinstallprompt well before React mounts the nudge, and an
 // offer that arrives unattended is an offer we can never show again.

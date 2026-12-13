@@ -105,9 +105,9 @@ export default defineConfig(() => {
           manualChunks: {
             'vendor-react': ['react', 'react-dom'],
             'vendor-motion': ['motion/react'],
-            // Statically preloaded: room startup keeps its immediate paint,
-            // while the shared transfer protocol stays out of the shell chunk.
-            'room-transport': ['./src/lib/webrtc.ts'],
+            // The wire protocol is lazy through import() in the session
+            // factory; deliberately no manual webrtc chunk — object-form manual
+            // chunks become eager entries and silently defeat that split.
             // The signaling client only matters once a room opens, but it is
             // a static import of src/lib/socket.ts — so at least keep it in
             // its own long-lived chunk: an app release must not re-download

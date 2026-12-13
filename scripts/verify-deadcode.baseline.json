@@ -15,8 +15,8 @@
   ],
   "counts": {
     "files": 176,
-    "exports": 316,
-    "types": 56,
+    "exports": 311,
+    "types": 55,
     "duplicates": 36
   },
   "issues": {
@@ -335,9 +335,6 @@
       "src/components/IntentField.tsx": [
         "default"
       ],
-      "src/components/LogoTraceLoader.tsx": [
-        "default"
-      ],
       "src/components/marketing/FaqSection.tsx": [
         "default"
       ],
@@ -358,12 +355,6 @@
         "default"
       ],
       "src/components/PullToRefresh.tsx": [
-        "default"
-      ],
-      "src/components/receive/ReceiveScreen.tsx": [
-        "default"
-      ],
-      "src/components/send/SendScreen.tsx": [
         "default"
       ],
       "src/components/ShuffleHeading.tsx": [
@@ -710,10 +701,6 @@
       "src/lib/useTriggerOrigin.ts": [
         "default"
       ],
-      "src/lib/webrtc.ts": [
-        "clearAllTransferState",
-        "getAckedPosition"
-      ],
       "worker/src/circle.ts": [
         "isAllowedPushEndpoint",
         "verifySig"
@@ -870,9 +857,6 @@
       ],
       "src/lib/typing.ts": [
         "TypingFrame"
-      ],
-      "src/lib/webrtc.ts": [
-        "TransferPayload"
       ],
       "src/types.ts": [
         "DeviceLinkState"

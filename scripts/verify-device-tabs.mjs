@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 
 const bundle = await build({
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
-  stdin: { contents: `export * from './src/lib/roomTabs'; export * from './src/lib/roomRoster'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/recipientState'; export * from './src/lib/peerConnections';`, resolveDir: process.cwd() },
+  stdin: { contents: `export * from './src/lib/roomTabs'; export * from './src/lib/roomRoster'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/recipientState'; export { PeerManager } from './src/lib/webrtc'; export * from './src/lib/peerConnections';`, resolveDir: process.cwd() },
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });

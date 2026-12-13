@@ -153,6 +153,12 @@ if (css.length) console.log(`  css: ${css.map((c) => `${c.f} ${kb(c.gz)}`).join(
 // The font budget is part of first load even though WOFF2 files are not JS:
 // hash/coverage drift otherwise appears only as a slower or broken page.
 try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-entry-graph.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'the entry graph keeps transfer machinery off the first-paint preload path');
+} catch (e) {
+  out(false, 'the entry graph keeps transfer machinery off the first-paint preload path', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
+try {
   execFileSync(process.execPath, [join(ROOT, 'scripts/verify-font-subsets.mjs')], { cwd: ROOT, stdio: 'pipe' });
   out(true, 'font subsets match their coverage manifest and byte budget');
 } catch (e) {

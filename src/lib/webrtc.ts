@@ -11,6 +11,33 @@ import type { RelayBinaryAssembler } from './relayBinary';
 import { currentDeviceKind } from './nearby';
 import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
 import { deleteOpfsReceiveState, getOpfsReceiveState, saveOpfsReceiveState, sweepExpiredOpfsReceiveStates, type OpfsReceiveStateRecord } from './transferStore';
+import {
+  CHUNK_SIZE,
+  TransferCancelledError,
+  TransferInterruptedError,
+  ackWaiters,
+  chunkCountForSize,
+  fileSendSlots,
+  getAckedPosition,
+  globalSendSlots,
+  registerTransferStateHooks,
+  sendProgress,
+  type SendProgress,
+} from './transferShared';
+import { getDeviceNameOverride } from './deviceNameOverride';
+
+export {
+  TransferCancelledError,
+  TransferInterruptedError,
+  chunkCountForSize,
+  clearAllTransferState,
+  clearTransferState,
+  getAckedPosition,
+  getPartialInfo,
+  hasSendProgress,
+  sendQueueDepth,
+} from './transferShared';
+export { setDeviceNameOverride } from './deviceNameOverride';
 
 const loadRelayCodec = () => import('./relayBinary');
 
@@ -55,20 +82,6 @@ function iceServers(): RTCIceServer[] {
   ];
 }
 
-const CHUNK_SIZE = 128 * 1024; // 128 KB — small chunks for instant progress + maximum pipeline throughput
-
-/**
- * THE chunk grid. Every byte offset in the system derives from this one
- * function: the sender computes numChunks/offsets with it, the receiver
- * registers its expected chunk count with it, and OPFS writes land at
- * `sequence * CHUNK_SIZE`. The grid is INVARIANT — chunk sizes never adapt,
- * so a mid-transfer sizing change can never skew byte offsets, truncate a
- * file, or desync the receiver's expected count. (Adaptive pacing tunes the
- * pipeline depth instead, which cannot corrupt offsets.)
- */
-export function chunkCountForSize(size: number): number {
-  return Math.ceil(size / CHUNK_SIZE);
-}
 // 4 GB ceiling. Files stream in 64KB slices (never whole-file arrayBuffers),
 // so the sender's memory stays flat. The receiver assembles chunks in RAM for
 // files under OPFS_THRESHOLD; anything larger streams straight to the Origin
@@ -92,18 +105,6 @@ const ICE_CONNECT_CEILING = 20_000;
  * sendControl reports their failures loudly.
  */
 const CRITICAL_CONTROL_TYPES = new Set(['ack', 'cancel', 'file_offer', 'file_offer_result']);
-
-/**
- * In-memory device-name override, written by the session layer when the
- * localStorage rename write fails (private browsing, quota). sendHello
- * re-reads localStorage at send time, so without this the peer would keep
- * seeing the stale stored name after a rename the UI already shows. Null =
- * read storage normally (the stored value is the source of truth).
- */
-let deviceNameOverride: string | null = null;
-export function setDeviceNameOverride(name: string | null) {
-  deviceNameOverride = name;
-}
 
 /**
  * Receive path threshold: files at or above this size stream to disk via OPFS
@@ -324,35 +325,6 @@ function unpackOpfsBitmap(packed: ArrayBuffer, totalChunks: number, fileSize: nu
   }
   return { bitmap, receivedChunks, verifiedBytes, bitmapHighWater };
 }
-
-  /**
-   * GLOBAL send-slot budget across the whole page. Multi-device fan-out means
-   * several PeerManagers can encrypt+push at the same instant; without a
-   * shared ceiling a 20-recipient send would open 20 deep encryption
-   * pipelines at once. Slots are allocated first-come-first-served and held
-   * for the duration of one transfer — this is the controlled fan-out that
-   * keeps a big send from starving the browser. It is a RUNTIME RESOURCE
-   * POLICY: queueing here delays work, it never refuses participants.
-   * (Per-recipient ordering still comes from the scheduler; this only caps
-   * simultaneous encryption/push pipelines.) */
-  class GlobalSendSlots {
-    private active = 0;
-    private queue: Array<() => void> = [];
-    constructor(private readonly max: number) {}
-    acquire(): Promise<void> {
-      if (this.active < this.max) {
-        this.active++;
-        return Promise.resolve();
-      }
-      return new Promise((resolve) => this.queue.push(resolve));
-    }
-    release(): void {
-      const next = this.queue.shift();
-      if (next) next();
-      else this.active--;
-    }
-  }
-  const globalSendSlots = new GlobalSendSlots(3);
 
 /**
  * Transfer state lives OUTSIDE PeerManager instances. WebRTC teardown on a
@@ -694,31 +666,11 @@ const ORPHAN_MAX_ENTRIES = 64;
 // stream to disk via OPFS, so this only guards the in-RAM small-file path.
 const MAX_PARTIALS = 24;
 
-interface SendProgress {
-  sentUpTo: number;   // chunks the local loop has pushed this connection
-  total: number;
-  acked: number;      // last position the peer confirmed (via ack packets)
-  updatedAt: number;
-}
-const sendProgress = new Map<string, SendProgress>();
-const ackWaiters = new Map<string, (received: number, requestId?: string, complete?: boolean) => void>();
-
-/** Whether a binary transfer is mid-flight on the sending side. */
-export function hasSendProgress(transferId: string): boolean {
-  const p = sendProgress.get(transferId);
-  return !!p && p.sentUpTo > 0;
-}
-
-/** The last position the peer confirmed, for retry/resume decisions. */
-export function getAckedPosition(transferId: string): number {
-  return sendProgress.get(transferId)?.acked ?? 0;
-}
-
 /**
  * Drop a stale partial receive (room closed, peer gone). Called by the app
  * when a session resets so memory isn't held forever.
  */
-export function clearTransferState(transferId: string) {
+function clearTransferStateImpl(transferId: string) {
   orphanChunks.delete(transferId);
   completedReceives.delete(transferId);
   const p = partialReceives.get(transferId);
@@ -737,7 +689,7 @@ export function clearTransferState(transferId: string) {
 }
 
 /** Forget all transfer state — used on full session reset. */
-export function clearAllTransferState() {
+function clearAllTransferStateImpl() {
   diag('transfer.state_cleared', true, `${partialReceives.size} partials, ${sendProgress.size} sends`);
   for (const [transferId, p] of partialReceives) {
     p.opfsPersistGeneration++;
@@ -754,7 +706,7 @@ export function clearAllTransferState() {
 }
 
 /** Dev/diagnostic view of a partial receive — which sequences are missing. */
-export function getPartialInfo(transferId: string): { received: number; total: number; missing: number[] } | null {
+function getPartialInfoImpl(transferId: string): { received: number; total: number; missing: number[] } | null {
   const p = partialReceives.get(transferId);
   if (!p) return null;
   const missing: number[] = [];
@@ -764,61 +716,11 @@ export function getPartialInfo(transferId: string): { received: number; total: n
   return { received: p.received, total: p.total, missing: missing.slice(0, 20) };
 }
 
-/**
- * Bounded concurrency for file sends on one PeerManager. A batch of photos
- * fires one sendFile per attachment at the same moment; without a cap that
- * means N full-depth encryption pipelines in flight at once (20 photos × 8 MB
- * of pipeline each on a fast link). 3 concurrent streams saturate a LAN and
- * still keep peak in-flight memory modest, while later files start the moment
- * a slot frees — a batch still arrives as a stream, not a strict queue.
- */
-class TransferSlots {
-  private active = 0;
-  private queue: Array<() => void> = [];
-  constructor(private readonly max: number) {}
-  depth(): number { return this.queue.length; }
-  /** Slots in use — 3 in flight means the NEXT file must wait. */
-  activeCount(): number { return this.active; }
-  acquire(): Promise<void> {
-    if (this.active < this.max) {
-      this.active++;
-      return Promise.resolve();
-    }
-    return new Promise(resolve => this.queue.push(resolve));
-  }
-  release(): void {
-    const next = this.queue.shift();
-    if (next) next(); // slot passes straight to the next waiting transfer
-    else this.active--;
-  }
-}
-const fileSendSlots = new TransferSlots(3);
-
-/** Synchronous queue-full probe for sendMessage: are all 3 slots taken
- *  (3 in flight) right now? When a batch of files is sent in a loop, every
- *  sendMessage runs before any sendFile reaches acquire(), so the LIVE
- *  depth is 0 for the whole batch — the batch size itself decides who
- *  waits: files 4, 5, … must start as 'waiting'. SessionContext passes
- *  the batch position; this function adds the live in-flight count. */
-export function sendQueueDepth(): number {
-  return fileSendSlots.activeCount();
-}
-
-/** Thrown by a send loop that was cancelled (distinct from a network failure). */
-export class TransferCancelledError extends Error {
-  constructor() {
-    super('Transfer cancelled');
-    this.name = 'TransferCancelledError';
-  }
-}
-
-export class TransferInterruptedError extends TransferCancelledError {
-  constructor() {
-    super();
-    this.message = 'Transfer interrupted';
-    this.name = 'TransferInterruptedError';
-  }
-}
+registerTransferStateHooks({
+  clearTransferState: clearTransferStateImpl,
+  clearAllTransferState: clearAllTransferStateImpl,
+  getPartialInfo: getPartialInfoImpl,
+});
 
 /**
  * Multi-device signal router. In a multi-device room SEVERAL PeerManagers
@@ -1464,7 +1366,7 @@ export class PeerManager {
           this.offeredBinaryTransfers.delete(inner.transferId);
           acceptedFileOffers.delete(inner.transferId);
           diag('transfer.cancelled', true, inner.transferId.slice(0, 8));
-          clearTransferState(inner.transferId);
+          clearTransferStateImpl(inner.transferId);
           this.transferControllers.get(inner.transferId)?.abort();
           if (this.onCancel) this.onCancel(inner.transferId);
         }
@@ -2352,7 +2254,7 @@ export class PeerManager {
       // the case where the rename write to storage failed (see the module
       // level note) — the peer must never announce a name the UI no longer
       // shows, nor a stale one the UI already replaced.
-      const name = deviceNameOverride ?? (typeof window !== 'undefined'
+      const name = getDeviceNameOverride() ?? (typeof window !== 'undefined'
         ? (window.localStorage.getItem('sharetext.deviceName') || undefined)
         : undefined);
       const key = await this.waitForCrypto();
@@ -2460,7 +2362,7 @@ export class PeerManager {
     this.offeredBinaryTransfers.delete(transferId);
     acceptedFileOffers.delete(transferId);
     this.transferControllers.get(transferId)?.abort();
-    clearTransferState(transferId);
+    clearTransferStateImpl(transferId);
     this.incomingTextTransfers.delete(transferId);
     void this.sendControl({ type: 'cancel', transferId });
   }
