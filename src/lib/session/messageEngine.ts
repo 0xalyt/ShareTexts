@@ -16,7 +16,7 @@
  * original closures did.
  */
 
-import { useCallback, useEffect, useRef } from 'react';
+import { startTransition, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { SessionState, ChatMessage } from '../../types';
 import { TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState } from '../webrtc';
@@ -1177,7 +1177,11 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           console.error('Could not persist the receive progress floor — resume diagnostics lose their backing');
         }
       });
-      setSession(s => ({
+      // Progress is non-urgent: rendering it must yield to socket reads,
+      // timers, cancellation, and the next chunk. Without the transition the
+      // room's whole React tree can monopolize the same main thread that the
+      // transfer loop depends on, especially on low-powered devices.
+      startTransition(() => setSession(s => ({
         ...s,
         messages: s.messages.map(m => {
           const recipientId = m.sender === 'me' && Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
@@ -1209,7 +1213,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           }
           return m;
         })
-      }));
+      })));
     };
 
     pm.onFileComplete = (transferId, blob) => {
