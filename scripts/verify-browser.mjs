@@ -88,6 +88,7 @@ const GATES = [
   ['space-sharing', 'verify-space-sharing.mjs'],
   ['nearby-optin', 'verify-nearby-optin.mjs'],
   ['nearby-accept', 'verify-nearby-accept.mjs'],
+  ['nearby-expiry', 'verify-nearby-expiry.mjs'],
 ];
 
 const only = (() => {
@@ -198,6 +199,7 @@ for (const [name, file] of GATES) {
           // production wrangler config never defines them.
           ...(name === 'connection-lifecycle' ? { CI_DISCONNECT_GRACE_MS: '8000' } : {}),
           ...(name === 'stay-continuity' ? { CI_DISCONNECT_GRACE_MS: '3000' } : {}),
+          ...(name === 'nearby-expiry' ? { CI_PRESENCE_INVITE_TTL_MS: '2600' } : {}),
         },
       });
       worker.on('exit', (code) => resolve(code ?? 1));

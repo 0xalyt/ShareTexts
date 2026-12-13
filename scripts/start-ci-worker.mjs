@@ -40,6 +40,7 @@ const child = spawn(process.execPath, [
   // wait per run is not a gate anyone can afford. Production wrangler.toml
   // never defines this var, so the override only exists where a test asks.
   ...(process.env.CI_DISCONNECT_GRACE_MS ? ['--var', `DISCONNECT_GRACE_MS:${process.env.CI_DISCONNECT_GRACE_MS}`] : []),
+  ...(process.env.CI_PRESENCE_INVITE_TTL_MS ? ['--var', `PRESENCE_INVITE_TTL_MS:${process.env.CI_PRESENCE_INVITE_TTL_MS}`] : []),
 ], { detached: true, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
 writeFileSync(pidPath, String(child.pid));
 child.unref();

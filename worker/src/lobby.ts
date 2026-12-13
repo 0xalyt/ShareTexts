@@ -33,7 +33,13 @@ const PRESENCE_NAME_MAX = 32;
 const SECRET_MAX = 64;
 const SECRET_MIN = 16;
 const BROADCAST_COALESCE_MS = 500;  // coalesce list broadcasts (no per-announce spam)
-const INVITE_TTL_MS = 60_000;       // an unanswered invitation dies after 60s
+const INVITE_TTL_MS = 30_000;       // an unanswered invitation dies after 30s
+/** Test-only override: browser gates need real expiry in seconds, not half a
+ *  minute. Never set in production (wrangler.toml does not define it). */
+function inviteTtlMs(env: Env): number {
+  const override = Number(env.PRESENCE_INVITE_TTL_MS);
+  return Number.isFinite(override) && override >= 1000 ? override : INVITE_TTL_MS;
+}
 const INVITE_RATE_PER_MIN = 10;     // per inviter — pairing is rare by nature
 const NONCE_RE = /^[0-9a-f]{32}$/;  // crypto-random hex, binds invitation to result
 
@@ -158,9 +164,15 @@ export class Lobby extends DurableObject<Env> {
     return null;
   }
 
-  private sendTo(cid: string, msg: unknown) {
+  private sendTo(cid: string, msg: unknown): boolean {
     const ws = this.ctx.getWebSockets(cid)[0];
-    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+    if (!ws || ws.readyState !== 1) return false;
+    try {
+      ws.send(JSON.stringify(msg));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private ackOk(cid: string, id: string | undefined, data: Record<string, unknown>) {
@@ -374,15 +386,20 @@ export class Lobby extends DurableObject<Env> {
     // key. The record still carries both party tokens explicitly so storage
     // inspection and validation never rely on positional key conventions.
     const invKey = 'inv:' + targetToken + ':' + from.entry.token;
+    const inviteTtl = inviteTtlMs(this.env);
     await this.ctx.storage.put(invKey, {
       inviterToken: from.entry.token,
       inviteeToken: targetToken,
       nonce,
       createdAt: now,
-      expiresAt: now + INVITE_TTL_MS,
+      expiresAt: now + inviteTtl,
     } satisfies InvitationRecord);
-    this.sendTo(target.cid, { type: 'event', event: 'presence_invitation', payload: { from: from.entry.token, name: from.entry.name, kind: from.entry.kind, browser: from.entry.browser, model: from.entry.model, nonce } });
-    this.ackOk(cid, id, { success: true, nonce });
+    const delivered = this.sendTo(target.cid, { type: 'event', event: 'presence_invitation', payload: { from: from.entry.token, name: from.entry.name, kind: from.entry.kind, browser: from.entry.browser, model: from.entry.model, nonce, expiresIn: inviteTtl } });
+    if (!delivered) {
+      await this.ctx.storage.delete(invKey);
+      return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');
+    }
+    this.ackOk(cid, id, { success: true, nonce, expiresIn: inviteTtl });
   }
 
   /**
@@ -447,7 +464,10 @@ export class Lobby extends DurableObject<Env> {
     if (!consumed || !record) {
       return this.ackErr(cid, id, 'INVITE_INVALID', 'Invitation expired or unknown.');
     }
-    this.sendTo(target.cid, { type: 'event', event: 'presence_invite_result', payload: fwd });
+    const delivered = this.sendTo(target.cid, { type: 'event', event: 'presence_invite_result', payload: fwd });
+    if (!delivered) {
+      return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');
+    }
     this.ackOk(cid, id, { success: true });
   }
 

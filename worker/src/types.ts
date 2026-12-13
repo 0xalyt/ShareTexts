@@ -29,6 +29,8 @@ export interface Env {
   METRICS_TOKEN?: string;
   /** Test-only disconnect grace override in ms (never set in production). */
   DISCONNECT_GRACE_MS?: string;
+  /** Test-only nearby invitation TTL override in ms (never set in production). */
+  PRESENCE_INVITE_TTL_MS?: string;
   /** Optional aggregate Temporary Spaces quota overrides, integer bytes/items
    *  encoded as strings. Defaults live in spaceQuota.ts; tests use small ones. */
   SPACE_QUOTA_IP_DO_BYTES?: string;

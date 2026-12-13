@@ -102,9 +102,11 @@ try {
   const invB = waitEvent(B, 'presence_invitation');
   const invRes = await emitAck(A, 'presence_invite', { deviceId: tokenB });
   check('invite delivered with server nonce', invRes.success === true && typeof invRes.nonce === 'string' && /^[0-9a-f]{32}$/.test(invRes.nonce));
+  check('invite acknowledgement carries the bounded answer window', invRes.expiresIn === 30_000, invRes.expiresIn);
   const gotB = await invB;
   check('invitee receives invitation with sanitized name', gotB?.from === tokenA && gotB?.name === 'Windows PC', gotB);
   check('invitation carries the same server nonce', gotB?.nonce === invRes.nonce);
+  check('invitation carries the bounded answer window', gotB?.expiresIn === 30_000, gotB?.expiresIn);
 
   // Invitee creates a room, answers accept with credentials.
   const acceptedRoom = await emitBare(B, 'create_room');
@@ -123,7 +125,8 @@ try {
   await emitAck(A, 'presence_invite', { deviceId: annD.token });
   const gotD = await invD;
   const ackD = waitEvent(A, 'presence_invite_result');
-  await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD?.nonce });
+  const declineAck = await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD?.nonce });
+  check('decline answer is acknowledged', declineAck.success === true, declineAck);
   check('decline relayed', (await ackD)?.accepted === false);
 
   /* ============ FORGERY / REPLAY REGRESSION ============ */

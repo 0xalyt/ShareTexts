@@ -741,7 +741,7 @@ const PRESENCE_SWEEP_MS = 30_000;     // sweep cadence (also broadcasts removals
 const PRESENCE_BROADCAST_MIN_MS = 800;// coalesce list broadcasts (no per-announce spam)
 const PRESENCE_MAX_DEVICES = 24;      // pool cap — this is a pairing lobby, not a directory
 const PRESENCE_NAME_MAX = 32;
-const PRESENCE_INVITE_TTL_MS = 60_000;      // an unanswered invitation dies after 60s
+const PRESENCE_INVITE_TTL_MS = 30_000;      // an unanswered invitation dies after 30s
 const PRESENCE_INVITE_RATE_PER_MIN = 10;    // per inviter — pairing is rare by nature
 const PRESENCE_NONCE_RE = /^[0-9a-f]{32}$/; // crypto-random hex, binds invitation to result
 
@@ -1840,9 +1840,9 @@ safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
     createdAt: now,
     expiresAt: now + PRESENCE_INVITE_TTL_MS,
   });
-  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce });
+  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
   count('presence.invited');
-  cb?.({ success: true, nonce });
+  cb?.({ success: true, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
 });
 
 // The invitee's answer. For accept, the invitee's client ALSO created a room

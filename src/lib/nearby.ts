@@ -224,13 +224,19 @@ export function parsePresenceList(payload: unknown): NearbyDevice[] {
 
 const ANNOUNCE_INTERVAL_MS = 45_000; // comfortably inside the server's 90s TTL
 const ACK_TIMEOUT_MS = 8000;
-// Five seconds past the server's 60s invitation record: long enough that a
-// valid answer can never race the sender's recovery, finite enough that a
-// frozen receiver cannot leave the sender waiting forever.
-const INVITE_RESULT_TIMEOUT_MS = 65_000;
+// The lobby transport's own worst-case unreachable answer is 9s (5s open +
+// 4s request). Give a definite server answer one second more than that before
+// treating the outcome as unknowable; accepting creates a room, so a late
+// refusal must not be ignored merely because it was slow.
+const INVITE_ANSWER_ACK_TIMEOUT_MS = 10_000;
+// When the acknowledgement carries no server window, the peer may still be
+// the previous 60s signaling protocol. Five seconds past that record is long
+// enough that a valid answer can never race the sender's recovery, finite
+// enough that a frozen receiver cannot leave the sender waiting forever.
+const LEGACY_INVITE_RESULT_TIMEOUT_MS = 65_000;
 
 type ChangeListener = (devices: NearbyDevice[], selfToken: string | null) => void;
-export interface IncomingInvitation { from: string; name: string; kind: NearbyDevice['kind']; browser: string; model?: string; nonce: string }
+export interface IncomingInvitation { from: string; name: string; kind: NearbyDevice['kind']; browser: string; model?: string; nonce: string; expiresAt: number }
 export interface InviteResult { accepted: boolean; deviceToken: string; roomId?: string; secret?: string; reason?: 'timeout' | 'unavailable' }
 type InvitationListener = (inv: IncomingInvitation) => void;
 type InviteResultListener = (r: InviteResult) => void;
@@ -370,9 +376,9 @@ export class NearbyPresence {
 
   /** Server-relayed invitation to the selected device. Delivery starts a
    *  finite answer window: without it a frozen receiver left the sender's UI
-   *  waiting forever. The default outlives the server's 60s invitation record
-   *  so a valid acceptance can never arrive after the sender has moved on. */
-  invite(deviceToken: string, resultTimeoutMs = INVITE_RESULT_TIMEOUT_MS): Promise<boolean> {
+   *  waiting forever. The server-advertised window gets a five-second
+   *  recovery margin; absent metadata stays conservative for older signaling. */
+  invite(deviceToken: string, resultTimeoutMs?: number): Promise<boolean> {
     return new Promise((resolve) => {
       const start = async () => {
         // Presence broadcasts can reach an observer before its own announce
@@ -384,17 +390,21 @@ export class NearbyPresence {
         if (!isPresenceVisible() || !socket || this.unsupported || !this.selfToken) return finish(false);
         timer = setTimeout(() => finish(false), ACK_TIMEOUT_MS);
         try {
-          socket.emit('presence_invite', { deviceId: deviceToken }, (res: { success?: boolean; nonce?: unknown }) => {
+          socket.emit('presence_invite', { deviceId: deviceToken }, (res: { success?: boolean; nonce?: unknown; expiresIn?: unknown }) => {
             if (settled) return; // the UI already failed this attempt; don't resurrect its nonce
             const nonce = typeof res?.nonce === 'string' ? res.nonce : '';
             const correlated = res?.success === true && INVITE_NONCE_RE.test(nonce);
             if (correlated) {
               this.clearPendingInvite(deviceToken);
+              const serverWindow = typeof res.expiresIn === 'number' && Number.isFinite(res.expiresIn)
+                ? Math.min(Math.max(res.expiresIn, 1000), 120_000) + 5000
+                : LEGACY_INVITE_RESULT_TIMEOUT_MS;
+              const answerTimeout = resultTimeoutMs ?? serverWindow;
               const answerTimer = setTimeout(() => {
                 if (!this.pendingInvites.delete(deviceToken)) return;
                 const result: InviteResult = { accepted: false, deviceToken, reason: 'timeout' };
                 for (const fn of this.resultListeners) fn(result);
-              }, Math.max(0, resultTimeoutMs));
+              }, Math.max(0, answerTimeout));
               this.pendingInvites.set(deviceToken, { nonce, timer: answerTimer });
             }
             finish(correlated);
@@ -433,13 +443,35 @@ export class NearbyPresence {
   }
 
   /** The invitee's answer; on accept the invitee's client passes the fresh
-   *  roomId+secret it just created, which the server relays to the inviter. */
-  answerInvite(to: string, accepted: boolean, room: { roomId: string; secret: string } | undefined, nonce: string): void {
+   *  roomId+secret it just created, which the server relays to the inviter.
+   *  Resolves true/false on a definite server answer and undefined when the
+   *  acknowledgement itself is ambiguous (the relay may still have happened). */
+  answerInvite(to: string, accepted: boolean, room: { roomId: string; secret: string } | undefined, nonce: string): Promise<boolean | undefined> {
     const socket = this.socket;
-    if (!socket || !INVITE_NONCE_RE.test(nonce)) return; // malformed ids can never correlate; don't emit noise
-    try {
-      socket.emit('presence_invite_result', { to, accepted, nonce, ...(accepted && room ? room : {}) });
-    } catch { /* best effort */ }
+    if (!socket || !INVITE_NONCE_RE.test(nonce)) return Promise.resolve(false); // malformed ids can never correlate; don't emit noise
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value: boolean | undefined) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(undefined), INVITE_ANSWER_ACK_TIMEOUT_MS);
+      try {
+        socket.emit('presence_invite_result', { to, accepted, nonce, ...(accepted && room ? room : {}) }, (res: { success?: boolean; code?: unknown }) => {
+          if (res?.success === true) finish(true);
+          // The Cloudflare transport synthesizes UNREACHABLE when the lobby
+          // itself cannot carry the request. That is not proof the server
+          // refused the answer — the frame may still be in flight — so only a
+          // server-originated failure is definite.
+          else if (res?.success === false) finish(res.code === 'UNREACHABLE' ? undefined : false);
+          else finish(undefined);
+        });
+      } catch {
+        finish(undefined);
+      }
+    });
   }
 
   private detach(): void {
@@ -466,7 +498,7 @@ export class NearbyPresence {
   }
 
   private handleIncoming = (payload: unknown): void => {
-    const p = payload as { from?: unknown; name?: unknown; kind?: unknown; browser?: unknown; model?: unknown; nonce?: unknown } | null;
+    const p = payload as { from?: unknown; name?: unknown; kind?: unknown; browser?: unknown; model?: unknown; nonce?: unknown; expiresIn?: unknown } | null;
     if (!p || typeof p.from !== 'string' || !TOKEN_RE.test(p.from) || typeof p.name !== 'string') return;
     // An invitation without its server-issued nonce is either a stale client
     // from before the correlation protocol or a forgery attempt — either way
@@ -478,7 +510,12 @@ export class NearbyPresence {
     const kind = typeof p.kind === 'string' && KINDS.has(p.kind) ? (p.kind as NearbyDevice['kind']) : 'desktop';
     const browser = typeof p.browser === 'string' ? p.browser.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, BROWSER_MAX) : '';
     const model = typeof p.model === 'string' ? p.model.replace(/[\x00-\x1F\x7F<>]/g, '').trim().slice(0, MODEL_MAX) : '';
-    for (const fn of this.invitationListeners) fn({ from: p.from, name, kind, browser, model: model || undefined, nonce: p.nonce as string });
+    // The server owns the real invitation expiry. Its advertised window is
+    // authoritative; absent or malformed windows fall back to the previous
+    // protocol's minute so older signaling cannot produce an eternal overlay.
+    const wireWindow = typeof p.expiresIn === 'number' && Number.isFinite(p.expiresIn) ? p.expiresIn : 60_000;
+    const expiresIn = Math.min(Math.max(wireWindow, 1000), 120_000);
+    for (const fn of this.invitationListeners) fn({ from: p.from, name, kind, browser, model: model || undefined, nonce: p.nonce as string, expiresAt: Date.now() + expiresIn });
   };
 
   private handleResult = (payload: unknown): void => {

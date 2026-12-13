@@ -657,6 +657,7 @@ const zh: Dict = {
   'nearby.declined': '对方设备已拒绝或不可用',
   'nearby.inviteTitle': '{name} 想要连接',
   'nearby.inviteBody': '连接这两台设备来分享东西？',
+  'nearby.inviteExpires': '请求将在 {time} 后关闭',
   'nearby.accept': '接受',
   'nearby.connect': '连接',
   'nearby.decline': '拒绝',

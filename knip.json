@@ -31,7 +31,8 @@
         "scripts/verify-stay-toggle-truth.mjs",
         "scripts/verify-quickshare-bridge.mjs",
         "scripts/verify-quickshare-client.mjs",
-        "scripts/verify-quickshare-package.mjs"
+        "scripts/verify-quickshare-package.mjs",
+        "scripts/verify-nearby-expiry.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",

@@ -89,7 +89,7 @@ type Phase =
   | { kind: 'error'; text: string };
 
 /** Local overlay target: the NearbyDevice plus the truth it announced. */
-type OverlayTarget = NearbyDevice;
+type OverlayTarget = NearbyDevice & { expiresAt?: number };
 
 /** Remembered devices store a name, not a kind — the same honest heuristic
  *  the old glyph used picks phone vs desktop for the recents art. */
@@ -163,7 +163,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      target: the device BOTH overlays are about (detected mode on the leader
      side, incoming mode on the receiving side). busy: the handshake is in
      flight — the overlay shows a spinner and swallows double taps. */
-  const [overlayTarget, setOverlayTarget] = useState<NearbyDevice | null>(null);
+  const [overlayTarget, setOverlayTarget] = useState<OverlayTarget | null>(null);
   const [overlayMode, setOverlayMode] = useState<'detected' | 'incoming'>('detected');
   const [overlayBusy, setOverlayBusy] = useState(false);
   /* A device that is simply VISIBLE, shown as a line in the page rather than
@@ -393,6 +393,25 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   // accepts it instead of sending a crossing invite of our own.
   const pendingInviteRef = useRef<IncomingInvitation | null>(null);
 
+  // A request is a server-owned, time-bound object. The overlay must die with
+  // it: otherwise a frozen or ignored request can be accepted after the sender
+  // has already recovered, creating a room nobody joins. Answer just before
+  // the deadline so the inviter receives a definite decline instead of a
+  // timeout whenever this client is still alive.
+  useEffect(() => {
+    const pending = pendingInviteRef.current;
+    if (!pending || overlayMode !== 'incoming' || overlayTarget?.id !== pending.from) return;
+    const expire = () => {
+      if (pendingInviteRef.current?.nonce !== pending.nonce) return; // an accept click already owns the answer
+      pendingInviteRef.current = null;
+      void nearbyPresence.answerInvite(pending.from, false, undefined, pending.nonce);
+      setOverlayTarget(current => current?.id === pending.from ? null : current);
+      setOverlayBusy(false);
+    };
+    const timer = setTimeout(expire, Math.max(0, pending.expiresAt - Date.now() - 250));
+    return () => clearTimeout(timer);
+  }, [overlayMode, overlayTarget]);
+
   /* --- incoming invitation ------------------------------------------------ */
   useEffect(() => nearbyPresence.onInvitation((inv: IncomingInvitation) => {
     // A live session outranks everything: an invite that arrives after this
@@ -447,10 +466,11 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     pendingInviteRef.current = inv;
     if (overlayTarget && overlayTarget.id === inv.from) {
       setOverlayMode('incoming'); // same device — flip the popup in place
+      setOverlayTarget(current => current?.id === inv.from ? { ...current, expiresAt: inv.expiresAt } : current);
       return;
     }
     setOverlayMode('incoming');
-    setOverlayTarget({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
+    setOverlayTarget({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model, expiresAt: inv.expiresAt });
     productEvent('product.method_nearby');
   }), [phase.kind, overlayTarget, inRoom]);
 
@@ -573,13 +593,27 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       // the ordinary join_with_link — the standard, already-secure path.
       if (isLandingPreview) abandonSession();
       const { roomId, secret } = await createSession();
-      // Memory: remember who we just paired with (both sides learn the other
-      // — the inviter learns on the invite-result below).
+      const answered = await nearbyPresence.answerInvite(inv.from, true, { roomId, secret }, inv.nonce);
+      if (answered === false) {
+        // A definite refusal means the server consumed/expired the pairing
+        // offer BEFORE relaying these credentials. Leaving the fresh room
+        // open would strand the invitee in a room nobody can join. Ambiguity
+        // (undefined) is different: the answer may have landed, so the room
+        // stays alive and the ordinary connection state tells the truth.
+        abandonSession();
+        setOverlayTarget(null);
+        setOverlayBusy(false);
+        setFailedDevice(device);
+        setPhase({ kind: 'error', text: t('nearby.failTitle', { name: inv.name }) });
+        return;
+      }
+      // Memory is earned by a pairing attempt the server accepted, never by
+      // a rejected offer. Ambiguity still counts: the credentials may have
+      // reached the inviter and the room stays open for that truth.
       recordRecentDevice(inv.from, inv.name);
-      nearbyPresence.answerInvite(inv.from, true, { roomId, secret }, inv.nonce);
       setPhase({ kind: 'connecting', device });
     } catch {
-      nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
+      void nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       setFailedDevice({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
@@ -910,6 +944,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       <NearbyDetectOverlay
         mode={overlayMode}
         device={overlayTarget}
+        expiresAt={overlayTarget?.expiresAt}
         busy={overlayBusy || phase.kind === 'inviting'}
         stayBadge={stayBadgeForOverlay}
         onConnect={() => { if (overlayTarget) void handleOverlayConnect(overlayTarget); }}

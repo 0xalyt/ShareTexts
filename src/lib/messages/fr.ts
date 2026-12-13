@@ -658,6 +658,7 @@ const fr: Dict = {
   'nearby.declined': 'L’autre appareil a refusé ou n’est plus disponible',
   'nearby.inviteTitle': '{name} souhaite se connecter',
   'nearby.inviteBody': 'Se connecter pour envoyer des choses entre ces deux appareils ?',
+  'nearby.inviteExpires': 'La demande se ferme dans {time}',
   'nearby.accept': 'Accepter',
   'nearby.connect': 'Connecter',
   'nearby.decline': 'Refuser',

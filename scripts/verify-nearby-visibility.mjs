@@ -97,6 +97,20 @@ function fakeSocket() {
   };
 }
 
+function replySocket(answerResponse) {
+  const sent = [];
+  return {
+    ...socketShell(sent),
+    emit(event, payload, cb) {
+      if (typeof payload === 'function' && cb === undefined) { cb = payload; payload = undefined; }
+      sent.push({ event, payload });
+      if (event === 'presence_announce') cb?.({ success: true, token: 'a'.repeat(32) });
+      else if (event === 'presence_invite_result') cb?.(answerResponse);
+      else cb?.({ success: true });
+    },
+  };
+}
+
 function controlledSocket() {
   const sent = [];
   let announceAck = null;
@@ -407,6 +421,47 @@ check('a dropped connection answers a pending invitation instead of leaving it b
 unsubscribeDisconnectResults();
 unsubscribeResults();
 nearby.nearbyPresence.stop(inviteSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// ── 11. invitations carry their expiry and answers are acknowledged ───────
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const expirySocket = fakeSocket();
+nearby.nearbyPresence.attach(expirySocket, 'Expiry laptop');
+await new Promise((r) => setTimeout(r, 20));
+const incomingInvites = [];
+const unsubscribeIncoming = nearby.nearbyPresence.onInvitation((inv) => incomingInvites.push(inv));
+expirySocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Expiry phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: 'c'.repeat(32),
+  expiresIn: 30_000,
+});
+check('an incoming invitation exposes a local expiry deadline',
+  incomingInvites.length === 1 && Math.abs(incomingInvites[0].expiresAt - (fakeNow + 30_000)) < 100,
+  JSON.stringify(incomingInvites));
+unsubscribeIncoming();
+const acceptedAck = await nearby.nearbyPresence.answerInvite(otherToken, true, { roomId: '123e4567-e89b-42d3-a456-426614174000', secret: 'x'.repeat(32) }, 'c'.repeat(32));
+check('a successful answer acknowledgement resolves true', acceptedAck === true, String(acceptedAck));
+nearby.nearbyPresence.stop(expirySocket);
+await new Promise((r) => setTimeout(r, 90));
+
+for (const [label, response, expected] of [
+  ['server refusal', { success: false, error: 'Invitation expired or unknown.' }, false],
+  ['transport unreachable', { success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." }, undefined],
+]) {
+  nearby.startVisibleFor();
+  const answerSocket = replySocket(response);
+  nearby.nearbyPresence.attach(answerSocket, 'Answer laptop');
+  await new Promise((r) => setTimeout(r, 20));
+  const ack = await nearby.nearbyPresence.answerInvite(otherToken, true, { roomId: '123e4567-e89b-42d3-a456-426614174000', secret: 'x'.repeat(32) }, 'c'.repeat(32));
+  check(`an answer acknowledgement distinguishes ${label}`, ack === expected, String(ack));
+  nearby.nearbyPresence.stop(answerSocket);
+  await new Promise((r) => setTimeout(r, 90));
+}
 
 // ── 7. token rotation between sessions ─────────────────────────────────────
 store.clear();

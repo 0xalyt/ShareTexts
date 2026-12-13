@@ -2897,7 +2897,7 @@ async function runLobbyDiscovery() {
 // Regression for the red-team heatmap high finding "Nearby invite acceptances
 // are forgeable": any present device could send presence_invite_result straight
 // at a victim and steer it into an attacker's room. The worker now records
-// every outstanding invitation (inviter+invitee bound, nonce, 60s expiry) and
+// every outstanding invitation (inviter+invitee bound, nonce, 30s expiry) and
 // consumes it atomically — forged, replayed, cross-device, wrong-nonce and
 // expired answers must all die, while the honest flow keeps working.
 async function runLobbyInviteCorrelation() {
@@ -2928,15 +2928,36 @@ async function runLobbyInviteCorrelation() {
   // 2. The honest flow still works end to end.
   const inviteAck = await a.send('presence_invite', { deviceId: tokB });
   check('invite-correlation: invite acked with nonce', inviteAck.success === true && typeof inviteAck.nonce === 'string');
+  check('invite-correlation: invite ack carries the bounded answer window', inviteAck.expiresIn === 30_000, inviteAck.expiresIn);
   const invitation = await b.waitFor(frame => frame.event === 'presence_invitation');
   check('invite-correlation: invitation carries the same nonce', invitation?.nonce === inviteAck.nonce);
+  check('invite-correlation: invitation carries the bounded answer window', invitation?.expiresIn === 30_000, invitation?.expiresIn);
   const stored = ctx.storage.map.get('inv:' + tokB + ':' + tokA);
   check('invite-correlation: stored record binds both parties with created-at and expiry', stored?.inviterToken === tokA && stored?.inviteeToken === tokB && typeof stored?.createdAt === 'number' && stored?.expiresAt > stored?.createdAt, stored);
+  check('invite-correlation: stored invitation expires inside the bounded answer window', stored?.expiresAt - stored?.createdAt === 30_000, stored?.expiresAt - stored?.createdAt);
   a.inbox.length = 0;
   const answer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce });
   check('invite-correlation: honest accept succeeds', answer.success === true, answer.error || '');
   const delivered = await a.waitFor(frame => frame.event === 'presence_invite_result', 400);
   check('invite-correlation: inviter receives room credentials', delivered?.roomId === roomId && delivered?.nonce === inviteAck.nonce);
+
+  // 2b. A socket write failure is not delivery. The inviter must be told the
+  // invitation itself failed, and an answer write failure must be a definite
+  // negative acknowledgement so the invitee can close the room it created.
+  const realBSend = b.server.send;
+  b.server.send = () => { throw new Error('closing socket'); };
+  const undeliveredInvite = await a.send('presence_invite', { deviceId: tokB });
+  b.server.send = realBSend;
+  check('invite-correlation: undeliverable invitation is not acknowledged as sent', undeliveredInvite.success === false, undeliveredInvite.error || '');
+  check('invite-correlation: undeliverable invitation leaves no answerable record', !ctx.storage.map.has('inv:' + tokB + ':' + tokA));
+
+  const inviteForFailedRelay = await a.send('presence_invite', { deviceId: tokB });
+  await b.waitFor(frame => frame.event === 'presence_invitation');
+  const realASend = a.server.send;
+  a.server.send = () => { throw new Error('closing socket'); };
+  const undeliveredAnswer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteForFailedRelay.nonce });
+  a.server.send = realASend;
+  check('invite-correlation: undeliverable answer is not acknowledged as relayed', undeliveredAnswer.success === false, undeliveredAnswer.error || '');
 
   // 3. Replay of the byte-identical honest answer — consumed, must fail.
   a.inbox.length = 0;
