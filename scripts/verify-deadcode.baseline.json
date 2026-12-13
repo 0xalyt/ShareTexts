@@ -770,9 +770,6 @@
       "src/lib/diag.ts": [
         "DiagEvent"
       ],
-      "src/lib/draftStore.ts": [
-        "DraftAttachment"
-      ],
       "src/lib/emoji.ts": [
         "ReactionId"
       ],
