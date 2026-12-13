@@ -502,17 +502,6 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // until acceptance, rejection or timeout resolves it.
   }, [t]);
 
-  /** Cancel / ✕ / backdrop: close without deciding. A cooldown keeps the
-   *  dismissed target from instantly re-popping the popup. */
-  /** The strip's primary action — the same invite the overlay would have
-   *  sent, one tap, without the popup in the way. */
-  const connectSuggestion = useCallback(() => {
-    const target = suggest;
-    if (!target) return;
-    setSuggest(null);
-    void handleOverlayConnect(target);
-  }, [suggest, handleOverlayConnect]);
-
   /** Dismissing the strip is a real answer, so it buys the same cooldown the
    *  dismissed overlay did: that device does not ask again for 45s. */
   const dismissSuggestion = useCallback(() => {
@@ -573,6 +562,14 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // presence_invite_result listener below resolves the phase to an error.
     return true;
   }, [t]);
+
+  // Suggestions use the same visibility-consent step as device cards.
+  const connectSuggestion = useCallback(() => {
+    const target = suggest;
+    if (!target) return;
+    setSuggest(null);
+    void handleInvite(target);
+  }, [suggest, handleInvite]);
 
   /* --- the invitee side: accept creates the room ------------------------- */
   const answerInvite = useCallback(async (
