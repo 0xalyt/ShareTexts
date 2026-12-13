@@ -90,7 +90,34 @@ try {
       }
       for (const [from, to, text] of [[a, b, 'Nearby A to B'], [b, a, 'Nearby B to A']]) {
         await from.getByTestId('composer').first().fill(text);
-        await from.getByRole('button', { name: 'Send', exact: true }).click();
+        try {
+          await from.getByRole('button', { name: 'Send', exact: true }).click();
+        } catch (error) {
+          try {
+            const snapshot = await from.evaluate(() => {
+              const send = document.querySelector('[data-testid="send"]');
+              const rect = send?.getBoundingClientRect();
+              const hit = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+              const hitSheet = hit?.closest('.fixed.inset-0.flex.items-end.justify-center');
+              return {
+                hitClass: hit?.getAttribute('class') ?? null,
+                dialogs: Array.from(document.querySelectorAll('[role="dialog"]'), dialog => ({
+                  testId: dialog.getAttribute('data-testid'),
+                  ariaLabel: dialog.getAttribute('aria-label'),
+                  heading: dialog.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')?.textContent?.trim() ?? null,
+                  modal: dialog.getAttribute('aria-modal'),
+                  held: dialog.closest('[data-held]')?.getAttribute('data-held') ?? null,
+                  inert: Boolean(dialog.closest('[inert]')),
+                  hitSheet: hitSheet?.contains(dialog) ?? false,
+                })),
+              };
+            });
+            console.error('Nearby Send failure:', JSON.stringify({ reducedMotion, from: from === a ? 'A' : 'B', ...snapshot }));
+          } catch (diagnosticError) {
+            console.error('Could not inspect Nearby Send failure:', diagnosticError);
+          }
+          throw error;
+        }
         await to.locator('[class~="group/msg"]').getByText(text, { exact: true }).waitFor({ timeout: 20_000 });
       }
       await delay(1500);
