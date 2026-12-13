@@ -90,6 +90,14 @@ function setFaviconHref(href: string | null) {
   }
 }
 
+export interface RoomBadgeTransfer {
+  pending: number;
+  percent: number;
+  direction: 'up' | 'down' | 'both';
+  problem: boolean;
+  status?: string;
+}
+
 export interface RoomBadgeInput {
   inRoomView: boolean;
   connected: boolean;
@@ -98,30 +106,48 @@ export interface RoomBadgeInput {
   partnerName: string | null;
   /** Unread signal from the partner since the tab was last visible. */
   unread: number;
+  /** Active transfer progress across the workspace (shown even off-room). */
+  transfer?: RoomBadgeTransfer | null;
 }
 
 let lastApplied: string | null = null; // key of the last applied tab state
 
+export function formatTransferTitle(transfer: RoomBadgeTransfer): string {
+  if (transfer.problem) {
+    return transfer.status === 'paused'
+      ? '⏸ Transfer paused · ShareTexts'
+      : '! Needs attention · ShareTexts';
+  }
+  const arrow = transfer.direction === 'both' ? '⇅' : transfer.direction === 'up' ? '↑' : '↓';
+  return `${arrow} ${transfer.percent}% · ShareTexts`;
+}
+
 /**
  * Call on every relevant state change AND on mount of the room view.
  * Idempotent: recomputes the desired tab state and only touches the DOM
- * when it actually differs. `active` gates everything — pass inRoomView
- * false and the tab snaps back to the pristine landing identity.
+ * when it actually differs. `active` gates room-state badges — pass
+ * inRoomView false with no active transfer and the tab snaps back to the
+ * title that was shown before the badge took over.
  */
 export function updateRoomBadge(input: RoomBadgeInput): void {
   if (typeof document === 'undefined') return;
-  const title = document.title;
-  if (baseTitle === null) baseTitle = title.startsWith('ShareTexts') && !title.startsWith('ShareTexts |')
-    ? title
-    : title; // first observation wins; Docs/Legal restore their own titles
-
   const want = desired(input);
   const key = want ? `${want.badge}|${want.title}` : null;
-  if (key === lastApplied) return;
+  if (key === lastApplied && (!want || document.title === want.title)) return;
+
+  if (want !== null && (lastApplied === null || document.title !== want.title)) {
+    // Capture the underlying route title before taking over (or when a new
+    // SPA route just painted its own title while a transfer is running).
+    if (!document.title.startsWith('● ') && !document.title.startsWith('◐ ') && !document.title.startsWith('○ ')
+      && !document.title.startsWith('↑ ') && !document.title.startsWith('↓ ') && !document.title.startsWith('⇅ ')
+      && !document.title.startsWith('⏸ ') && !document.title.startsWith('! ')) {
+      baseTitle = document.title;
+    }
+  }
   lastApplied = key;
 
   if (!want) {
-    // Room view gone: exact landing restore.
+    // Badge gone: restore the exact title that was showing before we took over.
     setFaviconHref(null);
     if (baseTitle) document.title = baseTitle;
     return;
@@ -137,6 +163,14 @@ interface Desired {
 }
 
 function desired(input: RoomBadgeInput): Desired | null {
+  if (input.transfer && input.transfer.pending > 0) {
+    const badge: RoomBadgeState = input.transfer.problem
+      ? 'problem'
+      : input.connected
+        ? 'connected'
+        : 'connecting';
+    return { badge, title: formatTransferTitle(input.transfer) };
+  }
   if (!active || !input.inRoomView) return null;
   const badge: RoomBadgeState = input.connected
     ? 'connected'

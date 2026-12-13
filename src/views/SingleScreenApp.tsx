@@ -227,7 +227,7 @@ function useIsDesktopLayout() {
 /* ------------------------------------------------------------------ */
 export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initialSpaceSheet?: 'create' | 'join'; initialSpaceCode?: string } = {}) {
   const { loadStoredSession } = useRoomRuntime();
-  const { hasMultiple } = useRoomList();
+  const { rooms: workspaceRooms, hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
   const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
@@ -245,6 +245,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // for the few pairing effects below; it is never a second derivation.
   const partnerLinkHealthy = roomConnection.state === 'live';
   const [panelMode, setPanelMode] = useState<PanelMode>(() => {
+    // In-app SPA return: if this room's SessionProvider is already live
+    // (because RoomWorkspaceProvider stayed mounted across /docs, /about,
+    // /space, etc.), paint the room on frame 1 with zero landing flash.
+    if (partnerLinkHealthy || (session.roomId && session.messages.length > 0)) return 'connected';
     // REFRESH HONESTY: the stored session is the truth about where this
     // device was. Deriving the first panel from it (instead of always
     // starting on 'idle' and letting the sync effect cascade
@@ -665,13 +669,29 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
   }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
 
-  /* --- tab status light (pill favicon + live title, room UI only) ---
+  /* --- tab status light (pill favicon + live title, room UI + active transfers) ---
      `connected` panel = the room UI is on screen. Landing, pairing and
-     connecting screens keep the pristine tab identity. */
+     connecting screens keep the pristine tab identity unless a workspace
+     transfer is actively running. */
   const roomViewMounted = panelMode === 'connected';
+  const activeWorkspaceTransfer = workspaceRooms.find(r => r.active && r.transfer)?.transfer
+    ?? workspaceRooms.find(r => (r.transfer?.pending ?? 0) > 0)?.transfer
+    ?? null;
+  const activeTransferRef = useRef(activeWorkspaceTransfer);
+  activeTransferRef.current = activeWorkspaceTransfer;
   useEffect(() => {
     setRoomBadgeActive(roomViewMounted);
-    return () => setRoomBadgeActive(false); // unmount → exact landing restore
+    return () => {
+      setRoomBadgeActive(false);
+      updateRoomBadge({
+        inRoomView: false,
+        connected: false,
+        connecting: false,
+        partnerName: null,
+        unread: 0,
+        transfer: activeTransferRef.current,
+      });
+    };
   }, [roomViewMounted]);
   useEffect(() => {
     updateRoomBadge({
@@ -682,8 +702,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       connecting: session.roomId !== null && roomConnection.state !== 'live' && roomConnection.state !== 'offline-terminal' && roomConnection.state !== 'idle',
       partnerName: session.partnerName,
       unread: 0, // future: unread count when the tab is hidden
+      transfer: activeWorkspaceTransfer,
     });
-  }, [roomViewMounted, partnerLinkHealthy, roomConnection.state, session.partnerName, session.roomId]);
+  }, [roomViewMounted, partnerLinkHealthy, roomConnection.state, session.partnerName, session.roomId, activeWorkspaceTransfer]);
 
   // The QR overlay is a pairing tool — the moment the partner is actually
   // connected it has done its job. Close it automatically so the user never
