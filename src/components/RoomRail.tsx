@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { AlloSymbol } from './AlloSymbol';
 import { useI18n } from '../lib/i18n';
 import { useRoomList } from '../lib/useRoomList';
 import { cn } from '../lib/utils';
+import { roomConnectionDotClass, roomConnectionLabelKey } from '../lib/roomConnection';
 
 /**
  * RoomRail — the master list at the top of the desktop left pane.
@@ -19,6 +20,26 @@ import { cn } from '../lib/utils';
 export function RoomRail({ className = '' }: { className?: string }) {
   const { t } = useI18n();
   const { rooms, hasMultiple, selectRoom, createRoom, creatingId, createError } = useRoomList();
+  // The rail is a vertical list, so it gets the same roving-stop contract as
+  // the thread and tabs: one room in the tab order, arrows move within it,
+  // Enter/Space still activate the focused native button.
+  const activeIndex = Math.max(0, rooms.findIndex(room => room.active));
+  const [focusIndex, setFocusIndex] = useState(activeIndex);
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  useEffect(() => { setFocusIndex(activeIndex); }, [activeIndex]);
+  useEffect(() => { setFocusIndex(index => Math.min(index, Math.max(0, rooms.length - 1))); }, [rooms.length]);
+  const moveFocus = (from: number, key: string) => {
+    const last = rooms.length - 1;
+    const next = key === 'Home' ? 0
+      : key === 'End' ? last
+      : key === 'ArrowDown' ? Math.min(last, from + 1)
+      : key === 'ArrowUp' ? Math.max(0, from - 1)
+      : -1;
+    if (next < 0 || next === from) return false;
+    setFocusIndex(next);
+    buttonRefs.current[next]?.focus({ preventScroll: true });
+    return true;
+  };
 
   return (
     <section data-testid="room-rail" className={cn('flex flex-col gap-1.5', className)} aria-label={t('rail.title')}>
@@ -28,10 +49,18 @@ export function RoomRail({ className = '' }: { className?: string }) {
         {t('rail.rooms')}
       </p>
       <ul className="flex flex-col gap-1">
-        {rooms.map((room, index) => (
+        {rooms.map((room, index) => {
+          const stateLabel = t(roomConnectionLabelKey[room.connectionState]);
+          return (
           <li key={room.id}>
             <button
               type="button"
+              ref={element => { buttonRefs.current[index] = element; }}
+              tabIndex={index === focusIndex ? 0 : -1}
+              onFocus={() => setFocusIndex(index)}
+              onKeyDown={event => {
+                if (moveFocus(index, event.key)) event.preventDefault();
+              }}
               onClick={() => selectRoom(room.id)}
               data-testid="rail-room"
               aria-current={room.active ? 'true' : undefined}
@@ -50,17 +79,18 @@ export function RoomRail({ className = '' }: { className?: string }) {
                 <span className="block truncate text-[14px] font-medium text-apple-ink dark:text-white">
                   {hasMultiple ? room.label || `${t('room.title')} ${index + 1}` : t(room.connectedCount === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: room.connectedCount })}
                 </span>
-                {hasMultiple && <span className="block st-meta text-apple-ink-muted dark:text-white/65">{t('room.connectedCompact', { count: room.connectedCount })}</span>}
+                <span className="block st-meta text-apple-ink-muted dark:text-white/65">{hasMultiple ? `${stateLabel} · ${t('room.connectedCompact', { count: room.connectedCount })}` : stateLabel}</span>
               </span>
               <span
-                className={cn('h-1.5 w-1.5 shrink-0 rounded-full', room.connected ? 'bg-status-success' : 'bg-status-warning')}
-                title={room.connected ? t('common.connected') : t('chat.disconnected')}
+                className={cn('h-1.5 w-1.5 shrink-0 rounded-full', roomConnectionDotClass[room.connectionState])}
+                title={stateLabel}
               >
-                <span className="sr-only">{room.connected ? t('common.connected') : t('chat.disconnected')}</span>
+                <span className="sr-only">{stateLabel}</span>
               </span>
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
       <button
         type="button"

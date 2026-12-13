@@ -6,7 +6,7 @@
  * ChatView reserves this row even when idle so the thread never jumps.
  */
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { useI18n } from '../lib/i18n';
 import { DUR, EASE } from '../lib/motion/tokens';
@@ -17,7 +17,7 @@ export function TypingDots({ className = '' }: { className?: string }) {
   return (
     <span className={`inline-flex items-center gap-[3px] shrink-0 ${className}`} aria-hidden="true">
       {[0, 1, 2].map((i) => (
-        <motion.span
+        <m.span
           key={i}
           className="block h-[5px] w-[5px] rounded-full bg-current"
           animate={{ opacity: reduced ? 0.65 : [0.4, 1, 0.4] }}
@@ -35,7 +35,7 @@ export function TypingGhostBubble({ align, label }: { align: 'left' | 'right'; l
   const { t } = useI18n();
   const reduced = useMotionPreference();
   return (
-    <motion.div
+    <m.div
       data-testid="typing-bubble"
       initial={reduced ? false : { opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -46,6 +46,6 @@ export function TypingGhostBubble({ align, label }: { align: 'left' | 'right'; l
         <TypingDots />
         <span className="truncate" title={label}>{label || t('chat.typing')}</span>
       </div>
-    </motion.div>
+    </m.div>
   );
 }

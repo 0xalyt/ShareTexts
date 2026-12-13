@@ -66,15 +66,23 @@ if (typeof (globalThis as any).WebSocketPair === 'undefined') {
 export class FakeStorage {
   map = new Map<string, unknown>();
   alarm: number | null = null;
-  get<T>(key: string): Promise<T | undefined> {
-    return Promise.resolve(this.map.get(key) as T | undefined);
+  get<T>(key: string): Promise<T | undefined>;
+  get<T>(keys: string[]): Promise<Map<string, T>>;
+  get<T>(keyOrKeys: string | string[]): Promise<T | undefined | Map<string, T>> {
+    if (Array.isArray(keyOrKeys)) {
+      if (keyOrKeys.length > 128) throw new Error('Maximum number of keys is 128');
+      return Promise.resolve(new Map(keyOrKeys.filter((key) => this.map.has(key)).map((key) => [key, this.map.get(key) as T])));
+    }
+    return Promise.resolve(this.map.get(keyOrKeys) as T | undefined);
   }
   put(key: string, value: unknown): Promise<void> {
     this.map.set(key, value);
     return Promise.resolve();
   }
   delete(key: string | string[]): Promise<void> {
-    for (const k of Array.isArray(key) ? key : [key]) this.map.delete(k);
+    const keys = Array.isArray(key) ? key : [key];
+    if (keys.length > 128) throw new Error('Maximum number of keys is 128');
+    for (const k of keys) this.map.delete(k);
     return Promise.resolve();
   }
   deleteAll(): Promise<void> {
@@ -101,10 +109,21 @@ export class FakeStorage {
     this.alarm = null;
     return Promise.resolve();
   }
-  // Real DO storage serializes transactions against each other; the harness
-  // is single-threaded, so running the body inline is the faithful shim.
-  async transaction(fn: () => Promise<void>): Promise<void> {
-    await fn();
+  // Real DO storage serializes transactions against each other. A promise
+  // chain is the harness equivalent: without it, async callbacks interleave
+  // and races that production serializes become impossible to test honestly.
+  private transactionLock: Promise<void> = Promise.resolve();
+
+  async transaction<T>(fn: (txn: FakeStorage) => Promise<T>): Promise<T> {
+    const previous = this.transactionLock;
+    let release!: () => void;
+    this.transactionLock = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await fn(this);
+    } finally {
+      release();
+    }
   }
 }
 

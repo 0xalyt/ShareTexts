@@ -103,10 +103,12 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
 
   return (
     <figure ref={root} className={cn('hero-film', className)} data-testid="hero-demo" data-state="film" aria-label={t('film.title')}>
-      {/* WebKit may clear its native poster as play starts, before a frame is
-          decoded. Reuse that artwork behind the transparent pending video. */}
+      {/* A video with no decoded frame is transparent, so this one shared
+          still remains visible while bytes are pending. Painting it again as
+          the video's native poster would be a second image layer doing the
+          same job — and a later, larger paint candidate. */}
       <div className="hero-film-picture" style={{ backgroundImage: `url("${POSTER}")` }}>
-        <video key={MOVIE} ref={video} src={loaded ? MOVIE : undefined} poster={POSTER}
+        <video key={MOVIE} ref={video} src={loaded ? MOVIE : undefined}
           muted loop playsInline preload={loaded ? 'metadata' : 'none'} {...dimensions}
           aria-label={t('film.title')} aria-describedby={summaryId}
           onPlaying={() => setPlaying(true)} onPause={() => setPlaying(false)}

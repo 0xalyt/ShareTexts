@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { MotionSurface as PresenceLayer } from './ui/MotionSurface';
-import { Plus, Image as ImageIcon, File as FileIcon, Video as VideoIcon, Music, Folder, Type as TypeIcon } from 'lucide-react';
+import { Plus, Image as ImageIcon, File as FileIcon, Video as VideoIcon, Music, Type as TypeIcon, Folder as FolderIcon } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { useMotionPreference } from '../lib/useMotionPreference';
@@ -51,7 +51,10 @@ interface AttachmentPanelProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectType: (type: 'image' | 'file' | 'video' | 'audio') => void;
-  onFolder?: () => void;
+  /** Folder intake is rendered only when the browser exposes a supported
+   *  directory picker; unsupported browsers never see a dead control. */
+  onSelectFolder?: () => void;
+  folderAvailable?: boolean;
   /** Optional: reveal the formatting row. It lives here now, not in the
    *  composer, so the default view stays one quiet field (DESIGN §19). */
   onFormatting?: () => void;
@@ -82,7 +85,7 @@ interface AttachmentPanelProps {
  *     mounted backdrop in several mobile browsers — an un-armed backdrop
  *     swallowed the menu 16ms after it opened.
  */
-export function AttachmentPanel({ isOpen, onClose, onSelectType, onFolder, onFormatting, buttonRef }: AttachmentPanelProps) {
+export function AttachmentPanel({ isOpen, onClose, onSelectType, onSelectFolder, folderAvailable = false, onFormatting, buttonRef }: AttachmentPanelProps) {
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || document.documentElement.dataset.motionIntent === 'keyboard';
@@ -186,9 +189,12 @@ export function AttachmentPanel({ isOpen, onClose, onSelectType, onFolder, onFor
               label={t('attach.files')}
               onClick={() => handleSelect('file')}
             />
-            {onFolder && (
-              <MenuItem icon={<Folder className="w-[18px] h-[18px]" />} label={t('archive.folder')}
-                onClick={() => { onFolder(); onClose(); }} />
+            {folderAvailable && onSelectFolder && (
+              <MenuItem
+                icon={<FolderIcon className="w-[18px] h-[18px]" />}
+                label={t('attach.folder')}
+                onClick={() => { onSelectFolder(); onClose(); }}
+              />
             )}
             {onFormatting && (
               <MenuItem

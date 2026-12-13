@@ -1,10 +1,9 @@
-export const MAX_ROOM_FILE_BYTES = 4 * 1024 ** 3;
 export const MAX_ARCHIVE_ENTRIES = 10_000;
 const MAX_BLOB_BYTES = 64 * 1024 ** 2;
 const ARCHIVE_DIR = 'sharetexts-archives';
 const TEMP_LIFETIME = 24 * 60 * 60_000;
 
-export class ArchiveLimitError extends Error {}
+class ArchiveLimitError extends Error {}
 export class ArchiveEntryLimitError extends Error {}
 
 export function supportsArchive() {
@@ -77,21 +76,34 @@ export async function discardDraftArchive(id: string) {
   } catch { /* Already removed or local storage is unavailable. */ }
 }
 
-export async function createArchive(entries: ArchiveEntry[], limit: number, signal?: AbortSignal) {
+export async function createArchive(entries: ArchiveEntry[], limit: number, signal?: AbortSignal, onProgress?: (done: number, total: number) => void) {
   if (entries.length > MAX_ARCHIVE_ENTRIES) throw new ArchiveEntryLimitError();
   const { makeZip, predictLength } = await import('client-zip');
   const files = nameEntries(entries);
   const size = predictLength(files);
   if (size > limit) throw new ArchiveLimitError();
-  const stream = () => makeZip((async function* () {
+  const zipStream = makeZip((async function* () {
     for (const file of files) {
       signal?.throwIfAborted();
       const input = await file.read();
       yield { name: file.name, size: file.size, input: input instanceof Blob ? input.stream() : input };
     }
   })());
+  let done = 0;
+  let reportedAt = 0;
+  const stream = onProgress ? zipStream.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      done += chunk.byteLength;
+      const now = performance.now();
+      if (done === Number(size) || now - reportedAt >= 100) {
+        reportedAt = now;
+        onProgress(done, Number(size));
+      }
+      controller.enqueue(chunk);
+    },
+  })) : zipStream;
   if (size <= MAX_BLOB_BYTES) {
-    const blob = await new Response(stream(), { headers: { 'Content-Type': 'application/zip' } }).blob();
+    const blob = await new Response(stream, { headers: { 'Content-Type': 'application/zip' } }).blob();
     signal?.throwIfAborted();
     if (BigInt(blob.size) !== size) throw new Error('Incomplete archive');
     return { blob, storageId: undefined, discard: () => Promise.resolve() };
@@ -102,7 +114,7 @@ export async function createArchive(entries: ArchiveEntry[], limit: number, sign
   const discard = () => dir.removeEntry(id).catch(() => {});
   try {
     const writable = await handle.createWritable();
-    await stream().pipeTo(writable, { signal });
+    await stream.pipeTo(writable, { signal });
     const blob = await handle.getFile();
     if (BigInt(blob.size) !== size) throw new Error('Incomplete archive');
     return { blob, storageId: id, discard };

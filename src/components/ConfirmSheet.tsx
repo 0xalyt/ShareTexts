@@ -18,6 +18,7 @@ function ConfirmActions({
   cancelLabel,
   destructive,
   confirmRef,
+  cancelRef,
   onConfirm,
   onCancel,
 }: {
@@ -25,6 +26,7 @@ function ConfirmActions({
   cancelLabel: string;
   destructive: boolean;
   confirmRef: React.RefObject<HTMLButtonElement | null>;
+  cancelRef: React.RefObject<HTMLButtonElement | null>;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -35,7 +37,9 @@ function ConfirmActions({
   return (
     <div className="px-4 pb-3 pt-2 flex flex-col-reverse sm:flex-col gap-2">
       <button
+        ref={cancelRef}
         type="button"
+        data-autofocus={destructive || undefined}
         onClick={gate(onCancel)}
         className="w-full min-h-[46px] rounded-[12px] bg-black/[0.045] dark:bg-white/[0.07] hover:bg-black/[0.08] dark:hover:bg-white/[0.11] text-[15px] font-medium text-apple-ink dark:text-white transition-colors active:scale-[0.97] disabled:opacity-60"
         disabled={!isPresent}
@@ -45,7 +49,7 @@ function ConfirmActions({
       <button
         ref={confirmRef}
         type="button"
-        data-autofocus
+        data-autofocus={destructive ? undefined : true}
         onClick={gate(onConfirm)}
         disabled={!isPresent}
         className={
@@ -68,7 +72,11 @@ function ConfirmActions({
  * a centered compact dialog, which is the desktop-appropriate form of the
  * same decision. Backdrop click, Escape, dragging it away or Cancel all
  * dismiss; the destructive action confirms. Focus is trapped while open and
- * restored on close; the destructive button is armed by default.
+ * restored on close. Where focus lands depends on what confirming means:
+ * a destructive sheet opens with focus on CANCEL — a reflexive Enter the
+ * moment the sheet appears must never execute "Disconnect" or "Clear all"
+ * (macOS destructive-alert grammar: the safe action is the default). A
+ * non-destructive sheet still arms its confirm action.
  */
 export function ConfirmSheet({
   open,
@@ -92,15 +100,18 @@ export function ConfirmSheet({
   returnFocusTo?: () => HTMLElement | null;
 }) {
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
-  // Destructive sheets are the one place focus should land on the armed
-  // action rather than the first control, so the keyboard path matches the
-  // visual emphasis. Escape is owned by the sheet container.
+  // Initial focus: Cancel for a destructive sheet (a reflexive Enter must
+  // never fire the destructive action), the armed action otherwise. Escape
+  // is owned by the sheet container.
   useEffect(() => {
     if (!open) return;
-    const raf = requestAnimationFrame(() => confirmRef.current?.focus());
+    const raf = requestAnimationFrame(() => {
+      (destructive ? cancelRef : confirmRef).current?.focus();
+    });
     return () => cancelAnimationFrame(raf);
-  }, [open]);
+  }, [open, destructive]);
 
   return (
     <Sheet
@@ -125,6 +136,7 @@ export function ConfirmSheet({
         cancelLabel={cancelLabel}
         destructive={destructive}
         confirmRef={confirmRef}
+        cancelRef={cancelRef}
         onConfirm={onConfirm}
         onCancel={onCancel}
       />

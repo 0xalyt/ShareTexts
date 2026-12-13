@@ -1,4 +1,4 @@
-export type ConnectionType = 'connecting' | 'local' | 'direct' | 'relay' | 'disconnected' | 'waiting';
+export type ConnectionType = 'connecting' | 'establishing' | 'local' | 'direct' | 'relay' | 'disconnected' | 'waiting';
 
 /** Per-device link state mirrored into React for the device picker/roster UI.
  *  Membership (being in the room) is separate from link health — a device
@@ -12,6 +12,9 @@ export interface PeerDevice {
   platform: string;
   joinedAt: number;
   link: DeviceLinkState;
+  /** A data channel has opened for this participant at least once in the
+   *  current room episode. This separates a first handshake from a repair. */
+  everConnected?: boolean;
   isSelf: boolean;
 }
 
@@ -43,7 +46,13 @@ export interface Attachment {
   mimeType: string;
   encoding?: string; // 'utf-8' | 'binary' — protocol metadata (optional today)
   url?: string; // object URL for preview/download
-  status?: 'draft' | 'waiting' | 'preparing' | 'sending' | 'receiving' | 'interrupted' | 'resuming' | 'paused' | 'complete' | 'failed' | 'cancelled' | 'restoring';
+  /** 'requesting' = the recipient explicitly asked a peer for the bytes
+   *  behind a metadata-only bubble (history sync / reload restore) and the
+   *  answer has not started arriving yet. A user action is genuinely in
+   *  flight — unlike bare 'restoring', which only means "bytes are not on
+   *  this device". Never persists as-is: a reload kills the in-flight
+   *  request, so the persistence layer rewrites it to 'restoring'. */
+  status?: 'draft' | 'waiting' | 'preparing' | 'sending' | 'receiving' | 'interrupted' | 'resuming' | 'paused' | 'complete' | 'failed' | 'cancelled' | 'restoring' | 'requesting';
   progress?: number;
   /** Wall-clock moments for the honest transfer story: when bytes actually
    *  started moving (status left waiting/preparing) and when the transfer
@@ -59,12 +68,19 @@ export interface Attachment {
   /** Honest failure reason when a transfer can't complete.
    *  'resend-unavailable' = a restored file was re-requested but the peer no
    *  longer holds the bytes (e.g. it also reloaded) — the user must ask the
-   *  sender to send it again.
+   *  sender to send it again. Also used when every connected peer explicitly
+   *  answered that it does not hold the file.
    *  'checksum-mismatch' = the bytes arrived but don't match the original
    *  (corruption mid-flight) — retry restarts the transfer from zero.
    *  'source-unavailable' = this sender no longer has the original file and
-   *  must choose it again before sending a new copy. */
-  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable';
+   *  must choose it again before sending a new copy.
+   *  'resend-unreachable' = a byte re-request could not even be asked: no
+   *  link to any peer that might hold the file was open. Not a verdict on
+   *  the bytes — they may exist once a device is back.
+   *  'resend-no-answer' = the re-request left this device but no answer came
+   *  within the honest wait. Also not a verdict: the peer may be wedged or
+   *  the frame may have died with a flapping link. */
+  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable' | 'resend-unreachable' | 'resend-no-answer';
   /** Multi-recipient fan-out (sender side): one sub-transfer per recipient,
    *  each with its OWN real state. `transferIds` maps participant id → the
    *  fresh wire transfer id that recipient receives (fresh per recipient so
@@ -108,6 +124,26 @@ export interface ChatMessage {
    *  devices reacted (own reaction is `mine`, kept separate so the two
    *  counters never fight over one number). Absent = no reactions. */
   reactions?: Record<string, { count: number; mine: boolean }>;
+  /** HISTORY-SYNC: this message arrived through peer-to-peer history sync,
+   *  not live traffic. Purely local bookkeeping (never trusted from the
+   *  wire, never re-exported): the UI may distinguish history from live
+   *  arrivals, but the message renders as ordinary room content. Synced
+   *  messages never emit receipts, seen claims, or notifications — the
+   *  original sender's copy already carries the true receipt state. */
+  synced?: boolean;
+}
+
+/** UI-facing progress of an incoming peer-to-peer history sync. Exposed so
+ *  the room can render an honest "Syncing history…" affordance; absent when
+ *  no sync has run in this session. */
+export interface HistorySyncState {
+  state: 'syncing' | 'complete' | 'failed';
+  /** Messages merged so far in this sync session. */
+  received: number;
+  /** Upper bound announced in the offer; the true total can be lower because
+   *  messages this device already holds are skipped. */
+  total: number;
+  updatedAt: number;
 }
 
 export interface SessionState {
@@ -119,6 +155,12 @@ export interface SessionState {
   createdAt?: number;
   isCreator: boolean;
   partnerConnected: boolean;
+  /** Ephemeral episode facts used by the canonical room connection model:
+   *  somebody joined this room at least once, and a usable link opened at
+   *  least once. They intentionally survive a transient disconnect so the UI
+   *  can distinguish a first wait from a return/repair. */
+  peerEverJoined?: boolean;
+  linkEverConnected?: boolean;
   /** OD-4: when the peer's typing state expires (ms since epoch). 0 = not
    *  typing. Ephemeral: never persisted, never logged, cleared by its own TTL. */
   peerTypingUntil?: number;
@@ -137,9 +179,9 @@ export interface SessionState {
   nameAutoAdjusted?: boolean;
   /** Historical name assigned at collision time, not the mutable current name. */
   autoAdjustedName?: string;
-  /** Stay Connected: both devices agreed to keep the room alive until one
-   *  explicitly disconnects. Server exempts the room from expiry; both sides
-   *  show the badge, and the landing page offers one-tap re-entry. */
+  /** Stay Connected: the room is exempt from the ordinary idle sweep and
+   *  can be re-entered after normal disconnects. An empty room still has a
+   *  bounded server lifetime; explicit close ends the promise immediately. */
   stayConnected: boolean;
   /** Multi-device room roster (this device INCLUDED, isSelf marks it).
    *  Mirrored from the authoritative RoomRoster store; absent in legacy
@@ -150,6 +192,19 @@ export interface SessionState {
   recipients?: string[];
   /** Credentials for the last Stay Connected room this device was in, kept
    *  after a normal disconnect so the landing page can offer re-entry with
-   *  history. Cleared when the user explicitly closes the room. */
-  lastStayRoom?: { roomId: string; secret: string } | null;
+   *  history. Cleared when the user explicitly closes the room. The display
+   *  facts are local hints only; membership and Stay truth come back from
+   *  the server during re-entry. */
+  lastStayRoom?: {
+    roomId: string;
+    secret: string;
+    messages?: ChatMessage[];
+    partnerName?: string | null;
+    messageCount?: number;
+    lastActiveAt?: number;
+  } | null;
+  /** Incoming history-sync progress for the UI ("Syncing history…"). Set
+   *  when an offer is accepted; reaches 'complete' or 'failed'. Ephemeral —
+   *  never persisted to storage. */
+  historySync?: HistorySyncState;
 }

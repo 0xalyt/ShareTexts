@@ -71,6 +71,10 @@
      and 4.94:1 behind white labels (docs/design-tokens.md §4). */
   --color-ember-ink: #c04b09;
   --color-ember-ink-hover: #a83f08;
+  /* Label colors paired with fixed ember fills; unlike page ink, these do
+     not flip with the theme because their fill/label contrast pair is fixed. */
+  --color-on-brand: #1d1d1f;
+  --color-on-ember-ink: #fff;
   --color-honey: #feab30;
   --gradient-ember: linear-gradient(165deg, #feab30 0%, #f97b3d 55%, #f06413 100%);
   --gradient-ember-dark: linear-gradient(165deg, #ffc25c 0%, #fb9243 55%, #fb7a2e 100%);
@@ -96,6 +100,7 @@
   /* ── Status ─────────────────────────────────────────────────────────── */
   --color-success: #34c759;
   --color-success-light: #e8f9ec;
+  --color-on-success: #fff;
   --color-warning: #ff9500;
   --color-warning-light: #fff4e5;
   --color-error: #ff3b30;
@@ -164,6 +169,23 @@
   --iso-accent: #f06413;
   --iso-accent-soft: #f97b3d;
   --iso-accent-deep: #c25310;
+
+  /* Landing handoff illustration palette — fixed artwork neutrals, re-lit in
+     the dark theme below. Keeping the values here leaves components with
+     semantic token references rather than local hex constants. */
+  --color-landing-art-ink: #292a2c;
+  --color-landing-art-shell: #56575a;
+  --color-landing-art-edge: #2e2f31;
+  --color-landing-art-screen: #e6e6e3;
+  --color-landing-art-paper: #ffffff;
+  --color-landing-art-paper-shadow: #bcbdbb;
+  --color-landing-art-shadow: #242527;
+  --color-landing-art-check: #ffffff;
+  --color-landing-art-photo-sky: #e8e8e5;
+  --color-landing-art-photo-hill: #929497;
+  --color-landing-art-fold: #dededb;
+  --color-landing-art-message: #d9dad7;
+  --color-landing-copy-muted-dark: #a1a1a6;
 
   /* ── Radius ─────────────────────────────────────────────────────────── */
   /* ── Tonal blocks — the F23 surface grammar ───────────────────────
@@ -399,6 +421,7 @@
     --color-brand-light: #2a170a;
     --color-success: #3dd68c;
     --color-success-light: #0d2a1a;
+    --color-on-success: #052e1b;
     --color-warning: #f0b84d;
     --color-warning-light: #2a1c08;
     --color-error: #ff6b6b;
@@ -439,6 +462,15 @@
     --iso-accent-deep: #a84409;
     /* (iso-photo night face was #2e2820 — a brown cast; neutralized to
        true graphite for the Phase 2 no-warm-cast rule.) */
+
+    /* Landing handoff artwork keeps its paper object at night, with only the
+       shell and contact tones re-lit for contrast. */
+    --color-landing-art-shell: #8b8c90;
+    --color-landing-art-edge: #57585d;
+    --color-landing-art-screen: #d6d6d2;
+    --color-landing-art-paper: #f8f8f5;
+    --color-landing-art-paper-shadow: #95968f;
+    --color-landing-art-shadow: #000000;
 
     /* Night relight of the tonal blocks: same three tones, graphite. */
     --st-tone-sunk: #141414;
@@ -1636,4 +1668,65 @@ body:has(.st-room) .st-offline-floating {
   0%   { opacity: 0;    transform: scale(0.4); }
   28%  { opacity: 0.9;  transform: scale(1.05); }
   100% { opacity: 0;    transform: scale(2.3); }
+}
+
+/* Temporary Space lifetime: a native range control keeps keyboard, touch,
+   screen-reader and RTL behavior while the track communicates progress. */
+.space-duration-slider {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 44px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  box-sizing: border-box;
+  padding-inline: 13px;
+}
+.space-duration-slider:focus-visible {
+  outline: 2px solid var(--focus, #0a84ff);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+.space-duration-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--color-brand) 0 var(--space-duration-progress, 0%), rgba(120, 120, 128, 0.22) var(--space-duration-progress, 0%) 100%);
+}
+[dir="rtl"] .space-duration-slider::-webkit-slider-runnable-track {
+  background: linear-gradient(to left, var(--color-brand) 0 var(--space-duration-progress, 0%), rgba(120, 120, 128, 0.22) var(--space-duration-progress, 0%) 100%);
+}
+.space-duration-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.10);
+}
+.space-duration-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.22);
+}
+.space-duration-slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--color-brand);
+}
+.space-duration-slider::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.10);
+}
+.space-duration-slider:active::-webkit-slider-thumb {
+  transform: scale(1.06);
+}
+@media (prefers-reduced-motion: reduce) {
+  .space-duration-slider:active::-webkit-slider-thumb { transform: none; }
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 
 /**
@@ -258,7 +258,7 @@ export function Announcement({
           {([['tag', tag], ['action', action]] as const).map(([key, label]) => {
             const active = (key === 'action') === near;
             return (
-              <motion.span
+              <m.span
                 key={key}
                 aria-hidden={!active}
                 initial={false}
@@ -271,7 +271,7 @@ export function Announcement({
                 className="whitespace-pre [grid-area:1/1]"
               >
                 {label}
-              </motion.span>
+              </m.span>
             );
           })}
         </span>
@@ -285,7 +285,7 @@ export function Announcement({
           ].map(({ key, text }) => {
             const active = key === 'title' ? !near || !hoverText : near;
             return (
-              <motion.span
+              <m.span
                 key={key}
                 aria-hidden={!active}
                 initial={false}
@@ -294,7 +294,7 @@ export function Announcement({
                 className="truncate [grid-area:1/1]"
               >
                 {text}
-              </motion.span>
+              </m.span>
             );
           })}
         </span>
@@ -355,7 +355,7 @@ export function UploadFolder({
         {/* Sheets — they rise with the lid, staggered, like paper in a folder. */}
         <AnimatePresence>
           {open && Array.from({ length: Math.min(3, Math.max(1, files)) }).map((_, i) => (
-            <motion.div
+            <m.div
               key={i}
               initial={reduce ? { opacity: 1 } : { y: 16, opacity: 0, rotate: 0 }}
               animate={reduce ? { opacity: 1 } : { y: -10 - i * 7, opacity: 1, rotate: (i - 1) * 5 }}
@@ -365,11 +365,11 @@ export function UploadFolder({
             >
               <span className="absolute left-3 right-3 top-3 h-1.5 rounded-full bg-black/[0.08] dark:bg-white/15" />
               <span className="absolute left-3 right-6 top-6 h-1.5 rounded-full bg-black/[0.06] dark:bg-white/10" />
-            </motion.div>
+            </m.div>
           ))}
         </AnimatePresence>
         {/* Front flap, hinged at the bottom edge. */}
-        <motion.div
+        <m.div
           initial={false}
           animate={{ rotateX: open ? -22 : 0 }}
           transition={{ type: 'spring', stiffness: 300, damping: 24 }}
@@ -377,7 +377,7 @@ export function UploadFolder({
           className="absolute inset-x-0 bottom-0 h-[64px] rounded-[12px] bg-gradient-to-b from-[#ffd2b0] to-ember/85 shadow-[0_-2px_8px_-4px_rgba(240,100,19,0.5)] dark:from-[#7a3a12] dark:to-[#b64f10]"
         >
           <span className="absolute inset-x-0 top-2 mx-auto h-1 w-8 rounded-full bg-white/45" />
-        </motion.div>
+        </m.div>
       </div>
     </div>
   );

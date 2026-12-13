@@ -4,12 +4,13 @@
 //   node scripts/verify-bundle.mjs --budget 200   # experiment, not for CI
 //
 // Fails when:
-//   1. the entry chunk is over the budget (DESIGN.md §21: 180 KB gzip in P7,
-//      §13 target 110 KB),
+//   1. the JavaScript the document loads before first paint is over the
+//      critical budget (DESIGN.md §13 target 110 KB; the ratchet tightens as
+//      real bytes move out),
 //   2. a non-English dictionary is reachable statically from the entry,
 //   3. status.generated.ts is stale against the dictionaries,
 //   4. any chunk carries a `?v=`-less or missing asset the page preloads,
-//   5. any selected hero MP4 is >=3,000,000 B or poster is >150,000 B.
+//   5. any selected hero MP4 is >=3,000,000 B or poster is >80,000 B.
 //
 // It prints the whole table every run, pass or fail: a number nobody reads is
 // the reason this gate exists.
@@ -26,7 +27,7 @@ const arg = (flag, def) => {
   const i = process.argv.indexOf(flag);
   return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : def;
 };
-const BUDGET = Number(arg('--budget', '180'));
+const CRITICAL_BUDGET = Number(arg('--budget', '195'));
 
 let failures = 0;
 const out = (ok, label, detail = '') => {
@@ -35,9 +36,28 @@ const out = (ok, label, detail = '') => {
 };
 const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
 
-if (!existsSync(ASSETS) || !existsSync(MANIFEST)) {
-  console.error('[verify-bundle] dist is missing — run npm run build first');
-  process.exit(1);
+// ── 0. freshness — a budget measured on a stale build is not a gate ───────
+// The pre-push hook runs this verifier without building first, so dist/ can
+// silently lag the sources it claims to measure. Rebuild when any input is
+// newer than the manifest; skip only when dist is already ahead of the tree.
+const newestUnder = (dir) => {
+  let newest = 0;
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const m = statSync(join(entry.parentPath, entry.name)).mtimeMs;
+    if (m > newest) newest = m;
+  }
+  return newest;
+};
+const sourceNewest = Math.max(
+  newestUnder(join(ROOT, 'src')),
+  newestUnder(join(ROOT, 'public')),
+  statSync(join(ROOT, 'index.html')).mtimeMs,
+  statSync(join(ROOT, 'package.json')).mtimeMs,
+);
+if (!existsSync(ASSETS) || !existsSync(MANIFEST) || sourceNewest > statSync(MANIFEST).mtimeMs) {
+  console.log('[verify-bundle] dist is missing or older than the sources — rebuilding first');
+  execFileSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'inherit', shell: true });
 }
 
 // ── 1. the table ───────────────────────────────────────────────────────────
@@ -54,16 +74,27 @@ for (const r of rows) {
 }
 console.log(`  ${kb(total).padStart(9)}          all JS\n`);
 
-// ── 2. the entry ───────────────────────────────────────────────────────────
+// ── 2. the critical first-load graph ──────────────────────────────────────
+// Chunk names are a build detail; the user pays for the whole set the HTML
+// modulepreloads, not for whichever piece happens to be called index.js.
 const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
 const entryKey = Object.keys(manifest).find((k) => k === 'index.html');
 const entryFile = entryKey ? manifest[entryKey].file.split('/').pop() : null;
 const entry = rows.find((r) => r.file === entryFile) ?? rows.find((r) => /^index-/.test(r.file));
-if (!entry) {
-  out(false, 'entry chunk found');
+const html = readFileSync(join(ROOT, 'dist/index.html'), 'utf8');
+const criticalHrefs = [
+  ...[...html.matchAll(/<script[^>]+type="module"[^>]+src="([^"]+)"/g)].map((m) => m[1]),
+  ...[...html.matchAll(/<link[^>]+rel="modulepreload"[^>]+href="([^"]+)"/g)].map((m) => m[1]),
+];
+const criticalNames = new Set(criticalHrefs.map((href) => href.split('/').pop()));
+const criticalRows = rows.filter((row) => criticalNames.has(row.file));
+const criticalGzip = criticalRows.reduce((sum, row) => sum + row.gzip, 0);
+if (!entry || criticalRows.length === 0) {
+  out(false, 'critical entry graph found');
 } else {
-  out(entry.gzip <= BUDGET * 1024, `entry chunk ≤ ${BUDGET} KB gzip`,
-    `${entry.file} is ${kb(entry.gzip)} (${entry.gzip > BUDGET * 1024 ? `${kb(entry.gzip - BUDGET * 1024)} over` : `${kb(BUDGET * 1024 - entry.gzip)} under`})`);
+  const breakdown = criticalRows.map((row) => `${row.file} ${kb(row.gzip)}`).join(' + ');
+  out(criticalGzip <= CRITICAL_BUDGET * 1024, `critical first-load JavaScript ≤ ${CRITICAL_BUDGET} KB gzip`,
+    `${kb(criticalGzip)} across ${criticalRows.length} file(s): ${breakdown}`);
 }
 
 // ── 3. dictionaries stay out ───────────────────────────────────────────────
@@ -122,14 +153,41 @@ for (const [, movie, poster] of heroPairs) {
   const present = existsSync(movieFile) && existsSync(posterFile);
   const movieBytes = present ? statSync(movieFile).size : 0;
   const posterBytes = present ? statSync(posterFile).size : 0;
-  out(present && movieBytes < 3_000_000 && posterBytes <= 150_000,
+  out(present && movieBytes < 3_000_000 && posterBytes <= 80_000,
     `hero budget: ${movie.split('/').pop()}`,
-    present ? `${movieBytes} B MP4 (<3000000); ${posterBytes} B poster (<=150000)` : 'built movie or poster missing');
+    present ? `${movieBytes} B MP4 (<3000000); ${posterBytes} B poster (<=80000)` : 'built movie or poster missing');
 }
 
 const css = readdirSync(ASSETS).filter((f) => f.endsWith('.css'))
   .map((f) => ({ f, gz: gzipSync(readFileSync(join(ASSETS, f))).length }));
 if (css.length) console.log(`  css: ${css.map((c) => `${c.f} ${kb(c.gz)}`).join(', ')}`);
+
+// The font budget is part of first load even though WOFF2 files are not JS:
+// hash/coverage drift otherwise appears only as a slower or broken page.
+try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-entry-graph.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'the entry graph keeps transfer machinery off the first-paint preload path');
+} catch (e) {
+  out(false, 'the entry graph keeps transfer machinery off the first-paint preload path', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
+try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-font-subsets.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'font subsets match their coverage manifest and byte budget');
+} catch (e) {
+  out(false, 'font subsets match their coverage manifest and byte budget', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
+try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-font-loading.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'the browser lazy-loads the full Allo fallback exactly once');
+} catch (e) {
+  out(false, 'the browser lazy-loads the full Allo fallback exactly once', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
+try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-first-paint.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'the document shell paints the selected hero poster inside the first-paint budget');
+} catch (e) {
+  out(false, 'the document shell paints the selected hero poster inside the first-paint budget', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
 
 console.log(`\n[verify-bundle] ${failures === 0 ? 'GREEN' : `${failures} FAILURE(S)`}`);
 process.exit(failures === 0 ? 0 : 1);

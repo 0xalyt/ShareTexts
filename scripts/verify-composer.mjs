@@ -17,7 +17,17 @@
 //
 // Usage: node scripts/verify-composer.mjs [--base http://localhost:3000]
 import { chromium } from 'playwright';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { acceptIncomingFile, pairDevices, watchConsole } from './lib/flow.mjs';
+
+const FIXTURES = join(process.cwd(), 'audit', 'tmp', 'composer-fixtures');
+mkdirSync(FIXTURES, { recursive: true });
+const fixtureFile = (name, contents) => {
+  const path = join(FIXTURES, name);
+  writeFileSync(path, contents);
+  return path;
+};
 
 const argv = process.argv.slice(2);
 const arg = (flag, def) => {
@@ -177,6 +187,14 @@ try {
     if (!delivered) await B.waitForTimeout(200);
   }
   out(delivered, 'a normal click on Send delivers', delivered ? `${Date.now() - t0} ms` : 'timed out');
+  const replyInvitation = await B.getByTestId('composer').first().getAttribute('placeholder');
+  out(Boolean(replyInvitation && /^Reply to .+$/.test(replyInvitation)),
+    'first confirmed arrival turns the recipient composer into a quiet two-way cue', replyInvitation ?? 'missing');
+  const replyDescription = await B.getByTestId('composer').first().evaluate(input => {
+    const ids = (input.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+    return ids.map(id => document.getElementById(id)?.textContent?.trim() ?? '').filter(Boolean).join(' ');
+  });
+  out(replyDescription === replyInvitation, 'the two-way cue is the composer accessible description', replyDescription || 'missing');
   const after = await settle();
   out(near(after.bottom, before.bottom, 1), 'the circle is still anchored after sending',
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
@@ -193,6 +211,9 @@ try {
   await B.getByTestId('composer').fill(['After a no-op reveal', ...Array(25).fill('A taller arrival still follows')].join('\n'));
   await B.getByTestId('send').click();
   await A.locator('.st-verbatim').filter({ hasText: 'After a no-op reveal' }).waitFor();
+  const afterFirstReply = await B.getByTestId('composer').first().getAttribute('placeholder');
+  out(Boolean(afterFirstReply && !/^Reply (to|here)\b/.test(afterFirstReply)),
+    'the two-way cue yields after the recipient sends once', afterFirstReply ?? 'missing');
   const followedAfterReveal = await A.waitForFunction(() => {
     const el = document.querySelector('.room-scroll.h-full');
     return el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 2;
@@ -249,10 +270,9 @@ try {
   const thread = A.locator('.room-scroll.h-full');
   await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   await composer.fill('Batch scroll handoff');
-  await fileInput.setInputFiles(Array.from({ length: 4 }, (_, i) => ({
-    name: `scroll-${i}.bin`, mimeType: 'application/octet-stream',
-    buffer: i === 0 ? Buffer.alloc(32 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
-  })));
+  await fileInput.setInputFiles(Array.from({ length: 4 }, (_, i) => fixtureFile(
+    `scroll-${i}.bin`, i === 0 ? Buffer.alloc(32 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
+  )));
   await send.click();
   const reveal = A.getByTestId('transfer-pill-reveal');
   const revealedName = (await reveal.getAttribute('aria-label')).replace(/^View transfer: /, '');
@@ -339,6 +359,47 @@ try {
     out(reactionReachable, `${width}px adjacent reaction trigger remains reachable`);
   }
 
+  // An attachment is not a completed receive when its offer or first bytes
+  // appear. Use a large enough binary that the post-accept sample still lands
+  // during the transfer on a fast loopback connection; the cue belongs only
+  // to the completed row.
+  const ctxC = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en' });
+  const ctxD = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en' });
+  const C = await ctxC.newPage();
+  const D = await ctxD.newPage();
+  watchConsole(C, sink, 'C');
+  watchConsole(D, sink, 'D');
+  await pairDevices(C, D, BASE);
+  const recipientComposer = D.getByTestId('composer').first();
+  const ordinaryPlaceholder = await recipientComposer.getAttribute('placeholder');
+  const gateName = 'completion-gate.bin';
+  await C.locator('input[type="file"]:not([accept]):not([webkitdirectory])').setInputFiles(
+    fixtureFile(gateName, Buffer.alloc(48 * 1024 * 1024, 1)),
+  );
+  await C.getByTestId('send').first().click();
+  await D.getByTestId('incoming-file-accept').waitFor({ timeout: 15000 });
+  out(await recipientComposer.getAttribute('placeholder') === ordinaryPlaceholder,
+    'an incoming file offer does not count as a completed receive');
+  await D.getByTestId('incoming-file-accept').click();
+  out(await recipientComposer.getAttribute('placeholder') === ordinaryPlaceholder,
+    'an incomplete incoming attachment does not count as a completed receive');
+  await D.locator('[data-transfer-message]').filter({ hasText: gateName }).getByTestId('transfer-download').waitFor({ timeout: 30000 });
+  const completedCue = await recipientComposer.getAttribute('placeholder');
+  out(/^Reply to .+$/.test(completedCue || ''),
+    'a completed incoming attachment turns the recipient composer into the two-way cue', completedCue || '(empty)');
+  await D.setViewportSize({ width: 390, height: 844 });
+  const cueFit = await recipientComposer.evaluate((el, text) => {
+    const style = getComputedStyle(el);
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    const needed = measure.measureText(text).width;
+    return { available, needed, fits: needed <= available + 1 };
+  }, completedCue);
+  out(cueFit.fits, '390px two-way cue remains fully readable in the composer', JSON.stringify(cueFit));
+  await ctxC.close();
+  await ctxD.close();
+
   // A later own message removes the first bubble's status word, not its time.
   await B.locator('.st-verbatim').filter({ hasText: 'Second metadata fixture' }).waitFor();
   for (const width of [1280, 320]) {
@@ -357,6 +418,7 @@ try {
   out(false, 'composer gate ran to completion', e.message);
 } finally {
   await browser.close();
+  rmSync(FIXTURES, { recursive: true, force: true });
 }
 
 console.log(`\n[verify-composer] ${failures === 0 ? 'GREEN' : `${failures} FAILURE(S)`} against ${BASE}`);

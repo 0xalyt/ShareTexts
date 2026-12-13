@@ -19,8 +19,10 @@
 .device-tabs .segmented-thumb { border-radius: 8px; background: rgb(0 0 0 / .055); box-shadow: none; }
 .device-tab-label { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
 .device-tab-name { max-width: 144px; overflow: hidden; text-overflow: ellipsis; }
-.device-tab-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .35; }
-.device-tab-dot[data-connected='true'] { background: var(--color-status-success); opacity: 1; }
+.device-tab-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--color-apple-ink-muted); opacity: .55; }
+.device-tab-dot[data-state='live'], .device-tab-dot[data-connected='true'] { background: var(--color-status-success); opacity: 1; }
+.device-tab-dot[data-state='connecting'], .device-tab-dot[data-state='reconnecting'] { background: var(--color-focus); opacity: .9; }
+.device-tab-dot[data-state='offline-terminal'] { background: var(--color-status-warning); opacity: 1; }
 .device-tab-count { border-radius: 999px; padding-inline: 5px; font-size: 11px; background: var(--color-apple-ink); color: var(--color-apple-canvas); font-variant-numeric: tabular-nums; }
 .device-tab-add { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px; color: var(--color-apple-ink); }
 .device-tab-add:hover { background: rgb(0 0 0 / .045); }

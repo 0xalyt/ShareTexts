@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hop: send to your own linked devices later — ShareTexts</title>
+  <meta name="description" content="Link your own devices with Hop, compare the four emoji before approving, and send encrypted items up to 190 MiB that can wait for a linked device." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://sharetexts.online/guides/hop-linked-devices.html" />
+  <meta property="og:type" content="article" />
+  <meta property="og:site_name" content="ShareTexts" />
+  <meta property="og:title" content="Hop: send to your own linked devices later — ShareTexts" />
+  <meta property="og:description" content="Link your own devices with Hop, compare the four emoji before approving, and send encrypted items up to 190 MiB that can wait for a linked device." />
+  <meta property="og:url" content="https://sharetexts.online/guides/hop-linked-devices.html" />
+  <meta property="og:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
+  <meta property="og:image:secure_url" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Hop: send to your own linked devices later — ShareTexts" />
+  <meta name="twitter:description" content="Link your own devices with Hop, compare the four emoji before approving, and send encrypted items up to 190 MiB that can wait for a linked device." />
+  <meta name="twitter:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
+  <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=21" />
+  <script src="/guides/theme.js"></script>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
+  <link rel="stylesheet" href="/guides/_template.css" />
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"Hop linked devices","item":"https://sharetexts.online/guides/hop-linked-devices.html"}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Is Hop for sending files to other people?","acceptedAnswer":{"@type":"Answer","text":"No. Hop is for your own linked devices. Use a live room when the other device is available now, or a Temporary Space when people with an invitation should open content later."}},{"@type":"Question","name":"Does the other device need to be open when I send?","acceptedAnswer":{"@type":"Answer","text":"No. After linking, an encrypted item can wait in the mailbox. It is delivered when a linked device returns, up to the 30-day item lifetime."}},{"@type":"Question","name":"What does the server store?","acceptedAnswer":{"@type":"Answer","text":"The server stores sealed chunks plus delivery metadata such as item size, chunk count, timestamps, sender device, and acknowledgments. Circle records also carry device membership, public keys, and wrapped keys needed for linking. It does not receive the plaintext item or a key it can use to decrypt it."}},{"@type":"Question","name":"Is Hop a backup?","acceptedAnswer":{"@type":"Answer","text":"No. Items expire after 30 days at latest and may be removed sooner after every linked device has them. Keep originals and separate backups."}},{"@type":"Question","name":"How large can a Hop item be?","acceptedAnswer":{"@type":"Answer","text":"190 MiB. Larger files need a live room while both devices are online."}},{"@type":"Question","name":"What if the emoji do not match?","acceptedAnswer":{"@type":"Answer","text":"Do not approve. Cancel and start again with a new code; matching emoji are the check that the device keys are the ones you meant to link."}}]}</script>
+</head>
+<body>
+  <header class="header"><div class="header-inner">
+    <a href="/" class="header-brand" aria-label="ShareTexts home">
+      <img src="/brand/logo-glyph-orange.webp" alt="" width="20" height="20" />
+      <span>ShareTexts</span>
+    </a>
+    <a href="/" class="header-back">Home &rarr;</a>
+  </div></header>
+
+  <main class="container"><article>
+    <p class="overline">Guide</p>
+    <nav class="st-crumb" aria-label="Breadcrumb">
+      <a href="/">ShareTexts</a>
+      <span aria-hidden="true">›</span>
+      <a href="/guides">Guides</a>
+      <span aria-hidden="true">›</span>
+      <span aria-current="page">Hop linked devices</span>
+    </nav>
+    <h1>Send to your own linked devices later with Hop</h1>
+    <p class="subtitle">Link your devices once, compare the four emoji before approving, and leave encrypted items waiting for a linked device to collect.</p>
+
+    <h2>Use Hop for your own devices</h2>
+    <p>Hop is the ShareTexts mode for a phone, laptop, tablet, or desktop that belongs to you. It is not a public drop box and not a way to send to anyone later. Use a <a href="/docs#transfer">live room</a> when the other device is available now, or a <a href="/guides/temporary-spaces.html">Temporary Space</a> when people with an invitation should open content later.</p>
+    <p>A Hop circle can hold up to 12 linked devices. Every item can be up to 190 MiB. Items expire after 30 days at latest and may be removed sooner after every linked device has them.</p>
+
+    <h2>Link devices carefully</h2>
+    <ol class="steps">
+      <li><div><h3>Show the linking code</h3><p>Open ShareTexts on one device, open Hop, and choose <strong>Show QR code</strong>. You can copy the linking link instead when the camera is not practical.</p></div></li>
+      <li><div><h3>Scan it on the other device</h3><p>On the second device, choose <strong>Scan QR code</strong> or open the copied link. Keep both screens available while linking finishes.</p></div></li>
+      <li><div><h3>Compare the four emoji</h3><p>The same four emoji must appear in the same order on both screens. Approve only when they match. If they differ, cancel and start again with a new code.</p></div></li>
+    </ol>
+    <div class="callout"><p><strong>The emoji are the safety check.</strong> They help you confirm that the device keys are the ones you meant to link. Do not approve a mismatch, even if the link came from a device nearby.</p></div>
+
+    <h2>What happens when you send</h2>
+    <p>Your browser encrypts each item before upload. The server mailbox holds sealed chunks plus delivery metadata such as item size, chunk count, timestamps, sender device, and acknowledgments. Circle records also carry device membership, public keys, and wrapped keys needed for linking. It does not receive the plaintext item or a key it can use to decrypt it.</p>
+    <p>The receiving device does not need to be open at the same time. When it returns to ShareTexts, it collects the waiting encrypted item and opens it locally. Delivery can take a little time because an open device checks the mailbox rather than receiving every item instantly.</p>
+
+    <h2>Hop is not a backup</h2>
+    <p>Hop is a delivery mailbox, not permanent storage. Items expire after 30 days at latest and can disappear sooner after every linked device has them. Unlinking this device removes the link and Hop items kept in this browser; copies already exported or downloaded elsewhere remain. Keep original files and separate backups.</p>
+    <p>For exact numbers across every sharing mode, read <a href="/guides/security.html">the security and limits guide</a>. For browser support and device constraints, read <a href="/guides/supported-devices.html">the supported-devices guide</a>.</p>
+
+    <h2>Questions before you link devices</h2>
+    <h3>Is Hop for sending files to other people?</h3><p>No. Hop is for your own linked devices. Use a live room when the other device is available now, or a Temporary Space when people with an invitation should open content later.</p>
+    <h3>Does the other device need to be open when I send?</h3><p>No. After linking, an encrypted item can wait in the mailbox. It is delivered when a linked device returns, up to the 30-day item lifetime.</p>
+    <h3>What does the server store?</h3><p>The server stores sealed chunks plus delivery metadata such as item size, chunk count, timestamps, sender device, and acknowledgments. Circle records also carry device membership, public keys, and wrapped keys needed for linking. It does not receive the plaintext item or a key it can use to decrypt it.</p>
+    <h3>Is Hop a backup?</h3><p>No. Items expire after 30 days at latest and may be removed sooner after every linked device has them. Keep originals and separate backups.</p>
+    <h3>How large can a Hop item be?</h3><p>190 MiB. Larger files need a live room while both devices are online.</p>
+    <h3>What if the emoji do not match?</h3><p>Do not approve. Cancel and start again with a new code; matching emoji are the check that the device keys are the ones you meant to link.</p>
+
+    <div class="related"><h2>Keep going</h2><div class="related-links"><a href="/docs#hop">Hop documentation</a><a href="/guides/security.html">Security and limits</a><a href="/guides/how-it-works.html">Choose how to share</a><a href="/guides">All guides</a><a href="/">Open ShareTexts</a></div></div>
+  </article></main>
+
+  <footer class="footer-rich">
+    <div class="footer-grid">
+      <div>
+        <a href="/" class="footer-brand">
+          <img src="/brand/logo-glyph-orange.webp" alt="" width="20" height="20" />
+          ShareTexts
+        </a>
+        <p class="footer-blurb">Move text, photos and files between your own devices — phone to laptop, iPhone to Windows — in the browser you already have.</p>
+      </div>
+      <nav class="footer-col" aria-label="Use it">
+        <h2>Use it</h2>
+        <ul>
+          <li><a href="/">Open ShareTexts</a></li>
+          <li><a href="/#main-content">Share with a code</a></li>
+          <li><a href="/guides/temporary-spaces.html">Temporary Space</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Read">
+        <h2>Read</h2>
+        <ul>
+          <li><a href="/docs">Docs</a></li>
+          <li><a href="/guides/how-it-works.html">How it works</a></li>
+          <li><a href="/llms.txt">For developers</a></li>
+        </ul>
+      </nav>
+      <nav class="footer-col" aria-label="Legal">
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="/guides/privacy.html">Privacy</a></li>
+          <li><a href="/terms">Terms of use</a></li>
+          <li><a href="https://x.com/0xalyt" target="_blank" rel="noopener noreferrer">Report a problem</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <p style="margin:0">© <span id="st-year">2026</span> ShareTexts · No app · No account · Your devices</p>
+      <a href="https://x.com/0xalyt" target="_blank" rel="noopener noreferrer" title="Maker: Garv — @0xalyt" style="display:inline-flex;align-items:center;gap:8px;text-decoration:none;color:inherit;min-height:32px"><img src="/brand/maker-garv.webp?v=2" alt="" width="24" height="24" loading="lazy" decoding="async" style="width:24px;height:24px;border-radius:999px;object-fit:cover;flex:0 0 auto;box-shadow:0 0 0 1px rgba(0,0,0,0.10)" /><span>@0xalyt</span></a>
+    </div>
+    <script>document.getElementById('st-year').textContent = new Date().getFullYear();</script>
+  </footer>
+</body>
+</html>

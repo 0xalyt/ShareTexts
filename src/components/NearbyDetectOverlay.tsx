@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence } from 'motion/react';
 import { X, Infinity as InfinityIcon, ArrowUpRight } from 'lucide-react';
@@ -20,12 +20,13 @@ export interface DetectOverlayDevice {
 /** The discovery card becomes a request. One container enters; the image,
  * name and actions stay together, with no radar, stagger or looping artwork.
  * Device selection is intent; the receiver's acceptance is the confirmation. */
-export function NearbyDetectOverlay({ mode, device, busy = false, stayBadge = false,
+export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, stayBadge = false,
   onConnect, onCancel, onDecline, onFindMore,
 }: {
   mode: 'detected' | 'incoming';
   device: DetectOverlayDevice | null;
   others?: DetectOverlayDevice[];
+  expiresAt?: number;
   busy?: boolean;
   stayBadge?: boolean;
   onConnect: () => void;
@@ -47,6 +48,16 @@ export function NearbyDetectOverlay({ mode, device, busy = false, stayBadge = fa
   };
   const trapRef = useFocusTrap(open, dismiss);
   const primaryRef = useRef<HTMLButtonElement>(null);
+  const bodyId = useId();
+  const expiryId = useId();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!open || mode !== 'incoming' || !expiresAt) return;
+    const tick = setInterval(() => setTick(n => n + 1), 1000);
+    return () => clearInterval(tick);
+  }, [open, mode, expiresAt]);
+  const secondsLeft = expiresAt ? Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000)) : 0;
+  const expiryTime = `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
   useEffect(() => {
     if (!open) return;
     const timer = setTimeout(() => primaryRef.current?.focus({ preventScroll: true }), 80);
@@ -62,6 +73,7 @@ export function NearbyDetectOverlay({ mode, device, busy = false, stayBadge = fa
           onPointerDown={(e) => { if (e.button === 0 && e.target === e.currentTarget) dismiss(); }}
         >
           <MotionSurface ref={trapRef} role="dialog" aria-modal="true" aria-label={mode === 'incoming' ? t('nearby.inviteTitle', { name: shown.name }) : t('nearby.connectAria', { name: shown.name })}
+            aria-describedby={[bodyId, mode === 'incoming' && expiresAt ? expiryId : null].filter(Boolean).join(' ')}
             data-testid="nearby-detect-overlay"
             initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}
             transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
@@ -79,7 +91,8 @@ export function NearbyDetectOverlay({ mode, device, busy = false, stayBadge = fa
                 {mode === 'incoming' ? t('nearby.inviteTitle', { name: shown.name }) : shown.name}
               </p>
               {(shown.model || shown.browser) && <p className="mt-1.5 break-words text-[13px] text-apple-ink-muted dark:text-white/65">{[shown.model, shown.browser].filter(Boolean).join(' · ')}</p>}
-              <p className="mt-3 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('nearby.inviteBody')}</p>
+              <p id={bodyId} className="mt-3 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('nearby.inviteBody')}</p>
+              {mode === 'incoming' && expiresAt && <p id={expiryId} data-testid="nearby-invite-expiry" className="mt-2 text-[13px] font-medium text-apple-ink-muted dark:text-white/65"><span className="tnum">{t('nearby.inviteExpires', { time: expiryTime })}</span></p>}
               {stayBadge && <p role="status" className="mt-3 flex items-center gap-1.5 text-[13px] text-apple-ink-muted dark:text-white/65"><InfinityIcon className="h-4 w-4" aria-hidden />{t('stay.badge')}</p>}
               <div className="mt-5 flex flex-wrap items-center gap-2">
                 <button type="button" data-testid="nearby-detect-decline" disabled={busy} onClick={dismiss}

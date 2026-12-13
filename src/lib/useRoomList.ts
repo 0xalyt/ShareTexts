@@ -5,7 +5,7 @@ export function useRoomList() {
   const workspace = useRoomWorkspace();
   return {
     ...workspace,
-    rooms: workspace.rooms.map(room => ({ ...room, active: room.id === workspace.activeId, connected: room.connectedCount > 0 })),
+    rooms: workspace.rooms.map(room => ({ ...room, active: room.id === workspace.activeId })),
     hasMultiple: workspace.rooms.length > 1,
   };
 }

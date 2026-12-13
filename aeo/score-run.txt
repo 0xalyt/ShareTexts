@@ -1,0 +1,7 @@
+engine     id    type         words     pos  cited  named (first-mention order)
+
+Discovery answers: 0 | brand named: 0/0 | own site cited: 0/0 | named first: 0/0
+Times named: {}
+Top third-party domains cited: []
+
+Saved aeo\results.json. No discovery answer files were collected, so mention, citation and recommendation rates are unmeasured rather than zero. Collect answers as described in aeo/paste-pack.md, then rerun.

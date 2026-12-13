@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
-import { Check, Copy, Pause, Play, QrCode } from 'lucide-react';
+import { Check, Copy, Laptop, Monitor, Pause, Play, QrCode, Smartphone, Tablet, type LucideIcon } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 
 // Desktop shows a website QR without creating a room or a Worker request.
@@ -7,16 +7,24 @@ import { useI18n } from '../../lib/i18n';
 const WebsiteQr = lazy(() => import('../qr/QrArt').then(module => ({ default: module.QrArt })));
 
 const BROWSERS = [
-  ['chrome', 'Chrome'], ['safari', 'Safari'], ['firefox', 'Firefox'],
-  ['edge', 'Edge'], ['brave', 'Brave'], ['samsung-internet', 'Samsung Internet'],
-  ['opera', 'Opera'], ['vivaldi', 'Vivaldi'],
+  'Chrome', 'Safari', 'Firefox', 'Edge', 'Brave', 'Samsung Internet',
+  'Opera', 'Vivaldi', 'Arc', 'Dia',
 ] as const;
 
-/** Real browser marks, not endorsements. Repeated sets are visual only;
+const DEVICES: Array<{ name: string; Icon: LucideIcon }> = [
+  { name: 'Android', Icon: Smartphone },
+  { name: 'iPhone', Icon: Smartphone },
+  { name: 'Windows', Icon: Laptop },
+  { name: 'macOS', Icon: Laptop },
+  { name: 'Linux', Icon: Monitor },
+];
+
+/** Browser names as quiet wordmarks, not endorsements or logo clipart. Repeated sets are visual only;
  * reduced motion keeps one manually scrollable line, never an animated grid. */
 export function BrowserCompatibility() {
   const { t } = useI18n();
   const trackId = useId();
+  const devicesId = useId();
   const viewport = useRef<HTMLDivElement>(null);
   const [paused, setPaused] = useState(false);
   const [visible, setVisible] = useState(false);
@@ -40,7 +48,10 @@ export function BrowserCompatibility() {
   return (
     <section className="landing-browsers w-full" aria-labelledby="browsers-title">
       <div className="landing-browser-head">
-        <h2 id="browsers-title">{t('home.browser.heading')}</h2>
+        <div className="landing-browser-heading-copy">
+          <h2 id="browsers-title">{t('home.browser.heading')}</h2>
+          <p>{t('home.browser.body')}</p>
+        </div>
         <button type="button" className="landing-quiet-button landing-marquee-toggle" data-testid="browser-marquee-toggle"
           aria-label={t(paused ? 'action.resume' : 'action.pause')} title={t(paused ? 'action.resume' : 'action.pause')}
           aria-controls={trackId} onClick={() => setPaused(value => !value)}>
@@ -53,12 +64,31 @@ export function BrowserCompatibility() {
               two sets alone leave a gap when one set is narrower than it. */}
           {[0, 1, 2].map(copy => (
             <ul key={copy} className="landing-browser-list" aria-label={copy ? undefined : t('home.browsers')} aria-hidden={copy > 0 || undefined}>
-              {BROWSERS.map(([slug, name]) => <li key={slug}>
-                <img src={`/browsers/${slug}.svg`} width="104" height="104" loading="lazy" decoding="async" alt={copy ? '' : name} />
+              {BROWSERS.map(name => <li key={name}>
+                <span className="landing-browser-name">{name}</span>
               </li>)}
             </ul>
           ))}
         </div>
+      </div>
+      <p className="landing-browser-note">{t('home.browser.tor')}</p>
+      <div className="landing-devices" aria-labelledby={devicesId}>
+        <div className="landing-devices-copy">
+          <h3 id={devicesId}>{t('home.browser.devices.heading')}</h3>
+          <p>{t('home.browser.devices.body')}</p>
+        </div>
+        <ul className="landing-device-list">
+          {DEVICES.map(({ name, Icon }) => (
+            <li key={name}>
+              <Icon aria-hidden="true" />
+              <span lang="en" dir="ltr">{name}</span>
+            </li>
+          ))}
+          <li>
+            <Tablet aria-hidden="true" />
+            <span>{t('home.browser.device.tablets')}</span>
+          </li>
+        </ul>
       </div>
     </section>
   );
@@ -69,6 +99,7 @@ export function WebsiteHandoff() {
   const { t } = useI18n();
   const titleId = useId();
   const qrId = useId();
+  const feedbackId = useId();
   const qrTrigger = useRef<HTMLButtonElement>(null);
   const [qrOpen, setQrOpen] = useState(false);
   const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 768px)').matches);
@@ -115,15 +146,18 @@ export function WebsiteHandoff() {
           <div className="landing-site-address"><bdi dir="ltr">{window.location.host}</bdi></div>
         </div>
         <div className="landing-browser-actions">
-          <button type="button" className="landing-quiet-button" data-testid="landing-copy-address" onClick={copyAddress}>
-            {copyState === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+          <button type="button" className="landing-quiet-button" data-testid="landing-copy-address" aria-describedby={feedbackId} onClick={copyAddress}>
+            <span className="landing-copy-icon" data-copied={copyState === 'copied' ? 'true' : 'false'} aria-hidden="true">
+              <Copy />
+              <Check />
+            </span>
             <span>{t(copyState === 'copied' ? 'space.copied' : 'space.copyLink')}</span>
           </button>
           {!heroQr && <button ref={qrTrigger} type="button" className="landing-quiet-button landing-qr-trigger" data-testid="landing-website-qr" aria-expanded={qrVisible} aria-controls={qrId} onClick={() => setQrOpen(value => !value)}>
             <QrCode aria-hidden="true" /><span>{t(qrOpen ? 'home.browser.hideQr' : 'home.browser.qr')}</span>
           </button>}
         </div>
-        <p role="status" className="landing-browser-feedback">{copyState === 'copied' ? t('command.textCopied') : copyState === 'error' ? t('home.browser.copyFailed') : ''}</p>
+        <p id={feedbackId} role="status" aria-live="polite" aria-atomic="true" className="landing-browser-feedback">{copyState === 'copied' ? t('command.textCopied') : copyState === 'error' ? t('home.browser.copyFailed') : ''}</p>
         <div id={qrId} hidden={!qrVisible || heroQr} className="landing-browser-qr">
           {qrVisible && !heroQr && <>
             <Suspense fallback={<span className="landing-qr-loading">{t('common.loading')}</span>}>

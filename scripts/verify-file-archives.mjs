@@ -50,7 +50,9 @@ try {
   for (const [name, bytes] of Object.entries(fixtures)) await writeFile(join(tmp, name), bytes);
   await mkdir(join(tmp, 'single'));
   await writeFile(join(tmp, 'single/only.txt'), 'only');
-  const sender = await (await context({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' })).newPage();
+  const senderContext = await context({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  await senderContext.addInitScript(() => { Object.defineProperty(window, 'showDirectoryPicker', { value: undefined }); });
+  const sender = await senderContext.newPage();
   const receiver = await (await context({ viewport: { width: 1440, height: 900 } })).newPage();
   await pairDevices(sender, receiver, base.href);
 
@@ -68,7 +70,7 @@ try {
 
   const plus = sender.getByTestId('add-attachment').first();
   const folder = sender.getByRole('menuitem', { name: 'Folder' });
-  const review = sender.getByRole('dialog', { name: 'Review folder' });
+  const review = sender.getByRole('dialog', { name: 'Send folder as one zip?' });
   async function chooseFolder(name) {
     await plus.press('Enter');
     const [chooser] = await Promise.all([sender.waitForEvent('filechooser'), folder.press('Enter')]);
@@ -118,7 +120,7 @@ try {
   assert.match(await review.innerText(), /folder\.zip · 2 files · 10 Bytes/);
   assert((await review.boundingBox()).width <= 390);
   if (process.env.ARCHIVE_SCREENSHOTS) await sender.screenshot({ path: join(process.env.ARCHIVE_SCREENSHOTS, 'folder-review-390.png') });
-  await review.getByRole('button', { name: 'Attach ZIP' }).click();
+  await review.getByRole('button', { name: 'Create zip' }).click();
   await waitForTriggerFocus();
   console.log('PASS singular folder count; Cancel and Attach return focus to the attachment trigger');
   await sender.getByText('folder.zip', { exact: true }).waitFor();

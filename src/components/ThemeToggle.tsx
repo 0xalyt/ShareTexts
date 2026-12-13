@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useTheme } from '../lib/theme';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
@@ -54,7 +54,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
         className="relative flex items-center justify-center w-5 h-5"
       >
         {/* SUN — disc + eight rays. Leaves by scaling down and rotating out. */}
-        <motion.svg
+        <m.svg
           viewBox="0 0 24 24"
           className="absolute inset-0 w-5 h-5"
           fill="none"
@@ -78,9 +78,9 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
           <path d="M17.4 17.4 18.8 18.8" />
           <path d="M18.8 5.2 17.4 6.6" />
           <path d="M6.6 17.4 5.2 18.8" />
-        </motion.svg>
+        </m.svg>
         {/* MOON — arrives by growing out of the sun's own rotation. */}
-        <motion.svg
+        <m.svg
           viewBox="0 0 24 24"
           className="absolute inset-0 w-5 h-5"
           fill="none"
@@ -97,7 +97,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
           transition={SPRING}
         >
           <path d="M20.4 14.2A8.6 8.6 0 0 1 9.8 3.6a8.6 8.6 0 1 0 10.6 10.6Z" />
-        </motion.svg>
+        </m.svg>
       </span>
       {/* The state in words for assistive tech (aria-checked alone leaves
           "what does on mean?" open on a theme control). */}

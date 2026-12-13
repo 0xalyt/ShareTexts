@@ -3,18 +3,21 @@ import { spaceApiBase } from './api';
 /**
  * What this deployment can honestly promise a Space.
  *
- * OD-2: file affordances stay hidden until storage is really on. R2 is off on
- * the owner's Cloudflare account (error 10042 on 2026-10-18), so the Worker
- * would answer every upload with 503 while the screen offered a paperclip —
- * a promise in eleven languages that the server could not keep.
+ * OD-2 originally hid file affordances because R2 was off on the owner's
+ * Cloudflare account (error 10042) and every upload would have ended in 503.
+ * That is no longer the product truth: direct uploads now have DO-native
+ * chunked storage. The Worker streams bytes into bounded Durable Object keys,
+ * keeps exact per-space byte accounting, and enforces a 90 MiB per-file direct
+ * cap plus a 256 MiB per-space budget for text and DO-backed file bytes; spaces still expire within 30 days.
+ * DO storage is slower and costlier than R2, so multipart / larger files stay
+ * unavailable until a bucket is bound — they are not quietly downgraded.
  *
- * The flag is a build constant, so the default copy is static: no request, no
- * layout that waits for one, and no flicker from "files" to "no files". The
- * Worker still answers `GET /space/capabilities`; that is the second lock, for
- * the day the flag flips and a deployment without a bucket must not accept an
- * upload.
+ * The flag is still a build constant so the default copy is static: no request,
+ * no layout that waits for one, and no flicker from "files" to "no files". The
+ * Worker also answers `GET /space/capabilities` for runtime callers; the
+ * server-side upload routes remain the enforcement either way.
  */
-export const FEATURE_SPACE_FILES = false;
+export const FEATURE_SPACE_FILES = true;
 
 export type SpaceCapabilities = { files: boolean };
 

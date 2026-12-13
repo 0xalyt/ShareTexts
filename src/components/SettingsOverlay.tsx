@@ -133,6 +133,12 @@ export function SettingsOverlay({
   const [typingOn, setTypingOn] = useState(() => typingIndicatorEnabled());
   const [shareStatus, setShareStatus] = useState<'copied' | 'failed' | null>(null);
 
+  useEffect(() => {
+    const sync = () => setVisible(!isPresenceHidden());
+    window.addEventListener('sharetext:nearby-visibility', sync);
+    return () => window.removeEventListener('sharetext:nearby-visibility', sync);
+  }, []);
+
   // Mobile and desktop keep separate Settings instances mounted. Read the
   // current preferences on entry, before painting another instance's defaults.
   useLayoutEffect(() => {

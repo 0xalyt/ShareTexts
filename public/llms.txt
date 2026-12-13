@@ -6,8 +6,8 @@
 
 - **Live rooms:** Open ShareTexts on both devices. Choose Send on one and Receive on the other, then enter the current six-digit code. You can also scan the QR code or open the room link. Keep both devices awake and online until the transfer finishes. Download the received file to keep a copy.
 - **Nearby:** Turn on visibility on the receiving device for 10 minutes. On the same network, look for that device in Nearby. The receiver has to accept the invitation. Use a code, QR scan, or link if the device does not appear.
-- **Temporary Spaces:** Leave text and links for later. Content stays on the server for 6 hours to 7 days, or until the creator closes the space. Anyone with a working eight-character space code or link can join. Access ends at closure; deletion may need to retry.
-- **Hop:** Link your own devices and compare the four emoji before approving. Encrypted items can wait for a linked device to come online, with a 30-day expiry.
+- **Temporary Spaces:** Leave text, links, and files for later. Content stays on the server for 6 hours to 30 days, or until the creator closes the space. Anyone with a working eight-character space code or link can join. Access ends at closure; deletion may need to retry.
+- **Hop:** Link your own devices and compare the four emoji before approving. Encrypted items can wait for a linked device to come online, with a 30-day expiry and a 190 MiB item limit.
 - **Saved Items:** Items you choose to save stay in that browser. They do not sync.
 
 Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data. Closing a room or space does not remove copies already downloaded or saved.
@@ -16,8 +16,15 @@ Live transfers are encrypted in transit. ShareTexts sends directly when it can; 
 
 - [Start sharing](https://sharetexts.online/docs)
 - [Browse step-by-step guides](https://sharetexts.online/guides)
+- [iPhone to Windows](https://sharetexts.online/iphone-to-windows)
+- [Windows to iPhone](https://sharetexts.online/windows-to-iphone)
+- [Phone to laptop without a cable](https://sharetexts.online/phone-to-laptop-without-cable)
+- [Send text between devices](https://sharetexts.online/guides/send-text-between-devices.html)
+- [Snapdrop alternatives compared](https://sharetexts.online/snapdrop-alternative)
 - [Browsers and devices](https://sharetexts.online/guides/supported-devices.html)
 - [Temporary Spaces](https://sharetexts.online/guides/temporary-spaces.html)
+- [Hop linked devices](https://sharetexts.online/guides/hop-linked-devices.html)
+- [Security and exact limits](https://sharetexts.online/guides/security.html)
 - [Troubleshooting](https://sharetexts.online/guides/troubleshooting.html)
 - [Privacy Policy](https://sharetexts.online/privacy)
 - [Terms of Use](https://sharetexts.online/terms)
@@ -25,4 +32,3 @@ Live transfers are encrypted in transit. ShareTexts sends directly when it can; 
 ## Developer reference
 
 - [Push API](https://sharetexts.online/docs#api): send text or a small file into an active room. Use the room credentials on the signaling service that owns the room. An accepted request does not confirm delivery.
-- [Transfer protocol](https://github.com/0xalyt/ShareTexts/blob/main/PROTOCOL.md)
