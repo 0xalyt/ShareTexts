@@ -56,6 +56,23 @@ metadata, and rooms created before the cutover age out on v1 terms within
 30 days. `scripts/verify-relay-blindness.mjs` is the gate that keeps this
 paragraph true.
 
+## Link preview boundary
+
+Visible web links in rooms, Hop, Spaces and Saved Items request metadata from
+`/api/preview` on the frontend host. The preview service sees the URL, including
+its query string but excluding its fragment, independently of the transfer's
+encryption or local storage. It fetches titles/descriptions and raster artwork
+without visitor cookies or headers. Metadata is cached in bounded process
+memory for up to ten minutes; it is not added to room or Hop payloads.
+
+The Node endpoint is shared by Express and a Vercel Function; the Worker is
+unchanged. Each redirect is revalidated, all DNS answers must be public, and
+the selected answer is pinned to the connection while TLS checks the original
+hostname. One six-second deadline covers DNS, redirects and body reads; HTML
+is capped at 1 MiB and raster images at 2 MiB. SVG/HTML image responses are not
+served. A missing endpoint, blocked address, or failed fetch leaves a usable
+plain link. Previews never require a Worker deployment or a protocol upgrade.
+
 ## Object model
 
 Transfers are typed objects, each with metadata:

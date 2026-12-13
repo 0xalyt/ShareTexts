@@ -14,6 +14,8 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '../components/ui/task-surfaces.css';
 import { PullToRefresh } from '../components/PullToRefresh';
+import { LinkCard, LinkPreviews } from '../components/LinkCard';
+import { pureLinkUrl } from '../lib/linkUrl';
 import { AnimatePresence, m } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import {
@@ -189,23 +191,16 @@ function ItemCard({
       )}
       <div className="p-3.5">
         {item.kind === 'text' && (
+          pureLinkUrl(item.text || '') ? <LinkCard url={pureLinkUrl(item.text || '')!} /> : <>
           <p
             onDragStart={(e) => { startTextDragOut(e, { text: item.text }); }}
             className="st-body text-apple-ink dark:text-white/90 whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
           >{item.text}</p>
+            <LinkPreviews text={item.text || ''} />
+          </>
         )}
         {item.kind === 'link' && (
-          <a
-            href={item.text}
-            target="_blank"
-            rel="noreferrer noopener"
-            draggable
-            onDragStart={(e) => { startTextDragOut(e, { text: item.text, url: item.text }); }}
-            className="flex items-center gap-2 text-[16px] font-medium text-azure-600 dark:text-azure-400 hover:underline break-all"
-          >
-            <Link2 className="w-4 h-4 shrink-0" />
-            {item.text}
-          </a>
+          pureLinkUrl(item.text || '') ? <LinkCard url={pureLinkUrl(item.text || '')!} /> : <p className="break-words">{item.text}</p>
         )}
         {item.kind === 'file' && (
           <div

@@ -15,6 +15,8 @@ import { m } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Emoji } from '../Emoji';
 import { MessageComposer } from '../MessageComposer';
+import { LinkCard, LinkPreviews } from '../LinkCard';
+import { pureLinkUrl } from '../../lib/linkUrl';
 import { ConfirmSheet } from '../ConfirmSheet';
 import { Sheet } from '../ui/Sheet';
 import { TactileButton } from '../TactileButton';
@@ -22,7 +24,7 @@ import { SystemAlert } from '../SystemAlert';
 import { QrArt } from '../qr/QrArt';
 import { useI18n } from '../../lib/i18n';
 import { fmtTime } from '../../lib/format';
-import { cn, formatBytes, sanitizeUrl } from '../../lib/utils';
+import { cn, formatBytes } from '../../lib/utils';
 import { hapticSuccess, hapticTap } from '../../lib/haptics';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { DUR, EASE } from '../../lib/motion/tokens';
@@ -732,7 +734,7 @@ export function HopSheet({
                     const mine = e.dir === 'out';
                     const failed = e.state === 'failed' || e.state === 'paused' || e.state === 'expired';
                     const isText = e.text !== undefined;
-                    const safeLink = e.kind === 'link' && typeof e.text === 'string' ? sanitizeUrl(e.text) : null;
+                    const safeLink = typeof e.text === 'string' ? pureLinkUrl(e.text) : null;
                     const fileUrl = !isText && e.key ? hopFileUrls[e.key] : undefined;
                     const canDragFile = !isText && Boolean(fileUrl);
                     const canDrag = isText ? Boolean(e.text) : canDragFile;
@@ -756,8 +758,8 @@ export function HopSheet({
                         >
                           {isText ? (
                             safeLink
-                              ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>
-                              : <p className="whitespace-pre-wrap break-words" dir="auto">{e.text}</p>
+                              ? <LinkCard url={safeLink} />
+                              : <><p className="whitespace-pre-wrap break-words" dir="auto">{e.text}</p><LinkPreviews text={e.text || ''} /></>
                           ) : (
                             <div className="flex items-center gap-3">
                               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-black/[0.05] dark:bg-white/10"><FileText className="h-4 w-4" aria-hidden /></span>

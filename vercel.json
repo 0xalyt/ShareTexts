@@ -50,7 +50,7 @@
   ],
   "rewrites": [
     {
-      "source": "/api/(.*)",
+      "source": "/api/((?!preview$).*)",
       "destination": "/api-not-found.json"
     },
     {

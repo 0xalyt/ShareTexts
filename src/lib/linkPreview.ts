@@ -1,20 +1,20 @@
 /**
- * linkPreview — OG metadata for URLs shared in a room.
+ * linkPreview — OG metadata for shared web links.
  *
  * The receiving browser can't read a shared page's HTML (CORS), so the
- * signaling server fetches it (SSRF-guarded, rate-limited, cached — see
- * server.ts /api/preview). This module is the thin client: one request per
- * unique URL per page load, in-flight deduped, failures cached briefly so
+ * preview service fetches it (SSRF-guarded, rate-limited, cached — see
+ * src/lib/server/linkPreview.ts). This module is the thin client: requests
+ * are cached by URL and in-flight deduped, failures cached briefly so
  * a dead link doesn't get re-probed on every re-render.
  *
- * Endpoint discovery: try same-origin first (dev + self-hosted server carry
- * /api/preview; Vercel-fronted production does not). If same-origin misses,
+ * Endpoint discovery: try same-origin first (Express and Vercel carry
+ * /api/preview). If same-origin misses on older/self-hosted deployments,
  * fall back to the ACTIVE signaling HTTP base (the worker in cloudflare
- * transport mode). Results are module-cached for the tab's lifetime —
- * link metadata is effectively immutable at sharing timescales.
+ * transport mode). Successful results expire after ten minutes.
  */
 
 import { signalingHttpBase } from './socket';
+import { sanitizeUrl } from './utils';
 
 export interface LinkPreviewData {
   url: string;
@@ -26,7 +26,7 @@ export interface LinkPreviewData {
   unavailable?: boolean;
 }
 
-const cache = new Map<string, LinkPreviewData>();
+const cache = new Map<string, { data: LinkPreviewData; expires: number }>();
 const inflight = new Map<string, Promise<LinkPreviewData | null>>();
 
 /** Bases to try, in order. Computed lazily (window may not exist at import). */
@@ -40,28 +40,40 @@ function candidateBases(): string[] {
 
 async function tryFetch(base: string, url: string, signal: AbortSignal): Promise<LinkPreviewData | null> {
   try {
-    const res = await fetch(`${base.replace(/\/+$/, '')}/api/preview?url=${encodeURIComponent(url)}`, {
+    const target = new URL(url);
+    if (target.username || target.password) return null;
+    target.hash = ''; // room/enrolment secrets must never reach the preview service
+    const res = await fetch(`${base.replace(/\/+$/, '')}/api/preview?url=${encodeURIComponent(target.href)}`, {
       signal,
+      credentials: 'omit', referrerPolicy: 'no-referrer',
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as LinkPreviewData;
+    if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return null;
+    const data = await res.json();
     if (!data || typeof data.url !== 'string') return null;
-    return data;
+    const clean = (s: unknown) => typeof s === 'string' ? s.slice(0, 300) : null;
+    const image = typeof data.image === 'string' && data.image.length <= 2048 ? sanitizeUrl(data.image) : null;
+    return {
+      url, title: clean(data.title), description: clean(data.description), siteName: clean(data.siteName),
+      // Fetch raster images through our bounded proxy, not the visitor's browser.
+      image: image ? `${base.replace(/\/+$/, '')}/api/preview?image=1&url=${encodeURIComponent(image)}` : null,
+      unavailable: data.unavailable === true,
+    };
   } catch {
     return null;
   }
 }
 
 /**
- * Fetch preview metadata for a URL. Returns null when every candidate
- * endpoint is unavailable (the UI keeps the plain link card — no fake data).
- * The result (including null) is remembered; pass `refresh` to re-probe.
+ * Fetch preview metadata for a URL, or mark it unavailable (the UI keeps the
+ * plain link card — no fake data). Invalid URLs return null. Pass `refresh`
+ * to bypass the short-lived failure cache.
  */
 export function fetchLinkPreview(url: string, refresh = false): Promise<LinkPreviewData | null> {
+  if (!sanitizeUrl(url) || url.length > 2048) return Promise.resolve(null);
   if (!refresh) {
     const hit = cache.get(url);
-    if (hit) return Promise.resolve(hit);
+    if (hit && hit.expires > Date.now()) return Promise.resolve(hit.data);
     const pending = inflight.get(url);
     if (pending) return pending;
   }
@@ -72,7 +84,9 @@ export function fetchLinkPreview(url: string, refresh = false): Promise<LinkPrev
       for (const base of candidateBases()) {
         const data = await tryFetch(base, url, controller.signal);
         if (data) {
-          cache.set(url, data);
+          cache.delete(url);
+          cache.set(url, { data, expires: Date.now() + (data.unavailable ? 30_000 : 600_000) });
+          if (cache.size > 100) cache.delete(cache.keys().next().value!);
           return data;
         }
         // A same-origin 404 (static host without the endpoint) is fast;
@@ -80,7 +94,9 @@ export function fetchLinkPreview(url: string, refresh = false): Promise<LinkPrev
         if (controller.signal.aborted) break;
       }
       const miss: LinkPreviewData = { url, title: null, description: null, image: null, siteName: null, unavailable: true };
-      cache.set(url, miss);
+      cache.delete(url);
+      cache.set(url, { data: miss, expires: Date.now() + 30_000 });
+      if (cache.size > 100) cache.delete(cache.keys().next().value!);
       return miss;
     } finally {
       clearTimeout(timer);
