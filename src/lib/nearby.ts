@@ -167,8 +167,10 @@ const LEGACY_INVITE_RESULT_TIMEOUT_MS = 65_000;
 
 type ChangeListener = (devices: NearbyDevice[], selfToken: string | null) => void;
 export interface IncomingInvitation { from: string; name: string; kind: NearbyDevice['kind']; browser: string; model?: string; nonce: string; expiresAt: number }
-export interface InviteResult { accepted: boolean; deviceToken: string; roomId?: string; secret?: string; reason?: 'timeout' | 'unavailable' }
+export interface InvitationCancellation { from: string; to: string; nonce: string }
+export interface InviteResult { accepted: boolean; deviceToken: string; roomId?: string; secret?: string; reason?: 'timeout' | 'unavailable' | 'cancelled' }
 type InvitationListener = (inv: IncomingInvitation) => void;
+type InvitationCancelListener = (cancel: InvitationCancellation) => void;
 type InviteResultListener = (r: InviteResult) => void;
 
 export class NearbyPresence {
@@ -184,12 +186,19 @@ export class NearbyPresence {
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<ChangeListener>();
   private invitationListeners = new Set<InvitationListener>();
+  private invitationCancelListeners = new Set<InvitationCancelListener>();
   private resultListeners = new Set<InviteResultListener>();
   // Outstanding invitations THIS device sent, keyed by target token — the
   // worker-issued nonce is the only proof a result belongs to an invitation
   // we actually made. Results that match nothing pending are forged or
   // replayed and never reach the UI.
   private pendingInvites = new Map<string, { nonce: string; timer: ReturnType<typeof setTimeout> }>();
+  // An invitation can be cancelled before its server acknowledgement returns
+  // the nonce. Remember that intent and send the exact cancellation as soon
+  // as correlation exists — hiding the control in that race would make the
+  // most urgent cancel impossible.
+  private invitesInFlight = new Set<string>();
+  private inviteCancelRequests = new Set<string>();
   private unsupported = false; // transport rejected presence events (Cloudflare)
   private announcedOnce = false;
 
@@ -224,6 +233,7 @@ export class NearbyPresence {
     this.name = name;
     socket.on('presence_list', this.onList);
     socket.on('presence_invitation', this.handleIncoming);
+    socket.on('presence_invite_cancelled', this.handleCancellation);
     socket.on('presence_invite_result', this.handleResult);
     socket.on('disconnect', this.onDown);
     socket.on('connect', this.onUp);
@@ -297,6 +307,12 @@ export class NearbyPresence {
     return () => this.invitationListeners.delete(fn);
   }
 
+  /** Cancellation of an incoming invitation, correlated by server nonce. */
+  onInvitationCancel(fn: InvitationCancelListener): () => void {
+    this.invitationCancelListeners.add(fn);
+    return () => this.invitationCancelListeners.delete(fn);
+  }
+
   /** Delivery receipt for OUR invitation: accepted (with room credentials)
    *  or declined/gone. */
   onInviteResult(fn: InviteResultListener): () => void {
@@ -309,6 +325,7 @@ export class NearbyPresence {
    *  waiting forever. The server-advertised window gets a five-second
    *  recovery margin; absent metadata stays conservative for older signaling. */
   invite(deviceToken: string, resultTimeoutMs?: number): Promise<boolean> {
+    this.invitesInFlight.add(deviceToken);
     return new Promise((resolve) => {
       const start = async () => {
         // Presence broadcasts can reach an observer before its own announce
@@ -332,11 +349,14 @@ export class NearbyPresence {
               const answerTimeout = resultTimeoutMs ?? serverWindow;
               const answerTimer = setTimeout(() => {
                 if (!this.pendingInvites.delete(deviceToken)) return;
+                this.inviteCancelRequests.delete(deviceToken);
                 const result: InviteResult = { accepted: false, deviceToken, reason: 'timeout' };
                 for (const fn of this.resultListeners) fn(result);
               }, Math.max(0, answerTimeout));
               this.pendingInvites.set(deviceToken, { nonce, timer: answerTimer });
+              if (this.inviteCancelRequests.has(deviceToken)) this.sendInviteCancel(deviceToken, nonce);
             }
+            this.invitesInFlight.delete(deviceToken);
             finish(correlated);
           });
         } catch {
@@ -349,10 +369,34 @@ export class NearbyPresence {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
+        if (!ok) {
+          this.invitesInFlight.delete(deviceToken);
+          this.inviteCancelRequests.delete(deviceToken);
+        }
         resolve(ok);
       };
       void start();
     });
+  }
+
+  /** Request cancellation of an outstanding invitation. This is deliberately
+   *  not local completion: the server echo decides whether cancellation won
+   *  or an already-consumed answer won first. */
+  cancelInvite(deviceToken: string): boolean {
+    if (!TOKEN_RE.test(deviceToken)) return false;
+    const pending = this.pendingInvites.get(deviceToken);
+    if (!pending && !this.invitesInFlight.has(deviceToken)) return false;
+    if (!this.inviteCancelRequests.has(deviceToken)) {
+      this.inviteCancelRequests.add(deviceToken);
+      if (pending) this.sendInviteCancel(deviceToken, pending.nonce);
+    }
+    return true;
+  }
+
+  private sendInviteCancel(deviceToken: string, nonce: string): void {
+    const socket = this.socket;
+    if (!socket) return;
+    try { socket.emit('presence_invite_cancel', { deviceId: deviceToken, nonce }); } catch { /* the answer timeout remains truthful */ }
   }
 
   private clearPendingInvite(token: string): void {
@@ -365,6 +409,8 @@ export class NearbyPresence {
     const tokens = [...this.pendingInvites.keys()];
     for (const pending of this.pendingInvites.values()) clearTimeout(pending.timer);
     this.pendingInvites.clear();
+    this.invitesInFlight.clear();
+    this.inviteCancelRequests.clear();
     if (!notify) return;
     for (const deviceToken of tokens) {
       const result: InviteResult = { accepted: false, deviceToken, reason: 'unavailable' };
@@ -417,6 +463,7 @@ export class NearbyPresence {
     if (!socket) return;
     socket.off('presence_list', this.onList);
     socket.off('presence_invitation', this.handleIncoming);
+    socket.off('presence_invite_cancelled', this.handleCancellation);
     socket.off('presence_invite_result', this.handleResult);
     socket.off('disconnect', this.onDown);
     socket.off('connect', this.onUp);
@@ -449,6 +496,26 @@ export class NearbyPresence {
     for (const fn of this.invitationListeners) fn({ from: p.from, name, kind, browser, model: model || undefined, nonce: p.nonce as string, expiresAt: Date.now() + expiresIn });
   };
 
+  private handleCancellation = (payload: unknown): void => {
+    const p = payload as { from?: unknown; to?: unknown; nonce?: unknown } | null;
+    if (!p || typeof p.from !== 'string' || !TOKEN_RE.test(p.from) ||
+        typeof p.to !== 'string' || !TOKEN_RE.test(p.to) ||
+        typeof p.nonce !== 'string' || !INVITE_NONCE_RE.test(p.nonce)) return;
+    if (!this.selfToken) return;
+    if (p.from === this.selfToken) {
+      const pending = this.pendingInvites.get(p.to);
+      if (!pending || pending.nonce !== p.nonce) return;
+      this.clearPendingInvite(p.to);
+      this.inviteCancelRequests.delete(p.to);
+      const result: InviteResult = { accepted: false, deviceToken: p.to, reason: 'cancelled' };
+      for (const fn of this.resultListeners) fn(result);
+      return;
+    }
+    if (p.to !== this.selfToken) return;
+    const cancel: InvitationCancellation = { from: p.from, to: p.to, nonce: p.nonce };
+    for (const fn of this.invitationCancelListeners) fn(cancel);
+  };
+
   private handleResult = (payload: unknown): void => {
     const p = payload as { accepted?: unknown; roomId?: unknown; secret?: unknown; nonce?: unknown } | null;
     if (!p || typeof p.accepted !== 'boolean') return;
@@ -464,6 +531,7 @@ export class NearbyPresence {
     }
     if (!matchedToken) return;
     this.clearPendingInvite(matchedToken);
+    this.inviteCancelRequests.delete(matchedToken);
     const r: InviteResult = { accepted: p.accepted, deviceToken: matchedToken };
     if (p.accepted) {
       if (typeof p.roomId !== 'string' || typeof p.secret !== 'string') return;

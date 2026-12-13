@@ -489,6 +489,18 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     productEvent('product.method_nearby');
   }), [phase.kind, overlayTarget, inRoom]);
 
+  /* Cancellation is server-owned too: the request closes only when the
+     cancellation echo wins the race. If acceptance already consumed the
+     offer, the normal acceptance result is still allowed to connect instead
+     of abandoning the invitee in a room. */
+  useEffect(() => nearbyPresence.onInvitationCancel((cancel) => {
+    const pending = pendingInviteRef.current;
+    if (!pending || pending.from !== cancel.from || pending.nonce !== cancel.nonce) return;
+    pendingInviteRef.current = null;
+    setOverlayTarget(current => current?.id === cancel.from ? null : current);
+    setOverlayBusy(false);
+  }), []);
+
   /* --- overlay actions ----------------------------------------------------- */
   /** "Yes" — the commit step. With a real invitation pending (the other
    *  side confirmed first) it accepts and creates the room; otherwise it
@@ -523,6 +535,11 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
 
   /** Cancel / ✕ / backdrop: close without deciding. A cooldown keeps the
    *  dismissed target from instantly re-popping the popup. */
+  const cancelOutgoingInvite = useCallback((device: NearbyDevice) => {
+    if (phaseRef.current.kind !== 'inviting' || phaseRef.current.device.id !== device.id) return;
+    nearbyPresence.cancelInvite(device.id);
+  }, []);
+
   /** The strip's primary action — the same invite the overlay would have
    *  sent, one tap, without the popup in the way. */
   const connectSuggestion = useCallback(() => {
@@ -541,12 +558,16 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
 
   const closeOverlay = useCallback(() => {
     if (overlayTarget) {
+      if (phaseRef.current.kind === 'inviting' && phaseRef.current.device.id === overlayTarget.id) {
+        cancelOutgoingInvite(overlayTarget);
+        return;
+      }
       if (pendingInviteRef.current?.from === overlayTarget.id) pendingInviteRef.current = null;
       autoCooldownRef.current.set(overlayTarget.id, Date.now() + AUTO_COOLDOWN_MS);
     }
     setOverlayTarget(null);
     setOverlayBusy(false);
-  }, [overlayTarget]);
+  }, [overlayTarget, cancelOutgoingInvite]);
 
   /** Incoming Decline — REFERENCE EVIDENCE (LocalSend's sender sees "The
    *  recipient has rejected the request." immediately; PairDrop's request
@@ -643,6 +664,14 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // sent; the token check pins it to the invitation the UI is still waiting
     // on, so a late answer from an earlier target can never steer this flow.
     if (prev.kind !== 'inviting' || prev.device.id !== result.deviceToken) return;
+    if (result.reason === 'cancelled') {
+      autoCooldownRef.current.set(result.deviceToken, Date.now() + AUTO_COOLDOWN_MS);
+      phaseRef.current = { kind: 'idle' };
+      setPhase(phaseRef.current);
+      setOverlayBusy(false);
+      setOverlayTarget(null);
+      return;
+    }
     const next: Phase = result.accepted && result.roomId && result.secret
       ? { kind: 'connecting', device: prev.device }
       : { kind: 'error', text: t('nearby.declined') };
@@ -771,6 +800,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
           error={phase.kind === 'error' && failedDevice?.id === device.id ? phase.text : undefined}
           available={devices.some(d => d.id === device.id)}
           onConnect={() => { void handleInvite(device); }}
+          onCancel={() => cancelOutgoingInvite(device)}
           onUseCode={() => {
             phaseRef.current = { kind: 'idle' }; setPhase(phaseRef.current); setFailedDevice(null); onUseCode();
           }} />)}

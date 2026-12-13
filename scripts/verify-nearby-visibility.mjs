@@ -114,6 +114,24 @@ function replySocket(answerResponse) {
   };
 }
 
+function inviteControlledSocket() {
+  const sent = [];
+  let inviteAck = null;
+  return {
+    ...socketShell(sent),
+    emit(event, payload, cb) {
+      if (typeof payload === 'function' && cb === undefined) { cb = payload; payload = undefined; }
+      sent.push({ event, payload });
+      if (event === 'presence_announce') cb?.({ success: true, token: 'a'.repeat(32) });
+      else if (event === 'presence_invite') inviteAck = cb;
+      else cb?.({ success: true });
+    },
+    answerInvite(res) {
+      inviteAck?.(res);
+    },
+  };
+}
+
 function controlledSocket() {
   const sent = [];
   let announceAck = null;
@@ -502,6 +520,88 @@ for (const [label, response, expected] of [
   nearby.nearbyPresence.stop(answerSocket);
   await new Promise((r) => setTimeout(r, 90));
 }
+
+// ── 12. cancellation is a server-correlated invitation state ─────────────
+// The sender's close button must do more than hide local UI. While the offer
+// is pending the client sends its exact nonce; only the server's cancellation
+// echo resolves the outgoing invitation, because an acceptance may already
+// have won the race on the server.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const cancelSocket = fakeSocket();
+nearby.nearbyPresence.attach(cancelSocket, 'Cancel laptop');
+await new Promise((r) => setTimeout(r, 20));
+const cancelResults = [];
+const unsubscribeCancelResults = nearby.nearbyPresence.onInviteResult((result) => cancelResults.push(result));
+const cancelDelivered = await nearby.nearbyPresence.invite(otherToken, 10_000);
+check('cancellation fixture invitation is delivered', cancelDelivered === true);
+check('the cancellation API exists', typeof nearby.nearbyPresence.cancelInvite === 'function');
+const cancelRequested = typeof nearby.nearbyPresence.cancelInvite === 'function'
+  ? nearby.nearbyPresence.cancelInvite(otherToken)
+  : false;
+check('a pending invitation accepts a cancellation request', cancelRequested === true, String(cancelRequested));
+const cancelFrame = cancelSocket.sent.find((m) => m.event === 'presence_invite_cancel');
+check('cancellation sends the exact invitation nonce to the server',
+  cancelFrame?.payload?.deviceId === otherToken && cancelFrame?.payload?.nonce === 'b'.repeat(32),
+  JSON.stringify(cancelFrame));
+cancelSocket.fire('presence_invite_cancelled', { from: 'a'.repeat(32), to: otherToken, nonce: 'b'.repeat(32) });
+check('the server cancellation echo resolves the outgoing invitation as cancelled',
+  cancelResults.some((r) => r.deviceToken === otherToken && r.accepted === false && r.reason === 'cancelled'),
+  JSON.stringify(cancelResults));
+check('local state alone did not resolve the invitation before the echo',
+  cancelResults.length === 1,
+  JSON.stringify(cancelResults));
+unsubscribeCancelResults();
+
+const incomingCancels = [];
+const unsubscribeIncomingCancels = typeof nearby.nearbyPresence.onInvitationCancel === 'function'
+  ? nearby.nearbyPresence.onInvitationCancel((cancel) => incomingCancels.push(cancel))
+  : () => {};
+check('the incoming-cancellation subscription API exists', typeof nearby.nearbyPresence.onInvitationCancel === 'function');
+cancelSocket.fire('presence_invite_cancelled', { from: otherToken, to: 'a'.repeat(32), nonce: 'c'.repeat(32) });
+check('a valid incoming cancellation reaches the invitation UI',
+  incomingCancels.length === 1 && incomingCancels[0].from === otherToken && incomingCancels[0].nonce === 'c'.repeat(32),
+  JSON.stringify(incomingCancels));
+cancelSocket.fire('presence_invite_cancelled', { from: otherToken, to: 'f'.repeat(32), nonce: 'd'.repeat(32) });
+cancelSocket.fire('presence_invite_cancelled', { from: 'not-a-token', to: 'a'.repeat(32), nonce: 'e'.repeat(32) });
+check('foreign or malformed cancellations are ignored', incomingCancels.length === 1, JSON.stringify(incomingCancels));
+unsubscribeIncomingCancels();
+nearby.nearbyPresence.stop(cancelSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// Cancellation can happen before the invite acknowledgement has supplied the
+// server nonce. Remembering that intent is part of the race contract: the
+// cancel frame goes out the moment the nonce exists, never with a guessed one.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const preAckSocket = inviteControlledSocket();
+nearby.nearbyPresence.attach(preAckSocket, 'Pre-ack laptop');
+await new Promise((r) => setTimeout(r, 20));
+const preAckResults = [];
+const unsubscribePreAckResults = nearby.nearbyPresence.onInviteResult((result) => preAckResults.push(result));
+const preAckInvite = nearby.nearbyPresence.invite(otherToken, 10_000);
+await new Promise((r) => setTimeout(r, 20));
+check('a cancellation requested before the nonce is still accepted',
+  nearby.nearbyPresence.cancelInvite(otherToken) === true);
+check('a cancellation before the nonce sends nothing guessed',
+  !preAckSocket.sent.some((m) => m.event === 'presence_invite_cancel'),
+  preAckSocket.sent.map((m) => `${m.event}:${m.payload?.nonce || 'none'}`).join(','));
+preAckSocket.answerInvite({ success: true, nonce: 'b'.repeat(32), expiresIn: 30_000 });
+await preAckInvite;
+await new Promise((r) => setTimeout(r, 20));
+const preAckCancelFrame = preAckSocket.sent.find((m) => m.event === 'presence_invite_cancel');
+check('the remembered cancellation sends once the exact nonce arrives',
+  preAckCancelFrame?.payload?.deviceId === otherToken && preAckCancelFrame?.payload?.nonce === 'b'.repeat(32),
+  JSON.stringify(preAckCancelFrame));
+preAckSocket.fire('presence_invite_cancelled', { from: 'a'.repeat(32), to: otherToken, nonce: 'b'.repeat(32) });
+check('the remembered cancellation resolves only from the server echo',
+  preAckResults.some((r) => r.deviceToken === otherToken && r.accepted === false && r.reason === 'cancelled'),
+  JSON.stringify(preAckResults));
+unsubscribePreAckResults();
+nearby.nearbyPresence.stop(preAckSocket);
+await new Promise((r) => setTimeout(r, 90));
 
 // ── 7. token rotation between sessions ─────────────────────────────────────
 store.clear();
