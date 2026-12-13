@@ -11,8 +11,8 @@
  * Automatic visibility is deliberately one window per fresh tab session. It
  * does not restart after expiring in the same tab. Turning Nearby off is the
  * explicit privacy choice and is remembered durably in localStorage; turning
- * it back on clears that choice. While Off this device never announces — it
- * can still SEE others, it just cannot be found.
+ * it back on clears that choice. While Off this device never announces and,
+ * because discovery is reciprocal, it neither appears nor receives rows.
  *
  * This module is deliberately free of the presence transport: the landing
  * shell needs the same storage truth without paying for discovery machinery

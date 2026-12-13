@@ -12,18 +12,32 @@ globalThis.localStorage = {
   key: index => [...values.keys()][index] ?? null,
   get length() { return values.size; },
 };
-const { getRecentDevices, isTrustedToken, recordRecentDevice } = await tsImport('../src/lib/pairing.ts', import.meta.url);
+const { getRecentDevices, recordRecentDevice } = await tsImport('../src/lib/pairing.ts', import.meta.url);
 const legacyRecent = { token: 'old-token', name: 'My PC', pairedAt: Date.now() - 2000, lastConnectedAt: Date.now() - 1000 };
 values.set('sharetext.recentDevices.v1', JSON.stringify([legacyRecent]));
 recordRecentDevice('new-token', 'My PC');
 assert.deepEqual(getRecentDevices().find(device => device.token === legacyRecent.token), legacyRecent,
   'a distinct peer with the same normalized name must not replace a saved pairing');
-assert(isTrustedToken('old-token') && isTrustedToken('new-token'));
+assert.equal(getRecentDevices().length, 2, 'display names are not pairing identity');
 recordRecentDevice('new-token', 'Renamed PC');
 assert.equal(getRecentDevices().filter(device => device.token === 'new-token').length, 1);
 assert.equal(getRecentDevices().find(device => device.token === 'new-token')?.name, 'Renamed PC');
+const pairedKey = 'k'.repeat(88);
+recordRecentDevice('first-presence-token', 'Keyed PC', pairedKey);
+recordRecentDevice('rotated-presence-token', 'Keyed PC', pairedKey);
+const keyedRows = getRecentDevices().filter(device => device.trustKey === pairedKey);
+assert.equal(keyedRows.length, 1, 'the same pairing key survives presence-token rotation in one row');
+assert.equal(keyedRows[0].token, 'rotated-presence-token');
+recordRecentDevice('lookalike-token', 'Keyed PC', 'a'.repeat(88));
+assert.equal(getRecentDevices().filter(device => device.trustKey === pairedKey).length, 1,
+  'a different key must not overwrite the remembered pairing merely because the name matches');
+const replacementKey = 'z'.repeat(88);
+recordRecentDevice('rotated-presence-token', 'Keyed PC', replacementKey);
+const replacementRows = getRecentDevices().filter(device => device.token === 'rotated-presence-token');
+assert.equal(replacementRows.length, 1, 'manual recovery on the exact same presence token must not duplicate a remembered device');
+assert.equal(replacementRows[0].trustKey, replacementKey, 'manual recovery re-anchors the replacement key for that exact presence token');
 values.delete('sharetext.recentDevices.v1');
-console.log('PASS Nearby recents retain saved pairings and update only the matching token');
+console.log('PASS Nearby recents retain saved pairings and use keys, not names, across rotating tokens');
 const bundle = await build({
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
   stdin: { contents: `export * from './src/lib/session/persistence'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/webrtc'; export * from './src/lib/composerIntent'; export * from './src/lib/roomRoster';`, resolveDir: process.cwd() },

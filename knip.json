@@ -34,6 +34,7 @@
         "scripts/verify-quickshare-package.mjs",
         "scripts/verify-nearby-expiry.mjs",
         "scripts/verify-nearby-cancel.mjs",
+        "scripts/verify-nearby-trust.mjs",
         "scripts/verify-nearby-visibility-harness.ts",
         "scripts/verify-hop-waiting.mjs",
         "scripts/verify-return-honesty.mjs",
