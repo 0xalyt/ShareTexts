@@ -32,7 +32,11 @@
         "scripts/verify-quickshare-bridge.mjs",
         "scripts/verify-quickshare-client.mjs",
         "scripts/verify-quickshare-package.mjs",
-        "scripts/verify-nearby-expiry.mjs"
+        "scripts/verify-nearby-expiry.mjs",
+        "scripts/verify-hop-waiting.mjs",
+        "scripts/verify-return-honesty.mjs",
+        "scripts/verify-space-sharing.mjs",
+        "scripts/verify-stale-room.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",
