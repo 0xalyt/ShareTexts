@@ -1,10 +1,12 @@
 # ShareTexts launch posts
 
-**Start here:** Post one real transfer on X and LinkedIn. Pick a use someone recognizes, attach the matching image, and see if people who try it come back. These are founder drafts, not posts that have already run. No paid spend or mass replies.
+**Send text, links and files between devices.** ShareTexts works in the browser at https://sharetexts.online/ with no app to install or account to make.
 
-The message is the same throughout: send something to your other device in a browser, with no app to install or account to make. The video times below are edit lengths, not transfer promises. Record at real speed; if a wait needs a cut, show it as a cut.
+**For live rooms:** Both devices need internet access. Keep both browser tabs open until the transfer completes. Live-room transfers are encrypted in transit; they connect directly when possible and can use a server relay otherwise.
 
-The channel order and shot structure come from [section 5 of the positioning plan](https://github.com/0xalyt/ShareTexts/blob/ee5c095bb5600c2007c3edd474b9f92ba2ecc2d8/docs/strategy/positioning-proof-and-ads.md#5-ad-engineering-playbook-nothing-paid-is-launched). Start with one group, such as print shops, so replies come from people with the same problem. Try the print-counter and mixed-device openings separately. Look for reports of completed transfers and repeat use, not just views.
+These are founder drafts for review, not a publishing or outreach plan for this batch. The video times are edit lengths, not transfer promises. Record at real speed; if a wait needs a cut, show it as a cut.
+
+The channel order and shot structure come from [section 5 of the positioning plan](positioning-proof-and-ads.md#5-ad-engineering-playbook-nothing-paid-is-launched). Start with one group, such as print shops, so replies come from people with the same problem. Try the print-counter and mixed-device openings separately. Look for reports of completed transfers and repeat use, not just views.
 
 Before posting: open the exact HTTPS link and check that the guide or app loads, confirm the privacy and terms links are reachable, and make sure the draft asks the reader to do one thing.
 
@@ -12,11 +14,11 @@ Before posting: open the exact HTTPS link and check that the guide or app loads,
 
 1. **Phone → computer** · [Pairing shot](launch-images/two-devices.png)
 
-   I built ShareTexts for the little “this is on my phone, but I need it on my computer” moment. Open it in both browsers, pair with a code, and send the file. No app to install or account to make. https://sharetexts.online/
+   Send text, links and files between devices with ShareTexts. Open it in both browsers and pair with a code. Both devices need internet; keep both tabs open until it arrives. No app or account. https://sharetexts.online/
 
 2. **The print counter** · [File shot](launch-images/file-arriving.png)
 
-   Need to print a file from your phone? You don't have to sign in to your messages on the shop computer. If the shop allows it, open ShareTexts on both devices and send the file to the browser. Delete the downloaded copy when you're done. https://sharetexts.online/
+   Printing from your phone? If the shop allows it, open ShareTexts on both devices and send the file without signing in. Keep both tabs open until it arrives. Ask the shop to delete its copy when you're done. https://sharetexts.online/
 
 3. **A link, not a file** · [Pairing shot](launch-images/two-devices.png)
 
@@ -28,7 +30,7 @@ Before posting: open the exact HTTPS link and check that the guide or app loads,
 
 5. **Leave it for later**
 
-   When both devices are online, I use a ShareTexts room. If I need to leave a link for later, I use a Temporary Space. Spaces store text and links on the server for up to 7 days. https://sharetexts.online/
+   When both devices are online, use a live room and keep both tabs open until the transfer completes. Leaving something for later? A Temporary Space stores text, links and files on the server for up to 30 days. https://sharetexts.online/
 
 ## LinkedIn
 
@@ -50,15 +52,15 @@ Before posting: open the exact HTTPS link and check that the guide or app loads,
 
    I build ShareTexts, but if you're sending between nearby devices that already support Quick Share, I'd use Quick Share.
 
-   ShareTexts is for the cases where that doesn't fit. A live room can connect two browsers over the internet when both devices are online. Here's how I decide which to use: https://sharetexts.online/guides/compare-quick-share.html
+   ShareTexts is for the cases where that doesn't fit. For a live room, both devices need internet access and both browser tabs need to stay open until the transfer completes. Transfers are encrypted in transit. Here's how I decide which to use: https://sharetexts.online/guides/compare-quick-share.html
 
 ## Reddit replies
 
 Only reply when the exact question comes up and the community allows self-promotion. Lead with the practical answer; disclose ownership every time.
 
 1. **“How can I print from my phone without signing in on a shop PC?”** Ask the shop what it allows first; use their existing upload if they have one. If they let you open a browser on the PC, you can use https://sharetexts.online/ on both devices, pair with a code, and send the file. I built ShareTexts. A downloaded file can stay on the PC, so follow the shop's rules and ask them to remove the copy when you're done.
-2. **“What's the easiest way to send a file between Android and my laptop?”** If they're nearby and both support Quick Share, try that first. Otherwise, I build https://sharetexts.online/ as a browser option: open it on both devices, pair, and send the file while both devices are online.
-3. **“How can I copy a link from my phone to a computer that isn't nearby?”** If both devices are online, I build https://sharetexts.online/ for that: open a room, pair the devices, and paste the link. If you want to open it later, a Temporary Space can hold the link on the server for up to 7 days.
+2. **“What's the easiest way to send a file between Android and my laptop?”** If they're nearby and both support Quick Share, try that first. Otherwise, I built https://sharetexts.online/ as a browser option: connect both devices to the internet, open it on both, pair, and keep both tabs open until the file arrives.
+3. **“How can I copy a link from my phone to a computer that isn't nearby?”** I built https://sharetexts.online/ for that. If both devices have internet, open a room, pair the devices, and paste the link into the composer. Keep both tabs open until the link arrives. If you want to open it later, a Temporary Space can hold the link on the server for up to 30 days.
 
 ## Short videos
 
@@ -69,9 +71,9 @@ Shoot vertically with a real browser on each device. Use one sample file or link
 | Edit | Shot | On-screen words |
 | --- | --- | --- |
 | 0–2 s | Phone's file picker, then the computer that needs the file | The file's on your phone. |
-| 2–6 s | ShareTexts open in both browsers | Open ShareTexts on both. |
-| 6–10 s | Cut from the sender's code to the receiver's entry screen | Pair with a code. |
-| 10–15 s | Select the sample file; cut to accepting it and seeing the download on the computer | Send the file. |
+| 2–6 s | ShareTexts open in both browsers | Both devices need internet. |
+| 6–10 s | Show the Code tab with “Waiting for your other device…”; cut to the receiver entering the code. | Pair with a code. |
+| 10–15 s | Show the connected composer, attach and send the sample file, then cut to the receiver's download when it arrives. | Keep both tabs open until it arrives. |
 | 15–18 s | End card | sharetexts.online · No app. No account. |
 
 ### 2. A link you need on the laptop (16 s)
@@ -79,8 +81,8 @@ Shoot vertically with a real browser on each device. Use one sample file or link
 | Edit | Shot | On-screen words |
 | --- | --- | --- |
 | 0–2 s | Copy a link on the phone | Need this on your laptop? |
-| 2–6 s | Two browsers open; use a room code | Open. Pair. |
-| 6–13 s | Paste and send on the phone; show the actual link arrive on the laptop | Paste. Send. |
+| 2–6 s | Show “Waiting for your other device…” and the laptop entering the room code. | Both devices need internet. |
+| 6–13 s | Paste and send from the phone's connected composer; show the link appear on the laptop. | Keep both tabs open until it arrives. |
 | 13–16 s | End card | sharetexts.online · No app. No account. |
 
 ### 3. When Quick Share doesn't fit (19 s)
@@ -88,9 +90,9 @@ Shoot vertically with a real browser on each device. Use one sample file or link
 | Edit | Shot | On-screen words |
 | --- | --- | --- |
 | 0–3 s | Quick Share comparison guide, heading and opening | Nearby and supported? Use Quick Share. |
-| 3–7 s | Cut to two open ShareTexts browsers | Need another option? |
-| 7–12 s | A code on one screen, the entry screen on the other | Pair in your browsers. |
-| 12–16 s | An actual sample note arrives in the second browser | Send a note. |
+| 3–7 s | Cut to two open ShareTexts browsers | Both devices need internet. |
+| 7–12 s | Show “Waiting for your other device…” beside the code, then the other device entering the code. | Pair in your browsers. |
+| 12–16 s | Send a sample note from the connected composer and show it arrive on the other device. | Keep both tabs open until it arrives. |
 | 16–19 s | End card | sharetexts.online · No app. No account. |
 
 ## Reference choices
@@ -108,4 +110,4 @@ Shoot vertically with a real browser on each device. Use one sample file or link
 | [file-arriving.png](launch-images/file-arriving.png) | A received sample file in ShareTexts with a transfer complete notice and a Download button. |
 | [quick-share-guide.png](launch-images/quick-share-guide.png) | The ShareTexts guide recommends Quick Share for nearby supported devices and ShareTexts when a browser is a better fit. |
 
-The cards use details from 2× desktop captures of a private local build at 1200 × 740. The crops preserve the original proportions; the UI marks are set on a flat pale-gray field with Allo headlines and restrained orange. The pairing code belonged to a local room that is no longer running.
+The cards use borderless details from 2× captures of a local build on a private Worker. The crops preserve their proportions and use neutral tones on a flat pale-gray field, with Allo headlines and restrained orange. The pairing code belonged to a local room that is no longer running.
