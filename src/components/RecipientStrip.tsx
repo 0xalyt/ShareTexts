@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, X, RotateCw, ChevronDown, CircleSlash, Pause } from 'lucide-react';
+import { Check, X, RotateCw, ChevronDown, CircleSlash, Pause, Play } from 'lucide-react';
 import { SpinLoader } from './SpinLoader';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
@@ -40,6 +40,8 @@ export function RecipientStrip({
   nameOf,
   onRetry,
   onCancel,
+  onPause,
+  onResume,
   focusedDeviceId,
 }: {
   message: ChatMessage;
@@ -47,6 +49,8 @@ export function RecipientStrip({
   nameOf: (id: string) => string;
   onRetry: (messageId: string, recipientId: string) => void;
   onCancel: (messageId: string, recipientId: string) => void;
+  onPause: (messageId: string, recipientId: string) => void;
+  onResume: (messageId: string, recipientId: string) => void;
   focusedDeviceId?: string | null;
 }) {
   const { t } = useI18n();
@@ -137,6 +141,17 @@ export function RecipientStrip({
                 >
                   <RotateCw className="h-3 w-3" aria-hidden="true" />
                   {t('action.retry')}
+                </button>
+              )}
+              {(r.state === 'sending' || r.state === 'paused') && (
+                <button
+                  type="button"
+                  tabIndex={innerTab}
+                  onClick={() => { r.state === 'sending' ? onPause(message.id, r.recipientId) : onResume(message.id, r.recipientId); }}
+                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs text-apple-ink hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+                >
+                  {r.state === 'sending' ? <Pause className="h-3 w-3" aria-hidden="true" /> : <Play className="h-3 w-3" aria-hidden="true" />}
+                  {r.state === 'sending' ? t('action.pause') : t('action.resume')}
                 </button>
               )}
               {(r.state === 'sending' || r.state === 'waiting' || r.state === 'paused') && (

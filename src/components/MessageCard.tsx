@@ -1157,15 +1157,22 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     {fileSharePlan.shareable && (
                       <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
                     )}
-                    <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
+                    <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>
                 </>
               )}
-              {(!a.recipients || a.recipients.length === 1) && (a.status === 'sending') && (
-                <ActionButton icon={<Pause />} label={t('action.pause')} onClick={() => pauseTransfer(msg.id)} onBlue={isMe} testId="pause-transfer" />
-              )}
-              {(a.status === 'paused') && (
-                <ActionButton icon={<Play />} label={t('action.resume')} onClick={() => resumeTransferById(msg.id)} onBlue={isMe} testId="resume-transfer" />
+              {/* Pause is the sender's throttle. The receiver sees the same
+                  Paused state, but must not silently override that choice.
+                  One stable control changes label/icon in place so keyboard
+                  focus is not dropped when the state flips. */}
+              {(!a.recipients || a.recipients.length === 1) && (a.status === 'sending' || (a.status === 'paused' && isMe)) && (
+                <ActionButton
+                  icon={a.status === 'sending' ? <Pause /> : <Play />}
+                  label={a.status === 'sending' ? t('action.pause') : t('action.resume')}
+                  onClick={() => { a.status === 'sending' ? pauseTransfer(msg.id) : resumeTransferById(msg.id); }}
+                  onBlue={isMe}
+                  testId={a.status === 'sending' ? 'pause-transfer' : 'resume-transfer'}
+                />
               )}
               {(!a.recipients || a.recipients.length === 1) && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
                 <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { if (a.recipients?.length === 1) cancelRecipient(msg.id, a.recipients[0].recipientId); else void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
@@ -1330,9 +1337,7 @@ function BookmarkButton({ msg }: { msg: ChatMessage }) {
 
 /** Pill form for the attachment action row — sits inside the `complete`
  *  branch next to Copy/Share/Save-file, so only byte-complete transfers are
- *  offered (there is nothing durable to copy otherwise). viaClick makes the
- *  control fire on click so keyboard Enter works, unlike the legacy
- *  pointerdown-only pills around it. */
+ *  offered (there is nothing durable to copy otherwise). */
 function BookmarkAction({ msg, onBlue }: { msg: ChatMessage; onBlue: boolean }) {
   const { t } = useI18n();
   const bm = useBookmarkToggle(msg);
@@ -1347,7 +1352,6 @@ function BookmarkAction({ msg, onBlue }: { msg: ChatMessage; onBlue: boolean }) 
         pressed={bm.saved}
         active={bm.saved && !bm.error}
         disabled={bm.busy}
-        viaClick
         compact
         onClick={() => { void bm.toggle(); }}
         onBlue={onBlue}
@@ -1358,7 +1362,7 @@ function BookmarkAction({ msg, onBlue }: { msg: ChatMessage; onBlue: boolean }) 
   );
 }
 
-function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, activeIcon, ariaLabel, pressed, disabled, viaClick, compact }: { icon: React.ReactNode, label: string, onClick: () => void, active?: boolean, primary?: boolean, onBlue?: boolean, testId?: string, activeIcon?: React.ReactNode, ariaLabel?: string, pressed?: boolean, disabled?: boolean, viaClick?: boolean, compact?: boolean }) {
+function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, activeIcon, ariaLabel, pressed, disabled, compact }: { icon: React.ReactNode, label: string, onClick: () => void, active?: boolean, primary?: boolean, onBlue?: boolean, testId?: string, activeIcon?: React.ReactNode, ariaLabel?: string, pressed?: boolean, disabled?: boolean, compact?: boolean }) {
   // OpenSourceUI CopyButton/DownloadButton keycap recipe (real sources,
   // spaceui registry notes): a raised key that SINKS on press — hairline
   // ring + downward drops + bottom shade at rest, inverts to a recess under
@@ -1368,8 +1372,11 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
     <button
       type="button"
       tabIndex={useRowInnerTabIndex()}
-      onClick={(e) => { if (!disabled && (viaClick || e.detail === 0)) onClick(); }}
-      onPointerDown={viaClick ? undefined : (e) => { e.preventDefault(); if (!disabled) onClick(); }}
+      // Standard click activation: the press can still be cancelled by
+      // sliding away, keyboard activation uses the same path, and the button
+      // keeps normal focus behavior. Visual press feedback remains instant
+      // through CSS; commitment happens only on release inside the control.
+      onClick={() => { if (!disabled) onClick(); }}
       aria-label={ariaLabel ?? label}
       title={ariaLabel ?? label}
       aria-pressed={pressed}

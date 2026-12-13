@@ -972,6 +972,10 @@ export class PeerManager {
   public onFileProgress: ((transferId: string, progress: number, total: number) => void) | null = null;
   public onFileComplete: ((transferId: string, blob: Blob) => void) | null = null;
   public onCancel: ((transferId: string) => void) | null = null;
+  /** Pause/resume control arrived from the peer. Transport state alone is
+   *  not enough: the room must show the same truth on both devices. */
+  public onTransferPause: ((transferId: string) => void) | null = null;
+  public onTransferResume: ((transferId: string) => void) | null = null;
   public onConnectionTypeChange: ((type: 'local' | 'direct' | 'relay') => void) | null = null;
   /** Fired once the ICE route is first classified (local/direct/relay) —
    *  the hook for starting the richer getStats() diagnostics sampler. */
@@ -1515,10 +1519,16 @@ export class PeerManager {
         }
         return;
       case 'pause':
-        if (typeof inner.transferId === 'string') this.pauseSends.add(inner.transferId);
+        if (typeof inner.transferId === 'string') {
+          this.pauseSends.add(inner.transferId);
+          this.onTransferPause?.(inner.transferId);
+        }
         return;
       case 'resume':
-        if (typeof inner.transferId === 'string') this.pauseSends.delete(inner.transferId);
+        if (typeof inner.transferId === 'string') {
+          this.pauseSends.delete(inner.transferId);
+          this.onTransferResume?.(inner.transferId);
+        }
         return;
       case 'resume_query': {
         // The peer is re-sending a transfer after a reconnect and wants to

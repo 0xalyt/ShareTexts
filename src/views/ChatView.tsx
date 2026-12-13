@@ -103,7 +103,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // lands later still speaks the CURRENT language.
   const tRef = useRef(t);
   tRef.current = t;
-  const { session, roomConnection, connectionForTargets, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
+  const { session, roomConnection, connectionForTargets, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, pauseTransfer, resumeTransferById, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
   // A receive is not complete when an attachment tile first appears: the
   // bytes still have to land. Text is complete on arrival; files count only
@@ -1715,6 +1715,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                           nameOf={(id) => peers.find(p => p.id === id)?.name ?? t('picker.unknownDevice')}
                           onRetry={(mid, rid) => { void retryRecipient(mid, rid); }}
                           onCancel={cancelRecipient}
+                          onPause={(mid, rid) => pauseTransfer(mid, rid)}
+                          onResume={(mid, rid) => resumeTransferById(mid, rid)}
                           focusedDeviceId={activeDeviceId}
                         />
                         ) : undefined}

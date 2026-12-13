@@ -138,8 +138,8 @@ export interface MessageEngine {
   retryText(messageId: string): Promise<void>;
   retryTransfer(messageId: string): Promise<void>;
   cancelTransfer(messageId: string): void;
-  pauseTransfer(messageId: string): void;
-  resumeTransferById(messageId: string): void;
+  pauseTransfer(messageId: string, recipientId?: string): void;
+  resumeTransferById(messageId: string, recipientId?: string): void;
   transferSpeedFor(transferId: string): { bytesPerSec: number; etaSec: number | null } | null;
   /** Clear all per-session runtime maps (reset path). */
   clearRuntimeState(): void;
@@ -1335,6 +1335,34 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }));
     };
 
+    const applyWirePauseState = (transferId: string, paused: boolean) => {
+      setSession(s => ({
+        ...s,
+        messages: s.messages.map(m => {
+          const attachment = m.attachment;
+          if (!attachment) return m;
+          const recipientId = Object.entries(attachment.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
+          if (recipientId) {
+            const recipient = attachment.recipients?.find(r => r.recipientId === recipientId);
+            if (!recipient) return m;
+            if (paused && recipient.state === 'sending') return withRecipientState(m, recipientId, { state: 'paused' });
+            if (!paused && recipient.state === 'paused') return withRecipientState(m, recipientId, { state: 'sending' });
+            return m;
+          }
+          if (attachment.id !== transferId) return m;
+          if (paused && ['sending', 'receiving', 'resuming'].includes(attachment.status ?? '')) {
+            return { ...m, attachment: { ...attachment, status: 'paused' } };
+          }
+          if (!paused && attachment.status === 'paused') {
+            return { ...m, attachment: { ...attachment, status: m.sender === 'me' ? 'sending' : 'receiving' } };
+          }
+          return m;
+        })
+      }));
+    };
+    pm.onTransferPause = transferId => applyWirePauseState(transferId, true);
+    pm.onTransferResume = transferId => applyWirePauseState(transferId, false);
+
     // Protocol HASH_VERIFY arriving on its own (control channel): stash it on
     // the attachment like the metadata-borne checksum, and if the file already
     // finished unverified, verify immediately with the bytes we hold.
@@ -2449,13 +2477,20 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     pm.cancelTransfer(msg.attachment.id);
   };
 
-  /** Pause/resume the addressed upload, keeping the same send loop. */
-  const setTransferPaused = (messageId: string, paused: boolean) => {
+  /** Pause/resume the addressed upload, keeping the same send loop. In a
+   *  fan-out the recipient id selects exactly one leg; without it the classic
+   *  single-recipient card keeps its one obvious control. */
+  const setTransferPaused = (messageId: string, paused: boolean, recipientId?: string) => {
     const msg = getRenderMessages().find(m => m.id === messageId);
     const attachment = msg?.attachment;
-    if (!msg || !attachment || attachment.status !== (paused ? 'sending' : 'paused')) return;
-    const recipient = attachment.recipients?.[0];
-    if (attachment.recipients && attachment.recipients.length !== 1) return;
+    if (!msg || !attachment) return;
+    if (!recipientId && attachment.status !== (paused ? 'sending' : 'paused')) return;
+    if (!recipientId && attachment.recipients && attachment.recipients.length !== 1) return;
+    const recipient = recipientId
+      ? attachment.recipients?.find(r => r.recipientId === recipientId)
+      : attachment.recipients?.[0];
+    if (recipientId && !recipient) return;
+    if (recipient && recipient.state !== (paused ? 'sending' : 'paused')) return;
     const participantId = recipient?.recipientId ?? messagePeerIds(msg, getPeer()?.boundId)[0];
     const pm = participantId ? getPeerForRecipient(participantId) : getPeer();
     const wireId = recipient ? attachment.transferIds?.[recipient.recipientId] : attachment.id;
@@ -2470,8 +2505,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     if (recipient) setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, recipient.recipientId, { state }) : m) }));
     else updateMessageAttachment(messageId, { status: state });
   };
-  const pauseTransfer = (messageId: string) => setTransferPaused(messageId, true);
-  const resumeTransferById = (messageId: string) => setTransferPaused(messageId, false);
+  const pauseTransfer = (messageId: string, recipientId?: string) => setTransferPaused(messageId, true, recipientId);
+  const resumeTransferById = (messageId: string, recipientId?: string) => setTransferPaused(messageId, false, recipientId);
 
   /** Live rolling-window speed for an in-flight transfer (MessageCard). */
   const transferSpeedFor = useCallback((transferId: string) => {

@@ -106,6 +106,42 @@ try {
 
   // Queue both legs from All devices, but leave Laptop waiting for consent
   // until its panel is open so its live speed cannot expire before the switch.
+  // Fan-out control is per recipient: pausing Tablet must not cancel or
+  // pause Laptop's independent leg, and the same control must resume exactly
+  // that recipient. This is the multi-device form of the single-transfer
+  // Pause/Resume state machine.
+  await sender.getByTestId('delivery-summary').click();
+  const tabletLeg = sender.getByRole('listitem').filter({ hasText: 'Tablet' });
+  const tabletPause = tabletLeg.getByRole('button', { name: 'Pause', exact: true });
+  const pauseVisible = await tabletPause.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+  out('multi-device transfer: an active recipient leg exposes Pause', pauseVisible);
+  if (pauseVisible) {
+    await tabletPause.focus();
+    await sender.keyboard.press('Enter');
+    const tabletResume = tabletLeg.getByRole('button', { name: 'Resume', exact: true });
+    const resumeVisible = await tabletResume.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+    out('multi-device transfer: pausing one recipient changes only that leg to Resume', resumeVisible);
+    const recipientFocus = await tabletLeg.evaluate(li => li.contains(document.activeElement) ? document.activeElement?.textContent ?? '' : 'outside');
+    out('multi-device transfer: keyboard focus stays on the recipient pause control', recipientFocus === 'Resume', recipientFocus);
+    const tabletPaused = await receiverC.waitForFunction(() => {
+      const row = document.querySelector('[data-transfer-message]');
+      return row?.textContent?.includes('Paused ·') === true;
+    }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+    const tabletPausedText = await rowFor(receiverC).innerText().then(text => text.replace(/\s+/g, ' ')).catch(() => '');
+    out('multi-device transfer: the paused recipient sees Paused truthfully', tabletPaused, tabletPausedText.slice(0, 180));
+    if (resumeVisible) {
+      await tabletResume.click();
+      const pauseBack = await tabletLeg.getByRole('button', { name: 'Pause', exact: true }).waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+      out('multi-device transfer: resuming one recipient restores its Pause control', pauseBack);
+    } else {
+      out('multi-device transfer: resuming one recipient restores its Pause control', false, 'Resume missing');
+    }
+  } else {
+    out('multi-device transfer: pausing one recipient changes only that leg to Resume', false, 'Pause missing');
+    out('multi-device transfer: the paused recipient sees Paused truthfully', false, 'Pause missing');
+    out('multi-device transfer: resuming one recipient restores its Pause control', false, 'Pause missing');
+  }
+
   const laptopAccept = receiverB.getByTestId('incoming-file-accept');
   await laptopAccept.waitFor({ timeout: 20000 });
   await sender.getByRole('tab', { name: /^Laptop, / }).click();

@@ -87,10 +87,11 @@ interface SessionContextValue {
   deleteLocalMessage: (messageId: string) => void;
   sendTyping: (state: 'start' | 'stop') => void;
   onTyping: (listener: (state: 'start' | 'stop') => void) => () => void;
-  /** Pause one of OUR in-flight uploads (receiver is told; resume lifts it). */
-  pauseTransfer: (messageId: string) => void;
+  /** Pause one of OUR in-flight uploads (receiver is told; resume lifts it).
+   *  recipientId selects one leg of a fan-out. */
+  pauseTransfer: (messageId: string, recipientId?: string) => void;
   /** Resume a paused upload. */
-  resumeTransferById: (messageId: string) => void;
+  resumeTransferById: (messageId: string, recipientId?: string) => void;
   setDeviceName: (name: string) => void;
   /** Live rolling-window speed + ETA for an in-flight transfer id, or null
    *  when nothing is moving yet. Read by MessageCard for the live readout. */
