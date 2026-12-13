@@ -111,6 +111,37 @@ export interface RoomBadgeInput {
 }
 
 let lastApplied: string | null = null; // key of the last applied tab state
+let activeDesiredTitle: string | null = null;
+let titleObserver: MutationObserver | null = null;
+
+function isBadgeTitle(title: string): boolean {
+  return title.startsWith('● ') || title.startsWith('◐ ') || title.startsWith('○ ')
+    || title.startsWith('↑ ') || title.startsWith('↓ ') || title.startsWith('⇅ ')
+    || title.startsWith('⏸ ') || title.startsWith('! ');
+}
+
+function stopTitleObserver(): void {
+  if (titleObserver) {
+    titleObserver.disconnect();
+    titleObserver = null;
+  }
+}
+
+function startTitleObserver(): void {
+  if (titleObserver || typeof document === 'undefined' || typeof MutationObserver === 'undefined') return;
+  const titleEl = document.querySelector('title');
+  if (!titleEl) return;
+  // Lazy routes (e.g. Docs/About/Legal) set document.title after Suspense
+  // resolves. While a transfer or room badge is active, remember the route's
+  // title as baseTitle and immediately re-assert the badge title so paused
+  // transfers are never hidden.
+  titleObserver = new MutationObserver(() => {
+    if (!activeDesiredTitle || document.title === activeDesiredTitle) return;
+    if (!isBadgeTitle(document.title)) baseTitle = document.title;
+    document.title = activeDesiredTitle;
+  });
+  titleObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
+}
 
 export function formatTransferTitle(transfer: RoomBadgeTransfer): string {
   if (transfer.problem) {
@@ -138,23 +169,25 @@ export function updateRoomBadge(input: RoomBadgeInput): void {
   if (want !== null && (lastApplied === null || document.title !== want.title)) {
     // Capture the underlying route title before taking over (or when a new
     // SPA route just painted its own title while a transfer is running).
-    if (!document.title.startsWith('● ') && !document.title.startsWith('◐ ') && !document.title.startsWith('○ ')
-      && !document.title.startsWith('↑ ') && !document.title.startsWith('↓ ') && !document.title.startsWith('⇅ ')
-      && !document.title.startsWith('⏸ ') && !document.title.startsWith('! ')) {
+    if (!isBadgeTitle(document.title)) {
       baseTitle = document.title;
     }
   }
   lastApplied = key;
 
   if (!want) {
-    // Badge gone: restore the exact title that was showing before we took over.
+    // Badge gone: stop watching and restore the underlying route title.
+    activeDesiredTitle = null;
+    stopTitleObserver();
     setFaviconHref(null);
     if (baseTitle) document.title = baseTitle;
     return;
   }
 
+  activeDesiredTitle = want.title;
   void badgeFor(want.badge).then(url => { if (url) setFaviconHref(url); });
   document.title = want.title;
+  startTitleObserver();
 }
 
 interface Desired {
