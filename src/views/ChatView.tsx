@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import '../components/ui/task-surfaces.css';
 import { DUR, EASE } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
@@ -31,11 +31,11 @@ import { IconButton3D } from '../components/IconButton3D';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { FolderArchiveSheet, type FolderArchivePhase } from '../components/FolderArchiveSheet';
 import { entriesFromDirectoryInput, folderNameFromInput, folderPickerSupport, pickDirectoryHandle, scanDirectoryHandle } from '../lib/folderIntake';
-import type { FolderArchiveEntryInput, FolderArchivePlan } from '../lib/folderArchiveTypes';
+import type { FolderArchiveEntryInput, FolderArchivePlan, FolderArchiveSession } from '../lib/folderArchiveTypes';
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 import { Tooltip } from '../components/spaceui/tooltip';
 import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
-import { archiveName, ArchiveEntryLimitError, createArchive, MAX_ARCHIVE_ENTRIES, supportsArchive } from '../lib/fileArchive';
+import { Attachment } from '../types';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
 import { RoomTransferPill } from '../components/RoomTransferPill';
@@ -48,6 +48,7 @@ import { OverlaySheet } from '../components/OverlaySheet';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
 import { clearDraft, discardDraftArchives, type DraftAttachment } from '../lib/draftStore';
+import { discardDraftArchive } from '../lib/fileArchive';
 import { useRoomDraft } from '../lib/useRoomDraft';
 import { messageInDeviceTab, roomDraftKey } from '../lib/roomTabs';
 import { DeviceTabs } from '../components/DeviceTabs';
@@ -63,27 +64,6 @@ import { isActiveTransfer } from '../lib/roomTransferActivity';
 
 const SavedItemsOverlay = React.lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
 
-async function readDroppedFolder(root: FileSystemDirectoryEntry, signal: AbortSignal): Promise<FolderArchiveEntryInput[]> {
-  const files: FolderArchiveEntryInput[] = [];
-  async function walk(entry: FileSystemEntry, path: string) {
-    signal.throwIfAborted();
-    if (entry.isFile) {
-      if (files.length === MAX_ARCHIVE_ENTRIES) throw new ArchiveEntryLimitError();
-      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-      files.push({ blob: file, path });
-    } else if (entry.isDirectory) {
-      const reader = (entry as FileSystemDirectoryEntry).createReader();
-      for (;;) {
-        const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
-        if (!batch.length) break;
-        for (const child of batch) await walk(child, path + '/' + child.name);
-      }
-    }
-  }
-  await walk(root, root.name);
-  return files;
-}
-
 /** Shortcut hint glyph for tooltips and kbd chips — ⌘ on Apple platforms,
  *  Ctrl everywhere else (the handlers accept either). */
 const modKey = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? '⌘' : 'Ctrl';
@@ -92,6 +72,7 @@ const ATTACHMENT_FILE_LIMIT_LABEL = `${ATTACHMENT_FILE_LIMIT_BYTES / (1024 ** 3)
 
 type FolderJob = {
   phase: FolderArchivePhase;
+  session: FolderArchiveSession | null;
   plan: FolderArchivePlan | null;
   scanIssues: string[];
   progress: { done: number; total: number };
@@ -136,7 +117,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const activeDevice = peers.find(peer => peer.id === activeDeviceId);
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
   const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
-  const folderReviewOpener = useRef<HTMLElement | null>(null);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   // Multi-device room state (calm defaults): the picker opens on demand; the
@@ -349,10 +329,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const folderJobRef = useRef<FolderJob | null>(null);
   const folderBuildRunningRef = useRef(false);
   useEffect(() => { folderJobRef.current = folderJob; }, [folderJob]);
-  useLayoutEffect(() => {
-    setFolderJob(null);
-    return () => { folderJobRef.current?.controller?.abort(); };
-  }, [draftKey]);
+  useEffect(() => () => { folderJobRef.current?.controller?.abort(); }, []);
   // Object URLs for staged image previews, keyed by attachment id; revoked
   // when the set changes (or on unmount) so we never leak blob URLs.
   const previewUrls = useMemo(() => {
@@ -827,8 +804,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     }
   }, [attachments.length, t]);
 
-  const folderIntake = useRef({ addFiles, slots: 0 });
-  folderIntake.current = { addFiles, slots: draftReady ? MAX_ATTACHMENTS - attachments.length : 0 };
+  const folderIntake = useRef({ addFiles, draftKey, slots: 0 });
+  folderIntake.current = { addFiles, draftKey, slots: draftReady ? MAX_ATTACHMENTS - attachments.length : 0 };
 
   /** The folder picker is only an intake. This function turns its file list
    *  into the pre-generation report; archive bytes are not read here. */
@@ -842,22 +819,23 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       if (controller?.signal.aborted) return;
       const archive = await import('../lib/folderArchive.js');
       if (controller?.signal.aborted) return;
-      if (entries.length > MAX_ARCHIVE_ENTRIES) throw new ArchiveEntryLimitError();
-      const plan = archive.createFolderArchiveSession(entries, {
+      const archiveName = archive.archiveFileName(folderName);
+      const session = archive.createFolderArchiveSession(entries, {
         maxFileBytes: ATTACHMENT_FILE_LIMIT_BYTES,
         maxArchiveBytes: ATTACHMENT_FILE_LIMIT_BYTES,
-        archiveName: archiveName(folderName),
-        maxEntries: MAX_ARCHIVE_ENTRIES,
-      }).review();
+        archiveName,
+      });
+      const plan = session.review();
       setFolderJob({
         phase: 'review',
+        session,
         plan,
         scanIssues,
         progress: { done: 0, total: plan.includedBytes },
         controller,
       });
-    } catch (error) {
-      setErrorMsg(error instanceof ArchiveEntryLimitError ? tRef.current('archive.tooMany', { max: MAX_ARCHIVE_ENTRIES }) : tRef.current('folder.readFailed'));
+    } catch {
+      setErrorMsg(tRef.current('folder.readFailed'));
       setFolderJob(null);
     }
   }, []);
@@ -870,8 +848,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   }, []);
 
   const pickFolder = useCallback(async () => {
-    if (folderJobRef.current) return;
-    folderReviewOpener.current = null;
+    if (folderJob) return;
     setComposerTouched(true);
     if (folderSupport === 'webkitdirectory') {
       directoryInputRef.current?.click();
@@ -884,6 +861,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       const controller = new AbortController();
       setFolderJob({
         phase: 'scanning',
+        session: null,
         plan: null,
         scanIssues: [],
         progress: { done: 0, total: 0 },
@@ -904,7 +882,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     } catch {
       setErrorMsg(tRef.current('folder.readFailed'));
     }
-  }, [folderSupport, prepareFolderArchive]);
+  }, [folderJob, folderSupport, prepareFolderArchive]);
 
   const handleDirectorySelect = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
@@ -919,29 +897,42 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
 
   const confirmFolderArchive = useCallback(async () => {
     const job = folderJob;
-    if (!job?.plan?.canBuild || job.phase !== 'review' || folderBuildRunningRef.current) return;
+    if (!job?.session || job.phase !== 'review' || folderBuildRunningRef.current) return;
+    if (folderIntake.current.slots <= 0) {
+      setErrorMsg(tRef.current('attach.max', { max: MAX_ATTACHMENTS }));
+      setFolderJob(null);
+      return;
+    }
     folderBuildRunningRef.current = true;
     const controller = new AbortController();
-    const plan = job.plan;
-    setFolderJob({ ...job, phase: 'building', controller });
+    const buildDraftKey = folderIntake.current.draftKey;
+    let archiveStorageId: string | undefined;
+    setFolderJob({ ...job, phase: 'building', controller, progress: { done: 0, total: job.plan?.includedBytes ?? 0 } });
     try {
-      const archive = await createArchive(plan.included.map(({ blob, path, size }) => ({
-        path, size, read: () => blob,
-      })), ATTACHMENT_FILE_LIMIT_BYTES, controller.signal, (done, total) => {
-        setFolderJob(current => current?.controller === controller ? { ...current, progress: { done, total } } : current);
+      const archive = await job.session.build({
+        signal: controller.signal,
+        onStorage(id) { archiveStorageId = id; },
+        onProgress(done, total) {
+          setFolderJob((current) => current?.session === job.session
+            ? { ...current, progress: { done, total } }
+            : current);
+        },
       });
-      const { addFiles, slots } = folderIntake.current;
-      if (controller.signal.aborted || !slots) {
-        await archive.discard();
-        if (!controller.signal.aborted) setErrorMsg(tRef.current('attach.max', { max: MAX_ATTACHMENTS }));
-      } else {
-        addFiles([new File([archive.blob], plan.archiveName, { type: 'application/zip' })], 'file', archive.storageId);
+      const intake = folderIntake.current;
+      if (!controller.signal.aborted && intake.draftKey === buildDraftKey) {
+        if (intake.slots > 0) {
+          intake.addFiles([archive], 'file', archiveStorageId);
+          archiveStorageId = undefined;
+        } else {
+          setErrorMsg(tRef.current('attach.max', { max: MAX_ATTACHMENTS }));
+        }
       }
-      setFolderJob(current => current?.controller === controller ? null : current);
+      setFolderJob(null);
     } catch (error) {
       if ((error as Error | null)?.name !== 'AbortError') setErrorMsg(tRef.current('folder.failed'));
-      setFolderJob(current => current?.controller === controller ? null : current);
+      setFolderJob(null);
     } finally {
+      if (archiveStorageId) void discardDraftArchive(archiveStorageId);
       folderBuildRunningRef.current = false;
     }
   }, [folderJob]);
@@ -1055,26 +1046,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     setDragOver(false);
     const dt = e.dataTransfer;
     const files = dt?.files;
-    const entries = Array.from(dt?.items ?? [], (item: DataTransferItem) => item.webkitGetAsEntry?.());
-    const directory = entries.find(entry => entry?.isDirectory) as FileSystemDirectoryEntry | undefined;
-    if (directory) {
-      if (!supportsArchive() || entries.length !== 1) {
-        setErrorMsg(t('archive.dropOne'));
-      } else if (!folderJobRef.current) {
-        const focused = document.activeElement;
-        folderReviewOpener.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
-        const controller = new AbortController();
-        const job: FolderJob = { phase: 'scanning', plan: null, scanIssues: [], progress: { done: 0, total: 0 }, controller };
-        folderJobRef.current = job;
-        setFolderJob(job);
-        void readDroppedFolder(directory, controller.signal).then(files => prepareFolderArchive(files, directory.name, [], controller)).catch(error => {
-          if (controller.signal.aborted) return;
-          setErrorMsg(error instanceof ArchiveEntryLimitError ? t('archive.tooMany', { max: MAX_ARCHIVE_ENTRIES }) : t('folder.readFailed'));
-          setFolderJob(current => current?.controller === controller ? null : current);
-        });
-      }
-      return;
-    }
     if (files && files.length > 0) {
       const first = files[0];
       const type = first.type.startsWith('image/')
@@ -1905,7 +1876,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 ref={directoryInputRef}
                 multiple
                 className="hidden"
-                data-testid="folder-input"
                 onChange={handleDirectorySelect}
                 {...({ webkitdirectory: '' } as Record<string, string>)}
               />
@@ -2158,7 +2128,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             isOpen={showAttachmentMenu}
             onFormatting={() => setShowFormat(true)}
             onClose={() => setShowAttachmentMenu(false)}
-            folderAvailable={supportsArchive() && draftReady && folderSupport !== 'none'}
+            folderAvailable={folderSupport !== 'none'}
             onSelectFolder={() => void pickFolder()}
             onSelectType={(type) => {
               // Trigger the matching hidden input in ChatView
@@ -2187,7 +2157,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         progress={folderJob?.progress ?? { done: 0, total: 0 }}
         onConfirm={() => void confirmFolderArchive()}
         onCancel={cancelFolderArchive}
-        returnFocusTo={() => folderReviewOpener.current?.isConnected ? folderReviewOpener.current : plusButtonRef.current}
       />
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <ConfirmSheet

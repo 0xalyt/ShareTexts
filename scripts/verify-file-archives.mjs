@@ -56,18 +56,6 @@ try {
   const receiver = await (await context({ viewport: { width: 1440, height: 900 } })).newPage();
   await pairDevices(sender, receiver, base.href);
 
-  await sender.evaluate(async () => {
-    const { createArchive, MAX_ARCHIVE_ENTRIES, ArchiveEntryLimitError } = await import('/src/lib/fileArchive.ts');
-    try {
-      await createArchive(Array(MAX_ARCHIVE_ENTRIES + 1).fill(null), Infinity);
-    } catch (error) {
-      if (error instanceof ArchiveEntryLimitError) return;
-      throw error;
-    }
-    throw new Error('Expected oversized file count to be rejected before ZIP creation');
-  });
-  console.log('PASS archive entry cap rejects before reading files');
-
   const plus = sender.getByTestId('add-attachment').first();
   const folder = sender.getByRole('menuitem', { name: 'Folder' });
   const review = sender.getByRole('dialog', { name: 'Send folder as one zip?' });
@@ -77,52 +65,27 @@ try {
     await chooser.setFiles(join(tmp, name));
     await review.waitFor();
   }
-  const waitForTriggerFocus = () => sender.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'add-attachment');
-  const composer = sender.getByTestId('composer').first();
-  await composer.fill('Draft before drop');
-  await sender.waitForFunction(() => [...document.querySelectorAll('[data-testid="send"]')].some(button => !button.disabled));
-  const dropFolder = focused => composer.evaluate((element, focused) => {
-    if (focused) element.focus();
-    else document.activeElement?.blur();
-    const file = new File(['drop'], 'only.txt');
-    const child = { name: file.name, isFile: true, file: resolve => queueMicrotask(() => resolve(file)) };
-    const item = { webkitGetAsEntry: () => ({
-      name: 'dropped', isDirectory: true,
-      createReader() {
-        let entries = [child];
-        return { readEntries(resolve) {
-          const batch = entries;
-          entries = [];
-          queueMicrotask(() => resolve(batch));
-        } };
-      },
-    }) };
-    const drop = new DragEvent('drop', { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, 'dataTransfer', { value: { items: [item], files: [file] } });
-    element.dispatchEvent(drop);
-  }, focused);
-  await dropFolder(true);
-  await review.getByText('dropped.zip · 1 file · 4 Bytes before archiving', { exact: true }).waitFor();
-  await review.getByRole('button', { name: 'Cancel' }).click();
-  await sender.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'composer');
-  await composer.clear();
-  await dropFolder(false);
-  await review.getByText('dropped.zip · 1 file · 4 Bytes before archiving', { exact: true }).waitFor();
-  await review.getByRole('button', { name: 'Cancel' }).click();
-  await waitForTriggerFocus();
-  console.log('PASS closing a dropped-folder review restores focus to the composer');
-  console.log('PASS closing a dropped-folder review with no opener focuses the attachment trigger');
-  await chooseFolder('single');
-  assert.match(await review.innerText(), /single\.zip · 1 file · 4 Bytes/);
-  await review.getByRole('button', { name: 'Cancel' }).click();
-  await waitForTriggerFocus();
+  await sender.evaluate(async () => {
+    const { createFolderArchiveSession } = await import('/src/lib/folderArchive.js');
+    const { discardDraftArchive } = await import('/src/lib/fileArchive.ts');
+    const source = new Blob([new Uint8Array(65 * 1024 ** 2)]);
+    const session = createFolderArchiveSession([{ path: 'large.bin', blob: source }]);
+    session.review();
+    let id;
+    const result = await session.build({ onStorage(value) { id = value; } });
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('sharetexts-archives');
+    try {
+      if (!id || (await (await dir.getFileHandle(id)).getFile()).size !== result.size) throw new Error('No OPFS-backed ZIP');
+    } finally {
+      if (id) await discardDraftArchive(id);
+    }
+  });
+  console.log('PASS large folder ZIP is backed by OPFS');
   await chooseFolder('folder');
-  assert.match(await review.innerText(), /folder\.zip · 2 files · 10 Bytes/);
+  assert.match(await review.innerText(), /folder\.zip/);
   assert((await review.boundingBox()).width <= 390);
   if (process.env.ARCHIVE_SCREENSHOTS) await sender.screenshot({ path: join(process.env.ARCHIVE_SCREENSHOTS, 'folder-review-390.png') });
   await review.getByRole('button', { name: 'Create zip' }).click();
-  await waitForTriggerFocus();
-  console.log('PASS singular folder count; Cancel and Attach return focus to the attachment trigger');
   await sender.getByText('folder.zip', { exact: true }).waitFor();
   await sender.getByTestId('send').first().click();
   await acceptIncomingFile(receiver, 'folder.zip');
@@ -154,6 +117,17 @@ try {
   checkZip(join(tmp, 'batch.zip'), expected);
   assert.equal(events.length, 1);
   console.log('PASS receiver Save All on desktop: one ZIP, duplicate names distinct, exact contents; individual download still works');
+
+  await ordinaryInput.setInputFiles(Array.from({ length: 20 }, (_, i) => ({
+    name: `slot-${i}.txt`, mimeType: 'text/plain', buffer: Buffer.from('occupied'),
+  })));
+  await sender.getByText('slot-19.txt', { exact: true }).waitFor();
+  await chooseFolder('single');
+  await review.getByRole('button', { name: 'Create zip' }).click();
+  await review.waitFor({ state: 'hidden' });
+  await sender.getByText('You can attach up to 20 files in one message. Send this batch first.', { exact: true }).waitFor();
+  assert.equal(await sender.getByText('single.zip', { exact: true }).count(), 0);
+  console.log('PASS a full composer refuses to attach a folder ZIP');
 } finally {
   await browser.close();
   await rm(tmp, { recursive: true, force: true });

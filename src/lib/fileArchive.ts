@@ -1,10 +1,10 @@
-export const MAX_ARCHIVE_ENTRIES = 10_000;
-const MAX_BLOB_BYTES = 64 * 1024 ** 2;
+const MAX_ARCHIVE_ENTRIES = 10_000;
+export const MAX_BLOB_BYTES = 64 * 1024 ** 2;
 const ARCHIVE_DIR = 'sharetexts-archives';
 const TEMP_LIFETIME = 24 * 60 * 60_000;
 
 class ArchiveLimitError extends Error {}
-export class ArchiveEntryLimitError extends Error {}
+class ArchiveEntryLimitError extends Error {}
 
 export function supportsArchive() {
   return typeof ReadableStream === 'function' && typeof Blob.prototype.stream === 'function'
@@ -20,10 +20,6 @@ type ArchiveEntry = {
 function safeSegment(segment: string) {
   const clean = segment.replace(/[<>:"\\|?*\x00-\x1F\x7F]/g, '_').replace(/[. ]+$/, '') || '_';
   return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(clean) ? '_' + clean : clean;
-}
-
-export function archiveName(name: string) {
-  return safeSegment(name.replace(/\//g, '_')).slice(0, 240) + '.zip';
 }
 
 function nameEntries(entries: ArchiveEntry[]) {
@@ -76,6 +72,13 @@ export async function discardDraftArchive(id: string) {
   } catch { /* Already removed or local storage is unavailable. */ }
 }
 
+export async function createArchiveBacking() {
+  const dir = await openArchiveDir();
+  const id = Date.now() + '-' + crypto.randomUUID();
+  const handle = await dir.getFileHandle(id, { create: true });
+  return { id, handle, discard: () => dir.removeEntry(id).catch(() => {}) };
+}
+
 export async function createArchive(entries: ArchiveEntry[], limit: number, signal?: AbortSignal, onProgress?: (done: number, total: number) => void) {
   if (entries.length > MAX_ARCHIVE_ENTRIES) throw new ArchiveEntryLimitError();
   const { makeZip, predictLength } = await import('client-zip');
@@ -108,10 +111,7 @@ export async function createArchive(entries: ArchiveEntry[], limit: number, sign
     if (BigInt(blob.size) !== size) throw new Error('Incomplete archive');
     return { blob, storageId: undefined, discard: () => Promise.resolve() };
   }
-  const dir = await openArchiveDir();
-  const id = Date.now() + '-' + crypto.randomUUID();
-  const handle = await dir.getFileHandle(id, { create: true });
-  const discard = () => dir.removeEntry(id).catch(() => {});
+  const { id, handle, discard } = await createArchiveBacking();
   try {
     const writable = await handle.createWritable();
     await stream.pipeTo(writable, { signal });

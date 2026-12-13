@@ -56,7 +56,6 @@ try {
   await pairDevices(A, B, BASE);
   const composer = A.getByTestId('composer').first();
   const send = A.getByTestId('send').first();
-  const fileInput = A.locator('input[type="file"]:not([accept]):not([webkitdirectory])');
   await composer.waitFor({ timeout: 15000 });
 
   // The dark lens has its own box-shadow; it must not erase keyboard focus.
@@ -200,7 +199,7 @@ try {
     `bottom ${before.bottom.toFixed(1)} → ${after.bottom.toFixed(1)}`);
 
   // Revealing an already-visible file must not manufacture a reading position.
-  await fileInput.setInputFiles({
+  await A.locator('input[type="file"]').last().setInputFiles({
     name: 'noop-reveal.txt', mimeType: 'text/plain', buffer: Buffer.from('Already in view'),
   });
   await send.click();
@@ -242,7 +241,7 @@ try {
   // Accepted sends release their accessories in the same handoff, not after
   // an exit queue. Every staged item starts visible in its one parent reveal.
   await composer.fill('https://example.com/batch-handoff');
-  await fileInput.setInputFiles(['one', 'two', 'three'].map(name => ({
+  await A.locator('input[type="file"]').last().setInputFiles(['one', 'two', 'three'].map(name => ({
     name: `${name}.txt`, mimeType: 'text/plain', buffer: Buffer.from(name),
   })));
   const previews = A.getByTestId('staged-attachment');
@@ -270,7 +269,7 @@ try {
   const thread = A.locator('.room-scroll.h-full');
   await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   await composer.fill('Batch scroll handoff');
-  await fileInput.setInputFiles(Array.from({ length: 4 }, (_, i) => fixtureFile(
+  await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 4 }, (_, i) => fixtureFile(
     `scroll-${i}.bin`, i === 0 ? Buffer.alloc(32 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
   )));
   await send.click();
@@ -325,7 +324,7 @@ try {
   for (const width of [1280, 320]) {
     await A.setViewportSize({ width, height: 800 });
     await B.setViewportSize({ width, height: 800 });
-    await fileInput.setInputFiles({
+    await A.locator('input[type="file"]').last().setInputFiles({
       name: 'corner-control.txt', mimeType: 'text/plain', buffer: Buffer.from('preview'),
     });
     const remove = A.getByTestId('staged-attachment').getByRole('button');
@@ -373,7 +372,7 @@ try {
   const recipientComposer = D.getByTestId('composer').first();
   const ordinaryPlaceholder = await recipientComposer.getAttribute('placeholder');
   const gateName = 'completion-gate.bin';
-  await C.locator('input[type="file"]:not([accept]):not([webkitdirectory])').setInputFiles(
+  await C.locator('input[type="file"]').last().setInputFiles(
     fixtureFile(gateName, Buffer.alloc(48 * 1024 * 1024, 1)),
   );
   await C.getByTestId('send').first().click();

@@ -36,7 +36,6 @@ export function FolderArchiveSheet({
   progress,
   onConfirm,
   onCancel,
-  returnFocusTo,
 }: {
   open: boolean;
   phase: FolderArchivePhase;
@@ -45,9 +44,8 @@ export function FolderArchiveSheet({
   progress: { done: number; total: number };
   onConfirm: () => void;
   onCancel: () => void;
-  returnFocusTo: () => HTMLElement | null;
 }) {
-  const { t, tCount } = useI18n();
+  const { t } = useI18n();
   const reducedMotion = useMotionPreference();
   const building = phase === 'building';
   const scanning = phase === 'scanning';
@@ -60,7 +58,6 @@ export function FolderArchiveSheet({
     <Sheet
       open={open}
       onClose={onCancel}
-      returnFocusTo={returnFocusTo}
       label={t('folder.title')}
       maxWidth={420}
       z={100}
@@ -89,7 +86,6 @@ export function FolderArchiveSheet({
                   <p className="mt-0.5 text-[16px] font-medium text-apple-ink dark:text-white tnum">{formatBytes(plan.sourceBytes)}</p>
                 </div>
               </div>
-              <p className="sr-only">{tCount('archive.summary', plan.sourceFileCount, { name: plan.archiveName, size: formatBytes(plan.sourceBytes) })}</p>
               <p className="text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">
                 {t('folder.archiveSummary', { name: plan.archiveName, size: formatBytes(plan.estimatedArchiveBytes) })}
               </p>
