@@ -493,8 +493,6 @@
         "unwrapFromInviter"
       ],
       "src/lib/circle/pqc.ts": [
-        "KEM_CIPHERTEXT_BYTES",
-        "KEM_PUBLIC_BYTES",
         "KEM_SECRET_BYTES",
         "KEM_SHARED_BYTES"
       ],
@@ -513,8 +511,7 @@
         "INFO_ITEM",
         "INFO_SAS",
         "INFO_WRAP_V2",
-        "INFO_WRAP",
-        "SAS_TABLE"
+        "INFO_WRAP"
       ],
       "src/lib/circle/store.ts": [
         "getWrapKey",
