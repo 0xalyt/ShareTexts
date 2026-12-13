@@ -215,10 +215,11 @@ function selectedTextWithin(root: EventTarget | null): string {
   if (!sel || sel.isCollapsed) return '';
   const text = sel.toString();
   if (!text) return '';
-  if (sel.anchorNode && root.contains(sel.anchorNode) && sel.focusNode && root.contains(sel.focusNode)) {
-    return text;
-  }
-  return '';
+  const intersects =
+    (typeof sel.containsNode === 'function' && sel.containsNode(root, true)) ||
+    Boolean(sel.anchorNode && root.contains(sel.anchorNode)) ||
+    Boolean(sel.focusNode && root.contains(sel.focusNode));
+  return intersects ? text : '';
 }
 
 /**
