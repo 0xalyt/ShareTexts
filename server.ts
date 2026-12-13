@@ -1342,15 +1342,47 @@ io.on('connection', (socket) => {
     });
   };
 
-  safeOn('create_room', (payload: { pid?: unknown } | undefined, cb?: (...args: any[]) => void) => {
+  safeOn('create_room', (payload: { pid?: unknown; roomId?: unknown; secret?: unknown } | undefined, cb?: (...args: any[]) => void) => {
     const cbFn = typeof payload === 'function' ? payload : cb;
     if (typeof cbFn !== 'function') return;
     if (limited(ip, createAttempts, 20, 60 * 1000)) {
       return cbFn({ success: false, error: 'Too many sessions. Try again shortly.' });
     }
 
-    const roomId = crypto.randomUUID();
-    const secret = new OTPAuth.Secret({ size: 16 }).base32;
+    const req = typeof payload === 'object' && payload !== null ? payload : undefined;
+    const reqRoomId = typeof req?.roomId === 'string' && /^[0-9a-f-]{36}$/i.test(req.roomId) ? req.roomId : null;
+    const reqSecret = typeof req?.secret === 'string' && /^[A-Z2-7]{16,64}$/i.test(req.secret) ? req.secret : null;
+    const pidRaw = req?.pid;
+    const selfId = typeof pidRaw === 'string' && /^[0-9a-f-]{36}$/i.test(pidRaw)
+      ? pidRaw
+      : crypto.randomUUID();
+
+    if (reqRoomId) {
+      const existing = rooms.get(reqRoomId);
+      if (existing) {
+        if (reqSecret && secretMatches(existing.secret, reqSecret)) {
+          // Idempotent retry of a lost create_room ack — re-seat on the
+          // existing room without double-counting rooms.confirmed_created.
+          const seat = existing.participants.get(selfId);
+          if (seat) {
+            if (seat.socketId && seat.socketId !== socket.id) existing.activePeers.delete(seat.socketId);
+            seat.socketId = socket.id;
+          } else {
+            existing.participants.set(selfId, { id: selfId, socketId: socket.id, name: 'Creator', platform: platformLabel, joinedAt: Date.now() });
+            existing.rosterSeq++;
+          }
+          existing.activePeers.add(socket.id);
+          existing.lastActive = Date.now();
+          socketRoomsById.set(existing.id, selfId);
+          socket.join(existing.id);
+          return cbFn({ success: true, roomId: existing.id, secret: existing.secret, createdAt: existing.codeAnchor, stayConnected: false, participantId: selfId, myParticipantId: selfId, roster: { participants: rosterList(existing), seq: existing.rosterSeq } });
+        }
+        return cbFn({ success: false, code: 'ROOM_EXISTS', error: 'Room already exists.' });
+      }
+    }
+
+    const roomId = reqRoomId ?? crypto.randomUUID();
+    const secret = reqSecret ?? new OTPAuth.Secret({ size: 16 }).base32;
 
     const room: Room = {
       id: roomId,
@@ -1362,10 +1394,6 @@ io.on('connection', (socket) => {
       participants: new Map(),
       rosterSeq: 1,
     };
-    const pidRaw = (payload as { pid?: unknown })?.pid;
-    const selfId = typeof pidRaw === 'string' && /^[0-9a-f-]{36}$/i.test(pidRaw)
-      ? pidRaw
-      : crypto.randomUUID();
     room.participants.set(selfId, { id: selfId, socketId: socket.id, name: 'Creator', platform: platformLabel, joinedAt: room.createdAt });
     socketRoomsById.set(roomId, selfId);
     rooms.set(roomId, room);
