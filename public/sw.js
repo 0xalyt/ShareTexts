@@ -16,29 +16,38 @@
 const CACHE = 'sharetexts-v33';
 const SHARE_CACHE = 'sharetexts-share-inbox-v1';
 
+function shareRejection(reason = '1') {
+  return Response.redirect(self.location.origin + '/?share_error=' + reason, 303);
+}
+
 async function receiveShare(request) {
+  const form = await request.formData();
+  const files = form.getAll('files').filter(f => f instanceof File && f.name);
+  // Bound local staging. Larger files can still be picked in the app.
+  if (files.length > 20 || files.reduce((n, f) => n + f.size, 0) > 100 * 1024 * 1024) return shareRejection('limit');
+  const text = [...new Set(['share_title', 'share_text', 'share_url']
+    .flatMap(key => form.getAll(key))
+    .filter(value => typeof value === 'string' && value.trim())
+    .map(value => value.trim()))].join('\n');
+  // The transfer needs at least one chunk per file.
+  if (files.some(file => file.size === 0) || (!files.length && !text)) return shareRejection();
+
   let cache;
   const id = crypto.randomUUID();
   const base = self.location.origin + '/__share/' + id + '/';
   try {
     cache = await caches.open(SHARE_CACHE);
     // Sweep abandoned handoffs on the next share, not the app-shell cache.
-    for (const key of await cache.keys()) {
+    const keys = await cache.keys();
+    for (const key of keys) {
       if (!key.url.endsWith('/meta')) continue;
-      const meta = await (await cache.match(key)).json();
-      if (Date.now() - meta.at < 10 * 60_000) continue;
+      const meta = await cache.match(key);
+      if (!meta) continue;
+      const at = await meta.json().then(value => value?.at, () => null);
+      if (Number.isFinite(at) && Date.now() - at < 10 * 60_000) continue;
       const prefix = key.url.slice(0, -4);
-      await Promise.all((await cache.keys()).filter(r => r.url.startsWith(prefix)).map(r => cache.delete(r)));
+      await Promise.all(keys.filter(r => r.url.startsWith(prefix)).map(r => cache.delete(r)));
     }
-    const form = await request.formData();
-    const files = form.getAll('files').filter(f => f instanceof File && f.name);
-    // Bound local staging. Larger files can still be picked in the app.
-    if (files.length > 20 || files.reduce((n, f) => n + f.size, 0) > 100 * 1024 * 1024) throw new Error('Too large');
-    // The transfer protocol needs at least one chunk. Fail this handoff
-    // honestly instead of leaving the other device waiting forever.
-    if (files.some(file => file.size === 0)) throw new Error('Empty file');
-    const text = [...new Set(['share_title', 'share_text', 'share_url'].map(k => form.get(k)).filter(v => typeof v === 'string' && v.trim()).map(v => v.trim()))].join('\n');
-    if (!files.length && !text) throw new Error('Empty share');
     const writes = await Promise.allSettled(files.map((f, i) => cache.put(base + i, new Response(f))));
     if (writes.some(result => result.status === 'rejected')) throw new Error('Share storage unavailable');
     await cache.put(base + 'meta', new Response(JSON.stringify({ at: Date.now(), text, files: files.map(f => ({ name: f.name, type: f.type })) }), { headers: { 'content-type': 'application/json' } }));
@@ -47,7 +56,7 @@ async function receiveShare(request) {
     try {
       if (cache) await Promise.all((await cache.keys()).filter(r => r.url.startsWith(base)).map(r => cache.delete(r)));
     } catch { /* Storage failure must still reach the recovery message. */ }
-    return Response.redirect(self.location.origin + '/?share_error=1', 303);
+    return shareRejection();
   }
 }
 const SHELL = [
@@ -141,7 +150,7 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method === 'POST' && new URL(request.url).origin === self.location.origin && new URL(request.url).pathname === '/share-target') {
-    event.respondWith(receiveShare(request).catch(() => Response.redirect(self.location.origin + '/?share_error=1', 303)));
+    event.respondWith(receiveShare(request).catch(() => shareRejection()));
     return;
   }
   if (request.method !== 'GET') return;

@@ -39,6 +39,7 @@ import { fmtTime } from '../lib/format';
 import type { I18nApi } from '../lib/i18n';
 import { ChatMessage, Attachment } from '../types';
 import { partialFileDelivery } from '../lib/recipientState';
+import { canSystemShare, trySystemShare } from '../lib/systemShare';
 import { looksLikeStructuredText, maxLineLength, sliceAtGraphemeBoundary, hasStrongRtl } from '../lib/textFidelity';
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
 import { pureLinkUrl } from '../lib/linkUrl';
@@ -635,9 +636,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         window.setTimeout(() => setShared(false), 2000);
       } catch (e) {
         // AbortError means the sheet was dismissed or no target was available.
-        // Neither case is a failed byte transfer, so nothing falls back or
-        // claims success. Other rejections leave Download as the honest path.
-        if ((e as Error)?.name !== 'AbortError') downloadInstead();
+        // Leave Download explicit when the sheet is dismissed or unavailable.
+        const name = (e as Error | null)?.name;
+        if (name !== 'AbortError' && name !== 'NotAllowedError') downloadInstead();
       }
     };
 
@@ -681,6 +682,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       downloadInstead();
     }
   };
+  const textShare = linkUrl ? { url: linkUrl } : { text: msg.text };
   // Text-only message — a clean bubble with an in-bubble footer.
   // Psychology: messages from me feel "sent" (blue, right-aligned, tight),
   // messages from partner feel "received" (white, left-aligned, warm).
@@ -716,8 +718,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           onReact={(emoji) => reactToMessage(msg.id, emoji)}
           onCopy={() => { void handleCopy(msg.text); }}
           onSave={a?.url ? () => handleDownload(a.url as string, a.name) : undefined}
-          onShare={typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-            ? () => { void navigator.share({ text: msg.text }).catch(() => {}); }
+          onShare={canSystemShare(textShare)
+            ? () => { void trySystemShare(textShare).then(handled => { if (!handled) void handleCopy(msg.text); }); }
             : undefined}
           onSelect={() => onLongPressStart?.(msg.id)}
           onDelete={() => deleteLocalMessage(msg.id)}
@@ -1155,7 +1157,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
                     {fileSharePlan.shareable && (
-                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
+                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} viaClick compact onBlue={isMe} testId="transfer-share" />
                     )}
                     <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>

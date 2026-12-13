@@ -10,6 +10,8 @@ const Share = Share2;
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { useTriggerOrigin } from '../lib/useTriggerOrigin';
+import { canSystemShare, trySystemShare } from '../lib/systemShare';
+import { copyText } from '../lib/clipboard';
 
 // ---------------------------------------------------------------------------
 // ShareMenu — one share action, four honest exits.
@@ -74,6 +76,7 @@ export function ShareMenu({
   const [done, setDone] = useState<'link' | 'code' | null>(null);
   const menuId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const copyLinkRef = useRef<HTMLButtonElement>(null);
   // The panel grows out of the share button, not out of its own middle.
   const { panelRef, origin } = useTriggerOrigin(open, triggerRef);
 
@@ -89,33 +92,20 @@ export function ShareMenu({
   }, [open]);
 
   const copy = async (text: string, which: 'link' | 'code') => {
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Clipboard refused (insecure context / permission) — the old
-      // textarea trick, so the row still tells the truth.
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); } catch { /* nothing else to try */ }
-      document.body.removeChild(ta);
-    }
+    if (!text || !await copyText(text)) return;
     setDone(which);
     setTimeout(() => setDone(null), 1800);
   };
 
+  const shareData = { title: 'ShareTexts', url };
   const nativeShare = async () => {
-    setOpen(false);
-    if (typeof navigator.share === 'function') {
-      try { await navigator.share({ title: 'ShareTexts', url }); } catch { /* user closed the sheet */ }
+    if (await trySystemShare(shareData)) {
+      setOpen(false);
+      triggerRef.current?.focus();
     } else {
-      void copy(url, 'link');
+      copyLinkRef.current?.focus();
     }
   };
-
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   // The rail: destination cells, only the ones that can actually work.
   type Cell = { id: 'code' | 'share' | 'qr'; label: string; icon: React.ReactNode; onClick: () => void };
@@ -128,10 +118,10 @@ export function ShareMenu({
           onClick: () => { void copy(code, 'code'); },
         }]
       : []),
-    ...(canNativeShare
+    ...(url && canSystemShare(shareData)
       ? [{
           id: 'share' as const,
-          label: t('action.share'),
+          label: t('action.systemShare'),
           icon: <Share />,
           onClick: () => { void nativeShare(); },
         }]
@@ -229,6 +219,7 @@ export function ShareMenu({
 
             {/* bordered footer — Copy link, the original's bottom action */}
             <button
+              ref={copyLinkRef}
               type="button"
               role="menuitem"
               onClick={() => { void copy(url, 'link'); }}
