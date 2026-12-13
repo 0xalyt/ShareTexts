@@ -13,7 +13,7 @@ import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
 import { hexOf } from '../binaryUtils';
 import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
-import { createTrackedObjectUrl } from '../objectUrlBlobs';
+import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../objectUrlBlobs';
 import type { CreateResult, FileInitResult, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
 
 /** Per-space human code, remembered so the creator can re-show it. */
@@ -345,7 +345,7 @@ export async function downloadItem(spaceId: string, item: SpaceItem): Promise<st
     } catch { /* preview-only use (SSR/tests) — keep the URL alive */ }
   }
   // Give the browser a beat to start the download before revoking.
-  setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  setTimeout(() => revokeTrackedObjectUrl(url), 120_000);
   return url;
 }
 
