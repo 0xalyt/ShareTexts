@@ -182,7 +182,7 @@ function installWebShareProbe() {
         active: navigator.userActivation?.isActive ?? null,
         file: file ? { name: file.name, type: file.type, size: file.size } : null,
       });
-      return Boolean(file && file.type === 'text/plain');
+      return Boolean(data?.text || (file && file.type === 'text/plain'));
     },
   });
   Object.defineProperty(Navigator.prototype, 'share', {
@@ -196,8 +196,8 @@ function installWebShareProbe() {
         text: data?.text ?? null,
         file: file ? { name: file.name, type: file.type, size: file.size } : null,
       });
-      if (window.__webShareProbe.shareMode === 'not-allowed') {
-        return Promise.reject(new DOMException('activation expired', 'NotAllowedError'));
+      if (window.__webShareProbe.shareMode === 'data-error') {
+        return Promise.reject(new DOMException('Share target failed', 'DataError'));
       }
       if (window.__webShareProbe.shareMode === 'abort') {
         return Promise.reject(new DOMException('sheet dismissed', 'AbortError'));
@@ -309,7 +309,7 @@ try {
   await acceptIncomingFile(receiver, fallbackFile.name);
   const fallbackRow = receiver.locator('[data-transfer-message]').filter({ hasText: fallbackFile.name }).last();
   await fallbackRow.getByTestId('transfer-share').waitFor();
-  await receiver.evaluate(() => { window.__webShareProbe.shareMode = 'not-allowed'; });
+  await receiver.evaluate(() => { window.__webShareProbe.shareMode = 'data-error'; });
   const downloadPromise = receiver.waitForEvent('download', { timeout: 5000 });
   await fallbackRow.getByTestId('transfer-share').click();
   const download = await downloadPromise;
