@@ -26,9 +26,9 @@ export const CIRCLE = process.env.CIRCLE_URL || process.env.VITE_SIGNALING_URL |
 export async function startDevServer(port, label) {
   mkdirSync('audit/tmp', { recursive: true });
   const logFd = openSync(`audit/tmp/${label}-server.log`, 'a');
-  const server = spawn('npm', ['run', 'dev'], {
-    shell: true,
-    env: { ...process.env, PORT: String(port), VITE_SIGNALING_URL: CIRCLE },
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--port', String(port), '--strictPort'], {
+    detached: process.platform !== 'win32',
+    env: { ...process.env, VITE_CI_LOCAL_WORKER: '1', VITE_SIGNALING_URL: CIRCLE },
     stdio: ['ignore', logFd, logFd],
   });
   const BASE = `http://localhost:${port}`;
@@ -46,7 +46,7 @@ export async function startDevServer(port, label) {
   let up = false;
   for (let i = 0; i < 90 && !up; i += 1) {
     try {
-      const res = await fetch(BASE, { signal: AbortSignal.timeout(2500) });
+      const res = await fetch(`${BASE}/test-shell.html`, { signal: AbortSignal.timeout(2500) });
       up = res.ok;
     } catch {
       /* not yet */
