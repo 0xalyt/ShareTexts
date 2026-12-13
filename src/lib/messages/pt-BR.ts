@@ -69,7 +69,7 @@ const pt: Dict = {
   "home.trust.layer.transport.job": "Canal de dados WebRTC ou retransmissão criptografada",
   "home.trust.layer.discovery.name": "Descoberta",
   "home.trust.layer.discovery.job": "Códigos, QR, Nearby e links",
-  "home.trust.aes.caption": "Criptografia autenticada para cada bloco.",
+  "home.trust.aes.caption": "Criptografia autenticada durante transferências em salas ao vivo.",
   "home.trust.pq.caption": "Encapsulamento híbrido de chaves para o pareamento Circle.",
   "home.trust.zk.caption": "O servidor não pode ler o texto cifrado do Circle.",
 
@@ -966,7 +966,7 @@ const pt: Dict = {
   "home.faq.q4": "Meu aparelho funciona?",
   "home.faq.a4": "Qualquer celular, tablet, notebook ou computador com Chrome, Edge, Firefox, Safari ou Samsung Internet atualizados. WebRTC é o único requisito.",
   "home.faq.q5": "Onde posso usar?",
-  "home.faq.a5": "Em qualquer lugar onde os dois aparelhos tenham navegador. No mesmo Wi-Fi a conexão é direta; em redes diferentes usa um relay, então funciona fora de casa também.",
+  "home.faq.a5": "Os dois dispositivos precisam de navegador e acesso à internet. O ShareTexts conecta os dispositivos diretamente quando possível. Caso contrário, os dados passam pelo servidor.",
   "home.faq.more": "Leia o guia",
 
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
