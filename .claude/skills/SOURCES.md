@@ -75,6 +75,7 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | marketing-psychology | https://github.com/coreyhaines31/marketingskills — `skills/marketing-psychology` | MIT | `64d38bd2457a813a7c8db1f2f7d0a0cd87bdecb1` |
 | ink-taste | https://github.com/keshav-exe/taste (`@kshv/taste@1.0.1`) + studio copy `https://taste.kshv.me/studio/ink?t=9ZrBQ0wM` | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
 | taste | https://github.com/keshav-exe/taste — `skills/taste` (companion required by `ink-taste`) | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
+| refactoring-ui, ios-hig-design, web-typography, top-design, steve-jobs-design-review | https://github.com/wondelai/skills — UI craft & Apple HIG subset | MIT | `436074a61568d7805e94607bdedec4a73784a6da` |
 
 ## Asset exclusions
 
@@ -109,6 +110,7 @@ Upstream manifests are unchanged. Folders were renamed to match their frontmatte
 ## Removed after review
 
 - last30days: removed (re-verified at v4.10.0, `2f6d2437a734eb96b99efe5e6f6ae3c86ac461f7`) because it reads X/Reddit browser cookies, sends search queries (and, for person runs, names/emails) to third-party APIs, and writes credentials to `~/.config/last30days/.env` and the OS keychain. Install it per user if wanted: https://github.com/mvanhorn/last30days-skill
+- wondelai/skills (47 remaining folders): omitted B2B outbound sales, pricing/monetization, team-management, generic business/org metaskills, and overlapping code/system book summaries; ShareTexts is a free consumer web app and already vendors dedicated code/testing/architecture skills.
 
 ## Local edits
 
