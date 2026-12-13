@@ -783,9 +783,9 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
     if (pm.isDestroyed()) return;
     this.pruneEarly();
     const targetPeer = peerId ?? pm.boundId ?? undefined;
+    let fallbackFrom: string | null = null;
     if (this.earlySignals.length) {
       const remaining: typeof this.earlySignals = [];
-      let fallbackFrom: string | null = null;
       for (const entry of this.earlySignals) {
         let matches = false;
         if (targetPeer) {
@@ -805,9 +805,13 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
     if (this.earlyRelays.length) {
       const remaining: typeof this.earlyRelays = [];
       for (const entry of this.earlyRelays) {
-        const matches = targetPeer
-          ? (entry.from === targetPeer || (!entry.from && entry.data instanceof ArrayBuffer && this.classicBinaryTarget() === pm))
-          : (this.fallback === pm && this.links.size === 0 && !entry.from);
+        let matches = false;
+        if (targetPeer) {
+          matches = entry.from === targetPeer || (!entry.from && entry.data instanceof ArrayBuffer && this.classicBinaryTarget() === pm);
+        } else if (this.fallback === pm && this.links.size === 0) {
+          if (fallbackFrom === null && entry.from) fallbackFrom = entry.from;
+          matches = !entry.from || entry.from === fallbackFrom;
+        }
         if (matches && !pm.isDestroyed()) {
           if (this.recordSeq(entry.s)) void pm.acceptRelay(entry.data);
         } else {
