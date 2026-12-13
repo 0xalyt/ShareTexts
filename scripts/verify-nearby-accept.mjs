@@ -19,6 +19,23 @@ try {
         contexts.push(context);
         await context.route(/workers\.dev/, route => route.abort());
         await context.routeWebSocket(/workers\.dev/, route => route.close());
+        if (index === 1) await context.routeWebSocket(url => url.pathname === '/lobby', route => {
+          const server = route.connectToServer();
+          let holdLists = true;
+          let latestList;
+          server.onMessage(message => {
+            let event;
+            try { event = JSON.parse(String(message)).event; } catch { /* binary/heartbeat */ }
+            if (holdLists && event === 'presence_list') { latestList = message; return; }
+            route.send(message);
+            if (holdLists && event === 'presence_invitation') {
+              setTimeout(() => {
+                holdLists = false;
+                if (latestList) { try { route.send(latestList); } catch { /* context closed */ } }
+              }, 350);
+            }
+          });
+        });
         await context.addInitScript(({ index, run }) => {
           if (location.protocol !== 'http:') return;
           localStorage.setItem('sharetext.deviceName', `Accept ${index === 0 ? 'A' : 'B'} ${run}`);
@@ -54,6 +71,9 @@ try {
       await a.getByTestId('nearby-detect-primary').press('Enter');
       const incoming = b.getByTestId('nearby-detect-overlay');
       await incoming.waitFor({ state: 'visible' });
+      await delay(450);
+      assert.equal(await incoming.isVisible(), true, 'a valid incoming invitation survives a delayed sender presence list');
+      assert.equal(await incoming.evaluate(el => el.closest('[inert]') === null), true, 'the acceptance dialog must not already be exiting');
       await incoming.locator('..').click({ position: { x: 8, y: 8 }, button: 'right' });
       await delay(250);
       assert.equal(await incoming.isVisible(), true, 'opening the backdrop context menu must not decline');

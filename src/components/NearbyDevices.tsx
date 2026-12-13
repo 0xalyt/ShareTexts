@@ -359,14 +359,14 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     productEvent('product.method_nearby');
   }, [autoOn, presenceHidden, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice]);
 
-  // The device the overlay is about went away (tab closed, withdrew): the
-  // overlay follows reality instead of pointing at a ghost.
+  // Discovery previews follow the list. Incoming requests follow their
+  // server-issued expiry: a coalesced list may not include the sender yet.
   useEffect(() => {
-    if (!overlayTarget) return;
+    if (!overlayTarget || overlayMode === 'incoming') return;
     if (devices.some(d => d.id === overlayTarget.id)) return;
     setOverlayTarget(null);
     setOverlayBusy(false);
-  }, [devices, overlayTarget]);
+  }, [devices, overlayTarget, overlayMode]);
 
   // The suggestion strip follows reality too: a device that withdrew leaves no
   // strip behind pointing at nothing.
