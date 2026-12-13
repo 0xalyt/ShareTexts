@@ -234,6 +234,16 @@ export function startTextDragOut(
   const dt = e.dataTransfer;
   if (!dt) return false;
 
+  // Preserve the browser's native payload when it already populated the drag
+  // (e.g. single/multi-message text selection or dragging an <a href> link).
+  const existingPlain = dt.getData('text/plain');
+  const existingUri = dt.getData('text/uri-list');
+  if (existingPlain || existingUri) {
+    markInternalDragStart();
+    dt.effectAllowed = 'copy';
+    return true;
+  }
+
   const selected = selectedTextWithin(e.currentTarget);
   const text = selected || options.text || options.url || '';
   if (!text) return false;
