@@ -112,7 +112,7 @@ html.dark {
 }
 
 body {
-  font-family: var(--st-font-sans);
+  font-family: var(--st-font-reading);
   font-optical-sizing: auto;
   color: var(--text);
   background: var(--bg);
@@ -238,8 +238,8 @@ p strong { color: var(--text); font-weight: 600; }
    an inline element expands the clickable area without touching the line
    height, so the prose keeps its rhythm and the target still clears 40px. */
 article p a, article li a, article .callout a,
-.steps a {
-  padding: 11px 0;
+.steps a { padding: 11px 0; }
+article p a, article li a, article td a, article .callout a {
   color: var(--prose-link);
   text-decoration: underline;
 }

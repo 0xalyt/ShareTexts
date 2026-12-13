@@ -1,5 +1,13 @@
 # Performance and discovery sources
 
+## Reconciled PR #113
+
+- `scripts/gen-search-pages.mjs` generates the no-account guide using the existing guide template. Its room and storage wording follows `PROTOCOL.md`. The homepage fallback, guides index, existing Quick Share comparison, sitemap, and `llms.txt` link to the same canonical URL.
+- [Google’s Quick Share for Windows setup](https://support.google.com/android/answer/13801258) supports the Windows app requirement in `public/guides/compare-quick-share.html`. The draft comparison was removed in favor of this existing route.
+- `public/guides/_template.css` colors and underlines prose links in both themes. `scripts/verify-seo.mjs` measures those links against the rendered background and checks canonical discovery and main’s private-route crawl blocks.
+- [Emil’s layout-shift skill](https://github.com/emilkowalski/skills/tree/main/skills/fix-layout-shift) recorded cold mobile and desktop loads on current main and the reconciled branch. Reading uses an optional Allo swap without changing the homepage’s font path, and Docs and Changelog keep readable HTML while the route chunk loads.
+- The reference notes below record earlier research and experiments. They are not a list of changes still carried by #113; main owns the existing cold-path work, metadata, storage copy, and device guides. No search submissions or edits to DNS were made.
+
 ## Skills
 
 - [Anthropic frontend-design](https://github.com/anthropics/skills/tree/main/skills/frontend-design) — used the existing Allo hierarchy and task-first wording in the phone-to-computer guide and 404; no restyle.

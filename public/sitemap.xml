@@ -14,25 +14,25 @@
   </url>
   <url>
     <loc>https://sharetexts.online/privacy</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.5</priority>
   </url>
   <url>
     <loc>https://sharetexts.online/terms</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.4</priority>
   </url>
   <url>
     <loc>https://sharetexts.online/about</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://sharetexts.online/changelog</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-11</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.4</priority>
   </url>
@@ -44,19 +44,19 @@
   </url>
   <url>
     <loc>https://sharetexts.online/guides/how-it-works.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
     <loc>https://sharetexts.online/guides/security.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://sharetexts.online/guides/hop-linked-devices.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-09</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -68,13 +68,13 @@
   </url>
   <url>
     <loc>https://sharetexts.online/guides/compare-pairdrop.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://sharetexts.online/guides/compare-localsend.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -85,20 +85,14 @@
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://sharetexts.online/guides/quick-share-alternative.html</loc>
-    <lastmod>2026-12-06</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.8</priority>
-  </url>
-  <url>
     <loc>https://sharetexts.online/guides/compare-cloud.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-09</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
     <loc>https://sharetexts.online/guides/compare-whatsapp.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-06</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -109,8 +103,14 @@
     <priority>0.9</priority>
   </url>
   <url>
+    <loc>https://sharetexts.online/guides/send-a-file-without-an-account.html</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://sharetexts.online/guides/how-to-transfer-files-from-phone-to-computer.html</loc>
-    <lastmod>2026-12-06</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
@@ -122,7 +122,7 @@
   </url>
   <url>
     <loc>https://sharetexts.online/guides/send-text-between-devices.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -134,7 +134,7 @@
   </url>
   <url>
     <loc>https://sharetexts.online/guides/transfer-photos-without-an-app.html</loc>
-    <lastmod>2026-12-06</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -146,7 +146,7 @@
   </url>
   <url>
     <loc>https://sharetexts.online/guides/privacy.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
@@ -158,7 +158,7 @@
   </url>
   <url>
     <loc>https://sharetexts.online/guides/temporary-spaces.html</loc>
-    <lastmod>2026-12-13</lastmod>
+    <lastmod>2026-12-12</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.9</priority>
   </url>

@@ -1,4 +1,4 @@
-# ShareTexts — search and AI crawlers are welcome.
+# ShareTexts — search and AI crawlers are welcome. Sessions are not.
 #
 # Allowed crawlers, named so the permission is explicit rather than implied by
 # the wildcard:
@@ -29,8 +29,13 @@ Allow: /terms
 Disallow: /api/
 Disallow: /room/
 Disallow: /connect/
+Disallow: /s/
+Disallow: /space/
+Disallow: /seo/
 
-# Named answer crawlers use the same restrictions as the wildcard group.
+# A named group replaces the wildcard group for that crawler; it does not
+# inherit the wildcard blocks. Repeat the session blocks here so welcoming an
+# answer crawler never makes a private room path crawlable.
 User-agent: GPTBot
 User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
@@ -46,6 +51,9 @@ Allow: /
 Disallow: /api/
 Disallow: /room/
 Disallow: /connect/
+Disallow: /s/
+Disallow: /space/
+Disallow: /seo/
 
 Sitemap: https://sharetexts.online/sitemap.xml
 

@@ -250,7 +250,8 @@ function withoutHomepageFaq(html) {
   });
 }
 
-function emit(route, { head, body, jsonLd = '' }) {
+function emit(route, { head, body, jsonLd = '', readingType = false }) {
+  if (readingType) head = head.replace('<html lang="en">', '<html lang="en" class="reading-type">');
   const html = swapBody(withoutHomepageFaq(head).replace('</head>', `${SHELL_CSS}${jsonLd}</head>`), body);
   writeFileSync(path.join(seoDir, route), html);
   console.log(`seo-routes: wrote dist/seo/${route} (${(html.length / 1024).toFixed(1)} kB)`);
@@ -264,6 +265,7 @@ function emit(route, { head, body, jsonLd = '' }) {
 }
 
 emit('changelog.html', {
+  readingType: true,
   head: swapMeta(base, { title: 'What’s new — ShareTexts', description: 'Small improvements to sharing between your devices. Read the latest ShareTexts release notes.', canonicalPath: '/changelog' }),
   body: shellBody({ intro: false, main: readFileSync('src/views/changelog-content.html', 'utf8') }),
 });
@@ -371,6 +373,7 @@ ${docsFaqLd}
     </script>`;
 
 emit('docs.html', {
+  readingType: true,
   head: swapMeta(base, {
     title: 'How to Share Text & Files Between Devices | ShareTexts Docs',
     description: 'Learn to move text, links, photos, and files between devices with a code, QR code, link, or Nearby. Includes live rooms, Temporary Spaces, Hop, and encryption in transit.',
@@ -474,8 +477,8 @@ emit('404.html', {
   body: shellBody({
     overline: '404',
     h1: 'Page not found',
-    subtitle: "Check the address if you typed it in. If you followed a link, the page may have moved.",
-    main: `<p><a href="/">Open ShareTexts to send or receive</a>, <a href="/guides">browse the sharing guides</a>, or <a href="/docs">read the docs</a>.</p>`,
+    subtitle: "The page you are looking for doesn't exist — it may have moved, or the address may be wrong.",
+    main: `<p>ShareTexts is a free browser app for moving text, links, photos, and files between your own devices — no app, no account. Start from <a href="/">the homepage</a>, or read <a href="/docs">the docs</a> to see how it works.</p>`,
   }),
 });
 

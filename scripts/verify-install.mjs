@@ -79,6 +79,14 @@ async function run(engine) {
       const page = existingPage || await c.newPage();
       if (!existingPage) {
         await page.goto(base.href, { waitUntil: 'domcontentloaded' });
+      } else if (engine === 'webkit') {
+        await page.evaluate(() => {
+          window.installTestPreviousDocument = true;
+          setTimeout(() => location.reload(), 0);
+        });
+        await page.waitForFunction(() =>
+          !window.installTestPreviousDocument && performance.getEntriesByType('navigation')[0]?.type === 'reload',
+        null, { timeout: 15000 });
       } else {
         await page.evaluate(() => { window.installTestPreviousDocument = true; });
         try {

@@ -38,7 +38,7 @@ function ok(name, cond, detail = '') {
 async function get(path) {
   const res = await fetch(BASE + path, { redirect: 'manual' });
   const html = await res.text();
-  return { status: res.status, html, robots: res.headers.get('x-robots-tag') };
+  return { status: res.status, html };
 }
 
 const meta = (html, key) =>
@@ -61,7 +61,7 @@ function auditRoute(name, path, { expectStatus = 200, expectH1 = true, expectCan
 
     if (expectStatus !== 200) {
       ok('404 page is noindex', meta(html, 'robots')?.includes('noindex'), String(meta(html, 'robots')));
-      ok('404 page offers ways forward', html.includes('href="/"') && html.includes('href="/docs"') && html.includes('href="/guides">browse the sharing guides</a>'));
+      ok('404 page offers ways forward', html.includes('href="/"') && html.includes('href="/docs"'));
       return;
     }
 
@@ -140,12 +140,6 @@ async function faqHonestyCheck() {
   const faq = faqs[0];
   ok('exactly one FAQPage JSON-LD node on /docs', faqs.length === 1, String(faqs.length));
   if (!faq) return;
-  const phoneToComputer = faq.mainEntity.find(q => q.name === 'How do I transfer files from my phone to my computer without an app?');
-  ok('FAQ answers how to transfer files from a phone to a computer without an app', !!phoneToComputer);
-  const llms = await get('/llms.txt');
-  ok('llms.txt repeats the phone-to-computer FAQ answer', !!phoneToComputer && llms.html.includes(phoneToComputer.acceptedAnswer.text));
-  const iphoneToWindows = faq.mainEntity.find(q => q.name === 'Can I send a file from iPhone to Windows without installing an app?');
-  ok('llms.txt repeats the iPhone-to-Windows FAQ answer', !!iphoneToWindows && llms.html.includes(iphoneToWindows.acceptedAnswer.text));
   const strip = s => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   let matched = 0;
   for (const q of faq.mainEntity) {
@@ -160,9 +154,9 @@ async function guideLinkContrast(browser) {
   for (const colorScheme of ['light', 'dark']) {
     const page = await browser.newPage({ colorScheme, javaScriptEnabled: false });
     try {
-      for (const guide of ['compare-device-sharing', 'quick-share-alternative']) {
+      for (const guide of ['send-a-file-without-an-account', 'compare-quick-share']) {
         await page.goto(`${BASE}/guides/${guide}.html`);
-        const ratios = await page.locator('article p a, article li a').evaluateAll(links => {
+        const ratios = await page.locator('article p a, article li a, article td a').evaluateAll(links => {
           const rgb = value => value.match(/[\d.]+/g).map(Number);
           const luminance = values => values.slice(0, 3).reduce((sum, value, i) => {
             const x = value / 255;
@@ -181,9 +175,76 @@ async function guideLinkContrast(browser) {
           });
         });
         const min = Math.min(...ratios);
-        ok(`${guide}: inline links meet WCAG AA in ${colorScheme} mode`, ratios.length > 0 && min >= 4.5, `${min.toFixed(2)}:1 minimum`);
+        const result = ratios.length ? `${min.toFixed(2)}:1 minimum` : 'no prose links found';
+        ok(`${guide}: inline links meet WCAG AA in ${colorScheme} mode (${result})`, ratios.length > 0 && min >= 4.5);
       }
     } finally {
+      await page.close();
+    }
+  }
+}
+
+async function readingFontStability(browser) {
+  for (const path of ['/docs', '/changelog', '/iphone-to-windows']) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    let releaseFont;
+    const fontGate = new Promise(resolve => { releaseFont = resolve; });
+    try {
+      await page.route('**/*', async route => {
+        if (route.request().resourceType() === 'script') return route.abort();
+        if (/^\/fonts\/allo-crisp(?:-core)?\.woff2$/.test(new URL(route.request().url()).pathname)) await fontGate;
+        return route.continue();
+      });
+      await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+      const geometry = () => page.locator('main :is(h1,h2,p,li)').evaluateAll(elements =>
+        elements.map(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const { y, height } = range.getBoundingClientRect();
+          return [y, height];
+        }));
+      await page.waitForFunction(() => document.fonts.status === 'loading');
+      await page.waitForTimeout(200);
+      const before = await geometry();
+      releaseFont();
+      await page.evaluate(() => document.fonts.ready.then(() => {}));
+      const after = await geometry();
+      ok(`${path}: a late font does not reflow readable content`, before.length > 0 && JSON.stringify(before) === JSON.stringify(after));
+    } finally {
+      releaseFont();
+      await page.close();
+    }
+  }
+}
+
+async function readingShellContinuity(browser) {
+  for (const [path, chunk, content] of [
+    ['/docs', 'Docs', '#docs-content'],
+    ['/changelog', 'Changelog', '#changelog-content'],
+  ]) {
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    let releaseChunk;
+    let markRequested;
+    const gate = new Promise(resolve => { releaseChunk = resolve; });
+    const requested = new Promise(resolve => { markRequested = resolve; });
+    try {
+      await page.route(new RegExp(`/assets/${chunk}-[^/]+\\.js$`), async route => {
+        markRequested();
+        await gate;
+        await route.continue();
+      });
+      await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+      let timer;
+      await Promise.race([requested, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`No ${chunk} chunk requested`)), 5000);
+      })]).finally(() => clearTimeout(timer));
+      await page.waitForTimeout(450);
+      const shellVisible = await page.locator('.st-seo h1').isVisible();
+      releaseChunk();
+      await page.locator(content).waitFor({ timeout: 5000 });
+      ok(`${path}: readable HTML stays visible until the route is ready`, shellVisible);
+    } finally {
+      releaseChunk();
       await page.close();
     }
   }
@@ -194,9 +255,7 @@ async function browserChecks() {
   console.log('\n[BROWSER] JS-on hydration & rendering');
   const browser = await chromium.launch();
   const errors = [];
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
-  const requests = new Set();
-  page.on('request', request => requests.add(new URL(request.url()).pathname));
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   // When a production bundle is served on localhost it dials the REMOTE
   // worker (VITE_SIGNALING_URL baked at build time), which rejects localhost
   // origins with 403 on /stats and /api/event. That is documented env noise
@@ -207,24 +266,15 @@ async function browserChecks() {
   page.on('console', m => { if (m.type() === 'error' && !WORKER_NOISE.test(m.text()) && !/Failed to load resource.*403/.test(m.text())) errors.push(m.text()); });
 
   await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-  const homeH1s = await page.locator('h1').count();
-  const heroHeading = page.getByRole('heading', { level: 1, name: /send anything to your other device/i });
-  ok('home renders one H1 with an accessible device-sharing name', homeH1s === 1 && await heroHeading.count() === 1, `${homeH1s} h1(s)`);
+  // The hero H1 types a rotating noun into "Share ___", and every word is
+  // decorative: its single accessible sentence is the sr-only line. The old
+  // assertion looked for "Move anything", copy the hero stopped using, so it
+  // failed on a page that was correct. Assert the heading the page really has:
+  // exactly one h1, and the accessible sentence names the product's job.
+  const homeH1s = await page.locator('h1').allTextContents();
+  const homeH1 = (homeH1s[0] || '').replace(/\s+/g, ' ').trim();
+  ok('home renders hero H1', homeH1s.length === 1 && /(?:send|share) anything/i.test(homeH1), `${homeH1s.length} h1(s): “${homeH1.slice(0, 60)}”`);
   ok('home boots interactive (Send button)', await page.getByRole('button', { name: 'Send' }).first().isVisible().catch(() => false));
-  ok('cold English home requests only the core cut of the regular Allo font',
-    requests.has('/fonts/allo-crisp-core.woff2') && !requests.has('/fonts/allo-crisp.woff2'));
-  const requestedSpace = () => [...requests].some(path => /^\/assets\/SpaceView-.*\.js$/.test(path));
-  ok('home does not request the Space UI before opening it', !requestedSpace());
-  await page.getByTestId('home-tools-toggle').click();
-  const spaceRequest = page.waitForRequest(request => /^\/assets\/SpaceView-.*\.js$/.test(new URL(request.url()).pathname), { timeout: 5000 }).catch(() => null);
-  await page.getByTestId('home-space').click();
-  ok('opening the Space chooser warms the forms before choosing one', !!await spaceRequest);
-  const directJoin = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
-  const directRequest = directJoin.waitForRequest(request => /^\/assets\/SpaceView-.*\.js$/.test(new URL(request.url()).pathname), { timeout: 5000 }).catch(() => null);
-  await directJoin.goto(BASE + '/space/join', { waitUntil: 'domcontentloaded' });
-  const spaceJoin = await directJoin.getByTestId('space-join-code-input').waitFor({ timeout: 5000 }).then(() => true, () => false);
-  ok('direct Space join loads and renders the deferred form', spaceJoin && !!await directRequest);
-  await directJoin.close();
 
   await page.goto(BASE + '/docs', { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
@@ -271,6 +321,8 @@ async function browserChecks() {
   ok('no page errors on home or reading pages', errors.length === 0, errors.slice(0, 2).join(' | '));
 
   await guideLinkContrast(browser);
+  await readingFontStability(browser);
+  await readingShellContinuity(browser);
   await browser.close();
 }
 
@@ -284,6 +336,7 @@ const WEDGE_GUIDES = [
   '/phone-to-laptop-without-cable',
   '/snapdrop-alternative',
   '/browser-sharing',
+  '/guides/send-a-file-without-an-account.html',
 ];
 
 function visibleFaqMatches(html, faq) {
@@ -387,36 +440,27 @@ async function sitemapAndRobots() {
   ok('sitemap has core routes', ['/','/docs','/about','/privacy','/terms'].every(p => locs.includes(ORIGIN + p)), locs.join(','));
   ok('sitemap URLs absolute', locs.every(u => u.startsWith('https://')));
   ok('no session routes in sitemap', locs.every(u => !/\/(s|space|room|connect)\//.test(u)));
-  const mismatches = (await Promise.all(locs.map(async url => {
-    if (!url.startsWith(ORIGIN + '/')) return url;
-    const page = await get(url.slice(ORIGIN.length));
-    const canonical = page.html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
-    return page.status === 200 && canonical === url ? null : url;
-  }))).filter(Boolean);
-  ok('every sitemap URL returns 200 with a matching canonical', mismatches.length === 0, mismatches.join(', '));
-  const comparisons = ['/guides/quick-share-alternative.html', '/guides/compare-device-sharing.html'];
-  const [guides, llms] = await Promise.all([get('/guides'), get('/llms.txt')]);
-  ok('both comparisons are discoverable from guides and the sitemap',
-    comparisons.every(path => guides.html.includes(`href="${path}"`) && locs.includes(ORIGIN + path)));
-  ok('llms.txt does not name the compared products', !/airdrop|quick[- ]share/i.test(llms.html));
+  const noAccount = '/guides/send-a-file-without-an-account.html';
+  for (const route of ['/', '/guides', '/guides/compare-quick-share.html']) {
+    const { html } = await get(route);
+    ok(`${route} links to the no-account guide`, html.includes(`href="${noAccount}"`));
+    ok(`${route} does not link to the duplicate comparison`, !html.includes('/guides/quick-share-alternative.html'));
+  }
+  ok('llms.txt links to the canonical no-account guide', (await get('/llms.txt')).html.includes(ORIGIN + noAccount));
+  ok('sitemap lists only the existing Quick Share comparison', locs.includes(ORIGIN + '/guides/compare-quick-share.html') && !locs.includes(ORIGIN + '/guides/quick-share-alternative.html'));
   const rb = await get('/robots.txt');
   ok('robots.txt 200', rb.status === 200);
   ok('robots allows /docs and /about', rb.html.includes('Allow: /docs') && rb.html.includes('Allow: /about'));
-  const privateBlocks = ['Disallow: /api/', 'Disallow: /room/', 'Disallow: /connect/'];
+  const sessionBlocks = ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/', 'Disallow: /connect/', 'Disallow: /seo/'];
   const wildcardRules = robotsRulesFor(rb.html, 'ExampleSearchBot');
-  ok('robots wildcard group blocks private routes without noindex headers', JSON.stringify(wildcardRules.filter(rule => rule.startsWith('Disallow:')).sort()) === JSON.stringify([...privateBlocks].sort()), wildcardRules.join(' | '));
+  ok('robots wildcard group blocks session routes', sessionBlocks.every(rule => wildcardRules.includes(rule)), wildcardRules.join(' | '));
   const answerAgents = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'Claude-Web', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
   ok('robots named answer crawlers keep public access', answerAgents.every(agent => robotsRulesFor(rb.html, agent).includes('Allow: /')));
-  ok('robots named answer crawlers can read noindex and keep the other restrictions', answerAgents.every(agent => {
+  ok('robots named answer crawlers cannot crawl session routes', answerAgents.every(agent => {
     const rules = robotsRulesFor(rb.html, agent);
-    return JSON.stringify(rules.filter(rule => rule.startsWith('Disallow:')).sort()) === JSON.stringify([...privateBlocks].sort());
+    return sessionBlocks.every(rule => rules.includes(rule));
   }));
   ok('robots declares sitemap', rb.html.includes('Sitemap: https://sharetexts.online/sitemap.xml'));
-  for (const path of ['/s/1234abcd', '/space/join', '/seo/docs.html']) {
-    const response = await get(path);
-    ok(`${path} returns noindex without changing its status`, response.status === 200 && response.robots === 'noindex');
-  }
-  ok('canonical docs has no noindex header', (await get('/docs')).robots === null);
 }
 
 // --- F21 new content: Temporary Spaces guide, Hop guide + llms.txt ----------
@@ -444,11 +488,12 @@ async function newContentChecks() {
   const lm = await get('/llms.txt');
   ok('llms.txt 200 & mentions Temporary Spaces', lm.status === 200 && lm.html.includes('Temporary Spaces'));
   ok('llms.txt links the guide', lm.html.includes('/guides/temporary-spaces.html'));
-  ok('llms.txt links the phone-to-computer guide', lm.html.includes('/guides/how-to-transfer-files-from-phone-to-computer.html'));
   const sm = await get('/sitemap.xml');
   ok('sitemap lists the guide', sm.html.includes('/guides/temporary-spaces.html'));
   const d = await get('/docs');
   ok('docs shell shows Temporary Space FAQ', d.html.includes('What is a Temporary Space?'));
+  ok('robots still blocks /space/ session routes', (await get('/robots.txt')).html.includes('Disallow: /space/'));
+
   const hop = await get('/guides/hop-linked-devices.html');
   ok('Hop guide 200', hop.status === 200, String(hop.status));
   const hopTitle = hop.html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';

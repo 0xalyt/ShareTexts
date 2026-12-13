@@ -144,15 +144,6 @@
   ],
   "headers": [
     {
-      "source": "/(s|space|seo)/(.*)",
-      "headers": [
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex"
-        }
-      ]
-    },
-    {
       "source": "/(.*)",
       "headers": [
         {
