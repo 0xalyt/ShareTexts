@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { useSession } from './lib/SessionContext';
 import { RoomWorkspaceProvider } from './lib/RoomWorkspace';
 import { I18nProvider, useI18n } from './lib/i18n';
@@ -77,6 +77,17 @@ function DisconnectToast({ reason, onDone }: { reason: string, onDone: () => voi
       <span aria-hidden className="st-toast-timer absolute bottom-0 left-0 h-[2px] w-full bg-ember/70" />
     </div>
   );
+}
+
+function LoadingShellRemoval() {
+  useLayoutEffect(() => {
+    const shell = document.getElementById('loading-shell');
+    if (!shell) return undefined;
+    shell.classList.add('fade-out');
+    const timer = setTimeout(() => shell.remove(), 160);
+    return () => clearTimeout(timer);
+  }, []);
+  return null;
 }
 
 /**
@@ -359,6 +370,7 @@ export default function App() {
       <ErrorBoundary>
         <I18nProvider>
           <RoomWorkspaceProvider>
+            <LoadingShellRemoval />
             <OfflineBanner />
             <AppContent />
           </RoomWorkspaceProvider>

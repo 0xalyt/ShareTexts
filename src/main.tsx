@@ -107,6 +107,14 @@ function mount() {
   // import is inside `import.meta.env.DEV`, so a production build contains no
   // branch and no chunk for it.
   const kitRoot = document.getElementById('root')!;
+  const kitPath = import.meta.env.DEV && window.location.pathname.startsWith('/__kit');
+  if (!kitPath) {
+    // React owns #root and clears everything inside it. The shell is document
+    // chrome, not React content: move it out first so it can crossfade away
+    // after React commits instead of vanishing with the root container.
+    const shell = document.getElementById('loading-shell');
+    if (shell?.parentElement === kitRoot) document.body.insertBefore(shell, kitRoot);
+  }
   if (import.meta.env.DEV && window.location.pathname === '/__kit/art') {
     void import('./dev/ArtPage').then(({ ArtPage }) => {
       createRoot(kitRoot).render(<StrictMode><ArtPage /></StrictMode>);
@@ -134,14 +142,6 @@ function mount() {
     </StrictMode>,
   );
 
-  // Remove the branded loading shell now that React is painting in the right
-  // language. It stays up for the length of one chunk fetch at most, and the
-  // fetch is usually already warm by the time this runs.
-  const shell = document.getElementById("loading-shell");
-  if (shell) {
-    shell.classList.add("fade-out");
-    setTimeout(() => shell.remove(), 260);
-  }
 }
 
 void bootDict.then(mount);

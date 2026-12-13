@@ -9,7 +9,7 @@
 //   2. a non-English dictionary is reachable statically from the entry,
 //   3. status.generated.ts is stale against the dictionaries,
 //   4. any chunk carries a `?v=`-less or missing asset the page preloads,
-//   5. any selected hero MP4 is >=3,000,000 B or poster is >150,000 B.
+//   5. any selected hero MP4 is >=3,000,000 B or poster is >80,000 B.
 //
 // It prints the whole table every run, pass or fail: a number nobody reads is
 // the reason this gate exists.
@@ -141,9 +141,9 @@ for (const [, movie, poster] of heroPairs) {
   const present = existsSync(movieFile) && existsSync(posterFile);
   const movieBytes = present ? statSync(movieFile).size : 0;
   const posterBytes = present ? statSync(posterFile).size : 0;
-  out(present && movieBytes < 3_000_000 && posterBytes <= 150_000,
+  out(present && movieBytes < 3_000_000 && posterBytes <= 80_000,
     `hero budget: ${movie.split('/').pop()}`,
-    present ? `${movieBytes} B MP4 (<3000000); ${posterBytes} B poster (<=150000)` : 'built movie or poster missing');
+    present ? `${movieBytes} B MP4 (<3000000); ${posterBytes} B poster (<=80000)` : 'built movie or poster missing');
 }
 
 const css = readdirSync(ASSETS).filter((f) => f.endsWith('.css'))
@@ -163,6 +163,12 @@ try {
   out(true, 'the browser lazy-loads the full Allo fallback exactly once');
 } catch (e) {
   out(false, 'the browser lazy-loads the full Allo fallback exactly once', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
+try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-first-paint.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'the document shell paints the selected hero poster inside the first-paint budget');
+} catch (e) {
+  out(false, 'the document shell paints the selected hero poster inside the first-paint budget', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
 }
 
 console.log(`\n[verify-bundle] ${failures === 0 ? 'GREEN' : `${failures} FAILURE(S)`}`);
