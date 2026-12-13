@@ -289,18 +289,19 @@ function SavedRow({
 
   const longText = item.kind === 'text' && (item.text?.length ?? 0) > 240;
   const blobUrl = useBlobUrl(item.blob);
+  const canDragFile = item.kind !== 'text' && item.kind !== 'link' && Boolean(item.blob);
   const canDrag = item.kind === 'text'
     ? Boolean(item.text)
     : item.kind === 'link'
       ? Boolean(safeUrl || item.url)
-      : Boolean(item.blob);
+      : canDragFile;
 
   return (
     <li
       className="st-card rounded-[16px] p-3 grid grid-cols-[48px_minmax(0,1fr)] gap-3"
       data-testid="saved-row"
       data-kind={item.kind}
-      draggable={canDrag}
+      draggable={canDragFile}
       onDragStart={(e) => {
         if (!canDrag || isInteractiveDragTarget(e.target)) return;
         if (item.kind === 'text') {

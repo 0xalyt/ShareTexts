@@ -186,15 +186,22 @@ try {
   assert.match(zipResult.downloadUrl, /^application\/zip:folder-archive\.zip:blob:/);
   console.log('PASS zip/file drag-out: exact bytes and DownloadURL');
 
-  // 4. Verify text and link drag-out.
+  // 4. Verify plain text stays selectable (not draggable="true") while selected-text & link drags work.
   const textLinkResult = await pageB.evaluate(() => {
-    const textBubble = Array.from(document.querySelectorAll('[draggable="true"]'))
+    const textEl = Array.from(document.querySelectorAll('.st-verbatim'))
       .find((el) => (el.textContent || '').includes('drag-out plain text check'));
-    if (!textBubble) throw new Error('missing draggable text bubble');
+    if (!textEl) throw new Error('missing plain text message');
+    const textDraggableAncestor = textEl.closest('[draggable="true"]');
+    const range = document.createRange();
+    range.selectNodeContents(textEl);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
     const dtText = new DataTransfer();
-    textBubble.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dtText }));
+    textEl.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: dtText }));
     const plain = dtText.getData('text/plain');
-    textBubble.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dtText }));
+    textEl.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dtText }));
+    sel?.removeAllRanges();
 
     const linkAnchor = document.querySelector('a[href="https://sharetexts.online/about"]');
     if (!linkAnchor) throw new Error('missing link anchor');
@@ -204,13 +211,14 @@ try {
     const linkUri = dtLink.getData('text/uri-list');
     linkAnchor.dispatchEvent(new DragEvent('dragend', { bubbles: true, cancelable: true, dataTransfer: dtLink }));
 
-    return { plain, linkPlain, linkUri };
+    return { hasDraggableAncestor: Boolean(textDraggableAncestor), plain, linkPlain, linkUri };
   });
 
+  assert.equal(textLinkResult.hasDraggableAncestor, false, 'plain text must stay selectable without draggable="true"');
   assert.equal(textLinkResult.plain, 'drag-out plain text check');
   assert.equal(textLinkResult.linkPlain, 'https://sharetexts.online/about');
   assert.equal(textLinkResult.linkUri, 'https://sharetexts.online/about');
-  console.log('PASS text & link drag-out: synchronous text/plain and text/uri-list');
+  console.log('PASS text & link drag-out: desktop selection preserved, selected text & link payloads work');
 
   // 5. Verify external drag-in still works after internal drag-out ends (text + file).
   const externalDropResult = await pageB.evaluate(() => {

@@ -731,9 +731,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       <div className={cn("flex flex-col min-w-0", isMe ? "items-end max-w-[82%]" : "items-start max-w-[calc(100%_-_3rem)] sm:max-w-[82%]")}>
         <div data-reaction-anchor className="relative min-w-0 max-w-full">
         <div
-          draggable={!selectMode && Boolean(msg.text)}
           onDragStart={(e) => {
-            if (selectMode || isInteractiveDragTarget(e.target)) return;
+            if (selectMode || !msg.text || isInteractiveDragTarget(e.target)) return;
             startTextDragOut(e, { text: msg.text, url: linkUrl });
           }}
           className={cn(
@@ -972,7 +971,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             <div
               dir={hasStrongRtl(msg.text) ? 'rtl' : undefined}
               style={{ unicodeBidi: 'plaintext' }}
-              draggable={!selectMode}
               onDragStart={(e) => {
                 if (selectMode || isInteractiveDragTarget(e.target)) return;
                 e.stopPropagation();

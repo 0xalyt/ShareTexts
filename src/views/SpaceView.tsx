@@ -286,7 +286,6 @@ function ItemCard({
       <div className="p-3.5">
         {item.kind === 'text' && (
           <p
-            draggable
             onDragStart={(e) => { startTextDragOut(e, { text: item.text }); }}
             className="st-body text-apple-ink dark:text-white/90 whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
           >{item.text}</p>

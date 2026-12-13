@@ -723,11 +723,12 @@ export function HopSheet({
                     const isText = e.text !== undefined;
                     const safeLink = e.kind === 'link' && typeof e.text === 'string' ? sanitizeUrl(e.text) : null;
                     const fileUrl = !isText && e.key ? hopFileUrls[e.key] : undefined;
-                    const canDrag = isText ? Boolean(e.text) : Boolean(fileUrl);
+                    const canDragFile = !isText && Boolean(fileUrl);
+                    const canDrag = isText ? Boolean(e.text) : canDragFile;
                     return (
                       <li key={`${e.dir}:${e.id}`} className={cn('flex flex-col', mine ? 'items-end' : 'items-start')} data-testid={mine ? 'hop-out' : 'hop-in'} data-state={e.state}>
                         <div
-                          draggable={canDrag}
+                          draggable={canDragFile}
                           onDragStart={(ev) => {
                             if (!canDrag || isInteractiveDragTarget(ev.target)) return;
                             if (isText) {
