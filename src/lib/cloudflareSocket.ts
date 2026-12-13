@@ -219,10 +219,11 @@ export class CloudflareSocket implements SignalingSocket {
 
   // ---- room socket management --------------------------------------------
 
-  private openRoom(roomId: string): Promise<WebSocket> {
+  private openRoom(roomId: string, forClose = false): Promise<WebSocket> {
     if (this.ws?.readyState === WebSocket.OPEN && this.currentRoom === roomId) return Promise.resolve(this.ws);
-    if (this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
-    const promise = this.connectRoom(roomId);
+    if (!forClose && this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
+    const promise = this.connectRoom(roomId, forClose);
+    if (forClose) return promise;
     const attempt = { roomId, promise };
     this.openingRoom = attempt;
     const release = () => { if (this.openingRoom === attempt) this.openingRoom = null; };
@@ -234,7 +235,7 @@ export class CloudflareSocket implements SignalingSocket {
     return promise;
   }
 
-  private async connectRoom(roomId: string): Promise<WebSocket> {
+  private async connectRoom(roomId: string, forClose = false): Promise<WebSocket> {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom === roomId) {
       return this.ws;
     }
@@ -285,13 +286,17 @@ export class CloudflareSocket implements SignalingSocket {
 
       ws.onopen = () => {
         clearTimeout(timer);
-        if (this.stopped || this.currentRoom !== roomId) {
+        if ((!forClose && this.stopped) || this.currentRoom !== roomId) {
           try { ws.close(1000, 'stopped'); } catch { /* noop */ }
           reject(new Error('Room closed before connect'));
           return;
         }
         opened = true;
         this.ws = ws;
+        if (forClose) {
+          resolve(ws);
+          return;
+        }
         this.connected = true;
         this.reconnectAttempts = 0;
         this.emitLocal('connect');
@@ -664,7 +669,7 @@ export class CloudflareSocket implements SignalingSocket {
       this.reconnectTimer = null;
     }
     try {
-      const ws = await this.openRoom(roomId);
+      const ws = await this.openRoom(roomId, true);
       if (this.stopped && this.currentRoom === roomId) this.sendJson(ws, 'close_room', undefined);
     } catch {
       /* nothing to close */
@@ -697,6 +702,8 @@ export class CloudflareSocket implements SignalingSocket {
   /** For tests / hard teardown. */
   destroy() {
     this.stopped = true;
+    this.currentRoom = null;
+    this.confirmedRoom = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this._onVisibility && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this._onVisibility);
