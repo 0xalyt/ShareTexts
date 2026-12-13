@@ -95,7 +95,7 @@ try {
   await senderRow.waitFor({ timeout: 10000 });
   const senderSpeed = senderRow.getByTestId('transfer-speed');
   const tabletSpeed = acceptAndWatch('second receiver', receiverC);
-  const senderSpeedText = await senderSpeed.innerText({ timeout: 15000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
+  const senderSpeedText = await senderSpeed.filter({ visible: true }).innerText({ timeout: 15000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
   out('multi-device speed: the sender sees live throughput for a fan-out transfer', Boolean(senderSpeedText));
   if (senderSpeedText) {
     out('multi-device speed: sender throughput names a rate and remaining time',
