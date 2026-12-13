@@ -782,10 +782,18 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
   drainEarlyFor(pm: PeerManager, peerId?: string): void {
     if (pm.isDestroyed()) return;
     this.pruneEarly();
+    const targetPeer = peerId ?? pm.boundId ?? undefined;
     if (this.earlySignals.length) {
       const remaining: typeof this.earlySignals = [];
+      let fallbackFrom: string | null = null;
       for (const entry of this.earlySignals) {
-        const matches = peerId ? entry.from === peerId : true;
+        let matches = false;
+        if (targetPeer) {
+          matches = entry.from === targetPeer;
+        } else if (this.fallback === pm) {
+          if (fallbackFrom === null) fallbackFrom = entry.from;
+          matches = entry.from === fallbackFrom;
+        }
         if (matches && !pm.isDestroyed()) {
           void pm.acceptSignal({ from: entry.from, signal: entry.signal });
         } else {
@@ -797,9 +805,9 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
     if (this.earlyRelays.length) {
       const remaining: typeof this.earlyRelays = [];
       for (const entry of this.earlyRelays) {
-        const matches = peerId
-          ? (entry.from === peerId || (!entry.from && entry.data instanceof ArrayBuffer && this.classicBinaryTarget() === pm))
-          : true;
+        const matches = targetPeer
+          ? (entry.from === targetPeer || (!entry.from && entry.data instanceof ArrayBuffer && this.classicBinaryTarget() === pm))
+          : (this.fallback === pm && this.links.size === 0 && !entry.from);
         if (matches && !pm.isDestroyed()) {
           if (this.recordSeq(entry.s)) void pm.acceptRelay(entry.data);
         } else {
@@ -877,7 +885,9 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
     this.ensure();
     if (!this.fallback || this.fallback.isDestroyed()) {
       this.fallback = pm;
-      queueMicrotask(() => this.drainEarlyFor(pm));
+      queueMicrotask(() => {
+        if (this.fallback === pm && !pm.boundId) this.drainEarlyFor(pm);
+      });
     }
   },
   unregister(peerId: string, pm: PeerManager): void {
@@ -1796,7 +1806,7 @@ export class PeerManager {
     // itself as the router's fallback so the FIRST offer finds a handler;
     // acceptSignal binds the id and promotes it to a full registration.
     if (this.peerId) this.router.register(this.peerId, this);
-    else this.router.registerFallback(this);
+    else if (!this.isInitiator) this.router.registerFallback(this);
     this.armRelayFallback();
   }
 
