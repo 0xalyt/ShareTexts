@@ -71,6 +71,9 @@ jobs:
       - name: Typecheck worker
         run: npm run worker:typecheck
 
+      - name: Discovery client protocol
+        run: node --import tsx scripts/verify-discovery-pow.mjs
+
       - name: Block production signaling
         run: |
           echo '0.0.0.0 sharetext-signaling.alighttt.workers.dev' | sudo tee -a /etc/hosts

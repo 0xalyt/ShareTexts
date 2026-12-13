@@ -15,6 +15,11 @@ import type { MsgKey } from './messages/types';
  *  codes the UI phrases its own way. */
 export function errCodeToKey(code: string | undefined): MsgKey | null {
   switch (code) {
+    case 'INVALID_CODE': return 'receive.wrongCode';
+    case 'RATE_LIMITED': return 'err.ratelimited';
+    case 'OFFLINE': return 'err.offline';
+    case 'UNREACHABLE': return 'err.unreachable';
+    case 'TIMEOUT': return 'err.timeout2';
     case 'SESSION_EXPIRED':
     case 'INVALID_SESSION':
     case 'ROOM_NOT_FOUND': return 'err.roomGone';

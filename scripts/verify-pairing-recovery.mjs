@@ -1,0 +1,68 @@
+#!/usr/bin/env node
+/** Real local-Worker joins: retain a rejected code, retry, correct one digit. */
+import assert from 'node:assert/strict';
+import { launchBrowser, gotoPage, readLiveCode, URL } from './lib.mjs';
+
+const browser = await launchBrowser();
+try {
+  for (const [width, colorScheme, reducedMotion] of [
+    [1440, 'light', 'no-preference'], [390, 'dark', 'no-preference'], [320, 'light', 'reduce'],
+  ]) {
+    const senderContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
+    const receiverContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
+    const sender = await senderContext.newPage();
+    const receiver = await receiverContext.newPage();
+    const errors = [];
+    const joins = [];
+    const lookups = [];
+    receiver.on('response', response => { if (new globalThis.URL(response.url()).pathname === '/lookup') lookups.push(response.status()); });
+    receiver.on('console', message => { if (/room\.join/.test(message.text())) joins.push(message.text()); });
+    for (const page of [sender, receiver]) page.on('pageerror', error => errors.push(error.message));
+    await gotoPage(sender, URL, { waitUntil: 'domcontentloaded' });
+    await sender.getByTestId('home-send').click();
+    const code = await readLiveCode(sender);
+    const wrong = `${code.slice(0, 3)}${(Number(code[3]) + 1) % 10}${code.slice(4)}`;
+    await gotoPage(receiver, URL, { waitUntil: 'domcontentloaded' });
+    await receiver.getByTestId('home-receive').click();
+    const inputs = receiver.getByTestId('join-code-input').locator('input');
+    // Paste a real, formatted six-digit value into the actual field.
+    await inputs.first().evaluate((input, text) => {
+      const data = new DataTransfer();
+      data.setData('text', `${text.slice(0, 3)}-${text.slice(3)}`);
+      input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
+    }, wrong);
+    try { await receiver.getByTestId('receive-field-error').waitFor(); }
+    catch (error) { console.error({ lookups, joins }); throw error; }
+    assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), wrong, 'rejection preserves the code for comparison');
+    assert.ok(await inputs.first().evaluate(el => el === document.activeElement), 'rejection focuses the first digit');
+    const retry = receiver.getByTestId('receive-join');
+    assert.ok(await retry.isEnabled(), 'the retained code has a reachable retry');
+    assert.ok((await retry.boundingBox()).height >= 44, 'retry has a real touch target');
+    // Enter on the field retries the same code once, without losing it.
+    const rejectedAgain = receiver.waitForEvent('console', { predicate: message => /\broom\.join\b/.test(message.text()) });
+    await inputs.first().press('Enter');
+    await rejectedAgain;
+    await receiver.getByTestId('receive-field-error').waitFor();
+    assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), wrong);
+    // Deleting one digit must not shift every digit after it to the left.
+    await inputs.nth(3).click();
+    await inputs.nth(3).press('Backspace');
+    assert.deepEqual(await inputs.evaluateAll(els => els.map(el => el.value)), [...wrong].map((digit, index) => index === 3 ? '' : digit));
+    assert.ok(await inputs.nth(3).evaluate(el => el.getAttribute('aria-invalid') !== 'true'), 'editing retires the invalid-field state');
+    await inputs.nth(3).press(code[3]);
+    try {
+      await receiver.getByTestId('composer').first().waitFor({ timeout: 30000 });
+      await sender.getByTestId('composer').first().waitFor({ timeout: 30000 });
+    } catch (error) {
+      console.error({ lookups, joins, correctedCodeMatches: (await inputs.evaluateAll(els => els.map(el => el.value))).join('') === code });
+      throw error;
+    }
+    assert.deepEqual(errors, [], 'no page errors');
+    assert.ok(await receiver.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
+    console.log(`PASS pairing recovery ${width}px ${colorScheme} ${reducedMotion}`);
+    await senderContext.close();
+    await receiverContext.close();
+  }
+} finally {
+  await browser.close();
+}

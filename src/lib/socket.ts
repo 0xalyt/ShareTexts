@@ -4,6 +4,7 @@ import { diag } from './diag';
 import { logError, logInfo, logWarn, redactUrl } from './logRedaction';
 import en from './messages/en';
 import { ciWorker } from './ciWorker';
+import { discoveryFetch } from './discoveryPow';
 
 export { devLog };
 
@@ -434,7 +435,7 @@ export async function resolveShortCode(code: string, getTransport = getSocket): 
     const httpBase = signalingHttpBase();
     if (!httpBase) return { success: false, reason: 'config' };
     try {
-      const res = await fetch(httpBase + '/resolve-short', {
+      const res = await discoveryFetch('short-link', httpBase + '/resolve-short', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: normalized }),

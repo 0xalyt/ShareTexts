@@ -433,13 +433,14 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
     if (!isValidSpaceCode(code)) { setCodeState('invalid'); return; }
     setCodeState('checking');
     let dead = false;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
       import('../lib/space/api')
-        .then(({ checkCode }) => checkCode(code))
+        .then(({ checkCode }) => checkCode(code, controller.signal))
         .then(out => { if (!dead) setCodeState(out.available ? 'available' : 'taken'); })
         .catch(() => { if (!dead) setCodeState('idle'); }); // network shy — let create() decide
     }, 350);
-    return () => { dead = true; clearTimeout(timer); };
+    return () => { dead = true; clearTimeout(timer); controller.abort(); };
   }, [code, open]);
 
   const generateCode = () => {
@@ -718,6 +719,7 @@ export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { 
     } catch (e) {
       if (e instanceof SpaceApiError && e.status === 404) setError(t('space.joinNotFound'));
       else if (e instanceof SpaceApiError && e.status === 429) setError(t('space.joinRate'));
+      else if (e instanceof SpaceApiError && e.status === 428) setError(t('space.errGeneric'));
       else if (e instanceof SpaceApiError && e.closed) setError(t('space.joinClosed'));
       else setError((e as Error)?.message || t('space.errGeneric'));
       // Recovery in one gesture: the failed code text gets selected, so the

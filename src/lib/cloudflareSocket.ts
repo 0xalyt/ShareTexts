@@ -1,5 +1,6 @@
 import type { SignalingSocket } from './socket';
 import { devLog } from './devlog';
+import { discoveryFetch } from './discoveryPow';
 
 /** Must match PROTOCOL_VERSION in worker/src/room.ts. */
 const PROTOCOL_VERSION = 1;
@@ -558,13 +559,16 @@ export class CloudflareSocket implements SignalingSocket {
       await this.settleProbe();
       const code = payload?.code;
       if (typeof code !== 'string') return cb?.({ success: false, error: 'Invalid or expired code' });
-      const res = await fetch(`${this.httpBase}/lookup`, {
+      const res = await discoveryFetch('room-code', `${this.httpBase}/lookup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code }),
       });
       if (!res.ok) {
-        return cb?.({ success: false, code: res.status === 404 ? 'INVITATION_PENDING' : 'INVALID_CODE', error: 'Invalid or expired code' });
+        const reason = res.status === 404 ? 'INVITATION_PENDING'
+          : res.status === 429 ? 'RATE_LIMITED'
+            : res.status === 428 || res.status >= 500 ? 'UNREACHABLE' : 'INVALID_CODE';
+        return cb?.({ success: false, code: reason, error: reason === 'UNREACHABLE' ? "Couldn't reach ShareTexts." : 'Invalid or expired code' });
       }
       const found = (await res.json()) as { roomId?: string };
       if (!found.roomId) return cb?.({ success: false, error: 'Invalid or expired code' });
@@ -575,7 +579,7 @@ export class CloudflareSocket implements SignalingSocket {
       else if (this.confirmedRoom === found.roomId) { this.confirmedRoom = null; }
       cb?.(joined);
     } catch {
-      cb?.({ success: false, error: "Couldn't reach ShareTexts." });
+      cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
     }
   }
 

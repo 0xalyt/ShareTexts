@@ -14,6 +14,7 @@ import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
 import { hexOf } from '../binaryUtils';
 import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
+import { discoveryFetch } from '../discoveryPow';
 import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../objectUrlBlobs';
 import type { CreateResult, FileInitResult, SpaceCreds, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
 
@@ -323,9 +324,9 @@ export async function createSpace(opts: { name?: string; durationMs: number; cod
 /** Is a candidate code free? Shown inline while the creator types. The
  *  server answers { available, suggestion? } — a taken code comes back with
  *  a fresh generated suggestion, so the fix is one tap. */
-export async function checkCode(code: string): Promise<{ available: boolean; suggestion?: string; reason?: string }> {
+export async function checkCode(code: string, signal?: AbortSignal): Promise<{ available: boolean; suggestion?: string; reason?: string }> {
   const base = spaceApiBase();
-  const res = await fetch(`${base}/space-code/check?code=${encodeURIComponent(code)}`);
+  const res = await discoveryFetch('space-code', `${base}/space-code/check?code=${encodeURIComponent(code)}`, { signal });
   if (!res.ok) {
     if (res.status === 429) throw new SpaceApiError(429, 'Too many attempts. Wait a minute and try again.');
     throw new SpaceApiError(res.status, 'Request failed');
@@ -343,7 +344,7 @@ export async function checkCode(code: string): Promise<{ available: boolean; sug
 export async function joinByCode(rawCode: string): Promise<{ snapshot: SpaceSnapshot; spaceId: string; token: string; code: string }> {
   const base = spaceApiBase();
   const identity = isSpaceV2Supported() ? await (await loadSpaceKeys()).getSpaceIdentity() : null;
-  const res = await fetch(`${base}/space/join-code`, {
+  const res = await discoveryFetch('space-code', `${base}/space/join-code`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers(null) },
     body: JSON.stringify({ code: rawCode, ...(identity ? { signPub: identity.signPub } : {}) }),

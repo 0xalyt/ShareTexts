@@ -131,8 +131,8 @@ out('field error: focus is in the first invalid cell',
   fieldErr.focusInField === true,
   fieldErr.focusInField ? 'cell 1 has focus' : 'focus is somewhere else');
 
-out('field error: the rejected code is cleared, not left to retry blindly',
-  fieldErr.filled === 0, `${fieldErr.filled}/6 digits left`);
+out('field error: the rejected code stays visible for comparison and correction',
+  fieldErr.filled === 6, `${fieldErr.filled}/6 digits left`);
 
 /* ── server error ────────────────────────────────────────────────────────── */
 out('server error: the message is inline, next to the field, and announced',

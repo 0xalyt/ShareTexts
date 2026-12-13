@@ -18,8 +18,7 @@ import '../send/pairing.css';
  *
  * The screen never submits on its own twice: `OtpInput` fires once on the
  * sixth digit and the parent's joining guard owns the rest. A rejected code
- * shakes (280 ms), wipes and refocuses — the field is ready for the retry, so
- * the words explain instead of adding a button to press.
+ * stays visible and refocuses so a person can compare and correct it.
  */
 
 export type ReceiveError = { text: string; kind: 'code' | 'expired' | 'offline' };
@@ -45,7 +44,7 @@ export function ReceiveScreen({
 
   // A new rejection retires the "already editing" flag, so the shake and the
   // message fire again for the next attempt.
-  useEffect(() => setEditingRetry(false), [error]);
+  useEffect(() => setEditingRetry(false), [error?.kind, error?.text]);
 
   // Honest escalation during slow joins: a v2 joiner in a memberless room
   // waits for a member to come online and broker the content key — that
@@ -97,8 +96,8 @@ export function ReceiveScreen({
   );
 
   const submit = useCallback(() => {
-    if (code.length === 6 && !isJoining) onComplete(code);
-  }, [code, isJoining, onComplete]);
+    if (code.length === 6 && !isJoining && !accepted) onComplete(code);
+  }, [code, isJoining, accepted, onComplete]);
 
   const full = code.length === 6;
 
@@ -113,8 +112,8 @@ export function ReceiveScreen({
   }, []);
   useEffect(() => {
     if (!error || error.kind === 'offline') return;
-    focusCodeInput();
-  }, [error, focusCodeInput]);
+    fieldRef.current?.querySelector<HTMLInputElement>('[data-slot="otp-input-slot"]')?.focus();
+  }, [error]);
 
   return (
     <div
@@ -132,7 +131,9 @@ export function ReceiveScreen({
         </p>
 
         {/* The cells sit on the canvas by themselves — no card around them. */}
-        <div className="mt-6 [@media(max-height:520px)]:mt-3" ref={fieldRef}>
+        <div className="mt-6 [@media(max-height:520px)]:mt-3" ref={fieldRef} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); submit(); }
+        }}>
           {/* A label that is always on screen. Six empty cells say "type" but
               never what to type; the heading above is the screen's name, not
               the field's. */}
@@ -160,7 +161,7 @@ export function ReceiveScreen({
             disabled={isJoining || accepted}
             autoFocus
             status={accepted ? 'success' : wrong ? 'error' : 'idle'}
-            invalid={Boolean(error)}
+            invalid={Boolean(error && error.kind !== 'offline' && !editingRetry)}
             describedBy={error ? 'receive-code-hint receive-code-error' : 'receive-code-hint'}
             aria-labelledby="receive-code-label"
             slotLabel={(index) => t('code.digitOf', { n: index + 1 })}
@@ -195,7 +196,7 @@ export function ReceiveScreen({
         {/* One action, visible from the start, disabled until the code is
             whole — the field's own auto-submit is the fast path, this is the
             explicable one. While joining, the label stays in place. */}
-        {error?.kind === 'offline' ? <button
+        {full || error?.kind === 'offline' ? <button
           type="button"
           onClick={submit}
           disabled={!full || isJoining || accepted}
@@ -210,12 +211,12 @@ export function ReceiveScreen({
           )}
           data-testid="receive-join"
         >
-          {isJoining ? t('receive.joining') : t('common.tryAgain')}
+          {isJoining ? t('receive.joining') : error ? t('common.tryAgain') : t('receive.join')}
         </button> : <button
           type="button"
           disabled={isJoining || accepted}
           data-testid="receive-paste"
-          className="press w-full min-h-[48px] rounded-[16px] bg-ember-ink text-white font-medium disabled:opacity-50"
+          className="press w-full min-h-[52px] rounded-[16px] bg-ember-ink text-white font-medium disabled:opacity-50 [@media(max-height:520px)]:min-h-[44px]"
           onClick={async () => {
             try {
               const text = (await navigator.clipboard.readText()).replace(/[\s-]/g, '');

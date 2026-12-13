@@ -23,6 +23,10 @@ try {
   assert.equal(waits.reduce((sum, value) => sum + value, 0), 10_500);
   waits.length = 0;
   attempts = 0;
+  await waitForInvitation(async () => { attempts++; return 'not_found'; }, result => result === 'not_found', 2);
+  assert.equal(attempts, 2, 'a typed code gets one registration-race retry, not seven charged misses');
+  assert.deepEqual(waits.splice(0), [500]);
+  attempts = 0;
   await waitForInvitation(async () => { attempts++; return 'room_full'; }, result => result === 'not_found');
   assert.equal(attempts, 1, 'real refusals do not retry');
   let cancelled = false;
