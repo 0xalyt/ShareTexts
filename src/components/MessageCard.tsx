@@ -46,6 +46,7 @@ export { pureLinkUrl };
 import { useSavedItems } from '../lib/savedItems';
 import { savedOriginKey, saveMessageItem, removeItem, SavedStoreError, type SavedErrorCode } from '../lib/savedStore';
 import { blobForTrackedObjectUrl } from '../lib/objectUrlBlobs';
+import { isInteractiveDragTarget, startFileDragOut, startTextDragOut } from '../lib/dragOut';
 
 const LARGE_TEXT_THRESHOLD = 8000; // chars
 const LARGE_TEXT_PREVIEW = 1400;
@@ -283,7 +284,7 @@ function useLongPress(onLongPress?: (id: string) => void, id?: string) {
   const onClickCapture = (e: React.MouseEvent) => {
     if (firedRef.current) { e.preventDefault(); e.stopPropagation(); firedRef.current = false; }
   };
-  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: clear, onClickCapture };
+  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: clear, onDragStart: clear, onClickCapture };
 }
 
 /** Human short format from a MIME type, for the "Original · …" metadata chip. */
@@ -485,6 +486,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const suppressImageClickRef = useRef(false);
   const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
   // Decoded dimensions of the ORIGINAL image bytes (proves nothing was
   // resized) and a decode-failure flag: a received "image" that the browser
@@ -728,7 +730,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       {/* Reserve 44px for the reaction control and a 4px gap on phones. */}
       <div className={cn("flex flex-col min-w-0", isMe ? "items-end max-w-[82%]" : "items-start max-w-[calc(100%_-_3rem)] sm:max-w-[82%]")}>
         <div data-reaction-anchor className="relative min-w-0 max-w-full">
-        <div className={cn(
+        <div
+          draggable={!selectMode && Boolean(msg.text)}
+          onDragStart={(e) => {
+            if (selectMode || isInteractiveDragTarget(e.target)) return;
+            startTextDragOut(e, { text: msg.text, url: linkUrl });
+          }}
+          className={cn(
           // `min-w-0 max-w-full` is load-bearing, not decoration: a bubble is
           // an auto-width box, so a child that refuses to shrink (a 140-char
           // URL, an unbroken word) sets its width from max-content and blows
@@ -964,6 +972,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             <div
               dir={hasStrongRtl(msg.text) ? 'rtl' : undefined}
               style={{ unicodeBidi: 'plaintext' }}
+              draggable={!selectMode}
+              onDragStart={(e) => {
+                if (selectMode || isInteractiveDragTarget(e.target)) return;
+                e.stopPropagation();
+                startTextDragOut(e, { text: msg.text, url: linkUrl });
+              }}
               className="px-4 py-3 text-[16px] whitespace-pre-wrap leading-relaxed break-words text-apple-ink dark:text-white st-verbatim"
             >
               {/* A caption that is exactly one URL renders as the same link
@@ -979,7 +993,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 <button
                   type="button"
                   tabIndex={innerTab}
-                  onClick={() => { if (!selectMode) setViewerOpen(true); }}
+                  onClick={() => { if (!selectMode && !suppressImageClickRef.current) setViewerOpen(true); }}
                   // Bytes can finish before the browser has image dimensions.
                   // Keep the transfer's preview slot until onLoad supplies them.
                   className={cn("block w-full cursor-zoom-in group relative", !imgMeta && "aspect-video")}
@@ -994,7 +1008,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     <DraggableImage
                       src={a.url}
                       name={a.name}
+                      mimeType={a.mimeType}
                       className="w-full h-auto object-contain max-h-[60vh] block cursor-grab active:cursor-grabbing st-img-edge"
+                      onDragStart={() => { suppressImageClickRef.current = true; }}
+                      onDragEnd={() => { window.setTimeout(() => { suppressImageClickRef.current = false; }, 0); }}
                       onLoad={(e) => {
                         const el = e.currentTarget;
                         if (el.naturalWidth > 0) setImgMeta({ w: el.naturalWidth, h: el.naturalHeight });
@@ -1016,7 +1033,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           )}
           {/* Video — plays inline */}
           {isVideo && !lost && (
-            <div className="relative w-full aspect-video bg-black/90 flex items-center justify-center overflow-hidden">
+            <div
+              draggable={Boolean(complete && !selectMode)}
+              onDragStart={(e) => {
+                if (!complete || selectMode || !a.url || isInteractiveDragTarget(e.target)) return;
+                startFileDragOut(e, { url: a.url, name: a.name, mimeType: a.mimeType });
+              }}
+              className="relative w-full aspect-video bg-black/90 flex items-center justify-center overflow-hidden"
+            >
               {complete ? (
                 <m.video
                   src={a.url}
@@ -1040,7 +1064,17 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               restored attachments whose bytes died with the page: all render
               as the file row, never a broken or inline preview. */}
           {fileRowVisible && (
-            <div className="p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20">
+            <div
+              draggable={Boolean(complete && !selectMode)}
+              onDragStart={(e) => {
+                if (!complete || selectMode || !a.url || isInteractiveDragTarget(e.target)) return;
+                startFileDragOut(e, { url: a.url, name: a.name, mimeType: a.mimeType });
+              }}
+              className={cn(
+                "p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20",
+                complete && !selectMode && "cursor-grab active:cursor-grabbing",
+              )}
+            >
               <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>

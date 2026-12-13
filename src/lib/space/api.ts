@@ -13,6 +13,7 @@ import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
 import { hexOf } from '../binaryUtils';
 import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
+import { createTrackedObjectUrl } from '../objectUrlBlobs';
 import type { CreateResult, FileInitResult, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
 
 /** Per-space human code, remembered so the creator can re-show it. */
@@ -324,7 +325,7 @@ export async function fetchItemBlobUrl(spaceId: string, item: SpaceItem): Promis
   const res = await fetch(downloadUrl(spaceId, item.id), { headers: headers(creds.token) });
   if (!res.ok) await readError(res);
   const blob = await res.blob();
-  return URL.createObjectURL(blob);
+  return createTrackedObjectUrl(blob);
 }
 
 /** Download with per-request Bearer auth: fetch → blob → object URL → click.

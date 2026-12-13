@@ -75,6 +75,7 @@ const GATES = [
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],
+  ['drag-out', 'verify-drag-out.mjs'],
   ['quickshare-bridge', 'verify-quickshare-bridge.mjs'],
   ['basics', 'verify-basics.mjs'],
   ['chaos', 'verify-chaos.mjs'],
