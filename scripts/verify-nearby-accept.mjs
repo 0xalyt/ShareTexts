@@ -23,7 +23,8 @@ try {
           if (location.protocol !== 'http:') return;
           localStorage.setItem('sharetext.deviceName', `Accept ${index === 0 ? 'A' : 'B'} ${run}`);
           if (index === 0) localStorage.setItem('sharetext.autoConnect.v1', '1');
-          sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
+          // A starts hidden; its own Connect confirmation enables visibility.
+          if (index === 1) sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
         }, { index, run });
         const page = await context.newPage();
         pages.push(page);
@@ -46,6 +47,11 @@ try {
       const homeDevice = a.getByTestId('home-discovery').getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
       await homeDevice.waitFor({ state: 'visible' });
       await homeDevice.click();
+      const visibilityPreview = a.getByTestId('nearby-detect-overlay');
+      await visibilityPreview.waitFor({ state: 'visible' });
+      assert.match(await visibilityPreview.innerText(), /visible nearby for 10 minutes/);
+      assert.equal(await a.evaluate(() => sessionStorage.getItem('sharetext.presenceVisibleUntil.v1')), null);
+      await a.getByTestId('nearby-detect-primary').press('Enter');
       const incoming = b.getByTestId('nearby-detect-overlay');
       await incoming.waitFor({ state: 'visible' });
       await incoming.locator('..').click({ position: { x: 8, y: 8 }, button: 'right' });

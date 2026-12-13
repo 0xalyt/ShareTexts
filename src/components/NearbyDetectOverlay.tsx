@@ -20,7 +20,7 @@ export interface DetectOverlayDevice {
 /** The discovery card becomes a request. One container enters; the image,
  * name and actions stay together, with no radar, stagger or looping artwork.
  * Device selection is intent; the receiver's acceptance is the confirmation. */
-export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, stayBadge = false,
+export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, stayBadge = false, visibilityRequired = false,
   onConnect, onCancel, onDecline, onFindMore,
 }: {
   mode: 'detected' | 'incoming';
@@ -29,6 +29,7 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
   expiresAt?: number;
   busy?: boolean;
   stayBadge?: boolean;
+  visibilityRequired?: boolean;
   onConnect: () => void;
   onCancel: () => void;
   onDecline?: () => void;
@@ -80,7 +81,7 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
             className="relative my-auto w-full max-w-[360px] rounded-[28px] border border-black/[0.08] bg-white p-3 shadow-[0_24px_80px_rgba(0,0,0,0.2)] dark:border-white/10 dark:bg-[#202123]"
           >
             <div className="relative flex h-[190px] items-center justify-center rounded-[16px] bg-[#f0f1f2] dark:bg-[#2b2d30]">
-              <DevicePortrait kind={shown.kind} className="h-full w-full max-w-[260px]" />
+              <DevicePortrait kind={shown.kind} model={shown.model} className="h-full w-full max-w-[260px] object-contain" />
               <button type="button" disabled={busy} onClick={dismiss} aria-label={t('common.close')}
                 className="absolute right-1 top-1 grid h-11 w-11 place-items-center rounded-full text-apple-ink-muted hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40 dark:text-white/65 dark:hover:bg-white/10">
                 <X className="h-4 w-4" aria-hidden />
@@ -91,7 +92,7 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
                 {mode === 'incoming' ? t('nearby.inviteTitle', { name: shown.name }) : shown.name}
               </p>
               {(shown.model || shown.browser) && <p className="mt-1.5 break-words text-[13px] text-apple-ink-muted dark:text-white/65">{[shown.model, shown.browser].filter(Boolean).join(' · ')}</p>}
-              <p id={bodyId} className="mt-3 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('nearby.inviteBody')}</p>
+              <p id={bodyId} className="mt-3 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t(mode === 'detected' && visibilityRequired ? 'nearby.connectVisibility' : 'nearby.inviteBody')}</p>
               {mode === 'incoming' && expiresAt && <p id={expiryId} data-testid="nearby-invite-expiry" className="mt-2 text-[13px] font-medium text-apple-ink-muted dark:text-white/65"><span className="tnum">{t('nearby.inviteExpires', { time: expiryTime })}</span></p>}
               {stayBadge && <p role="status" className="mt-3 flex items-center gap-1.5 text-[13px] text-apple-ink-muted dark:text-white/65"><InfinityIcon className="h-4 w-4" aria-hidden />{t('stay.badge')}</p>}
               <div className="mt-5 flex flex-wrap items-center gap-2">

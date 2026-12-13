@@ -59,15 +59,10 @@ const pillGhost = cn(
  */
 
 /**
- * Auto-connect — the MUTUAL CONFIRMED flow. A device with autoConnect on
- * doesn't connect silently: when another device appears nearby, BOTH landing
- * pages pop the detection overlay (NearbyDetectOverlay) — glyph, name,
- * browser, "a nearby device detected" — and the connect only happens after
- * the two-step in-button confirmation ("Connect with this device?" → "Yes").
- * Incoming invitations from TRUSTED (previously paired) devices still skip
- * the overlay on the receiving side — the sender confirmed twice already —
- * and auto-connect ON auto-accepts incoming invites on the receiving side
- * for the same reason. OFF by default, remembered per device.
+ * Auto-connect suggests new peers but never accepts them silently.
+ * Only remembered devices may reconnect without another prompt, and only
+ * while this device has Auto-connect on. New devices always need acceptance.
+ * OFF by default, remembered per device.
  */
 const AUTO_KEY = 'sharetext.autoConnect.v1';
 export function isAutoConnectEnabled(): boolean {
@@ -325,7 +320,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // modal anyway forced a tap on BOTH devices and made "auto" connect feel
     // permanently broken. A trusted pair is a device the user paired with
     // before; the first pair still gets the full confirmed overlay.
-    if (autoOn) {
+    if (autoOn && !presenceHidden) {
       const now = Date.now();
       const trustedTarget = candidates.find(d => isTrustedToken(d.id) && (autoCooldownRef.current.get(d.id) ?? 0) < now);
       if (trustedTarget) {
@@ -362,7 +357,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // saves the person from having to work out which row to press.
     setSuggest((prev) => (prev?.id === target.id ? prev : target));
     productEvent('product.method_nearby');
-  }, [autoOn, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice]);
+  }, [autoOn, presenceHidden, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice]);
 
   // The device the overlay is about went away (tab closed, withdrew): the
   // overlay follows reality instead of pointing at a ghost.
@@ -430,13 +425,12 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       setOverlayTarget(null);
       setOverlayBusy(false);
     };
-    // Trust ladder: (1) a previously PAIRED device always skips the popup —
-    // auto-connect ON or OFF: the sender already confirmed twice.
+    // A remembered device may skip the popup only while Auto-connect is on.
     // (2) Otherwise the overlay answers it — 'incoming' mode if the popup
     // is already up, opened fresh if not. Never a silent accept.
     // (Presence tokens rotate with the worker; after a rotation trust
     // downgrades to the confirmed popup — the conservative outcome.)
-    if (isTrustedToken(inv.from)) {
+    if (autoOn && !isPresenceHidden() && isTrustedToken(inv.from)) {
       clearOverlayFor();
       const timer = setTimeout(() => { void answerInviteRef.current(true, inv); }, 0);
       return () => clearTimeout(timer);
@@ -472,7 +466,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     setOverlayMode('incoming');
     setOverlayTarget({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model, expiresAt: inv.expiresAt });
     productEvent('product.method_nearby');
-  }), [phase.kind, overlayTarget, inRoom]);
+  }), [phase.kind, overlayTarget, inRoom, autoOn]);
 
   /* --- overlay actions ----------------------------------------------------- */
   /** "Yes" — the commit step. With a real invitation pending (the other
@@ -491,6 +485,8 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       setOverlayTarget(null);
       return;
     }
+    // The outgoing preview explains the ten-minute visibility window.
+    if (isPresenceHidden()) setPresenceHidden(false);
     phaseRef.current = { kind: 'inviting', device };
     setPhase(phaseRef.current);
     setFailedDevice(null);
@@ -552,6 +548,11 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   /* --- outgoing invite (rows / recents) ----------------------------------- */
   const handleInvite = useCallback(async (device: NearbyDevice): Promise<boolean> => {
     if (phaseRef.current.kind !== 'idle' && phaseRef.current.kind !== 'error') return false;
+    if (isPresenceHidden()) {
+      setOverlayMode('detected');
+      setOverlayTarget(device);
+      return false;
+    }
     hapticTick();
     productEvent('product.method_nearby');
     // A direct card tap supersedes whatever the popup was showing.
@@ -945,6 +946,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
         mode={overlayMode}
         device={overlayTarget}
         expiresAt={overlayTarget?.expiresAt}
+        visibilityRequired={presenceHidden}
         busy={overlayBusy || phase.kind === 'inviting'}
         stayBadge={stayBadgeForOverlay}
         onConnect={() => { if (overlayTarget) void handleOverlayConnect(overlayTarget); }}

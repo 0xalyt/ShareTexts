@@ -11,7 +11,8 @@
  *    the device you paired with.
  *
  *  · TRUST — a paired device is "trusted": an incoming invitation from a
- *    token you've paired with before is accepted automatically, no sheet.
+ *    token you've paired with before can be accepted automatically while
+ *    Nearby visibility and Auto-connect are both on; otherwise ask first.
  *    Tokens rotate when the signaling worker redeploys, so trust quietly
  *    downgrades to the normal confirmation sheet after an infrastructure
  *    update — secure by default, convenient in the common case.

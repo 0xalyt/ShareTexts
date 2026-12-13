@@ -51,6 +51,9 @@ jobs:
       - name: Haptic feedback contracts
         run: node scripts/verify-haptics.mjs
 
+      - name: Nearby hidden discovery and exact-model portraits
+        run: npm run verify:nearby-visibility && node scripts/verify-device-portraits.mjs
+
       - name: Rich-text selection and toggle regression
         run: npm run verify:richtext
 

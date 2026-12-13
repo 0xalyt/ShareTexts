@@ -1,0 +1,25 @@
+ShareTexts device reference photos
+=================================
+
+Model reference photos are examples of the stated hardware, not photographs
+of a visitor's own device or its colour. Only already-available, exact model
+hints select a photo. Unsupported models use original category illustrations.
+No device data is sent to Wikimedia or another image service.
+
+pixel-8.webp
+  Google Pixel 8 Rose rear.jpg — IXTA9839
+  https://commons.wikimedia.org/wiki/File:Google_Pixel_8_Rose_rear.jpg
+
+galaxy-s23.webp, galaxy-s23-plus.webp, galaxy-s23-ultra.webp
+  Back of the Samsung Galaxy S23.jpg — Hajoon0102
+  https://commons.wikimedia.org/wiki/File:Back_of_the_Samsung_Galaxy_S23.jpg
+
+The original photographs and these derivatives are licensed CC BY-SA 4.0:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Changes by ShareTexts: individual devices cropped and perspective-corrected;
+surrounding backgrounds masked; resized onto transparent canvases; converted
+to WebP and metadata removed. The attribution does not imply endorsement.
+
+phone.webp, tablet.webp, desktop.webp are ShareTexts' original illustrations,
+authored with scripts/render-nearby-devices.py; not Apple artwork.
