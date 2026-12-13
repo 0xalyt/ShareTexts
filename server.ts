@@ -1181,9 +1181,15 @@ const spaceDev = new SpaceDev(io);
 spaceDev.attachSocketNamespace();
 spaceDev.start();
 (function mountSpaces() {
-  const j = express.json({ limit: '1mb' });
+  const j = express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+    },
+  });
   const jsonPaths = new Set([
-    '/create', '/join', '/items/text', '/items/file/init',
+    '/create', '/join', '/v2/join', '/v2/invite/rotate', '/v2/code/rotate', '/v2/members/remove',
+    '/items/text', '/items/file/init',
     '/items/file/complete', '/items/file/abort',
     '/subscribe', '/unsubscribe', '/heartbeat', '/close',
   ]);

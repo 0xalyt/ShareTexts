@@ -364,7 +364,7 @@ const routes = {
       // wrangler dev loopback proxy error after the response is sent (real
       // Cloudflare discards unread bodies; only the local proxy trips on it).
       let internal: Request;
-      if (request.method === 'POST' && /\/(join|close|heartbeat)$/.test(path)) {
+      if (request.method === 'POST' && (tail === '/join' || tail === '/close' || tail === '/heartbeat')) {
         await request.body?.cancel();
         const headers = new Headers(request.headers);
         headers.delete('content-length');

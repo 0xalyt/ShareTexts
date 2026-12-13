@@ -40,7 +40,7 @@ import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
 import type { CSSProperties } from 'react';
 import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
-import { spaceShareLink, localCreds, localCode, joinSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
+import { spaceShareLink, localCreds, localCode, isV2Creds, joinSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
 import { normalizeSpaceCode, formatSpaceCode, isValidSpaceCode, generateSpaceCode, CODE_LENGTH } from '../lib/space/spaceCode';
 import type { SpaceItem } from '../lib/space/types';
 import { closingWhen, remainingShort, urgencyTier } from '../lib/space/time';
@@ -436,7 +436,8 @@ function UploadRow({
 // back button unwinds the whole thing for free — the real popstate re-
 // renders the router at the previous URL, in place, no reload either way.
 function enterSpace(spaceId: string, token: string) {
-  window.history.pushState({ ...(window.history.state ?? {}), spaceInPlace: true }, '', `/space/${spaceId}#k=${token}`);
+  const url = token ? `/space/${spaceId}#k=${token}` : `/space/${spaceId}`;
+  window.history.pushState({ ...(window.history.state ?? {}), spaceInPlace: true }, '', url);
   window.dispatchEvent(new Event('st:navigate'));
 }
 
@@ -509,7 +510,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
       // the rest of the app shell unmount as part of that switch, so the
       // form resets here for the next time it opens instead of wearing a
       // stale spinner.
-      enterSpace(out.spaceId, out.token);
+      enterSpace(out.spaceId, out.inviteSecret || out.token || '');
       setBusy(false);
       setName('');
       setCode('');
@@ -810,7 +811,9 @@ function ShareSheet({ open, spaceId, token, code, onClose }: { open: boolean; sp
     }
     return () => { if (copyTimer.current) clearTimeout(copyTimer.current); };
   }, [open]);
-  const link = spaceShareLink(spaceId, token);
+  const link = token
+    ? spaceShareLink(spaceId, token)
+    : (code && typeof window !== 'undefined' ? `${window.location.origin}/space/join?code=${formatSpaceCode(code)}` : '');
   const copy = async (what: 'code' | 'link') => {
     try {
       await navigator.clipboard.writeText(what === 'code' ? formatSpaceCode(code || '') : link);
@@ -881,14 +884,16 @@ function ShareSheet({ open, spaceId, token, code, onClose }: { open: boolean; sp
         ) : (
           <p className="mt-1.5 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('space.shareHint')}</p>
         )}
-        <button
-          onClick={() => void copy('link')}
-          className="mt-3 min-h-[44px] rounded-[12px] inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-[13px] font-medium text-apple-ink-muted dark:text-white/60 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
-          data-testid="space-share-copy-link"
-        >
-          {copied === 'link' ? <AlloSymbol name="check" size={16} className="w-4 h-4 shrink-0" /> : <Link2 className="w-4 h-4 shrink-0" aria-hidden />}
-          {copied === 'link' ? t('space.copied') : t('space.copyLink')}
-        </button>
+        {link && (
+          <button
+            onClick={() => void copy('link')}
+            className="mt-3 min-h-[44px] rounded-[12px] inline-flex w-full items-center justify-center gap-2 px-3 py-2 text-[13px] font-medium text-apple-ink-muted dark:text-white/60 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors"
+            data-testid="space-share-copy-link"
+          >
+            {copied === 'link' ? <AlloSymbol name="check" size={16} className="w-4 h-4 shrink-0" /> : <Link2 className="w-4 h-4 shrink-0" aria-hidden />}
+            {copied === 'link' ? t('space.copied') : t('space.copyLink')}
+          </button>
+        )}
         <span className="sr-only" role="status">{copied ? t('space.copied') : ''}</span>
         {copyFailed && (
           <div className="mt-3">
@@ -955,7 +960,13 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   // can never tell different stories about the same clock.
   const closingSoon = !!snapshot && isRunningOut(snapshot.createdAt ?? snapshot.expiresAt - 24 * 3_600_000, snapshot.expiresAt, nowMs);
 
-  const localToken = token || localCreds(spaceId)?.token || '';
+  const storedCreds = localCreds(spaceId);
+  const localToken = client.isV2
+    ? (client.inviteSecret || token || storedCreds?.inviteSecret || '')
+    : (token || storedCreds?.token || '');
+  const shareUrl = localToken
+    ? spaceShareLink(spaceId, localToken)
+    : (spaceCode && typeof window !== 'undefined' ? `${window.location.origin}/space/join?code=${formatSpaceCode(spaceCode)}` : '');
 
   // One honest inline error channel: failures surface here instead of
   // disappearing into silent catches.
@@ -999,7 +1010,12 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
     return () => window.removeEventListener('paste', onPaste);
   }, [client, t]);
 
-  const canClose = !!localCreds(spaceId)?.manageKey;
+  const canClose = Boolean(
+    snapshot?.isCreator
+    || storedCreds?.manageKey
+    || (isV2Creds(storedCreds) && storedCreds?.isCreator),
+  );
+  const [manageBusy, setManageBusy] = useState<'link' | 'code' | string | null>(null);
 
   const submitText = () => {
     const text = composer.trim();
@@ -1010,7 +1026,8 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   };
 
   const shareSpace = async () => {
-    const link = spaceShareLink(spaceId, localToken);
+    const link = shareUrl;
+    if (!link) { setShareOpen(true); return; }
     if (typeof navigator !== 'undefined' && 'share' in navigator) {
       try { await navigator.share({ text: link }); return; } catch { /* cancelled → try clipboard */ }
     }
@@ -1300,7 +1317,7 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
               native sheet, or the full invite/QR sheet. */}
           <ShareMenu
             className="hidden min-[430px]:block shrink-0"
-            url={spaceShareLink(spaceId, localToken)}
+            url={shareUrl}
             onShowQR={() => setShareOpen(true)}
             testId="space-share-row"
             ariaLabel={t('space.share')}
@@ -1330,6 +1347,76 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
       <ShareSheet open={shareOpen} spaceId={spaceId} token={localToken} code={spaceCode} onClose={() => setShareOpen(false)} />
       <OverlaySheet open={actionsOpen} onClose={() => setActionsOpen(false)} label={t('nav.more')} testId="space-actions-sheet" maxWidth={380}>
         <h2 className="mb-2 pr-10 text-[17px] font-medium text-apple-ink dark:text-white">{snapshot?.name}</h2>
+        {client.isV2 && (
+          <div className="mb-5 space-y-2">
+            <button
+              type="button"
+              disabled={manageBusy !== null}
+              onClick={async () => {
+                setManageBusy('link');
+                try {
+                  await client.rotateInvite();
+                  showNotice(t('space.rotateLinkDone'));
+                } catch {
+                  showNotice(t('space.errRotate'));
+                } finally {
+                  setManageBusy(null);
+                }
+              }}
+              data-testid="space-rotate-link"
+              className="w-full min-h-[44px] px-3.5 rounded-[12px] text-[13px] font-medium text-apple-ink dark:text-white/85 bg-white dark:bg-white/[0.05] border border-apple-divider dark:border-white/[0.1] hover:border-apple-ink/25 dark:hover:border-white/25 transition-colors disabled:opacity-50 text-left"
+            >
+              {t('space.rotateLink')}
+            </button>
+            <button
+              type="button"
+              disabled={manageBusy !== null}
+              onClick={async () => {
+                setManageBusy('code');
+                try {
+                  await client.rotateCode();
+                  showNotice(t('space.rotateCodeDone'));
+                } catch {
+                  showNotice(t('space.errRotate'));
+                } finally {
+                  setManageBusy(null);
+                }
+              }}
+              data-testid="space-rotate-code"
+              className="w-full min-h-[44px] px-3.5 rounded-[12px] text-[13px] font-medium text-apple-ink dark:text-white/85 bg-white dark:bg-white/[0.05] border border-apple-divider dark:border-white/[0.1] hover:border-apple-ink/25 dark:hover:border-white/25 transition-colors disabled:opacity-50 text-left"
+            >
+              {t('space.rotateCode')}
+            </button>
+            {roster.some(m => m.participantId !== myPid) && (
+              <ul className="pt-2 space-y-1.5 border-t border-apple-divider/60 dark:border-white/[0.08]" aria-label={t('space.devicesLabel')} data-testid="space-manage-devices">
+                {roster.filter(m => m.participantId !== myPid).map(m => (
+                  <li key={m.participantId} className="flex items-center justify-between gap-2 text-[13px] text-apple-ink dark:text-white/85">
+                    <span className="truncate">{m.name}</span>
+                    <button
+                      type="button"
+                      disabled={manageBusy !== null}
+                      onClick={async () => {
+                        setManageBusy(m.participantId);
+                        try {
+                          await client.removeMember(m.participantId);
+                          showNotice(t('space.removeDeviceDone'));
+                        } catch {
+                          showNotice(t('space.errRemoveDevice'));
+                        } finally {
+                          setManageBusy(null);
+                        }
+                      }}
+                      data-testid={`space-remove-device-${m.participantId}`}
+                      className="shrink-0 min-h-[44px] px-3 rounded-[10px] text-[13px] font-medium text-status-danger-ink hover:bg-black/[0.04] dark:hover:bg-white/[0.06] transition-colors disabled:opacity-50"
+                    >
+                      {t('space.removeDevice')}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <p className="mb-5 text-[13px] text-apple-ink-muted dark:text-white/65">{t('space.closeConfirmBody')}</p>
         {actionsOpen && <HoldToClose
           onClose={() => { setActionsOpen(false); client.closeNow().catch(() => showNotice(t('space.errClose'))); }}

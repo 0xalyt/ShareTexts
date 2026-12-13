@@ -7,7 +7,19 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { addText, closeSpace, deleteItem, downloadItem, forgetSpace, joinSpace, localCreds } from './api';
+import {
+  addText,
+  closeSpace,
+  deleteItem,
+  downloadItem,
+  forgetSpace,
+  isV2Creds,
+  joinSpace,
+  localCreds,
+  removeSpaceMember,
+  rotateSpaceCode,
+  rotateSpaceInvite,
+} from './api';
 import { connectSpaceLive } from './live';
 import { abortUpload, uploadFile, type UploadHandle, type UploadProgress } from './uploader';
 import type { SpaceItem, SpaceSnapshot } from './types';
@@ -57,19 +69,31 @@ export interface SpaceClient {
   resync(): Promise<void>;
   removeItem(itemId: string): Promise<void>;
   download(itemId: string): Promise<void>;
+  /** True when this space uses v2 per-device credentials (supports rotation & member removal). */
+  isV2: boolean;
+  /** Shareable v2 invite link secret (if this device created or link-joined the space). */
+  inviteSecret: string;
+  rotateInvite(): Promise<string>;
+  rotateCode(code?: string): Promise<string>;
+  removeMember(deviceId: string): Promise<void>;
   closeNow(): Promise<void>;
   forget(): void;
 }
 
 export function useSpaceClient(spaceId: string, token: string): SpaceClient {
-  // The URL fragment token wins; recent-space re-entry may arrive without
-  // one — fall back to this device's stored credential for the space.
-  const authToken = token || localCreds(spaceId)?.token || '';
+  // The URL fragment token wins; recent-space re-entry or v2 code-join may
+  // arrive without one — fall back to this device's stored credential.
+  const initialCreds = localCreds(spaceId);
+  const authToken = token || initialCreds?.token || '';
   const [snapshot, setSnapshot] = useState<SpaceSnapshot | null>(null);
   const [items, setItems] = useState<SpaceItem[]>([]);
   const [uploads, setUploads] = useState<LocalUpload[]>([]);
   const [conn, setConn] = useState<ConnState>('connecting');
   const [keyProblem, setKeyProblem] = useState<KeyProblem>(null);
+  const [isV2, setIsV2] = useState<boolean>(() => isV2Creds(initialCreds));
+  const [inviteSecret, setInviteSecret] = useState<string>(() => (
+    isV2Creds(initialCreds) ? (initialCreds?.inviteSecret || token || '') : ''
+  ));
   const [nowMs, setNowMs] = useState(() => Date.now());
   const uploadsRef = useRef(new Map<string, LocalUpload>());
   const seqRef = useRef(0);
@@ -91,10 +115,17 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
       try {
         // No key at all is a different story from a key the server refused:
         // the first never leaves this device, the second is the server's
-        // answer. The error screen words each one for what it is.
-        if (!authToken) throw Object.assign(new Error('no access'), { status: 401, keyMissing: true });
+        // answer. An already-enrolled v2 device needs no URL fragment key.
+        const currentCreds = localCreds(spaceId);
+        if (!authToken && !isV2Creds(currentCreds)) {
+          throw Object.assign(new Error('no access'), { status: 401, keyMissing: true });
+        }
         const snap = await joinSpace(spaceId, authToken);
         if (disposed) return;
+        const nextCreds = localCreds(spaceId);
+        const v2 = isV2Creds(nextCreds);
+        setIsV2(v2);
+        if (v2) setInviteSecret(nextCreds?.inviteSecret || token || '');
         setSnapshot(snap);
         seqRef.current = Math.max(seqRef.current, ...snap.items.map(i => i.seq), 0);
         upsertSorted([...snap.items]);
@@ -106,7 +137,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
             if (disposed) return;
             switch (e.event) {
               case 'space_sync': {
-                setSnapshot(prev => prev ? { ...prev, name: e.payload.name, expiresAt: e.payload.expiresAt, memberCount: e.payload.memberCount, members: e.payload.members ?? prev.members } : prev);
+                setSnapshot(prev => prev ? { ...prev, name: e.payload.name, expiresAt: e.payload.expiresAt, memberCount: e.payload.memberCount, members: e.payload.members ?? prev.members, isCreator: e.payload.isCreator } : prev);
                 seqRef.current = Math.max(seqRef.current, e.payload.seq);
                 upsertSorted([...e.payload.items]);
                 break;
@@ -133,6 +164,12 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
               }
               case 'space_closed': {
                 setConn('closed');
+                disposeLive?.();
+                break;
+              }
+              case 'space_auth_failed': {
+                setKeyProblem('wrong');
+                setConn('error');
                 disposeLive?.();
                 break;
               }
@@ -276,7 +313,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
    * in-flight uploads live separately, so replacing the server list is safe.
    */
   const resync = useCallback(async () => {
-    if (!authToken) return;
+    if (!authToken && !isV2Creds(localCreds(spaceId))) return;
     const snap = await joinSpace(spaceId, authToken);
     setSnapshot(snap);
     seqRef.current = Math.max(seqRef.current, ...snap.items.map(i => i.seq), 0);
@@ -293,6 +330,30 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
     if (item) await downloadItem(spaceId, item);
   }, [spaceId, items]);
 
+  const rotateInvite = useCallback(async () => {
+    const { inviteSecret: next } = await rotateSpaceInvite(spaceId);
+    setInviteSecret(next);
+    if (typeof window !== 'undefined' && window.location.pathname.toLowerCase() === `/space/${spaceId}`) {
+      window.history.replaceState(window.history.state, '', `/space/${spaceId}#k=${next}`);
+    }
+    return next;
+  }, [spaceId]);
+
+  const rotateCode = useCallback(async (code?: string) => {
+    const { code: next } = await rotateSpaceCode(spaceId, code);
+    setSnapshot(prev => prev ? { ...prev, code: next } : prev);
+    return next;
+  }, [spaceId]);
+
+  const removeMember = useCallback(async (deviceId: string) => {
+    await removeSpaceMember(spaceId, deviceId);
+    setSnapshot(prev => {
+      if (!prev) return prev;
+      const members = (prev.members ?? []).filter(m => m.participantId !== deviceId);
+      return { ...prev, members, memberCount: members.length };
+    });
+  }, [spaceId]);
+
   const closeNow = useCallback(async () => {
     await closeSpace(spaceId);
     setConn('closed');
@@ -300,5 +361,10 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
 
   const forget = useCallback(() => forgetSpace(spaceId), [spaceId]);
 
-  return { snapshot, items, uploads, conn, keyProblem, nowMs, resync, addTextItem, startUpload, cancelUpload, dismissUpload, pauseUpload, resumeUpload, retryUpload, removeItem, download, closeNow, forget };
+  return {
+    snapshot, items, uploads, conn, keyProblem, nowMs, isV2, inviteSecret,
+    resync, addTextItem, startUpload, cancelUpload, dismissUpload, pauseUpload,
+    resumeUpload, retryUpload, removeItem, download, rotateInvite, rotateCode,
+    removeMember, closeNow, forget,
+  };
 }
