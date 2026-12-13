@@ -349,13 +349,31 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
               ? t('status.failed.unreachable')
               : t('status.failed.generic');
     case 'preparing': return t('status.preparing');
-    case 'waiting': return t('status.waiting');
+    case 'waiting': {
+      const waitingRows = a.recipients?.filter(r => r.state === 'waiting') ?? [];
+      const recipientReason = waitingRows.some(r => r.waitingReason === 'answer') ? 'answer'
+        : waitingRows.length > 0 && waitingRows.every(r => r.waitingReason === 'queue') ? 'queue'
+          : undefined;
+      const reason = recipientReason ?? a.waitingReason;
+      if (reason === 'answer') {
+        return isMe
+          ? peerName ? t('status.waiting.answer.sender', { name: peerName }) : t('status.waiting.answer.senderUnknown')
+          : t('status.waiting.answer.receiver');
+      }
+      if (reason === 'queue') return t('status.waiting.queue');
+      return t('status.waiting');
+    }
     case 'requesting': return t('status.requesting');
     // A synced placeholder at rest is not "restoring" anything — nothing is
     // in flight until somebody asks. The calm truth is where the bytes are
     // not; the Retrieve action beside it says how they get here.
     case 'restoring': return synced && !a.progress ? t('status.notOnDevice') : t('status.restoring', { pct: a.progress ? ` ${Math.round(a.progress * 100)}%` : '' });
-    case 'cancelled': return t('status.cancelled');
+    case 'cancelled':
+      if (a.note === 'offer-expired' || a.recipients?.some(r => r.error === 'offer-expired')) {
+        return t(isMe ? 'status.offerExpired.sender' : 'status.offerExpired.receiver');
+      }
+      if (a.note === 'offer-declined' || a.recipients?.some(r => r.error === 'offer-declined')) return t('status.offerDeclined');
+      return t('status.cancelled');
     case 'paused': return `${t('status.paused')} · ${byteProgress(a, t)}`;
     case 'interrupted': return t('status.interrupted');
     case 'resuming': return t('status.resuming', { progress: byteProgress(a, t) });

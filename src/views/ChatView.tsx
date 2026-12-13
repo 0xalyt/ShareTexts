@@ -616,7 +616,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               ? tr('xfer.sentAll', { count: targetIds.length })
               : tr('xfer.sentShort'));
         } else if (status === 'failed') arrivals.push(tr('chat.couldNotSend'));
-        else if (status === 'cancelled') arrivals.push(tr('chat.transferCancelled'));
+        else if (status === 'cancelled') {
+          const expired = message.attachment.note === 'offer-expired' || message.attachment.recipients?.some(recipient => recipient.error === 'offer-expired');
+          const declined = message.attachment.note === 'offer-declined' || message.attachment.recipients?.some(recipient => recipient.error === 'offer-declined');
+          arrivals.push(tr(expired ? 'status.offerExpired.sender' : declined ? 'status.offerDeclined' : 'chat.transferCancelled'));
+        }
         continue;
       }
       const name = message.senderDeviceName || session.partnerName;
@@ -625,7 +629,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         const item = file.type === 'image' ? tr('chat.photoReceived') : file.type === 'video' ? tr('chat.videoReceived') : file.type === 'audio' ? tr('chat.audioReceived') : tr('chat.fileReceived', { name: file.name });
         arrivals.push(name ? tr('chat.receivedFrom', { item, name }) : item);
       } else if (status === 'failed') arrivals.push(tr('chat.couldNotSend'));
-      else if (status === 'cancelled') arrivals.push(tr('chat.transferCancelled'));
+      else if (status === 'cancelled') arrivals.push(tr(message.attachment?.note === 'offer-expired' ? 'status.offerExpired.receiver' : message.attachment?.note === 'offer-declined' ? 'status.offerDeclined' : 'chat.transferCancelled'));
       else if (status === 'text') arrivals.push(name ? tr('chat.messageFrom', { name }) : tr('chat.messageReceived'));
     }
     if (arrivals.length) setAnnouncement(arrivals.join(' '));

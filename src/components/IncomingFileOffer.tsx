@@ -3,7 +3,7 @@ import { FileTypeIcon } from './FileTypeIcon';
 import { Sheet } from './ui/Sheet';
 import { useI18n } from '../lib/i18n';
 import { formatBytes } from '../lib/utils';
-import { pendingFileOffers, subscribeFileOffers } from '../lib/fileOffers';
+import { FILE_OFFER_VISIBLE_MS, pendingFileOffers, subscribeFileOffers } from '../lib/fileOffers';
 
 function OfferFileName({ name }: { name: string }) {
   const label = useRef<HTMLParagraphElement>(null);
@@ -91,6 +91,7 @@ export function IncomingFileOffer() {
           </div>
           <OfferFileName name={offer.name} />
           <p className="mt-1 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(offer.size)}</p>
+          <p className="mt-3 text-[13px] leading-snug text-apple-ink-muted dark:text-white/65">{t('offer.expiry', { minutes: String(Math.round(FILE_OFFER_VISIBLE_MS / 60_000)) })}</p>
         </div>
         <div className="flex shrink-0 gap-3 pt-4">
           <button ref={decline} type="button" data-testid="incoming-file-decline" onClick={() => offer.respond(false)} className="min-h-12 flex-1 rounded-full bg-apple-parchment px-4 text-[14px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dark:bg-white/[0.08] dark:text-white">{t('nearby.decline')}</button>

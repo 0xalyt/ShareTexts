@@ -1,3 +1,5 @@
+import type { TransferCancelReason } from './transferShared';
+
 /** Ephemeral file offers. No file bytes are kept here or persisted. */
 export interface FileOffer {
   transferId: string;
@@ -9,29 +11,58 @@ export interface FileOffer {
 
 export interface PendingFileOffer extends FileOffer {
   sender: string;
-  respond(accepted: boolean): void;
+  respond(accepted: boolean, reason?: TransferCancelReason): void;
 }
 
 let offers: PendingFileOffer[] = [];
 // Metadata only: accommodate several full 20-file batches without allowing
 // unbounded peer-supplied thumbnails to accumulate while a dialog is open.
 export const MAX_PENDING_FILE_OFFERS = 128;
+/** Time a receiver has to answer once the consent sheet is visible. */
+export const FILE_OFFER_VISIBLE_MS = 120_000;
 const listeners = new Set<() => void>();
+let visibleLease: ReturnType<typeof setTimeout> | undefined;
 const notify = () => listeners.forEach(listener => listener());
 export const pendingFileOffers = () => offers;
-export const subscribeFileOffers = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const subscribeFileOffers = (listener: () => void) => {
+  listeners.add(listener);
+  if (listeners.size === 1) armVisibleLease();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0 && visibleLease) {
+      clearTimeout(visibleLease);
+      visibleLease = undefined;
+    }
+  };
+};
+
+function armVisibleLease() {
+  if (visibleLease) clearTimeout(visibleLease);
+  visibleLease = undefined;
+  const visible = offers[0];
+  if (!visible || listeners.size === 0) return;
+  // Only the presented sheet owns a lease. Offers queued behind it are not a
+  // human choice yet, so wall-clock expiry must not silently consume them.
+  visibleLease = setTimeout(() => {
+    if (offers[0]?.transferId === visible.transferId) visible.respond(false, 'expired');
+  }, FILE_OFFER_VISIBLE_MS);
+}
 
 export function addFileOffer(offer: PendingFileOffer) {
   if (offers.some(item => item.transferId === offer.transferId)) return;
   if (offers.length >= MAX_PENDING_FILE_OFFERS) { offer.respond(false); return; }
+  const wasEmpty = offers.length === 0;
   offers = [...offers, offer];
+  if (wasEmpty) armVisibleLease();
   notify();
 }
 
 export function removeFileOffer(transferId: string) {
+  const wasVisible = offers[0]?.transferId === transferId;
   const next = offers.filter(offer => offer.transferId !== transferId);
   if (next.length === offers.length) return;
   offers = next;
+  if (wasVisible) armVisibleLease();
   notify();
 }
 

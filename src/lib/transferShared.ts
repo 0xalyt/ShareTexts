@@ -12,9 +12,11 @@ export function chunkCountForSize(size: number): number {
   return Math.ceil(size / CHUNK_SIZE);
 }
 
+export type TransferCancelReason = 'declined' | 'expired' | 'cancelled';
+
 /** Thrown by a send loop that was cancelled (distinct from a network failure). */
 export class TransferCancelledError extends Error {
-  constructor() {
+  constructor(public readonly reason?: TransferCancelReason) {
     super('Transfer cancelled');
     this.name = 'TransferCancelledError';
   }

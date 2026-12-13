@@ -32,7 +32,7 @@ One `RTCPeerConnection`, two SCTP streams:
 | Channel   | Label      | Carries                                             |
 |-----------|------------|-----------------------------------------------------|
 | Bulk      | `chat`     | chat text chunks, binary file chunks                |
-| Control   | `control`  | cancel / ack / pause / resume / receipts / seen / file_hash / hello |
+| Control   | `control`  | consent / cancel / ack / pause / resume / receipts / seen / file_hash / hello |
 
 The control channel exists so a Cancel press or a Seen receipt is never
 queued behind megabytes of bulk data — each channel has its own send buffer.
@@ -48,12 +48,22 @@ via `ondatachannel`.
 ```
 METADATA (chat message JSON, includes attachment {id, size, name, mimeType})
    ↓  receiver registers expectation: chunkCountForSize(size) chunks
+FILE_OFFER (control, only when both peers advertise file-offer-v1)
+   ↓  FILE_OFFER_RESULT accepted=true — no bulk byte moves before consent
 CHUNK_0 … CHUNK_N          (binary frames)
    ↓  receive-complete
 HASH_VERIFY (control: {type:'file_hash', transferId, sha256})
    ↓  receiver hashes what arrived; mismatch ⇒ failed card, retry from zero
 TRANSFER_CONFIRMED (receiver → sender: {type:'receipt', messageId})
 ```
+
+A negative `file_offer_result` may carry additive `reason`:
+`declined`, `expired`, or `cancelled`. Missing/unknown reasons degrade to an
+ordinary cancellation. Only the presented consent sheet owns the two-minute
+visible lease; offers queued behind it are not silently consumed. A negative
+consent answer is the terminal closeout and must not be overwritten by a
+separate cancel echo. Older peers do not advertise `file-offer-v1` and keep
+the original implicit-consent flow.
 
 ## Wire formats
 

@@ -80,6 +80,31 @@ ChunkEnvelope {
 Receivers reassemble by `transferId`, verify `sequence`/`total`, and surface
 progress. A transfer is complete only when all chunks arrive.
 
+## File-offer consent (file-offer-v1)
+
+Peers advertising `file-offer-v1` ask before bulk bytes move:
+
+```json
+{ "type": "file_offer", "transferId": "<uuid>", "name": "photo.jpg", "size": 2400000, "mimeType": "image/jpeg", "preview": "data:image/jpeg;base64,…" }
+{ "type": "file_offer_result", "transferId": "<uuid>", "accepted": true }
+{ "type": "file_offer_result", "transferId": "<uuid>", "accepted": false, "reason": "expired" }
+```
+
+`reason` is additive and optional for backwards compatibility. Current negative
+values are `declined`, `expired`, and `cancelled`; unknown or missing reasons
+must degrade to an ordinary cancellation, never to a guessed human choice. The
+receiver's visible-offer lease is two minutes. Only the presented consent
+sheet owns that lease; offers queued behind it have not yet been a human
+choice, so they do not silently expire. Time passing only on the sender
+is not an answer: a frozen receiver can still answer when it wakes, while an
+offer that was presented and ignored expires receiver-side. A negative consent
+answer is itself the terminal closeout, so the sender does not echo a lesser
+`cancel` back over it.
+
+Consent is metadata only. It does not allocate the receive byte sink, and it
+settles before the sender enters the bounded bulk-file queue. Older peers do
+not advertise the capability and keep the original implicit-consent flow.
+
 ## Reliable room text (v1)
 
 Text uses the normal encrypted `ChunkEnvelope`; reliability lives INSIDE the

@@ -23,6 +23,7 @@ import {
   registerTransferStateHooks,
   sendProgress,
   type SendProgress,
+  type TransferCancelReason,
 } from './transferShared';
 import { getDeviceNameOverride } from './deviceNameOverride';
 
@@ -935,12 +936,14 @@ export class PeerManager {
   private peerFileAcks: boolean | null = null;
   private peerFileOffers: boolean | null = null;
   private linkTransport: 'local' | 'direct' | 'relay' | undefined;
-  private outgoingFileOffers = new Map<string, (accepted: boolean) => void>();
-  private incomingFileOffers = new Map<string, (accepted: boolean) => void>();
+  private outgoingFileOffers = new Map<string, (accepted: boolean, reason?: TransferCancelReason) => void>();
+  private incomingFileOffers = new Map<string, (accepted: boolean, reason?: TransferCancelReason) => void>();
   private offeredBinaryTransfers = new Map<string, number>();
-  public onFileOffer: ((offer: FileOffer, respond: (accepted: boolean) => void) => void) | null = null;
-  public onFileOfferEnd: ((transferId: string, accepted: boolean) => void) | null = null;
+  public onFileOffer: ((offer: FileOffer, respond: (accepted: boolean, reason?: TransferCancelReason) => void) => void) | null = null;
+  public onFileOfferEnd: ((transferId: string, accepted: boolean, reason?: TransferCancelReason) => void) | null = null;
   public onFileOfferWait: ((transferId: string) => void) | null = null;
+  /** Consent (when required) is settled; the next wait can be the bulk queue. */
+  public onFileSendReady: ((transferId: string) => void) | null = null;
   private pendingAcks = new Set<string>();
   private relayCapabilityWaiters = new Set<() => void>();
   private relayAssembly: RelayBinaryAssembler | null = null;
@@ -971,7 +974,7 @@ export class PeerManager {
   public onHop: ((link: string) => void) | null = null;
   public onFileProgress: ((transferId: string, progress: number, total: number) => void) | null = null;
   public onFileComplete: ((transferId: string, blob: Blob) => void) | null = null;
-  public onCancel: ((transferId: string) => void) | null = null;
+  public onCancel: ((transferId: string, reason?: TransferCancelReason) => void) | null = null;
   /** Pause/resume control arrived from the peer. Transport state alone is
    *  not enough: the room must show the same truth on both devices. */
   public onTransferPause: ((transferId: string) => void) | null = null;
@@ -1463,17 +1466,20 @@ export class PeerManager {
     switch (inner.type) {
       case 'cancel':
         if (typeof inner.transferId === 'string') {
-          this.incomingFileOffers.get(inner.transferId)?.(false);
+          this.incomingFileOffers.get(inner.transferId)?.(false, 'cancelled');
           this.offeredBinaryTransfers.delete(inner.transferId);
           acceptedFileOffers.delete(inner.transferId);
           diag('transfer.cancelled', true, inner.transferId.slice(0, 8));
           clearTransferStateImpl(inner.transferId);
           this.transferControllers.get(inner.transferId)?.abort();
-          if (this.onCancel) this.onCancel(inner.transferId);
+          if (this.onCancel) this.onCancel(inner.transferId, 'cancelled');
         }
         return;
       case 'file_offer_result':
-        if (typeof inner.transferId === 'string' && typeof inner.accepted === 'boolean') this.outgoingFileOffers.get(inner.transferId)?.(inner.accepted);
+        if (typeof inner.transferId === 'string' && typeof inner.accepted === 'boolean') {
+          const reason = inner.reason === 'declined' || inner.reason === 'expired' || inner.reason === 'cancelled' ? inner.reason : undefined;
+          this.outgoingFileOffers.get(inner.transferId)?.(inner.accepted, reason);
+        }
         return;
       case 'file_offer': {
         if (typeof inner.transferId !== 'string' || inner.transferId.length > 64 || typeof inner.name !== 'string' || typeof inner.size !== 'number' || !Number.isSafeInteger(inner.size) || inner.size < 0 || inner.size > MAX_TRANSFER_SIZE) return;
@@ -1483,11 +1489,18 @@ export class PeerManager {
         // A fresh link may be recovering a lost final acknowledgement, not
         // delivering another file. Keep the existing download intact.
         if (acceptedFileOffers.has(transferId) || completedReceives.has(transferId)) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: true }); return; }
-        if (!this.onFileOffer || this.incomingFileOffers.size >= MAX_PENDING_FILE_OFFERS) { void this.sendControl({ type: 'file_offer_result', transferId, accepted: false }); return; }
-        const timer = setTimeout(() => respond(false), 120_000);
-        const respond = (accepted: boolean) => {
+        if (!this.onFileOffer || this.incomingFileOffers.size >= MAX_PENDING_FILE_OFFERS) {
+          // Even an automatic refusal must close the metadata bubble honestly;
+          // there is no consent sheet left to answer in this path.
+          this.onFileOfferEnd?.(transferId, false, 'cancelled');
+          void this.sendControl({ type: 'file_offer_result', transferId, accepted: false, reason: 'cancelled' });
+          return;
+        }
+        // Expiry is deliberately owned by the presentation store, not by a
+        // transport wall-clock timer: only the sheet that can actually be
+        // presented starts a consent lease, and queued sheets wait behind it.
+        const respond = (accepted: boolean, reason?: TransferCancelReason) => {
           if (!this.incomingFileOffers.delete(transferId)) return;
-          clearTimeout(timer);
           if (accepted) {
             acceptedFileOffers.add(transferId);
             if (acceptedFileOffers.size > 128) acceptedFileOffers.delete(acceptedFileOffers.values().next().value!);
@@ -1502,8 +1515,9 @@ export class PeerManager {
           } else {
             this.offeredBinaryTransfers.delete(transferId);
           }
-          this.onFileOfferEnd?.(transferId, accepted);
-          void this.sendControl({ type: 'file_offer_result', transferId, accepted });
+          const outcomeReason = accepted ? undefined : reason ?? 'declined';
+          this.onFileOfferEnd?.(transferId, accepted, outcomeReason);
+          void this.sendControl({ type: 'file_offer_result', transferId, accepted, ...(accepted ? {} : { reason: outcomeReason }) });
         };
         this.incomingFileOffers.set(transferId, respond);
         this.onFileOffer({ transferId, name: inner.name.slice(0, 255), size: inner.size, mimeType: typeof inner.mimeType === 'string' ? inner.mimeType.slice(0, 128) : '', preview: safeFilePreview(inner.preview) }, respond);
@@ -2481,18 +2495,21 @@ export class PeerManager {
     }
   }
 
-  /**
-   * Stop an in-flight transfer (local loop + peer side). Safe to call from
-   * either side: aborts the local send loop, drops a partial receive, and
-   * tells the peer via an encrypted control packet.
-   */
-  public cancelTransfer(transferId: string) {
-    this.incomingFileOffers.get(transferId)?.(false);
+  /** Local closeout only. Consent answers already carry their own terminal
+   *  truth, so they must not be overwritten by a lesser cancel echo. */
+  private cancelTransferLocally(transferId: string, reason?: TransferCancelReason) {
+    this.incomingFileOffers.get(transferId)?.(false, reason ?? 'cancelled');
     this.offeredBinaryTransfers.delete(transferId);
     acceptedFileOffers.delete(transferId);
-    this.transferControllers.get(transferId)?.abort();
+    this.transferControllers.get(transferId)?.abort(reason ? new TransferCancelledError(reason) : undefined);
     clearTransferStateImpl(transferId);
     this.incomingTextTransfers.delete(transferId);
+  }
+
+  /** A person's explicit cancel is the boundary that DOES belong on the wire:
+   *  abort locally, then tell the peer through the encrypted control lane. */
+  public cancelTransfer(transferId: string) {
+    this.cancelTransferLocally(transferId, 'cancelled');
     void this.sendControl({ type: 'cancel', transferId });
   }
 
@@ -2703,8 +2720,8 @@ export class PeerManager {
     this.onFileOfferWait?.(transferId);
     const preview = await filePreview(file);
     if (signal.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
-    const accepted = await new Promise<boolean>((resolve, reject) => {
-      const finish = (ok: boolean) => { cleanup(); resolve(ok); };
+    const answer = await new Promise<{ accepted: boolean; reason?: TransferCancelReason }>((resolve, reject) => {
+      const finish = (ok: boolean, reason?: TransferCancelReason) => { cleanup(); resolve({ accepted: ok, reason }); };
       const onAbort = () => { cleanup(); reject(signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError()); };
       // There is deliberately no sender-side consent timeout: time passing
       // while the receiver is frozen is not a human answer. Once the offer is
@@ -2718,10 +2735,17 @@ export class PeerManager {
       // answer that cannot come. (sendControl never rejects; the boolean is
       // the honest signal, the catch is just belt-and-braces.)
       void this.sendControl({ type: 'file_offer', transferId, name: file.name, size: file.size, mimeType: file.type, preview })
-        .then(ok => { if (!ok) finish(false); })
-        .catch(() => finish(false));
+        .then(ok => { if (!ok) finish(false, 'cancelled'); })
+        .catch(() => finish(false, 'cancelled'));
     });
-    if (!accepted) { this.cancelTransfer(transferId); this.onCancel?.(transferId); throw new TransferCancelledError(); }
+    if (!answer.accepted) {
+      // A peer's negative answer is already the terminal closeout, and a
+      // local send failure never created peer consent state. Either way there
+      // is nothing truthful to echo back as a separate cancel.
+      this.cancelTransferLocally(transferId, answer.reason);
+      this.onCancel?.(transferId, answer.reason);
+      throw new TransferCancelledError(answer.reason);
+    }
   }
 
   /** A fresh nonce excludes ACKs from older attempts. EOF proof requires a
@@ -2801,6 +2825,7 @@ export class PeerManager {
     let transferTransport: 'local' | 'direct' | 'relay' | undefined = this.isRelayFallback ? 'relay' : this.linkTransport;
     let dcFragmenter: ((packet: ArrayBuffer, maxFrameBytes: number) => ArrayBuffer[]) | null = null;
 
+    this.onFileSendReady?.(transferId);
     // Wait for BOTH budgets: the GLOBAL page-wide fan-out ceiling first, then
     // this link's own per-connection slots. A cancel that lands while queued
     // is caught right after acquisition.
@@ -3177,7 +3202,7 @@ export class PeerManager {
     this.destroyed = true;
     this.transferControllers.forEach(c => c.abort(new TransferInterruptedError()));
     this.transferControllers.clear();
-    for (const respond of this.incomingFileOffers.values()) respond(false);
+    for (const respond of this.incomingFileOffers.values()) respond(false, 'cancelled');
     this.offeredBinaryTransfers.clear();
     if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
     if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);

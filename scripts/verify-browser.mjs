@@ -75,6 +75,7 @@ const GATES = [
   ['connection-lifecycle', 'verify-connection-lifecycle.mjs'],
   ['frozen-recovery', 'verify-frozen-recovery.mjs'],
   ['frozen-file-offer', 'verify-frozen-file-offer.mjs'],
+  ['transfer-waiting', 'verify-transfer-waiting.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],

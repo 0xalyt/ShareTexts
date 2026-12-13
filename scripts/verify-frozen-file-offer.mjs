@@ -82,6 +82,9 @@ try {
       afterSenderTime.visible.some(text => text.includes(fileName) && /Waiting/.test(text)) &&
       !afterSenderTime.visible.some(text => text.includes(fileName) && /Cancelled|Couldn’t send|Couldn't send/.test(text)),
       JSON.stringify(afterSenderTime.visible));
+    out('file offer: sender waiting copy names the consent wait',
+      afterSenderTime.visible.some(text => text.includes(fileName) && /Waiting for .+ to accept/.test(text)),
+      JSON.stringify(afterSenderTime.visible));
 
     await cdpB.send('Debugger.resume');
     await B.getByTestId('incoming-file-accept').waitFor({ timeout: 10000 }).catch(() => {});
@@ -102,29 +105,91 @@ try {
     // Consent is still time-bound after a human can actually see it. This is
     // the receiver-side lease that makes the sender-side wait safe to keep.
     const ignoredName = `ignored-offer-${Date.now()}.bin`;
+    const hiddenName = `hidden-offer-${Date.now()}.bin`;
     await sendFile(ignoredName, bytes);
     await B.getByTestId('incoming-file-accept').waitFor({ timeout: 10000 });
+    await sendFile(hiddenName, bytes);
+    await A.waitForFunction(file => {
+      const msg = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.sender === 'me' && item.attachment?.name === file);
+      return msg?.attachment?.status === 'waiting' || msg?.attachment?.recipients?.[0]?.state === 'waiting';
+    }, hiddenName, { timeout: 10000 });
+    await B.waitForFunction(file => {
+      const msg = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.sender === 'partner' && item.attachment?.name === file);
+      return msg?.attachment?.status === 'waiting';
+    }, hiddenName, { timeout: 10000 });
+    const offerCopy = await B.getByTestId('incoming-file-offer').textContent() || '';
+    out('file offer: the visible consent sheet explains its expiry',
+      /expires in 2 minutes/.test(offerCopy), JSON.stringify(offerCopy));
     await B.clock.fastForward(121_000);
     await B.clock.resume();
-    const sheetClosed = await B.waitForFunction(() => {
-      const el = document.querySelector('[data-testid="incoming-file-offer"]');
-      if (!el) return true;
-      const rect = el.getBoundingClientRect();
-      const onscreen = rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
-      return !onscreen || Boolean(el.closest('[inert]'));
-    }, undefined, { timeout: 5000 }).then(() => true).catch(() => false);
-    const sheetDom = sheetClosed ? '' : await B.evaluate(() => {
-      const el = document.querySelector('[data-testid="incoming-file-offer"]');
+    const sheetClosed = await B.waitForFunction(file => {
+      const sheets = [...document.querySelectorAll('[data-testid="incoming-file-offer"]')].filter(el => el.textContent?.includes(file));
+      if (!sheets.length) return true;
+      return sheets.every(el => {
+        const rect = el.getBoundingClientRect();
+        const onscreen = rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+        return !onscreen || Boolean(el.closest('[inert]'));
+      });
+    }, ignoredName, { timeout: 5000 }).then(() => true).catch(() => false);
+    const sheetDom = sheetClosed ? '' : await B.evaluate(file => {
+      const el = [...document.querySelectorAll('[data-testid="incoming-file-offer"]')].find(item => item.textContent?.includes(file));
       if (!el) return 'absent';
       const rect = el.getBoundingClientRect();
       const style = getComputedStyle(el);
       return JSON.stringify({ aria: el.getAttribute('aria-modal'), rect: { x: rect.x, y: rect.y, w: rect.width, h: rect.height }, visibility: style.visibility, opacity: style.opacity, transform: style.transform, parent: el.parentElement?.outerHTML.slice(0, 300) });
-    });
+    }, ignoredName);
     out('file offer: an ignored visible offer expires on the receiver', sheetClosed, sheetDom);
     const ignored = await senderFileState(A, ignoredName);
     out('file offer: receiver expiry reaches the sender as cancelled',
       ignored.recipientState === 'cancelled' || ignored.status === 'cancelled',
       JSON.stringify(ignored));
+    const receiverExpiredText = await B.evaluate(file => {
+      const row = [...document.querySelectorAll('[data-transfer-message]')].find(el => el.textContent?.includes(file));
+      return row?.textContent?.trim() || '';
+    }, ignoredName);
+    out('file offer: receiver expiry is explained as expired, not cancelled',
+      /Offer expired/.test(receiverExpiredText) && !/Cancelled/.test(receiverExpiredText),
+      JSON.stringify(receiverExpiredText));
+    out('file offer: sender expiry copy says no answer, not cancelled',
+      ignored.visible.some(text => text.includes(ignoredName) && /No answer/.test(text)) &&
+      !ignored.visible.some(text => text.includes(ignoredName) && /Cancelled/.test(text)),
+      JSON.stringify(ignored.visible));
+    const liveText = await A.evaluate(() => [...document.querySelectorAll('[role="status"]')].map(el => el.textContent || '').join(' '));
+    out('file offer: expiry is announced truthfully to assistive technology',
+      /No answer/.test(liveText), JSON.stringify(liveText));
+
+    // The second offer was hidden behind the first. Only the visible lease may
+    // expire: once the first closes, the next offer gets its own actionable
+    // lease instead of silently expiring at the same instant.
+    const hiddenVisible = await B.waitForFunction(file => {
+      const sheet = document.querySelector('[data-testid="incoming-file-offer"]');
+      const accept = document.querySelector('[data-testid="incoming-file-accept"]');
+      return Boolean(sheet && accept && sheet.textContent?.includes(file));
+    }, hiddenName, { timeout: 5000 }).then(() => true).catch(() => false);
+    const hiddenState = await senderFileState(A, hiddenName);
+    out('file offer: a hidden queued offer does not expire with the visible one',
+      hiddenVisible && (hiddenState.recipientState === 'waiting' || hiddenState.status === 'waiting'),
+      JSON.stringify({ hiddenVisible, hiddenState }));
+    if (hiddenVisible) {
+      await B.getByTestId('incoming-file-decline').click();
+      await B.waitForFunction(() => !document.querySelector('[data-testid="incoming-file-accept"]'), undefined, { timeout: 5000 }).catch(() => {});
+      await A.waitForFunction(file => {
+        const msg = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.sender === 'me' && item.attachment?.name === file);
+        return msg?.attachment?.status === 'cancelled' || msg?.attachment?.recipients?.[0]?.state === 'cancelled';
+      }, hiddenName, { timeout: 5000 }).catch(() => {});
+      const declined = await senderFileState(A, hiddenName);
+      const receiverDeclinedText = await B.evaluate(file => {
+        const row = [...document.querySelectorAll('[data-transfer-message]')].find(el => el.textContent?.includes(file));
+        return row?.textContent?.trim() || '';
+      }, hiddenName);
+      out('file offer: an active decline is not called cancellation on the sender',
+        declined.visible.some(text => text.includes(hiddenName) && /Declined/.test(text)) &&
+        !declined.visible.some(text => text.includes(hiddenName) && /Cancelled/.test(text)),
+        JSON.stringify(declined.visible));
+      out('file offer: an active decline is truthful on the receiver',
+        /Declined/.test(receiverDeclinedText) && !/Cancelled/.test(receiverDeclinedText),
+        JSON.stringify(receiverDeclinedText));
+    }
 
     // Manual cancellation remains the sender's escape hatch while consent is
     // legitimately pending. The queued cancel must close the not-yet-seen
@@ -151,10 +216,18 @@ try {
     for (const name of [
       'frozen file offer: sender time passing does not cancel consent',
       'frozen file offer: sender copy remains waiting, not cancelled',
+      'file offer: sender waiting copy names the consent wait',
       'frozen file offer: exactly one actionable offer appears after wake',
       'frozen file offer: accepting after wake completes the transfer',
+      'file offer: the visible consent sheet explains its expiry',
       'file offer: an ignored visible offer expires on the receiver',
       'file offer: receiver expiry reaches the sender as cancelled',
+      'file offer: receiver expiry is explained as expired, not cancelled',
+      'file offer: sender expiry copy says no answer, not cancelled',
+      'file offer: expiry is announced truthfully to assistive technology',
+      'file offer: a hidden queued offer does not expire with the visible one',
+      'file offer: an active decline is not called cancellation on the sender',
+      'file offer: an active decline is truthful on the receiver',
       'frozen file offer: sender cancellation leaves no actionable stale offer',
     ]) out(name, false, 'freeze unsupported');
   }

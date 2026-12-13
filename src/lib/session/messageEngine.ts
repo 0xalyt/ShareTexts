@@ -19,7 +19,7 @@
 import { startTransition, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { SessionState, ChatMessage } from '../../types';
-import { CHUNK_SIZE, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState } from '../transferShared';
+import { CHUNK_SIZE, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState, type TransferCancelReason } from '../transferShared';
 import type { PeerManager } from '../webrtc';
 import { diag } from '../diag';
 import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
@@ -766,7 +766,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       mimeType: typeof r.mimeType === 'string' ? r.mimeType : 'application/octet-stream',
       ...(typeof r.checksum === 'string' && r.checksum.length === 64 ? { checksum: r.checksum } : {}),
     };
-    if (r.status === 'cancelled') return { ...base, status: 'cancelled' as const, progress: 0 };
+    if (r.status === 'cancelled') return { ...base, status: 'cancelled' as const, progress: 0, ...(r.note === 'offer-expired' || r.note === 'offer-declined' ? { note: r.note } : {}) };
     if (r.status === 'failed') {
       const note = r.note === 'resend-unavailable' || r.note === 'resend-unreachable' || r.note === 'resend-no-answer' || r.note === 'checksum-mismatch' || r.note === 'source-unavailable' ? r.note : undefined;
       return { ...base, status: 'failed' as const, progress: 0, ...(note ? { note } : {}) };
@@ -945,12 +945,15 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const wirePeerHandlers = (pm: PeerManager) => {
 
     const senderId = () => pm.boundId ?? (roomRoster.otherEntries().length === 1 ? roomRoster.otherEntries()[0].id : undefined);
-    const offerStatus = (transferId: string, status: 'waiting' | 'receiving' | 'cancelled') => {
+    const offerStatus = (transferId: string, status: 'waiting' | 'receiving' | 'cancelled', reason?: TransferCancelReason) => {
       fileOfferStates.current.set(transferId, status);
+      const outcome = status === 'cancelled'
+        ? reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined
+        : undefined;
       setSession(s => ({ ...s, messages: s.messages.map(m => {
         const recipientId = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
-        if (recipientId) return withRecipientState(m, recipientId, { state: status === 'receiving' ? 'sending' : status });
-        return m.attachment?.id === transferId ? { ...m, attachment: { ...m.attachment, status } } : m;
+        if (recipientId) return withRecipientState(m, recipientId, { state: status === 'receiving' ? 'sending' : status, waitingReason: status === 'waiting' ? 'answer' as const : undefined, error: outcome });
+        return m.attachment?.id === transferId ? { ...m, attachment: { ...m.attachment, status, waitingReason: status === 'waiting' ? 'answer' as const : undefined, ...(status === 'cancelled' ? { note: outcome } : {}) } } : m;
       }) }));
     };
     pm.onFileOffer = (offer, respond) => {
@@ -968,11 +971,23 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       offerStatus(offer.transferId, 'waiting');
       addFileOffer({ ...offer, name: sanitizeFilename(offer.name), sender: sanitizeDeviceName(pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name || ''), respond });
     };
-    pm.onFileOfferEnd = (transferId, accepted) => {
+    pm.onFileOfferEnd = (transferId, accepted, reason) => {
       removeFileOffer(transferId);
-      offerStatus(transferId, accepted ? 'receiving' : 'cancelled');
+      offerStatus(transferId, accepted ? 'receiving' : 'cancelled', reason);
     };
     pm.onFileOfferWait = (transferId) => offerStatus(transferId, 'waiting');
+    pm.onFileSendReady = (transferId) => {
+      setSession(s => ({ ...s, messages: s.messages.map(m => {
+        const recipientId = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
+        if (recipientId) {
+          const recipient = m.attachment?.recipients?.find(row => row.recipientId === recipientId);
+          return recipient?.state === 'waiting' ? withRecipientState(m, recipientId, { waitingReason: 'queue' }) : m;
+        }
+        return m.attachment?.id === transferId && m.attachment.status === 'waiting'
+          ? { ...m, attachment: { ...m.attachment, waitingReason: 'queue' as const } }
+          : m;
+      }) }));
+    };
     const previousHello = pm.onHello;
     pm.onHello = (name, platform) => {
       const id = senderId();
@@ -1321,14 +1336,14 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
     // The peer cancelled a transfer (or cancelled ours mid-send). Mark the
     // matching bubble cancelled on this side too.
-    pm.onCancel = (transferId) => {
+    pm.onCancel = (transferId, reason) => {
       finishTransferRecord(transferId, 'received', 0, 'cancelled', { kind: 'file' });
       void deleteTransferState(transferId);
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => {
           if (m.attachment?.id === transferId) {
-            return { ...m, attachment: { ...m.attachment, status: 'cancelled' } };
+            return { ...m, attachment: { ...m.attachment, status: 'cancelled', note: reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined } };
           }
           return m;
         })
@@ -1376,7 +1391,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => m.attachment?.id === transferId && m.attachment.status === 'waiting'
-          ? { ...m, attachment: { ...m.attachment, status: 'receiving', startedAt: Date.now() } }
+          ? { ...m, attachment: { ...m.attachment, status: 'receiving', waitingReason: undefined, startedAt: Date.now() } }
           : m),
       }));
     };
@@ -1390,9 +1405,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         ...s,
         messages: s.messages.map(m => {
           const rid = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
-          if (rid) return withRecipientState(m, rid, { state: 'sending', startedAt: Date.now() });
+          if (rid) return withRecipientState(m, rid, { state: 'sending', waitingReason: undefined, startedAt: Date.now() });
           return m.attachment?.id === transferId && m.attachment.status === 'waiting'
-            ? { ...m, attachment: { ...m.attachment, status: 'sending', startedAt: Date.now() } } : m;
+            ? { ...m, attachment: { ...m.attachment, status: 'sending', waitingReason: undefined, startedAt: Date.now() } } : m;
         }),
       }));
     };
@@ -2238,7 +2253,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // 'waiting' (so their card renders Waiting… too), and the queued_start
       // control packet flips it to 'receiving' when the transfer actually
       // leaves the queue.
-      const partnerMsg = { ...msg, sender: 'partner', attachment: { ...msg.attachment!, status: msg.attachment!.status === 'waiting' ? 'waiting' : 'sending' } };
+      const partnerMsg = { ...msg, sender: 'partner', attachment: { ...msg.attachment!, status: msg.attachment!.status === 'waiting' ? 'waiting' : 'sending', waitingReason: undefined } };
       const payload = JSON.stringify(partnerMsg);
       try {
         await pm.send(payload);
@@ -2473,7 +2488,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const st = msg.attachment.status;
     if (st !== 'sending' && st !== 'receiving' && st !== 'interrupted' && st !== 'resuming' && st !== 'waiting' && st !== 'paused') return;
     finishTransferRecord(msg.attachment.id, 'sent', 0, 'cancelled', { name: msg.attachment.name, kind: 'file' });
-    updateMessageAttachment(messageId, { status: 'cancelled' });
+    updateMessageAttachment(messageId, { status: 'cancelled', note: undefined, waitingReason: undefined });
     pm.cancelTransfer(msg.attachment.id);
   };
 
@@ -2612,7 +2627,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           })
         }));
         const myAttachment = msg.attachment
-          ? { ...msg.attachment, id: wireId, url: undefined, recipients: undefined, transferIds: undefined, attempt, status: file ? 'sending' as const : msg.attachment.status }
+          ? { ...msg.attachment, id: wireId, url: undefined, recipients: undefined, transferIds: undefined, waitingReason: undefined, attempt, status: file ? 'sending' as const : msg.attachment.status }
           : undefined;
         const payloadMsg: ChatMessage = { ...msg, sender: 'partner', attachment: myAttachment, textRecipients: undefined };
         try {
@@ -2629,7 +2644,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           if (e instanceof TransferInterruptedError) {
             setRecipientState({ state: 'failed', error: 'interrupted', completedAt: Date.now(), retryable: true });
           } else if (e instanceof TransferCancelledError) {
-            setRecipientState({ state: 'cancelled', completedAt: Date.now() });
+            setRecipientState({ state: 'cancelled', error: e.reason === 'expired' ? 'offer-expired' : e.reason === 'declined' ? 'offer-declined' : undefined, completedAt: Date.now() });
           } else {
             setRecipientState({ state: 'failed', error: (e as Error)?.message?.slice(0, 80), completedAt: Date.now(), retryable: true });
           }
