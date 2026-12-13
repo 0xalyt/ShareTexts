@@ -116,7 +116,7 @@ async function receiveCommand(args) {
     console.error(`Quick Share bridge listening on TCP ${advertisement.port}; receiving into ${receiver.stagingDir}`);
     if (!autoAccept) console.error('Consent prompts are local-terminal only. Compare the four-digit PIN before accepting.');
   });
-  receiver.on('event', (event) => console.log(jsonifyRedacted(event)));
+  receiver.on('event', (event) => console.log(jsonify(event)));
   receiver.on('error', (error) => console.error(`receiver error: ${redactText(error.message)}`));
   await receiver.start();
   const shutdown = async () => {
