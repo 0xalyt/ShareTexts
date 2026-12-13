@@ -30,10 +30,12 @@ const LEGACY_RELAY_BINARY_FRAME_LIMIT = 126 * 1024;
 // so that capability is also a safe legacy fallback for the frame budget.
 const TARGETING_RELAY_BINARY_FRAME_LIMIT = 132 * 1024;
 // Bound native memory without serializing every relay frame behind a
-// drain-to-zero timer: after one frame the worst native queue stays below
-// roughly this watermark plus one 132 KiB frame, and EOF confirmation can
-// trail real network acceptance by no more than the watermark.
-const RELAY_BUFFER_HIGH_WATER = 512 * 1024;
+// drain-to-zero timer. Four whole encrypted chunks are already slightly above
+// 512 KiB, so a 1 MiB watermark lets a bounded catch-up burst drain as one
+// burst instead of stalling every fourth frame behind a timer poll. The
+// renderer queue and EOF-confirmation lag remain capped at about 1 MiB plus
+// one frame — under 100 ms at the relay lane's nominal capacity.
+const RELAY_BUFFER_HIGH_WATER = 1024 * 1024;
 
 function uuid(): string {
   return crypto.randomUUID();

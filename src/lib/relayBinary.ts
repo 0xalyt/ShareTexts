@@ -8,12 +8,25 @@ export const RELAY_PACKET_LIMIT = 126 * 1024;
 // fragments for a 128 KiB encrypted chunk; current ones accept it whole.
 // Share a 100-frames/s lane across all links on this page either way —
 // otherwise a healthy local relay silently drops chunk 400+.
-let nextRelayFrameAt = 0;
+const RELAY_FRAME_INTERVAL_MS = 10;
+// A busy main thread often fires a 10 ms timer a few milliseconds late, and
+// a large GC/React task can stall it much longer. Keep a small amount of
+// that missed schedule as credit (three frames) so the lane returns to its
+// intended long-run rate, without turning a hidden tab's backlog into an
+// unbounded burst when it wakes.
+const RELAY_FRAME_CATCH_UP_MS = 30;
+export function createRelayPacer(intervalMs = RELAY_FRAME_INTERVAL_MS, catchUpMs = RELAY_FRAME_CATCH_UP_MS): (now?: number) => number {
+  let nextFrameAt = 0;
+  return (now = performance.now()) => {
+    if (nextFrameAt < now - catchUpMs) nextFrameAt = now - catchUpMs;
+    const at = Math.max(now, nextFrameAt);
+    nextFrameAt += intervalMs;
+    return at - now;
+  };
+}
+const sharedRelayPacer = createRelayPacer();
 export function relayFrameDelay(): number {
-  const now = performance.now();
-  const at = Math.max(now, nextRelayFrameAt);
-  nextRelayFrameAt = at + 10;
-  return at - now;
+  return sharedRelayPacer();
 }
 
 export function waitForRelayCapability(waiters: Set<() => void>): Promise<void> {

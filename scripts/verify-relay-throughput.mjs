@@ -75,6 +75,16 @@ const device = async (name, viewport) => {
       try { return await decrypt(...args); }
       finally { probe.decryptMs += performance.now() - started; probe.decryptCount++; }
     };
+    window.__relayBusyStart = () => {
+      if (window.__relayBusyActive) return;
+      window.__relayBusyActive = true;
+      const block = () => {
+        const end = performance.now() + 24;
+        while (performance.now() < end) { /* diagnostic main-thread load */ }
+        window.setTimeout(block, 36);
+      };
+      block();
+    };
     const arrayBuffer = Blob.prototype.arrayBuffer;
     Blob.prototype.arrayBuffer = function () {
       const started = performance.now();
@@ -123,6 +133,7 @@ try {
   }
   const startedAt = Date.now();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
+  if (process.env.RELAY_BUSY === '1') await sender.evaluate(() => window.__relayBusyStart?.());
   await receiver.getByTestId('incoming-file-accept').click({ timeout: 20000 });
 
   const enoughSamples = await sender.waitForFunction(() => {
@@ -211,7 +222,7 @@ try {
       longTaskMs: Number(probe.longTaskMs.toFixed(1)),
       readToSendLagMs: { p50: Number(lagPick(0.5).toFixed(1)), p90: Number(lagPick(0.9).toFixed(1)) },
       binaryIntervalMs: { p50: Number(pick(0.5).toFixed(1)), p90: Number(pick(0.9).toFixed(1)) },
-      highWaterSends: probe.ws.filter(row => row.binary && row.after > 512 * 1024).length,
+      highWaterSends: probe.ws.filter(row => row.binary && row.after > 1024 * 1024).length,
       maxBuffered: Math.max(0, ...probe.ws.map(row => row.after)),
       timeout10Ms: { p50: Number(timeoutPick(0.5).toFixed(1)), p90: Number(timeoutPick(0.9).toFixed(1)), count: timeout10.length },
       encryptAvgMs: probe.encryptCount ? Number((probe.encryptMs / probe.encryptCount).toFixed(2)) : 0,

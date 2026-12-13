@@ -35,7 +35,17 @@ try {
   assert.equal(bytesToUuid(Uint8Array.of(...uuidToBytes(uuid), 1)), uuid);
   assert.throws(() => bytesToUuid(allBytes.subarray(0, 15)), TypeError);
   console.log('PASS hex encoding: all byte values, subviews and UUID framing');
-  const { relayBinaryFrames, RelayBinaryAssembler } = await load('relayBinary');
+  const { relayBinaryFrames, RelayBinaryAssembler, createRelayPacer } = await load('relayBinary');
+  assert.equal(typeof createRelayPacer, 'function', 'relay pacing exposes a testable shared-lane scheduler');
+  const paced = createRelayPacer();
+  assert.equal(paced(0), 0, 'the first relay frame starts immediately');
+  assert.equal(paced(1), 9, 'ordinary relay frames keep a 10 ms lane');
+  assert.equal(paced(11), 9, 'a 1 ms timer overrun must not permanently tax every later frame');
+  const stalledPacer = createRelayPacer();
+  assert.equal(stalledPacer(0), 0);
+  assert.equal(stalledPacer(0), 10);
+  const caughtUp = [stalledPacer(100), stalledPacer(100), stalledPacer(100), stalledPacer(100), stalledPacer(100)];
+  assert.deepEqual(caughtUp, [0, 0, 0, 0, 10], 'a long event-loop stall recovers only a bounded three-frame credit');
   const transport = new CloudflareSocket('http://localhost:8787');
   const received = [];
   transport.on('relay_message', frame => received.push(frame));
@@ -284,7 +294,7 @@ try {
   let afterStallError;
   let afterStallDelivered = false;
   let disconnected = false;
-  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 600 * 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
+  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 1200 * 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
   const replacementWs = { readyState: 1, bufferedAmount: 0, send() { afterStallDelivered = true; }, close() {} };
   stalled.currentRoom = 'stalled'; stalled.ws = stalledWs;
   stalled.openRoom = async () => stalled.ws ?? (stalled.ws = replacementWs);
@@ -296,9 +306,9 @@ try {
     const stuckFlush = stalled.sendRelay({ roomId: 'stalled', data: raw }).catch(error => { stalledError = error; });
     const followingFlush = stalled.sendRelay({ roomId: 'stalled', data: 'next recipient' }).catch(error => { afterStallError = error; });
     await new Promise(resolve => setImmediate(resolve));
-    flushClock = 20000; stalledWs.bufferedAmount = 590 * 1024;
+    flushClock = 20000; stalledWs.bufferedAmount = 1190 * 1024;
     await new Promise(resolve => setTimeout(resolve, 15));
-    flushClock = 40000; stalledWs.bufferedAmount = 580 * 1024;
+    flushClock = 40000; stalledWs.bufferedAmount = 1180 * 1024;
     await new Promise(resolve => setTimeout(resolve, 15));
     assert.equal(stalledError, undefined, 'a slow but draining upload is not limited by a total flush deadline');
     flushClock = 71000;
@@ -315,9 +325,23 @@ try {
   }
   console.log('PASS relay stall recovery: progress extends flush, inactivity replaces socket and unblocks following recipients');
 
+  const burstPressure = new CloudflareSocket('http://localhost:8787');
+  const burstWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 4 * 132 * 1024; } };
+  burstPressure.currentRoom = 'pressure';
+  burstPressure.ws = burstWs;
+  burstPressure.openRoom = async () => burstWs;
+  let burstFlushed = false;
+  const burstFlush = burstPressure.sendRelay({ roomId: 'pressure', data: raw }).then(() => { burstFlushed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  const burstFlushedImmediately = burstFlushed;
+  burstWs.bufferedAmount = 0;
+  await burstFlush;
+  assert.equal(burstFlushedImmediately, true, 'four maximum relay frames must fit inside the bounded native high water');
+  burstPressure.destroy();
+
   const pressure = new CloudflareSocket('http://localhost:8787');
   const pressureFrames = [];
-  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 600 * 1024; } };
+  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1200 * 1024; } };
   pressure.currentRoom = 'pressure';
   pressure.ws = pressureWs;
   pressure.openRoom = async () => pressureWs;
