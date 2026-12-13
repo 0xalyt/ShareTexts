@@ -15,8 +15,8 @@
   ],
   "counts": {
     "files": 176,
-    "exports": 310,
-    "types": 55,
+    "exports": 308,
+    "types": 54,
     "duplicates": 36
   },
   "issues": {
@@ -529,10 +529,6 @@
         "NO_GLASS_KEY",
         "prefersNoGlass"
       ],
-      "src/lib/diag.ts": [
-        "diagSnapshot",
-        "getRoomDiags"
-      ],
       "src/lib/folderArchive.js": [
         "DEFAULT_FOLDER_FILE_LIMIT_BYTES",
         "estimateStoredZipBytes",
@@ -781,9 +777,6 @@
       ],
       "src/lib/circle/store.ts": [
         "SealedKey"
-      ],
-      "src/lib/diag.ts": [
-        "DiagEvent"
       ],
       "src/lib/draftStore.ts": [
         "DraftAttachment"
