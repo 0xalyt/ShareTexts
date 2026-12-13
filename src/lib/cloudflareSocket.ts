@@ -558,7 +558,7 @@ export class CloudflareSocket implements SignalingSocket {
       this.lastParticipantId = payload?.pid ?? (roomId === this.currentRoom ? this.lastParticipantId : null);
       const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(this.lastParticipantId ? { pid: this.lastParticipantId } : {}), ...(payload?.reconnect === true ? { reconnect: true } : {}) });
       if (res.success) { this.confirmedRoom = roomId; }
-      else if (this.confirmedRoom === roomId) { this.confirmedRoom = null; }
+      else if (this.confirmedRoom === roomId && res.code !== 'UNREACHABLE') { this.confirmedRoom = null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
