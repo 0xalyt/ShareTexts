@@ -1817,11 +1817,11 @@ async function runRateLeaseIsolates() {
  * only guarantee is that it grows by exactly one per counted room while the
  * storage survives.
  *
- * SEMANTICS: rooms.created is fired by Room.recomputeState when a room FIRST
- * holds two live peers — a real two-device connection — never at room
- * creation. These tests exercise the Metrics DO contract directly; the
- * Room-side "counted once per room" behavior is covered by the recomputeState
- * flag, verified in the room-flow test.
+ * SEMANTICS: rooms.confirmed_created is fired by Room.handleCreate once per
+ * confirmed room creation — never on ack-loss retry (which hits handleResume),
+ * never on duplicate create, and never delayed until a second peer connects.
+ * Legacy paired totals under lifetime:rooms.created stay separate and are
+ * never converted into confirmed room-creation counts.
  */
 
 const discoveryProofBits = (payload, solution) => {
@@ -2094,6 +2094,59 @@ async function runMetrics() {
   check('a batch adds every count once', okBatch.status === 200 && snap.lifetime_rooms_created === 2 && snap.totals['relay.binary_messages'] === 5, JSON.stringify(snap.totals));
   const badBatch = await batch.fetch(new Request('http://x/event', { method: 'POST', body: JSON.stringify({ counts: { 'rooms.created': -3 } }) }));
   check('a batch with a bad count is rejected whole', badBatch.status === 400);
+
+  // Confirmed room creations live under their own key: legacy paired totals
+  // under lifetime:rooms.created must NEVER be converted into created counts,
+  // and stale Stats cache entries under 'roomsCreated' must NEVER leak through.
+  const metricsCtx = new FakeCtx();
+  metricsCtx.storage.map.set('lifetime:rooms.created', 420);
+  const confirmedMetrics = new Metrics(metricsCtx, {});
+  const envWithMetrics = {
+    ...makeEnv(),
+    METRICS: { get: () => confirmedMetrics, idFromName: () => ({}) },
+  };
+  const statsCtx = new FakeCtx();
+  statsCtx.storage.map.set('roomsCreated', { value: 420, at: Date.now() });
+  const stats = new Stats(statsCtx, envWithMetrics);
+
+  let statsSnap = await (await stats.fetch(new Request('http://x/stats'))).json();
+  check('legacy paired totals and stale cache are never converted into roomsCreated', statsSnap.roomsCreated === 0, `got ${statsSnap.roomsCreated}`);
+
+  // Creating a room with one peer counts 1 immediately (not waiting for a 2nd peer).
+  const room1Id = uuid();
+  const room1 = new Room(new FakeCtx(), envWithMetrics);
+  const creator1 = await connect(room1, room1Id);
+  const created1 = await creator1.send('create_room', {});
+  check('room1 created', created1.success && !!created1.secret);
+  let mSnap = await (await confirmedMetrics.fetch(new Request('http://x/metrics'))).json();
+  check('1-peer room creation counts 1 confirmed room immediately', mSnap.lifetime_rooms_confirmed_created === 1 && mSnap.lifetime_rooms_created === 420, JSON.stringify(mSnap));
+
+  // Retrying create_room with the same secret hits handleResume and does not double-count.
+  const retry1 = await creator1.send('create_room', { secret: created1.secret });
+  check('create_room retry succeeds via resume', retry1.success);
+  mSnap = await (await confirmedMetrics.fetch(new Request('http://x/metrics'))).json();
+  check('create_room retry does not double-count', mSnap.lifetime_rooms_confirmed_created === 1, `got ${mSnap.lifetime_rooms_confirmed_created}`);
+
+  // A second peer joining does not increment confirmed room creations.
+  const joiner1 = await connect(room1, room1Id);
+  const joined1 = await joiner1.send('join_with_code', { code: codeFor(created1.secret, created1.createdAt) });
+  check('second peer joins room1', joined1.success);
+  mSnap = await (await confirmedMetrics.fetch(new Request('http://x/metrics'))).json();
+  check('pairing a second peer does not double-count room creation', mSnap.lifetime_rooms_confirmed_created === 1, `got ${mSnap.lifetime_rooms_confirmed_created}`);
+
+  // Stats reads the fresh confirmed count after cache expiry.
+  statsCtx.storage.map.delete('roomsConfirmedCreated');
+  statsSnap = await (await stats.fetch(new Request('http://x/stats'))).json();
+  check('Stats /stats exposes the confirmed roomsCreated total', statsSnap.roomsCreated === 1, `got ${statsSnap.roomsCreated}`);
+
+  // Creating a second distinct room increments to 2.
+  const room2Id = uuid();
+  const room2 = new Room(new FakeCtx(), envWithMetrics);
+  const creator2 = await connect(room2, room2Id);
+  const created2 = await creator2.send('create_room', {});
+  check('room2 created', created2.success);
+  mSnap = await (await confirmedMetrics.fetch(new Request('http://x/metrics'))).json();
+  check('second room increments confirmed creations to 2', mSnap.lifetime_rooms_confirmed_created === 2, `got ${mSnap.lifetime_rooms_confirmed_created}`);
 }
 
 // Room credential v2: pairing, content, link enrolment, and membership proof

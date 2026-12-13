@@ -31,6 +31,7 @@ worker/.wrangler/
 
 # lifetime rooms counter (runtime state)
 .rooms-total.json
+.rooms-confirmed-total.json
 
 # stay-connected durability registry (runtime state)
 .stay-rooms.json

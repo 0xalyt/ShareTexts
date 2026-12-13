@@ -133,6 +133,7 @@ export default defineConfig(() => {
         // every room creation force-reloads every open page mid-session.
         ignored: [
           '**/.rooms-total.json',
+          '**/.rooms-confirmed-total.json',
           // This checkout lives inside a Freebuff mirror that copies the
           // repo INTO itself recursively — node_modules and all, several
           // levels deep. Without the exclusion the watcher scan is hundreds
