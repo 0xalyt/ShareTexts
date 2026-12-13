@@ -12,8 +12,55 @@
     <li>The launch interface is in English. Other languages will return when their translations have been reviewed.</li>
   </ul>
 </section>
+<section aria-labelledby="release-2026-08-21">
+  <h2 id="release-2026-08-21"><time datetime="2026-08-21">21 August 2026</time></h2>
+  <ul>
+    <li>Added 11 guide pages covering transfer, privacy, devices, troubleshooting, and more</li>
+    <li>Added About page with canonical product definition</li>
+    <li>Added How It Works page with detailed technical explanation</li>
+    <li>Added Changelog page for transparency</li>
+    <li>Updated sitemap to 13 canonical URLs</li>
+    <li>Updated robots.txt to allow /guides/ directory</li>
+    <li>Improved landing page footer with guide links</li>
+    <li>Replaced AI-generated OG image with custom branded image</li>
+    <li>Fixed MIME type mismatch (JPEG file named .png)</li>
+    <li>Created versioned OG asset (v3.jpg) for reliable cache busting</li>
+    <li>Updated all meta tags across homepage and guide pages</li>
+    <li>Removed stale share-texts.vercel.app references from scripts</li>
+  </ul>
+</section>
+<section aria-labelledby="release-2026-08-20">
+  <h2 id="release-2026-08-20"><time datetime="2026-08-20">20 August 2026</time></h2>
+  <ul>
+    <li>Restructured message bubble footer to prevent text/button overlap</li>
+    <li>Fixed connected status pill — always green when connected</li>
+    <li>Fixed hero device screen colors (dark blue in light mode, cream in dark)</li>
+    <li>Removed partner device name from room header</li>
+    <li>Fixed dot background visibility in light mode</li>
+    <li>Added IntersectionObserver to pause hero animation when off-screen</li>
+    <li>Added code splitting for React, Motion, and Icons vendor chunks</li>
+    <li>Reduced main JS bundle by 25% (651KB → 490KB)</li>
+    <li>Removed unused old OG images (saved 1.1MB)</li>
+    <li>Added 34 stable test IDs across all critical UI components</li>
+    <li>Fixed LiveCodeDisplay — digits were invisible on desktop dark mode</li>
+    <li>Fixed install prompt — now only shows after successful transfer</li>
+    <li>Fixed room creation error message — clearer and more honest</li>
+    <li>Fixed stale URL references (share-texts.vercel.app → sharetexts.online)</li>
+    <li>Fixed service worker cache references</li>
+    <li>Fixed robots.txt and sitemap with correct URLs</li>
+  </ul>
+</section>
+<section aria-labelledby="release-2026-08-19">
+  <h2 id="release-2026-08-19"><time datetime="2026-08-19">19 August 2026</time></h2>
+  <ul>
+    <li>Deployed Cloudflare Worker as primary signaling server</li>
+    <li>Serverless — no spin-down after inactivity</li>
+    <li>Supports WebSocket connections for real-time pairing</li>
+    <li>Compatible with existing Node server fallback</li>
+  </ul>
+</section>
 <h2>Sharing from your phone</h2>
 <p>Install ShareTexts from a supported browser, then look for ShareTexts in another app’s Share menu. Availability depends on your phone and browser; if it is missing, open ShareTexts and choose the files instead.</p>
 <p>Items from the share sheet wait in a temporary inbox in this browser. Opening the share clears that inbox. Unopened items expire after ten minutes and are cleared when another share arrives. Nothing is sent to another device until you choose Send.</p>
 <h2>For a launch post</h2>
-<p>Use the <a href="/brand/logo-tile-white-on-orange.jpg" download>app icon</a>, <a href="/og/sharetext-og-icon-v6.jpg" download>approved link preview</a> and <a href="/launch/sharetexts.txt" download>short product description</a>. Find the product film in the <a href="/launch/">launch kit</a>.</p>
+<p>Use the <a href="/brand/sharetexts-docs-icon.jpg" download>app icon</a>, <a href="/og/sharetext-og-icon-v6.jpg" download>approved link preview</a> and <a href="/launch/sharetexts.txt" download>short product description</a>. Find the product film in the <a href="/launch/">launch kit</a>.</p>

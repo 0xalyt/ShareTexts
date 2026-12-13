@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Browser-Based File Transfer — ShareTexts</title>
-  <meta name="description" content="Transfer files between devices directly in your browser. No downloads, no installs, no accounts. ShareTexts uses WebRTC for direct peer-to-peer transfer." />
+  <meta name="description" content="Send a file between devices in your browser. No app to install or account to create." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://sharetexts.online/guides/browser-file-transfer.html" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="ShareTexts" />
   <meta property="og:title" content="Browser-Based File Transfer — ShareTexts" />
-  <meta property="og:description" content="Transfer files between devices directly in your browser. No downloads, no installs, no accounts." />
+  <meta property="og:description" content="Send files between devices in your browser. No installation or account required." />
   <meta property="og:url" content="https://sharetexts.online/guides/browser-file-transfer.html" />
   <meta property="og:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
   <meta property="og:image:width" content="1200" />
@@ -18,7 +18,7 @@
   <meta property="og:image:type" content="image/png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Browser-Based File Transfer — ShareTexts" />
-  <meta name="twitter:description" content="Transfer files between devices directly in your browser. No downloads, no installs." />
+  <meta name="twitter:description" content="Send files between devices in your browser. No installation required." />
   <meta name="twitter:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
   <script type="application/ld+json">
   {
@@ -26,9 +26,9 @@
     "@type": "WebApplication",
     "name": "ShareTexts",
     "url": "https://sharetexts.online/",
-    "description": "Transfer files between devices directly in your browser using WebRTC peer-to-peer connections.",
+    "description": "Send files between devices without installing an app.",
     "applicationCategory": "UtilitiesApplication",
-    "operatingSystem": "Any modern browser",
+    "operatingSystem": "Web browser",
     "isAccessibleForFree": true,
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
   }
@@ -129,7 +129,7 @@
       "name": "What Browsers Are Supported?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "ShareTexts works in any modern browser with WebRTC support:"
+        "text": "Try ShareTexts in an up-to-date browser. Start with a small file if you are unsure."
       }
     },
     {
@@ -137,7 +137,7 @@
       "name": "Does It Work Offline?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "No. Both devices need an internet connection to establish the initial pairing. Once connected, ShareTexts tries to transfer files directly between devices. If a direct connection isn't possible, it uses a secure relay server as a fallback."
+        "text": "No. Keep both devices online until the transfer finishes."
       }
     },
     {
@@ -145,7 +145,7 @@
       "name": "Is the Transfer Encrypted?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes. WebRTC connections are encrypted using DTLS (Datagram Transport Layer Security). The data between your two devices is encrypted in transit."
+        "text": "Yes. Live transfers are encrypted while they travel. ShareTexts could read the data it passes along when a direct connection is unavailable."
       }
     }
   ]
@@ -172,16 +172,16 @@
       <span aria-current="page">Browser-Based File Transfer</span>
     </nav>
     <h1>Browser-Based File Transfer</h1>
-    <p class="subtitle">Transfer files between any two devices using only a web browser. No software to install, no accounts to create, live-room content is not stored server-side.</p>
+    <p class="subtitle">Open ShareTexts on both devices. Connect them, send a file, and save it on the receiving device.</p>
 
-    <div class="callout"><p><strong>What is browser-based file transfer?</strong> It means moving a file from one device to another using only web browsers — no apps, no downloads, no accounts. ShareTexts uses WebRTC, a browser technology that lets two devices connect directly and transfer data peer-to-peer.</p></div>
+    <div class="callout"><p><strong>What is browser-based file transfer?</strong> It means you can move a file using the browser you already have. No installation or account is required.</p></div>
 
     <h2>How It Works</h2>
-    <p>In a live room, ShareTexts tries a direct connection and falls back to an encrypted relay when needed:</p>
+    <p>In a live room, ShareTexts connects the two browsers:</p>
     <ul>
-      <li>Both devices connect using encrypted browser technology (WebRTC)</li>
-      <li>The file moves directly from Device A to Device B</li>
-      <li>Live-room content is not stored server-side. Temporary Spaces store text and links until they close or expire; saved items stay in your browser.</li>
+      <li>Open ShareTexts on both devices and connect with the six-digit code, QR code, or room link.</li>
+      <li>Select the file. ShareTexts sends it directly when possible and passes encrypted data through its servers otherwise.</li>
+      <li>Wait until the file arrives, then download it on the receiving device.</li>
       <li>The temporary connection closes when you're done</li>
     </ul>
 
@@ -189,7 +189,7 @@
     <div class="comparison">
       <div>
         <div class="label">ShareTexts</div>
-        <div class="detail">Browser only. Direct transfer. No account. Temporary.</div>
+        <div class="detail">Browser only. No account. Save a copy on the receiving device.</div>
       </div>
       <div>
         <div class="label">Email</div>
@@ -202,18 +202,13 @@
     </div>
 
     <h2>What Browsers Are Supported?</h2>
-    <p>ShareTexts works in any modern browser with WebRTC support:</p>
-    <ul>
-      <li><strong>Chrome</strong> and <strong>Edge</strong> (desktop and mobile)</li>
-      <li><strong>Safari</strong> (iOS 15+ and macOS)</li>
-      <li><strong>Firefox</strong> (desktop and mobile)</li>
-    </ul>
+    <p>Try ShareTexts in an up-to-date browser. Start with a small file if you are unsure.</p>
 
     <h2>Does It Work Offline?</h2>
-    <p>No. Both devices need an internet connection to establish the initial pairing. Once connected, ShareTexts tries to transfer files directly between devices. If a direct connection isn't possible, it uses a secure relay server as a fallback.</p>
+    <p>No. Keep both devices online until the transfer finishes.</p>
 
     <h2>Is the Transfer Encrypted?</h2>
-    <p>Yes. WebRTC connections are encrypted using DTLS (Datagram Transport Layer Security). The data between your two devices is encrypted in transit.</p>
+    <p>Yes. Live transfers are encrypted while they travel. ShareTexts could read the data it passes along when a direct connection is unavailable.</p>
 
     <div style="text-align:center; margin: 40px 0;"><a href="/" class="cta">Try ShareTexts Free →</a></div>
 

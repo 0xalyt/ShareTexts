@@ -228,8 +228,30 @@ function swapBody(html, body) {
   return html.slice(0, start) + body + '\n  ' + html.slice(end);
 }
 
+/** The prerendered routes derive from the homepage shell, but the homepage's
+ *  FAQ markup is only about the homepage. Parse the inherited JSON-LD and
+ *  remove that FAQ node before adding each route's own structured data; a
+ *  route must never mark up questions that are not visible on that route. */
+function withoutHomepageFaq(html) {
+  return html.replace(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g, (full, json) => {
+    try {
+      const data = JSON.parse(json);
+      const stripNode = node => {
+        if (!node || typeof node !== 'object' || !Array.isArray(node['@graph'])) return false;
+        const before = node['@graph'].length;
+        node['@graph'] = node['@graph'].filter(item => item?.['@type'] !== 'FAQPage' && item?.['@id'] !== 'https://sharetexts.online/#faq');
+        return node['@graph'].length !== before;
+      };
+      const changed = Array.isArray(data) ? data.map(stripNode).some(Boolean) : stripNode(data);
+      return changed ? `<script type="application/ld+json">${JSON.stringify(data, null, 2)}</script>` : full;
+    } catch {
+      return full;
+    }
+  });
+}
+
 function emit(route, { head, body, jsonLd = '' }) {
-  const html = swapBody(head.replace('</head>', `${SHELL_CSS}${jsonLd}</head>`), body);
+  const html = swapBody(withoutHomepageFaq(head).replace('</head>', `${SHELL_CSS}${jsonLd}</head>`), body);
   writeFileSync(path.join(seoDir, route), html);
   console.log(`seo-routes: wrote dist/seo/${route} (${(html.length / 1024).toFixed(1)} kB)`);
   // 404.html ALSO goes to the dist root: Vercel serves a root-level 404.html
@@ -269,15 +291,17 @@ const docsMain = `
             <li>Download the file on the receiving device. Check the copy before deleting the original.</li>
           </ol>
           <h2>Leave content for later</h2>
-          <p><a href="/guides/temporary-spaces.html">Temporary Spaces</a> store text and links on the server for 6 hours to 7 days, or until the creator closes them. Anyone with a working eight-character code or link can join at <a href="/space/join">the space join page</a>. Copy what you need before closure.</p>
+          <p><a href="/guides/temporary-spaces.html">Temporary Spaces</a> store text, links, and files on the server for 6 hours to 30 days, or until the creator closes them. Anyone with a working eight-character code or link can join at <a href="/space/join">the space join page</a>. Copy what you need before closure.</p>
           <h2>Share with linked devices</h2>
           <p>Hop links your own devices. Compare the four emoji on both screens before approving a link. The browser encrypts items before upload; encrypted copies wait in a server mailbox with a 30-day item lifetime. This is not permanent storage.</p>
           <h2>When a connection fails</h2>
           <p>For Nearby, turn visibility on on the receiving device for 10 minutes. If it does not appear, use a live-room code or link. Copy unsent text before refreshing, keep the original file, and follow <a href="/guides/troubleshooting.html">the troubleshooting guide</a>.</p>
           <h2>Know where content stays</h2>
-          <p>Live-room transfers are encrypted in transit, with an encrypted relay when a direct connection is unavailable. The service issues the room secret and could derive its encryption key. Temporary Spaces store content on the server; Saved Items stay in the browser where you explicitly save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
+          <p>Live transfers are encrypted while they travel. If devices cannot connect directly, ShareTexts passes the encrypted data between them and could read the data it passes along. Temporary Spaces keep content on the server. Saved Items stay in the browser where you save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
           <h2>Frequently asked questions</h2>
           ${docsFaqHtml}
+          <h2 id="api">Push API</h2>
+          <p>Scripts can send text or a small file into an active room by calling <code>POST /api/push</code> on the signaling service that owns the room. Use the room secret to authorize the request. A successful response means the service accepted the item, not that another device received it. See the <a href="https://github.com/0xalyt/ShareTexts/blob/main/PROTOCOL.md#agent-push-api-implemented">Push API reference</a> for request formats and limits.</p>
           <h2>More reading</h2>
           <ul>
             <li><a href="/guides">Guides by task</a></li>
@@ -328,7 +352,7 @@ const docsJsonLd = `
           "@type": "WebPage",
           "@id": "https://sharetexts.online/docs#webpage",
           "url": "https://sharetexts.online/docs",
-          "name": "ShareTexts Docs — How Device Sharing Works",
+          "name": "How to Share Text & Files Between Devices | ShareTexts Docs",
           "isPartOf": { "@id": "https://sharetexts.online/#website" },
           "about": { "@id": "https://sharetexts.online/#application" },
           "inLanguage": "en"
@@ -348,8 +372,8 @@ ${docsFaqLd}
 
 emit('docs.html', {
   head: swapMeta(base, {
-    title: 'ShareTexts Docs — How Device Sharing Works',
-    description: 'How ShareTexts works: connect two devices with Nearby, a 6-digit code, a QR code, or a link, and transfer text, photos, and files — encrypted, in the browser.',
+    title: 'How to Share Text & Files Between Devices | ShareTexts Docs',
+    description: 'Learn to move text, links, photos, and files between devices with a code, QR code, link, or Nearby. Includes live rooms, Temporary Spaces, Hop, and encryption in transit.',
     canonicalPath: '/docs',
   }),
   body: shellBody({

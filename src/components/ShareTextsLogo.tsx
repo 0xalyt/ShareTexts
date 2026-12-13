@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { cn } from '../lib/utils';
 
 /**
@@ -107,7 +107,7 @@ export function ShareTextsLogo({
       : null;
 
   const root = animated ? (
-    <motion.span
+    <m.span
       aria-hidden
       className={cn('inline-block shrink-0', className)}
       style={rootStyle}
@@ -123,7 +123,7 @@ export function ShareTextsLogo({
       }
     >
       <span className="block w-full h-full">{inner}</span>
-    </motion.span>
+    </m.span>
   ) : (
     <span aria-hidden className={cn('inline-block shrink-0', className)} style={rootStyle}>
       {inner}

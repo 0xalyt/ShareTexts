@@ -80,7 +80,6 @@ try {
 
   /* ---- 2. invite → detection overlay on B (mutual confirmed flow) ---- */
   await rowOnA.first().click();
-  await A.getByTestId('nearby-card-connect').click();
   let sheetOnB = false;
   try { await B.getByTestId('nearby-detect-overlay').waitFor({ timeout: 10000 }); sheetOnB = true; } catch {}
   out('B receives the confirm overlay', sheetOnB);
@@ -145,7 +144,6 @@ try {
   out('C sees D\'s device row (fresh pair)', seenC);
   if (seenC) {
     await C.getByTestId('nearby-device-row').first().click();
-    await C.getByTestId('nearby-card-connect').click();
     const sheetOnD = await D.getByTestId('nearby-detect-overlay').waitFor({ timeout: 10000 }).then(() => true).catch(() => false);
     out('D receives the invite overlay', sheetOnD);
     if (sheetOnD) {

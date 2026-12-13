@@ -20,7 +20,7 @@
  *  - exits: complete → the object settles into the receiver's card
  *    (shrink + fade); cancel/disconnect → it fades away mid-path.
  */
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { useEffect, useState, type RefObject } from 'react';
 import { FileText } from 'lucide-react';
@@ -132,7 +132,7 @@ export function TransferFlight({ feedRef, progress, reverse, name, size }: Trans
   return (
     <>
       {/* Faint connection line, filled by real progress (transform only). */}
-      {!reduced && <motion.div
+      {!reduced && <m.div
         aria-hidden
         data-testid="transfer-line"
         className="fixed z-20 pointer-events-none"
@@ -142,10 +142,10 @@ export function TransferFlight({ feedRef, progress, reverse, name, size }: Trans
         transition={{ type: 'spring', ...SPRING.snap }}
       >
         <div className="h-px bg-ember/25 dark:bg-azure-400/25" style={{ width }} />
-      </motion.div>}
+      </m.div>}
 
       {/* The traveling object. */}
-      <motion.div
+      <m.div
         aria-hidden
         data-testid="transfer-flight"
         className="fixed z-30 pointer-events-none"
@@ -156,7 +156,7 @@ export function TransferFlight({ feedRef, progress, reverse, name, size }: Trans
         animate={reduced ? { x: 0, y: 0 } : { x: x - track.from, y: arc }}
         transition={reduced ? { duration: 0 } : { type: 'spring', ...SPRING.snap }}
       >
-        <motion.div
+        <m.div
           variants={{
             fly: { opacity: 1, scale: 1 },
             settle: { opacity: 0, scale: 0.9 },
@@ -175,8 +175,8 @@ export function TransferFlight({ feedRef, progress, reverse, name, size }: Trans
           </span>
           <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-apple-ink dark:text-white" title={name}>{name}</span>
           <span className="text-[12px] font-medium text-apple-ink-muted dark:text-white/65 whitespace-nowrap tnum">{formatBytes(size)}</span>
-        </motion.div>
-      </motion.div>
+        </m.div>
+      </m.div>
     </>
   );
 }

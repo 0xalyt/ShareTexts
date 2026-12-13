@@ -3,6 +3,7 @@ import { Check, X, RotateCw, ChevronDown, CircleSlash, Pause } from 'lucide-reac
 import { SpinLoader } from './SpinLoader';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
+import { useRowInnerTabIndex } from './MessageCard';
 import type { ChatMessage, RecipientTransfer } from '../types';
 
 /**
@@ -50,6 +51,9 @@ export function RecipientStrip({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  // Roving tabindex: the strip rides inside the message row, so its buttons
+  // are real tab stops only while that row is the thread's active one.
+  const innerTab = useRowInnerTabIndex();
   const sent = recipients.filter(r => r.state === 'sent').length;
   const failed = recipients.filter(r => r.state === 'failed' || r.state === 'cancelled').length;
   const active = recipients.filter(r => r.state === 'sending' || r.state === 'waiting').length;
@@ -73,6 +77,7 @@ export function RecipientStrip({
     <div className="mt-0.5 flex max-w-full flex-col items-end self-end">
       <button
         type="button"
+        tabIndex={innerTab}
         onClick={() => setOpen(o => !o)}
         className="flex min-h-8 max-w-full items-center gap-1 text-left [@media(pointer:coarse)]:min-h-11"
         aria-expanded={open}
@@ -88,6 +93,17 @@ export function RecipientStrip({
         </span>
         <ChevronDown className={cn('h-3 w-3 shrink-0 text-apple-ink-muted transition-transform', open && 'rotate-180')} aria-hidden="true" />
       </button>
+      {/* Outgoing delivery progress, announced politely — but only the part
+          the room's own transfer announcer cannot say. The announcer (in
+          ChatView) speaks the start and the terminal states of every own
+          transfer, so echoing those here would read the same sentence twice.
+          What it cannot see is the fan-out middle — one device of three
+          done while the rest still fly — or a pause, which has no message
+          status of its own. Those are the words this region carries;
+          per-percent ticks stay visual either way. */}
+      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+        {paused || (sent > 0 && !allSent) ? summary : ''}
+      </span>
       {open && (
         <ul id={`recipient-details-${message.id}`} className="w-64 max-w-full min-w-0 space-y-0.5 rounded-xl border border-apple-divider p-2 dark:border-white/10" role="list">
           {recipients.map((r) => (
@@ -101,7 +117,7 @@ export function RecipientStrip({
               {r.state === 'sending' && typeof r.progress === 'number' && (
                 <span aria-hidden className="absolute inset-x-2 -bottom-px h-[2px] rounded-full overflow-hidden bg-black/8 dark:bg-white/10">
                   <span
-                    className="block h-full w-full origin-left rounded-full bg-status-success"
+                    className="block h-full w-full origin-left rounded-full bg-status-success transition-transform duration-200 ease-linear motion-reduce:transition-none"
                     style={{ transform: `scaleX(${Math.max(0, Math.min(1, r.progress))})` }}
                   />
                 </span>
@@ -114,6 +130,7 @@ export function RecipientStrip({
               {(r.state === 'failed' || r.state === 'cancelled') && r.retryable !== false && (
                 <button
                   type="button"
+                  tabIndex={innerTab}
                   onClick={() => onRetry(message.id, r.recipientId)}
                   aria-label={t('xfer.retryFor', { name: nameOf(r.recipientId) })}
                   className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs text-apple-ink hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
@@ -125,6 +142,7 @@ export function RecipientStrip({
               {(r.state === 'sending' || r.state === 'waiting' || r.state === 'paused') && (
                 <button
                   type="button"
+                  tabIndex={innerTab}
                   onClick={() => onCancel(message.id, r.recipientId)}
                   aria-label={t('xfer.cancelFor', { name: nameOf(r.recipientId) })}
                   className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg px-2 text-xs text-apple-ink-muted hover:bg-black/5 dark:text-white/65 dark:hover:bg-white/10"

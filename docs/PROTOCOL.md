@@ -124,17 +124,47 @@ remaining chunks go through the signaling relay (socket.io `relay_message` /
 worker room socket) automatically — the transfer degrades in speed, never in
 correctness.
 
+
+## Room credential generations
+
+Existing v1 rooms use one room `secret` as the shared bearer credential and
+encryption seed. The v1 descriptions in this document remain accurate for
+those rooms while they age out.
+
+New capability-enrolled v2 rooms separate those uses: a pairing secret only
+feeds the rotating human code, a content secret only feeds the existing
+AES-GCM key derivation, a high-entropy link secret only enrols a device, and
+a scoped push secret only authorizes the agent-push API. A joining device
+enrols an ECDSA P-256 public key; resume and code-refresh require a signed,
+single-use proof of possession. A valid code or link can still enrol while
+valid — that is the instant-join product contract — but enrolment no longer
+discloses one reusable master credential.
+
+For v2, `/s/<8-hex>` resolution is discovery-only and returns no secret; the
+enrolment secret belongs in the URL fragment. Rooms remain encrypted in
+transit, not end-to-end encrypted: the Cloudflare room service still holds
+the content secret in this compatibility phase and can read relayed content.
+
 ## Temporary Space credentials and upload integrity
 
-Temporary Spaces are a separate server-backed surface, not a room. Create
-returns a 192-bit access token and a 192-bit manage key. Requests present one
-as a bearer credential and the Worker authorizes it by comparing SHA-256
-hashes. The manage key is stored only as that hash. The access token is not:
-while the space is active its plaintext is stored in the Space Durable Object
-under `access-token` so join-by-code can hand it to a joining device. It is
-deleted when expiry or creator close begins. In short, hashes protect the
-manage key at rest, but they do not make the active access token unavailable
-to the server.
+Temporary Spaces are a separate server-backed surface, not a room. Two
+credential generations exist. Legacy v1 Spaces use a 192-bit access token and
+a 192-bit manage key as bearer credentials. The manage key is stored only as
+its SHA-256 hash; while a v1 space is active its plaintext access token is
+stored under `access-token` so join-by-code can hand it to a joining device,
+and deleted when expiry or creator close begins.
+
+The v2 protocol retires those shared bearer credentials for new Spaces. The
+client-generated enrolment secret rides only in the share-link fragment and
+the Worker stores only its SHA-256 hash. A link or human code enrols a device
+public key; after that, each device proves possession of its own ECDSA P-256
+signing key using method/path/body-digest/time/nonce signatures and replayed
+nonces are rejected. Creator authority is the creator device role rather than
+a manage key. The creator can rotate the enrolment secret or human code and
+remove enrolled devices. A valid enrolment capability can still enrol while
+valid — it is a bootstrap ticket, not a secrecy boundary — but it no longer
+becomes a reusable master credential after enrolment. See
+`docs/adr/0002-space-capability-enrollment.md`.
 
 Space file integrity is narrower than the client comments once implied:
 

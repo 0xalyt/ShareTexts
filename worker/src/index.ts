@@ -5,8 +5,10 @@ import { Stats } from './stats';
 import { Lobby } from './lobby';
 import { Space } from './space';
 import { Circle } from './circle';
-import { CIRCLE_LIMITS } from './limits';
+import { CIRCLE_LIMITS, readBodyCapped, readJsonCapped } from './limits';
 import { shardFor } from './shard';
+import { DISCOVERY_PROOF_HEADER, type DiscoveryScope } from './discoveryGuard';
+import { isValidSpaceCode, normalizeSpaceCode } from './spaceCode';
 
 /**
  * The salt for today's shard. Owner-set LOBBY_SALT wins; otherwise a random
@@ -20,42 +22,6 @@ let lobbySecretCache: string | null = null;
 const rateLeases = new Map<string, { tokens: number; used: number; resetAt: number; exhausted: boolean }>();
 const RATE_LEASES_MAX = 10_000;
 const EVENT_BODY_MAX = 2 * 1024; // product telemetry is one short event name
-
-/** Read a small text body without first materializing an unbounded one.
- *  `tooLarge` is distinct from an unreadable stream so the route can answer
- *  413 instead of blaming the event name. */
-async function readTextCapped(request: Request, maxBytes: number): Promise<{ text: string; tooLarge: boolean } | null> {
-  const declared = Number(request.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declared) && declared > maxBytes) return { text: '', tooLarge: true };
-  if (!request.body) return { text: '', tooLarge: false };
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let bytes = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      bytes += value.byteLength;
-      if (bytes > maxBytes) {
-        try { await reader.cancel(); } catch { /* already closing */ }
-        return { text: '', tooLarge: true };
-      }
-      chunks.push(value);
-    }
-  } catch {
-    return null;
-  } finally {
-    try { reader.releaseLock(); } catch { /* already released */ }
-  }
-  const out = new Uint8Array(bytes);
-  let at = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return { text: new TextDecoder().decode(out), tooLarge: false };
-}
 
 /** /stats is an approximate public counter polled by every open landing
  *  page; one Stats read is shared by every poll this isolate serves within
@@ -195,7 +161,7 @@ const routes = {
           // sender withdrew), plus the signature headers it signs with.
           'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
           'Access-Control-Allow-Headers':
-            'content-type, authorization, x-device-key, x-device-name, x-st-device, x-st-time, x-st-nonce, x-st-sig, x-st-chunks, x-st-epoch, x-st-size',
+            'content-type, authorization, x-device-key, x-device-name, x-st-device, x-st-time, x-st-nonce, x-st-sig, x-st-chunks, x-st-epoch, x-st-size, x-discovery-proof',
           'Access-Control-Max-Age': '86400',
           'Vary': 'Origin',
         },
@@ -263,8 +229,21 @@ const routes = {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
       const code = url.searchParams.get('code') || '';
+      const validShape = isValidSpaceCode(normalizeSpaceCode(code));
+      if (validShape) {
+        const guard = await discoveryGuardAttempt(request, env, cors, 'space-code');
+        if (guard) return guard;
+      }
       const stub = env.REGISTRY.get(env.REGISTRY.idFromName('space-codes'));
       const res = await stub.fetch(new Request('https://internal/space-code/check?code=' + encodeURIComponent(code)));
+      if (validShape && res.status === 200) {
+        try {
+          const outcome = await res.clone().json() as { available?: unknown };
+          if (outcome.available === false) await discoveryGuardHit(request, env, 'space-code');
+        } catch {
+          // A malformed internal answer is conservatively treated as a miss.
+        }
+      }
       return new Response(res.body, {
         status: res.status,
         headers: {
@@ -282,26 +261,36 @@ const routes = {
     // then hand off to the space's DO /code-join which completes the join
     // with the stored access token and returns the same snapshot a link
     // join produces (+ x-space-token so the device can rejoin later).
-    // What this deployment can honestly promise. The client keeps file
-    // affordances hidden behind a build flag (OD-2); this is the server's own
-    // answer, so a stale client that asks anyway learns the truth here rather
-    // than at upload time, where the reply would be a bare 503.
+    // What this deployment can honestly promise. R2 remains the preferred
+    // backing store when bound, but direct Space uploads also have the
+    // DO-native chunked fallback built into every Space object. Keep the two
+    // sources of capability explicit: files are on when either backing store
+    // is available — and the fallback is always available.
     if (path === '/space/capabilities' && request.method === 'GET') {
-      return json({ files: Boolean(env.SPACE_BUCKET) }, 200, cors);
+      const bucketFiles = Boolean(env.SPACE_BUCKET);
+      const doFallbackFiles = true;
+      return json({ files: bucketFiles || doFallbackFiles }, 200, cors);
     }
 
     if (path === '/space/join-code' && request.method === 'POST') {
       if (!(await rateLimited(env, 'space-code', clientIp(request)))) {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
-      let parsed: unknown;
-      try { parsed = await request.json(); } catch { parsed = null; }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      const parsed = await readJsonCapped<{ code?: unknown; signPub?: unknown }>(request, 2048);
+      if (!parsed.ok) {
+        return json({ error: 'No space with that code is open right now.' }, parsed.reason === 'too_large' ? 413 : 404, cors);
+      }
+      if (!parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
         return json({ error: 'No space with that code is open right now.' }, 404, cors);
       }
-      const body = parsed as { code?: unknown };
+      const body = parsed.value;
       if (typeof body.code !== 'string') {
         return json({ error: 'No space with that code is open right now.' }, 404, cors);
+      }
+      const validShape = isValidSpaceCode(normalizeSpaceCode(body.code));
+      if (validShape) {
+        const guard = await discoveryGuardAttempt(request, env, cors, 'space-code');
+        if (guard) return guard;
       }
       const stub = env.REGISTRY.get(env.REGISTRY.idFromName('space-codes'));
       const lookup = await stub.fetch(new Request('https://internal/space-code/lookup', {
@@ -315,16 +304,17 @@ const routes = {
       if (!found.spaceId || !UUID_RE.test(found.spaceId)) {
         return json({ error: 'No space with that code is open right now.' }, 404, cors);
       }
-      // The outer body was already consumed by request.json() above — build
+      // The outer body was already consumed by the bounded reader above — build
       // the internal request from the parsed code instead of reusing the
       // (spent) original stream, which throws "Can't read from request stream".
       const internal = new Request('https://internal/space/' + found.spaceId + '/code-join', {
         method: 'POST',
         headers: request.headers,
-        body: JSON.stringify({ code: body.code }),
+        body: JSON.stringify({ code: body.code, ...(typeof body.signPub === 'string' ? { signPub: body.signPub } : {}) }),
       });
       const id = env.SPACES.idFromName(found.spaceId.toLowerCase());
       const res = await env.SPACES.get(id).fetch(internal);
+      if (validShape && res.ok) await discoveryGuardHit(request, env, 'space-code');
       const out = new Response(res.body, res);
       for (const [k, v] of Object.entries(cors)) out.headers.set(k, v);
       out.headers.set('Access-Control-Expose-Headers', 'x-space-token');
@@ -342,9 +332,35 @@ const routes = {
       // drive the DO or the Node dev backend directly, never this router.
       const m = path.match(/^\/space\/([0-9a-f-]{36})(\/.*)?$/i);
       if (!m) return json({ error: 'Not found' }, 404, cors);
-      // /join, /close and /heartbeat authenticate via the bearer header and never
-      // read the request body. Cancel it here (clients send a tiny '{}') and
-      // rebuild the internal request — an end-to-end-unread body makes the
+      // Only the verified /space/join-code handler may dispatch this DO route.
+      let decodedTail = m[2] || '';
+      try { decodedTail = decodeURIComponent(decodedTail); } catch { /* invalid escapes cannot name a route */ }
+      if (/^\/+code-join\/*$/i.test(decodedTail)) {
+        await request.body?.cancel();
+        return json({ error: 'Not found' }, 404, cors);
+      }
+      // Reject obviously oversized bounded-control bodies at the edge before
+      // forwarding. Streaming file bodies are the exceptions: direct uploads
+      // have their product cap, while multipart parts stream straight through
+      // to R2. A missing/lying Content-Length is still caught inside the DO by
+      // the streaming capped readers; this header check is the early exit.
+      const tail = (m[2] || '/').toLowerCase();
+      if (request.method !== 'GET' && request.method !== 'DELETE') {
+        let edgeBodyMax: number | null = 1024 * 1024;
+        if (tail.endsWith('/items/text')) edgeBodyMax = 1024 * 1024 + 8192;
+        else if (tail.endsWith('/items/file/init')) edgeBodyMax = 8192;
+        else if (tail.endsWith('/items/file/direct')) edgeBodyMax = 90 * 1024 * 1024;
+        else if (tail.endsWith('/items/file/part')) edgeBodyMax = null;
+        const declared = Number(request.headers.get('content-length') ?? '0');
+        if (edgeBodyMax !== null && Number.isFinite(declared) && declared > edgeBodyMax) {
+          await request.body?.cancel();
+          return json({ error: 'That request is too large.' }, 413, cors);
+        }
+      }
+
+      // /join, /close and /heartbeat have no semantic body. Canonicalize it to
+      // the exact '{}' v2 clients sign, while still consuming the original body —
+      // an end-to-end-unread body makes the
       // wrangler dev loopback proxy error after the response is sent (real
       // Cloudflare discards unread bodies; only the local proxy trips on it).
       let internal: Request;
@@ -355,6 +371,7 @@ const routes = {
         internal = new Request('https://internal' + path + url.search, {
           method: request.method,
           headers,
+          body: '{}',
         });
       } else {
         // Rewrite the internal URL so the DO sees the per-space path tail.
@@ -385,6 +402,9 @@ const routes = {
         itemTtlDays: Math.round(CIRCLE_LIMITS.itemTtlMs / 86_400_000),
         membersPerCircle: CIRCLE_LIMITS.membersPerCircle,
         bytesPerCircle: CIRCLE_LIMITS.bytesPerCircle,
+        bytesPerOwner: CIRCLE_LIMITS.bytesPerOwner,
+        circlesPerOwner: CIRCLE_LIMITS.circlesPerOwner,
+        idleDays: Math.round(CIRCLE_LIMITS.idleMs / 86_400_000),
         live: true,
         push: !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY && env.VAPID_SUBJECT),
         pushKey: env.VAPID_PUBLIC_KEY ?? null,
@@ -398,6 +418,26 @@ const routes = {
       }
       const m = path.match(/^\/circle\/([0-9a-f-]{36})(\/.*)?$/i);
       if (!m) return json({ error: 'Not found' }, 404, cors);
+      // Circle creation is intentionally unauthenticated-as-member (the first
+      // device is what creates the mailbox), so it gets a much tighter edge
+      // budget than ordinary signed chunk traffic. Without it, one IP could
+      // mint idle metadata-only circles for weeks even though every byte-bearing
+      // circle is inside the owner quota.
+      const circleTail = (m[2] || '/').toLowerCase();
+      if (request.method === 'POST' && /^\/create\/?$/.test(circleTail)
+        && !(await rateLimited(env, 'circle-create', clientIp(request)))) {
+        return json({ error: 'Too many new circles. Wait and try again.' }, 429, cors);
+      }
+      // Every non-live Circle body is bounded by one sealed chunk plus a small
+      // transport allowance. Reject a truthful oversized Content-Length here;
+      // the DO's streaming reader remains authoritative when the header lies.
+      if (request.method !== 'GET' && request.method !== 'DELETE') {
+        const declared = Number(request.headers.get('content-length') ?? '0');
+        if (Number.isFinite(declared) && declared > CIRCLE_LIMITS.bodyBytes) {
+          await request.body?.cancel();
+          return json({ error: 'TOO_LARGE' }, 413, cors);
+        }
+      }
       const internal = new Request('https://internal' + path + url.search, request);
       const id = env.CIRCLES.idFromName(m[1].toLowerCase());
       if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
@@ -442,10 +482,10 @@ const routes = {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
       const CLIENT_EVENTS = /^product\.(page_view|code_shown|connected|first_item_received|second_session|first_interaction|activation|transfer_completed|transfer_failed|method_nearby|method_code|method_qr|method_link|qr_opened|docs_opened|diagnostics_opened|space_created|space_joined|space_item_uploaded)$/;
-      const body = await readTextCapped(request, EVENT_BODY_MAX);
-      if (body?.tooLarge) return json({ error: 'Too large' }, 413, cors);
+      const body = await readBodyCapped(request, EVENT_BODY_MAX);
+      if (!body.ok && body.reason === 'too_large') return json({ error: 'Too large' }, 413, cors);
       // keep empty when the body cannot be accepted; validation rejects it below
-      const name = body?.text.trim() ?? '';
+      const name = body.ok ? new TextDecoder().decode(body.bytes).trim() : '';
       if (!CLIENT_EVENTS.test(name)) return json({ error: 'Bad request' }, 400, cors);
       const stub = env.METRICS.get(env.METRICS.idFromName('metrics'));
       await stub.fetch(new Request('https://internal/event', {
@@ -488,8 +528,8 @@ const routes = {
       if (!(await rateLimited(env, 'rating', clientIp(request)))) {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
-      let stars: unknown;
-      try { stars = ((await request.json()) as { stars?: unknown }).stars; } catch { stars = undefined; }
+      const ratingBody = await readJsonCapped<{ stars?: unknown }>(request, 1024);
+      const stars = ratingBody.ok ? ratingBody.value.stars : undefined;
       if (typeof stars !== 'number' || !Number.isInteger(stars) || stars < 1 || stars > 5) {
         return json({ error: 'BAD_RATING' }, 400, cors);
       }
@@ -573,7 +613,13 @@ async function push(request: Request, env: Env, cors: Record<string, string>): P
 
   try {
     if (ct === 'application/json') {
-      const parsed = (await request.json()) as { roomId?: unknown; text?: unknown; name?: unknown; mimeType?: unknown; dataBase64?: unknown };
+      // 8 MiB of binary is ~10.7 MiB of base64; 12 MiB is the small,
+      // deliberate transport ceiling for that honest maximum plus JSON keys.
+      const read = await readJsonCapped<{ roomId?: unknown; text?: unknown; name?: unknown; mimeType?: unknown; dataBase64?: unknown }>(request, 12 * 1024 * 1024);
+      if (!read.ok) {
+        return json({ error: read.reason === 'too_large' ? 'File must be between 1 byte and 8 MB.' : 'Bad request' }, read.reason === 'too_large' ? 413 : 400, cors);
+      }
+      const parsed = read.value;
       if (typeof parsed.roomId !== 'string') return json({ error: 'Bad request' }, 400, cors);
       roomId = parsed.roomId;
       if (typeof parsed.text === 'string' && parsed.text.trim().length > 0) {
@@ -593,12 +639,15 @@ async function push(request: Request, env: Env, cors: Record<string, string>): P
       const rid = url.searchParams.get('roomId');
       if (typeof rid !== 'string') return json({ error: 'Bad request. Use ?roomId=... with a binary body.' }, 400, cors);
       roomId = rid;
-      const buf = await request.arrayBuffer();
-      if (buf.byteLength === 0 || buf.byteLength > 8 * 1024 * 1024) {
+      const read = await readBodyCapped(request, 8 * 1024 * 1024);
+      if (!read.ok) {
+        return json({ error: read.reason === 'too_large' ? 'File must be between 1 byte and 8 MB.' : 'Bad request' }, read.reason === 'too_large' ? 413 : 400, cors);
+      }
+      if (read.bytes.byteLength === 0) {
         return json({ error: 'File must be between 1 byte and 8 MB.' }, 400, cors);
       }
       let bin = '';
-      const bytes = new Uint8Array(buf);
+      const bytes = read.bytes;
       for (let i = 0; i < bytes.length; i += 0x8000) {
         bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
       }
@@ -708,27 +757,71 @@ async function rateLimited(env: Env, scope: string, ip: string): Promise<boolean
   return granted > 0;
 }
 
+/** Adaptive proof-of-work gate for low-entropy public discovery capabilities.
+ *  A 428 response is a solvable challenge, not a refusal; guard outages fail
+ *  closed because otherwise the scan budget silently disappears. */
+async function discoveryGuardAttempt(request: Request, env: Env, cors: Record<string, string>, scope: DiscoveryScope): Promise<Response | null> {
+  const ip = clientIp(request);
+  if (!ip || ip === 'unknown') return null;
+  let res: Response;
+  try {
+    const stub = env.REGISTRY.get(env.REGISTRY.idFromName('discovery-guard'));
+    res = await stub.fetch(new Request('https://internal/discovery-guard/attempt', {
+      method: 'POST',
+      body: JSON.stringify({ scope, ip, proof: request.headers.get(DISCOVERY_PROOF_HEADER) || undefined }),
+    }));
+  } catch {
+    return json({ error: 'Discovery is temporarily unavailable. Try again.' }, 503, cors);
+  }
+  if (res.status === 200) return null;
+  if (res.status === 428) {
+    return new Response(await res.text(), {
+      status: 428,
+      headers: {
+        'content-type': 'application/json',
+        'x-content-type-options': 'nosniff',
+        'referrer-policy': 'no-referrer',
+        'strict-transport-security': 'max-age=63072000; includeSubDomains',
+        ...cors,
+      },
+    });
+  }
+  return json({ error: 'Discovery is temporarily unavailable. Try again.' }, 503, cors);
+}
+
+async function discoveryGuardHit(request: Request, env: Env, scope: DiscoveryScope): Promise<void> {
+  const ip = clientIp(request);
+  if (!ip || ip === 'unknown') return;
+  try {
+    const stub = env.REGISTRY.get(env.REGISTRY.idFromName('discovery-guard'));
+    await stub.fetch(new Request('https://internal/discovery-guard/hit', {
+      method: 'POST',
+      body: JSON.stringify({ scope, ip }),
+    }));
+  } catch {
+    // A missing credit is conservative: the scan meter stays high.
+  }
+}
+
 /** Resolve a 6-digit code → roomId via the day-sharded Registry. */
 async function lookup(request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   if (!(await rateLimited(env, 'lookup', clientIp(request)))) {
     return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
   }
-  let parsed: unknown;
-  try {
-    parsed = await request.json();
-  } catch {
-    return json({ error: 'Invalid or expired code' }, 404, cors);
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  const parsed = await readJsonCapped<{ code?: unknown }>(request, 1024);
+  if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'Too large' : 'Invalid or expired code' }, parsed.reason === 'too_large' ? 413 : 404, cors);
+  if (!parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
     return json({ error: 'Bad request' }, 400, cors);
   }
-  const body = parsed as { code?: unknown };
+  const body = parsed.value;
   if (typeof body.code !== 'string') {
     return json({ error: 'Bad request' }, 400, cors);
   }
   if (!/^\d{6}$/.test(body.code)) {
     return json({ error: 'Invalid or expired code' }, 404, cors);
   }
+  const guard = await discoveryGuardAttempt(request, env, cors, 'room-code');
+  if (guard) return guard;
   const days = new Set([dayKey(), dayKey(Date.now() - 24 * 60 * 60 * 1000)]);
   for (const day of days) {
     const stub = env.REGISTRY.get(env.REGISTRY.idFromName('registry-' + day));
@@ -740,7 +833,10 @@ async function lookup(request: Request, env: Env, cors: Record<string, string>):
     );
     if (res.status === 200) {
       const found = (await res.json()) as { roomId?: string };
-      if (found.roomId) return json({ roomId: found.roomId }, 200, cors);
+      if (found.roomId) {
+        await discoveryGuardHit(request, env, 'room-code');
+        return json({ roomId: found.roomId }, 200, cors);
+      }
     }
   }
   return json({ error: 'Invalid or expired code' }, 404, cors);
@@ -751,22 +847,20 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
   if (!(await rateLimited(env, 'resolve-short', clientIp(request)))) {
     return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
   }
-  let parsed: unknown;
-  try {
-    parsed = await request.json();
-  } catch {
-    return json({ error: 'Invalid link' }, 404, cors);
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  const parsed = await readJsonCapped<{ code?: unknown }>(request, 1024);
+  if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'Too large' : 'Invalid link' }, parsed.reason === 'too_large' ? 413 : 404, cors);
+  if (!parsed.value || typeof parsed.value !== 'object' || Array.isArray(parsed.value)) {
     return json({ error: 'Bad request' }, 400, cors);
   }
-  const body = parsed as { code?: unknown };
+  const body = parsed.value;
   if (typeof body.code !== 'string') {
     return json({ error: 'Bad request' }, 400, cors);
   }
   if (!/^[0-9a-f]{8}$/i.test(body.code)) {
     return json({ error: 'Invalid link' }, 404, cors);
   }
+  const guard = await discoveryGuardAttempt(request, env, cors, 'short-link');
+  if (guard) return guard;
   const days = new Set([dayKey(), dayKey(Date.now() - 24 * 60 * 60 * 1000)]);
   for (const day of days) {
     const stub = env.REGISTRY.get(env.REGISTRY.idFromName('registry-' + day));
@@ -777,8 +871,15 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
       })
     );
     if (res.status === 200) {
-      const found = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number };
-      if (found.roomId && found.secret) return json({ roomId: found.roomId, secret: found.secret, createdAt: found.createdAt }, 200, cors);
+      const found = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number; credentialVersion?: number };
+      if (found.roomId && (found.secret || found.credentialVersion === 2)) {
+        await discoveryGuardHit(request, env, 'short-link');
+        return json({
+          roomId: found.roomId,
+          createdAt: found.createdAt,
+          ...(found.credentialVersion === 2 ? { credentialVersion: 2 } : { secret: found.secret }),
+        }, 200, cors);
+      }
     }
   }
   return json({ error: 'Invalid link' }, 404, cors);

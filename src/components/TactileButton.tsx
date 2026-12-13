@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import { LogoTraceLoader } from './LogoTraceLoader';
+const LogoTraceLoader = lazy(() => import('./LogoTraceLoader'));
 import { cn } from '../lib/utils';
 
 /**
@@ -80,6 +80,7 @@ export function TactileButton({
 
   useEffect(() => {
     if (!loading) { setShowSpinner(false); return; }
+    void import('./LogoTraceLoader');
     const t = setTimeout(() => setShowSpinner(true), 300);
     return () => clearTimeout(t);
   }, [loading]);
@@ -113,12 +114,14 @@ export function TactileButton({
       {(icon || busyGlyph || success) && iconPosition === 'left' && (
         <span className="flex shrink-0 items-center justify-center leading-none">
           {busyGlyph ? (
-            <LogoTraceLoader
-              size={17}
-              strokeWidth={7}
-              className={variant === 'secondary' ? 'text-ember dark:text-azure-400' : 'text-white'}
-              aria-hidden
-            />
+            <Suspense fallback={<span className="inline-block size-[17px]" aria-hidden />}>
+              <LogoTraceLoader
+                size={17}
+                strokeWidth={7}
+                className={variant === 'secondary' ? 'text-ember dark:text-azure-400' : 'text-white'}
+                aria-hidden
+              />
+            </Suspense>
           ) : success ? (
             <Check className="h-[1.05em] w-[1.05em]" strokeWidth={2.5} aria-hidden />
           ) : (
@@ -130,12 +133,14 @@ export function TactileButton({
       {(icon || busyGlyph || success) && iconPosition === 'right' && (
         <span className="flex shrink-0 items-center justify-center leading-none">
           {busyGlyph ? (
-            <LogoTraceLoader
-              size={17}
-              strokeWidth={7}
-              className={variant === 'secondary' ? 'text-ember dark:text-azure-400' : 'text-white'}
-              aria-hidden
-            />
+            <Suspense fallback={<span className="inline-block size-[17px]" aria-hidden />}>
+              <LogoTraceLoader
+                size={17}
+                strokeWidth={7}
+                className={variant === 'secondary' ? 'text-ember dark:text-azure-400' : 'text-white'}
+                aria-hidden
+              />
+            </Suspense>
           ) : success ? (
             <Check className="h-[1.05em] w-[1.05em]" strokeWidth={2.5} aria-hidden />
           ) : (

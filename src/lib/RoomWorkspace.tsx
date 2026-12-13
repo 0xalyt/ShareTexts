@@ -4,6 +4,7 @@ import { createRoomRuntime, RoomRuntimeContext, useRoomRuntime } from './session
 import { loadLastStayRoom, loadStoredSession, storedRoomScopes } from './session/persistence';
 import { useI18n } from './i18n';
 import { shortCodeOf } from './utils';
+import type { RoomConnectionState } from './roomConnection';
 
 const STORAGE_KEY = 'sharetext.workspace.v1';
 interface WorkspaceRoom {
@@ -11,10 +12,11 @@ interface WorkspaceRoom {
   roomId: string | null;
   label: string;
   connectedCount: number;
+  connectionState: RoomConnectionState;
   messageCount: number;
   fresh?: boolean;
 }
-const emptyRoom = (id: string): WorkspaceRoom => ({ id, roomId: null, label: '', connectedCount: 0, messageCount: 0 });
+const emptyRoom = (id: string): WorkspaceRoom => ({ id, roomId: null, label: '', connectedCount: 0, connectionState: 'idle', messageCount: 0 });
 
 function restoreWorkspace() {
   try {
@@ -64,15 +66,15 @@ export function useRoomWorkspace() {
 function RoomView({ id, fresh, active, children }: { id: string; fresh?: boolean; active: boolean; children: ReactNode }) {
   const { t } = useI18n();
   const { dispose } = useRoomRuntime();
-  const { session, peers, createSession } = useSession();
+  const { session, peers, createSession, roomConnection } = useSession();
   const { report, created } = useRoomWorkspace();
   const started = useRef(false);
   const [starting, setStarting] = useState(!!fresh);
-  const connectedCount = peers.filter(peer => !peer.isSelf && peer.link === 'connected').length;
+  const connectedCount = roomConnection.hasLiveDestination ? Math.max(1, roomConnection.liveCount) : 0;
   const label = peers.filter(peer => !peer.isSelf).map(peer => peer.name).join(', ');
   useEffect(() => {
-    report(id, { roomId: session.roomId, label, connectedCount, messageCount: session.messages.length });
-  }, [id, session.roomId, session.messages.length, label, connectedCount, report]);
+    report(id, { roomId: session.roomId, label, connectedCount, connectionState: roomConnection.state, messageCount: session.messages.length });
+  }, [id, session.roomId, session.messages.length, label, connectedCount, roomConnection.state, report]);
   useEffect(() => {
     if (!fresh || started.current) return;
     started.current = true;
@@ -115,7 +117,7 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
   const report = useCallback<Workspace['report']>((id, update) => {
     setState(previous => {
       const current = previous.rooms.find(room => room.id === id);
-      if (!current || (current.roomId === update.roomId && current.label === update.label && current.connectedCount === update.connectedCount && current.messageCount === update.messageCount)) return previous;
+      if (!current || (current.roomId === update.roomId && current.label === update.label && current.connectedCount === update.connectedCount && current.connectionState === update.connectionState && current.messageCount === update.messageCount)) return previous;
       const rooms = previous.rooms.map(room => room.id === id ? { ...room, ...update } : room);
       // Reports never override a deliberate selection. Ended/pairing views
       // retain the rail, so returning to another room is always available.

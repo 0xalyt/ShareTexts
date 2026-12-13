@@ -23,9 +23,9 @@
 //      from WARN to required once STEP 4 has shipped the strip).
 //   8. neither page logged a console error.
 import { spawn, spawnSync } from 'node:child_process';
-import { createServer } from 'node:net';
 import { mkdirSync, openSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { freePort } from './lib/free-port.mjs';
 import { pairDevices, sendMessage, waitForText, watchConsole } from './lib/flow.mjs';
 import { launchBrowser, imageInfo } from './lib.mjs';
 
@@ -64,18 +64,6 @@ function out(ok, label, detail = '') {
 }
 function warn(label, detail = '') {
   console.log(`WARN  ${label}${detail ? ` — ${detail}` : ''}`);
-}
-
-/** A port the OS says is free right now. */
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const srv = createServer();
-    srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const { port } = srv.address();
-      srv.close(() => resolve(port));
-    });
-  });
 }
 
 async function waitForServer(base, timeoutMs = 60000) {
@@ -136,6 +124,13 @@ let browser;
 try {
   await waitForServer(BASE);
   out(true, 'dist server answers 200', BASE);
+  const homeResponse = await fetch(BASE);
+  const csp = homeResponse.headers.get('content-security-policy') ?? '';
+  out([47653, 47654, 47655, 47656, 47657].every((port) => csp.includes(`http://127.0.0.1:${port}`)) && !csp.includes('http://127.0.0.1:*'),
+    'production CSP permits only the consented Quick Share loopback companion ports');
+  const helperResponse = await fetch(`${BASE}/downloads/sharetexts-quickshare-helper.zip`);
+  const helperMagic = Buffer.from(await helperResponse.arrayBuffer()).subarray(0, 4).toString('hex');
+  out(helperResponse.ok && helperMagic === '504b0304', 'production server serves the commandless Quick Share helper zip', `status ${helperResponse.status}`);
   lap('server up');
 
   browser = await launchBrowser();
@@ -175,9 +170,9 @@ try {
     const meta = (attr, name) =>
       html.match(new RegExp(`<meta ${attr}="${name}" content="([^"]*)"`))?.[1] ?? '';
     const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
-    out(/^ShareTexts: Share between devices$/.test(title),
+    out(/^Share Text, Links & Files Between Devices \| ShareTexts$/.test(title),
       'share title leads with the product', title);
-    out(/^ShareTexts: Share between devices$/.test(meta('property', 'og:title')),
+    out(/^Share Text, Links & Files Between Devices \| ShareTexts$/.test(meta('property', 'og:title')),
       'og:title leads with the product', meta('property', 'og:title'));
     const ogImage = meta('property', 'og:image');
     out(ogImage.startsWith('https://'), 'og:image is absolute', ogImage || 'absent');

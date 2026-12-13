@@ -36,7 +36,7 @@ globalThis.caches = { open: async () => inbox };
 const temporary = mkdtempSync(path.join(tmpdir(), 'sharetexts-product-'));
 try {
   const output = await build({
-    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/telemetry'; export * from './src/lib/systemShare'; export * from './src/lib/attachmentUrls';`, resolveDir: process.cwd(), loader: 'ts' },
+    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/telemetry'; export * from './src/lib/systemShare'; export * from './src/lib/objectUrlBlobs';`, resolveDir: process.cwd(), loader: 'ts' },
     bundle: true, format: 'esm', platform: 'neutral', write: false,
     define: { 'import.meta.env.DEV': 'false' },
   });
@@ -113,8 +113,9 @@ try {
   assert.equal(await product.trySystemShare(urlData), true);
   assert.equal(await product.trySystemShare({ text: 'hello' }), true);
   assert.deepEqual(shareCalls, [urlData, { text: 'hello' }]);
-  const fileUrl = product.createAttachmentUrl(new Blob([new Uint8Array([0, 255])], { type: 'image/png' }));
-  const fileData = product.attachmentShareData(fileUrl, 'photo.png', '');
+  const fileUrl = product.createTrackedObjectUrl(new Blob([new Uint8Array([0, 255])], { type: 'image/png' }));
+  const blob = product.blobForTrackedObjectUrl(fileUrl);
+  const fileData = { files: [new File([blob], 'photo.png', { type: blob.type })] };
   navigator.canShare = data => Object.keys(data).length === 1 && data.files?.[0] instanceof File;
   assert.equal(product.canSystemShare({ ...fileData, title: 'photo' }), true, 'file capability checks the actual files');
   const sharingFile = product.trySystemShare(fileData);
@@ -128,8 +129,8 @@ try {
   assert.equal(await product.trySystemShare(fileData), true, 'cancel has no download or clipboard fallback');
   navigator.share = async () => { throw new DOMException('Unavailable', 'NotAllowedError'); };
   assert.equal(await product.trySystemShare(fileData), false, 'system errors fall back');
-  product.revokeAttachmentUrl(fileUrl);
-  assert.equal(product.attachmentShareData(fileUrl, 'photo.png', ''), null);
+  product.revokeTrackedObjectUrl(fileUrl);
+  assert.equal(product.blobForTrackedObjectUrl(fileUrl), undefined);
   console.log('PASS system share: URL, text, exact file bytes, synchronous activation, quiet cancel and fallbacks');
 
   const listeners = {};

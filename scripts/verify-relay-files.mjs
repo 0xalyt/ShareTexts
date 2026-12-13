@@ -103,8 +103,12 @@ try {
     }
   }
   if (count === 3 && !process.env.WORKER_URL) {
-    const selectedId = await receivers[0].evaluate(() => Object.values(JSON.parse(localStorage.getItem('sharetext.deviceId') || '{}'))[0]);
-    assert.equal(typeof selectedId, 'string');
+    const selectedId = await receivers[0].evaluate(() => {
+      const roomId = JSON.parse(localStorage.getItem('sharetext.session.v1') || 'null')?.roomId;
+      const participantIds = JSON.parse(localStorage.getItem('sharetext.deviceId') || '{}');
+      return participantIds[roomId];
+    });
+    assert.equal(typeof selectedId, 'string', 'receiver B has a participant ID for the active room');
     await sender.getByTestId('recipient-row').getByRole('button').first().click();
     await sender.locator(`[data-participant-id="${selectedId}"]`).click();
     await sender.getByRole('button', { name: 'Close', exact: true }).click();

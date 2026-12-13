@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { WifiOff } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
@@ -42,7 +42,7 @@ export function OfflineBanner({ className, inline = false }: { className?: strin
   return (
     <AnimatePresence>
       {offline && (
-        <motion.div
+        <m.div
           key="net"
           role="status"
           data-testid={inline ? 'room-offline-banner' : 'offline-banner'}
@@ -62,7 +62,7 @@ export function OfflineBanner({ className, inline = false }: { className?: strin
           <span className="min-w-0 text-center text-[12px] font-medium leading-snug text-white dark:text-white/90">
             {t('net.offline')}
           </span>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

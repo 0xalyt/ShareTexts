@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { cn } from '../lib/utils';
 
@@ -201,7 +201,7 @@ export function NumberTicker({
             seen += 1;
             const delay = reduce ? 0 : fromRight * stagger;
             return (
-              <motion.span
+              <m.span
                 key={token.key}
                 className="num-ticker__col"
                 initial={{ width: 0, opacity: 0 }}
@@ -216,7 +216,7 @@ export function NumberTicker({
                       }
                 }
               >
-                <motion.span
+                <m.span
                   className="num-ticker__strip"
                   initial={{ y: '0em' }}
                   animate={{ y: `${-token.digit}em` }}
@@ -225,8 +225,8 @@ export function NumberTicker({
                   {glyphs.map((glyph, i) => (
                     <span key={i} className="num-ticker__glyph">{glyph}</span>
                   ))}
-                </motion.span>
-              </motion.span>
+                </m.span>
+              </m.span>
             );
           })}
         </AnimatePresence>

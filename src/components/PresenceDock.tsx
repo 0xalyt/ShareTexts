@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '../lib/utils';
+import { roomConnectionDotClass, type RoomConnectionState } from '../lib/roomConnection';
 
 // ---------------------------------------------------------------------------
 // PresenceDock — who is in this room, at a glance.
@@ -11,9 +12,10 @@ import { cn } from '../lib/utils';
 // joins a room, the dock simply grows a tile instead of the copy having to
 // change.
 //
-// States are shown, never announced: a connected tile wears a solid green
-// dot, a connecting tile a soft hollow one, offline goes flat. No spinners
-// in a dock — a dock that animates is a dock you can't stop looking at.
+// States are shown, never announced: live is green, active repair is a calm
+// focus color, temporary absence stays muted, and only terminal offline earns
+// warning color. No spinners in a dock — a dock that animates is a dock you
+// can't stop looking at.
 // ---------------------------------------------------------------------------
 
 export interface PresenceEntry {
@@ -22,7 +24,9 @@ export interface PresenceEntry {
   label: string;
   /** Device glyph (monitor / phone / …). */
   icon: React.ReactNode;
-  state: 'connected' | 'connecting' | 'offline';
+  /** Canonical per-device projection — a dock must never collapse temporary
+   *  away, active repair and terminal offline into one ambiguous state. */
+  state: RoomConnectionState;
   /** Marks this device — tiles get a distinguishing ring. */
   isSelf?: boolean;
 }
@@ -35,12 +39,6 @@ export interface PresenceDockProps {
   subtitle?: string;
   className?: string;
 }
-
-const STATE_DOT: Record<PresenceEntry['state'], string> = {
-  connected: 'bg-status-success',
-  connecting: 'bg-status-warning/35 ring-2 ring-status-warning/25',
-  offline: 'bg-apple-ink-muted/40 dark:bg-white/25',
-};
 
 export function PresenceDock({ entries, title, subtitle, className }: PresenceDockProps) {
   if (entries.length === 0) return null;
@@ -64,7 +62,7 @@ export function PresenceDock({ entries, title, subtitle, className }: PresenceDo
             <span
               className={cn(
                 'absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-apple-canvas dark:border-night-900',
-                STATE_DOT[entry.state]
+                roomConnectionDotClass[entry.state]
               )}
             />
           </span>

@@ -5,13 +5,14 @@ import { useTheme } from '../lib/theme';
 import { LANGS, useI18n } from '../lib/i18n';
 import { fmtTime, localeOf } from '../lib/format';
 import { NumberTicker } from './NumberTicker';
-import { cn, shortCodeOf } from '../lib/utils';
+import { cn, sanitizeFilename, shortCodeOf } from '../lib/utils';
 import { AlloSymbol } from './AlloSymbol';
 import {
   Send, Download, QrCode, Link as Link2, Copy,
   RefreshCw, LogOut, Smartphone,
   Sun, Moon, FileText,
-  Info, Clock,
+  Info, Clock, Keyboard, Paperclip, Bookmark,
+  MessageSquare, Zap,
 } from 'lucide-react';
 import { Gauge, Activity, Languages } from 'lucide-react';
 import { IconButton3D } from './IconButton3D';
@@ -21,6 +22,8 @@ import { formatBytes } from '../lib/utils';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { getNetStats, describeRoute } from '../lib/netStats';
 import { useScrollFade } from '../lib/useScrollFade';
+import { useRoomList } from '../lib/useRoomList';
+import { roomConnectionLabelKey } from '../lib/roomConnection';
 
 /**
  * CommandBar — the app's whole surface, one ⌘K away.
@@ -65,15 +68,25 @@ export interface CommandBarProps {
    *  the DOM (the file's contract: every action is a real handler). */
   onSpace?: (which: 'create' | 'join') => void;
   onEditDeviceName?: () => void;
+  /** Personal/discovery surfaces are owned by the root screen; expose them
+   *  through the same explicit callback contract as Spaces. */
+  onSaved?: () => void;
+  onDevices?: () => void;
+  onNearby?: () => void;
+  /** True only when the room composer is actually mounted. Pairing screens
+   *  have a room id but no composer, so they must not offer dead actions. */
+  composerAvailable?: boolean;
 }
 
-export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName }: CommandBarProps = {}) {
+export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
   const { t, lang, setLang } = useI18n();
-  const { session, createSession, requestReconnect, abandonSession } = useSession();
+  const { session, roomConnection, createSession, requestReconnect, abandonSession, retryText, retryTransfer } = useSession();
+  const { rooms, hasMultiple, selectRoom } = useRoomList();
   const { resolved, setChoice } = useTheme();
   const [internalOpen, setInternalOpen] = useState(false);
   const [statsOpen, setStatsOpen] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const open = openProp ?? internalOpen;
   const setOpen = useCallback((v: boolean | ((prev: boolean) => boolean)) => {
     const next = typeof v === 'function' ? (v as (p: boolean) => boolean)(openProp ?? internalOpen) : v;
@@ -89,7 +102,10 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const prevFocusRef = useRef<HTMLElement | null>(null);
   const inRoom = !!session.roomId;
 
-  const connected = session.partnerConnected && session.connectionType !== 'disconnected';
+  // Command availability follows the canonical projection: temporary absence
+  // still allows queue-compatible actions, but only a live usable link counts
+  // as "connected" for actions that need an answer now.
+  const connected = roomConnection.state === 'live';
 
   // Global toggle. Ctrl/⌘+K is captured even while typing — it never
   // conflicts with text entry, and GitHub/Slack-style palettes do the same.
@@ -111,6 +127,9 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       setQuery('');
       setIndex(0);
       setSubOpen(false);
+      setStatsOpen(false);
+      setDiagOpen(false);
+      setShortcutsOpen(false);
       const raf = requestAnimationFrame(() => inputRef.current?.focus());
       return () => cancelAnimationFrame(raf);
     }
@@ -119,6 +138,16 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   }, [open]);
 
   const close = useCallback(() => setOpen(false), [setOpen]);
+  // Returning from a submenu remounts the combobox. Focus must make the same
+  // round trip the visual surface does; otherwise the keyboard user comes
+  // back to a palette whose only key target is no longer focused.
+  const backToCommands = useCallback(() => {
+    setSubOpen(false);
+    setStatsOpen(false);
+    setDiagOpen(false);
+    setShortcutsOpen(false);
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+  }, []);
 
   // Escape closes submenu first, then the bar. (No capture-phase pointerdown
   // closer — that was swallowing row clicks. The backdrop handles outside.)
@@ -127,17 +156,25 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        if (subOpen) setSubOpen(false);
+        if (subOpen || statsOpen || diagOpen || shortcutsOpen) backToCommands();
         else close();
+      } else if (e.key === 'ArrowLeft' && (subOpen || statsOpen || diagOpen || shortcutsOpen)) {
+        e.preventDefault();
+        backToCommands();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, subOpen, close]);
+  }, [open, subOpen, statsOpen, diagOpen, shortcutsOpen, close, backToCommands]);
 
   const commands = useMemo<Cmd[]>(() => {
     const list: Cmd[] = [];
-    const w = window as Window & { __stCommandSend?: () => void; __stCommandReceive?: () => void };
+    const w = window as Window & {
+      __stCommandSend?: () => void;
+      __stCommandReceive?: () => void;
+      __stFocusComposer?: () => void;
+      __stOpenAttachmentMenu?: () => void;
+    };
     if (!inRoom) {
       list.push(
         {
@@ -175,13 +212,74 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         },
       );
     } else {
-      if (!connected) {
+      if (!connected && roomConnection.hasDestination) {
         list.push({
           id: 'reconnect', label: t('banner.reconnect'), group: t('command.group.actions'),
           icon: <RefreshCw className="w-4 h-4" />, keywords: 'resume repair',
           run: () => { void requestReconnect(); },
         });
       }
+      const newestFirst = [...session.messages].reverse();
+      const latestIncomingText = newestFirst.find(message => message.sender === 'partner' && !message.attachment && message.text.trim());
+      const latestIncomingFile = newestFirst.find(message => message.sender === 'partner' && message.attachment?.status === 'complete' && message.attachment.url);
+      const latestRetryable = newestFirst.find(message => {
+        if (message.delivery === 'failed') return true;
+        const attachment = message.attachment;
+        if (!attachment || attachment.recipients) return false;
+        if (message.sender === 'me' && attachment.note === 'source-unavailable') return false;
+        return attachment.status === 'failed'
+          || (message.sender === 'me' && (attachment.status === 'cancelled' || attachment.status === 'interrupted'));
+      });
+      // A connected panel can still be waiting on the room chunk. The root
+      // prop is the first half of the truth; the registered composer owners
+      // are the second. Until both exist these would be dead rows.
+      const composerReady = composerAvailable
+        && typeof w.__stFocusComposer === 'function'
+        && typeof w.__stOpenAttachmentMenu === 'function';
+      list.push(
+        ...(composerReady ? [
+          {
+            id: 'write', label: t('command.writeMessage'), group: t('command.group.actions'),
+            icon: <Keyboard className="w-4 h-4" />, keywords: 'compose type focus input message write',
+            run: () => w.__stFocusComposer?.(),
+          },
+          {
+            id: 'attach', label: t('attach.add'), group: t('command.group.actions'),
+            icon: <Paperclip className="w-4 h-4" />, keywords: 'photo file video audio upload attach send',
+            run: () => w.__stOpenAttachmentMenu?.(),
+          },
+        ] : []),
+        ...(latestIncomingText ? [{
+          id: 'copy-latest', label: t('command.copyLatest'), group: t('command.group.room'),
+          hint: latestIncomingText.text.trim().replace(/\s+/g, ' '),
+          icon: <Copy className="w-4 h-4" />, keywords: 'clipboard newest received text message',
+          run: () => { void copyText(latestIncomingText.text); },
+        }] : []),
+        ...(latestIncomingFile?.attachment ? [{
+          id: 'download-latest', label: t('command.downloadLatest'), group: t('command.group.room'),
+          hint: latestIncomingFile.attachment.name,
+          icon: <Download className="w-4 h-4" />, keywords: 'save newest received file photo video document',
+          run: () => {
+            const attachment = latestIncomingFile.attachment;
+            if (!attachment?.url) return;
+            const link = document.createElement('a');
+            link.href = attachment.url;
+            link.download = sanitizeFilename(attachment.name || 'download');
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+          },
+        }] : []),
+        ...(latestRetryable ? [{
+          id: 'retry-latest', label: t('command.retryLatest'), group: t('command.group.room'),
+          hint: latestRetryable.attachment?.name ?? latestRetryable.text.trim().replace(/\s+/g, ' '),
+          icon: <RefreshCw className="w-4 h-4" />, keywords: 'failed interrupted cancelled transfer send again retry',
+          run: () => {
+            if (latestRetryable.delivery === 'failed') void retryText(latestRetryable.id);
+            else void retryTransfer(latestRetryable.id);
+          },
+        }] : []),
+      );
       list.push(
         {
           id: 'link', label: t('create.shareLink'), group: t('command.group.room'),
@@ -222,6 +320,31 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       );
     }
     list.push(
+      ...(hasMultiple ? rooms.filter(room => !room.active).map(room => {
+        const position = rooms.findIndex(candidate => candidate.id === room.id);
+        const name = room.label || `${t('room.title')} ${position + 1}`;
+        return {
+          id: `switch-room-${room.id}`, label: t('command.switchRoom', { name }), group: t('command.group.room'),
+          hint: `${t(roomConnectionLabelKey[room.connectionState])} · ${t('room.connectedCompact', { count: room.connectedCount })}`,
+          icon: <MessageSquare className="w-4 h-4" />, keywords: 'room switch workspace conversation',
+          run: () => selectRoom(room.id),
+        };
+      }) : []),
+      ...(onSaved ? [{
+        id: 'saved', label: t('nav.saved'), group: t('command.group.actions'),
+        icon: <Bookmark className="w-4 h-4" />, keywords: 'saved items library bookmark collection',
+        run: onSaved,
+      }] : []),
+      ...(onDevices ? [{
+        id: 'devices', label: t('hop.title'), group: t('command.group.actions'),
+        icon: <Smartphone className="w-4 h-4" />, keywords: 'my devices hop linked trusted devices',
+        run: onDevices,
+      }] : []),
+      ...(onNearby ? [{
+        id: 'nearby', label: t('nearby.title'), group: t('command.group.actions'),
+        icon: <Zap className="w-4 h-4" />, keywords: 'nearby devices local network discover airdrop quick share',
+        run: onNearby,
+      }] : []),
       ...(onEditDeviceName ? [{
         id: 'devicename', label: t('command.deviceName'), group: t('command.group.settings'),
         hint: session.deviceName,
@@ -246,7 +369,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       ...(onSpace ? [
         {
           id: 'space-create', label: t('space.createCta'), group: t('command.group.actions'),
-          icon: <Clock className="w-4 h-4" />, keywords: 'temporary space shelf 7 days create share',
+          icon: <Clock className="w-4 h-4" />, keywords: 'temporary space shelf 30 days create share',
           run: () => onSpace('create'),
         },
         {
@@ -277,9 +400,15 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         opensSub: true,
         run: () => setDiagOpen(true),
       },
+      {
+        id: 'shortcuts', label: t('command.shortcuts'), group: t('command.group.settings'),
+        icon: <Keyboard className="w-4 h-4" />, keywords: 'keyboard shortcuts keys hotkeys enter escape arrows help',
+        opensSub: true,
+        run: () => setShortcutsOpen(true),
+      },
     );
     return list;
-  }, [inRoom, connected, t, lang, resolved, createSession, requestReconnect, abandonSession, setChoice, session.roomId, session.messages, session.deviceName, onSpace, onEditDeviceName]);
+  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, abandonSession, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -287,8 +416,21 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     return commands.filter(c => fuzzy(q, `${c.label} ${c.keywords ?? ''} ${c.group}`));
   }, [commands, query]);
 
+  // A new query is a new result list: keyboard activation starts at its first
+  // row instead of inheriting a position from the words the user just erased.
+  useEffect(() => { setIndex(0); }, [query]);
   // Keep the selection inside bounds as the filter narrows.
   useEffect(() => { setIndex(i => Math.min(i, Math.max(0, filtered.length - 1))); }, [filtered.length]);
+
+  // The active descendant must stay visible while arrowing through a list
+  // long enough to scroll — highlight without visibility is a keyboard-only
+  // dead end.
+  useEffect(() => {
+    if (!open) return;
+    const active = filtered[index];
+    if (!active) return;
+    document.getElementById(`commandbar-option-${active.id}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, filtered, index]);
 
   // Edge-aware fades for the two list views (language menu + command list):
   // armed only while the view can actually scroll, never mid-list.
@@ -296,7 +438,13 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const cmdListRef = useScrollFade<HTMLDivElement>();
 
   const runCmd = (cmd: Cmd) => {
-    if (cmd.opensSub) { if (cmd.id === 'stats') setStatsOpen(true); else if (cmd.id === 'diagnostics') setDiagOpen(true); else setSubOpen(true); return; }
+    if (cmd.opensSub) {
+      if (cmd.id === 'stats') setStatsOpen(true);
+      else if (cmd.id === 'diagnostics') setDiagOpen(true);
+      else if (cmd.id === 'shortcuts') setShortcutsOpen(true);
+      else setSubOpen(true);
+      return;
+    }
     // Close FIRST (synchronously), then run — the action targets state that
     // assumes the palette is gone, and focus restoration happens before the
     // command's own focus changes. The run lands on the NEXT frame so the
@@ -306,13 +454,41 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (subOpen || statsOpen || diagOpen) {
-      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); }
+    if (subOpen || statsOpen || diagOpen || shortcutsOpen) {
+      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); setShortcutsOpen(false); }
       return; // submenu owns the keys while open
     }
     if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % Math.max(1, filtered.length)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length)); }
     else if (e.key === 'Enter') { e.preventDefault(); const cmd = filtered[index]; if (cmd) runCmd(cmd); }
+  };
+
+  // Tab never leaves the open palette for the covered page: it wraps from
+  // the last control back to the first (and Shift+Tab the other way), the
+  // same contract the sheets' focus trap keeps.
+  const onDialogKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab') return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const focusable = Array.from(
+      panel.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'),
+    ).filter((el): el is HTMLElement => el instanceof HTMLElement && el.tabIndex >= 0 && el.getClientRects().length > 0);
+    if (focusable.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (e.shiftKey) {
+      if (!active || active === first || !panel.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (!active || active === last || !panel.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
   };
 
   // Group ordering for display.
@@ -337,6 +513,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
           role="dialog"
           aria-modal="true"
           aria-label={t('command.title')}
+          onKeyDown={onDialogKeyDown}
           // Backdrop click closes; clicks inside the panel stop propagation.
           onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}
         >
@@ -347,41 +524,17 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
           >
             {statsOpen ? (
               /* Transfer stats submenu — lifetime totals + the recent ring. */
-              <TransferStatsPanel onBack={() => setStatsOpen(false)} />
+              <TransferStatsPanel onBack={backToCommands} />
             ) : diagOpen ? (
               /* Connection diagnostics — live route/RTT/state-machine truth. */
-              <DiagnosticsPanel onBack={() => setDiagOpen(false)} />
+              <DiagnosticsPanel onBack={backToCommands} />
+            ) : shortcutsOpen ? (
+              /* Keyboard shortcuts — the real ones, with the real keys. */
+              <ShortcutsPanel inRoom={inRoom} onBack={backToCommands} />
             ) : subOpen ? (
-              /* Language submenu — flat list, back with Esc/← or the header button */
-              <div>
-                <div className="flex items-center gap-2 px-4 border-b border-black/[0.05] dark:border-white/[0.06]">
-                  <button
-                    type="button"
-                    onClick={() => setSubOpen(false)}
-                    className="flex items-center gap-1 -ml-2 px-2 py-3.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors"
-                  >
-                    <AlloSymbol name="left" size={16} /> {t('command.title')}
-                  </button>
-                </div>
-                <div role="listbox" aria-label={t('lang.menu')} ref={langListRef} className="st-scroll-fade-y max-h-[52vh] overflow-y-auto p-2">
-                  {LANGS.map((l) => (
-                    <button
-                      key={l.code}
-                      lang={l.code}
-                      onClick={() => { setLang(l.code); close(); }}
-                      className={cn(
-                        'w-full flex items-center justify-between px-3.5 py-2.5 rounded-[12px] text-[16px] transition-colors',
-                        l.code === lang
-                          ? 'bg-interaction font-medium text-apple-ink dark:text-white'
-                          : 'text-apple-ink dark:text-white/85 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
-                      )}
-                    >
-                      <span>{l.native}</span>
-                      {l.code === lang && <AlloSymbol name="check" size={16} className="text-apple-ink" />}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              /* Language submenu — one roving option stop, arrows inside the
+                 list, Esc/← back to the combobox with focus intact. */
+              <LanguagePanel onBack={backToCommands} onClose={close} listRef={langListRef} />
             ) : (
               <>
                 <div className="flex items-center gap-3 px-4 border-b border-black/[0.05] dark:border-white/[0.06]">
@@ -394,8 +547,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                     placeholder={t('command.placeholder')}
                     aria-label={t('command.placeholder')}
                     role="combobox"
+                    aria-autocomplete="list"
+                    aria-haspopup="listbox"
                     aria-expanded="true"
                     aria-controls="commandbar-list"
+                    aria-activedescendant={filtered[index] ? `commandbar-option-${filtered[index].id}` : undefined}
                     className="w-full bg-transparent py-4 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted dark:placeholder:text-white/65 outline-none"
                   />
                   <kbd className="shrink-0 px-1.5 py-0.5 rounded-[8px] border border-black/[0.08] dark:border-white/[0.09] text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
@@ -413,8 +569,13 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                         return (
                           <button
                             key={cmd.id}
+                            id={`commandbar-option-${cmd.id}`}
                             role="option"
                             aria-selected={active}
+                            // The combobox owns keyboard interaction through
+                            // aria-activedescendant. Pointer activation still
+                            // works with the option outside the tab order.
+                            tabIndex={-1}
                             onMouseEnter={() => setIndex(filtered.indexOf(cmd))}
                             onMouseMove={() => setIndex(filtered.indexOf(cmd))}
                             onClick={() => runCmd(cmd)}
@@ -435,7 +596,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                             </span>
                             <span className="flex-1 min-w-0 truncate">{cmd.label}</span>
                             {cmd.hint && (
-                              <span className="shrink-0 text-[12px] text-apple-ink-muted dark:text-white/65">{cmd.hint}</span>
+                              <span className="max-w-[140px] shrink-0 truncate text-[12px] text-apple-ink-muted dark:text-white/65">{cmd.hint}</span>
                             )}
                             {cmd.opensSub && <AlloSymbol name="next" size={14} className="text-apple-ink-muted dark:text-white/65" />}
                           </button>
@@ -450,6 +611,87 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * LanguagePanel — a real single-select menu, not a listbox-shaped column of
+ * tab stops. The current language owns the one tab stop; arrows move through
+ * the locales, Home/End jump, Enter/Space choose through the native button,
+ * and ArrowLeft/Esc return to the command list.
+ */
+function LanguagePanel({ onBack, onClose, listRef }: {
+  onBack: () => void;
+  onClose: () => void;
+  listRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  const { t, lang, setLang } = useI18n();
+  const currentIndex = Math.max(0, LANGS.findIndex((locale) => locale.code === lang));
+  const [focusIndex, setFocusIndex] = useState(currentIndex);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const initialIndex = useRef(currentIndex);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => optionRefs.current[initialIndex.current]?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const moveFocus = (from: number, key: string) => {
+    const last = LANGS.length - 1;
+    const next = key === 'Home' ? 0
+      : key === 'End' ? last
+      : key === 'ArrowDown' ? (from + 1) % LANGS.length
+      : key === 'ArrowUp' ? (from - 1 + LANGS.length) % LANGS.length
+      : -1;
+    if (next < 0) return false;
+    setFocusIndex(next);
+    optionRefs.current[next]?.focus({ preventScroll: true });
+    return true;
+  };
+  return (
+    <div>
+      <div className="flex items-center gap-2 px-4 border-b border-black/[0.05] dark:border-white/[0.06]">
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-1 -ml-2 px-2 py-3.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors"
+        >
+          <AlloSymbol name="left" size={16} /> {t('command.title')}
+        </button>
+      </div>
+      <div
+        role="menu"
+        aria-label={t('lang.menu')}
+        ref={listRef}
+        className="st-scroll-fade-y max-h-[52vh] overflow-y-auto p-2"
+        onKeyDown={(event) => {
+          const options = optionRefs.current.filter((option): option is HTMLButtonElement => !!option);
+          const from = options.indexOf(document.activeElement as HTMLButtonElement);
+          if (from >= 0 && moveFocus(from, event.key)) event.preventDefault();
+        }}
+      >
+        {LANGS.map((locale, index) => (
+          <button
+            key={locale.code}
+            ref={(element) => { optionRefs.current[index] = element; }}
+            type="button"
+            role="menuitemradio"
+            aria-checked={locale.code === lang}
+            tabIndex={index === focusIndex ? 0 : -1}
+            lang={locale.code}
+            onFocus={() => setFocusIndex(index)}
+            onClick={() => { setLang(locale.code); onClose(); }}
+            className={cn(
+              'w-full flex items-center justify-between px-3.5 py-2.5 rounded-[12px] text-[16px] transition-colors',
+              locale.code === lang
+                ? 'bg-interaction font-medium text-apple-ink dark:text-white'
+                : 'text-apple-ink dark:text-white/85 hover:bg-black/[0.04] dark:hover:bg-white/[0.05]'
+            )}
+          >
+            <span>{locale.native}</span>
+            {locale.code === lang && <AlloSymbol name="check" size={16} className="text-apple-ink" />}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -484,6 +726,7 @@ function DiagnosticsPanel({ onBack }: { onBack: () => void }) {
       <div className="flex items-center justify-between px-4 border-b border-black/[0.05] dark:border-white/[0.06]">
         <button
           type="button"
+          autoFocus
           onClick={onBack}
           className="flex items-center gap-1 -ml-2 px-2 py-3.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors"
         >
@@ -554,6 +797,7 @@ function TransferStatsPanel({ onBack }: { onBack: () => void }) {
       <div className="flex items-center justify-between px-4 border-b border-black/[0.05] dark:border-white/[0.06]">
         <button
           type="button"
+          autoFocus
           onClick={onBack}
           className="flex items-center gap-1 -ml-2 px-2 py-3.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors"
         >
@@ -615,6 +859,71 @@ function TransferStatsPanel({ onBack }: { onBack: () => void }) {
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Platform modifier glyph — the same one the composer format row shows. */
+const modGlyph = /Mac|iPhone|iPad|iPod/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? '⌘' : 'Ctrl';
+
+/**
+ * ShortcutsPanel — the keyboard map, honest by construction: every row is a
+ * shortcut the app actually wires (composer keydown handlers, the room's
+ * paste jump, the thread's roving arrows, this palette's own ⌘K). Room rows
+ * only appear in a room, because that is the only place they work.
+ */
+function ShortcutsPanel({ inRoom, onBack }: { inRoom: boolean; onBack: () => void }) {
+  const { t } = useI18n();
+  const bodyRef = useScrollFade<HTMLDivElement>();
+  // The key caps are real text, not decoration: in a shortcuts list the keys
+  // ARE the content, so screen readers must announce them with the label.
+  const kbd = (keys: string[]) => (
+    <span className="flex items-center gap-1 shrink-0">
+      {keys.map((k) => (
+        <kbd key={k} className="min-w-[26px] px-1.5 py-0.5 rounded-[8px] border border-black/[0.08] dark:border-white/[0.09] text-center text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
+          {k}
+        </kbd>
+      ))}
+    </span>
+  );
+  const rows: Array<{ keys: string[]; label: string }> = [
+    { keys: [modGlyph, 'K'], label: t('shortcut.palette') },
+    { keys: ['Esc'], label: t('shortcut.escape') },
+    ...(inRoom ? [
+      { keys: ['/'], label: t('shortcut.write') },
+      { keys: ['Enter'], label: t('composer.send') },
+      { keys: ['Shift', 'Enter'], label: t('shortcut.newline') },
+      { keys: [modGlyph, 'V'], label: t('shortcut.paste') },
+      { keys: [modGlyph, 'B'], label: t('edit.bold') },
+      { keys: [modGlyph, 'I'], label: t('edit.italic') },
+      { keys: [modGlyph, 'E'], label: t('edit.code') },
+      { keys: [modGlyph, 'Shift', 'L'], label: t('edit.list') },
+      { keys: ['↑', '↓'], label: t('shortcut.thread') },
+      { keys: ['Enter'], label: t('shortcut.messageActions') },
+    ] : []),
+  ];
+  return (
+    <div>
+      <div className="flex items-center justify-between px-4 border-b border-black/[0.05] dark:border-white/[0.06]">
+        <button
+          type="button"
+          autoFocus
+          onClick={onBack}
+          className="flex items-center gap-1 -ml-2 px-2 py-3.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors"
+        >
+          <AlloSymbol name="left" size={16} /> {t('command.title')}
+        </button>
+      </div>
+      <div ref={bodyRef} className="st-scroll-fade-y max-h-[52vh] overflow-y-auto p-3">
+        <ul className="flex flex-col" aria-label={t('command.shortcuts')}>
+          {rows.map((row, i) => (
+            <li key={i} className="flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-[12px]">
+              <span className="text-[14px] text-apple-ink dark:text-white/85">{row.label}</span>
+              {kbd(row.keys)}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

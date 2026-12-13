@@ -4,19 +4,15 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { io } from 'socket.io-client';
+import { freePort } from './lib/free-port.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const scratch = await mkdtemp(resolve(tmpdir(), 'sharetexts-presence-'));
-const portPicker = createServer();
-portPicker.listen(0, '127.0.0.1');
-await once(portPicker, 'listening');
-const port = portPicker.address().port;
-await new Promise(resolveClose => portPicker.close(resolveClose));
+const port = await freePort();
 const child = spawn(process.execPath, [resolve(root, 'node_modules/tsx/dist/cli.mjs'), resolve(root, 'server.ts')], {
   cwd: scratch,
   env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
@@ -53,10 +49,17 @@ try {
   const tabletId = crypto.randomUUID();
   const room = await ack(studio, 'create_room', { pid: studioId });
   assert.equal(room.success, true);
-  const joined = await ack(tablet, 'join_with_link', { roomId: room.roomId, pid: tabletId });
+  const stranger = await connect();
+  const noSecret = await ack(stranger, 'join_with_link', { roomId: room.roomId, pid: crypto.randomUUID() });
+  assert.equal(noSecret.success, false, 'a room UUID alone must not join the room');
+  assert.equal(noSecret.secret, undefined, 'a refused link join must not reveal the room secret');
+  const wrongSecret = await ack(stranger, 'join_with_link', { roomId: room.roomId, secret: 'A'.repeat(room.secret.length), pid: crypto.randomUUID() });
+  assert.equal(wrongSecret.success, false, 'a wrong secret must not join the room');
+  assert.equal(wrongSecret.secret, undefined);
+  const joined = await ack(tablet, 'join_with_link', { roomId: room.roomId, secret: room.secret, pid: tabletId });
   assert.equal(joined.success, true);
   assert.ok(joined.roster.seq > room.roster.seq, 'a link join must advance authoritative presence');
-  const third = await ack(laptop, 'join_with_link', { roomId: room.roomId, pid: crypto.randomUUID() });
+  const third = await ack(laptop, 'join_with_link', { roomId: room.roomId, secret: room.secret, pid: crypto.randomUUID() });
   assert.equal(third.success, true);
   assert.ok(third.roster.seq > joined.roster.seq, 'each new member advances the clock');
 
@@ -67,7 +70,7 @@ try {
   studio.disconnect();
   assert.equal((await departed)[0].peerId, studioId);
   const newJoinEvent = event(tablet, 'peer_joined');
-  const absent = await ack(newcomer, 'join_with_link', { roomId: room.roomId, pid: crypto.randomUUID() });
+  const absent = await ack(newcomer, 'join_with_link', { roomId: room.roomId, secret: room.secret, pid: crypto.randomUUID() });
   const newJoin = (await newJoinEvent)[0];
   assert.equal(absent.success, true);
   assert.equal(absent.roster.participants.some(peer => peer.id === studioId), false, 'an unrelated join must not announce a confirmed departed device as present');
@@ -76,7 +79,7 @@ try {
   assert.ok([tabletId, third.myParticipantId, absent.myParticipantId].includes(newJoin.initiatorId));
   const returning = await connect();
   const returnedEvent = event(tablet, 'peer_joined');
-  const returned = await ack(returning, 'join_with_link', { roomId: room.roomId, pid: studioId });
+  const returned = await ack(returning, 'join_with_link', { roomId: room.roomId, secret: room.secret, pid: studioId });
   const announced = (await returnedEvent)[0];
   assert.equal(returned.success, true);
   assert.equal(returned.myParticipantId, studioId);

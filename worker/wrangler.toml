@@ -39,9 +39,9 @@ new_sqlite_classes = ["Space"]
 tag = "v6-circle"
 new_sqlite_classes = ["Circle"]
 
-# Temporary Space content storage (F14). Bind the real bucket for deploys;
-# the Space DO degrades honestly (503 "Storage is not configured") when the
-# binding is absent, so text-only spaces still work without it.
+# Temporary Space content storage (F14). Bind the real bucket for deploys.
+# Without it, direct uploads up to 90 MiB use bounded Durable Object chunks;
+# multipart uploads above that size return an honest storage error.
 # [[r2_buckets]]
 # binding = "SPACE_BUCKET"
 # bucket_name = "sharetext-spaces"
