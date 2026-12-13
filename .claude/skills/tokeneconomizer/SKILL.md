@@ -1,22 +1,21 @@
 ---
 name: tokeneconomizer
 description: >
-  Apply Microsoft TokenEconomizer's three cost-control mechanisms (micro-skills,
-  tool/context pruning, and failure-loop intervention) to ShareTexts coding
-  sessions, and install or configure the upstream TokenEconomizer plugin per
-  project with free settings only. Use at session start for multi-step work,
-  when setting up Claude Code / Codex / Copilot CLI / Pi for ShareTexts, or
-  when a session is repeating failing commands or burning context.
+  Limited project guidance adapting Microsoft TokenEconomizer's three
+  cost-control practices (micro-skills, tool/context pruning, and failure-loop
+  discipline) to ShareTexts coding sessions, without native automatic hooks or
+  global settings changes. Use at session start for multi-step ShareTexts work
+  or when a session is repeating failing commands or burning context.
 ---
 
-# TokenEconomizer for ShareTexts
+# TokenEconomizer for ShareTexts (project guidance)
 
 Adapted from [microsoft/TokenEconomizer](https://github.com/microsoft/TokenEconomizer) (MIT, reviewed at `7993da53b42288263e2837c96707a2fc30f90066`).
 
-Upstream TokenEconomizer is a Python 3.10+ stdlib-only coding-agent hook plugin for **Claude Code**, **Codex**, **GitHub Copilot CLI**, and **Pi** (plus experimental Cursor, opencode, Grok Build, Hermes, Antigravity, and Factory Droid). **Devin is not a native hook host** in upstream `tokeneconomizer/plugin/hosts.py`. This skill both:
+**Scope and limits:** Upstream TokenEconomizer is a Python 3.10+ stdlib-only hook plugin for Claude Code, Codex, GitHub Copilot CLI, and Pi (plus experimental hosts). **ShareTexts has no native TokenEconomizer hook integration, and Devin is not a supported upstream host** (`tokeneconomizer/plugin/hosts.py`). This skill is **limited project guidance only** — it installs no automatic hooks, adds no third-party agent directives, and makes no global settings changes. Instead, it:
 
-1. Applies TokenEconomizer's three mechanisms directly to ShareTexts right now (works in Devin and every other agent).
-2. Documents the exact **free, project-scoped** install and config for agents that support upstream hooks, without touching global settings or sharing private data.
+1. Applies TokenEconomizer's three cost-control practices manually to ShareTexts right now (in Devin or any other agent).
+2. Documents non-global, free-only options if a developer separately chooses to run upstream TokenEconomizer locally.
 
 ---
 
@@ -55,43 +54,28 @@ Upstream's loop guard watches for repeated failures in a single prompt-turn and 
 
 ---
 
-## 4. Installing the upstream hook plugin (free, project-scoped)
+## 4. Optional local upstream plugin (non-global, free settings)
 
-Only needed if you run **Claude Code**, **Codex**, **GitHub Copilot CLI**, or **Pi** locally on ShareTexts (requires Python 3.10+ on `PATH`, no extra API key):
+ShareTexts does not install or activate upstream TokenEconomizer hooks automatically. Upstream's `claude plugin install`, `codex plugin add`, `copilot plugin install`, and `pi install` commands register **user-wide** hooks that also run in other repositories; do not run those if you want changes restricted to ShareTexts.
 
-### Claude Code
+To try the upstream plugin for a **single Claude Code session only** (no global install, requires Python 3.10+ on `PATH`, no extra API key):
+
 ```sh
 git clone https://github.com/microsoft/TokenEconomizer.git /path/to/TokenEconomizer
-claude plugin marketplace add /path/to/TokenEconomizer
-claude plugin install tokeneconomizer@tokeneconomizer
-```
-Then inside Claude Code in the ShareTexts checkout:
-```text
-/tokeneconomizer:status
-/tokeneconomizer:toolprune refresh-catalog
+claude --plugin-dir /path/to/TokenEconomizer/plugin
 ```
 
-### Codex
-```sh
-git clone https://github.com/microsoft/TokenEconomizer.git /path/to/TokenEconomizer
-codex plugin marketplace add /path/to/TokenEconomizer
-codex plugin add tokeneconomizer@tokeneconomizer
-```
-Start `codex` in ShareTexts, approve the folder and hooks, restart, and run `$tokeneconomizer:status`.
+If you already run upstream TokenEconomizer locally on a supported host, keep its ShareTexts configuration repo-scoped (omit `--global`) and free of extra model calls using that host's exact command:
 
-### Copilot CLI / Pi
-- **Copilot CLI**: `copilot plugin marketplace add /path/to/TokenEconomizer && copilot plugin install tokeneconomizer@tokeneconomizer`, then `/tokeneconomizer:status` and `/tokeneconomizer:toolprune refresh-catalog`.
-- **Pi**: `pi install git:github.com/microsoft/TokenEconomizer`, then `/te status`.
+- **Claude Code / Copilot CLI**: `/tokeneconomizer:config set microskills=envfacts toolprune=propose loopguard=off`
+- **Codex**: `$tokeneconomizer:config set microskills=envfacts toolprune=propose loopguard=off`
+- **Pi**: `/te config set microskills=envfacts toolprune=propose loopguard=off`
+- **Shell (zero model turn)**: `"${TOKENECONOMIZER_HOME:-$HOME/.tokeneconomizer}/bin/te" --host <claude|codex|copilot|pi> config set microskills=envfacts toolprune=propose loopguard=off`
 
-### Recommended free, project-scoped settings (no `--global`)
-Run inside the ShareTexts checkout (omit `--global` so settings apply only to ShareTexts):
-
-```text
-/tokeneconomizer:config set microskills=envfacts toolprune=propose loopguard=off
-```
+What those free, repo-scoped settings do:
 
 - `microskills=envfacts`: learns repository facts with **zero extra model calls** (no proposer LLM spend).
-- `toolprune=propose`: proposes unused-tool deny lists for review instead of silently editing project settings; apply with `toolprune apply` or undo with `toolprune restore`.
+- `toolprune=propose`: proposes unused-tool deny lists for review instead of editing project settings automatically; apply with `toolprune apply` or undo with `toolprune restore`.
 - `loopguard=off`: avoids paid judge side-calls; turn on (`loopguard=nudge`) only if you want your agent's own plan to run the stuck-turn judge.
 
-TokenEconomizer stores its local state in `~/.tokeneconomizer` and writes project-local deny lists to `.claude/settings.local.json`, `.codex/config.toml`, or `.github/copilot/settings.local.json` (all gitignored in ShareTexts).
+TokenEconomizer writes project-local deny lists to `.claude/settings.local.json`, `.codex/config.toml`, or `.github/copilot/settings.local.json` (all gitignored in ShareTexts).
