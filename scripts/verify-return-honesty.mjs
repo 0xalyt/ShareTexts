@@ -24,6 +24,7 @@
  */
 import { launchBrowser, gotoPage } from './lib.mjs';
 import { pairDevices, sendMessage, waitForText } from './lib/flow.mjs';
+import { PHONE_PROFILE, blockProductionWorker, recordPageErrors } from './lib/browser-fixtures.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const SLOW = 240_000;
@@ -105,24 +106,19 @@ async function stayPair(ctxA, ctxB) {
 const errors = [];
 try {
   const browser = await launchBrowser();
-  const mkCtx = () => browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en' });
-  const watch = (page, name) => {
-    page.on('pageerror', (e) => errors.push(`[${name}] pageerror: ${e.message}`));
-  };
-
+  const mkCtx = () => browser.newContext(PHONE_PROFILE);
   /* ── 1. the dead-room rejoin answers instead of vanishing ────────────── */
   const ctxA = await mkCtx();
   const ctxB = await mkCtx();
   for (const c of [ctxA, ctxB]) {
     c.setDefaultTimeout(60_000);
     c.setDefaultNavigationTimeout(SLOW);
-    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+    await blockProductionWorker(c, { hostOnly: true });
   }
   await stayPair(ctxA, ctxB);
 
   const R = await ctxA.newPage();
-  watch(R, 'R');
+  recordPageErrors(R, errors, 'R');
   await R.addInitScript(KILL_STAY_ONLY);
   await gotoPage(R, BASE, { waitUntil: 'domcontentloaded', timeout: SLOW });
   const card = R.getByTestId('stay-rejoin');
@@ -157,13 +153,12 @@ try {
   for (const c of [ctxC, ctxD]) {
     c.setDefaultTimeout(60_000);
     c.setDefaultNavigationTimeout(SLOW);
-    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+    await blockProductionWorker(c, { hostOnly: true });
   }
   await stayPair(ctxC, ctxD);
 
   const S = await ctxC.newPage();
-  watch(S, 'S');
+  recordPageErrors(S, errors, 'S');
   await S.addInitScript(KILL_AND_BACKDATE);
   await gotoPage(S, BASE, { waitUntil: 'domcontentloaded', timeout: SLOW });
   const offer = S.getByTestId('stale-room-offer');
