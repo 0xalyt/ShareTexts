@@ -218,19 +218,34 @@ function ItemCard({
   }, [downloadedSrc]);
 
   const fileDragUrl = src || downloadedSrc;
+  const triggerLocalDownload = (url: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = item.name || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
   const handleDownloadClick = () => {
-    onDownload(item);
-    // Keep a local tracked blob URL after download so non-image Space files
-    // can also be dragged out once downloaded.
-    if (item.kind === 'file' && !isImage && !downloadedSrc) {
+    if (fileDragUrl) {
+      triggerLocalDownload(fileDragUrl);
+      return;
+    }
+    if (item.kind === 'file' && !isImage) {
       import('../lib/space/api')
         .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
         .then((blobUrl) => {
-          if (!mountedRef.current) { revokeTrackedObjectUrl(blobUrl); return; }
+          triggerLocalDownload(blobUrl);
+          if (!mountedRef.current) {
+            window.setTimeout(() => revokeTrackedObjectUrl(blobUrl), 120_000);
+            return;
+          }
           setDownloadedSrc((prev) => { if (prev) revokeTrackedObjectUrl(prev); return blobUrl; });
         })
-        .catch(() => { /* download already handled its own error notice */ });
+        .catch(() => { onDownload(item); });
+      return;
     }
+    onDownload(item);
   };
 
   return (
