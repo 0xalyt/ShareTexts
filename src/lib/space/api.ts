@@ -117,21 +117,6 @@ function saveCreds(
   writeCreds(map);
 }
 
-/** Recently opened spaces (newest first), for the landing-page re-entry. */
-export function recentSpaces(): Array<{ spaceId: string; name: string; expiresAt: number; isCreator: boolean }> {
-  const map = readCreds();
-  return Object.entries(map)
-    .filter(([, r]) => Date.now() < r.expiresAt)
-    .sort((a, b) => b[1].lastOpen - a[1].lastOpen)
-    .slice(0, 3)
-    .map(([spaceId, r]) => ({
-      spaceId,
-      name: r.name,
-      expiresAt: r.expiresAt,
-      isCreator: r.v === 2 ? !!r.isCreator : !!r.manageKey,
-    }));
-}
-
 export function forgetSpace(spaceId: string): void {
   const map = readCreds();
   delete map[spaceId];

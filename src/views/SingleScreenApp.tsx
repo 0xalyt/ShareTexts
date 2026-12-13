@@ -137,7 +137,7 @@ const HopSheet = lazy(() => import('../components/hop/HopSheet').then(m => ({ de
 // the sheets statically dragged the WHOLE view (10.7 KB gzip) into the entry.
 const SpaceCreateSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceCreateSheet })));
 const SpaceJoinSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceJoinSheet })));
-import { recentSpaces } from '../lib/space/api';
+import { recentSpaces } from '../lib/space/recent';
 import { Bar } from '../components/SkeletonScreen';
 import { remainingShort as remainingShortOf } from '../lib/space/time';
 import { generateTOTP } from '../lib/totp';
