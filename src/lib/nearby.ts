@@ -245,6 +245,7 @@ export class NearbyPresence {
   private socket: SignalingSocket | null = null;
   private name = '';
   private selfToken: string | null = null;
+  private lastSelfToken: string | null = null;
   /** List broadcast that arrived before our announce ack (server broadcasts
    *  the newcomer immediately — before the ack can set selfToken). Held here
    *  and re-filtered the moment the token lands, so our own row can never
@@ -546,14 +547,16 @@ export class NearbyPresence {
     const devices = parsePresenceList(payload);
     // Prune our own token out of the visible list — a device never pairs with
     // itself, and the hint line stays honest while we're in the pool.
-    if (!this.selfToken) {
+    if (!this.selfToken && isPresenceVisible()) {
       // Pre-ack broadcast: stash instead of showing (we can't yet tell which
       // row is us). announce() re-runs this the instant the token arrives.
       this.pendingList = devices;
       return;
     }
     this.pendingList = null;
-    this.devices = devices.filter(d => d.id !== this.selfToken);
+    // Hidden observers never receive an announce ack. Keep discovering while
+    // excluding our last token if a list races the withdrawal.
+    this.devices = devices.filter(d => d.id !== (this.selfToken ?? this.lastSelfToken));
     this.emit();
   };
 
@@ -712,6 +715,7 @@ export class NearbyPresence {
             }
             this.announceRetries = 0;
             this.selfToken = res.token;
+            this.lastSelfToken = res.token;
             // A list broadcast may have raced ahead of this ack. It was
             // already parsed when parked; filtering the array directly avoids
             // treating that array as the wire envelope and losing every row.

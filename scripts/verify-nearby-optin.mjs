@@ -60,6 +60,18 @@ try {
   assert.equal(await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).count(), 0);
   assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
   await a.getByTestId('home-nearby-visibility').click();
+  const hiddenPeer = b.getByTestId('home-discovery').getByTestId('nearby-device-row').filter({ hasText: 'Optin A' });
+  await hiddenPeer.waitFor({ state: 'visible' });
+  assert.equal(count(1, 'presence_announce'), 0, 'hidden devices discover without broadcasting');
+  await hiddenPeer.press('Enter');
+  const preview = b.getByTestId('nearby-detect-overlay');
+  await preview.waitFor({ state: 'visible' });
+  assert.match(await preview.innerText(), /visible nearby for 10 minutes/);
+  assert.equal(count(1, 'presence_announce'), 0, 'opening the preview is not visibility consent');
+  assert.equal(count(1, 'presence_invite'), 0, 'preview does not invite before confirmation');
+  await b.keyboard.press('Escape');
+  await preview.waitFor({ state: 'hidden' });
+  assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null, 'cancelling keeps the explicit opt-out');
   await b.getByTestId('home-nearby-visibility').click();
   await until(() => count(0, 'presence_announce') === 1, 'A opting in must announce');
   const deadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);

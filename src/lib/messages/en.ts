@@ -752,6 +752,7 @@ const en = {
   'nearby.declined': 'The other device declined or is unavailable',
   'nearby.inviteTitle': '{name} wants to connect',
   'nearby.inviteBody': 'Connect to send things between these two devices?',
+  'nearby.connectVisibility': 'Makes this device visible nearby for 10 minutes. The other device still needs to accept.',
   'nearby.inviteExpires': 'Request closes in {time}',
   'nearby.accept': 'Accept',
   'nearby.connect': 'Connect',

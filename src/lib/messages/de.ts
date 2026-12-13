@@ -658,6 +658,7 @@ const de: Dict = {
   'nearby.declined': 'Das andere Gerät hat abgelehnt oder ist nicht verfügbar',
   'nearby.inviteTitle': '{name} möchte sich verbinden',
   'nearby.inviteBody': 'Verbinden, um Dinge zwischen diesen beiden Geräten zu senden?',
+  'nearby.connectVisibility': 'Dieses Gerät wird für 10 Minuten in der Nähe sichtbar. Das andere Gerät muss die Verbindung noch annehmen.',
   'nearby.inviteExpires': 'Anfrage endet in {time}',
   'nearby.accept': 'Annehmen',
   'nearby.connect': 'Verbinden',

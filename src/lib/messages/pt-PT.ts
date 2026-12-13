@@ -102,6 +102,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "tabs.previewBody": "Ligue outro dispositivo com o mesmo código. Alterne entre conversas ou envie para todos os dispositivos de uma vez.",
   'nearby.connect': 'Ligar',
   'nearby.inviteBody': 'Ligar para enviar coisas entre estes dois dispositivos?',
+  'nearby.connectVisibility': 'Este dispositivo ficará visível nas proximidades durante 10 minutos. O outro dispositivo ainda precisa de aceitar.',
   'nearby.inviteExpires': 'O pedido termina em {time}',
   "send.registering": "A concluir a configuração…",
   "receive.paste": "Colar código",

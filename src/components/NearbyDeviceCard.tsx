@@ -45,7 +45,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
         className="group flex min-h-[72px] w-full min-w-0 items-center gap-3 rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default dark:focus-visible:outline-white"
       >
         <span className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#f0f1f2] dark:bg-[#2b2d30]" aria-hidden>
-          <DevicePortrait kind={device.kind} className="h-full w-full object-contain transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.03] motion-reduce:transform-none" />
+          <DevicePortrait kind={device.kind} model={device.model} className="h-full w-full object-contain transition-transform duration-150 ease-[cubic-bezier(0.16,1,0.3,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.03] motion-reduce:transform-none" />
           {trusted && <span className="absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-white text-status-success dark:bg-[#202123]" title={t('nearby.trusted')}><Check className="h-3.5 w-3.5" aria-hidden /></span>}
         </span>
         <span className="flex min-w-0 flex-1 items-center gap-2 pe-2">

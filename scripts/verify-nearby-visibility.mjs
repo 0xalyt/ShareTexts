@@ -148,6 +148,12 @@ const offAnnounces = offSocket.sent.filter((m) => m.event === 'presence_announce
 check('while Off, nothing is announced', offAnnounces.length === 0,
   offSocket.sent.map((m) => m.event).join(',') || 'no frames at all');
 check('while Off there is no presence token', nearby.nearbyPresence.getSelfToken() === null);
+let hiddenPeers = [];
+const unsubscribeHidden = nearby.nearbyPresence.subscribe(devices => { hiddenPeers = devices; });
+offSocket.fire('presence_list', { devices: [{ id: 'e'.repeat(32), name: 'Visible phone', kind: 'phone', browser: 'Chrome' }] });
+check('a hidden observer displays visible peers without announcing',
+  hiddenPeers.some(device => device.name === 'Visible phone') && offAnnounces.length === 0);
+unsubscribeHidden();
 nearby.nearbyPresence.stop(offSocket);
 
 // ── 2. turning it on ───────────────────────────────────────────────────────
@@ -198,6 +204,16 @@ await new Promise((r) => setTimeout(r, 400));
 check('a window that closes while open withdraws on its own timer',
   announcedInWindow && shortSocket.sent.some((m) => m.event === 'presence_withdraw'),
   shortSocket.sent.map((m) => m.event).join(','));
+fakeNow += 81;
+let expiredPeers = [];
+const unsubscribeExpired = nearby.nearbyPresence.subscribe(devices => { expiredPeers = devices; });
+shortSocket.fire('presence_list', { devices: [
+  { id: 'a'.repeat(32), name: 'Garv’s laptop', kind: 'desktop', browser: 'Chrome' },
+  { id: 'e'.repeat(32), name: 'Visible phone', kind: 'phone', browser: 'Chrome' },
+] });
+check('expired visibility still discovers peers without showing its stale self row',
+  expiredPeers.length === 1 && expiredPeers[0].name === 'Visible phone');
+unsubscribeExpired();
 nearby.nearbyPresence.stop(shortSocket);
 
 // ── 4. an early list must survive the announce acknowledgement ─────────────

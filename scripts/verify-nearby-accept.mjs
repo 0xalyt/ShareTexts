@@ -19,11 +19,29 @@ try {
         contexts.push(context);
         await context.route(/workers\.dev/, route => route.abort());
         await context.routeWebSocket(/workers\.dev/, route => route.close());
+        if (index === 1) await context.routeWebSocket(url => url.pathname === '/lobby', route => {
+          const server = route.connectToServer();
+          let holdLists = true;
+          let latestList;
+          server.onMessage(message => {
+            let event;
+            try { event = JSON.parse(String(message)).event; } catch { /* binary/heartbeat */ }
+            if (holdLists && event === 'presence_list') { latestList = message; return; }
+            route.send(message);
+            if (holdLists && event === 'presence_invitation') {
+              setTimeout(() => {
+                holdLists = false;
+                if (latestList) { try { route.send(latestList); } catch { /* context closed */ } }
+              }, 350);
+            }
+          });
+        });
         await context.addInitScript(({ index, run }) => {
           if (location.protocol !== 'http:') return;
           localStorage.setItem('sharetext.deviceName', `Accept ${index === 0 ? 'A' : 'B'} ${run}`);
           if (index === 0) localStorage.setItem('sharetext.autoConnect.v1', '1');
-          sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
+          // A starts hidden; its own Connect confirmation enables visibility.
+          if (index === 1) sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
         }, { index, run });
         const page = await context.newPage();
         pages.push(page);
@@ -46,8 +64,16 @@ try {
       const homeDevice = a.getByTestId('home-discovery').getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
       await homeDevice.waitFor({ state: 'visible' });
       await homeDevice.click();
+      const visibilityPreview = a.getByTestId('nearby-detect-overlay');
+      await visibilityPreview.waitFor({ state: 'visible' });
+      assert.match(await visibilityPreview.innerText(), /visible nearby for 10 minutes/);
+      assert.equal(await a.evaluate(() => sessionStorage.getItem('sharetext.presenceVisibleUntil.v1')), null);
+      await a.getByTestId('nearby-detect-primary').press('Enter');
       const incoming = b.getByTestId('nearby-detect-overlay');
       await incoming.waitFor({ state: 'visible' });
+      await delay(450);
+      assert.equal(await incoming.isVisible(), true, 'a valid incoming invitation survives a delayed sender presence list');
+      assert.equal(await incoming.evaluate(el => el.closest('[inert]') === null), true, 'the acceptance dialog must not already be exiting');
       await incoming.locator('..').click({ position: { x: 8, y: 8 }, button: 'right' });
       await delay(250);
       assert.equal(await incoming.isVisible(), true, 'opening the backdrop context menu must not decline');
@@ -55,6 +81,12 @@ try {
       await b.getByTestId('nearby-detect-decline').click();
       await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'declining must not join');
+      await a.getByTestId('nearby-fail-retry').click();
+      await incoming.waitFor({ state: 'visible' });
+      await a.getByTestId('nearby-visibility-toggle').click();
+      await incoming.waitFor({ state: 'hidden', timeout: 5000 });
+      assert.deepEqual(joins, [0, 0], 'withdrawing an invitation must not join a room');
+      await a.getByTestId('nearby-visibility-toggle').click();
       await delay(12_500);
       assert.equal(await a.getByTestId('nearby-fail-retry').isVisible(), true, 'recovery must not expire while the person reads it');
       // A declined target needs explicit Retry, but must not prevent the
