@@ -11,6 +11,8 @@ const errors = [];
 const contexts = [];
 async function device(name, width = 1280) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: width === 320 ? 'dark' : 'light' });
+  await context.route('**/*.workers.dev/**', route => route.abort());
+  await context.routeWebSocket('**/*.workers.dev/**', socket => socket.close());
   contexts.push(context);
   await context.addInitScript(name => localStorage.setItem('sharetext.deviceName', name), name);
   if (name === 'Laptop' || name === 'Studio') await context.addInitScript(() => {
@@ -137,7 +139,7 @@ try {
     if (process.env.CASE !== 'expired-link') {
       await laptop.getByTestId('rail-room').first().click();
       await laptop.waitForFunction(() => document.querySelector('[data-testid="rail-room"]')?.getAttribute('aria-current') === 'true', null, { timeout: 5000 });
-      await laptop.getByTestId('rail-room').first().getByTitle('Disconnected', { exact: true }).waitFor();
+      await laptop.getByTestId('rail-room').first().getByTitle('No room', { exact: true }).waitFor();
       await laptop.getByTestId('rail-room').nth(1).click();
       // A painted editor is still disabled while its saved draft is loading.
       // Assert immediately at readiness, not against that interim blank.
