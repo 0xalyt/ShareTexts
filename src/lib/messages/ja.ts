@@ -421,6 +421,7 @@ const ja: Dict = {
   'viewer.open': '{name}を表示',
   'viewer.title': '{name}を表示中',
   'viewer.zoomHint': 'スクロールまたはピンチでズーム',
+  'viewer.keyboardHint': 'キーボード: プラスで拡大、マイナスで縮小、矢印キーで画像を移動し、Rでリセットします。',
   'msg.noPreview': 'ファイルは保持されました — プレビューはありません',
 
   'end.keep': '接続を続ける',

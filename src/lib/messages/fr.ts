@@ -421,6 +421,7 @@ const fr: Dict = {
   'viewer.open': 'Afficher {name}',
   'viewer.title': 'Affichage de {name}',
   'viewer.zoomHint': 'Faites défiler ou pincez pour zoomer',
+  'viewer.keyboardHint': 'Clavier : plus rapproche, moins éloigne, les touches fléchées déplacent l’image et R réinitialise.',
   'msg.noPreview': 'Fichier conservé — aucun aperçu disponible',
 
   'end.keep': 'Rester connecté',

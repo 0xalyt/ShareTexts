@@ -461,6 +461,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'viewer.open': '查看 {name}',
   'viewer.title': '正在查看 {name}',
   'viewer.zoomHint': '捲動或捏合以縮放',
+  'viewer.keyboardHint': '鍵盤：加號放大，減號縮小，方向鍵移動影像，R 鍵重置。',
   'msg.noPreview': '檔案已保留 — 沒有可用預覽',
 
 };

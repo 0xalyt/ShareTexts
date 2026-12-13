@@ -421,6 +421,7 @@ const es: Dict = {
   'viewer.open': 'Ver {name}',
   'viewer.title': 'Viendo {name}',
   'viewer.zoomHint': 'Desplázate o pellizca para ampliar',
+  'viewer.keyboardHint': 'Teclado: el signo más acerca, el signo menos aleja, las teclas de flecha mueven la imagen y R restablece.',
   'msg.noPreview': 'Archivo conservado — sin vista previa disponible',
 
   'end.keep': 'Mantener la conexión',

@@ -421,6 +421,7 @@ const de: Dict = {
   'viewer.open': '{name} anzeigen',
   'viewer.title': '{name} wird angezeigt',
   'viewer.zoomHint': 'Scrolle oder ziehe mit zwei Fingern, um zu zoomen',
+  'viewer.keyboardHint': 'Tastatur: Plus vergrößert, Minus verkleinert, die Pfeiltasten bewegen das Bild und R setzt zurück.',
   'msg.noPreview': 'Datei behalten — keine Vorschau verfügbar',
 
   'end.keep': 'Verbunden bleiben',

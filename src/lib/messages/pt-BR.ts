@@ -421,6 +421,7 @@ const pt: Dict = {
   'viewer.open': 'Ver {name}',
   'viewer.title': 'Visualizando {name}',
   'viewer.zoomHint': 'Role ou use dois dedos para ampliar',
+  'viewer.keyboardHint': 'Teclado: o sinal de mais aproxima, o de menos afasta, as teclas de seta movem a imagem e R restaura.',
   'msg.noPreview': 'Arquivo mantido — sem pré-visualização disponível',
 
   'end.keep': 'Manter conectado',

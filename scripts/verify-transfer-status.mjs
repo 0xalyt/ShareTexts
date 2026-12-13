@@ -71,6 +71,10 @@ try {
   await waitForChat(receiver, 'receiver');
   await waitForChat(sender, 'sender');
 
+  const staySwitchBox = await sender.getByTestId('stay-connected-toggle').boundingBox().catch(() => null);
+  out('accessibility: the shared switch hit target is at least 44px tall', !!staySwitchBox && staySwitchBox.height >= 44,
+    staySwitchBox ? `${Math.round(staySwitchBox.height)}px tall` : 'switch missing');
+
   // A real multi-chunk image proves the completed-image viewer path before
   // the long transfer begins. Reuse a shipped PNG so the bytes are certainly
   // valid instead of hand-encoding a fixture.
@@ -100,6 +104,44 @@ try {
   if (viewerOpen) {
     const label = await viewer.getAttribute('aria-label') || '';
     out('image viewer: dialog name includes the file', label.includes(png.name), label);
+    const describedBy = await viewer.getAttribute('aria-describedby');
+    const instructions = describedBy ? await receiver.locator(`[id=${JSON.stringify(describedBy)}]`).textContent().catch(() => '') : '';
+    out('image viewer: keyboard instructions are exposed to assistive technology',
+      /plus/.test(instructions || '') && /minus/.test(instructions || '') && /arrow keys/.test(instructions || '') && /reset/.test(instructions || ''),
+      JSON.stringify({ describedBy, instructions }));
+    const transform = async () => viewer.locator('img').evaluate(el => {
+      const value = getComputedStyle(el).transform;
+      if (value === 'none') return { scale: 1, x: 0, y: 0 };
+      const matrix = new DOMMatrixReadOnly(value);
+      return { scale: matrix.a, x: matrix.e, y: matrix.f };
+    });
+    const waitTransform = async predicate => receiver.waitForFunction(predicateName => {
+      const img = document.querySelector('[role="dialog"][aria-modal="true"] img');
+      if (!img) return false;
+      const value = getComputedStyle(img).transform;
+      const matrix = value === 'none' ? { a: 1, e: 0, f: 0 } : new DOMMatrixReadOnly(value);
+      if (predicateName === 'zoomed') return matrix.a > 1;
+      if (predicateName === 'zoomedMore') return matrix.a > 1.5;
+      if (predicateName === 'zoomedOut') return matrix.a > 1 && matrix.a < 1.5;
+      if (predicateName === 'panned') return matrix.e > 0 && matrix.f > 0;
+      return matrix.a === 1 && matrix.e === 0 && matrix.f === 0;
+    }, predicate, { timeout: 3000 }).then(() => true).catch(() => false);
+
+    await receiver.keyboard.press('Equal');
+    const zoomed = await waitTransform('zoomed');
+    out('image viewer: keyboard zoom-in works', zoomed, JSON.stringify(await transform()));
+    await receiver.keyboard.press('Equal');
+    await waitTransform('zoomedMore');
+    await receiver.keyboard.press('Minus');
+    const zoomedOut = await waitTransform('zoomedOut');
+    out('image viewer: keyboard zoom-out works', zoomedOut, JSON.stringify(await transform()));
+    await receiver.keyboard.press('ArrowRight');
+    await receiver.keyboard.press('ArrowDown');
+    const panned = await waitTransform('panned');
+    out('image viewer: arrow keys pan while zoomed', panned, JSON.stringify(await transform()));
+    await receiver.keyboard.press('r');
+    const reset = await waitTransform('reset');
+    out('image viewer: keyboard reset restores scale and position', reset, JSON.stringify(await transform()));
     await receiver.keyboard.press('Escape').catch(() => {});
   }
 

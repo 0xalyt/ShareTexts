@@ -504,6 +504,7 @@ const en = {
   'viewer.open': 'View {name}',
   'viewer.title': 'Viewing {name}',
   'viewer.zoomHint': 'Scroll or pinch to zoom',
+  'viewer.keyboardHint': 'Keyboard: plus zooms in, minus zooms out, arrow keys move the image, R resets.',
   'msg.noPreview': 'File kept — no preview available',
 
   'end.keep': 'Keep connected',

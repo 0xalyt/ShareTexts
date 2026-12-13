@@ -7,7 +7,7 @@
  * and calls back into SessionContext for retry/cancel/send actions.
  */
 import { EASE } from '../lib/motion/tokens';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useFocusTrap } from '../lib/useFocusTrap';
@@ -1400,6 +1400,8 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
   );
 }
 
+const clampViewerScale = (s: number) => Math.min(6, Math.max(1, s));
+
 /**
  * Full-screen image viewer — same original quality, zoomable.
  * Wheel / pinch to zoom, drag to pan, double-tap or double-click to toggle,
@@ -1407,16 +1409,35 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
  */
 function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: string; onClose: () => void; trapRef: React.Ref<HTMLDivElement> }) {
   const { t } = useI18n();
+  const keyboardHelpId = useId();
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
+  const scaleRef = useRef(1);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchDist = useRef<number | null>(null);
   const lastTap = useRef(0);
-  const clampScale = (s: number) => Math.min(6, Math.max(1, s));
+  useEffect(() => { scaleRef.current = scale; }, [scale]);
   useEffect(() => {
+    if (scale === 1) setPos(p => (p.x === 0 && p.y === 0 ? p : { x: 0, y: 0 }));
+  }, [scale]);
+  useEffect(() => {
+    const resetView = () => { setScale(1); setPos({ x: 0, y: 0 }); };
+    const zoomBy = (factor: number) => setScale(s => clampViewerScale(s * factor));
+    const panBy = (dx: number, dy: number) => {
+      if (scaleRef.current <= 1) return;
+      setPos(pp => ({ x: pp.x + dx, y: pp.y + dy }));
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
-      if (e.key === 'r' || e.key === 'R') { setScale(1); setPos({ x: 0, y: 0 }); }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetView(); return; }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1.25); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomBy(1 / 1.25); return; }
+      const step = 48;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); panBy(-step, 0); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); panBy(step, 0); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); panBy(0, -step); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); panBy(0, step); }
     };
     // A window-level flag so global Esc handlers (ChatView's disconnect
     // guard) know a fullscreen viewer owns this Escape — the first press
@@ -1433,7 +1454,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   const onWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    setScale(s => clampScale(s * factor));
+    setScale(s => clampViewerScale(s * factor));
   };
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -1461,7 +1482,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const prev = pinchDist.current ?? dist;
       pinchDist.current = dist;
-      if (prev > 0) setScale(s => clampScale(s * (dist / prev)));
+      if (prev > 0) setScale(s => clampViewerScale(s * (dist / prev)));
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
@@ -1481,7 +1502,9 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       role="dialog"
       aria-modal="true"
       aria-label={t('viewer.title', { name })}
+      aria-describedby={keyboardHelpId}
     >
+      <span id={keyboardHelpId} className="sr-only">{t('viewer.keyboardHint')}</span>
       <div
         className="max-w-full max-h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
         onPointerDown={(e) => { e.stopPropagation(); onPointerDown(e); }}

@@ -138,10 +138,10 @@ export function StandardSwitch({
       className={cn('inline-flex items-center justify-center', disabled && 'opacity-50 pointer-events-none', className)}
       style={{
         // Invisible comfort padding around the fixed 56×26 pill — hit
-        // target 70×40 (matching the header's uniform control slot). The
-        // negative margin cancels the padding in flow.
-        padding: 7,
-        margin: -7,
+        // target 74×44 without enlarging the silhouette. The negative margin
+        // cancels the padding in flow.
+        padding: 9,
+        margin: -9,
         flex: '0 0 auto',
         cursor: disabled ? 'default' : 'pointer',
         WebkitTapHighlightColor: 'transparent',

@@ -421,6 +421,7 @@ const zh: Dict = {
   'viewer.open': '查看 {name}',
   'viewer.title': '正在查看 {name}',
   'viewer.zoomHint': '滚动或捏合以缩放',
+  'viewer.keyboardHint': '键盘：加号放大，减号缩小，方向键移动图像，R 键重置。',
   'msg.noPreview': '文件已保留 — 没有可用预览',
 
   'end.keep': '保持连接',
