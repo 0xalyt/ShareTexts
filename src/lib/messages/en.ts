@@ -65,7 +65,7 @@ const en = {
   "home.trust.layer.transport.job": "WebRTC data channel or encrypted relay",
   "home.trust.layer.discovery.name": "Discovery",
   "home.trust.layer.discovery.job": "Codes, QR, Nearby and links",
-  "home.trust.aes.caption": "Authenticated encryption for every chunk.",
+  "home.trust.aes.caption": "Authenticated encryption in transit for live rooms.",
   "home.trust.pq.caption": "Hybrid key wrapping for Circle pairing.",
   "home.trust.zk.caption": "The server cannot read Circle ciphertext.",
 
@@ -294,7 +294,7 @@ const en = {
   'home.faq.q4': 'Does my device work?',
   'home.faq.a4': 'Any phone, tablet, laptop or desktop with a current Chrome, Edge, Firefox, Safari or Samsung Internet.',
   'home.faq.q5': 'Where can I use it?',
-  'home.faq.a5': 'Anywhere both devices have a browser. On the same Wi-Fi it connects directly; on different networks it uses a relay, so it still works away from home.',
+  'home.faq.a5': 'Both devices need a browser and internet access. ShareTexts connects them directly when possible and relays data through the server otherwise.',
   "home.faq.more": "Read the guide",
 
   // ── front door: three stories, the small things, honest FAQ, footer ──

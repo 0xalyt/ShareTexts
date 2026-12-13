@@ -77,6 +77,7 @@ const live = new Map<string, TransferRecord>();
 /** Peak throughput samples seen per transfer (avg is computed at finish). */
 const peakSamples = new Map<string, number>();
 const depthSeen = new Map<string, number>();
+const lastDepthSeen = new Map<string, number>();
 
 export function beginTransferRecord(rec: Omit<TransferRecord, 'outcome' | 'startedAt'> & { startedAt?: number }) {
   const record: TransferRecord = {
@@ -87,6 +88,7 @@ export function beginTransferRecord(rec: Omit<TransferRecord, 'outcome' | 'start
   live.set(rec.transferId, record);
   peakSamples.set(rec.transferId, 0);
   depthSeen.set(rec.transferId, 0);
+  lastDepthSeen.delete(rec.transferId);
 }
 
 /** Called by the send loop's 1s pacing tick. Cheap, no allocation. */
@@ -95,6 +97,7 @@ export function recordTransferProgress(transferId: string, bytesPerSec: number, 
   if (peak !== undefined && bytesPerSec > peak) peakSamples.set(transferId, bytesPerSec);
   const d = depthSeen.get(transferId);
   if (d !== undefined && depth > d) depthSeen.set(transferId, depth);
+  if (d !== undefined) lastDepthSeen.set(transferId, depth);
 }
 
 export function finishTransferRecord(
@@ -102,18 +105,29 @@ export function finishTransferRecord(
   direction: 'sent' | 'received',
   bytes: number,
   outcome: TransferRecord['outcome'] = 'ok',
-  extra?: { verified?: boolean; name?: string; kind?: TransferRecord['kind'] },
+  extra?: {
+    verified?: boolean;
+    name?: string;
+    kind?: TransferRecord['kind'];
+    transport?: TransferRecord['transport'];
+    finalDepth?: number;
+    chunks?: number;
+  },
 ) {
   const started = live.get(transferId);
   live.delete(transferId);
   const peak = peakSamples.get(transferId) ?? 0;
   peakSamples.delete(transferId);
-  const maxDepth = depthSeen.get(transferId) ?? undefined;
+  const seenMaxDepth = depthSeen.get(transferId) ?? 0;
   depthSeen.delete(transferId);
+  const seenLastDepth = lastDepthSeen.get(transferId);
+  lastDepthSeen.delete(transferId);
 
   const endedAt = Date.now();
   const durationMs = started ? endedAt - started.startedAt : undefined;
   const avg = durationMs && durationMs > 0 ? bytes / (durationMs / 1000) : undefined;
+  const finalDepth = extra?.finalDepth ?? seenLastDepth ?? started?.finalDepth;
+  const maxDepth = Math.max(seenMaxDepth, finalDepth ?? 0) || undefined;
 
   const rec: TransferRecord = {
     transferId,
@@ -126,12 +140,12 @@ export function finishTransferRecord(
     durationMs,
     avgBytesPerSec: avg ? Math.round(avg) : undefined,
     peakBytesPerSec: peak > 0 ? Math.round(peak) : undefined,
-    finalDepth: undefined,
+    finalDepth,
     maxDepth,
-    transport: currentTransport,
+    transport: extra?.transport ?? started?.transport ?? currentTransport,
     outcome,
     verified: extra?.verified,
-    chunks: undefined,
+    chunks: extra?.chunks ?? started?.chunks,
   };
 
   const ring = readJSON<TransferRecord[]>(RING_KEY, []);

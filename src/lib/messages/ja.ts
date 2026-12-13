@@ -69,7 +69,7 @@ const ja: Dict = {
   "home.trust.layer.transport.job": "WebRTCデータチャネルまたは暗号化リレー",
   "home.trust.layer.discovery.name": "ディスカバリー",
   "home.trust.layer.discovery.job": "コード、QR、Nearby、リンク",
-  "home.trust.aes.caption": "すべてのチャンクを認証付き暗号で保護します。",
+  "home.trust.aes.caption": "ライブ ルームでは転送中のデータを認証付き暗号で保護します。",
   "home.trust.pq.caption": "Circleペアリング用のハイブリッド鍵ラッピング。",
   "home.trust.zk.caption": "サーバーはCircleの暗号文を読めません。",
 
@@ -973,7 +973,7 @@ const ja: Dict = {
   "home.faq.q4": "自分のデバイスでも使えますか？",
   "home.faq.a4": "最新の Chrome、Edge、Firefox、Safari、Samsung Internet が入ったスマートフォン、タブレット、ノートPC、デスクトップなら使えます。必要なのは WebRTC だけです。",
   "home.faq.q5": "どこで使えますか？",
-  "home.faq.a5": "両方のデバイスにブラウザがあればどこでも。同じ Wi-Fi なら直接接続し、別のネットワークならリレー経由で、外出先でも動作します。",
+  "home.faq.a5": "両方のデバイスにブラウザとインターネット接続が必要です。ShareTexts は可能な場合に直接接続し、それ以外の場合はサーバーを経由します。",
   "home.faq.more": "ガイドを読む",
 
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──

@@ -69,7 +69,7 @@ const zh: Dict = {
   "home.trust.layer.transport.job": "WebRTC 数据通道或加密中继",
   "home.trust.layer.discovery.name": "发现",
   "home.trust.layer.discovery.job": "代码、QR、Nearby 和链接",
-  "home.trust.aes.caption": "对每个数据块进行认证加密。",
+  "home.trust.aes.caption": "实时房间在传输过程中使用认证加密。",
   "home.trust.pq.caption": "用于 Circle 配对的混合密钥封装。",
   "home.trust.zk.caption": "服务器无法读取 Circle 的密文。",
 
@@ -973,7 +973,7 @@ const zh: Dict = {
   "home.faq.q4": "我的设备能用吗？",
   "home.faq.a4": "任何手机、平板、笔记本或台式机，只要装有较新的 Chrome、Edge、Firefox、Safari 或三星浏览器即可。唯一要求是支持 WebRTC。",
   "home.faq.q5": "在哪里可以使用？",
-  "home.faq.a5": "只要两台设备都有浏览器，哪里都行。在同一个 Wi-Fi 下直连；在不同网络下通过中继，所以离家在外也能用。",
+  "home.faq.a5": "两台设备都需要浏览器和互联网连接。ShareTexts 会尽可能直接连接两台设备，否则通过服务器中继数据。",
   "home.faq.more": "阅读指南",
 
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──

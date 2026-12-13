@@ -69,7 +69,7 @@ const hi: Dict = {
   "home.trust.layer.transport.job": "WebRTC डेटा चैनल या एन्क्रिप्टेड रिले",
   "home.trust.layer.discovery.name": "खोज",
   "home.trust.layer.discovery.job": "कोड, QR, Nearby और लिंक",
-  "home.trust.aes.caption": "हर चंक के लिए प्रमाणित एन्क्रिप्शन.",
+  "home.trust.aes.caption": "लाइव रूम में भेजे जा रहे डेटा के लिए प्रमाणित एन्क्रिप्शन।",
   "home.trust.pq.caption": "Circle पेयरिंग के लिए हाइब्रिड कुंजी रैपिंग.",
   "home.trust.zk.caption": "सर्वर Circle का साइफरटेक्स्ट नहीं पढ़ सकता.",
 
@@ -973,7 +973,7 @@ const hi: Dict = {
   "home.faq.q4": "क्या मेरा डिवाइस चलेगा?",
   "home.faq.a4": "कोई भी फ़ोन, टैबलेट, लैपटॉप या कंप्यूटर जिस पर नया Chrome, Edge, Firefox, Safari या Samsung Internet हो। WebRTC ही एकमात्र शर्त है।",
   "home.faq.q5": "मैं इसे कहाँ इस्तेमाल कर सकता हूँ?",
-  "home.faq.a5": "जहाँ भी दोनों डिवाइसों पर ब्राउज़र हो। एक ही Wi-Fi पर कनेक्शन सीधा होता है; अलग नेटवर्क पर रिले से होकर जाता है, इसलिए घर से बाहर भी चलता है।",
+  "home.faq.a5": "दोनों डिवाइसों पर ब्राउज़र और इंटरनेट चाहिए। जब संभव हो, ShareTexts सीधे कनेक्ट करता है, वरना डेटा सर्वर के ज़रिए भेजता है।",
   "home.faq.more": "गाइड पढ़ें",
 
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
