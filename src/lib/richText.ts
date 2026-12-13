@@ -118,7 +118,8 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
     const content: Node[] = [];
     quotes.forEach((line, i) => {
       const url = pureLinkUrl(line);
-      if (url) content.push(renderAnchor(line, url, `${keyBase}-qurl-${idx}-${i}`));
+      // Reply excerpts end in an ellipsis: they do not contain a complete URL.
+      if (url) content.push(line.endsWith('…') ? line : renderAnchor(line, url, `${keyBase}-qurl-${idx}-${i}`));
       else renderInline(line, `${keyBase}-q-${idx}-${i}`, content);
       if (i < quotes.length - 1) content.push('\n');
     });

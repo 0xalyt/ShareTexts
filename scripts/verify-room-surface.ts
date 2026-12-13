@@ -31,6 +31,11 @@ assert.match(nestedQuote, /<blockquote\b[^>]*><a[^>]*href="https:\/\/example.org
 assert.doesNotMatch(nestedQuote, /&gt;/, 'Nested protocol quote markers are presentation, not visible content');
 assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> javascript:alert(1)\n> <img src=x onerror=alert(1)>'))), /href=|<img/, 'Quoted peer content stays escaped with the same URL allowlist');
 assert.doesNotThrow(() => renderRichText('> a\n'.repeat(70_000)), 'A large quoted note does not exhaust the function-argument stack');
+const longLinkQuote = roomReplyQuote({ ...item, text: `https://example.org/${'long-path/'.repeat(40)}` });
+assert.ok(longLinkQuote.endsWith('…'), 'The long-link fixture is an excerpt, not a complete URL');
+const longLinkMarkup = renderToStaticMarkup(createElement('div', null, renderRichText(longLinkQuote)));
+assert.doesNotMatch(longLinkMarkup, /href=/, 'An excerpted quoted URL stays inert instead of inventing a different destination');
+assert.match(longLinkMarkup, /…<\/blockquote>/, 'The unchanged plain-text excerpt remains readable');
 assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\njavascript:alert(1)'))), /href=/, 'Reply links keep the HTTP(S) allowlist');
 assert.match(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\nwww.example.org'))), /href="https:\/\/www.example.org/, 'www reply links use the existing HTTPS policy');
 console.log('PASS room surface: safe untrusted dates and openable quoted replies');
