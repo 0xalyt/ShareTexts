@@ -185,7 +185,9 @@ export class Lobby extends DurableObject<Env> {
     this.sendTo(cid, { type: 'ack', id, ok: false, code, message });
   }
 
-  /** Push the current device list to every live lobby socket. Coalesced. */
+  /** Push the current device list to visible devices only. Hidden sockets
+   *  stay connected for control frames, but reciprocal discovery means they
+   *  neither appear nor receive the list. Coalesced. */
   private scheduleBroadcast() {
     if (this.broadcastTimer) return;
     this.broadcastTimer = setTimeout(() => {
@@ -195,21 +197,18 @@ export class Lobby extends DurableObject<Env> {
   }
 
   private async broadcastNow() {
-    const list = await this.deviceList();
-    const frame = JSON.stringify({ type: 'event', event: 'presence_list', payload: { devices: list } });
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState === 1) {
-        try { ws.send(frame); } catch { /* noop */ }
-      }
-    }
-  }
-
-  private async deviceList(): Promise<Array<{ id: string; name: string }>> {
     const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
-    return [...entries.values()]
+    const list = [...entries.values()]
       .sort((a, b) => a.announcedAt - b.announcedAt)
       .slice(0, PRESENCE_MAX_DEVICES)
       .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model }));
+    const frame = JSON.stringify({ type: 'event', event: 'presence_list', payload: { devices: list } });
+    for (const entry of entries.values()) {
+      const ws = this.ctx.getWebSockets(entry.cid)[0];
+      if (ws?.readyState === 1) {
+        try { ws.send(frame); } catch { /* noop */ }
+      }
+    }
   }
 
   private async ensureAlarm() {
@@ -245,6 +244,8 @@ export class Lobby extends DurableObject<Env> {
         return this.handleUpdate(cid, msg.id, msg.payload);
       case 'presence_invite':
         return this.handleInvite(cid, msg.id, msg.payload);
+      case 'presence_invite_cancel':
+        return this.handleInviteCancel(cid, msg.id, msg.payload);
       case 'presence_invite_result':
         return this.handleInviteResult(cid, msg.id, msg.payload);
       default:
@@ -400,6 +401,48 @@ export class Lobby extends DurableObject<Env> {
       return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');
     }
     this.ackOk(cid, id, { success: true, nonce, expiresIn: inviteTtl });
+  }
+
+  /** Cancellation consumes the same invitation record an answer would. The
+   *  transaction makes the race linearizable: cancel-first burns the answer,
+   *  answer-first makes the cancellation unknown. */
+  private async handleInviteCancel(cid: string, id: string | undefined, payload: any) {
+    const from = await this.entryForCid(cid);
+    if (!from) return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Not present');
+    const targetToken = payload?.deviceId;
+    if (typeof targetToken !== 'string' || !TOKEN_RE.test(targetToken)) {
+      return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid deviceId');
+    }
+    const nonce = payload?.nonce;
+    if (typeof nonce !== 'string' || !NONCE_RE.test(nonce)) {
+      return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid invitation nonce');
+    }
+    const invKey = 'inv:' + targetToken + ':' + from.entry.token;
+    let record: InvitationRecord | undefined;
+    let consumed = false;
+    const now = Date.now();
+    await this.ctx.storage.transaction(async (txn) => {
+      record = await txn.get<InvitationRecord>(invKey);
+      const matches = !!record &&
+        record.inviterToken === from.entry.token &&
+        record.inviteeToken === targetToken &&
+        record.nonce === nonce;
+      const usable = matches && !!record &&
+        typeof record.expiresAt === 'number' &&
+        record.expiresAt > now;
+      if (matches) await txn.delete(invKey);
+      consumed = usable;
+    });
+    if (!consumed || !record) {
+      return this.ackErr(cid, id, 'INVITE_INVALID', 'Invitation expired or unknown.');
+    }
+    const cancelled = { from: record.inviterToken, to: record.inviteeToken, nonce: record.nonce };
+    const inviteeToken = record.inviteeToken;
+    const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
+    const target = [...entries.values()].find(e => e.token === inviteeToken);
+    if (target) this.sendTo(target.cid, { type: 'event', event: 'presence_invite_cancelled', payload: cancelled });
+    this.sendTo(cid, { type: 'event', event: 'presence_invite_cancelled', payload: cancelled });
+    this.ackOk(cid, id, { success: true });
   }
 
   /**

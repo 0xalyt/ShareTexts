@@ -2773,7 +2773,8 @@ async function runLobbyWithdrawal() {
   check('Lobby withdrawal is ACKed', (await peer.send('presence_withdraw')).success);
   check('Lobby withdrawal removes membership but retains socket identity',
     !await ctx.storage.get('dev:' + deviceId) && (await ctx.storage.get('conn:' + peer.cid))?.deviceId === null);
-  check('Lobby withdrawal broadcasts an empty list', !!await peer.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 0));
+  check('Lobby withdrawal stops presence-list delivery to the hidden socket',
+    (await peer.waitFor(frame => frame.event === 'presence_list', 350)) === null);
   check('Lobby repeated withdrawal is ACKed', (await peer.send('presence_withdraw')).success);
   const wake = new Lobby(ctx, {});
   peer.inbox.length = 0;
@@ -2876,8 +2877,11 @@ async function runLobbyDiscovery() {
     await peer.send('presence_withdraw');
   }
   const deviceA = uuid(), deviceB = uuid();
+  b.inbox.length = 0;
   check('Lobby hidden A first opt-in is ACKed', (await a.send('presence_announce', { deviceId: deviceA, name: 'First visible' })).success);
   await a.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 1);
+  check('Lobby hidden B receives no presence list while A is visible',
+    (await b.waitFor(frame => frame.event === 'presence_list', 350)) === null);
   a.inbox.length = 0;
   b.inbox.length = 0;
   check('Lobby later B opt-in is ACKed', (await b.send('presence_announce', { deviceId: deviceB, name: 'Later visible' })).success);
@@ -3003,7 +3007,41 @@ async function runLobbyInviteCorrelation() {
   const afterInviterReturn = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite6.nonce });
   check('invite-correlation: inviter withdrawal invalidates invitation', afterInviterReturn.success === false, afterInviterReturn.error || '');
 
-  // 8. Rate limit: ten invites a minute per inviter, the eleventh is refused.
+  // 8. Cancellation consumes a still-pending invitation atomically and tells
+  // both sides. A wrong nonce must not burn it; when an answer consumes the
+  // offer first, the answer wins the race. The earlier forgery matrix has
+  // already spent most of the inviter's minute budget; reset that independent
+  // abuse control so this state-machine test is not accidentally testing it.
+  ctx.storage.map.delete('invrate:' + tokA);
+  const cancelInvite = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-cancel: fixture invitation created', cancelInvite.success === true, cancelInvite.error || '');
+  a.inbox.length = 0;
+  b.inbox.length = 0;
+  const cancelAck = await a.send('presence_invite_cancel', { deviceId: tokB, nonce: cancelInvite.nonce });
+  check('invite-cancel: cancellation acknowledged', cancelAck.success === true, cancelAck.error || '');
+  const cancelAtInviter = await a.waitFor(frame => frame.event === 'presence_invite_cancelled', 400);
+  const cancelAtInvitee = await b.waitFor(frame => frame.event === 'presence_invite_cancelled', 400);
+  check('invite-cancel: both sides receive the exact cancelled nonce',
+    cancelAtInviter?.nonce === cancelInvite.nonce && cancelAtInvitee?.nonce === cancelInvite.nonce,
+    JSON.stringify({ cancelAtInviter, cancelAtInvitee }));
+  check('invite-cancel: cancelled invitation cannot be answered',
+    (await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: cancelInvite.nonce })).success === false);
+  check('invite-cancel: cancellation is single-use',
+    (await a.send('presence_invite_cancel', { deviceId: tokB, nonce: cancelInvite.nonce })).success === false);
+
+  const wrongCancelInvite = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-cancel: wrong nonce cannot cancel',
+    (await a.send('presence_invite_cancel', { deviceId: tokB, nonce: fakeNonce() })).success === false);
+  check('invite-cancel: invitation survives wrong-nonce cancellation',
+    (await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: wrongCancelInvite.nonce })).success === true);
+
+  const racedInvite = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-cancel: answer-before-cancel consumes first',
+    (await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: racedInvite.nonce })).success === true);
+  check('invite-cancel: cancellation loses after consumption',
+    (await a.send('presence_invite_cancel', { deviceId: tokB, nonce: racedInvite.nonce })).success === false);
+
+  // 9. Rate limit: ten invites a minute per inviter, the eleventh is refused.
   let rateLimited = false;
   for (let i = 0; i < 12; i++) {
     const r = await a.send('presence_invite', { deviceId: tokC });

@@ -126,7 +126,7 @@
         "index.html",
         "public/llms.txt"
       ],
-      "reason": "Nearby is OFF by default for 10 minutes at a time. A device nobody turned on cannot appear, so \"appears automatically\" describes a product we do not ship and makes the page's own instructions fail."
+      "reason": "Nearby can start automatically only in a fresh roomless tab, lasts at most 10 minutes, and may have been turned off. An unqualified \"appears automatically\" omits the conditions that decide whether discovery works."
     },
     {
       "id": "nearby-while-open",
@@ -137,7 +137,20 @@
         "index.html",
         "public/llms.txt"
       ],
-      "reason": "Visibility is a 10-minute switch you turn on, not a side effect of a tab being open. \"While ShareTexts is open\" is the sentence that sent the owner looking for a device that was never announced."
+      "reason": "Visibility is bounded to 10 minutes, starts only outside a room, and does not restart after expiry or an explicit opt-out. \"While ShareTexts is open\" hides those limits and overstates discovery."
+    },
+    {
+      "id": "nearby-opt-in",
+      "pattern": "\\bopt-?in\\s+Nearby\\b|\\bNearby\\s+(?:is|remains|stays)\\s+opt-?in\\b",
+      "scope": [
+        "src/lib/messages",
+        "public/guides",
+        "index.html",
+        "public/llms.txt",
+        "src/views/Docs.tsx",
+        "scripts/gen-search-pages.mjs"
+      ],
+      "reason": "Nearby now starts automatically for a bounded window in a fresh roomless tab unless the person turned it off. Calling it opt-in sends people looking for a switch they do not need and contradicts the product behavior."
     }
   ]
 }

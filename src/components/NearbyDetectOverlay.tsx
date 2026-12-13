@@ -42,7 +42,10 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
   // Every dismissal of a received request answers it immediately. Once an
   // acceptance is running, keep the dialog until the connection takes over.
   const dismiss = () => {
-    if (busy) return;
+    // An incoming acceptance is already creating/answering a room; that
+    // commit cannot be undone locally. An outgoing invitation is different:
+    // busy is exactly when Cancel matters, so leave it available.
+    if (busy && mode === 'incoming') return;
     if (mode === 'incoming' && onDecline) onDecline();
     else onCancel();
   };
@@ -81,7 +84,7 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
           >
             <div className="relative flex h-[190px] items-center justify-center rounded-[16px] bg-[#f0f1f2] dark:bg-[#2b2d30]">
               <DevicePortrait kind={shown.kind} className="h-full w-full max-w-[260px]" />
-              <button type="button" disabled={busy} onClick={dismiss} aria-label={t('common.close')}
+              <button type="button" disabled={busy && mode === 'incoming'} onClick={dismiss} aria-label={t('common.close')}
                 className="absolute right-1 top-1 grid h-11 w-11 place-items-center rounded-full text-apple-ink-muted hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40 dark:text-white/65 dark:hover:bg-white/10">
                 <X className="h-4 w-4" aria-hidden />
               </button>
@@ -95,7 +98,7 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
               {mode === 'incoming' && expiresAt && <p id={expiryId} data-testid="nearby-invite-expiry" className="mt-2 text-[13px] font-medium text-apple-ink-muted dark:text-white/65"><span className="tnum">{t('nearby.inviteExpires', { time: expiryTime })}</span></p>}
               {stayBadge && <p role="status" className="mt-3 flex items-center gap-1.5 text-[13px] text-apple-ink-muted dark:text-white/65"><InfinityIcon className="h-4 w-4" aria-hidden />{t('stay.badge')}</p>}
               <div className="mt-5 flex flex-wrap items-center gap-2">
-                <button type="button" data-testid="nearby-detect-decline" disabled={busy} onClick={dismiss}
+                <button type="button" data-testid="nearby-detect-decline" disabled={busy && mode === 'incoming'} onClick={dismiss}
                   className="min-h-12 flex-1 rounded-full bg-black/[0.05] px-4 text-[14px] font-medium text-apple-ink hover:bg-black/[0.08] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40 dark:bg-white/[0.08] dark:text-white dark:hover:bg-white/[0.12]">
                   {mode === 'incoming' ? t('nearby.decline') : t('nearby.overlay.cancel')}
                 </button>

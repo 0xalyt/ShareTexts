@@ -3,6 +3,12 @@ import { devLog } from './devlog';
 import { diag } from './diag';
 import { currentDeviceKind } from './deviceKind';
 import { setNearbyPresenceActive } from './nearbyActivity';
+import {
+  PRESENCE_DEVICE_ID_KEY as DEVICE_ID_KEY,
+  isPresenceVisible,
+  stopVisible,
+  visibleUntil,
+} from './nearbyVisibility';
 
 /**
  * Nearby device presence — the client half of landing-page discovery.
@@ -22,82 +28,6 @@ import { setNearbyPresenceActive } from './nearbyActivity';
  *     selecting a device sends a server-relayed invitation which the other
  *     user must accept, and only then do the EXISTING create/join flows run.
  */
-
-/** Random, opaque, tab-scoped device id. Reused across reloads of this tab
- *  only as a presence dedupe key on the server; it is not a tracking
- *  identifier (no server-side persistence, rotating tokens on the wire). */
-const DEVICE_ID_KEY = 'sharetext.deviceId.v1';
-
-/**
- * Nearby visibility — AirDrop's "Everyone for 10 minutes", with the honest
- * default of OFF for strangers.
- *
- * The window is stored as an ABSOLUTE DEADLINE in sessionStorage, never as a
- * countdown: phone browsers freeze timers when the tab is backgrounded, so a
- * window kept in an interval would say "4 minutes left" hours later. The
- * deadline also survives a reload of that tab, which is what "for 10 minutes"
- * has to mean to be true.
- *
- * While Off this device never announces — it can still SEE others and invite
- * them, it just cannot be found.
- */
-const VISIBLE_UNTIL_KEY = 'sharetext.presenceVisibleUntil.v1';
-
-/** The visibility window. Ten minutes is the owner decision (OD-7). */
-export const NEARBY_VISIBLE_MS = 10 * 60_000;
-
-function readDeadline(): number {
-  try {
-    const raw = sessionStorage.getItem(VISIBLE_UNTIL_KEY);
-    const until = raw ? Number(raw) : 0;
-    return Number.isFinite(until) && until > 0 ? until : 0;
-  } catch { return 0; }
-}
-
-/** Epoch ms when visibility ends, or 0 when this device is Off. */
-export function visibleUntil(): number {
-  const until = readDeadline();
-  if (until && until <= Date.now()) {
-    // Expired while the tab was asleep: clean up so the UI cannot show a
-    // negative countdown after a reload.
-    try { sessionStorage.removeItem(VISIBLE_UNTIL_KEY); } catch { /* private mode */ }
-    return 0;
-  }
-  return until;
-}
-
-export function isPresenceVisible(): boolean {
-  return visibleUntil() > 0;
-}
-
-/** Turn visibility on for `ms` (default 10 minutes) and return the deadline. */
-export function startVisibleFor(ms: number = NEARBY_VISIBLE_MS): number {
-  const until = Date.now() + ms;
-  try { sessionStorage.setItem(VISIBLE_UNTIL_KEY, String(until)); } catch { /* private mode */ }
-  return until;
-}
-
-export function stopVisible(): void {
-  try {
-    sessionStorage.removeItem(VISIBLE_UNTIL_KEY);
-    // A new visibility session is a new presence participant: dropping the
-    // device id here is what rotates the token other devices see.
-    sessionStorage.removeItem(DEVICE_ID_KEY);
-  } catch { /* private mode */ }
-}
-
-/** Kept for the card's existing call sites; "hidden" is simply "not visible". */
-export function isPresenceHidden(): boolean {
-  return !isPresenceVisible();
-}
-
-export function setPresenceHidden(hidden: boolean): void {
-  if (hidden) stopVisible();
-  else startVisibleFor();
-  // The home control and Settings operate the same mounted discovery engine.
-  // A storage event does not fire in the tab that wrote the preference.
-  window.dispatchEvent(new Event('sharetext:nearby-visibility'));
-}
 
 export function getOrCreateDeviceId(): string {
   // sessionStorage, not localStorage: a device id identifies ONE presence
@@ -237,8 +167,10 @@ const LEGACY_INVITE_RESULT_TIMEOUT_MS = 65_000;
 
 type ChangeListener = (devices: NearbyDevice[], selfToken: string | null) => void;
 export interface IncomingInvitation { from: string; name: string; kind: NearbyDevice['kind']; browser: string; model?: string; nonce: string; expiresAt: number }
-export interface InviteResult { accepted: boolean; deviceToken: string; roomId?: string; secret?: string; reason?: 'timeout' | 'unavailable' }
+export interface InvitationCancellation { from: string; to: string; nonce: string }
+export interface InviteResult { accepted: boolean; deviceToken: string; roomId?: string; secret?: string; reason?: 'timeout' | 'unavailable' | 'cancelled' }
 type InvitationListener = (inv: IncomingInvitation) => void;
+type InvitationCancelListener = (cancel: InvitationCancellation) => void;
 type InviteResultListener = (r: InviteResult) => void;
 
 export class NearbyPresence {
@@ -254,12 +186,19 @@ export class NearbyPresence {
   private timer: ReturnType<typeof setInterval> | null = null;
   private listeners = new Set<ChangeListener>();
   private invitationListeners = new Set<InvitationListener>();
+  private invitationCancelListeners = new Set<InvitationCancelListener>();
   private resultListeners = new Set<InviteResultListener>();
   // Outstanding invitations THIS device sent, keyed by target token — the
   // worker-issued nonce is the only proof a result belongs to an invitation
   // we actually made. Results that match nothing pending are forged or
   // replayed and never reach the UI.
   private pendingInvites = new Map<string, { nonce: string; timer: ReturnType<typeof setTimeout> }>();
+  // An invitation can be cancelled before its server acknowledgement returns
+  // the nonce. Remember that intent and send the exact cancellation as soon
+  // as correlation exists — hiding the control in that race would make the
+  // most urgent cancel impossible.
+  private invitesInFlight = new Set<string>();
+  private inviteCancelRequests = new Set<string>();
   private unsupported = false; // transport rejected presence events (Cloudflare)
   private announcedOnce = false;
 
@@ -283,7 +222,7 @@ export class NearbyPresence {
       // socket+name as a strict remount, but it is a real transition. Replay
       // the control frame for the NEW state; an unchanged strict remount does
       // nothing and therefore cannot flap presence.
-      if (visibilityChanged) void this.announce();
+      if (visibilityChanged) void this.announce('visibility-effect');
       return;
     }
     if (this.pendingStop) this.finishPendingStop();
@@ -294,10 +233,11 @@ export class NearbyPresence {
     this.name = name;
     socket.on('presence_list', this.onList);
     socket.on('presence_invitation', this.handleIncoming);
+    socket.on('presence_invite_cancelled', this.handleCancellation);
     socket.on('presence_invite_result', this.handleResult);
     socket.on('disconnect', this.onDown);
     socket.on('connect', this.onUp);
-    if (socket.connected) void this.announce();
+    if (socket.connected) void this.announce('attach-connected');
     // Foreground re-announce: mobile OSes silently kill background sockets,
     // so a tab returned to the foreground may have a DEAD lobby socket while
     // this.device sits on the landing page looking "present" only to itself.
@@ -307,7 +247,7 @@ export class NearbyPresence {
       this.visHandler = () => {
         if (document.visibilityState !== 'visible') return;
         if (!this.socket || this.unsupported) return;
-        void this.announce();
+        void this.announce('foreground');
       };
       document.addEventListener('visibilitychange', this.visHandler);
     }
@@ -367,6 +307,12 @@ export class NearbyPresence {
     return () => this.invitationListeners.delete(fn);
   }
 
+  /** Cancellation of an incoming invitation, correlated by server nonce. */
+  onInvitationCancel(fn: InvitationCancelListener): () => void {
+    this.invitationCancelListeners.add(fn);
+    return () => this.invitationCancelListeners.delete(fn);
+  }
+
   /** Delivery receipt for OUR invitation: accepted (with room credentials)
    *  or declined/gone. */
   onInviteResult(fn: InviteResultListener): () => void {
@@ -379,13 +325,14 @@ export class NearbyPresence {
    *  waiting forever. The server-advertised window gets a five-second
    *  recovery margin; absent metadata stays conservative for older signaling. */
   invite(deviceToken: string, resultTimeoutMs?: number): Promise<boolean> {
+    this.invitesInFlight.add(deviceToken);
     return new Promise((resolve) => {
       const start = async () => {
         // Presence broadcasts can reach an observer before its own announce
         // ack. A fast tap in that window must wait for the ordered announce:
         // the server only knows this device once that frame has landed, so an
         // immediate invite would fail with a meaningless Not present.
-        if (!this.selfToken && isPresenceVisible()) await this.announce();
+        if (!this.selfToken && isPresenceVisible()) await this.announce('invite-gate');
         const socket = this.socket;
         if (!isPresenceVisible() || !socket || this.unsupported || !this.selfToken) return finish(false);
         timer = setTimeout(() => finish(false), ACK_TIMEOUT_MS);
@@ -402,11 +349,14 @@ export class NearbyPresence {
               const answerTimeout = resultTimeoutMs ?? serverWindow;
               const answerTimer = setTimeout(() => {
                 if (!this.pendingInvites.delete(deviceToken)) return;
+                this.inviteCancelRequests.delete(deviceToken);
                 const result: InviteResult = { accepted: false, deviceToken, reason: 'timeout' };
                 for (const fn of this.resultListeners) fn(result);
               }, Math.max(0, answerTimeout));
               this.pendingInvites.set(deviceToken, { nonce, timer: answerTimer });
+              if (this.inviteCancelRequests.has(deviceToken)) this.sendInviteCancel(deviceToken, nonce);
             }
+            this.invitesInFlight.delete(deviceToken);
             finish(correlated);
           });
         } catch {
@@ -419,10 +369,34 @@ export class NearbyPresence {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
+        if (!ok) {
+          this.invitesInFlight.delete(deviceToken);
+          this.inviteCancelRequests.delete(deviceToken);
+        }
         resolve(ok);
       };
       void start();
     });
+  }
+
+  /** Request cancellation of an outstanding invitation. This is deliberately
+   *  not local completion: the server echo decides whether cancellation won
+   *  or an already-consumed answer won first. */
+  cancelInvite(deviceToken: string): boolean {
+    if (!TOKEN_RE.test(deviceToken)) return false;
+    const pending = this.pendingInvites.get(deviceToken);
+    if (!pending && !this.invitesInFlight.has(deviceToken)) return false;
+    if (!this.inviteCancelRequests.has(deviceToken)) {
+      this.inviteCancelRequests.add(deviceToken);
+      if (pending) this.sendInviteCancel(deviceToken, pending.nonce);
+    }
+    return true;
+  }
+
+  private sendInviteCancel(deviceToken: string, nonce: string): void {
+    const socket = this.socket;
+    if (!socket) return;
+    try { socket.emit('presence_invite_cancel', { deviceId: deviceToken, nonce }); } catch { /* the answer timeout remains truthful */ }
   }
 
   private clearPendingInvite(token: string): void {
@@ -435,6 +409,8 @@ export class NearbyPresence {
     const tokens = [...this.pendingInvites.keys()];
     for (const pending of this.pendingInvites.values()) clearTimeout(pending.timer);
     this.pendingInvites.clear();
+    this.invitesInFlight.clear();
+    this.inviteCancelRequests.clear();
     if (!notify) return;
     for (const deviceToken of tokens) {
       const result: InviteResult = { accepted: false, deviceToken, reason: 'unavailable' };
@@ -487,12 +463,14 @@ export class NearbyPresence {
     if (!socket) return;
     socket.off('presence_list', this.onList);
     socket.off('presence_invitation', this.handleIncoming);
+    socket.off('presence_invite_cancelled', this.handleCancellation);
     socket.off('presence_invite_result', this.handleResult);
     socket.off('disconnect', this.onDown);
     socket.off('connect', this.onUp);
     this.socket = null;
     setNearbyPresenceActive(false);
     this.announcedOnce = false;
+    this.lastVisibleAnnounceAckAt = 0;
     this.controlVisibility = null;
     this.pendingList = null;
   }
@@ -518,6 +496,26 @@ export class NearbyPresence {
     for (const fn of this.invitationListeners) fn({ from: p.from, name, kind, browser, model: model || undefined, nonce: p.nonce as string, expiresAt: Date.now() + expiresIn });
   };
 
+  private handleCancellation = (payload: unknown): void => {
+    const p = payload as { from?: unknown; to?: unknown; nonce?: unknown } | null;
+    if (!p || typeof p.from !== 'string' || !TOKEN_RE.test(p.from) ||
+        typeof p.to !== 'string' || !TOKEN_RE.test(p.to) ||
+        typeof p.nonce !== 'string' || !INVITE_NONCE_RE.test(p.nonce)) return;
+    if (!this.selfToken) return;
+    if (p.from === this.selfToken) {
+      const pending = this.pendingInvites.get(p.to);
+      if (!pending || pending.nonce !== p.nonce) return;
+      this.clearPendingInvite(p.to);
+      this.inviteCancelRequests.delete(p.to);
+      const result: InviteResult = { accepted: false, deviceToken: p.to, reason: 'cancelled' };
+      for (const fn of this.resultListeners) fn(result);
+      return;
+    }
+    if (p.to !== this.selfToken) return;
+    const cancel: InvitationCancellation = { from: p.from, to: p.to, nonce: p.nonce };
+    for (const fn of this.invitationCancelListeners) fn(cancel);
+  };
+
   private handleResult = (payload: unknown): void => {
     const p = payload as { accepted?: unknown; roomId?: unknown; secret?: unknown; nonce?: unknown } | null;
     if (!p || typeof p.accepted !== 'boolean') return;
@@ -533,6 +531,7 @@ export class NearbyPresence {
     }
     if (!matchedToken) return;
     this.clearPendingInvite(matchedToken);
+    this.inviteCancelRequests.delete(matchedToken);
     const r: InviteResult = { accepted: p.accepted, deviceToken: matchedToken };
     if (p.accepted) {
       if (typeof p.roomId !== 'string' || typeof p.secret !== 'string') return;
@@ -544,6 +543,17 @@ export class NearbyPresence {
 
   private onList = (payload: unknown): void => {
     const devices = parsePresenceList(payload);
+    // Reciprocal discovery is enforced server-side, but a coalesced list can
+    // still land just after this tab turned Nearby off. Hidden means neither
+    // seen nor seeing, so stale rows must never linger locally either.
+    if (!isPresenceVisible()) {
+      this.pendingList = null;
+      if (this.devices.length) {
+        this.devices = [];
+        this.emit();
+      }
+      return;
+    }
     // Prune our own token out of the visible list — a device never pairs with
     // itself, and the hint line stays honest while we're in the pool.
     if (!this.selfToken) {
@@ -574,7 +584,7 @@ export class NearbyPresence {
   };
 
   private onUp = (): void => {
-    if (!this.unsupported) void this.announce();
+    if (!this.unsupported) void this.announce('connect');
   };
 
   private clearTimer(): void {
@@ -616,20 +626,30 @@ export class NearbyPresence {
     this.announceRetries++;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (this.socket && !this.unsupported) void this.announce();
+      if (this.socket && !this.unsupported) void this.announce('retry');
     }, delay);
   }
 
   private scheduleKeepalive(): void {
     this.clearTimer();
-    this.timer = setInterval(() => { if (!this.unsupported) void this.announce(); }, ANNOUNCE_INTERVAL_MS);
+    this.timer = setInterval(() => { if (!this.unsupported) void this.announce('keepalive'); }, ANNOUNCE_INTERVAL_MS);
   }
 
   private announceInFlight: { visible: boolean; promise: Promise<void> } | null = null;
+  private lastVisibleAnnounceAckAt = 0;
 
-  private announce(): Promise<void> {
+  private announce(reason = 'unspecified'): Promise<void> {
     const visible = isPresenceVisible();
     if (this.announceInFlight?.visible === visible) return this.announceInFlight.promise;
+    // Presence is server state with a 90s TTL. Cloudflare's room socket can
+    // connect seconds after the lobby socket already acknowledged presence;
+    // treating that connect as a reason to announce again duplicates the same
+    // idempotent frame on every fresh page. A fresh ack is proof no recovery
+    // frame is needed yet. Disconnects clear selfToken, so real reconnects
+    // still announce immediately; stale/lossy paths retry after this short
+    // freshness window instead of being hidden forever.
+    if (visible && this.selfToken && Date.now() - this.lastVisibleAnnounceAckAt < 10_000) return Promise.resolve();
+    diag('presence.control', visible, reason);
     const promise = this.performAnnounce(visible);
     this.announceInFlight = { visible, promise };
     void promise.finally(() => {
@@ -644,17 +664,16 @@ export class NearbyPresence {
     const seq = ++this.controlSeq;
     const latest = () => seq === this.controlSeq;
     this.controlVisibility = visible;
-    // Visibility is OFF (the default) or the 10 minutes ran out: never
-    // announce. If a keepalive fires after the window closed, withdraw so the
+    // Visibility is OFF (explicit choice/expiry) or the 10 minutes ran out:
+    // never announce. If a keepalive fires after the window closed, withdraw so the
     // server's TTL drops us fast instead of leaving us listed.
     if (!visible) {
       this.selfToken = null;
       this.clearTimer();
       this.clearPendingInvites(true); // withdrawal burns their server records too
-      // Visibility Off is still an observer: this idempotent withdraw is what
-      // opens Cloudflare's lobby socket so presence_list broadcasts can arrive.
-      // Treat it like a tiny control request, because a failed dial otherwise
-      // left hidden discovery empty until reload.
+      // Visibility Off still uses this idempotent withdraw as a closeout:
+      // an announce acknowledgement may have been lost after the server wrote
+      // presence, and this is what guarantees the stale row dies quickly.
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           if (latest()) this.scheduleAnnounceRetry();
@@ -711,6 +730,7 @@ export class NearbyPresence {
               devLog('presence announced');
             }
             this.announceRetries = 0;
+            this.lastVisibleAnnounceAckAt = Date.now();
             this.selfToken = res.token;
             // A list broadcast may have raced ahead of this ack. It was
             // already parsed when parked; filtering the array directly avoids

@@ -15,7 +15,7 @@ import * as engines from 'playwright';
 const fixture = `
 import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MotionConfig, AnimatePresence, motion } from 'motion/react';
+import { LazyMotion, MotionConfig, AnimatePresence, m } from 'motion/react';
 import { MotionSurface } from '/src/components/ui/MotionSurface';
 import { DUR, SPRING } from '/src/lib/motion/tokens';
 import { I18nProvider } from '/src/lib/i18n';
@@ -34,6 +34,7 @@ import { DevicePicker } from '/src/components/DevicePicker';
 import { EmojiReaction } from '/src/components/spaceui/EmojiReaction';
 import { saveItem } from '/src/lib/savedStore';
 import { initMotionIntent } from '/src/lib/motionIntent';
+import motionFeatures from '/src/lib/motionFeatures';
 import '/src/index.css';
 import '/src/styles/apple-dna.css';
 initMotionIntent();
@@ -70,7 +71,7 @@ function Fixture() {
       <div data-reaction-anchor style={{ marginTop: 160, height: 120, display: 'flex', alignItems: 'center' }}><EmojiReaction triggerLabel="React" onReact={() => setCalls(n => n + 1)} /></div>
       <button id="saved-open" onClick={() => setSavedOpen(true)}>Open library</button>
       <button id="picker-open" onClick={() => setPickerOpen(true)}>Open recipients</button>
-      <AnimatePresence>{pickerOpen && <motion.div initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 }}><DevicePicker peers={[{ id: 'phone', name: 'Phone', platform: 'phone', link: 'connected' }]} selected={[]} onToggle={() => {}} onSelectAll={() => {}} onClear={() => {}} onClose={() => setPickerOpen(false)} /></motion.div>}</AnimatePresence>
+      <AnimatePresence>{pickerOpen && <m.div initial={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 1 }}><DevicePicker peers={[{ id: 'phone', name: 'Phone', platform: 'phone', link: 'connected' }]} selected={[]} onToggle={() => {}} onSelectAll={() => {}} onClear={() => {}} onClose={() => setPickerOpen(false)} /></m.div>}</AnimatePresence>
       <SavedItemsOverlay open={savedOpen} onClose={() => setSavedOpen(false)} />
       <AnimatePresence>{surface && <MotionSurface id="surface" initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 14 }} transition={slowSurface ? { type: 'tween', duration: 10, ease: 'linear' } : { type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}><button id="surface-close" onClick={() => setSurface(false)}>Close surface</button></MotionSurface>}</AnimatePresence>
       <span id="ticker"><NumberTicker value={number} /></span>
@@ -98,7 +99,9 @@ function Fixture() {
     </main>
   </I18nProvider></MotionConfig>;
 }
-createRoot(document.getElementById('root')).render(<Fixture />);
+createRoot(document.getElementById('root')).render(
+  <LazyMotion features={motionFeatures} strict><Fixture /></LazyMotion>
+);
 `;
 
 const server = await createServer({

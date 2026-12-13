@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m, AnimatePresence } from 'motion/react';
 import { MotionSurface } from './ui/MotionSurface';
@@ -10,7 +10,8 @@ import { Zap, Eye, EyeOff, Search, X, QrCode, Link as Link2 } from 'lucide-react
 import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
-import { nearbyPresence, isPresenceHidden, setPresenceHidden, visibleUntil, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
+import { nearbyPresence, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
+import { ensureAutomaticVisibility, isPresenceHidden, setPresenceHidden, visibleUntil } from '../lib/nearbyVisibility';
 import { getRecentDevices, recordRecentDevice, isTrustedToken, forgetRecentDevice, resolveLiveToken, lastSeenParts } from '../lib/pairing';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
@@ -182,7 +183,8 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      No slot (any surface without one) falls back to rendering in place. */
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => { setHost(document.getElementById('nearby-suggest-host')); }, []);
-  // Hidden until explicitly enabled; visibility lasts ten minutes.
+  // Visibility normally starts automatically for ten minutes; an explicit
+  // Off choice is remembered and keeps this device hidden.
   const [presenceHidden, setPresenceHiddenState] = useState<boolean>(() => isPresenceHidden());
   const changeVisibility = useCallback(() => {
     const hidden = !isPresenceHidden();
@@ -194,16 +196,17 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   useEffect(() => {
     const syncVisibility = () => { setPresenceHiddenState(isPresenceHidden()); setVisitTick(Date.now()); };
     const syncPreferences = () => setAutoOn(isAutoConnectEnabled());
+    const syncStorage = () => { syncPreferences(); syncVisibility(); };
     const syncOnline = () => setOnline(navigator.onLine);
     window.addEventListener('sharetext:nearby-visibility', syncVisibility);
     window.addEventListener('sharetext:nearby-preferences', syncPreferences);
-    window.addEventListener('storage', syncPreferences);
+    window.addEventListener('storage', syncStorage);
     window.addEventListener('online', syncOnline);
     window.addEventListener('offline', syncOnline);
     return () => {
       window.removeEventListener('sharetext:nearby-visibility', syncVisibility);
       window.removeEventListener('sharetext:nearby-preferences', syncPreferences);
-      window.removeEventListener('storage', syncPreferences);
+      window.removeEventListener('storage', syncStorage);
       window.removeEventListener('online', syncOnline);
       window.removeEventListener('offline', syncOnline);
     };
@@ -214,6 +217,18 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      window closed while the tab was asleep, the first tick notices and drops
      the switch back to Off — no negative timer, no lying label. */
   const [visitTick, setVisitTick] = useState<number>(() => Date.now());
+  /* Opening ShareTexts roomless is itself the discovery gesture (PairDrop's
+     model), bounded to one ten-minute window per fresh tab unless the person
+     turned Nearby off. This must be a layout effect: the passive presence
+     effect below attaches immediately afterwards, so writing the deadline
+     here prevents a hidden first attach followed by a corrective second one. */
+  useLayoutEffect(() => {
+    if (!idle) return;
+    if (ensureAutomaticVisibility()) {
+      setPresenceHiddenState(false);
+      setVisitTick(Date.now());
+    }
+  }, [idle]);
   useEffect(() => {
     if (presenceHidden) return;
     const tick = setInterval(() => {
@@ -474,6 +489,18 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     productEvent('product.method_nearby');
   }), [phase.kind, overlayTarget, inRoom]);
 
+  /* Cancellation is server-owned too: the request closes only when the
+     cancellation echo wins the race. If acceptance already consumed the
+     offer, the normal acceptance result is still allowed to connect instead
+     of abandoning the invitee in a room. */
+  useEffect(() => nearbyPresence.onInvitationCancel((cancel) => {
+    const pending = pendingInviteRef.current;
+    if (!pending || pending.from !== cancel.from || pending.nonce !== cancel.nonce) return;
+    pendingInviteRef.current = null;
+    setOverlayTarget(current => current?.id === cancel.from ? null : current);
+    setOverlayBusy(false);
+  }), []);
+
   /* --- overlay actions ----------------------------------------------------- */
   /** "Yes" — the commit step. With a real invitation pending (the other
    *  side confirmed first) it accepts and creates the room; otherwise it
@@ -508,6 +535,11 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
 
   /** Cancel / ✕ / backdrop: close without deciding. A cooldown keeps the
    *  dismissed target from instantly re-popping the popup. */
+  const cancelOutgoingInvite = useCallback((device: NearbyDevice) => {
+    if (phaseRef.current.kind !== 'inviting' || phaseRef.current.device.id !== device.id) return;
+    nearbyPresence.cancelInvite(device.id);
+  }, []);
+
   /** The strip's primary action — the same invite the overlay would have
    *  sent, one tap, without the popup in the way. */
   const connectSuggestion = useCallback(() => {
@@ -526,12 +558,16 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
 
   const closeOverlay = useCallback(() => {
     if (overlayTarget) {
+      if (phaseRef.current.kind === 'inviting' && phaseRef.current.device.id === overlayTarget.id) {
+        cancelOutgoingInvite(overlayTarget);
+        return;
+      }
       if (pendingInviteRef.current?.from === overlayTarget.id) pendingInviteRef.current = null;
       autoCooldownRef.current.set(overlayTarget.id, Date.now() + AUTO_COOLDOWN_MS);
     }
     setOverlayTarget(null);
     setOverlayBusy(false);
-  }, [overlayTarget]);
+  }, [overlayTarget, cancelOutgoingInvite]);
 
   /** Incoming Decline — REFERENCE EVIDENCE (LocalSend's sender sees "The
    *  recipient has rejected the request." immediately; PairDrop's request
@@ -628,6 +664,14 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // sent; the token check pins it to the invitation the UI is still waiting
     // on, so a late answer from an earlier target can never steer this flow.
     if (prev.kind !== 'inviting' || prev.device.id !== result.deviceToken) return;
+    if (result.reason === 'cancelled') {
+      autoCooldownRef.current.set(result.deviceToken, Date.now() + AUTO_COOLDOWN_MS);
+      phaseRef.current = { kind: 'idle' };
+      setPhase(phaseRef.current);
+      setOverlayBusy(false);
+      setOverlayTarget(null);
+      return;
+    }
     const next: Phase = result.accepted && result.roomId && result.secret
       ? { kind: 'connecting', device: prev.device }
       : { kind: 'error', text: t('nearby.declined') };
@@ -756,6 +800,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
           error={phase.kind === 'error' && failedDevice?.id === device.id ? phase.text : undefined}
           available={devices.some(d => d.id === device.id)}
           onConnect={() => { void handleInvite(device); }}
+          onCancel={() => cancelOutgoingInvite(device)}
           onUseCode={() => {
             phaseRef.current = { kind: 'idle' }; setPhase(phaseRef.current); setFailedDevice(null); onUseCode();
           }} />)}

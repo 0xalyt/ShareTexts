@@ -362,24 +362,32 @@ Client → server (JSON payloads, existing socket):
 | `presence_update` | `{ name }` | — | Rename while present. |
 | `presence_invite` | `{ deviceId: token }` | `{ success, nonce, expiresIn }` | Server records the outstanding invitation (inviter+invitee bound, crypto nonce as the invitation id, creation time, 30s expiry), resolves the token to the target's CURRENT socket and relays `{ from: token, name, nonce, expiresIn }`. Withdrawal, disconnect or expiry of either side burns the record; the sweep also removes expired records. Rate limited to 10/min per inviter. |
 | `presence_invite_result` | `{ to, accepted, nonce, roomId?, secret? }` | `{ success }` | The nonce MUST match the outstanding invitation's: the worker consumes the record atomically (single-use) inside a transaction and rejects forged, replayed, cross-device, wrong-nonce or expired answers with `INVITE_INVALID`. Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. `success: true` means the invitation was consumed and the answer accepted for relay to the inviter; any failure acknowledgement means it was not relayed. |
+| `presence_invite_cancel` | `{ deviceId: token, nonce }` | `{ success }` | The inviter withdraws its own still-pending offer. Cancellation consumes the same outstanding invitation record an answer would, with the same inviter/invitee/nonce/expiry checks: cancellation-first burns the answer, answer-first wins the race. Wrong-party, wrong-nonce, replayed or malformed cancellation frames are ignored with a failure acknowledgement. |
 
 Server → client:
 
 | Event | Payload | Notes |
 |---|---|---|
-| `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart). Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
+| `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart) delivered only to currently visible devices. Hidden observer sockets receive no rows: Nearby is reciprocal — a device that cannot be seen cannot see. Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
 | `presence_invitation` | `{ from: token, name, nonce, expiresIn }` | To the invited device. Clients drop nonce-less frames without surfacing them; the overlay answers or disappears before `expiresIn` elapses. |
 | `presence_invite_result` | `{ accepted, nonce, roomId?, secret? }` | To the inviter. Clients accept only results whose nonce matches an invitation they actually have in flight and whose correlated target is still the invitation being awaited, consuming it on first match. |
+| `presence_invite_cancelled` | `{ from: token, to: token, nonce }` | To BOTH parties after cancellation wins. The inviter uses the echo — not local button state — to close its outgoing offer as `cancelled`; the invitee closes the matching incoming request. Foreign or malformed cancellation frames are dropped client-side. |
 
 Flow: select device → invite → invitee accepts → invitee's client runs the
 NORMAL `create_room` → answers with credentials → inviter runs the NORMAL
 `join_with_link`. From there it is the standard room: same secret, same
 WebRTC, same transfer checks. Decline/gone → nothing is shared.
 
-Privacy posture: no IPs, no persistent ids on the wire (rotating tokens),
-presence is ephemeral (90s TTL, 30s sweep), pool capped at 24 devices, and a
-seated device is invisible. Validation covers deviceId UUID shape, token
-shape (32 hex), room UUID + secret length, and name sanitization; client-side
+Privacy posture: opening ShareTexts roomless starts one 10-minute visibility
+window per fresh tab session unless the person turned Nearby off; turning it
+off is remembered in that browser, expiry does not restart in the same tab,
+and a seated device is invisible. Hidden devices neither appear nor receive presence rows. Presence uses no IPs or persistent ids on
+the wire (rotating tokens), is ephemeral (90s TTL, 30s sweep), and is bounded
+(24 devices in the socket.io pool; the Cloudflare transport groups network
+shards of at most 64). Cloudflare derives that shard from the public IP
+network key (IPv6 /64), HMACs it with a daily salt, and drops the raw key
+rather than storing it in the Lobby object. Validation covers deviceId UUID
+shape, token shape (32 hex), room UUID + secret length, and name sanitization; client-side
 parsing re-validates every list entry before render.
 
 Test suite: `npm run test:nearby` (protocol tests incl. existing-flow

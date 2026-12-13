@@ -89,6 +89,7 @@ const GATES = [
   ['nearby-optin', 'verify-nearby-optin.mjs'],
   ['nearby-accept', 'verify-nearby-accept.mjs'],
   ['nearby-expiry', 'verify-nearby-expiry.mjs'],
+  ['nearby-cancel', 'verify-nearby-cancel.mjs'],
 ];
 
 const only = (() => {
