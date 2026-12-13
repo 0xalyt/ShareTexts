@@ -216,24 +216,40 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       linked: storedRoomWasLinked(restorePlan.stored),
     };
   });
-
   // Session-owned: the room viewer remounts when desktop/mobile layout changes.
   const activityRoom = useRef(session.roomId);
   const knownTransferMessages = useRef(new Set(session.messages.map(message => message.id)));
   const [transferActivity, setTransferActivity] = useState(() => session.messages.filter(isActiveTransfer));
+  const transferActivityRef = useRef(transferActivity);
+  transferActivityRef.current = transferActivity;
   useEffect(() => {
     const changedRoom = activityRoom.current !== session.roomId;
     const known = changedRoom ? new Set(session.messages.map(message => message.id)) : knownTransferMessages.current;
     activityRoom.current = session.roomId;
     knownTransferMessages.current = new Set(session.messages.map(message => message.id));
-    setTransferActivity(previous => advanceTransferActivity(changedRoom ? [] : previous, session.messages, known));
+    const current = changedRoom ? [] : transferActivityRef.current;
+    const next = advanceTransferActivity(current, session.messages, known);
+    if (next === transferActivityRef.current) return;
+    transferActivityRef.current = next;
+    setTransferActivity(next);
   }, [session.roomId, session.messages]);
-  const dismissTransferActivity = useCallback(() => setTransferActivity([]), []);
+  const dismissTransferActivity = useCallback(() => {
+    transferActivityRef.current = [];
+    setTransferActivity([]);
+  }, []);
 
   // Room-owned, so switching desktop/mobile layout cannot erase unread tabs.
   const [readMessageIds, setReadMessageIds] = useState(() => new Set(session.messages.map(message => message.id)));
+  const readMessageIdsRef = useRef(readMessageIds);
+  readMessageIdsRef.current = readMessageIds;
   const markDeviceMessagesRead = useCallback((messageIds: string[]) => {
-    setReadMessageIds(previous => messageIds.some(id => !previous.has(id)) ? new Set([...previous, ...messageIds]) : previous);
+    if (!messageIds.some(id => !readMessageIdsRef.current.has(id))) return;
+    setReadMessageIds(previous => {
+      if (!messageIds.some(id => !previous.has(id))) return previous;
+      const next = new Set([...previous, ...messageIds]);
+      readMessageIdsRef.current = next;
+      return next;
+    });
   }, []);
 
   // One-time identity bootstrap (in session/deviceIdentity.ts).
