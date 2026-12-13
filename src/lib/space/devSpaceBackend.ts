@@ -1195,8 +1195,8 @@ export class SpaceDev {
           const signed = member?.signPub && Number.isFinite(time) && Math.abs(now - time) <= SIGNATURE_SKEW_MS
             ? await verifySignedDigest(member.signPub, sig, 'GET', `/space/${db.space.spaceId}/ws`, EMPTY_SHA256_HEX, time, nonce)
             : false;
-          const postNow = this.now();
-          const currentDb = this.spaces.get(sid);
+          const postNow = Date.now();
+          const currentDb = this.dbs.get(sid);
           const currentMember = currentDb?.space.members[deviceId];
           if (
             !signed
