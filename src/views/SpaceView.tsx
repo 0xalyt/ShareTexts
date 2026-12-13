@@ -18,7 +18,7 @@ import { AnimatePresence, m } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import {
   ArrowUp, ChevronDown, Clock, Copy, Download, File as FileIcon, FileText, MoreHorizontal,
-  Image as ImageIcon, Link2, QrCode, Share2, Trash2, UploadCloud,
+  Image as ImageIcon, Link2, Play, QrCode, Share2, Trash2, UploadCloud,
   XCircle,
 } from 'lucide-react';
 import { AlloSymbol } from '../components/AlloSymbol';
@@ -28,6 +28,12 @@ import { LogoTraceLoader } from '../components/LogoTraceLoader';
 import { QrArt } from '../components/qr/QrArt';
 import { Bar } from '../components/SkeletonScreen';
 import { useMotionPreference } from '../lib/useMotionPreference';
+import { useFocusTrap } from '../lib/useFocusTrap';
+import { ImageViewer } from '../components/ImageViewer';
+import {
+  formatMediaDimensions, formatMediaDuration,
+  isPreviewableAudioMime, isPreviewableImageMime, isPreviewableVideoMime, shortMediaFormat,
+} from '../lib/mediaMeta';
 import { DUR, fade } from '../lib/motion/tokens';
 import { useI18n } from '../lib/i18n';
 import { FEATURE_SPACE_FILES } from '../lib/space/capabilities';
@@ -65,7 +71,7 @@ function isUrlLike(s: string): boolean {
 // ── small atoms ───────────────────────────────────────────────────────────
 
 
-const PREVIEWABLE = /^(image\/(png|jpeg|gif|webp|avif|heic|heif|bmp))$/i;
+const AUTO_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
 
 function ItemCard({
   item, spaceId, mine, canRemove, onCopy, onDownload, onRemove,
@@ -82,27 +88,38 @@ function ItemCard({
   const [copied, setCopied] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const isImage = item.kind === 'file' && PREVIEWABLE.test(item.mime);
+  const isImage = item.kind === 'file' && isPreviewableImageMime(item.mime);
+  const isVideo = item.kind === 'file' && isPreviewableVideoMime(item.mime);
+  const isAudio = item.kind === 'file' && isPreviewableAudioMime(item.mime);
+  const isPreviewableMedia = isImage || isVideo || isAudio;
+  const needsTapToLoad = isPreviewableMedia && item.size > AUTO_PREVIEW_MAX_BYTES;
+  const [requested, setRequested] = useState(false);
+  const shouldFetch = isPreviewableMedia && (!needsTapToLoad || requested);
   // 'loading' → shimmer in the preview slot; 'failed' → no preview block at
   // all (§21 — a failed preview is NOT an error, the file row still works).
-  const [preview, setPreview] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const [preview, setPreview] = useState<'idle' | 'loading' | 'ready' | 'failed'>(needsTapToLoad ? 'idle' : 'loading');
   const [src, setSrc] = useState<string | null>(null);
   const [downloadedSrc, setDownloadedSrc] = useState<string | null>(null);
   const mountedRef = useRef(true);
   const suppressImageClickRef = useRef(false);
+  const [mediaDims, setMediaDims] = useState<{ w: number; h: number } | null>(null);
+  const [mediaDuration, setMediaDuration] = useState<number | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
 
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
 
-  // Previews load lazily and only for safe image types, via the same
+  // Previews load lazily and only for safe media types, via the same
   // authorized fetch downloads use — the blob URL never touches our origin
   // as an executable-content URL (§19).
   useEffect(() => {
-    if (!isImage) return;
+    if (!shouldFetch) return;
     let dead = false;
     let url: string | null = null;
+    setPreview('loading');
     import('../lib/space/api')
       .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
       .then((blobUrl) => {
@@ -115,7 +132,18 @@ function ItemCard({
     return () => { dead = true; if (url) revokeTrackedObjectUrl(url); };
     // item.id/mime/size are stable per item; re-fetch only on those.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isImage, spaceId, item.id]);
+  }, [shouldFetch, spaceId, item.id]);
+
+  const dimsTxt = mediaDims ? formatMediaDimensions(mediaDims.w, mediaDims.h) : '';
+  const durationTxt = mediaDuration !== null ? formatMediaDuration(mediaDuration) : '';
+  const fmtShort = isPreviewableMedia ? shortMediaFormat(item.mime) : '';
+  const mediaMetaParts = [
+    fmtSize(item.size),
+    dimsTxt,
+    durationTxt,
+    fmtShort,
+    !isPreviewableMedia ? t('space.downloadOnly') : '',
+  ].filter(Boolean).join(' · ');
 
   useEffect(() => () => {
     if (downloadedSrc) revokeTrackedObjectUrl(downloadedSrc);
@@ -166,19 +194,33 @@ function ItemCard({
         <button
           type="button"
           className="block w-full cursor-zoom-in bg-apple-parchment/60 dark:bg-white/[0.04]"
-          onClick={() => { if (src && !suppressImageClickRef.current) window.open(src, '_blank', 'noopener'); }}
-          aria-label={item.name || t('space.download')}
-          disabled={!src}
+          onClick={() => {
+            if (src && !suppressImageClickRef.current) setViewerOpen(true);
+            else if (needsTapToLoad && !requested) setRequested(true);
+          }}
+          aria-label={t('viewer.open', { name: item.name || 'image' })}
+          disabled={!src && !(needsTapToLoad && !requested)}
         >
           {preview === 'ready' && src ? (
             <DraggableImage
               src={src}
               name={item.name || 'image'}
               mimeType={item.mime}
-              className="w-full max-h-72 object-cover st-img-edge cursor-grab active:cursor-grabbing"
+              className="w-full h-auto max-h-80 object-contain st-img-edge block cursor-grab active:cursor-grabbing"
+              loading="lazy"
               onDragStart={() => { suppressImageClickRef.current = true; }}
               onDragEnd={() => { window.setTimeout(() => { suppressImageClickRef.current = false; }, 0); }}
+              onLoad={(e) => {
+                const el = e.currentTarget;
+                if (el.naturalWidth > 0) setMediaDims({ w: el.naturalWidth, h: el.naturalHeight });
+              }}
+              onError={() => setPreview('failed')}
             />
+          ) : preview === 'idle' ? (
+            <span className="flex items-center justify-center gap-2 h-24 text-[13px] font-medium text-apple-ink-muted dark:text-white/70">
+              <ImageIcon className="w-4 h-4" aria-hidden />
+              {t('saved.view')}
+            </span>
           ) : (
             <span className="relative flex items-center justify-center h-44 overflow-hidden">
               <span className="st-skeleton w-full h-full absolute inset-0" aria-hidden />
@@ -186,6 +228,51 @@ function ItemCard({
             </span>
           )}
         </button>
+      )}
+      {isVideo && preview !== 'failed' && (
+        <div className="w-full bg-black/90 flex items-center justify-center overflow-hidden">
+          {preview === 'ready' && src ? (
+            <video
+              src={src}
+              controls
+              playsInline
+              preload="metadata"
+              className="w-full h-auto max-h-80 object-contain bg-black block"
+              onLoadedMetadata={(e) => {
+                const el = e.currentTarget;
+                if (el.videoWidth > 0) setMediaDims({ w: el.videoWidth, h: el.videoHeight });
+                if (Number.isFinite(el.duration) && el.duration > 0) setMediaDuration(el.duration);
+              }}
+              onError={() => setPreview('failed')}
+            />
+          ) : preview === 'idle' ? (
+            <button
+              type="button"
+              onClick={() => setRequested(true)}
+              className="flex items-center justify-center gap-2 w-full h-28 text-[13px] font-medium text-white/85 hover:text-white transition-colors"
+            >
+              <Play className="w-4 h-4" aria-hidden />
+              {t('saved.view')}
+            </button>
+          ) : (
+            <span className="relative flex items-center justify-center w-full h-44 overflow-hidden">
+              <span className="st-skeleton w-full h-full absolute inset-0 opacity-30" aria-hidden />
+              <Play className="w-6 h-6 text-white/50 relative" aria-hidden />
+            </span>
+          )}
+        </div>
+      )}
+      {viewerOpen && src && (
+        <ImageViewer
+          src={src}
+          name={item.name || 'image'}
+          size={item.size}
+          mimeType={item.mime}
+          dims={mediaDims}
+          onDownload={() => onDownload(item)}
+          onClose={() => setViewerOpen(false)}
+          trapRef={viewerTrap}
+        />
       )}
       <div className="p-3.5">
         {item.kind === 'text' && (
@@ -208,24 +295,52 @@ function ItemCard({
           </a>
         )}
         {item.kind === 'file' && (
-          <div
-            draggable={Boolean(fileDragUrl)}
-            onDragStart={(e) => {
-              if (!fileDragUrl) return;
-              startFileDragOut(e, { url: fileDragUrl, name: item.name || 'file', mimeType: item.mime });
-            }}
-            className={fileDragUrl ? 'flex items-center gap-3 cursor-grab active:cursor-grabbing' : 'flex items-center gap-3'}
-          >
-            <span className="st-glyph shrink-0 w-10 h-10">
-              {isImage && preview !== 'failed'
-                ? <ImageIcon className="w-5 h-5" />
-                : <FileIcon className="w-5 h-5" />}
-            </span>
-            <span className="min-w-0">
-              <span className="st-label block text-[16px] text-apple-ink dark:text-white/90 truncate">{item.name || 'file'}</span>
-              <span className="st-meta block text-apple-ink-muted dark:text-white/65">{fmtSize(item.size)}{PREVIEWABLE.test(item.mime) ? '' : ` · ${t('space.downloadOnly')}`}</span>
-            </span>
-          </div>
+          <>
+            <div
+              draggable={Boolean(fileDragUrl)}
+              onDragStart={(e) => {
+                if (!fileDragUrl) return;
+                startFileDragOut(e, { url: fileDragUrl, name: item.name || 'file', mimeType: item.mime });
+              }}
+              className={fileDragUrl ? 'flex items-center gap-3 cursor-grab active:cursor-grabbing' : 'flex items-center gap-3'}
+            >
+              <span className="st-glyph shrink-0 w-10 h-10">
+                {isImage && preview !== 'failed'
+                  ? <ImageIcon className="w-5 h-5" />
+                  : <FileIcon className="w-5 h-5" />}
+              </span>
+              <span className="min-w-0">
+                <span className="st-label block text-[16px] text-apple-ink dark:text-white/90 truncate">{item.name || 'file'}</span>
+                <span className="st-meta block text-apple-ink-muted dark:text-white/65 st-numeric">{mediaMetaParts}</span>
+              </span>
+            </div>
+            {isAudio && preview !== 'failed' && (
+              <div className="mt-2.5">
+                {preview === 'ready' && src ? (
+                  <audio
+                    src={src}
+                    controls
+                    preload="metadata"
+                    className="w-full"
+                    onLoadedMetadata={(e) => {
+                      const d = e.currentTarget.duration;
+                      if (Number.isFinite(d) && d > 0) setMediaDuration(d);
+                    }}
+                    onError={() => setPreview('failed')}
+                  />
+                ) : preview === 'idle' ? (
+                  <button
+                    type="button"
+                    onClick={() => setRequested(true)}
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-3 rounded-full text-[13px] font-medium bg-black/[0.045] text-apple-ink hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-white dark:hover:bg-white/[0.12] transition-colors"
+                  >
+                    <Play className="w-3.5 h-3.5" aria-hidden />
+                    {t('saved.view')}
+                  </button>
+                ) : null}
+              </div>
+            )}
+          </>
         )}
         <div className="mt-2.5 flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[12px] text-apple-ink-muted dark:text-white/65">
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{mine ? t('space.addedByYou') : t('space.addedBy', { name: item.addedByName })}</span>

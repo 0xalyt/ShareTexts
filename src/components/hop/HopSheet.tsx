@@ -25,6 +25,9 @@ import { fmtTime } from '../../lib/format';
 import { cn, formatBytes, sanitizeUrl } from '../../lib/utils';
 import { hapticSuccess, hapticTap } from '../../lib/haptics';
 import { useMotionPreference } from '../../lib/useMotionPreference';
+import { useFocusTrap } from '../../lib/useFocusTrap';
+import { ImageViewer } from '../ImageViewer';
+import { isPreviewableAudioMime, isPreviewableImageMime, isPreviewableVideoMime } from '../../lib/mediaMeta';
 import { DUR, EASE } from '../../lib/motion/tokens';
 import './HopSheet.css';
 import { HOP_EVENT, parseHopLink, readHopCache, sendHopOverRoom, type HopDevice, type HopLink } from '../../lib/hop/flag';
@@ -37,6 +40,100 @@ import {
 } from '../../lib/hop/hop';
 
 const QRScanner = lazy(() => import('../QRScanner').then((m) => ({ default: m.QRScanner })));
+
+function HopMediaPreview({
+  entry,
+  onSave,
+}: {
+  entry: HopEntry;
+  onSave: (entry: HopEntry) => void;
+}) {
+  const { t } = useI18n();
+  const isImage = isPreviewableImageMime(entry.mime);
+  const isVideo = isPreviewableVideoMime(entry.mime);
+  const isAudio = isPreviewableAudioMime(entry.mime);
+  const previewable = Boolean(entry.key) && (isImage || isVideo || isAudio);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
+
+  useEffect(() => {
+    if (!previewable || !entry.key) return;
+    let dead = false;
+    let objectUrl: string | null = null;
+    void fileOf(entry.key).then((blob) => {
+      if (dead || !blob) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch(() => { if (!dead) setFailed(true); });
+    return () => {
+      dead = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [previewable, entry.key]);
+
+  if (!previewable || !url || failed) return null;
+
+  if (isImage) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setViewerOpen(true)}
+          aria-label={t('viewer.open', { name: entry.name || t('hop.composer.attach') })}
+          className="mb-2.5 block w-full overflow-hidden rounded-[12px] bg-black/5 dark:bg-white/5 cursor-zoom-in"
+        >
+          <img
+            src={url}
+            alt={entry.name || ''}
+            draggable={false}
+            className="w-full h-auto max-h-60 object-contain st-img-edge block"
+            onError={() => setFailed(true)}
+          />
+        </button>
+        {viewerOpen && (
+          <ImageViewer
+            src={url}
+            name={entry.name || t('hop.composer.attach')}
+            size={entry.size}
+            mimeType={entry.mime}
+            onDownload={() => onSave(entry)}
+            onClose={() => setViewerOpen(false)}
+            trapRef={viewerTrap}
+          />
+        )}
+      </>
+    );
+  }
+
+  if (isVideo) {
+    return (
+      <div className="mb-2.5 overflow-hidden rounded-[12px] bg-black">
+        <video
+          src={url}
+          controls
+          playsInline
+          preload="metadata"
+          className="w-full h-auto max-h-60 object-contain bg-black block"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2.5">
+      <audio
+        src={url}
+        controls
+        preload="metadata"
+        className="w-full"
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
 
 type View = 'intro' | 'invite' | 'confirm' | 'joining' | 'scan' | 'home';
 type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
@@ -759,12 +856,17 @@ export function HopSheet({
                               ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>
                               : <p className="whitespace-pre-wrap break-words" dir="auto">{e.text}</p>
                           ) : (
-                            <div className="flex items-center gap-3">
-                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-black/[0.05] dark:bg-white/10"><FileText className="h-4 w-4" aria-hidden /></span>
-                              <span className="min-w-0">
-                                <span className="block truncate font-medium" dir="auto">{e.name || t('hop.composer.attach')}</span>
-                                <span className="block text-[12px] text-apple-ink-muted dark:text-white/65">{formatBytes(e.size)}</span>
-                              </span>
+                            <div>
+                              {!mine && isPreviewableImageMime(e.mime) && <HopMediaPreview entry={e} onSave={(item) => { void save(item); }} />}
+                              {!mine && isPreviewableVideoMime(e.mime) && <HopMediaPreview entry={e} onSave={(item) => { void save(item); }} />}
+                              <div className="flex items-center gap-3">
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-black/[0.05] dark:bg-white/10"><FileText className="h-4 w-4" aria-hidden /></span>
+                                <span className="min-w-0">
+                                  <span className="block truncate font-medium" dir="auto">{e.name || t('hop.composer.attach')}</span>
+                                  <span className="block text-[12px] text-apple-ink-muted dark:text-white/65">{formatBytes(e.size)}</span>
+                                </span>
+                              </div>
+                              {!mine && isPreviewableAudioMime(e.mime) && <HopMediaPreview entry={e} onSave={(item) => { void save(item); }} />}
                             </div>
                           )}
                         </div>
