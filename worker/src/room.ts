@@ -573,7 +573,7 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.put('conn:' + cid, { roomId: null } satisfies ConnMeta);
     await this.ensureConns();
     this.conns!.set(cid, { roomId: null });
-    server.send(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, binaryFrameBytes: RELAY_BIN_MAX } }));
+    server.send(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, stickyBinaryTargets: true, binaryFrameBytes: RELAY_BIN_MAX } }));
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -919,12 +919,21 @@ export class Room extends DurableObject<Env> {
         if (hint?.v === PROTOCOL_VERSION && hint.event === 'relay_binary_target') {
           targetHint = true;
           replacedHint = ws.deserializeAttachment()?.relayTo !== undefined;
-          ws.serializeAttachment({ relayTo: typeof hint.payload?.to === 'string' ? hint.payload.to : null });
+          const requestedTarget = typeof hint.payload?.to === 'string' ? hint.payload.to : null;
+          ws.serializeAttachment({
+            // Participant ids are capped at 64 characters when they join. Keep an
+            // overlong forged target bounded inside the hibernation attachment;
+            // the empty string is impossible as a real pid, so the next frame
+            // drops instead of falling back to a broadcast.
+            relayTo: requestedTarget !== null && requestedTarget.length > 64 ? '' : requestedTarget,
+            sticky: hint.payload?.sticky === true,
+          });
         }
       } catch { /* handled below */ }
     } else if (typeof message !== 'string') {
-      binaryTarget = ws.deserializeAttachment()?.relayTo;
-      ws.serializeAttachment(null);
+      const attachment = ws.deserializeAttachment();
+      binaryTarget = attachment?.relayTo;
+      if (attachment?.sticky !== true) ws.serializeAttachment(null);
     }
     const cid = await this.cidOf(ws);
     if (!cid) return;
@@ -949,8 +958,8 @@ export class Room extends DurableObject<Env> {
       await this.markTransferring();
       await this.metric('relay.binary_messages');
       const r = this.room!;
-      const toPid = this.targetPid(r, binaryTarget);
-      if (binaryTarget !== undefined && !toPid) return;
+      const toPid = typeof binaryTarget === 'string' ? this.targetPid(r, binaryTarget) : null;
+      if (binaryTarget !== undefined && binaryTarget !== null && !toPid) return;
       const from = r.participants.find((p) => p.cid === cid)?.pid ?? cid;
       const targets = r.participants.filter((p) => p.cid !== cid && (!toPid || p.pid === toPid));
       for (const t of targets) {

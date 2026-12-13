@@ -48,6 +48,8 @@ export class CloudflareSocket implements SignalingSocket {
   private reqSeq = 0;
   private binaryFrom: string | undefined;
   private binaryTargets = false;
+  private stickyBinaryTargets = false;
+  private lastBinaryTarget: string | null = null;
   private binaryFrameBytes = LEGACY_RELAY_BINARY_FRAME_LIMIT;
 
   private httpBase: string; // https://host (for POST /lookup)
@@ -348,6 +350,8 @@ export class CloudflareSocket implements SignalingSocket {
   private closeWs() {
     this.binaryFrom = undefined;
     this.binaryTargets = false;
+    this.stickyBinaryTargets = false;
+    this.lastBinaryTarget = null;
     this.binaryFrameBytes = LEGACY_RELAY_BINARY_FRAME_LIMIT;
     if (this.ws) {
       const old = this.ws;
@@ -400,6 +404,7 @@ export class CloudflareSocket implements SignalingSocket {
       } else if (msg?.type === 'event') {
         if (msg.event === 'relay_capabilities') {
           this.binaryTargets = msg.payload?.binaryTargets === true;
+          this.stickyBinaryTargets = msg.payload?.stickyBinaryTargets === true;
           const advertised = msg.payload?.binaryFrameBytes;
           this.binaryFrameBytes = Number.isFinite(advertised) && advertised > 0
             ? advertised
@@ -556,7 +561,18 @@ export class CloudflareSocket implements SignalingSocket {
         this.nextRelayTextAt = performance.now() + 125;
         this.sendJson(ws, 'relay_message', { to: payload.to, data: payload.data });
       } else if (payload.data instanceof ArrayBuffer) {
-        if (payload.to && this.binaryTargets) this.sendJson(ws, 'relay_binary_target', { to: payload.to });
+        if (this.binaryTargets) {
+          const target = typeof payload.to === 'string' && payload.to ? payload.to : null;
+          const legacyHint = !this.stickyBinaryTargets && target !== null;
+          const stickyTransition = this.stickyBinaryTargets && target !== this.lastBinaryTarget;
+          if (legacyHint || stickyTransition) {
+            // Old Workers treat a hint as one-shot, so uncapable connections
+            // keep the legacy hint-every-frame behavior. Sticky Workers retain
+            // it; the extra `sticky` field is ignored by the old protocol.
+            this.sendJson(ws, 'relay_binary_target', { to: target, sticky: true });
+            if (this.stickyBinaryTargets) this.lastBinaryTarget = target;
+          }
+        }
         ws.send(payload.data);
       }
       // Pipeline inside a small bounded native queue instead of serializing

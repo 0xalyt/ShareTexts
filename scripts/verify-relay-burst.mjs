@@ -36,7 +36,7 @@ try {
   assert.equal(binaryReceived, 720);
   assert.equal(bytesReceived, 240 * (61476 + 61476 + 8256));
   assert.equal(metadataReceived, true, 'metadata after the burst must not hit the text quota');
-  assert.equal(textSent, targeted ? 721 : 1);
+  assert.equal(textSent, targeted ? 2 : 1, 'a sticky-capable relay sends one target transition plus the trailing text frame');
   const elapsedMs = Date.now() - started;
   assert.ok(elapsedMs < 10000, 'burst must stay within one quota window');
   console.log(`PASS 30 MiB relay burst: binaryReceived=${binaryReceived}; bytesReceived=${bytesReceived}; textSent=${textSent}; targeting=${targeted}; trailing metadata delivered; elapsed=${elapsedMs}ms`);

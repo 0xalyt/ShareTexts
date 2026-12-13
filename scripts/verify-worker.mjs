@@ -154,6 +154,7 @@ async function runRoomProtocol() {
     .map(frame => JSON.parse(frame))
     .find(frame => frame.event === 'relay_capabilities');
   check('Worker advertises binary targeting on every room connection', capabilities?.payload?.binaryTargets === true);
+  check('Worker advertises sticky binary target state', capabilities?.payload?.stickyBinaryTargets === true, JSON.stringify(capabilities?.payload));
   check('Worker advertises the exact binary frame budget', capabilities?.payload?.binaryFrameBytes === 132 * 1024, JSON.stringify(capabilities?.payload));
   check('create_room ack', created.success === true && created.roomId === roomId, `room ${String(created.roomId).slice(0, 8)}`);
   check('creator roster + stable pid in ack', created.myParticipantId === 'pid-creator-device-00000000' && created.roster?.participants?.length === 1);
@@ -1201,6 +1202,71 @@ async function runGaplessRelay() {
     creator.close();
     returning.close();
   }
+}
+
+async function runStickyBinaryTargets() {
+  // Binary fan-out must not need one targeting text frame per chunk. A new
+  // client opts into sticky state explicitly; a legacy client's attachment
+  // keeps the old one-shot semantics so mixed deploys never change routing.
+  const ctx = new FakeCtx();
+  const roomId = uuid();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const code = codeFor(created.secret, created.createdAt);
+  const first = await connect(room, roomId);
+  await first.send('join_with_code', { code, pid: 'target-one' });
+  const second = await connect(room, roomId);
+  await second.send('join_with_code', { code, pid: 'target-two' });
+  const hint = (to, sticky = false) => JSON.stringify({
+    v: 1,
+    event: 'relay_binary_target',
+    payload: { to, ...(sticky ? { sticky: true } : {}) },
+  });
+  const binary = (byte) => new Uint8Array([byte]).buffer;
+  const counts = () => [first.binary.length, second.binary.length];
+
+  await room.webSocketMessage(creator.server, hint('target-one'));
+  await room.webSocketMessage(creator.server, binary(1));
+  check('legacy binary target state remains one-shot', creator.server.deserializeAttachment() === null);
+
+  await room.webSocketMessage(creator.server, hint('target-one', true));
+  await room.webSocketMessage(creator.server, binary(2));
+  check('sticky binary target state survives its first frame', creator.server.deserializeAttachment()?.relayTo === 'target-one');
+  const beforeSticky = counts();
+  await room.webSocketMessage(creator.server, binary(3));
+  await sleep(25);
+  const afterSticky = counts();
+  check('sticky binary target routes repeated frames without another hint', afterSticky[0] === beforeSticky[0] + 1 && afterSticky[1] === beforeSticky[1], JSON.stringify({ beforeSticky, afterSticky }));
+
+  await room.webSocketMessage(creator.server, hint('target-two', true));
+  await room.webSocketMessage(creator.server, binary(4));
+  await sleep(25);
+  const afterSwitch = counts();
+  check('sticky binary target switches only when a new hint arrives', afterSwitch[0] === afterSticky[0] && afterSwitch[1] === afterSticky[1] + 1, JSON.stringify({ afterSticky, afterSwitch }));
+
+  await room.webSocketMessage(creator.server, hint(null, true));
+  await room.webSocketMessage(creator.server, binary(5));
+  await sleep(25);
+  const afterBroadcast = counts();
+  check('an explicit empty sticky target broadcasts again', afterBroadcast[0] === afterSwitch[0] + 1 && afterBroadcast[1] === afterSwitch[1] + 1, JSON.stringify({ afterSwitch, afterBroadcast }));
+
+  await room.webSocketMessage(creator.server, hint('missing-participant', true));
+  await room.webSocketMessage(creator.server, binary(6));
+  await sleep(25);
+  const afterMissing = counts();
+  check('sticky binary targeting still drops frames for unknown recipients', afterMissing[0] === afterBroadcast[0] && afterMissing[1] === afterBroadcast[1], JSON.stringify({ afterBroadcast, afterMissing }));
+
+  await room.webSocketMessage(creator.server, hint('x'.repeat(2048), true));
+  const oversizedAttachment = creator.server.deserializeAttachment();
+  check('oversized binary target state stays bounded', typeof oversizedAttachment?.relayTo === 'string' && oversizedAttachment.relayTo.length <= 64, JSON.stringify({ length: oversizedAttachment?.relayTo?.length }));
+  await room.webSocketMessage(creator.server, binary(7));
+  await sleep(25);
+  const afterOversized = counts();
+  check('oversized sticky binary targets drop instead of broadcasting', afterOversized[0] === afterMissing[0] && afterOversized[1] === afterMissing[1], JSON.stringify({ afterMissing, afterOversized }));
+  creator.close();
+  first.close();
+  second.close();
 }
 
 async function runGapFanoutStorage() {
@@ -2947,6 +3013,7 @@ await runGraceReclaim();
 await runConnectionReclaims();
 await runGaplessRelay();
 await runRoomV2CredentialEnrollment();
+await runStickyBinaryTargets();
 await runGapFanoutStorage();
 await runGapEvictionRejoin();
 await runRegistry();

@@ -91,6 +91,39 @@ try {
   assert.equal(sent.length, 5, 'target capability must reset on reconnect');
   console.log('PASS relay recipient: targeted text, adjacent binary target hint, unchanged legacy bytes');
 
+  const stickyTransport = new CloudflareSocket('http://localhost:8787');
+  const stickySent = [];
+  stickyTransport.openRoom = async () => ({ readyState: 1, bufferedAmount: 0, send: data => stickySent.push(data) });
+  const hintCount = (fromIndex) => stickySent.slice(fromIndex).filter(frame => {
+    if (typeof frame !== 'string') return false;
+    try { return JSON.parse(frame).event === 'relay_binary_target'; } catch { return false; }
+  }).length;
+  stickyTransport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true } }));
+  let sentFrom = stickySent.length;
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  assert.equal(hintCount(sentFrom), 2, 'a Worker without sticky capability still gets one hint per frame');
+  stickyTransport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, stickyBinaryTargets: true } }));
+  sentFrom = stickySent.length;
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  assert.equal(hintCount(sentFrom), 1, 'sticky-capable relay sends one hint for a contiguous recipient run');
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-two', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-two', data: raw });
+  assert.equal(hintCount(sentFrom), 2, 'switching sticky recipients sends exactly one new hint');
+  await stickyTransport.sendRelay({ roomId: 'room', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', data: raw });
+  assert.equal(hintCount(sentFrom), 3, 'returning to broadcast sends exactly one explicit empty target');
+  const broadcastHints = stickySent.slice(sentFrom).filter(frame => typeof frame === 'string').map(frame => JSON.parse(frame));
+  assert.equal(broadcastHints.at(-1).payload.to, null, 'the broadcast transition clears the sticky recipient');
+  stickyTransport.closeWs();
+  stickyTransport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, stickyBinaryTargets: true } }));
+  sentFrom = stickySent.length;
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  assert.equal(hintCount(sentFrom), 1, 'sticky target memory resets with the room socket');
+  stickyTransport.destroy();
+  console.log('PASS sticky relay recipient: capability-compatible transition hints');
+
   const NativeWebSocket = globalThis.WebSocket;
   const roomSockets = [];
   let failedRoomDials = 0;
