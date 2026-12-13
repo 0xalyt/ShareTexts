@@ -14,6 +14,7 @@
  */
 
 import type { I18nApi } from './i18n';
+import type { Attachment, RecipientTransfer } from '../types';
 
 /** One timestamped byte sample of progress. */
 interface Sample {
@@ -100,6 +101,68 @@ export function speedTrackerFor(id: string, totalBytes: number): SpeedTracker {
 
 export function dropSpeedTracker(id: string) {
   trackers.delete(id);
+}
+
+interface SpeedLeg {
+  id: string;
+  progress: number;
+  size: number;
+}
+
+const unfinishedRecipientStates = new Set<RecipientTransfer['state']>(['pending', 'waiting', 'sending', 'paused']);
+
+/**
+ * Resolve the transfer ids a card is actually moving under. Fan-out sends
+ * keep one logical attachment id but give every recipient a fresh wire id;
+ * the rolling trackers are keyed by those wire ids. In All devices the
+ * readout aggregates every unfinished copy; a focused device tab narrows it
+ * to that device. Classic one-to-one transfers keep their original id.
+ */
+export function transferSpeedLegs(attachment: Attachment, activeDeviceId?: string | null): SpeedLeg[] {
+  const fallback = [{ id: attachment.id, progress: attachment.progress ?? 0, size: attachment.size }];
+  if (!attachment.transferIds) return fallback;
+  const recipients = attachment.recipients ?? [];
+  const unfinished = recipients.filter(row => unfinishedRecipientStates.has(row.state));
+  const scoped = activeDeviceId
+    ? unfinished.filter(row => row.recipientId === activeDeviceId)
+    : unfinished;
+  const seen = new Set<string>();
+  const legs: SpeedLeg[] = [];
+  for (const row of scoped) {
+    const id = attachment.transferIds[row.recipientId];
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    legs.push({ id, progress: row.progress ?? attachment.progress ?? 0, size: attachment.size });
+  }
+  if (legs.length || recipients.length) return legs;
+  for (const [recipientId, id] of Object.entries(attachment.transferIds)) {
+    if (seen.has(id)) continue;
+    const row = recipients.find(item => item.recipientId === recipientId);
+    seen.add(id);
+    legs.push({ id, progress: row?.progress ?? attachment.progress ?? 0, size: attachment.size });
+  }
+  return legs.length ? legs : fallback;
+}
+
+/** Sum live throughput across transfer legs and estimate total remaining work. */
+export function combinedTransferSpeed(
+  legs: SpeedLeg[],
+  readingFor: (id: string) => SpeedReading | null,
+): SpeedReading | null {
+  let bytesPerSec = 0;
+  for (const leg of legs) {
+    const reading = readingFor(leg.id);
+    if (reading && reading.bytesPerSec > 0) bytesPerSec += reading.bytesPerSec;
+  }
+  if (bytesPerSec <= 0) return null;
+  const remaining = legs.reduce((sum, leg) => {
+    const progress = Math.max(0, Math.min(1, leg.progress));
+    return sum + Math.max(0, leg.size * (1 - progress));
+  }, 0);
+  return {
+    bytesPerSec,
+    etaSec: remaining > 0 ? Math.ceil(remaining / bytesPerSec) : null,
+  };
 }
 
 /** Format bytes/sec for UI: "42.7 MB/s". */

@@ -12,7 +12,7 @@ import { createPortal } from 'react-dom';
 import { motion } from 'motion/react';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useSession } from '../lib/SessionContext';
-import { formatSpeed, formatEta } from '../lib/speedEngine';
+import { formatSpeed, formatEta, transferSpeedLegs, combinedTransferSpeed } from '../lib/speedEngine';
 import { renderRichText } from '../lib/richText';
 import { messageState, isFailed, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
 import { MessageActions } from './MessageActions';
@@ -1192,7 +1192,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               >
                 <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
               </div>
-              {liveTransfer && <LiveSpeed transferId={a.id} />}
+              {liveTransfer && <LiveSpeed attachment={a} activeDeviceId={activeDeviceId} />}
             </div>
           )}
         </div>
@@ -1220,7 +1220,7 @@ function ProgressState({ attachment: a, isMe, peerName, synced }: { attachment: 
 
 /** Live speed readout under the progress bar — rolling-window throughput
  *  plus ETA, rendered only while bytes are actually moving. */
-function LiveSpeed({ transferId }: { transferId: string }) {
+function LiveSpeed({ attachment, activeDeviceId }: { attachment: Attachment; activeDeviceId: string | null }) {
   const { transferSpeedFor } = useSession();
   const { t } = useI18n();
   const [, force] = useState(0);
@@ -1228,7 +1228,7 @@ function LiveSpeed({ transferId }: { transferId: string }) {
     const iv = setInterval(() => force(n => n + 1), 500);
     return () => clearInterval(iv);
   }, []);
-  const speed = transferSpeedFor(transferId);
+  const speed = combinedTransferSpeed(transferSpeedLegs(attachment, activeDeviceId), transferSpeedFor);
   if (!speed || speed.bytesPerSec <= 0) return null;
   const txt = formatSpeed(speed.bytesPerSec);
   const eta = formatEta(speed.etaSec, t);

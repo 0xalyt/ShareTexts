@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 // Exercise the real engine with synchronous React refs and an in-memory
 // IndexedDB boundary. No browser, signaling service, or real sockets.
 const bundle = await build({
-  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc'; export { messageState } from './src/lib/itemState'; export { roomRoster } from './src/lib/roomRoster';", resolveDir: process.cwd() },
+  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc'; export { messageState } from './src/lib/itemState'; export { roomRoster } from './src/lib/roomRoster'; export { transferSpeedLegs, combinedTransferSpeed } from './src/lib/speedEngine';", resolveDir: process.cwd() },
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
   bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
@@ -33,7 +33,7 @@ const bundle = await build({
         + 'export const sweepExpiredOpfsReceiveStates=async()=>{};' }));
   } }],
 });
-const { useMessageEngine, TransferInterruptedError, messageState, roomRoster } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { useMessageEngine, TransferInterruptedError, messageState, roomRoster, transferSpeedLegs, combinedTransferSpeed } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 globalThis.__sendables = new Map();
 const peer = id => ({
   boundId: id, frames: [], bytes: [], reactions: [],
@@ -62,6 +62,25 @@ const engine = (classic = false, recipientIds = ['tablet']) => {
   instance.wirePeerHandlers(laptop); instance.wirePeerHandlers(tablet);
   return instance;
 };
+const fanoutSpeedAttachment = {
+  id: 'logical-share', size: 1000, progress: 0.625,
+  recipients: [
+    { recipientId: 'laptop', state: 'sent', progress: 1 },
+    { recipientId: 'tablet', state: 'sending', progress: 0.25 },
+  ],
+  transferIds: { laptop: 'wire-laptop', tablet: 'wire-tablet' },
+};
+assert.deepEqual(transferSpeedLegs(fanoutSpeedAttachment, null).map(leg => leg.id), ['wire-tablet'], 'the room-wide readout must use only unfinished wire legs');
+assert.deepEqual(transferSpeedLegs(fanoutSpeedAttachment, 'tablet').map(leg => leg.id), ['wire-tablet'], 'a focused moving device must use its own wire id');
+assert.deepEqual(transferSpeedLegs(fanoutSpeedAttachment, 'laptop'), [], 'a focused completed device must not inherit a neighbour’s speed');
+const aggregate = combinedTransferSpeed([
+  { id: 'a', progress: 0.5, size: 1000 },
+  { id: 'b', progress: 0.25, size: 1000 },
+], id => ({ bytesPerSec: id === 'a' ? 100 : 300, etaSec: null }));
+assert.equal(aggregate.bytesPerSec, 400, 'fan-out throughput must sum simultaneous wire legs');
+assert.equal(aggregate.etaSec, 4, 'fan-out ETA must cover all unfinished byte copies');
+console.log('PASS fan-out speed legs stay scoped to their recipient wire ids');
+
 const file = new File(['only for tablet'], 'private.txt', { type: 'text/plain' });
 const attachment = { id: crypto.randomUUID(), type: 'file', name: file.name, size: file.size, mimeType: file.type };
 let current = engine();
