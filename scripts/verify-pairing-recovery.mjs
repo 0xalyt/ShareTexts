@@ -29,11 +29,17 @@ try {
     await inputs.first().evaluate((input, text) => {
       const data = new DataTransfer();
       data.setData('text', `${text.slice(0, 3)}-${text.slice(3)}`);
-      input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, clipboardData: data }));
+      // Firefox drops data passed to a synthetic ClipboardEvent constructor.
+      // Supply the clipboard payload directly, without browser permissions.
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: data });
+      input.dispatchEvent(event);
     }, wrong);
     try { await receiver.getByTestId('receive-field-error').waitFor(); }
-    catch (error) { console.error({ lookups, joins }); throw error; }
+    catch (error) { console.error({ lookups, joins, errors, inputs: await inputs.evaluateAll(els => els.map(el => el.value)) }); throw error; }
     assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), wrong, 'rejection preserves the code for comparison');
+    // Focus is restored by an effect after the error has rendered.
+    await receiver.waitForFunction(() => document.activeElement === document.querySelector('[data-testid="join-code-input"] input'), null, { timeout: 5000 });
     assert.ok(await inputs.first().evaluate(el => el === document.activeElement), 'rejection focuses the first digit');
     const retry = receiver.getByTestId('receive-join');
     assert.ok(await retry.isEnabled(), 'the retained code has a reachable retry');
@@ -57,6 +63,7 @@ try {
       console.error({ lookups, joins, correctedCodeMatches: (await inputs.evaluateAll(els => els.map(el => el.value))).join('') === code });
       throw error;
     }
+    assert.ok(lookups.includes(428), 'the actual Worker challenge was solved, not bypassed');
     assert.deepEqual(errors, [], 'no page errors');
     assert.ok(await receiver.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
     console.log(`PASS pairing recovery ${width}px ${colorScheme} ${reducedMotion}`);
