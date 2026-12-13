@@ -11,14 +11,14 @@ import { pureLinkUrl } from './linkUrl';
  *     works between app versions, between a phone and a laptop, and in the
  *     Temporary Space (which stores text as text).
  *   · Nothing is ever rendered as HTML. Every node below is a React element
- *     from an allowlist (strong/em/code/s/a/ul/li) — there is no
+ *     from an allowlist (strong/em/code/s/a/ul/li/blockquote) — there is no
  *     dangerouslySetInnerHTML anywhere in this path, so a message cannot
  *     inject markup, a script, or an event handler.
  *   · URLs go through the same sanitizeUrl() the rest of the app uses, so
  *     only http/https links become anchors.
  *
  * The subset: **bold**, *italic*, `code`, ~~strike~~, [text](https://url),
- * and "- " bullet lines. Deliberately NOT supported: underscores as emphasis
+ * "- " bullet lines, and "> " quotes. Deliberately NOT supported: underscores as emphasis
  * (they live in snake_case and filenames), inline HTML, images, tables —
  * features that would either surprise a reader or need a real editor.
  *
@@ -40,7 +40,7 @@ const MARKERS: Record<Exclude<FormatKind, 'list'>, string> = {
 /** Does this text contain anything the renderer would change? */
 export function hasRichMarkup(text: string): boolean {
   if (!text) return false;
-  return /\*\*|~~|`|\[[^\]\n]+\]\(|(^|\n)\s*[-•]\s+|(^|\n)>|\*(?=\S)[^*\n]*\S\*/.test(text);
+  return /\*\*|~~|`|\[[^\]\n]+\]\(|(^|\n)\s*[-•]\s+|(^|\n)> |\*(?=\S)[^*\n]*\S\*/.test(text);
 }
 
 type Node = React.ReactNode;
@@ -144,7 +144,7 @@ export function renderRichText(text: string, keyBase = 'rt'): Node {
 
   lines.forEach((line, i) => {
     // Nested reply context is flattened, not recursively parsed from peers.
-    const quote = line.match(/^(?:> ?)+(.*)$/);
+    const quote = line.match(/^(?:> )+(.*)$/);
     if (quote) {
       flushBullets(i);
       quotes.push(quote[1]);

@@ -5,7 +5,7 @@ import { I18nProvider } from '../src/lib/i18n';
 import { RoomItemHeader } from '../src/components/RoomItemHeader';
 import { dateKeyOf, roomMessageGroups } from '../src/lib/roomMessageGroups';
 import type { ChatMessage } from '../src/types';
-import { renderRichText } from '../src/lib/richText';
+import { hasRichMarkup, renderRichText } from '../src/lib/richText';
 import { roomReplyQuote } from '../src/lib/roomSurface';
 
 const item: ChatMessage = { id: 'one', sender: 'partner', timestamp: 0, text: 'Hello' };
@@ -36,6 +36,12 @@ assert.ok(longLinkQuote.endsWith('…'), 'The long-link fixture is an excerpt, n
 const longLinkMarkup = renderToStaticMarkup(createElement('div', null, renderRichText(longLinkQuote)));
 assert.doesNotMatch(longLinkMarkup, /href=/, 'An excerpted quoted URL stays inert instead of inventing a different destination');
 assert.match(longLinkMarkup, /…<\/blockquote>/, 'The unchanged plain-text excerpt remains readable');
+const operatorMarkup = renderToStaticMarkup(createElement('div', null, renderRichText('>= 500\n>> 2\n>literal\n\n**Limit**')));
+assert.match(operatorMarkup, /&gt;= 500\n&gt;&gt; 2\n&gt;literal/, 'Comparison, bit-shift and literal greater-than prefixes keep their operators');
+assert.doesNotMatch(operatorMarkup, /<blockquote/, 'A greater-than character without a following space is not reply syntax');
+assert.equal(hasRichMarkup('>= 500\n>> 2\n>literal'), false, 'Markup detection uses the same explicit quote prefix');
+const quotedOperator = renderToStaticMarkup(createElement('div', null, renderRichText('> >= 500')));
+assert.match(quotedOperator, /<blockquote\b[^>]*>&gt;= 500<\/blockquote>/, 'A real quote preserves an operator inside it');
 assert.doesNotMatch(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\njavascript:alert(1)'))), /href=/, 'Reply links keep the HTTP(S) allowlist');
 assert.match(renderToStaticMarkup(createElement('div', null, renderRichText('> Hello\n\nwww.example.org'))), /href="https:\/\/www.example.org/, 'www reply links use the existing HTTPS policy');
 console.log('PASS room surface: safe untrusted dates and openable quoted replies');
