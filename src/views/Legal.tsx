@@ -102,7 +102,7 @@ export function Legal({ page }: { page: LegalPage }) {
           <p className="reading-eyebrow">ShareTexts <span aria-hidden>/</span> {isPrivacy ? 'Your privacy' : 'The ground rules'}</p>
           <h1>{title}</h1>
           <p>{isPrivacy ? 'What is shared, what is stored, and what you can control.' : 'Your content, your responsibilities, and the limits of the service.'}</p>
-          <div className="legal-meta"><span>Updated November 2026</span><span>Written in plain language</span></div>
+          <div className="legal-meta"><span>{isPrivacy ? 'Updated December 2026' : 'Updated November 2026'}</span><span>Written in plain language</span></div>
         </div>
         <div className="reading-layout legal-layout">
           <nav className="reading-sidebar legal-sidebar" aria-label="On this page">

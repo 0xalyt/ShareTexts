@@ -94,7 +94,8 @@
     "verify:zk": "node scripts/verify-zero-knowledge.mjs",
     "verify:history-sync": "node scripts/verify-history-sync.mjs",
     "verify:stay": "node scripts/verify-browser.mjs stay-continuity,stay-toggle-truth",
-    "verify:quickshare-package": "node scripts/verify-quickshare-package.mjs"
+    "verify:quickshare-package": "node scripts/verify-quickshare-package.mjs",
+    "insights": "node scripts/insights-report.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",

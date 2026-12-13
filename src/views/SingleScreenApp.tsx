@@ -265,6 +265,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [isCreating, setIsCreating] = useState(false);
   useEffect(() => {
     if (panelMode === 'sending' && session.secret) productEvent('product.code_shown');
+    void import('../lib/insights').then(m => m.noteInsightStage(panelMode)).catch(() => {});
   }, [panelMode, session.secret]);
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -391,6 +392,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [showQRScan, setShowQRScan] = useState(false);
   const returnToCodeRef = useRef(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  useEffect(() => {
+    if (joinError) void import('../lib/insights').then(m => m.noteInsightAction('code_error')).catch(() => {});
+  }, [joinError]);
+  useEffect(() => {
+    if (nearbySheet) void import('../lib/insights').then(m => m.noteInsightAction('nearby')).catch(() => {});
+  }, [nearbySheet]);
+  useEffect(() => {
+    if (spaceSheet) void import('../lib/insights').then(m => m.noteInsightAction('space')).catch(() => {});
+  }, [spaceSheet]);
+  useEffect(() => {
+    if (hopSheet) void import('../lib/insights').then(m => m.noteInsightAction('hop')).catch(() => {});
+  }, [hopSheet]);
   const [isJoining, setIsJoining] = useState(false);
   // ACCEPTED BEAT: the server said yes — hold the code capsule green for a
   // moment before the connecting panel takes over. The delay is the

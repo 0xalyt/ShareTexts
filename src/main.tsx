@@ -17,6 +17,8 @@ import './styles/apple-dna.css';
 // for the privacy contract — event names only, no payloads, whitelist both ends).
 (window as unknown as { __stSignalingHttpBase?: () => string | null }).__stSignalingHttpBase = signalingHttpBaseForTelemetry;
 productEvent('product.page_view');
+// Load the privacy-safe insights collector off the critical first-paint path.
+void import('./lib/insights').then(m => m.initInsights()).catch(() => {});
 
 // Lifecycle diagnostics for the signaling/transfer journey — read them via
 // window.__sharetextDiag.snapshot() when a connect or transfer fails.
