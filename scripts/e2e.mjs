@@ -39,8 +39,9 @@ async function main() {
   const artifacts = browserDiagnostics(browser, 'e2e');
   try {
   await verifySpaceCreate(browser);
-  const ctxA = await artifacts.newContext();
-  const ctxB = await artifacts.newContext();
+  // A service-worker-controlled page can bypass Playwright's preview fixture route in WebKit.
+  const ctxA = await artifacts.newContext({ serviceWorkers: 'block' });
+  const ctxB = await artifacts.newContext({ serviceWorkers: 'block' });
   const ctxC = await artifacts.newContext();
   const A = await ctxA.newPage();
   const B = await ctxB.newPage();

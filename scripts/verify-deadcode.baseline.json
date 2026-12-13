@@ -566,9 +566,6 @@
         "ITEM_STATE_FAILED",
         "showsStateWord"
       ],
-      "src/lib/linkPreview.ts": [
-        "resetLinkPreviews"
-      ],
       "src/lib/motion/tokens.ts": [
         "STAGGER_STEP"
       ],
