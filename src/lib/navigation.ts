@@ -32,11 +32,23 @@ export function isInAppRoute(pathname: string): boolean {
 
 export function navigateInApp(target: string): void {
   if (typeof window === 'undefined') return;
-  const current = window.location.pathname + window.location.search + window.location.hash;
+  const prevHref = window.location.href;
+  const prevPathname = window.location.pathname;
+  const prevHash = window.location.hash;
+  const current = prevPathname + window.location.search + prevHash;
   if (target !== current) {
     window.history.pushState({}, '', target);
   }
   window.dispatchEvent(new Event('st:navigate'));
+  // history.pushState never fires hashchange; notify hash-driven views
+  // (such as Docs chapters) when navigating on the same pathname clears or
+  // changes the URL fragment.
+  if (window.location.pathname === prevPathname && window.location.hash !== prevHash) {
+    const hashEvent = typeof HashChangeEvent === 'function'
+      ? new HashChangeEvent('hashchange', { oldURL: prevHref, newURL: window.location.href })
+      : new Event('hashchange');
+    window.dispatchEvent(hashEvent);
+  }
   if (!target.includes('#')) {
     window.scrollTo?.(0, 0);
   }
