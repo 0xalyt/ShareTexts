@@ -16,7 +16,7 @@
   "counts": {
     "files": 176,
     "exports": 301,
-    "types": 54,
+    "types": 53,
     "duplicates": 36
   },
   "issues": {
@@ -820,7 +820,6 @@
         "SpaceCapabilities"
       ],
       "src/lib/space/types.ts": [
-        "SpaceCreds",
         "SpaceItemKind",
         "SpaceMember"
       ],

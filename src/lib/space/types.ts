@@ -46,8 +46,13 @@ export interface SpaceSnapshot {
 
 export interface CreateResult {
   spaceId: string;
-  token: string;
+  /** Present for v1 Spaces; omitted by the server for v2 Spaces. */
+  token?: string;
   manageKey?: string;
+  /** 2 for capability-enrolled device-key Spaces; absent or 1 for legacy v1. */
+  credentialVersion?: 1 | 2;
+  /** Client-generated v2 enrolment secret placed only in the share link fragment. */
+  inviteSecret?: string;
   name: string;
   /** The space's human code (F21) — chosen by the creator or generated
    *  server-side. Always present in modern responses; optional in the type
@@ -60,15 +65,19 @@ export interface CreateResult {
   participantId: string;
 }
 
-/** What the device keeps locally per space. The access token is the share
- *  secret — presence here means "this device was invited". */
+/** What the device keeps locally per space. V1 stores the shared bearer token;
+ *  v2 stores only device membership metadata and the optional shareable invite
+ *  link secret (the private signing key lives in IndexedDB). */
 export interface SpaceCreds {
-  spaceId: string;
+  v?: 1 | 2;
+  spaceId?: string;
   token: string;
   manageKey?: string;
+  isCreator?: boolean;
+  deviceId?: string;
+  inviteSecret?: string;
   name: string;
   expiresAt: number;
-  isCreator: boolean;
   lastOpen: number;
 }
 

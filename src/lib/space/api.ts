@@ -1,11 +1,12 @@
 /**
- * Space API client (F14) — thin fetch wrapper over the Temporary Space REST
- * contract, plus the device's local credential store.
+ * Space API client (F14 / Space credential v2) — fetch wrapper over the
+ * Temporary Space REST contract, plus the device's local credential store.
  *
- * Credential model: the access token is the share secret. Each device keeps
- * { token, manageKey? } in localStorage; requests present it via Bearer auth.
- * A stable deviceKey (random, per device, NOT a secret) scopes the server's
- * participant id so two devices sharing one link are two members.
+ * Supports both credential versions seamlessly:
+ *   · v2 (all newly created Spaces): per-device non-extractable ECDSA P-256
+ *     signing key in IndexedDB; enrolment via invite link or human code;
+ *     every authenticated REST call is signed with x-st-device/time/nonce/sig.
+ *   · v1 (existing Spaces): shared Bearer token + optional creator manageKey.
  */
 
 import { SPACE_CREDS_KEY, SPACE_DEVICE_KEY, spaceShareLink, parseSpaceShare } from './constants';
@@ -13,10 +14,22 @@ import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
 import { hexOf } from '../binaryUtils';
 import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
-import type { CreateResult, FileInitResult, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
+import type { CreateResult, FileInitResult, SpaceCreds, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
+
+type SpaceKeysModule = typeof import('./keys');
+let keysModPromise: Promise<SpaceKeysModule> | null = null;
+function loadSpaceKeys(): Promise<SpaceKeysModule> {
+  if (!keysModPromise) keysModPromise = import('./keys');
+  return keysModPromise;
+}
+
+function isSpaceV2Supported(): boolean {
+  return typeof globalThis.crypto?.subtle?.generateKey === 'function';
+}
 
 /** Per-space human code, remembered so the creator can re-show it. */
 const SPACE_CODE_KEY = 'sharetext.space.code.';
+const UTF8 = new TextEncoder();
 
 /** The code a device knows for a space, if any. */
 export function localCode(spaceId: string): string | null {
@@ -27,7 +40,7 @@ export { spaceShareLink, parseSpaceShare };
 
 // ── device identity ───────────────────────────────────────────────────────
 
-/** Stable per-device seed used only to scope the participant id. */
+/** Stable per-device seed used only to scope the v1 participant id. */
 export function spaceDeviceKey(): string {
   try {
     let k = localStorage.getItem(SPACE_DEVICE_KEY);
@@ -44,7 +57,7 @@ export function spaceDeviceKey(): string {
 }
 
 /** Display name sent with membership writes (reuses live-room device names). */
-function deviceName(): string {
+export function spaceDeviceName(): string {
   try {
     const raw = localStorage.getItem(DEVICE_NAME_KEY);
     if (raw) return raw.slice(0, 40);
@@ -54,7 +67,7 @@ function deviceName(): string {
 
 // ── local credential store ────────────────────────────────────────────────
 
-interface CredMap { [spaceId: string]: { token: string; manageKey?: string; name: string; expiresAt: number; lastOpen: number } }
+interface CredMap { [spaceId: string]: SpaceCreds }
 
 function readCreds(): CredMap {
   try {
@@ -69,8 +82,12 @@ function writeCreds(map: CredMap): void {
   try { localStorage.setItem(SPACE_CREDS_KEY, JSON.stringify(map)); } catch { /* private mode */ }
 }
 
+export function isV2Creds(creds: Pick<SpaceCreds, 'v'> | null | undefined): boolean {
+  return creds?.v === 2;
+}
+
 /** Credentials the device holds for a space, if any. */
-export function localCreds(spaceId: string): { token: string; manageKey?: string; name: string; expiresAt: number } | null {
+export function localCreds(spaceId: string): SpaceCreds | null {
   const rec = readCreds()[spaceId];
   if (!rec) return null;
   if (Date.now() >= rec.expiresAt) return null; // expired locally too
@@ -78,17 +95,25 @@ export function localCreds(spaceId: string): { token: string; manageKey?: string
 }
 
 /** Remember credentials after create/join. Prunes expired entries on write. */
-function saveCreds(spaceId: string, rec: { token: string; manageKey?: string; name: string; expiresAt: number }): void {
+function saveCreds(
+  spaceId: string,
+  rec: Omit<SpaceCreds, 'lastOpen' | 'spaceId'> & { replaceInviteSecret?: boolean },
+): void {
   const map = readCreds();
   // Prune: drop everything that expired more than a day ago.
   for (const [id, r] of Object.entries(map)) {
     if (Date.now() - r.expiresAt > 24 * 3600_000) delete map[id];
   }
-  // A plain join (link, refresh, rejoin) carries no manage key — it must
-  // not ERASE one this device already holds: the creator's "Close now"
-  // (and the whole close lifecycle) lives in that field.
   const prev = map[spaceId];
-  map[spaceId] = { ...rec, manageKey: rec.manageKey ?? prev?.manageKey, lastOpen: Date.now() };
+  const { replaceInviteSecret, ...rest } = rec;
+  map[spaceId] = {
+    ...rest,
+    manageKey: rest.manageKey ?? prev?.manageKey,
+    inviteSecret: replaceInviteSecret ? rest.inviteSecret : (rest.inviteSecret ?? prev?.inviteSecret),
+    isCreator: rest.isCreator ?? prev?.isCreator,
+    deviceId: rest.deviceId ?? prev?.deviceId,
+    lastOpen: Date.now(),
+  };
   writeCreds(map);
 }
 
@@ -99,7 +124,12 @@ export function recentSpaces(): Array<{ spaceId: string; name: string; expiresAt
     .filter(([, r]) => Date.now() < r.expiresAt)
     .sort((a, b) => b[1].lastOpen - a[1].lastOpen)
     .slice(0, 3)
-    .map(([spaceId, r]) => ({ spaceId, name: r.name, expiresAt: r.expiresAt, isCreator: !!r.manageKey }));
+    .map(([spaceId, r]) => ({
+      spaceId,
+      name: r.name,
+      expiresAt: r.expiresAt,
+      isCreator: r.v === 2 ? !!r.isCreator : !!r.manageKey,
+    }));
 }
 
 export function forgetSpace(spaceId: string): void {
@@ -110,9 +140,9 @@ export function forgetSpace(spaceId: string): void {
 
 // ── request plumbing ──────────────────────────────────────────────────────
 
-/** Auth + identity headers for raw fetches (uploads, downloads). */
-export function headers(token: string | null): Record<string, string> {
-  const h: Record<string, string> = { 'x-device-key': spaceDeviceKey(), 'x-device-name': deviceName() };
+/** Auth + identity headers for v1 fetches and unauthenticated enrolment calls. */
+function headers(token: string | null): Record<string, string> {
+  const h: Record<string, string> = { 'x-device-key': spaceDeviceKey(), 'x-device-name': spaceDeviceName() };
   if (token) h.authorization = `Bearer ${token}`;
   return h;
 }
@@ -135,16 +165,6 @@ async function readError(res: Response): Promise<never> {
   }
 }
 
-async function jsonFetch<T>(path: string, init: RequestInit & { token?: string | null } = {}): Promise<T> {
-  const { token, ...rest } = init;
-  const res = await fetch(path, {
-    ...rest,
-    headers: { ...headers(token ?? null), ...(rest.headers as Record<string, string> | undefined) },
-  });
-  if (!res.ok) await readError(res);
-  return res.json() as Promise<T>;
-}
-
 /** Base URL for space REST calls: same origin in dev/self-hosted; the active
  *  worker base on the Cloudflare transport (shares the endpoint probe). */
 export function spaceApiBase(): string {
@@ -153,6 +173,97 @@ export function spaceApiBase(): string {
   } catch {
     return '';
   }
+}
+
+export interface SpaceFetchOptions {
+  method?: string;
+  body?: BodyInit | null;
+  contentType?: string;
+  /** Streaming PUTs (direct / multipart part) sign the empty-body digest. */
+  streaming?: boolean;
+  /** For v1 spaces, prefer manageKey over member token (delete/close). */
+  preferManage?: boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * Perform an authenticated request to `/space/<spaceId><tail>` using either
+ * v2 ECDSA request signatures (with automatic one-shot STALE clock-skew and
+ * REPLAY nonce retries) or v1 Bearer credentials.
+ */
+export async function spaceFetch(
+  spaceId: string,
+  tail: string,
+  opts: SpaceFetchOptions = {},
+): Promise<Response> {
+  const creds = localCreds(spaceId);
+  if (!creds) throw new SpaceApiError(401, 'No access');
+  const base = spaceApiBase();
+  const method = (opts.method || 'GET').toUpperCase();
+  const path = `/space/${spaceId}${tail}`;
+
+  if (creds.v !== 2) {
+    const token = opts.preferManage ? (creds.manageKey || creds.token) : creds.token;
+    const h: Record<string, string> = { ...headers(token) };
+    if (opts.contentType) h['content-type'] = opts.contentType;
+    return fetch(`${base}${path}`, {
+      method,
+      headers: h,
+      body: opts.body,
+      signal: opts.signal,
+    });
+  }
+
+  let bodyBytes: Uint8Array | null = null;
+  if (!opts.streaming && method !== 'GET' && method !== 'HEAD' && method !== 'DELETE') {
+    if (typeof opts.body === 'string') bodyBytes = UTF8.encode(opts.body);
+    else if (opts.body instanceof Uint8Array) bodyBytes = opts.body;
+  }
+
+  const { adjustSpaceClock, signSpaceRestHeaders } = await loadSpaceKeys();
+  let retriedStale = false;
+  let retriedReplay = false;
+  for (;;) {
+    const signed = await signSpaceRestHeaders({
+      method,
+      path,
+      bodyBytes,
+      deviceName: spaceDeviceName(),
+    });
+    if (opts.contentType) signed['content-type'] = opts.contentType;
+    const res = await fetch(`${base}${path}`, {
+      method,
+      headers: signed,
+      body: opts.body,
+      signal: opts.signal,
+    });
+    if (res.status === 401 && !retriedStale) {
+      const data = await res.clone().json().catch(() => null) as { error?: string; now?: number } | null;
+      if (data?.error === 'STALE' && typeof data.now === 'number') {
+        adjustSpaceClock(data.now);
+        retriedStale = true;
+        continue;
+      }
+    }
+    if (res.status === 409 && !retriedReplay) {
+      const data = await res.clone().json().catch(() => null) as { error?: string } | null;
+      if (data?.error === 'REPLAY') {
+        retriedReplay = true;
+        continue;
+      }
+    }
+    return res;
+  }
+}
+
+async function spaceJsonFetch<T>(
+  spaceId: string,
+  tail: string,
+  opts: SpaceFetchOptions = {},
+): Promise<T> {
+  const res = await spaceFetch(spaceId, tail, opts);
+  if (!res.ok) await readError(res);
+  return res.json() as Promise<T>;
 }
 
 // ── create / join ─────────────────────────────────────────────────────────
@@ -165,20 +276,58 @@ function newSpaceId(): string {
 export async function createSpace(opts: { name?: string; durationMs: number; code?: string; manage?: boolean }): Promise<CreateResult> {
   const spaceId = newSpaceId();
   const base = spaceApiBase();
+  const useV2 = isSpaceV2Supported();
+  let inviteSecret: string | undefined;
+  let identity: { deviceId: string; signPub: string } | null = null;
+  let payload: Record<string, unknown> = {
+    name: opts.name || undefined,
+    durationMs: opts.durationMs,
+    code: opts.code || undefined,
+  };
+
+  if (useV2) {
+    const { getSpaceIdentity, newSpaceInviteSecret, sha256Utf8Hex } = await loadSpaceKeys();
+    identity = await getSpaceIdentity();
+    inviteSecret = newSpaceInviteSecret();
+    const inviteHash = await sha256Utf8Hex(inviteSecret);
+    payload = {
+      ...payload,
+      v: 2,
+      inviteHash,
+      signPub: identity.signPub,
+    };
+  }
+
   const res = await fetch(`${base}/space/${spaceId}/create`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers(null) },
-    body: JSON.stringify({ name: opts.name || undefined, durationMs: opts.durationMs, code: opts.code || undefined }),
+    body: JSON.stringify(payload),
   });
   if (!res.ok) await readError(res);
   const out = (await res.json()) as CreateResult;
-  // A 200 with the wrong shape (e.g. a generic index/fallback response from
-  // a stale Worker) is a server failure, not a space: never navigate to
-  // "/space/undefined" or persist empty credentials.
+
+  if (out?.credentialVersion === 2 && typeof out.spaceId === 'string' && identity && inviteSecret) {
+    saveCreds(out.spaceId, {
+      v: 2,
+      token: '',
+      isCreator: true,
+      deviceId: identity.deviceId,
+      inviteSecret,
+      replaceInviteSecret: true,
+      name: out.name,
+      expiresAt: out.expiresAt,
+    });
+    if (out.code) {
+      try { localStorage.setItem(SPACE_CODE_KEY + out.spaceId, out.code); } catch { /* private mode */ }
+    }
+    return { ...out, inviteSecret };
+  }
+
+  // Legacy v1 response fallback (or non-WebCrypto browser).
   if (typeof out?.spaceId !== 'string' || typeof out?.token !== 'string') {
     throw new SpaceApiError(502, 'The server gave an unexpected response. Try again in a moment.');
   }
-  saveCreds(out.spaceId, { token: out.token, manageKey: out.manageKey, name: out.name, expiresAt: out.expiresAt });
+  saveCreds(out.spaceId, { v: 1, token: out.token, manageKey: out.manageKey, name: out.name, expiresAt: out.expiresAt });
   if (out.code) {
     try { localStorage.setItem(SPACE_CODE_KEY + out.spaceId, out.code); } catch { /* private mode */ }
   }
@@ -196,99 +345,244 @@ export async function checkCode(code: string): Promise<{ available: boolean; sug
     throw new SpaceApiError(res.status, 'Request failed');
   }
   const out = (await res.json()) as { available?: unknown; suggestion?: string; reason?: string };
-  // The contract is { available: boolean, ... }. A 200 whose body lacks the
-  // field (a stale Worker answering with its generic index, a proxy error
-  // page) is a server failure — it must NOT be read as "taken", otherwise a
-  // deployment mismatch masquerades as a code collision while typing.
   if (typeof out?.available !== 'boolean') {
     throw new SpaceApiError(502, 'The server gave an unexpected response.');
   }
   return { available: out.available, suggestion: out.suggestion, reason: out.reason };
 }
 
-/** Join by human code (F21 primary path). Resolves the code server-side and
- *  hands back the same snapshot a link join produces, plus the spaceId and
- *  access token to keep locally. Server errors carry honest reasons:
- *  404 unknown/expired/closed (indistinguishable — no oracle), 429 rate. */
+/** Join by human code (F21 primary path). For v2 Spaces, enrols this device's
+ *  public signing key; for v1 Spaces, receives the shared token in
+ *  x-space-token as before. */
 export async function joinByCode(rawCode: string): Promise<{ snapshot: SpaceSnapshot; spaceId: string; token: string; code: string }> {
   const base = spaceApiBase();
+  const identity = isSpaceV2Supported() ? await (await loadSpaceKeys()).getSpaceIdentity() : null;
   const res = await fetch(`${base}/space/join-code`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers(null) },
-    body: JSON.stringify({ code: rawCode }),
+    body: JSON.stringify({ code: rawCode, ...(identity ? { signPub: identity.signPub } : {}) }),
   });
   if (!res.ok) await readError(res);
   const snapshot = (await res.json()) as SpaceSnapshot;
-  // Same wrong-shape guard as create: a fallback 200 is a server failure.
   if (typeof snapshot?.spaceId !== 'string') {
     throw new SpaceApiError(502, 'The server gave an unexpected response. Try again in a moment.');
   }
-  // The joining device proves itself with its OWN token — which the
-  // join-code handoff just supplied via the Authorization header echo.
-  // Recover it from the creds the join request just saved, or fall back to
-  // re-reading the response header the server sets.
-  const token = res.headers.get('x-space-token') || localCreds(snapshot.spaceId)?.token || '';
+  const headerToken = res.headers.get('x-space-token') || '';
   const code = normalizeSpaceCode(rawCode);
   try { localStorage.setItem(SPACE_CODE_KEY + snapshot.spaceId, code); } catch { /* private mode */ }
-  return { snapshot, spaceId: snapshot.spaceId, token, code };
+
+  if (headerToken) {
+    saveCreds(snapshot.spaceId, {
+      v: 1,
+      token: headerToken,
+      name: snapshot.name,
+      expiresAt: snapshot.expiresAt,
+    });
+    return { snapshot, spaceId: snapshot.spaceId, token: headerToken, code };
+  }
+
+  // V2 code join returns a snapshot with no x-space-token.
+  const prev = localCreds(snapshot.spaceId);
+  if (identity) {
+    saveCreds(snapshot.spaceId, {
+      v: 2,
+      token: '',
+      isCreator: snapshot.isCreator || (prev?.v === 2 ? !!prev.isCreator : false),
+      deviceId: identity.deviceId,
+      name: snapshot.name,
+      expiresAt: snapshot.expiresAt,
+    });
+    return { snapshot, spaceId: snapshot.spaceId, token: '', code };
+  }
+
+  const fallbackToken = prev?.token || '';
+  return { snapshot, spaceId: snapshot.spaceId, token: fallbackToken, code };
 }
 
-export async function joinSpace(spaceId: string, token: string): Promise<SpaceSnapshot> {
+async function joinV1(spaceId: string, token: string): Promise<SpaceSnapshot> {
   const base = spaceApiBase();
   const res = await fetch(`${base}/space/${spaceId}/join`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers(token) },
-    body: JSON.stringify({}),
+    body: '{}',
   });
   if (!res.ok) await readError(res);
   const out = (await res.json()) as SpaceSnapshot;
-  // Wrong-shape 200 (stale Worker fallback) is a server failure, not a space.
   if (typeof out?.spaceId !== 'string') {
     throw new SpaceApiError(502, 'The server gave an unexpected response. Try again in a moment.');
   }
-  saveCreds(spaceId, { token, name: out.name, expiresAt: out.expiresAt });
-  // The join answer carries the human code for every member now — remember it
-  // exactly like a typed-code join does, so the link-joiner's header chip and
-  // share sheet light up with the thing the share copy tells them to pass on.
+  saveCreds(spaceId, { v: 1, token, name: out.name, expiresAt: out.expiresAt });
   if (typeof out.code === 'string' && out.code) {
     try { localStorage.setItem(SPACE_CODE_KEY + out.spaceId, out.code); } catch { /* private mode */ }
   }
   return out;
 }
 
+export async function joinSpace(spaceId: string, token: string): Promise<SpaceSnapshot> {
+  const existing = localCreds(spaceId);
+
+  // Already-enrolled v2 device: authenticate with its signed key, never
+  // re-presenting the invite secret as a rejoin credential.
+  if (existing?.v === 2) {
+    const res = await spaceFetch(spaceId, '/join', {
+      method: 'POST',
+      contentType: 'application/json',
+      body: '{}',
+    });
+    if (res.ok) {
+      const out = (await res.json()) as SpaceSnapshot;
+      if (typeof out?.spaceId !== 'string') {
+        throw new SpaceApiError(502, 'The server gave an unexpected response. Try again in a moment.');
+      }
+      saveCreds(spaceId, {
+        v: 2,
+        token: '',
+        isCreator: !!out.isCreator,
+        deviceId: existing.deviceId,
+        inviteSecret: existing.inviteSecret || (out.isCreator ? token : undefined),
+        name: out.name,
+        expiresAt: out.expiresAt,
+      });
+      if (typeof out.code === 'string' && out.code) {
+        try { localStorage.setItem(SPACE_CODE_KEY + out.spaceId, out.code); } catch { /* private mode */ }
+      }
+      return out;
+    }
+    // If this device was removed or its key was cleared, a fresh link secret
+    // in the fragment can re-enrol it; otherwise surface the error honestly.
+    if (res.status !== 401 || !token) {
+      await readError(res);
+    }
+  }
+
+  // Known v1 space: go straight to v1 Bearer join.
+  if (existing && existing.v !== 2 && (token || existing.token)) {
+    return joinV1(spaceId, token || existing.token);
+  }
+
+  if (!token) throw new SpaceApiError(401, 'No access');
+
+  // New device arriving with a link fragment (#k=<secret>): try v2 enrolment
+  // first; on 401 (legacy v1 space), fall back cleanly to v1 Bearer join.
+  if (isSpaceV2Supported()) {
+    const base = spaceApiBase();
+    const { getSpaceIdentity } = await loadSpaceKeys();
+    const identity = await getSpaceIdentity();
+    const res = await fetch(`${base}/space/${spaceId}/v2/join`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers(null) },
+      body: JSON.stringify({ inviteSecret: token, signPub: identity.signPub }),
+    });
+    if (res.ok) {
+      const out = (await res.json()) as SpaceSnapshot;
+      if (typeof out?.spaceId !== 'string') {
+        throw new SpaceApiError(502, 'The server gave an unexpected response. Try again in a moment.');
+      }
+      saveCreds(spaceId, {
+        v: 2,
+        token: '',
+        isCreator: !!out.isCreator,
+        deviceId: identity.deviceId,
+        inviteSecret: out.isCreator ? token : undefined,
+        replaceInviteSecret: true,
+        name: out.name,
+        expiresAt: out.expiresAt,
+      });
+      if (typeof out.code === 'string' && out.code) {
+        try { localStorage.setItem(SPACE_CODE_KEY + out.spaceId, out.code); } catch { /* private mode */ }
+      }
+      return out;
+    }
+    if (res.status !== 401) {
+      await readError(res);
+    }
+  }
+
+  return joinV1(spaceId, token);
+}
+
+// ── creator controls (v2) ─────────────────────────────────────────────────
+
+/** Rotate the v2 invite link secret. Existing enrolled devices stay until removed. */
+export async function rotateSpaceInvite(spaceId: string): Promise<{ inviteSecret: string }> {
+  const creds = localCreds(spaceId);
+  if (!creds || creds.v !== 2 || !creds.isCreator) {
+    throw new SpaceApiError(403, 'Only the creator can rotate the invite link');
+  }
+  const { newSpaceInviteSecret, sha256Utf8Hex } = await loadSpaceKeys();
+  const inviteSecret = newSpaceInviteSecret();
+  const inviteHash = await sha256Utf8Hex(inviteSecret);
+  await spaceJsonFetch<{ ok: boolean }>(spaceId, '/v2/invite/rotate', {
+    method: 'POST',
+    contentType: 'application/json',
+    body: JSON.stringify({ inviteHash }),
+  });
+  saveCreds(spaceId, {
+    v: 2,
+    token: '',
+    isCreator: true,
+    deviceId: creds.deviceId,
+    inviteSecret,
+    replaceInviteSecret: true,
+    name: creds.name,
+    expiresAt: creds.expiresAt,
+  });
+  return { inviteSecret };
+}
+
+/** Rotate the v2 human code. Replaces and unregisters the old code server-side. */
+export async function rotateSpaceCode(spaceId: string, code?: string): Promise<{ code: string }> {
+  const creds = localCreds(spaceId);
+  if (!creds || creds.v !== 2 || !creds.isCreator) {
+    throw new SpaceApiError(403, 'Only the creator can rotate the code');
+  }
+  const body = code ? JSON.stringify({ code }) : '{}';
+  const out = await spaceJsonFetch<{ ok: boolean; code: string }>(spaceId, '/v2/code/rotate', {
+    method: 'POST',
+    contentType: 'application/json',
+    body,
+  });
+  if (out.code) {
+    try { localStorage.setItem(SPACE_CODE_KEY + spaceId, out.code); } catch { /* private mode */ }
+  }
+  return { code: out.code };
+}
+
+/** Remove an enrolled device from a v2 space and close its live sockets. */
+export async function removeSpaceMember(spaceId: string, deviceId: string): Promise<void> {
+  const creds = localCreds(spaceId);
+  if (!creds || creds.v !== 2 || !creds.isCreator) {
+    throw new SpaceApiError(403, 'Only the creator can remove devices');
+  }
+  await spaceJsonFetch<{ ok: boolean }>(spaceId, '/v2/members/remove', {
+    method: 'POST',
+    contentType: 'application/json',
+    body: JSON.stringify({ deviceId }),
+  });
+}
+
 // ── items ─────────────────────────────────────────────────────────────────
 
 export async function addText(spaceId: string, text: string, kind: 'text' | 'link' = 'text'): Promise<SpaceItem> {
-  const base = spaceApiBase();
-  const creds = localCreds(spaceId);
-  if (!creds) throw new SpaceApiError(401, 'No access');
-  const out = await jsonFetch<{ item: SpaceItem }>(`${base}/space/${spaceId}/items/text`, {
+  const out = await spaceJsonFetch<{ item: SpaceItem }>(spaceId, '/items/text', {
     method: 'POST',
-    token: creds.token,
-    headers: { 'content-type': 'application/json' },
+    contentType: 'application/json',
     body: JSON.stringify({ text, kind }),
   });
   return out.item;
 }
 
 export async function initFile(spaceId: string, meta: { name: string; mime: string; size: number; sha256?: string }): Promise<FileInitResult> {
-  const base = spaceApiBase();
-  const creds = localCreds(spaceId);
-  if (!creds) throw new SpaceApiError(401, 'No access');
-  return jsonFetch(`${base}/space/${spaceId}/items/file/init`, {
+  return spaceJsonFetch(spaceId, '/items/file/init', {
     method: 'POST',
-    token: creds.token,
-    headers: { 'content-type': 'application/json' },
+    contentType: 'application/json',
     body: JSON.stringify(meta),
   });
 }
 
 export async function uploadStatus(spaceId: string, itemId: string): Promise<UploadStatus | null> {
-  const base = spaceApiBase();
-  const creds = localCreds(spaceId);
-  if (!creds) throw new SpaceApiError(401, 'No access');
   try {
-    return await jsonFetch(`${base}/space/${spaceId}/items/file/status?itemId=${encodeURIComponent(itemId)}`, { token: creds.token });
+    return await spaceJsonFetch(spaceId, `/items/file/status?itemId=${encodeURIComponent(itemId)}`);
   } catch (e) {
     if (e instanceof SpaceApiError && e.status === 404) return null; // upload gone — start fresh
     throw e;
@@ -296,41 +590,32 @@ export async function uploadStatus(spaceId: string, itemId: string): Promise<Upl
 }
 
 export async function deleteItem(spaceId: string, itemId: string): Promise<void> {
-  const base = spaceApiBase();
-  const creds = localCreds(spaceId);
-  if (!creds) throw new SpaceApiError(401, 'No access');
-  await jsonFetch(`${base}/space/${spaceId}/items/${itemId}`, { method: 'DELETE', token: creds.manageKey || creds.token });
+  await spaceJsonFetch(spaceId, `/items/${itemId}`, { method: 'DELETE', preferManage: true });
 }
 
 export async function closeSpace(spaceId: string): Promise<void> {
-  const base = spaceApiBase();
   const creds = localCreds(spaceId);
-  if (!creds?.manageKey) throw new SpaceApiError(403, 'Only the creator can close it');
-  await jsonFetch(`${base}/space/${spaceId}/close`, { method: 'POST', token: creds.manageKey, headers: { 'content-type': 'application/json' }, body: '{}' });
-}
-
-/** Authorized download URL for a READY file item. Uses the manage key when
- *  the device is the creator so creator downloads work too. */
-function downloadUrl(spaceId: string, itemId: string): string {
-  return `${spaceApiBase()}/space/${spaceId}/items/${itemId}/download`;
+  const canClose = creds?.v === 2 ? !!creds.isCreator : !!creds?.manageKey;
+  if (!canClose) throw new SpaceApiError(403, 'Only the creator can close it');
+  await spaceJsonFetch(spaceId, '/close', {
+    method: 'POST',
+    contentType: 'application/json',
+    body: '{}',
+    preferManage: true,
+  });
 }
 
 /** Fetch an item's bytes as an object URL (authorized fetch). The caller
  *  owns the URL: previews revoke it on unmount; downloads hand it to the
  *  browser and revoke after a beat. */
 export async function fetchItemBlobUrl(spaceId: string, item: SpaceItem): Promise<string> {
-  const creds = localCreds(spaceId);
-  if (!creds) throw new SpaceApiError(401, 'No access');
-  const res = await fetch(downloadUrl(spaceId, item.id), { headers: headers(creds.token) });
+  const res = await spaceFetch(spaceId, `/items/${item.id}/download`);
   if (!res.ok) await readError(res);
   const blob = await res.blob();
   return URL.createObjectURL(blob);
 }
 
-/** Download with per-request Bearer auth: fetch → blob → object URL → click.
- *  The auth header can't ride on a plain <a href>, so this is the way.
- *  Returns the object URL so callers that only want the bytes (previews)
- *  can use fetchItemBlobUrl instead and skip the download click entirely. */
+/** Download with per-request auth: fetch → blob → object URL → click. */
 export async function downloadItem(spaceId: string, item: SpaceItem): Promise<string> {
   const url = await fetchItemBlobUrl(spaceId, item);
   if (typeof document !== 'undefined') {
@@ -343,7 +628,6 @@ export async function downloadItem(spaceId: string, item: SpaceItem): Promise<st
       a.remove();
     } catch { /* preview-only use (SSR/tests) — keep the URL alive */ }
   }
-  // Give the browser a beat to start the download before revoking.
   setTimeout(() => URL.revokeObjectURL(url), 120_000);
   return url;
 }
@@ -351,29 +635,23 @@ export async function downloadItem(spaceId: string, item: SpaceItem): Promise<st
 // ── reminders ─────────────────────────────────────────────────────────────
 
 export async function subscribeReminder(spaceId: string, sub: PushSubscriptionJSON): Promise<void> {
-  const base = spaceApiBase();
-  const creds = localCreds(spaceId);
-  if (!creds) throw new SpaceApiError(401, 'No access');
-  await jsonFetch(`${base}/space/${spaceId}/subscribe`, {
+  await spaceJsonFetch(spaceId, '/subscribe', {
     method: 'POST',
-    token: creds.token,
-    headers: { 'content-type': 'application/json' },
+    contentType: 'application/json',
     body: JSON.stringify({ endpoint: sub.endpoint, keys: sub.keys }),
   });
 }
 
 export async function unsubscribeReminder(spaceId: string): Promise<void> {
-  const base = spaceApiBase();
   const creds = localCreds(spaceId);
   if (!creds) return;
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     const sub = await reg?.pushManager.getSubscription();
     if (!sub) return;
-    await jsonFetch(`${base}/space/${spaceId}/unsubscribe`, {
+    await spaceJsonFetch(spaceId, '/unsubscribe', {
       method: 'POST',
-      token: creds.token,
-      headers: { 'content-type': 'application/json' },
+      contentType: 'application/json',
       body: JSON.stringify({ endpoint: sub.endpoint }),
     });
   } catch { /* best-effort */ }
