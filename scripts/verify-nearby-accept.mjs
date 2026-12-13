@@ -41,22 +41,17 @@ try {
       const row = a.getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
       await row.waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'discovery without acceptance must not join');
-      await row.evaluate(el => el.click());
-      assert.equal(await row.getAttribute('aria-expanded'), 'true');
-      assert.equal(await b.getByTestId('nearby-detect-overlay').count(), 0, 'opening the image must not send an invitation');
-      await row.click();
-      assert.equal(await row.getAttribute('aria-expanded'), 'false');
       // A landing invitation must surface its recovery even with Nearby shut.
       await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
-      const suggestion = a.getByTestId('nearby-suggest-connect');
-      await suggestion.waitFor({ state: 'visible' });
-      await suggestion.click();
+      const homeDevice = a.getByTestId('home-discovery').getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
+      await homeDevice.waitFor({ state: 'visible' });
+      await homeDevice.click();
       const incoming = b.getByTestId('nearby-detect-overlay');
       await incoming.waitFor({ state: 'visible' });
       await incoming.locator('..').click({ position: { x: 8, y: 8 }, button: 'right' });
       await delay(250);
       assert.equal(await incoming.isVisible(), true, 'opening the backdrop context menu must not decline');
-      assert.equal(await row.getAttribute('aria-busy'), 'true', 'sender remains pending after a secondary click');
+      assert.equal(await homeDevice.getAttribute('aria-busy'), 'true', 'sender remains pending after a secondary click');
       await b.getByTestId('nearby-detect-decline').click();
       await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'declining must not join');
@@ -78,7 +73,7 @@ try {
       await fresh.getByTestId('home-nearby').click();
       await a.getByTestId('nearby-device-row').filter({ hasText: `New device ${run}` }).waitFor({ state: 'visible' });
       await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
-      await a.getByTestId('nearby-suggest').filter({ hasText: `New device ${run}` }).waitFor({ state: 'visible', timeout: 8000 });
+      await a.getByTestId('home-discovery').getByTestId('nearby-device-row').filter({ hasText: `New device ${run}` }).waitFor({ state: 'visible', timeout: 8000 });
       assert.equal(await b.getByTestId('nearby-detect-overlay').count(), 0, 'declined target must not be auto-invited again');
       await newcomer.close();
       await a.getByTestId('home-nearby').click();
@@ -145,7 +140,6 @@ try {
       await c.getByTestId('home-nearby').click();
       const followup = c.getByTestId('nearby-device-row').filter({ hasText: `Accept A ${run}` });
       await followup.click();
-      await c.getByTestId('nearby-card-connect').click();
       const request = a.getByTestId('nearby-detect-overlay');
       await request.waitFor({ state: 'visible' });
       assert.match(await request.innerText(), new RegExp(`Accept C ${run}`));

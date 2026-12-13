@@ -1,8 +1,8 @@
-import { PeerManager } from './webrtc';
+import type { PeerManager } from './webrtc';
 import { devLog } from './devlog';
 import { diag } from './diag';
 
-export { PeerManager };
+export type { PeerManager };
 
 /**
  * Multi-device room connection management.

@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, type Variants } from 'motion/react';
+import { m, type Variants } from 'motion/react';
 import { cn } from '../lib/utils';
 import {
   Send, Inbox, Check, Copy, Download, ChevronDown,
@@ -174,14 +174,14 @@ export function AnimatedIcon({
   const animateState = looping ? 'active' : active ? 'active' : 'idle';
 
   return (
-    <motion.span
+    <m.span
       className={cn('inline-flex items-center justify-center', className)}
       variants={variants}
       animate={animateState}
       style={{ willChange: animate !== 'none' ? 'transform' : undefined }}
     >
       {children}
-    </motion.span>
+    </m.span>
   );
 }
 

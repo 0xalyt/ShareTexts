@@ -52,3 +52,32 @@ export function ensureDeviceNameSeeded(): string | null {
   } catch { /* private mode */ }
   return null;
 }
+
+/** Marker for names THIS PRODUCT assigned during auto-disambiguation
+ *  ("Windows PC 2"). A bare default like "Windows PC" is auto-managed by
+ *  definition, but a numbered variant is indistinguishable from a user's
+ *  deliberate choice without a witness — this key is that witness. The user
+ *  rename path clears it, so a deliberate name is never re-disambiguated. */
+export const DEVICE_NAME_AUTO_KEY = 'sharetext.deviceNameAuto';
+
+export function markDeviceNameAuto(): void {
+  try { localStorage.setItem(DEVICE_NAME_AUTO_KEY, '1'); } catch { /* private mode */ }
+}
+
+export function clearDeviceNameAuto(): void {
+  try { localStorage.removeItem(DEVICE_NAME_AUTO_KEY); } catch { /* private mode */ }
+}
+
+/** True when the name is one the product itself may adjust: either the
+ *  unedited platform default, or a numbered variant the auto-disambiguator
+ *  assigned (witnessed by DEVICE_NAME_AUTO_KEY) on this same platform.
+ *  Anything else is a deliberate user rename and must be left alone. */
+export function isAutoManagedDeviceName(name: string): boolean {
+  const base = platformDefaultName();
+  if (name === base) return true;
+  try {
+    if (!localStorage.getItem(DEVICE_NAME_AUTO_KEY)) return false;
+  } catch { return false; }
+  const escaped = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('^' + escaped + ' \\d+$').test(name);
+}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { ChevronRight } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
@@ -147,7 +147,7 @@ export function FaqSection({
               ) : (
                 <AnimatePresence initial={false}>
                   {isOpen && (
-                    <motion.div
+                    <m.div
                       id={id}
                       key="panel"
                       initial={{ height: 0, opacity: 0 }}
@@ -159,7 +159,7 @@ export function FaqSection({
                       <p className="pb-5 pl-7 pr-2 text-[16px] leading-relaxed text-apple-ink-muted dark:text-white/65">
                         {item.a}
                       </p>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               )}

@@ -1,0 +1,66 @@
+{
+  "brand": "ShareTexts",
+  "aliases": ["ShareTexts.online", "sharetexts.online"],
+  "domain": "sharetexts.online",
+  "sells": "browser-based text, link, photo, video and file transfer between devices",
+  "description": "ShareTexts moves text, links, photos, videos and files between phones and computers in the browser. It uses short codes, QR codes, live rooms, Temporary Spaces, Nearby and linked devices without requiring an account.",
+  "buyers": "people moving text, links, photos or files between their own phones, tablets and computers, especially across iPhone, Android, Windows, Mac and Linux boundaries",
+  "market": "US",
+  "devtool": false,
+  "docs": "https://sharetexts.online/docs",
+  "audiences": [
+    {
+      "title": "Mixed-device owners",
+      "blurb": "people who need iPhone to Windows, Android to Mac, or another combination built-in sharing does not cover"
+    },
+    {
+      "title": "People in a hurry",
+      "blurb": "people who want to move one link, note, photo or file without installing an app, creating an account or finding a cable"
+    },
+    {
+      "title": "Shared-computer users",
+      "blurb": "students, office workers and meeting participants who cannot install software or sign in on the receiving machine"
+    }
+  ],
+  "not_confused_with": [
+    {
+      "name": "ShareText",
+      "domain": "sharetext.io",
+      "terms": ["pastebin", "code sharing"]
+    }
+  ],
+  "competitors": {
+    "ShareDrop": {
+      "domain": "sharedrop.io",
+      "aliases": ["ShareDrop.io"]
+    },
+    "Snapdrop": {
+      "domain": "snapdrop.net",
+      "aliases": ["snapdrop.net"]
+    },
+    "PairDrop": {
+      "domain": "pairdrop.net",
+      "aliases": ["PairDrop.net"]
+    },
+    "LocalSend": {
+      "domain": "localsend.org",
+      "aliases": ["Local Send"]
+    },
+    "ShareByWiFi": {
+      "domain": "sharebywifi.com",
+      "aliases": ["Share By WiFi", "sharebywifi"]
+    },
+    "WifiToss": {
+      "domain": "wifitoss.com",
+      "aliases": ["Wi-Fi Toss", "WiFi Toss"]
+    },
+    "PairOnce": {
+      "domain": "paironce.com",
+      "aliases": ["Pair Once"]
+    },
+    "Nearsend": {
+      "domain": "nearsend.app",
+      "aliases": ["NearSend", "Near Send"]
+    }
+  }
+}

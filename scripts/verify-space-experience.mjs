@@ -54,6 +54,20 @@ try {
   const optOpen = await A.page.locator('[data-testid="space-create-optional"]').evaluate(el => el.open);
   ok('create: advanced options collapsed by default', optOpen === false);
 
+  const slider = A.page.locator('[data-testid="space-duration-slider"]');
+  ok('create: duration selection is a slider', await slider.isVisible());
+  const durationOutput = () => A.page.locator('[data-testid="space-create-duration"] output').textContent();
+  ok('create: one day remains the default lifetime', /1 day/.test((await durationOutput()) || ''), await durationOutput());
+  await slider.focus();
+  await A.page.keyboard.press('End');
+  ok('create: slider reaches the one-month maximum', /30 days/.test((await durationOutput()) || ''), await durationOutput());
+  const monthCloseText = (await A.page.locator('[data-testid="space-create-duration"] p').first().textContent()) || '';
+  ok('create: month closing time includes the calendar date', /[A-Z][a-z]{2}\s+\d{1,2}/.test(monthCloseText), monthCloseText);
+  await A.page.keyboard.press('Home');
+  await A.page.keyboard.press('ArrowRight');
+  await A.page.keyboard.press('ArrowRight');
+  ok('create: slider returns precisely to one day', /1 day/.test((await durationOutput()) || ''), await durationOutput());
+
   await A.page.locator('[data-testid="space-code-generate"]').click();
   const gen = await A.page.inputValue('[data-testid="space-code-input"]');
   ok('create: generate fills a 4+4 formatted code', /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(gen), gen);
@@ -72,6 +86,8 @@ try {
   const chip0 = (await A.page.locator('[data-testid="space-code-chip"]').textContent()).trim();
   ok('create lands in the space with the code in the header', chip0 === gen, chip0);
   ok('space is empty and honest about it', await A.page.locator('[data-testid="space-empty"]').isVisible());
+  const emptyShare = ((await A.page.locator('.st-space-empty-share').textContent()) || '').replace(/\s+/g, ' ').trim();
+  ok('empty space says how people join', emptyShare === 'People join with the code or invite link. Both are in Share above.', emptyShare);
 
   // ── share sheet: CODE first, then copy → optional QR ─────────────────
   await A.page.locator('[data-testid="space-share-btn"]').click();
@@ -146,6 +162,7 @@ try {
   // inside the Space sheet, one level down behind the Home row. Same check,
   // one extra tap — the sheet is the new "landing offers the space".
   await A.page.goto(URL + '/', { waitUntil: 'domcontentloaded' });
+  await A.page.getByTestId('home-tools-toggle').click();
   await A.page.getByTestId('home-space').click();
   await A.page.waitForSelector('[data-testid="space-sheet"]', { timeout: 15000 });
   const reopenBtn = A.page.locator('[data-testid="space-sheet"] button').filter({ has: A.page.getByText(spaceName, { exact: true }) }).first();
@@ -213,30 +230,30 @@ try {
   ok('RTL: space view is dir=rtl lang=ar', rt.dir === 'rtl' && rt.lang === 'ar', `${rt.dir}/${rt.lang}`);
   ok('RTL: no sideways scroll', rt.overflowX === 0, `ox=${rt.overflowX}`);
 
-  // Deletion is not a red close icon. A short press must be harmless; only
-  // a completed hold deletes, and both devices see the authoritative result.
+  // Closing is destructive and irreversible. A short press must be harmless;
+  // only a completed hold closes the space, and both devices see the authoritative result.
   await A.page.getByTestId('space-actions').click();
-  const hold = A.page.getByTestId('space-hold-delete');
+  const hold = A.page.getByTestId('space-hold-close');
   await hold.click();
   await A.page.waitForTimeout(1000);
-  ok('short delete press keeps the space open', await A.page.getByTestId('space-composer').isVisible());
+  ok('short close press keeps the space open', await A.page.getByTestId('space-composer').isVisible());
   await hold.focus();
   await A.page.keyboard.down('Space');
   await A.page.waitForTimeout(200);
   await A.page.keyboard.up('Space');
   await A.page.waitForTimeout(1000);
-  ok('released keyboard hold does not delete', await A.page.getByTestId('space-composer').isVisible());
+  ok('released keyboard hold does not close the space', await A.page.getByTestId('space-composer').isVisible());
   // Assistive activation has no sustained press. Offer the explicit
-  // confirmation instead of leaving those users unable to delete.
+  // confirmation instead of leaving those users unable to close it.
   await hold.evaluate(button => button.click());
-  const deleteConfirm = A.page.getByRole('dialog', { name: 'Delete this Space?', exact: true });
-  await deleteConfirm.waitFor();
-  ok('assistive activation has an explicit confirmation', await deleteConfirm.isVisible());
-  await deleteConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await deleteConfirm.waitFor({ state: 'detached' });
-  ok('cancelled assistive deletion keeps the Space', await A.page.getByTestId('space-composer').isVisible());
-  await A.page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'space-hold-delete', null, { timeout: 1500 }).catch(() => {});
-  ok('cancelled assistive deletion restores focus to its menu action', await hold.evaluateAll(buttons => buttons.some(button => button === document.activeElement)), await A.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 180)));
+  const closeConfirm = A.page.getByRole('dialog', { name: 'Close this space?', exact: true });
+  await closeConfirm.waitFor();
+  ok('assistive activation has an explicit confirmation', await closeConfirm.isVisible());
+  await closeConfirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await closeConfirm.waitFor({ state: 'detached' });
+  ok('cancelled assistive close keeps the space', await A.page.getByTestId('space-composer').isVisible());
+  await A.page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'space-hold-close', null, { timeout: 1500 }).catch(() => {});
+  ok('cancelled assistive close restores focus to its menu action', await hold.evaluateAll(buttons => buttons.some(button => button === document.activeElement)), await A.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 180)));
   if (await A.page.getByTestId('space-actions-sheet').isVisible()) {
     await A.page.keyboard.press('Escape');
     await A.page.getByTestId('space-actions-sheet').waitFor({ state: 'detached' });
@@ -273,20 +290,20 @@ try {
     await C.page.locator('[data-testid="space-join-cta"]').isEnabled());
 
   // Touch implicit capture delivers outside movement to the held button,
-  // without pointerleave. That motion must cancel deletion, not finish it.
+  // without pointerleave. That motion must cancel the close hold, not finish it.
   const T = await mk({ viewport: { width: 390, height: 844 } });
   await T.page.goto(URL + '/space/create', { waitUntil: 'domcontentloaded' });
   await T.page.getByTestId('space-code-generate').click();
   await T.page.getByTestId('space-create-cta').click();
   await T.page.waitForURL(/\/space\/[0-9a-f-]{36}#k=/, { timeout: 15000 });
   await T.page.getByTestId('space-actions').click();
-  const touchHold = T.page.getByTestId('space-hold-delete');
+  const touchHold = T.page.getByTestId('space-hold-close');
   const touchBox = await touchHold.boundingBox();
   const touchPointer = { pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, buttons: 1, clientX: touchBox.x + touchBox.width / 2, clientY: touchBox.y + touchBox.height / 2 };
   await touchHold.dispatchEvent('pointerdown', touchPointer);
   await touchHold.dispatchEvent('pointermove', { ...touchPointer, clientY: touchBox.y - 40 });
   await T.page.waitForTimeout(1100);
-  ok('sliding outside a captured touch hold does not delete', await T.page.getByTestId('space-composer').isVisible());
+  ok('sliding outside a captured touch hold does not close the space', await T.page.getByTestId('space-composer').isVisible());
   if (await touchHold.isVisible()) {
     await touchHold.dispatchEvent('pointerup', { ...touchPointer, buttons: 0, clientY: touchBox.y - 40 });
   }

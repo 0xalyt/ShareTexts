@@ -9,7 +9,7 @@ Read this before you change anything a person sees in ShareTexts. It is written 
 - **House rules already in the repo:** `docs/craft-rules.md`, `docs/redesign/motion-policy.md`, `HANDOFF-design-rebuild.md`, `docs/research/rea-sharetexts-reference-study.md`.
 
 ## What ShareTexts is
-Open a room on one device, pair another with a short code or QR, and send text, links, images, video and files across. No account. Rooms are encrypted in transit (not end-to-end; see `PROTOCOL.md`). Temporary Spaces keep a shared board on the server for up to 7 days and then expire. Users: someone moving a photo from phone to laptop, a student sending notes to a library PC, a team sharing a link in a meeting, a support agent getting a screenshot from a customer.
+Open a room on one device, pair another with a short code or QR, and send text, links, images, video and files across. No account. Rooms are encrypted in transit (not end-to-end; see `PROTOCOL.md`). Temporary Spaces keep a shared board on the server for up to 30 days and then expire. Users: someone moving a photo from phone to laptop, a student sending notes to a library PC, a team sharing a link in a meeting, a support agent getting a screenshot from a customer.
 
 The product is the moment the thing arrives on the other screen. Everything else is there to make that moment fast, certain and a little delightful.
 

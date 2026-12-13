@@ -78,6 +78,7 @@ await page.keyboard.press('Escape');
 await page.waitForTimeout(600);
 
 // Temporary Space sheet
+await page.getByTestId('home-tools-toggle').click();
 const space = page.getByTestId('home-space');
 if (await space.count()) {
   await space.click();

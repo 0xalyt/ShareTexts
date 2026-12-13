@@ -1,0 +1,1359 @@
+{
+  "fetched_at": "2026-12-12T02:25:08Z",
+  "queries": {
+    "iphone-to-windows-no-cable-no-app": [
+      {
+        "url": "https://sharebywifi.com/iphone-to-windows-pc",
+        "final_url": "https://sharebywifi.com/iphone-to-windows-pc",
+        "status": 200,
+        "elapsed_ms": 587,
+        "title": "Send Photos & Files from iPhone to Windows PC — No iTunes",
+        "description": "AirDrop doesn't work with Windows. Move photos, videos and files from your iPhone to your PC over WiFi in the browser — no cable, no iTunes, no app.",
+        "schema_types": [
+          "FAQPage"
+        ],
+        "h1": [
+          "How to Send Photos and Files from iPhone to a Windows PC"
+        ],
+        "h2_count": 7,
+        "h3_count": 0,
+        "question_heading_count": 1,
+        "question_headings_sample": [
+          "How to send photos from iPhone to PC with ShareByWiFi"
+        ],
+        "table_count": 0,
+        "word_count": 1314,
+        "internal_link_count": 23,
+        "internal_links_sample": [
+          "https://sharebywifi.com/",
+          "https://sharebywifi.com/?call=start",
+          "https://sharebywifi.com/?tab=canvas",
+          "https://sharebywifi.com/airdrop-alternative",
+          "https://sharebywifi.com/airforshare-alternative",
+          "https://sharebywifi.com/android-to-mac",
+          "https://sharebywifi.com/blog",
+          "https://sharebywifi.com/contact",
+          "https://sharebywifi.com/de/iphone-auf-windows-pc",
+          "https://sharebywifi.com/es/iphone-a-pc-windows",
+          "https://sharebywifi.com/guides",
+          "https://sharebywifi.com/iphone-to-windows-pc",
+          "https://sharebywifi.com/localsend-alternative",
+          "https://sharebywifi.com/pricing",
+          "https://sharebywifi.com/privacy",
+          "https://sharebywifi.com/private-room",
+          "https://sharebywifi.com/refund",
+          "https://sharebywifi.com/send-text-phone-to-pc",
+          "https://sharebywifi.com/sendanywhere-alternative",
+          "https://sharebywifi.com/share-files-over-wifi",
+          "https://sharebywifi.com/snapdrop-alternative",
+          "https://sharebywifi.com/terms",
+          "https://sharebywifi.com/wetransfer-alternative"
+        ],
+        "external_link_count": 1,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      },
+      {
+        "url": "https://sharedrop.io/airdrop-for-windows/",
+        "final_url": "https://sharedrop.io/airdrop-for-windows/",
+        "status": 200,
+        "elapsed_ms": 667,
+        "title": "AirDrop for Windows: iPhone to PC Without an App | ShareDrop",
+        "description": "AirDrop does not work on Windows. Send files from an iPhone, iPad or Mac to a Windows PC, and back, in the browser over Wi-Fi. Free, no iTunes, no cable, no account.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "Organization",
+          "WebApplication",
+          "WebPage",
+          "WebSite"
+        ],
+        "h1": [
+          "ShareDrop",
+          "An AirDrop alternative for Windows"
+        ],
+        "h2_count": 6,
+        "h3_count": 4,
+        "question_heading_count": 5,
+        "question_headings_sample": [
+          "Direct transfer or a link?",
+          "Can I use AirDrop on Windows?",
+          "How do I send photos from an iPhone to a Windows PC?",
+          "Does it work with a Mac or an iPad?",
+          "What if the iPhone and the PC are on different networks?"
+        ],
+        "table_count": 1,
+        "word_count": 649,
+        "internal_link_count": 7,
+        "internal_links_sample": [
+          "https://sharedrop.io/",
+          "https://sharedrop.io/airdrop-for-android/",
+          "https://sharedrop.io/blog/",
+          "https://sharedrop.io/iphone-to-android/",
+          "https://sharedrop.io/phone-to-pc/",
+          "https://sharedrop.io/privacy/",
+          "https://sharedrop.io/write-for-us"
+        ],
+        "external_link_count": 9,
+        "freshness_signals": [
+          "Updated: 2026-11-30"
+        ],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://wifitoss.com/iphone-to-windows",
+        "final_url": "https://wifitoss.com/iphone-to-windows",
+        "status": 200,
+        "elapsed_ms": 680,
+        "title": "How to send files from iPhone to Windows PC wirelessly",
+        "description": "Send photos, videos and files from an iPhone to a Windows PC over Wi-Fi. No iTunes, no cable, no app. HEIC photos arrive as JPG.",
+        "schema_types": [
+          "Article",
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo"
+        ],
+        "h1": [
+          "Send files from iPhone to Windows, wirelessly"
+        ],
+        "h2_count": 9,
+        "h3_count": 6,
+        "question_heading_count": 1,
+        "question_headings_sample": [
+          "Why not just use a cable?"
+        ],
+        "table_count": 0,
+        "word_count": 745,
+        "internal_link_count": 28,
+        "internal_links_sample": [
+          "https://wifitoss.com/",
+          "https://wifitoss.com/airforshare-alternatives",
+          "https://wifitoss.com/android-to-iphone",
+          "https://wifitoss.com/client-uploads",
+          "https://wifitoss.com/client-video-feedback",
+          "https://wifitoss.com/davinci-resolve-markers",
+          "https://wifitoss.com/download",
+          "https://wifitoss.com/dropbox-replay-alternative",
+          "https://wifitoss.com/faq",
+          "https://wifitoss.com/faq#guides",
+          "https://wifitoss.com/filestage-alternative",
+          "https://wifitoss.com/frameio-alternative",
+          "https://wifitoss.com/how-it-works",
+          "https://wifitoss.com/iphone-to-windows",
+          "https://wifitoss.com/library",
+          "https://wifitoss.com/nearby",
+          "https://wifitoss.com/phone-to-laptop",
+          "https://wifitoss.com/premiere-pro-markers",
+          "https://wifitoss.com/privacy",
+          "https://wifitoss.com/refunds",
+          "https://wifitoss.com/send-large-files",
+          "https://wifitoss.com/smash-alternative",
+          "https://wifitoss.com/terms",
+          "https://wifitoss.com/upgrade"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": false,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://nowireconnect.com/transfer-files/iphone-to-windows-pc/",
+        "final_url": "https://nowireconnect.com/transfer-files/iphone-to-windows-pc/",
+        "status": 200,
+        "elapsed_ms": 1586,
+        "title": "Transfer Files from iPhone to Windows PC | No Wire Connect",
+        "description": "Transfer files from iPhone to Windows PC without a USB cable or iTunes. Scan a QR code to connect both devices in your browser - free, no app, no account.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "WebApplication"
+        ],
+        "h1": [
+          "Transfer Files from iPhone to Windows PC"
+        ],
+        "h2_count": 15,
+        "h3_count": 30,
+        "question_heading_count": 10,
+        "question_headings_sample": [
+          "How to send files from iPhone to Windows with a QR code",
+          "Why use No Wire Connect for iPhone to Windows transfers",
+          "Same Wi-Fi? Direct device-to-device",
+          "Can I transfer files from iPhone to Windows PC without a cable?",
+          "How do I send files from iPhone to Windows wirelessly?",
+          "Do I need iTunes or the Apple Devices app to transfer files from iPhone to Windows?",
+          "What kinds of files can I send using No Wire Connect?",
+          "Do I need to install an app to use No Wire Connect on my iPhone or my Windows?",
+          "Is No Wire Connect completely free to use?",
+          "?"
+        ],
+        "table_count": 0,
+        "word_count": 1743,
+        "internal_link_count": 16,
+        "internal_links_sample": [
+          "https://nowireconnect.com/",
+          "https://nowireconnect.com/#/join",
+          "https://nowireconnect.com/cookies/",
+          "https://nowireconnect.com/extension/",
+          "https://nowireconnect.com/privacy/",
+          "https://nowireconnect.com/terms/",
+          "https://nowireconnect.com/transfer-files/",
+          "https://nowireconnect.com/transfer-files/android-to-mac/",
+          "https://nowireconnect.com/transfer-files/android-to-windows-pc/",
+          "https://nowireconnect.com/transfer-files/iphone-to-mac/",
+          "https://nowireconnect.com/transfer-files/iphone-to-windows-pc-without-cable/",
+          "https://nowireconnect.com/transfer-files/iphone-to-windows-pc/",
+          "https://nowireconnect.com/transfer-photos/",
+          "https://nowireconnect.com/transfer-photos/iphone-to-windows/",
+          "https://nowireconnect.com/transfer-videos/",
+          "https://nowireconnect.com/transfer-videos/iphone-to-windows/"
+        ],
+        "external_link_count": 1,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      },
+      {
+        "url": "https://paironce.com/guides/iphone-to-pc",
+        "final_url": "https://paironce.com/guides/iphone-to-pc",
+        "status": 200,
+        "elapsed_ms": 847,
+        "title": "Send files from iPhone to a Windows PC, no app · PairOnce",
+        "description": "AirDrop does not reach Windows. Send photos, videos and documents from an iPhone or iPad to a Windows PC in the browser: no cable, no iTunes, no account.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo",
+          "TechArticle"
+        ],
+        "h1": [
+          "Send files from an iPhone to a Windows PC, no app needed"
+        ],
+        "h2_count": 11,
+        "h3_count": 4,
+        "question_heading_count": 5,
+        "question_headings_sample": [
+          "Why it works without an app",
+          "Does it work in Safari on the iPhone?",
+          "Can I send large videos?",
+          "Are photos sent at full quality, and what about HEIC?",
+          "Is it really free?"
+        ],
+        "table_count": 0,
+        "word_count": 1128,
+        "internal_link_count": 31,
+        "internal_links_sample": [
+          "https://paironce.com/",
+          "https://paironce.com/de/guides/iphone-to-pc",
+          "https://paironce.com/es-419/guides/iphone-to-pc",
+          "https://paironce.com/es/guides/iphone-to-pc",
+          "https://paironce.com/fr/guides/iphone-to-pc",
+          "https://paironce.com/guides/",
+          "https://paironce.com/guides/computer-to-phone-files",
+          "https://paironce.com/guides/copy-paste-phone-to-pc",
+          "https://paironce.com/guides/iphone-photos-to-computer-original",
+          "https://paironce.com/guides/iphone-to-pc#faq",
+          "https://paironce.com/guides/iphone-to-pc#languages",
+          "https://paironce.com/guides/iphone-to-pc#limits",
+          "https://paironce.com/guides/iphone-to-pc#more-1",
+          "https://paironce.com/guides/iphone-to-pc#more-2",
+          "https://paironce.com/guides/iphone-to-pc#more-3",
+          "https://paironce.com/guides/iphone-to-pc#other-ways",
+          "https://paironce.com/guides/iphone-to-pc#steps",
+          "https://paironce.com/guides/phone-pc-different-wifi",
+          "https://paironce.com/guides/scan-document-phone-to-computer",
+          "https://paironce.com/guides/send-large-video-from-iphone",
+          "https://paironce.com/guides/voice-memos-iphone-to-computer",
+          "https://paironce.com/hi/guides/iphone-to-pc",
+          "https://paironce.com/id/guides/iphone-to-pc",
+          "https://paironce.com/it/guides/iphone-to-pc"
+        ],
+        "external_link_count": 1,
+        "freshness_signals": [
+          "Last checked: 2026-11-25"
+        ],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      }
+    ],
+    "share-text-phone-laptop-no-cable-no-app": [
+      {
+        "url": "https://www.droptext.app/send-text-between-devices",
+        "final_url": "https://www.droptext.app/send-text-between-devices",
+        "status": 200,
+        "elapsed_ms": 501,
+        "title": "How to Send Text from Phone to PC: No App or Cable",
+        "description": "Paste text on your phone, get a link or QR code, open it on your PC in about 10 seconds. No app, no cable, no emailing yourself. iPhone, Android, Windows, Mac.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo",
+          "Organization",
+          "WebApplication",
+          "WebSite"
+        ],
+        "h1": [
+          "How to Send Text from Your Phone to Your Computer"
+        ],
+        "h2_count": 18,
+        "h3_count": 23,
+        "question_heading_count": 6,
+        "question_headings_sample": [
+          "How DropText sends text between devices",
+          "How it works,",
+          "What you",
+          "this?",
+          "DropText?",
+          "What you get on each plan"
+        ],
+        "table_count": 1,
+        "word_count": 1496,
+        "internal_link_count": 53,
+        "internal_links_sample": [
+          "https://www.droptext.app/",
+          "https://www.droptext.app/about",
+          "https://www.droptext.app/blog",
+          "https://www.droptext.app/blog/copy-paste-between-devices-not-working",
+          "https://www.droptext.app/blog/phone-link-copy-paste-not-working",
+          "https://www.droptext.app/blog/rss.xml",
+          "https://www.droptext.app/blog/send-link-from-phone-to-computer",
+          "https://www.droptext.app/blog/send-text-between-iphone-and-android",
+          "https://www.droptext.app/blog/send-text-between-mac-and-iphone",
+          "https://www.droptext.app/blog/send-text-between-phone-and-computer",
+          "https://www.droptext.app/blog/send-text-between-two-computers",
+          "https://www.droptext.app/blog/send-text-from-android-to-mac",
+          "https://www.droptext.app/blog/send-text-from-iphone-to-windows-pc",
+          "https://www.droptext.app/blog/send-text-from-pc-to-phone",
+          "https://www.droptext.app/blog/send-text-from-phone-to-smart-tv",
+          "https://www.droptext.app/blog/send-text-from-windows-pc-to-iphone",
+          "https://www.droptext.app/blog/share-clipboard-with-qr-code",
+          "https://www.droptext.app/blog/share-text-between-android-and-pc",
+          "https://www.droptext.app/blog/share-wifi-password-with-qr-code",
+          "https://www.droptext.app/blog/transfer-text-from-work-computer-to-phone",
+          "https://www.droptext.app/blog/universal-clipboard-not-working",
+          "https://www.droptext.app/compare",
+          "https://www.droptext.app/compare/sharenotes",
+          "https://www.droptext.app/contact"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://icyzip.com/copy-text-between-phone-and-computer",
+        "final_url": "https://icyzip.com/copy-text-between-phone-and-computer",
+        "status": 200,
+        "elapsed_ms": 2013,
+        "title": "Copy Text Between Phone and Computer | IcyZip",
+        "description": "Copy text and links between phone and computer without emailing yourself. Pair by QR code; free, no account or app. Keep both browsers open and online.",
+        "schema_types": [
+          "FAQPage",
+          "SoftwareApplication"
+        ],
+        "h1": [
+          "Copy and Share Text Between Phone and Computer"
+        ],
+        "h2_count": 8,
+        "h3_count": 23,
+        "question_heading_count": 1,
+        "question_headings_sample": [
+          "What to expect after sleep or a network change"
+        ],
+        "table_count": 0,
+        "word_count": 1317,
+        "internal_link_count": 20,
+        "internal_links_sample": [
+          "https://icyzip.com/",
+          "https://icyzip.com/browser-file-transfer",
+          "https://icyzip.com/copy-text-between-phone-and-computer",
+          "https://icyzip.com/copy-text-between-phone-and-computer#how-it-works",
+          "https://icyzip.com/copy-text-between-phone-and-computer#privacy-limits",
+          "https://icyzip.com/datenschutz",
+          "https://icyzip.com/de/text-zwischen-handy-und-computer-kopieren",
+          "https://icyzip.com/es/copiar-texto-entre-movil-y-ordenador",
+          "https://icyzip.com/feedback",
+          "https://icyzip.com/forum",
+          "https://icyzip.com/fr/copier-du-texte-entre-telephone-et-ordinateur",
+          "https://icyzip.com/how-icyzip-works",
+          "https://icyzip.com/impressum",
+          "https://icyzip.com/it/copiare-testo-tra-telefono-e-computer",
+          "https://icyzip.com/nl/tekst-kopieren-tussen-telefoon-en-computer",
+          "https://icyzip.com/phone-to-computer-file-transfer",
+          "https://icyzip.com/pl/kopiowanie-tekstu-miedzy-telefonem-a-komputerem",
+          "https://icyzip.com/pt/copiar-texto-entre-celular-e-computador",
+          "https://icyzip.com/qr-code-file-transfer",
+          "https://icyzip.com/third-party-notices"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": false,
+        "mentions_limits": false,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://clip.jsontidy.com/",
+        "final_url": "https://clip.jsontidy.com/",
+        "status": 200,
+        "elapsed_ms": 1126,
+        "title": "Online Clipboard: Copy Text Between Devices | JSON Tidy",
+        "description": "Online clipboard for copying text between your phone and computer with a short code or QR code. No account or app needed.",
+        "schema_types": [],
+        "h1": [
+          "Online clipboard"
+        ],
+        "h2_count": 11,
+        "h3_count": 0,
+        "question_heading_count": 6,
+        "question_headings_sample": [
+          "How to copy text between your phone and computer",
+          "What can I send?",
+          "Do I need to install anything or sign up?",
+          "Can I send text to someone else?",
+          "How long does the text stay online?",
+          "Is it private?"
+        ],
+        "table_count": 0,
+        "word_count": 1511,
+        "internal_link_count": 2,
+        "internal_links_sample": [
+          "https://clip.jsontidy.com/",
+          "https://clip.jsontidy.com/#main-content"
+        ],
+        "external_link_count": 49,
+        "freshness_signals": [],
+        "has_faq_language": false,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://www.quicknoteshare.com/share-text-between-devices",
+        "final_url": "https://www.quicknoteshare.com/share-text-between-devices",
+        "status": 200,
+        "elapsed_ms": 1199,
+        "title": "Share text between phone and computer: no email, app or account | Quick Note Share",
+        "description": "Copy text on your phone and open it on your computer in seconds. Works between iPhone, Android, Windows and Mac. Scan a QR code, tap Copy. No email, no app, no account.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage"
+        ],
+        "h1": [
+          "Copy on One Device.",
+          "Open on Another."
+        ],
+        "h2_count": 15,
+        "h3_count": 14,
+        "question_heading_count": 1,
+        "question_headings_sample": [
+          "What people"
+        ],
+        "table_count": 0,
+        "word_count": 824,
+        "internal_link_count": 20,
+        "internal_links_sample": [
+          "https://www.quicknoteshare.com/",
+          "https://www.quicknoteshare.com/about",
+          "https://www.quicknoteshare.com/classroom-brainstorming",
+          "https://www.quicknoteshare.com/for-teachers",
+          "https://www.quicknoteshare.com/free-live-polls",
+          "https://www.quicknoteshare.com/guides",
+          "https://www.quicknoteshare.com/guides/airdrop-alternative-windows",
+          "https://www.quicknoteshare.com/guides/share-text-android-to-pc",
+          "https://www.quicknoteshare.com/guides/share-text-iphone-to-pc",
+          "https://www.quicknoteshare.com/privacy",
+          "https://www.quicknoteshare.com/rooms/new?mode=share",
+          "https://www.quicknoteshare.com/share-text-between-devices",
+          "https://www.quicknoteshare.com/share-text-between-devices#faq",
+          "https://www.quicknoteshare.com/share-text-between-devices#how",
+          "https://www.quicknoteshare.com/share-text-between-devices#main",
+          "https://www.quicknoteshare.com/share-text-with-qr-code",
+          "https://www.quicknoteshare.com/team-status-updates",
+          "https://www.quicknoteshare.com/temporary-note-sharing",
+          "https://www.quicknoteshare.com/terms",
+          "https://www.quicknoteshare.com/tools"
+        ],
+        "external_link_count": 1,
+        "freshness_signals": [],
+        "has_faq_language": false,
+        "mentions_limits": false,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://clippigeon.com/send-text-from-phone-to-pc",
+        "final_url": "https://clippigeon.com/send-text-from-phone-to-pc",
+        "status": 200,
+        "elapsed_ms": 1401,
+        "title": "Send Text from Phone to PC (and Back), No App | ClipPigeon",
+        "description": "Move text from your phone to your computer, or from PC to phone, in seconds. Works in any browser, with a QR code or link. Private and free.",
+        "schema_types": [
+          "FAQPage",
+          "SoftwareApplication"
+        ],
+        "h1": [
+          "Send text from your phone to your PC, and back"
+        ],
+        "h2_count": 7,
+        "h3_count": 5,
+        "question_heading_count": 7,
+        "question_headings_sample": [
+          "Why not just email yourself?",
+          "Doing this every day?",
+          "Do I need to install an app on my phone or computer?",
+          "Do both devices need to be on the same Wi-Fi?",
+          "Do I need to sign in to the same account on both devices?",
+          "Is it safe for private text?",
+          "Can I send text from my computer to my phone?"
+        ],
+        "table_count": 0,
+        "word_count": 635,
+        "internal_link_count": 15,
+        "internal_links_sample": [
+          "https://clippigeon.com/",
+          "https://clippigeon.com/airdrop-alternative",
+          "https://clippigeon.com/copy-paste-between-iphone-and-windows",
+          "https://clippigeon.com/help",
+          "https://clippigeon.com/online-clipboard",
+          "https://clippigeon.com/pairdrop-alternative",
+          "https://clippigeon.com/privacy",
+          "https://clippigeon.com/send-files-between-phone-and-computer",
+          "https://clippigeon.com/send-text-from-phone-to-pc",
+          "https://clippigeon.com/send-text-from-phone-to-pc#main-content",
+          "https://clippigeon.com/send-text-to-myself",
+          "https://clippigeon.com/share-password-securely",
+          "https://clippigeon.com/share-text-online",
+          "https://clippigeon.com/snapdrop-alternative",
+          "https://clippigeon.com/terms"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": false,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      }
+    ],
+    "snapdrop-alternative-browser-no-account": [
+      {
+        "url": "https://realtimeclipboard.com/snapdrop-alternative/",
+        "final_url": "https://realtimeclipboard.com/snapdrop-alternative/",
+        "status": 200,
+        "elapsed_ms": 595,
+        "title": "Snapdrop Alternative — 5 That Still Work in 2026",
+        "description": "Snapdrop is not what it was. PairDrop, LocalSend and RealtimeClipboard compared on account, install, network and clipboard support. All free.",
+        "schema_types": [
+          "Article",
+          "BreadcrumbList"
+        ],
+        "h1": [
+          "Snapdrop alternatives that still work"
+        ],
+        "h2_count": 5,
+        "h3_count": 6,
+        "question_heading_count": 7,
+        "question_headings_sample": [
+          "What happened to Snapdrop",
+          "How it works, in three steps",
+          "Is Snapdrop still safe to use?",
+          "Is PairDrop the same as Snapdrop?",
+          "What is the best Snapdrop alternative for text rather than files?",
+          "Do any of these work between different Wi-Fi networks?",
+          "Are these free, and do they need an account?"
+        ],
+        "table_count": 1,
+        "word_count": 1037,
+        "internal_link_count": 9,
+        "internal_links_sample": [
+          "https://realtimeclipboard.com/",
+          "https://realtimeclipboard.com/about/",
+          "https://realtimeclipboard.com/app",
+          "https://realtimeclipboard.com/clipboard-sync-different-networks/",
+          "https://realtimeclipboard.com/contact/",
+          "https://realtimeclipboard.com/download/",
+          "https://realtimeclipboard.com/help/",
+          "https://realtimeclipboard.com/privacy/",
+          "https://realtimeclipboard.com/terms/"
+        ],
+        "external_link_count": 2,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://sharedrop.io/",
+        "final_url": "https://sharedrop.io/",
+        "status": 200,
+        "elapsed_ms": 868,
+        "title": "ShareDrop — Share & Transfer Files Online Free, No App",
+        "description": "Send files browser to browser: devices on the same Wi-Fi find each other, devices on other networks link once with a QR or 6-digit code. Free, no app, no upload.",
+        "schema_types": [
+          "FAQPage",
+          "Organization",
+          "WebApplication",
+          "WebSite"
+        ],
+        "h1": [
+          "ShareDrop",
+          "Send files to nearby devices"
+        ],
+        "h2_count": 9,
+        "h3_count": 9,
+        "question_heading_count": 10,
+        "question_headings_sample": [
+          "What our server sees",
+          "Can I send a file to someone on a different network?",
+          "Does ShareDrop work with a VPN?",
+          "How long do linked devices stay linked?",
+          "Who can link to my device?",
+          "What happens if the transfer is interrupted?",
+          "How big a file can I send?",
+          "Do I need to install anything or sign up?",
+          "Is ShareDrop an AirDrop alternative?",
+          "What can I not send?"
+        ],
+        "table_count": 1,
+        "word_count": 1136,
+        "internal_link_count": 7,
+        "internal_links_sample": [
+          "https://sharedrop.io/airdrop-for-android/",
+          "https://sharedrop.io/airdrop-for-windows/",
+          "https://sharedrop.io/blog/",
+          "https://sharedrop.io/iphone-to-android/",
+          "https://sharedrop.io/phone-to-pc/",
+          "https://sharedrop.io/privacy/",
+          "https://sharedrop.io/write-for-us"
+        ],
+        "external_link_count": 10,
+        "freshness_signals": [
+          "Updated: 2026-12-04"
+        ],
+        "has_faq_language": false,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://clipcroft.com/best-snapdrop-alternative",
+        "final_url": "https://clipcroft.com/best-snapdrop-alternative",
+        "status": 200,
+        "elapsed_ms": 1597,
+        "title": "Snapdrop Alternatives Compared: PairDrop, LocalSend, ShareDrop, ToffeeShare and Clipcroft | Clipcroft",
+        "description": "Five Snapdrop alternatives compared — PairDrop, ShareDrop, LocalSend, ToffeeShare and Clipcroft — on cross-network support, open source, encryption, history and multi-device sync, including where Clipcroft loses. Facts last checked November 2026.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage"
+        ],
+        "h1": [
+          "Snapdrop alternatives compared: cross-network, open source, encryption and history"
+        ],
+        "h2_count": 5,
+        "h3_count": 12,
+        "question_heading_count": 7,
+        "question_headings_sample": [
+          "How we picked these five",
+          "Why look for a Snapdrop alternative?",
+          "Which Snapdrop alternative crosses networks?",
+          "Which alternative is open source?",
+          "Which alternative has clipboard history?",
+          "Which alternative supports more than two devices at once?",
+          "Which one should I pick?"
+        ],
+        "table_count": 1,
+        "word_count": 1595,
+        "internal_link_count": 8,
+        "internal_links_sample": [
+          "https://clipcroft.com/",
+          "https://clipcroft.com/about",
+          "https://clipcroft.com/blog",
+          "https://clipcroft.com/how-it-works",
+          "https://clipcroft.com/online-clipboard-comparison",
+          "https://clipcroft.com/privacy",
+          "https://clipcroft.com/terms",
+          "https://clipcroft.com/use-cases"
+        ],
+        "external_link_count": 5,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      },
+      {
+        "url": "https://toss2.me/",
+        "final_url": "https://toss2.me/",
+        "status": 200,
+        "elapsed_ms": 753,
+        "title": "tosstome - send files between devices from the browser",
+        "description": "Send files from phone to computer, or between any devices, straight from the browser. Peer to peer when possible, no app, no account, nothing stored.",
+        "schema_types": [
+          "WebApplication"
+        ],
+        "h1": [
+          "Send files between your devices"
+        ],
+        "h2_count": 9,
+        "h3_count": 10,
+        "question_heading_count": 10,
+        "question_headings_sample": [
+          "Not on the same Wi-Fi?",
+          "How it works",
+          "What people use it for",
+          "Is it free?",
+          "Is there a size limit?",
+          "Is it safe?",
+          "Does it work between iPhone and Windows, or Android and Mac?",
+          "Why can't my devices see each other?",
+          "Do I have to keep the page open?",
+          "What if the other person is not online?"
+        ],
+        "table_count": 0,
+        "word_count": 969,
+        "internal_link_count": 33,
+        "internal_links_sample": [
+          "https://toss2.me/",
+          "https://toss2.me/about",
+          "https://toss2.me/ai-agent-file-transfer",
+          "https://toss2.me/airdrop-for-windows",
+          "https://toss2.me/alternatives",
+          "https://toss2.me/android-to-mac",
+          "https://toss2.me/android-to-pc",
+          "https://toss2.me/blog",
+          "https://toss2.me/command-line",
+          "https://toss2.me/computer-to-computer",
+          "https://toss2.me/de",
+          "https://toss2.me/different-networks",
+          "https://toss2.me/es",
+          "https://toss2.me/fr",
+          "https://toss2.me/guides",
+          "https://toss2.me/how-it-works",
+          "https://toss2.me/iphone-photos-to-pc",
+          "https://toss2.me/iphone-to-windows",
+          "https://toss2.me/ja",
+          "https://toss2.me/ko",
+          "https://toss2.me/large-files",
+          "https://toss2.me/phone-link-alternative",
+          "https://toss2.me/phone-to-computer",
+          "https://toss2.me/phone-to-server"
+        ],
+        "external_link_count": 1,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://paironce.com/guides/snapdrop-alternative",
+        "final_url": "https://paironce.com/guides/snapdrop-alternative",
+        "status": 200,
+        "elapsed_ms": 698,
+        "title": "A Snapdrop alternative that runs in the browser · PairOnce",
+        "description": "Looking for a Snapdrop alternative? PairDrop is the open-source fork; PairOnce is another browser option with QR or code connection and encryption.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo",
+          "TechArticle"
+        ],
+        "h1": [
+          "A Snapdrop alternative that runs in the browser"
+        ],
+        "h2_count": 10,
+        "h3_count": 4,
+        "question_heading_count": 4,
+        "question_headings_sample": [
+          "Is PairOnce a fork of Snapdrop or PairDrop?",
+          "Does it work when the two devices are on different Wi-Fi networks?",
+          "Can I send from a terminal or a server?",
+          "Is PairOnce free?"
+        ],
+        "table_count": 0,
+        "word_count": 1132,
+        "internal_link_count": 31,
+        "internal_links_sample": [
+          "https://paironce.com/",
+          "https://paironce.com/de/guides/snapdrop-alternative",
+          "https://paironce.com/es-419/guides/snapdrop-alternative",
+          "https://paironce.com/es/guides/snapdrop-alternative",
+          "https://paironce.com/fr/guides/snapdrop-alternative",
+          "https://paironce.com/guides/",
+          "https://paironce.com/guides/airdrop-alternative",
+          "https://paironce.com/guides/large-file-transfer-tested-browsers",
+          "https://paironce.com/guides/localsend-alternative",
+          "https://paironce.com/guides/pairdrop-alternative",
+          "https://paironce.com/guides/phone-pc-different-wifi",
+          "https://paironce.com/guides/send-anywhere-alternative",
+          "https://paironce.com/guides/sharedrop-alternative",
+          "https://paironce.com/guides/snapdrop-alternative#faq",
+          "https://paironce.com/guides/snapdrop-alternative#languages",
+          "https://paironce.com/guides/snapdrop-alternative#limits",
+          "https://paironce.com/guides/snapdrop-alternative#more-1",
+          "https://paironce.com/guides/snapdrop-alternative#more-2",
+          "https://paironce.com/guides/snapdrop-alternative#other-ways",
+          "https://paironce.com/guides/snapdrop-alternative#steps",
+          "https://paironce.com/guides/snapdrop-pairdrop-not-finding-devices",
+          "https://paironce.com/hi/guides/snapdrop-alternative",
+          "https://paironce.com/id/guides/snapdrop-alternative",
+          "https://paironce.com/it/guides/snapdrop-alternative"
+        ],
+        "external_link_count": 1,
+        "freshness_signals": [
+          "Last checked: 2026-11-12"
+        ],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      }
+    ],
+    "phone-to-laptop-files-no-cable-no-app": [
+      {
+        "url": "https://sendtoanyone.com/phone-to-laptop",
+        "final_url": "https://sendtoanyone.com/phone-to-laptop",
+        "status": 200,
+        "elapsed_ms": 885,
+        "title": "Phone to Laptop File Transfer, No USB or App — SendToAnyone",
+        "description": "Scan a QR code and move photos and videos from your phone to your laptop over the same Wi-Fi. Works iPhone to Windows and Android to Mac, in the browser.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "WebPage"
+        ],
+        "h1": [
+          "Move files from your phone to your laptop, no cable"
+        ],
+        "h2_count": 5,
+        "h3_count": 3,
+        "question_heading_count": 3,
+        "question_headings_sample": [
+          "Does phone-to-laptop transfer work between iPhone and Windows?",
+          "Are files stored in the cloud during a device-to-device QR transfer?",
+          "What if my phone and laptop are on different networks?"
+        ],
+        "table_count": 0,
+        "word_count": 299,
+        "internal_link_count": 0,
+        "internal_links_sample": [],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": false,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      },
+      {
+        "url": "https://sharedrop.io/phone-to-pc/",
+        "final_url": "https://sharedrop.io/phone-to-pc/",
+        "status": 200,
+        "elapsed_ms": 1145,
+        "title": "Transfer Files from Phone to PC, Wireless | ShareDrop",
+        "description": "Move photos, videos and documents from an Android phone or iPhone to a Windows PC or laptop over Wi-Fi. No cable, no app, no account: open the page on both and send.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "Organization",
+          "WebApplication",
+          "WebPage",
+          "WebSite"
+        ],
+        "h1": [
+          "ShareDrop",
+          "Phone to PC file transfer"
+        ],
+        "h2_count": 6,
+        "h3_count": 5,
+        "question_heading_count": 6,
+        "question_headings_sample": [
+          "Direct transfer or a link?",
+          "How do I transfer files from my phone to my PC without USB?",
+          "Can I send files from an iPhone to a Windows tablet or laptop?",
+          "The PC does not appear on my phone. What now?",
+          "Is it fast?",
+          "Can I send from the PC to the phone?"
+        ],
+        "table_count": 1,
+        "word_count": 732,
+        "internal_link_count": 7,
+        "internal_links_sample": [
+          "https://sharedrop.io/",
+          "https://sharedrop.io/airdrop-for-android/",
+          "https://sharedrop.io/airdrop-for-windows/",
+          "https://sharedrop.io/blog/",
+          "https://sharedrop.io/iphone-to-android/",
+          "https://sharedrop.io/privacy/",
+          "https://sharedrop.io/write-for-us"
+        ],
+        "external_link_count": 9,
+        "freshness_signals": [
+          "Updated: 2026-11-30"
+        ],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://nearsend.app/send-files-phone-to-pc",
+        "final_url": "https://nearsend.app/send-files-phone-to-pc",
+        "status": 200,
+        "elapsed_ms": 831,
+        "title": "Transfer Files from Phone to PC: No Cable or App | Nearsend",
+        "description": "Transfer files, photos and folders from your phone to a PC without a cable, an app or an account. Open nearsend.app on both devices and send directly.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo",
+          "Organization",
+          "WebApplication",
+          "WebSite"
+        ],
+        "h1": [
+          "Transfer Files from Your Phone to a PC"
+        ],
+        "h2_count": 6,
+        "h3_count": 9,
+        "question_heading_count": 12,
+        "question_headings_sample": [
+          "How Nearsend solves it",
+          "How to do it",
+          "Why it works well here",
+          "Do I need to install an app to send files from my phone to a PC?",
+          "Does this work with any PC?",
+          "Can I send more than one file at a time?",
+          "Is there a file size limit?",
+          "Do I need an account?",
+          "What if my phone and PC aren't on the same Wi-Fi network?",
+          "Can I send from the PC to the phone as well, not just phone to PC?"
+        ],
+        "table_count": 0,
+        "word_count": 739,
+        "internal_link_count": 30,
+        "internal_links_sample": [
+          "https://nearsend.app/",
+          "https://nearsend.app/airdrop-alternative",
+          "https://nearsend.app/blog",
+          "https://nearsend.app/blog/send-big-video-iphone-to-windows-pc",
+          "https://nearsend.app/blog/transfer-photos-android-to-pc-wirelessly",
+          "https://nearsend.app/blog/transfer-photos-iphone-to-windows-without-usb",
+          "https://nearsend.app/changelog",
+          "https://nearsend.app/chromebook-file-transfer",
+          "https://nearsend.app/contact",
+          "https://nearsend.app/faq",
+          "https://nearsend.app/harmonyos-file-transfer",
+          "https://nearsend.app/how-it-works",
+          "https://nearsend.app/linux-file-transfer",
+          "https://nearsend.app/local-file-sharing",
+          "https://nearsend.app/localsend-alternative",
+          "https://nearsend.app/phone-to-pc",
+          "https://nearsend.app/privacy",
+          "https://nearsend.app/qr-file-transfer",
+          "https://nearsend.app/security",
+          "https://nearsend.app/send-files-android-to-mac",
+          "https://nearsend.app/send-files-android-to-windows",
+          "https://nearsend.app/send-files-harmonyos-to-windows",
+          "https://nearsend.app/send-files-iphone-to-mac",
+          "https://nearsend.app/send-files-iphone-to-windows"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://zippit.io/transfer/phone-to-laptop",
+        "final_url": "https://zippit.io/transfer/phone-to-laptop",
+        "status": 200,
+        "elapsed_ms": 986,
+        "title": "Send Files from Phone to Laptop — No USB, No App | Zippit",
+        "description": "Move photos, videos, and documents from any phone to any laptop in seconds. Scan a QR code in the browser — no USB cable, no app install, no email-to-self. Free.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage"
+        ],
+        "h1": [
+          "Send files from your phone to your laptop — no cable, no app"
+        ],
+        "h2_count": 9,
+        "h3_count": 14,
+        "question_heading_count": 6,
+        "question_headings_sample": [
+          "How it works",
+          "Why Zippit for this",
+          "How do I send photos from my phone to my laptop without a USB cable?",
+          "Does it work with any phone and any laptop?",
+          "Do I need to install an app on my phone?",
+          "What happens to my files after I transfer them?"
+        ],
+        "table_count": 0,
+        "word_count": 557,
+        "internal_link_count": 12,
+        "internal_links_sample": [
+          "https://zippit.io/",
+          "https://zippit.io/#faq",
+          "https://zippit.io/#how-it-works",
+          "https://zippit.io/airdrop-alternative",
+          "https://zippit.io/login",
+          "https://zippit.io/privacy",
+          "https://zippit.io/terms",
+          "https://zippit.io/transfer/android-to-mac",
+          "https://zippit.io/transfer/android-to-pc",
+          "https://zippit.io/transfer/iphone-to-pc",
+          "https://zippit.io/transfer/pc-to-iphone",
+          "https://zippit.io/transfer/phone-to-laptop"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": false,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://wifitoss.com/phone-to-laptop",
+        "final_url": "https://wifitoss.com/phone-to-laptop",
+        "status": 200,
+        "elapsed_ms": 730,
+        "title": "How to share files from phone to laptop, no cable (free)",
+        "description": "Send photos, videos and files from your phone to your laptop, or back, over Wi-Fi in seconds. Free, no app, no sign-up, no cable.",
+        "schema_types": [
+          "Article",
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo"
+        ],
+        "h1": [
+          "Share files between your phone and laptop, no cable"
+        ],
+        "h2_count": 10,
+        "h3_count": 6,
+        "question_heading_count": 0,
+        "question_headings_sample": [],
+        "table_count": 0,
+        "word_count": 911,
+        "internal_link_count": 28,
+        "internal_links_sample": [
+          "https://wifitoss.com/",
+          "https://wifitoss.com/airforshare-alternatives",
+          "https://wifitoss.com/android-to-iphone",
+          "https://wifitoss.com/client-uploads",
+          "https://wifitoss.com/client-video-feedback",
+          "https://wifitoss.com/davinci-resolve-markers",
+          "https://wifitoss.com/download",
+          "https://wifitoss.com/dropbox-replay-alternative",
+          "https://wifitoss.com/faq",
+          "https://wifitoss.com/faq#guides",
+          "https://wifitoss.com/filestage-alternative",
+          "https://wifitoss.com/frameio-alternative",
+          "https://wifitoss.com/how-it-works",
+          "https://wifitoss.com/iphone-to-windows",
+          "https://wifitoss.com/library",
+          "https://wifitoss.com/nearby",
+          "https://wifitoss.com/phone-to-laptop",
+          "https://wifitoss.com/premiere-pro-markers",
+          "https://wifitoss.com/privacy",
+          "https://wifitoss.com/refunds",
+          "https://wifitoss.com/send-large-files",
+          "https://wifitoss.com/smash-alternative",
+          "https://wifitoss.com/terms",
+          "https://wifitoss.com/upgrade"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": false,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      }
+    ],
+    "windows-to-iphone-no-itunes-no-cable": [
+      {
+        "url": "https://nearsend.app/send-files-windows-to-iphone",
+        "final_url": "https://nearsend.app/send-files-windows-to-iphone",
+        "status": 200,
+        "elapsed_ms": 865,
+        "title": "Send Files from Windows PC to iPhone | Nearsend",
+        "description": "Send files from a Windows PC to an iPhone without AirDrop, iCloud, or a cable. Open nearsend.app on both devices and transfer directly, browser to browser.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo",
+          "Organization",
+          "WebApplication",
+          "WebSite"
+        ],
+        "h1": [
+          "Send Files from Windows PC to iPhone"
+        ],
+        "h2_count": 6,
+        "h3_count": 11,
+        "question_heading_count": 14,
+        "question_headings_sample": [
+          "How Nearsend solves it",
+          "How to do it",
+          "Why it works well here",
+          "Is there an AirDrop equivalent for sending from Windows to iPhone?",
+          "Do I need to install anything on my iPhone?",
+          "Will the file go through iCloud?",
+          "Can I send folders, not just single files?",
+          "Is it free?",
+          "Does the file get compressed on the way to the iPhone?",
+          "What if the PC and iPhone are on different networks?"
+        ],
+        "table_count": 0,
+        "word_count": 628,
+        "internal_link_count": 16,
+        "internal_links_sample": [
+          "https://nearsend.app/",
+          "https://nearsend.app/airdrop-alternative",
+          "https://nearsend.app/airdrop-alternative-windows",
+          "https://nearsend.app/blog",
+          "https://nearsend.app/changelog",
+          "https://nearsend.app/contact",
+          "https://nearsend.app/faq",
+          "https://nearsend.app/how-it-works",
+          "https://nearsend.app/local-file-sharing",
+          "https://nearsend.app/phone-to-pc",
+          "https://nearsend.app/privacy",
+          "https://nearsend.app/security",
+          "https://nearsend.app/send-files-iphone-to-windows",
+          "https://nearsend.app/send-files-phone-to-pc",
+          "https://nearsend.app/terms",
+          "https://nearsend.app/transfer-files-without-cable"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": false,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://toss2.me/pc-to-iphone",
+        "final_url": "https://toss2.me/pc-to-iphone",
+        "status": 200,
+        "elapsed_ms": 726,
+        "title": "Transfer files from PC to iPhone without iTunes",
+        "description": "Send files, photos and PDFs from a Windows PC to an iPhone in the browser. Scan a QR code, drop the files, save them in the Files app. No iTunes, no cable.",
+        "schema_types": [
+          "Article",
+          "BreadcrumbList",
+          "FAQPage"
+        ],
+        "h1": [
+          "Transfer files from a PC to an iPhone"
+        ],
+        "h2_count": 5,
+        "h3_count": 5,
+        "question_heading_count": 5,
+        "question_headings_sample": [
+          "Do I need iTunes or iCloud?",
+          "Where do files from the PC go on the iPhone?",
+          "Do I need to install an app?",
+          "Are my files uploaded or stored anywhere?",
+          "Is there a file size limit?"
+        ],
+        "table_count": 0,
+        "word_count": 617,
+        "internal_link_count": 32,
+        "internal_links_sample": [
+          "https://toss2.me/",
+          "https://toss2.me/about",
+          "https://toss2.me/ai-agent-file-transfer",
+          "https://toss2.me/airdrop-for-windows",
+          "https://toss2.me/alternatives",
+          "https://toss2.me/android-to-pc",
+          "https://toss2.me/blog",
+          "https://toss2.me/command-line",
+          "https://toss2.me/computer-to-phone",
+          "https://toss2.me/de/pc-to-iphone",
+          "https://toss2.me/es/pc-to-iphone",
+          "https://toss2.me/fr/pc-to-iphone",
+          "https://toss2.me/guides",
+          "https://toss2.me/how-it-works",
+          "https://toss2.me/iphone-photos-to-pc",
+          "https://toss2.me/iphone-to-windows",
+          "https://toss2.me/ja/pc-to-iphone",
+          "https://toss2.me/ko/pc-to-iphone",
+          "https://toss2.me/pc-to-android",
+          "https://toss2.me/pc-to-iphone",
+          "https://toss2.me/phone-link-alternative",
+          "https://toss2.me/phone-to-computer",
+          "https://toss2.me/phone-to-server",
+          "https://toss2.me/privacy"
+        ],
+        "external_link_count": 1,
+        "freshness_signals": [
+          "Last checked 2026-10-30"
+        ],
+        "has_faq_language": false,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      },
+      {
+        "url": "https://quickbridge.app/how-to/send-files-windows-to-iphone",
+        "final_url": "https://quickbridge.app/how-to/send-files-windows-to-iphone",
+        "status": 200,
+        "elapsed_ms": 272,
+        "title": "How to Send Files Windows PC to iPhone 2026 (No iTunes)",
+        "description": "Transfer files from a Windows PC to an iPhone wirelessly in 2026. No iTunes, no iCloud required. Open a browser on both devices, scan the QR, done.",
+        "schema_types": [
+          "WebPage"
+        ],
+        "h1": [
+          "How to Send Files Windows PC to iPhone 2026 (No iTunes)"
+        ],
+        "h2_count": 2,
+        "h3_count": 14,
+        "question_heading_count": 9,
+        "question_headings_sample": [
+          "Why can't I just use AirDrop from Windows?",
+          "Where do files go when they arrive on my iPhone?",
+          "Can I send large video files from Windows to iPhone?",
+          "Do I need an Apple ID or iCloud account?",
+          "My iPhone and PC are on different networks. Will it still work?",
+          "Is there a risk the file gets stored somewhere?",
+          "Is QuickBridge free?",
+          "What is QuickBridge?",
+          "Who is QuickBridge best for?"
+        ],
+        "table_count": 0,
+        "word_count": 715,
+        "internal_link_count": 8,
+        "internal_links_sample": [
+          "https://quickbridge.app/",
+          "https://quickbridge.app/about",
+          "https://quickbridge.app/compare",
+          "https://quickbridge.app/contact",
+          "https://quickbridge.app/help",
+          "https://quickbridge.app/how-to",
+          "https://quickbridge.app/privacy",
+          "https://quickbridge.app/terms"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": false
+      },
+      {
+        "url": "https://transferfiles.net/transfer/windows-to-iphone/",
+        "final_url": "https://transferfiles.net/transfer/windows-to-iphone/",
+        "status": 200,
+        "elapsed_ms": 512,
+        "title": "Transfer Files from Windows PC to iPhone Free (No App, No Cable)",
+        "description": "Send photos, videos and any file from Windows PC to iPhone in your browser: no app, no account, no size limit. Plus every built-in method compared.",
+        "schema_types": [
+          "Article",
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo"
+        ],
+        "h1": [
+          "How to transfer files from Windows PC to iPhone"
+        ],
+        "h2_count": 7,
+        "h3_count": 3,
+        "question_heading_count": 0,
+        "question_headings_sample": [],
+        "table_count": 1,
+        "word_count": 1791,
+        "internal_link_count": 77,
+        "internal_links_sample": [
+          "https://transferfiles.net/",
+          "https://transferfiles.net/?mode=receive",
+          "https://transferfiles.net/?mode=request",
+          "https://transferfiles.net/about/",
+          "https://transferfiles.net/acceptable-use/",
+          "https://transferfiles.net/accessibility/",
+          "https://transferfiles.net/alternatives/",
+          "https://transferfiles.net/alternatives/localsend/",
+          "https://transferfiles.net/answers/",
+          "https://transferfiles.net/answers/is-wetransfer-free/",
+          "https://transferfiles.net/compare/",
+          "https://transferfiles.net/contact/",
+          "https://transferfiles.net/cookies/",
+          "https://transferfiles.net/disclaimer/",
+          "https://transferfiles.net/dmca/",
+          "https://transferfiles.net/do-not-sell/",
+          "https://transferfiles.net/editorial-policy/",
+          "https://transferfiles.net/embed/",
+          "https://transferfiles.net/faq/",
+          "https://transferfiles.net/features/",
+          "https://transferfiles.net/features/folders-and-zip/",
+          "https://transferfiles.net/features/my-devices/",
+          "https://transferfiles.net/features/pin-protection/",
+          "https://transferfiles.net/features/request-files/"
+        ],
+        "external_link_count": 5,
+        "freshness_signals": [
+          "Updated November 11, 2026"
+        ],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      },
+      {
+        "url": "https://paironce.com/guides/computer-to-phone-files",
+        "final_url": "https://paironce.com/guides/computer-to-phone-files",
+        "status": 200,
+        "elapsed_ms": 756,
+        "title": "Send files from a computer to a phone, no iTunes · PairOnce",
+        "description": "Send documents, PDFs, photos and videos from a PC or Mac to an iPhone or Android phone in the browser: no cable, no iTunes, no app, no account.",
+        "schema_types": [
+          "BreadcrumbList",
+          "FAQPage",
+          "HowTo",
+          "TechArticle"
+        ],
+        "h1": [
+          "Send files from a computer to an iPhone or Android phone, no cable or iTunes"
+        ],
+        "h2_count": 9,
+        "h3_count": 6,
+        "question_heading_count": 6,
+        "question_headings_sample": [
+          "Do I need iTunes, iCloud or an app?",
+          "How big can a file be?",
+          "Do I have to pair every time?",
+          "Does it work on different networks?",
+          "Does this work from a Windows PC to an iPhone?",
+          "Does it work for an iPad too?"
+        ],
+        "table_count": 0,
+        "word_count": 1065,
+        "internal_link_count": 26,
+        "internal_links_sample": [
+          "https://paironce.com/",
+          "https://paironce.com/de/guides/computer-to-phone-files",
+          "https://paironce.com/es-419/guides/computer-to-phone-files",
+          "https://paironce.com/es/guides/computer-to-phone-files",
+          "https://paironce.com/fr/guides/computer-to-phone-files",
+          "https://paironce.com/guides/",
+          "https://paironce.com/guides/computer-link-to-phone",
+          "https://paironce.com/guides/computer-to-phone-files#faq",
+          "https://paironce.com/guides/computer-to-phone-files#languages",
+          "https://paironce.com/guides/computer-to-phone-files#limits",
+          "https://paironce.com/guides/computer-to-phone-files#more-1",
+          "https://paironce.com/guides/computer-to-phone-files#other-ways",
+          "https://paironce.com/guides/computer-to-phone-files#steps",
+          "https://paironce.com/guides/phone-link-to-computer",
+          "https://paironce.com/guides/phone-pc-different-wifi",
+          "https://paironce.com/guides/scan-document-phone-to-computer",
+          "https://paironce.com/hi/guides/computer-to-phone-files",
+          "https://paironce.com/id/guides/computer-to-phone-files",
+          "https://paironce.com/it/guides/computer-to-phone-files",
+          "https://paironce.com/ja/guides/computer-to-phone-files",
+          "https://paironce.com/ko/guides/computer-to-phone-files",
+          "https://paironce.com/pro",
+          "https://paironce.com/pt-br/guides/computer-to-phone-files",
+          "https://paironce.com/realtime-beta-data-notice"
+        ],
+        "external_link_count": 0,
+        "freshness_signals": [
+          "Last checked: 2026-11-06"
+        ],
+        "has_faq_language": true,
+        "mentions_limits": true,
+        "mentions_not_best_for": true
+      }
+    ]
+  }
+}

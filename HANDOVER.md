@@ -138,6 +138,9 @@ Cheap → expensive; stop when the change is covered:
 | `npm run smoke:local` | end-to-end: create room, pair, send text/link, no console errors |
 | `npm run verify:layout` | `desktop, sheets, no-flash, room-paint, basics` in a real browser |
 | `npm run verify:bundle` | entry ≤ 180 KB gzip, locale chunks, no empty chunk |
+| `npm run verify:deadcode` | exact no-growth ratchet over the Knip dead-file/export/type baseline |
+| `npm run verify:import-boundaries` | one-way runtime dependency graph; worker, browser, film, bridge and tooling stay separate |
+| `npm run lint:connection-truth` | views/components cannot fork the canonical reconnect model from raw connection signals |
 
 Feature-specific gates already exist and should be used instead of inventing
 new ones: `verify:landing-motion`, `verify:entrances`, `verify:tabs`,
@@ -146,6 +149,54 @@ new ones: `verify:landing-motion`, `verify:entrances`, `verify:tabs`,
 `verify:room-feed`, `verify:icons`, `verify:neutrals`, `test:theme`,
 `verify:reactions`, `verify:resume`, `verify:csp`, `verify:seo`,
 `verify:fast` (the pre-push-safe subset of unit-ish checks).
+
+### Software-factory architecture gates (12 Dec 2026)
+
+- `verify:deadcode` is a **ratchet**, not a cleanup fantasy. Knip 6.51.1
+  currently reports the historical baseline in
+  `scripts/verify-deadcode.baseline.json` (177 files / 317 exports / 56 types /
+  36 duplicate named/default pairs). New dead code fails immediately; fixing an
+  old item also fails until the baseline is regenerated with
+  `node scripts/verify-deadcode.mjs --write-baseline` in the same commit. The
+  baseline file records why dynamic `/src/...` browser-gate URLs, diagnostic
+  scripts and legacy dual export shapes are not blindly deleted.
+- `verify:import-boundaries` parses real static and dynamic imports with the
+  TypeScript AST. The product direction is composition → views → components →
+  lib → messages/types. Runtime code may not import `worker/`, `bridge/` or
+  `scripts/`; locale files may import only locale siblings; production may not
+  import `src/film`; dev pages may be lazy-loaded only by `src/main.tsx`; the
+  Worker may share only the pinned pure kernel `src/lib/sha256.ts` and
+  `src/lib/binaryUtils.ts`. There is no baseline: the graph was clean when the
+  gate was added, so new coupling fails.
+- `lint:connection-truth` is the one custom lint added from recurring git
+  history. Repeated stale/reconnect fixes led to the canonical
+  `deriveRoomConnection` model; the lint forbids `partnerConnected`,
+  `peerEverJoined` and `linkEverConnected` in `src/components` and `src/views`.
+  `partnerConnecting` remains allowed only because the landing orchestration
+  still uses that edge for its pre-room panel transition; do not treat it as a
+  general connection verdict.
+
+### Mutation spot-check evidence (12 Dec 2026)
+
+Eleven manual mutants were injected one at a time into four critical pure
+functions, the relevant gate was run, and the source was restored after every
+run. Initial score: **9 killed / 2 survived**. The survivors were real test
+holes, not acceptable behaviour, so regression assertions were added and both
+mutants were killed on rerun. Final score: **11/11 killed**.
+
+| Function | Mutation | Result and evidence |
+|---|---|---|
+| `deriveRoomConnection` | inverted live evidence (`liveCount > 0` → `=== 0`) | killed by `verify-room-connection.mjs` (`first handshake is connecting`) |
+| `deriveRoomConnection` | dropped the single-device repair guard around `linkEverConnected` | **survived initially**; added a multi-device never-connected assertion, rerun killed |
+| `deriveRoomConnection` | terminal `every` → `some` | killed (`one live recipient keeps the room aggregate live`) |
+| `roomMessageGroups` | one-minute boundary `<` → `<=` | **survived initially**; added exact 59.999s/60s boundary assertions, rerun killed |
+| `roomMessageGroups` | inverted sender equality | killed by grouped-file shape assertion |
+| `roomMessageGroups` | dropped fan-out recipient grouping guard | killed by recipient boundary assertion |
+| `transferActivitySummary` | percent cap 99 → 100 | killed (`100% bytes is not completion`) |
+| `transferActivitySummary` | inverted complete-progress condition | killed by byte-weighted progress assertion |
+| `transferActivitySummary` | dropped `recipients?.length` null-safety | killed with `TypeError` on ordinary messages |
+| `totpAt` | counter byte loop starts at 6 instead of 7 | killed: 0/400 Worker parity and 0/100 otpauth parity |
+| `totpAt` | HMAC inner pad `0x36` → `0x37` | killed: 0/200 HMAC vectors plus TOTP parity failures |
 
 **Known pre-existing reds / flakes** (not caused by your change — say so, don't
 "fix" them by weakening):
@@ -611,3 +662,78 @@ Ordered by user impact. Full findings in session history — dense, evidenced.
 6. **/lookup scan cost grows linearly with active rooms** — indexing design
    needed when room volume grows; not urgent at current scale.
 
+
+
+## 2026-12-09 — reliability plane, history sync, and the audit wave
+
+Landed this session (all gate-proven, see commit messages):
+
+- **Durable reliable room text** (abaa4876): IndexedDB outbox/inbox,
+  exactly-once across dead channels, reconnects, reloads; per-recipient FIFO
+  lanes; receipts; honest terminal failure. THE cure for the worst bug the
+  product ever had — messages silently dying in the 60s grace window while
+  stamped sent.
+- **Peer-to-peer history sync** (9685c69e): history-sync-v1 capability;
+  a blind joiner (fresh device, or rejoin after eviction with a new seat)
+  receives the room history — newest 100 messages, exactly-once,
+  resumable, lower priority than live traffic. Files sync as metadata
+  bubbles in restoring; bytes move lazily through the existing resend
+  machinery. UI integration remaining: session.historySync state and a
+  fetch affordance for synced restoring bubbles (never auto-trigger).
+- **The composer now queues while the peer is away** (509d46bb): the send
+  path gates on destination-exists, not destination-live. Only a room
+  nobody ever joined refuses.
+- **Transfer-metadata allocation caps** (d63ffdc1): the 1 TB protocol
+  maximum is now enforced at file_offer validation, expectBinaryTransfer,
+  and the allocation boundary — a malicious peer can no longer allocate
+  receivers to death.
+- **Truthful trust marks** on the landing (9b5ec495) + the six-layer
+  reference model in docs/protocol-stack.md (fb18829c).
+- **SEO audit fixes** (c867ce3a): titles, descriptions, canonicals,
+  heading hierarchy, PairDrop link. verify-seo/smoke-local harnesses
+  aligned to the new metadata in 509d46bb.
+- **Six room/space UX-state fixes** (42ced5be): celebration replay,
+  disconnect-banner honesty, reconnect outcome, composer copy, space
+  handoff without full reload, mobile rejoin code.
+- **Keyboard accessibility pass** (14753297): roving tabindex, palette,
+  sheets, language menu — browser-verified 20/20.
+- docs/distribution.md — market timing and launch strategy notes.
+
+### In flight at the time of writing
+
+- Security-economics agent: cumulative storage quotas for Spaces/Circles,
+  per-IP budgets, abuse-cost asymmetry (red-team confirmed: ~21 min of
+  unauthenticated uploads could fill the free-tier DO storage). Owns
+  worker/src/*, server.ts, several verify scripts — do not touch.
+- P0 keyboard agent: duplicate skip links, OTP code entry as one stop,
+  focus restoration on the home/join/spaces surfaces.
+
+### The audit backlog (two independent live audits, prioritized)
+
+P0 done or in flight above. Remaining, in priority order:
+
+1. verify-prod-transfer.mjs passes on a filename appearing — upgrade the
+   release gate to the byte-compare standard already in the repo.
+2. QR copy: the homepage QR joins a room — say scan-to-connect-this-device,
+   not scan-with-your-phone. Locale files, all of them.
+3. Stale-room re-entry: a NEW visit should put an old disconnected handoff
+   behind a Resume-handoff affordance instead of landing inside it; keep
+   reload-restore seamless. Consider a use-once mode for shared machines.
+4. Keep-linked prompt must wait for confirmed arrival, not mere sending.
+5. Device-naming collision: both sides displayed as Windows PC 2.
+6. Share-sheet staged-bundle race: staged files can be deleted before the
+   surface that accepts them mounts.
+7. Bigger design work (deliberately not started here — heavy frontend is
+   the design lane): Transfer Shelf instead of chat-shaped history,
+   connection-state unification (waiting vs disconnected are different
+   states), Nearby demotion below Send/Receive, receiver-side arrival
+   moment. The design playbook has the references.
+8. verify:message-reliability gate premise vs the composer re-gating:
+   reconciled in 509d46bb — re-run the gate to confirm green.
+
+### Machine note
+
+verify:layout flakes HARD under parallel load (vite stops responding —
+page.goto timeouts across independent gates). Push with a quiet machine:
+wait for running agents to finish before retrying. Never SKIP_PREPUSH
+except a true emergency.

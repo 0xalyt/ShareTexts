@@ -14,7 +14,7 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '../components/ui/task-surfaces.css';
 import { PullToRefresh } from '../components/PullToRefresh';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import {
   ArrowUp, ChevronDown, Clock, Copy, Download, File as FileIcon, FileText, MoreHorizontal,
@@ -37,34 +37,21 @@ import { TriLineGlyph } from '../components/TriLineGlyph';
 import { ShareMenu } from '../components/ShareMenu';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
+import type { CSSProperties } from 'react';
 import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { spaceShareLink, localCreds, localCode, joinSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
 import { normalizeSpaceCode, formatSpaceCode, isValidSpaceCode, generateSpaceCode, CODE_LENGTH } from '../lib/space/spaceCode';
 import type { SpaceItem } from '../lib/space/types';
-import { closingTime, remainingShort, urgencyTier } from '../lib/space/time';
+import { closingWhen, remainingShort, urgencyTier } from '../lib/space/time';
 import { isRunningOut } from '../lib/space/lifetime';
 import { reminderSupport, requestReminderPermission, enableReminder } from '../lib/space/reminders';
+import { SPACE_DURATIONS } from '../lib/space/constants';
 
 
 
 const HOUR = 3_600_000;
-const DURATIONS: Array<{ ms: number; label: string }> = [
-  { ms: 6 * HOUR, label: '6h' },
-  { ms: 12 * HOUR, label: '12h' },
-  { ms: 24 * HOUR, label: '1d' },
-  { ms: 2 * 24 * HOUR, label: '2d' },
-  { ms: 3 * 24 * HOUR, label: '3d' },
-  { ms: 5 * 24 * HOUR, label: '5d' },
-  { ms: 7 * 24 * HOUR, label: '7d' },
-];
 
-function humanDuration(ms: number): string {
-  const h = ms / HOUR;
-  if (h < 24) return `${h}h`;
-  return `${ms / (24 * HOUR)}d`;
-}
-void humanDuration;
 
 function isUrlLike(s: string): boolean {
   return /^https?:\/\/\S+$/i.test(s.trim());
@@ -80,6 +67,7 @@ function SpaceEmptyState({ canUploadFiles }: { canUploadFiles: boolean }) {
       <div className="st-space-empty-copy">
         <h2 id="space-empty-title">{t('space.empty')}</h2>
         <p id="space-empty-hint">{t(canUploadFiles ? 'space.emptyHint' : 'space.emptyTextHint')}</p>
+        <p className="st-space-empty-share">{t('space.emptyShareHint', { share: t('action.share') })}</p>
       </div>
     </section>
   );
@@ -104,15 +92,15 @@ function Countdown({ expiresAt, now, createdAt }: { expiresAt: number; now: numb
         <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="2" opacity=".2" />
         <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="2" pathLength="1" strokeDasharray={`${fraction} 1`} strokeLinecap="round" />
       </svg>
-      <span className="truncate">{t('space.closesIn', { time: remainingShort(left) })}</span>
-      <span className="hidden shrink-0 whitespace-nowrap sm:inline text-apple-ink-muted dark:text-white/65">· {closingTime(lang, expiresAt)}</span>
+      <span className="truncate">{t('space.closesIn', { time: remainingShort(left, lang) })}</span>
+      <span className="hidden shrink-0 whitespace-nowrap sm:inline text-apple-ink-muted dark:text-white/65">· {closingWhen(lang, expiresAt)}</span>
     </span>
   );
 }
 
 /** Releasing, leaving, losing focus or scrolling cancels the hold. Assistive
  * activation retains the explicit confirmation path instead of timing a click. */
-function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): void }) {
+function HoldToClose({ onClose, onConfirm }: { onClose(): void; onConfirm(): void }) {
   const { t } = useI18n();
   const [holding, setHolding] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -127,7 +115,7 @@ function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): 
     timer.current = setTimeout(() => {
       timer.current = null;
       setHolding(false);
-      onDelete();
+      onClose();
     }, 900);
   };
   useEffect(() => {
@@ -140,7 +128,7 @@ function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): 
     };
   }, []);
   return (
-    <button type="button" data-testid="space-hold-delete" data-sheet-no-drag
+    <button type="button" data-testid="space-hold-close" data-sheet-no-drag
       className="relative flex min-h-[48px] w-full touch-none select-none items-center justify-center gap-2 overflow-hidden rounded-[12px] bg-status-danger/10 px-4 text-[15px] font-medium text-status-danger"
       onPointerDown={e => { if (e.isPrimary && e.button === 0) start(); }}
       onPointerMove={e => {
@@ -157,8 +145,8 @@ function HoldToDelete({ onDelete, onConfirm }: { onDelete(): void; onConfirm(): 
       onClick={e => { if (e.detail === 0) onConfirm(); }}
     >
       <span aria-hidden className="st-space-hold-progress absolute inset-0 origin-left bg-status-danger/15" style={{ transform: `scaleX(${holding ? 1 : 0})`, transition: holding ? 'transform 900ms linear' : 'none' }} />
-      <Trash2 className="relative h-4 w-4" aria-hidden />
-      <span className="relative">{t('space.holdToDelete')}</span>
+      <XCircle className="relative h-4 w-4" aria-hidden />
+      <span className="relative">{t('space.holdToClose')}</span>
     </button>
   );
 }
@@ -425,7 +413,7 @@ function UploadRow({
       </div>
       {!done && !failed && !cancelled && (
         <div className="mt-3 st-bar st-bar-live" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={phase === 'verifying' ? 100 : phase === 'preparing' ? Math.round((up.progress.prepare ?? 0) * 100) : pct} aria-label={label}>
-          <i className={phase === 'verifying' ? 'animate-pulse' : ''}
+          <i className={phase === 'verifying' ? 'motion-safe:animate-pulse' : ''}
             style={{ width: `${phase === 'verifying' ? 100 : phase === 'preparing' ? Math.round((up.progress.prepare ?? 0) * 100) : pct}%` }} />
         </div>
       )}
@@ -433,9 +421,28 @@ function UploadRow({
   );
 }
 
+// ── in-place space handoff ────────────────────────────────────────────────
+// Creating or joining a space used to end in `window.location.href = …` — a
+// full navigation that tore down the painted landing, rebooted the whole app
+// and re-fetched everything, which is the ~1s blank flash users saw between
+// the sheet and the shelf. The surface doesn't need ANY of that: the router
+// in App.tsx already knows how to render /space/<id>, and this chunk is the
+// one the sheet is standing in, so nothing even has to load. The handoff is
+// a pushState (the deep link stays the shareable truth — refresh and copy-
+// paste both land on the space) plus a 'st:navigate' nudge that makes the
+// router re-read the URL now rather than whenever the next provider happens
+// to update. React commits the surface switch in one pass, the space
+// surface's own designed loading states carry the join, and the browser's
+// back button unwinds the whole thing for free — the real popstate re-
+// renders the router at the previous URL, in place, no reload either way.
+function enterSpace(spaceId: string, token: string) {
+  window.history.pushState({ ...(window.history.state ?? {}), spaceInPlace: true }, '', `/space/${spaceId}#k=${token}`);
+  window.dispatchEvent(new Event('st:navigate'));
+}
+
 // ── create sheet ──────────────────────────────────────────────────────────
 
-export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): void }) {
+export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boolean; onClose(): void; returnFocusTo?: () => HTMLElement | null }) {
   const { t, lang } = useI18n();
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -496,7 +503,18 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
           window.clearTimeout(timer);
         }
       }
-      window.location.href = `/space/${out.spaceId}#k=${out.token}`;
+      // In-place handoff, not a navigation: the deep link goes onto history
+      // (shareable, refresh-safe) and the router switches to the real space
+      // surface in the same commit — no teardown, no blank. The sheet and
+      // the rest of the app shell unmount as part of that switch, so the
+      // form resets here for the next time it opens instead of wearing a
+      // stale spinner.
+      enterSpace(out.spaceId, out.token);
+      setBusy(false);
+      setName('');
+      setCode('');
+      setCodeState('idle');
+      onClose();
     } catch (e) {
       if (e instanceof SpaceApiError && e.message.includes('already in use')) {
         setError(t('space.codeTaken'));
@@ -508,8 +526,10 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
     }
   };
 
+  const closesAt = Date.now() + duration;
+
   return (
-    <OverlaySheet open={open} onClose={onClose} label={t('space.createHeading')} maxWidth={460} testId="space-create">
+    <OverlaySheet open={open} onClose={onClose} label={t('space.createHeading')} maxWidth={460} testId="space-create" returnFocusTo={returnFocusTo}>
       <h2 className="text-[17px] font-medium text-apple-ink dark:text-white tracking-[-0.01em]">{t('space.createHeading')}</h2>
         <p className="mt-1.5 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('space.createSub')}</p>
 
@@ -556,21 +576,49 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
             Keep the selected lifetime visible before the create action. */}
         <fieldset className="mt-5" data-testid="space-create-duration">
           <legend className="text-[13px] font-medium text-apple-ink dark:text-white/80">{t('space.durationLabel')}</legend>
-          <select
-            aria-label={t('space.durationLabel')}
-            name="space-duration"
-            value={duration}
-            onChange={e => setDuration(Number(e.target.value))}
-            className="mt-2 w-full min-h-[48px] rounded-[12px] border border-apple-divider bg-white px-3 text-[16px] text-apple-ink dark:border-white/10 dark:bg-surface-dark dark:text-white focus-visible:outline-2 focus-visible:outline-focus"
-          >
-            {DURATIONS.map(d => (
-              <option key={d.ms} value={d.ms}>
-                {new Intl.NumberFormat(lang, { style: 'unit', unit: d.ms >= 24 * HOUR ? 'day' : 'hour', unitDisplay: 'long' }).format(d.ms >= 24 * HOUR ? d.ms / (24 * HOUR) : d.ms / HOUR)}
-              </option>
-            ))}
-          </select>
-          <p className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/60" aria-live="polite">
-            {t('space.closesIn', { time: remainingShort(duration) })} · {closingTime(lang, Date.now() + duration)}
+          {(() => {
+            const index = Math.max(0, SPACE_DURATIONS.indexOf(duration));
+            const progress = (index / Math.max(1, SPACE_DURATIONS.length - 1)) * 100;
+            const unitFor = (ms: number) => new Intl.NumberFormat(lang, {
+              style: 'unit',
+              unit: ms >= 24 * HOUR ? 'day' : 'hour',
+              unitDisplay: 'narrow',
+            }).format(ms >= 24 * HOUR ? ms / (24 * HOUR) : ms / HOUR);
+            const selected = new Intl.NumberFormat(lang, {
+              style: 'unit',
+              unit: duration >= 24 * HOUR ? 'day' : 'hour',
+              unitDisplay: 'long',
+            }).format(duration >= 24 * HOUR ? duration / (24 * HOUR) : duration / HOUR);
+            return (
+              <>
+                <div className="mt-3 flex items-end justify-between gap-3">
+                  <output htmlFor="space-duration" className="text-[22px] font-medium tracking-[-0.02em] tabular-nums text-apple-ink dark:text-white">{selected}</output>
+                  <span className="pb-0.5 text-[12px] tabular-nums text-apple-ink-muted dark:text-white/55">{closingWhen(lang, closesAt)}</span>
+                </div>
+                <input
+                  id="space-duration"
+                  aria-label={t('space.durationLabel')}
+                  aria-valuetext={`${selected} — ${closingWhen(lang, closesAt)}`}
+                  name="space-duration"
+                  type="range"
+                  min={0}
+                  max={SPACE_DURATIONS.length - 1}
+                  step={1}
+                  value={index}
+                  onChange={e => setDuration(SPACE_DURATIONS[Number(e.target.value)] ?? duration)}
+                  className="space-duration-slider mt-1 w-full"
+                  style={{ '--space-duration-progress': `${progress}%` } as CSSProperties}
+                  data-testid="space-duration-slider"
+                />
+                <div className="flex justify-between text-[11px] font-medium text-apple-ink-muted dark:text-white/50" aria-hidden="true">
+                  <span>{unitFor(SPACE_DURATIONS[0])}</span>
+                  <span>{unitFor(SPACE_DURATIONS[SPACE_DURATIONS.length - 1])}</span>
+                </div>
+              </>
+            );
+          })()}
+          <p className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/60">
+            {t('space.closesIn', { time: remainingShort(duration, lang) })} · {closingWhen(lang, closesAt)}
           </p>
           <p className="mt-2 text-[12px] text-apple-ink-muted dark:text-white/65">{t('space.durationMax')}</p>
         </fieldset>
@@ -630,7 +678,7 @@ export function SpaceCreateSheet({ open, onClose }: { open: boolean; onClose(): 
 
 // ── join sheet ────────────────────────────────────────────────────────────
 
-export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; onClose(): void; initialCode?: string }) {
+export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { open: boolean; onClose(): void; initialCode?: string; returnFocusTo?: () => HTMLElement | null }) {
   const { t } = useI18n();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -672,8 +720,14 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
       if (isValidSpaceCode(normalizeSpaceCode(raw))) {
         const { joinByCode } = await import('../lib/space/api');
         const out = await joinByCode(raw);
-        window.location.href = `/space/${out.spaceId}#k=${out.token}`;
-        return; // navigation owns the rest
+        // Same in-place handoff as create: the URL becomes the deep link and
+        // the router switches to the space surface in the same commit — no
+        // reload, no blank.
+        enterSpace(out.spaceId, out.token);
+        setBusy(false);
+        setCode('');
+        onClose();
+        return; // the router owns the rest
       }
       // Not a code — accept a full share link / compact form as fallback.
       const parsed = parseSpaceShare(raw);
@@ -683,7 +737,10 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
         return;
       }
       await joinSpace(parsed.spaceId, parsed.token);
-      window.location.href = `/space/${parsed.spaceId}#k=${parsed.token}`;
+      enterSpace(parsed.spaceId, parsed.token);
+      setBusy(false);
+      setCode('');
+      onClose();
     } catch (e) {
       if (e instanceof SpaceApiError && e.status === 404) setError(t('space.joinNotFound'));
       else if (e instanceof SpaceApiError && e.status === 429) setError(t('space.joinRate'));
@@ -698,7 +755,7 @@ export function SpaceJoinSheet({ open, onClose, initialCode }: { open: boolean; 
   };
 
   return (
-    <OverlaySheet open={open} onClose={onClose} label={t('space.joinTitle')} maxWidth={420} testId="space-join">
+    <OverlaySheet open={open} onClose={onClose} label={t('space.joinTitle')} maxWidth={420} testId="space-join" returnFocusTo={returnFocusTo}>
       <h2 className="text-[17px] font-medium text-apple-ink dark:text-white tracking-[-0.01em]">{t('space.joinTitle')}</h2>
         <p className="mt-1.5 text-[13px] text-apple-ink-muted dark:text-white/65">{t('space.joinSub')}</p>
         <input
@@ -858,10 +915,24 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   const { t } = useI18n();
   const client = useSpaceClient(spaceId, token);
   const { snapshot, items, uploads, conn, nowMs, resync } = client;
+
+  // Two ways to leave. When this space was reached through the in-app
+  // handoff, enterSpace marked the history entry — stepping back unwinds to
+  // the still-warm landing in place, no reload, and the router answers the
+  // popstate. A direct visit (fresh tab, shared link) has no in-app
+  // predecessor to return to, so home is a plain navigation instead. The
+  // marker survives a refresh without lying, because a refresh re-renders
+  // the same entry — the entry behind it is still the in-app page.
+  const leaveSpace = () => {
+    if (window.history.state?.spaceInPlace) window.history.back();
+    else window.location.href = '/';
+  };
   // The space's human code (F21): remembered locally at create/join so the
-  // code display and share sheet always have it, even after a refresh.
+  // code display and share sheet always have it, even after a refresh. The
+  // re-read follows the snapshot too, not only the id: a link-joiner learns
+  // the code from the join answer itself, and the chip must appear with it.
   const [spaceCode, setSpaceCode] = useState<string | null>(() => localCode(spaceId));
-  useEffect(() => { setSpaceCode(localCode(spaceId)); }, [spaceId]);
+  useEffect(() => { setSpaceCode(localCode(spaceId)); }, [spaceId, snapshot]);
   const [shareOpen, setShareOpen] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [closeConfirm, setCloseConfirm] = useState(false);
@@ -959,7 +1030,7 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
         </div>
         <h1 className="st-h3 text-apple-ink dark:text-white">{t('space.closedTitle')}</h1>
         <p className="mt-2 text-[16px] text-apple-ink-muted dark:text-white/65 max-w-sm">{t('space.closedBody')}</p>
-        <button onClick={() => { window.location.href = '/'; }} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
+        <button onClick={leaveSpace} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
           {t('space.backHome')}
         </button>
       </div>
@@ -967,13 +1038,29 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   }
 
   if (conn === 'error' || (!snapshot && conn === 'offline')) {
+    // One screen, three stories. A missing key and a refused key are not the
+    // same accident and do not have the same fix — the copy names which one
+    // happened and what to ask for. Retrying is only a useful answer when
+    // the network or the service was the problem: a bad key will be exactly
+    // as bad after a reload, so that path leads home, where joining by code
+    // lives.
+    const keyProblem = client.keyProblem;
+    const body = keyProblem === 'missing' ? t('space.errMissingKey')
+      : keyProblem === 'wrong' ? t('space.errWrongKey')
+      : t('space.errGeneric');
     return (
       <div className="min-h-dvh flex flex-col items-center justify-center px-6 text-center bg-apple-canvas dark:bg-night-900">
         <h1 className="st-h3 text-apple-ink dark:text-white">{t('space.errTitle')}</h1>
-        <p className="mt-2 text-[16px] text-apple-ink-muted dark:text-white/65 max-w-sm">{t('space.errGeneric')}</p>
-        <button onClick={() => window.location.reload()} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
-          {t('space.retry')}
-        </button>
+        <p className="mt-2 text-[16px] text-apple-ink-muted dark:text-white/65 max-w-sm">{body}</p>
+        {keyProblem ? (
+          <button onClick={leaveSpace} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
+            {t('space.backHome')}
+          </button>
+        ) : (
+          <button onClick={() => window.location.reload()} className="mt-7 px-6 min-h-[46px] rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 text-[15px] font-medium">
+            {t('space.retry')}
+          </button>
+        )}
       </div>
     );
   }
@@ -1006,9 +1093,13 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
           />
         )}
         <div className="st-space-header max-w-3xl lg:max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <a href="/" aria-label={t('space.backHome')} className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center hover:bg-black/[0.05] dark:hover:bg-white/[0.08]">
+          {/* Exit: one history step back when the space was reached in-app
+              (the landing underneath never went away), a plain navigation
+              home for direct visits — leaveSpace decides from the entry
+              marker. */}
+          <button type="button" onClick={leaveSpace} aria-label={t('space.backHome')} className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center hover:bg-black/[0.05] dark:hover:bg-white/[0.08]">
             <AlloSymbol name="left" size={18} className="w-[18px] h-[18px] text-apple-ink-muted dark:text-white/60" />
-          </a>
+          </button>
           <div className="st-space-identity min-w-0 flex-1">
             <h1 className="text-[16px] font-medium tracking-[-0.02em] text-apple-ink dark:text-white truncate leading-tight">{snapshot?.name || '…'}</h1>
             {snapshot && (
@@ -1071,10 +1162,13 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
         {conn === 'offline' && (
           <p className="mb-3 text-[12px] font-normal text-amber-600 dark:text-amber-400" role="status">{t('space.reconnecting')}</p>
         )}
+        {/* Keep the announcement region mounted even while the visible notice
+            enters and exits; AnimatePresence owns decoration, not the message. */}
+        <div role="status" aria-live="polite" className="sr-only">{notice ?? ''}</div>
         <AnimatePresence>
           {notice && (
             <MotionSurface
-              role="alert"
+              aria-hidden="true"
               initial={{ opacity: 0, y: -4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
@@ -1141,6 +1235,9 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
                     item={item}
                     spaceId={spaceId}
                     mine={!!myPid && item.addedBy === myPid}
+                    // Download parity is intentional; removal is not. Members
+                    // remove only their own items, while the creator may remove
+                    // any item (PROTOCOL §Temporary Spaces, access model).
                     canRemove={!!myPid && (item.addedBy === myPid || canClose)}
                     onCopy={async (it) => {
                       try { await navigator.clipboard.writeText(it.text || ''); } catch { showNotice(t('composer.copyFailed')); }
@@ -1234,8 +1331,8 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
       <OverlaySheet open={actionsOpen} onClose={() => setActionsOpen(false)} label={t('nav.more')} testId="space-actions-sheet" maxWidth={380}>
         <h2 className="mb-2 pr-10 text-[17px] font-medium text-apple-ink dark:text-white">{snapshot?.name}</h2>
         <p className="mb-5 text-[13px] text-apple-ink-muted dark:text-white/65">{t('space.closeConfirmBody')}</p>
-        {actionsOpen && <HoldToDelete
-          onDelete={() => { setActionsOpen(false); client.closeNow().catch(() => showNotice(t('space.errClose'))); }}
+        {actionsOpen && <HoldToClose
+          onClose={() => { setActionsOpen(false); client.closeNow().catch(() => showNotice(t('space.errClose'))); }}
           onConfirm={() => setCloseConfirm(true)}
         />}
       </OverlaySheet>

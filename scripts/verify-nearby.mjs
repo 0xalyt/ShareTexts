@@ -101,14 +101,17 @@ try {
   const tokenA = annA.token, tokenB = annB.token;
   const invB = waitEvent(B, 'presence_invitation');
   const invRes = await emitAck(A, 'presence_invite', { deviceId: tokenB });
-  check('invite delivered', invRes.success === true);
+  check('invite delivered with server nonce', invRes.success === true && typeof invRes.nonce === 'string' && /^[0-9a-f]{32}$/.test(invRes.nonce));
+  check('invite acknowledgement carries the bounded answer window', invRes.expiresIn === 30_000, invRes.expiresIn);
   const gotB = await invB;
   check('invitee receives invitation with sanitized name', gotB?.from === tokenA && gotB?.name === 'Windows PC', gotB);
+  check('invitation carries the same server nonce', gotB?.nonce === invRes.nonce);
+  check('invitation carries the bounded answer window', gotB?.expiresIn === 30_000, gotB?.expiresIn);
 
   // Invitee creates a room, answers accept with credentials.
   const acceptedRoom = await emitBare(B, 'create_room');
   const ackA = waitEvent(A, 'presence_invite_result');
-  const ans = await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, roomId: acceptedRoom.roomId, secret: acceptedRoom.secret });
+  const ans = await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, nonce: gotB.nonce, roomId: acceptedRoom.roomId, secret: acceptedRoom.secret });
   check('invite_result accepted ok', ans.success === true);
   const gotA = await ackA;
   check('inviter receives accept + room credentials', gotA?.accepted === true && gotA?.roomId === acceptedRoom.roomId && gotA?.secret === acceptedRoom.secret, gotA);
@@ -116,13 +119,44 @@ try {
 
   // Decline path.
   const D = await connect();
-  const annD = await emitAck(D, 'presence_announce', { deviceId: uuid(), name: 'MacBook' });
+  const devD = uuid();
+  const annD = await emitAck(D, 'presence_announce', { deviceId: devD, name: 'MacBook' });
   const invD = waitEvent(D, 'presence_invitation');
   await emitAck(A, 'presence_invite', { deviceId: annD.token });
-  await invD;
+  const gotD = await invD;
   const ackD = waitEvent(A, 'presence_invite_result');
-  await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false });
+  const declineAck = await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD?.nonce });
+  check('decline answer is acknowledged', declineAck.success === true, declineAck);
   check('decline relayed', (await ackD)?.accepted === false);
+
+  /* ============ FORGERY / REPLAY REGRESSION ============ */
+  // The red-team heatmap high finding: results used to be accepted from any
+  // present device with only shape validation. Every one of these must fail.
+  const evilNonce = uuid().replace(/-/g, '');
+  check('forged result (no invitation) rejected', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: true, nonce: evilNonce, roomId: uuid(), secret: 'x'.repeat(32) })).success === false);
+  check('nonce-less result rejected', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false })).success === false);
+  // Real invitation A→D, then D's honest answer — and a byte-identical replay.
+  const invD2 = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotD2 = await invD2;
+  const honest = await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD2?.nonce });
+  check('honest nonce answer accepted', honest.success === true);
+  check('replayed answer rejected (single-use)', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD2?.nonce })).success === false);
+  // Cross-device: an invitation for B cannot be answered by D even with B's nonce.
+  const invB2 = waitEvent(B, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: tokenB });
+  const gotB2 = await invB2;
+  check('cross-device answer rejected', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotB2?.nonce })).success === false);
+  await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotB2?.nonce });
+  // Withdrawal burns the offer even though the same deviceId re-announces to
+  // the same per-process token: the old nonce must not resurrect it.
+  const invD3 = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotD3 = await invD3;
+  D.emit('presence_withdraw');
+  await waitMs(100);
+  await emitAck(D, 'presence_announce', { deviceId: devD, name: 'MacBook' });
+  check('withdrawal invalidates outstanding invitation', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD3?.nonce })).success === false);
 
   /* ================= VALIDATION ================= */
   console.log('\n— payload validation —');
@@ -130,7 +164,7 @@ try {
   check('announce rejects missing deviceId', (await emitAck(A, 'presence_announce', { name: 'x' })).success === false);
   check('invite rejects unknown token', (await emitAck(A, 'presence_invite', { deviceId: 'f'.repeat(32) })).success === false);
   check('invite rejects malformed token', (await emitAck(A, 'presence_invite', { deviceId: '<script>' })).success === false);
-  check('invite_result rejects bad room shape', (await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, roomId: 'x', secret: 'y' })).success === false);
+  check('invite_result rejects bad room shape', (await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, nonce: 'a'.repeat(32), roomId: 'x', secret: 'y' })).success === false);
   check('announce from seated device rejected', (await emitAck(joiner, 'presence_announce', { deviceId: uuid(), name: 'seated' })).success === false);
 
   /* ================= DUPLICATES & WITHDRAWAL ================= */
@@ -149,7 +183,8 @@ try {
   await emitAck(E1, 'presence_invite', { deviceId: tokenA }); // old socket must NOT be in the pool anymore
   check('stale socket cannot invite (no longer present)', (await emitAck(E1, 'presence_invite', { deviceId: tokenA })).success === false);
 
-  await emitAck(E2, 'presence_withdraw');
+  const withdrawn = await emitAck(E2, 'presence_withdraw');
+  check('withdrawal is acknowledged for observer reconnects', withdrawn.success === true, withdrawn);
   await waitMs(1100); // coalesced broadcast
   const listC = await waitEvent(A, 'presence_list');
   check('withdrawal removes the device from lists', !(listC?.devices || []).some(d => d.name === 'Refreshed name'));

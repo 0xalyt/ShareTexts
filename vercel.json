@@ -12,6 +12,11 @@
       "permanent": true
     },
     {
+      "source": "/guides/changelog.html",
+      "destination": "/changelog",
+      "permanent": true
+    },
+    {
       "source": "/(.*)",
       "has": [
         {
@@ -113,6 +118,26 @@
       "destination": "/guides/android-to-iphone.html"
     },
     {
+      "source": "/windows-to-iphone",
+      "destination": "/guides/windows-to-iphone.html"
+    },
+    {
+      "source": "/android-to-mac",
+      "destination": "/guides/android-to-mac.html"
+    },
+    {
+      "source": "/android-to-linux",
+      "destination": "/guides/android-to-linux.html"
+    },
+    {
+      "source": "/phone-to-laptop-without-cable",
+      "destination": "/guides/phone-to-laptop-without-cable.html"
+    },
+    {
+      "source": "/snapdrop-alternative",
+      "destination": "/guides/snapdrop-alternative.html"
+    },
+    {
       "source": "/browser-sharing",
       "destination": "/guides/browser-sharing.html"
     }
@@ -143,7 +168,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; object-src 'none'; script-src 'self' 'sha256-ZNENWfyXSVaNkJUiKtg0KHzQALVodretXWhNLQmAPx4=' 'sha256-eLR/EGDHTdMyYyISNU9CsJ/GyIbpnfdXsDluEA+9YdQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: https: wss: ws:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+          "value": "default-src 'self'; object-src 'none'; script-src 'self' 'sha256-FgmJXIqHegObZNiRF5zmJOQRD3rK/YrELPeyQz5ak1Y=' 'sha256-eLR/EGDHTdMyYyISNU9CsJ/GyIbpnfdXsDluEA+9YdQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' blob: https: wss: ws: http://127.0.0.1:47653 http://127.0.0.1:47654 http://127.0.0.1:47655 http://127.0.0.1:47656 http://127.0.0.1:47657; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
         }
       ]
     },

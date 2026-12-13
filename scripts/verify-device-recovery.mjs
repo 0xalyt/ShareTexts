@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 // Exercise the real engine with synchronous React refs and an in-memory
 // IndexedDB boundary. No browser, signaling service, or real sockets.
 const bundle = await build({
-  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc'; export { messageState } from './src/lib/itemState'; export { roomRoster } from './src/lib/roomRoster';", resolveDir: process.cwd() },
+  stdin: { contents: "export { useMessageEngine } from './src/lib/session/messageEngine'; export { TransferInterruptedError } from './src/lib/webrtc'; export { messageState } from './src/lib/itemState'; export { roomRoster } from './src/lib/roomRoster'; export { transferSpeedLegs, combinedTransferSpeed } from './src/lib/speedEngine';", resolveDir: process.cwd() },
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
   bundle: true, write: false, platform: 'node', format: 'esm', logLevel: 'silent',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
@@ -12,11 +12,28 @@ const bundle = await build({
     builder.onResolve({ filter: /^react$/ }, () => ({ path: 'react', namespace: 'engine-test' }));
     builder.onResolve({ filter: /transferStore$/ }, () => ({ path: 'storage', namespace: 'engine-test' }));
     builder.onLoad({ filter: /.*/, namespace: 'engine-test' }, ({ path }) => ({ contents: path === 'react'
-      ? 'export const useRef=value=>({current:value}); export const useCallback=fn=>fn; export const useEffect=()=>{};'
-      : 'export const saveSendable=async(id,file)=>{await globalThis.__writeGate;globalThis.__sendables.set(id,file)}; export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};' }));
+      ? 'export const useRef=value=>({current:value}); export const useCallback=fn=>fn; export const useEffect=()=>{}; export const startTransition=fn=>fn();'
+      : 'export const saveSendable=async(id,file)=>{await globalThis.__writeGate;globalThis.__sendables.set(id,file)}; export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};'
+        + 'const __rows=new Map();const __cursors=new Map();'
+        + 'export const enqueueMessageOutbox=async({roomId,recipientId,messageId,payloadForSeq})=>{const scope=roomId+\x27:\x27+recipientId;const key=scope+\x27:\x27+messageId;const ex=__rows.get(key);if(ex)return{ok:true,seq:ex.seq,baseSeq:ex.baseSeq,key,alreadyQueued:true};const seq=__cursors.get(scope)??1;__cursors.set(scope,seq+1);const payload=payloadForSeq(seq,1);__rows.set(key,{key,roomId,recipientId,messageId,payload,seq,baseSeq:1,state:\x27queued\x27,attempts:0,bytes:payload.length,createdAt:Date.now(),updatedAt:Date.now(),expiresAt:Date.now()+6048e5});return{ok:true,seq,baseSeq:1,key}};'
+        + 'export const listMessageOutbox=async(roomId,recipientId)=>[...__rows.values()].filter(r=>r.roomId===roomId&&(!recipientId||r.recipientId===recipientId)).sort((a,b)=>a.seq-b.seq);'
+        + 'export const writeMessageOutboxState=async(key,patch)=>{const r=__rows.get(key);if(!r)return null;Object.assign(r,patch);return r};'
+        + 'export const deleteMessageOutbox=async key=>{__rows.delete(key)};'
+        + 'export const sweepExpiredMessageOutbox=async()=>[];'
+        + 'export const deleteMessageOutboxRoom=async()=>{};'
+        + 'export const advanceMessageOutboxBase=async()=>1;'
+        + 'export const rememberMessageInbox=async()=>\x27new\x27;'
+        + 'export const getMessageInboxCursor=async()=>1;'
+        + 'export const advanceMessageInboxCursor=async()=>{};'
+        + 'export const sweepExpiredMessageInbox=async()=>{};'
+        + 'export const deleteMessageInboxRoom=async()=>{};'
+        + 'export const deleteOpfsReceiveState=async()=>{};'
+        + 'export const getOpfsReceiveState=async()=>null;'
+        + 'export const saveOpfsReceiveState=async()=>{};'
+        + 'export const sweepExpiredOpfsReceiveStates=async()=>{};' }));
   } }],
 });
-const { useMessageEngine, TransferInterruptedError, messageState, roomRoster } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
+const { useMessageEngine, TransferInterruptedError, messageState, roomRoster, transferSpeedLegs, combinedTransferSpeed } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 globalThis.__sendables = new Map();
 const peer = id => ({
   boundId: id, frames: [], bytes: [], reactions: [],
@@ -25,7 +42,7 @@ const peer = id => ({
   sendFile: async function(file, id) { this.bytes.push({ file, id }); },
   resumeTransfer: async function(frame, file, id) { this.frames.push(JSON.parse(frame)); this.bytes.push({ file, id }); },
   sendFileHash() {}, sendReaction(...args) { this.reactions.push(args); },
-  isSendLoopActive: () => false, isReady: () => false, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
+  isSendLoopActive: () => false, isReady: () => false, hasConfidentDirectChannel: () => true, cancels: [], cancelTransfer(id) { this.cancels.push(id); },
   pauses: [], resumes: [],
   pauseTransfer(id) { this.pauses.push(id); }, resumeTransferById(id) { this.resumes.push(id); },
   expected: [], expectBinaryTransfer(id, total) { this.expected.push({ id, total }); },
@@ -45,6 +62,25 @@ const engine = (classic = false, recipientIds = ['tablet']) => {
   instance.wirePeerHandlers(laptop); instance.wirePeerHandlers(tablet);
   return instance;
 };
+const fanoutSpeedAttachment = {
+  id: 'logical-share', size: 1000, progress: 0.625,
+  recipients: [
+    { recipientId: 'laptop', state: 'sent', progress: 1 },
+    { recipientId: 'tablet', state: 'sending', progress: 0.25 },
+  ],
+  transferIds: { laptop: 'wire-laptop', tablet: 'wire-tablet' },
+};
+assert.deepEqual(transferSpeedLegs(fanoutSpeedAttachment, null).map(leg => leg.id), ['wire-tablet'], 'the room-wide readout must use only unfinished wire legs');
+assert.deepEqual(transferSpeedLegs(fanoutSpeedAttachment, 'tablet').map(leg => leg.id), ['wire-tablet'], 'a focused moving device must use its own wire id');
+assert.deepEqual(transferSpeedLegs(fanoutSpeedAttachment, 'laptop'), [], 'a focused completed device must not inherit a neighbour’s speed');
+const aggregate = combinedTransferSpeed([
+  { id: 'a', progress: 0.5, size: 1000 },
+  { id: 'b', progress: 0.25, size: 1000 },
+], id => ({ bytesPerSec: id === 'a' ? 100 : 300, etaSec: null }));
+assert.equal(aggregate.bytesPerSec, 400, 'fan-out throughput must sum simultaneous wire legs');
+assert.equal(aggregate.etaSec, 4, 'fan-out ETA must cover all unfinished byte copies');
+console.log('PASS fan-out speed legs stay scoped to their recipient wire ids');
+
 const file = new File(['only for tablet'], 'private.txt', { type: 'text/plain' });
 const attachment = { id: crypto.randomUUID(), type: 'file', name: file.name, size: file.size, mimeType: file.type };
 let current = engine();
@@ -448,7 +484,7 @@ current = engine();
 await current.sendMessage('Seen only by Tablet');
 const seenMessageId = session.messages[0].id;
 laptop.onSeen?.(seenMessageId);
-assert.equal(messageState(session.messages[0], 'tablet'), 'sent', 'an unaddressed peer cannot claim Seen');
+assert.equal(messageState(session.messages[0], 'tablet'), 'sending', 'an unaddressed peer cannot claim Seen — and without any receipt the copy honestly stays in-flight');
 tablet.onSeen?.(seenMessageId);
 assert.equal(messageState(session.messages[0], 'tablet'), 'seen',
   'a Seen receipt on a secondary device link must reach the focused thread status');
@@ -460,8 +496,8 @@ await current.sendMessage('Independent broadcast read receipts');
 const broadcastSeenId = session.messages[0].id;
 laptop.onSeen(broadcastSeenId);
 assert.equal(messageState(session.messages[0], 'laptop'), 'seen');
-assert.equal(messageState(session.messages[0], 'tablet'), 'sent', 'Laptop reading must not claim Tablet read it');
-assert.equal(messageState(session.messages[0]), 'sent', 'All devices keeps the weakest receipt');
+assert.equal(messageState(session.messages[0], 'tablet'), 'sending', 'Laptop reading must not claim Tablet read it');
+assert.equal(messageState(session.messages[0]), 'sending', 'All devices keeps the weakest receipt — no phantom sent without a peer acknowledgement');
 tablet.onReceipt(broadcastSeenId);
 assert.equal(messageState(session.messages[0]), 'delivered');
 laptop.onReceipt(broadcastSeenId);

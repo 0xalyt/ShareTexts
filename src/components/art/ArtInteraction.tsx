@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
-import { motion, useMotionValue, useSpring } from 'motion/react';
+import { m, useMotionValue, useSpring } from 'motion/react';
 import { SPRING } from '../../lib/motion/tokens';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import './interactive-art.css';
@@ -65,10 +65,10 @@ export function ArtInteraction({ size, className = '', label, onActivate, select
     onBlur: () => { setFocused(false); setDown(false); resetTilt(); },
   };
   const drawing = (
-    <motion.span className="st-art-drawing" style={{ rotateX, rotateY, transformPerspective: 650 }}
+    <m.span className="st-art-drawing" style={{ rotateX, rotateY, transformPerspective: 650 }}
       animate={{ scale: reduce ? 1 : down ? 0.98 : 1 }} transition={SPRING.snap}>
       {children({ engaged: hovered || focused || !!selected, down, reduce })}
-    </motion.span>
+    </m.span>
   );
   const props = { ...events, className: `st-interactive-art ${className}`, style: { width: size, maxWidth: '100%' } };
   return onActivate ? (

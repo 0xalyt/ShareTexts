@@ -28,6 +28,23 @@ export const CIRCLE_LIMITS = {
   nonceWindowMs: 5 * 60 * 1000,
   /** Total sealed bytes retained in one circle. */
   bytesPerCircle: 512 * 1024 * 1024,
+  /** Total sealed bytes retained across every circle one device key created.
+   *  Hop deliberately keeps one circle per browser, so the per-circle budget is
+   *  also the honest per-owner budget: sharing even the largest 190 MiB item
+   *  never comes near it, while one key cannot multiply the free storage tier
+   *  by opening parallel mailboxes. */
+  bytesPerOwner: 512 * 1024 * 1024,
+  /** Byte-bearing circles one owner may hold at once. The product keeps one;
+   *  four leaves room for unlink/relink overlap without letting one key turn
+   *  thousands of tiny circles into unbounded quota-metadata rows. Empty
+   *  circles do not count until bytes arrive — creation is not proof of key
+   *  ownership, but uploading through membership is. */
+  circlesPerOwner: 4,
+  /** A circle whose members have been silent for 35 days is deleted. Items
+   *  expire at 30 days, so by 35 days of no member activity every byte in the
+   *  mailbox would already be unreadable/expired; the five extra days absorb
+   *  alarm delay without deleting anything a member could still fetch. */
+  idleMs: 35 * 24 * 60 * 60 * 1000,
   /** Pending joiners waiting for approval. */
   pendingPerCircle: 5,
   /** Live sockets one device may hold open. */
@@ -44,3 +61,78 @@ export const CIRCLE_LIMITS = {
   /** Hard request body cap: one chunk plus headers. */
   bodyBytes: 1024 * 1024 + 8192,
 } as const;
+
+export type BoundedBody =
+  | { ok: true; bytes: Uint8Array }
+  | { ok: false; reason: 'too_large' | 'unreadable' };
+
+/**
+ * Read a request body with a hard byte ceiling. The oversize path cancels the
+ * stream as soon as the first byte past the cap arrives instead of buffering
+ * the whole attack first; the accepted path is bounded by the same cap because
+ * chunk/chunk-upload callers still need one contiguous byte range for their
+ * signature or parser. Content-Length is only a fast rejection — the stream
+ * itself remains authoritative when the header lies.
+ */
+export async function readBodyCapped(request: Request, maxBytes: number): Promise<BoundedBody> {
+  const declared = Number(request.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    try { await request.body?.cancel(); } catch { /* already closing or locked */ }
+    return { ok: false, reason: 'too_large' };
+  }
+  if (!request.body) return { ok: true, bytes: new Uint8Array(0) };
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        try { await reader.cancel(); } catch { /* the peer is already gone */ }
+        return { ok: false, reason: 'too_large' };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, reason: 'unreadable' };
+  } finally {
+    try { reader.releaseLock(); } catch { /* already released */ }
+  }
+
+  if (chunks.length === 0) return { ok: true, bytes: new Uint8Array(0) };
+  if (chunks.length === 1) return { ok: true, bytes: chunks[0] };
+  const out = new Uint8Array(bytes);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return { ok: true, bytes: out };
+}
+
+export class ByteLimitExceededError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`Request body exceeded its ${maxBytes}-byte ceiling.`);
+    this.name = 'ByteLimitExceededError';
+  }
+}
+
+export type BoundedJson<T> =
+  | { ok: true; value: T }
+  | { ok: false; reason: 'too_large' | 'bad_json' | 'unreadable' };
+
+/** JSON companion to readBodyCapped: one bounded read, one parse, never a
+ *  whole unbounded body merely to discover that it was too large. */
+export async function readJsonCapped<T>(request: Request, maxBytes: number): Promise<BoundedJson<T>> {
+  const body = await readBodyCapped(request, maxBytes);
+  if (!body.ok) return { ok: false, reason: body.reason };
+  try {
+    return { ok: true, value: JSON.parse(new TextDecoder().decode(body.bytes)) as T };
+  } catch {
+    return { ok: false, reason: 'bad_json' };
+  }
+}

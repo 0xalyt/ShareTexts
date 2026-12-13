@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { cn } from '../lib/utils';
 
 /**
@@ -118,7 +118,7 @@ export function InlineConfirm({
     >
       {/* The fill IS the countdown: danger sweeps across while armed. */}
       {armed && (
-        <motion.span
+        <m.span
           aria-hidden="true"
           initial={{ scaleX: 0 }}
           animate={{ scaleX: 1 }}

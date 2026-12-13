@@ -29,7 +29,8 @@ export async function verifyHeroPoster(browser, base) {
       await page.evaluate(async () => {
         await document.fonts.ready;
         const poster = new Image();
-        poster.src = document.querySelector('.hero-film-picture video').poster;
+        const artwork = getComputedStyle(document.querySelector('.hero-film-picture')).backgroundImage;
+        poster.src = artwork.match(/^url\(["']?(.*?)["']?\)$/)?.[1] || '';
         await poster.decode();
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
@@ -49,8 +50,9 @@ export async function verifyHeroPoster(browser, base) {
       for (let i = 0; i < before.data.length; i += 4) {
         for (let c = 0; c < 3; c++) difference += Math.abs(before.data[i + c] - pending.data[i + c]);
       }
-      // Native posters and CSS artwork resample edges differently. Allow a
-      // small mean RGB error (8/255), not the uniform field the bug produced.
+      // Poster artwork is CSS so the same layer survives pending playback.
+      // Resampling still differs across engines; allow a small mean RGB error
+      // (8/255), not the uniform field the bug produced.
       const meanError = difference / (before.width * before.height * 3);
       assert.ok(meanError < 8, `${width}/${theme}: pending playback lost the poster (mean RGB error ${meanError.toFixed(1)}/255)`);
       release();

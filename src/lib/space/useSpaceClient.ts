@@ -15,6 +15,17 @@ import { productEvent } from '../telemetry';
 
 export type ConnState = 'connecting' | 'live' | 'offline' | 'closed' | 'error';
 
+/* Why a space would not open, when the key itself is the reason. The two
+   shapes are different stories with different fixes, and one generic error
+   for both used to leave the reader guessing which one they were in:
+   - missing: the link never carried a key at all (the # part was lost in
+     transit) — a client-side fact, no server answer needed.
+   - wrong: the server was asked and said no. The no-oracle posture means
+     the same answer covers a key that never existed and a space already
+     swept away, so the copy must name what to check rather than pretend a
+     certainty the server deliberately withholds. */
+export type KeyProblem = 'missing' | 'wrong' | null;
+
 export interface LocalUpload {
   key: string; // local tracking id (== itemId once init answers)
   name: string;
@@ -30,6 +41,9 @@ export interface SpaceClient {
   items: SpaceItem[];        // merged: READY server items + local upload rows
   uploads: LocalUpload[];
   conn: ConnState;
+  /** Set when the failure is about the link's key itself — drives copy that
+   *  says which shape of broken this is instead of one useless generic. */
+  keyProblem: KeyProblem;
   nowMs: number;             // ticking clock for countdowns
   addTextItem(text: string, kind: 'text' | 'link'): Promise<void>;
   startUpload(file: File): void;
@@ -55,6 +69,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
   const [items, setItems] = useState<SpaceItem[]>([]);
   const [uploads, setUploads] = useState<LocalUpload[]>([]);
   const [conn, setConn] = useState<ConnState>('connecting');
+  const [keyProblem, setKeyProblem] = useState<KeyProblem>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const uploadsRef = useRef(new Map<string, LocalUpload>());
   const seqRef = useRef(0);
@@ -68,10 +83,16 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
   useEffect(() => {
     let disposed = false;
     let disposeLive: (() => void) | null = null;
+    // A fresh attempt is a fresh question: the last failure's shape must not
+    // outlive the join that replaces it.
+    setKeyProblem(null);
 
     (async () => {
       try {
-        if (!authToken) throw Object.assign(new Error('no access'), { status: 401 });
+        // No key at all is a different story from a key the server refused:
+        // the first never leaves this device, the second is the server's
+        // answer. The error screen words each one for what it is.
+        if (!authToken) throw Object.assign(new Error('no access'), { status: 401, keyMissing: true });
         const snap = await joinSpace(spaceId, authToken);
         if (disposed) return;
         setSnapshot(snap);
@@ -124,7 +145,11 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
         if (disposed) return;
         const status = (err as { status?: number }).status;
         if (status === 410 || (err as { closed?: boolean }).closed) setConn('closed');
-        else setConn('error');
+        else {
+          if ((err as { keyMissing?: boolean }).keyMissing) setKeyProblem('missing');
+          else if (status === 401 || status === 403) setKeyProblem('wrong');
+          setConn('error');
+        }
       }
     })();
 
@@ -275,5 +300,5 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
 
   const forget = useCallback(() => forgetSpace(spaceId), [spaceId]);
 
-  return { snapshot, items, uploads, conn, nowMs, resync, addTextItem, startUpload, cancelUpload, dismissUpload, pauseUpload, resumeUpload, retryUpload, removeItem, download, closeNow, forget };
+  return { snapshot, items, uploads, conn, keyProblem, nowMs, resync, addTextItem, startUpload, cancelUpload, dismissUpload, pauseUpload, resumeUpload, retryUpload, removeItem, download, closeNow, forget };
 }

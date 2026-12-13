@@ -45,6 +45,9 @@ export type LinkState =
 
 export interface RosterEntry extends RosterParticipant {
   link: LinkState;
+  /** A data channel has opened for this participant at least once in this
+   *  room episode. Membership and first-connect/reconnect truth stay separate. */
+  everConnected: boolean;
   isSelf: boolean;
 }
 
@@ -102,6 +105,7 @@ export class RoomRoster {
   private displayNames = new Map<string, { name: string; platform: string }>();
   private participants = new Map<string, RosterParticipant>();
   private links = new Map<string, LinkState>();
+  private everConnected = new Set<string>();
   private departed = new Set<string>();
   private selfId: string | null = null;
   private seq = 0;
@@ -125,6 +129,7 @@ export class RoomRoster {
     this.displayNames.clear();
     this.participants.clear();
     this.links.clear();
+    this.everConnected.clear();
     this.departed.clear();
     this.seq = 0;
     this.selfId = selfId;
@@ -147,6 +152,7 @@ export class RoomRoster {
         ...p,
         ...(this.displayNames.get(p.id) ?? {}),
         link: p.id === this.selfId ? 'connected' : (this.links.get(p.id) ?? 'none'),
+        everConnected: p.id === this.selfId || this.everConnected.has(p.id),
         isSelf: p.id === this.selfId,
       });
     }
@@ -168,6 +174,7 @@ export class RoomRoster {
       ...p,
       ...(this.displayNames.get(p.id) ?? {}),
       link: p.id === this.selfId ? 'connected' : (this.links.get(p.id) ?? 'none'),
+      everConnected: p.id === this.selfId || this.everConnected.has(p.id),
       isSelf: p.id === this.selfId,
     };
   }
@@ -203,6 +210,7 @@ export class RoomRoster {
     if (!this.canConnect(participantId)) return;
     if (this.links.get(participantId) === state) return;
     this.links.set(participantId, state);
+    if (state === 'connected') this.everConnected.add(participantId);
     diag('roster.link', true, `${participantId.slice(0, 8)} → ${state}`);
     this.emit();
   }

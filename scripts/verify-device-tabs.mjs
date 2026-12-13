@@ -3,13 +3,13 @@ import { build } from 'esbuild';
 
 const bundle = await build({
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
-  stdin: { contents: `export * from './src/lib/roomTabs'; export * from './src/lib/roomRoster'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/recipientState'; export * from './src/lib/peerConnections';`, resolveDir: process.cwd() },
+  stdin: { contents: `export * from './src/lib/roomTabs'; export * from './src/lib/roomRoster'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/recipientState'; export { PeerManager } from './src/lib/webrtc'; export * from './src/lib/peerConnections';`, resolveDir: process.cwd() },
   bundle: true, write: false, platform: 'node', format: 'esm',
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
 });
 const { messageInDeviceTab: includes, roomDraftKey, mergeDeviceTabPeers, roomHasReadyRecipient, RoomRoster, CloudflareSocket, withRecipientState, partialFileDelivery, PeerManager, PeerConnectionManager } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
 const helloReplies = [];
-const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), sendHello: reply => helloReplies.push(reply) };
+const helloPeer = { peerRelayFragments: true, relayCapabilityWaiters: new Set(), offeredBinaryTransfers: new Map(), sendHello: reply => helloReplies.push(reply) };
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', platform: 'tablet', requestReply: true, features: ['relay-fragments-v1'] });
 assert.deepEqual(helloReplies, [false], 'a refreshed peer must receive the existing device name/capabilities again');
 PeerManager.prototype.routeControl.call(helloPeer, { type: 'hello', name: 'Tablet', requestReply: false, features: ['relay-fragments-v1'] });

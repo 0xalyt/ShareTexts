@@ -126,10 +126,19 @@ async function entityChecks() {
 }
 
 async function faqHonestyCheck() {
-  console.log('\n[FAQ HONESTY] /docs');
+  console.log('\n[FAQ HONESTY] / and /docs');
+  const home = await get('/');
+  const homeFaqs = parseLd(home.html).flatMap(ld => ld['@graph'] ?? [ld]).filter(n => n['@type'] === 'FAQPage');
+  const homeFaq = homeFaqs[0];
+  ok('exactly one FAQPage JSON-LD node on /', homeFaqs.length === 1, String(homeFaqs.length));
+  if (homeFaq) {
+    const matchedHome = visibleFaqMatches(home.html, homeFaq);
+    ok(`every homepage FAQ answer is visible verbatim (${matchedHome}/${homeFaq.mainEntity.length})`, matchedHome === homeFaq.mainEntity.length);
+  }
   const { html } = await get('/docs');
-  const faq = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]).find(n => n['@type'] === 'FAQPage');
-  ok('FAQPage JSON-LD on /docs', !!faq);
+  const faqs = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]).filter(n => n['@type'] === 'FAQPage');
+  const faq = faqs[0];
+  ok('exactly one FAQPage JSON-LD node on /docs', faqs.length === 1, String(faqs.length));
   if (!faq) return;
   const strip = s => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   let matched = 0;
@@ -138,7 +147,7 @@ async function faqHonestyCheck() {
     if (pattern.test(html)) matched++;
     else console.log(`    ✗ no visible match for: ${q.name}`);
   }
-  ok(`every FAQ JSON-LD answer is visible verbatim (${matched}/${faq.mainEntity.length})`, matched === faq.mainEntity.length);
+  ok(`every docs FAQ JSON-LD answer is visible verbatim (${matched}/${faq.mainEntity.length})`, matched === faq.mainEntity.length);
 }
 
 // --- Browser pass: the same URLs must still work for real users --------------
@@ -164,13 +173,20 @@ async function browserChecks() {
   // exactly one h1, and the accessible sentence names the product's job.
   const homeH1s = await page.locator('h1').allTextContents();
   const homeH1 = (homeH1s[0] || '').replace(/\s+/g, ' ').trim();
-  ok('home renders hero H1', homeH1s.length === 1 && /share anything/i.test(homeH1), `${homeH1s.length} h1(s): “${homeH1.slice(0, 60)}”`);
+  ok('home renders hero H1', homeH1s.length === 1 && /(?:send|share) anything/i.test(homeH1), `${homeH1s.length} h1(s): “${homeH1.slice(0, 60)}”`);
   ok('home boots interactive (Send button)', await page.getByRole('button', { name: 'Send' }).first().isVisible().catch(() => false));
 
   await page.goto(BASE + '/docs', { waitUntil: 'networkidle' });
   await page.waitForTimeout(600);
   const docsH1 = await page.locator('h1').first().textContent().catch(() => '');
   ok('docs route renders the React Docs view', docsH1.includes('Move something to your other device'), String(docsH1));
+
+  for (const route of WEDGE_GUIDES) {
+    await page.goto(BASE + route, { waitUntil: 'domcontentloaded' });
+    const renderedTitle = await page.title();
+    const renderedH1 = await page.locator('h1').first().textContent().catch(() => '');
+    ok(`${route} browser renders its guide title and H1`, renderedTitle.length > 20 && Boolean(renderedH1), `${renderedTitle} / ${renderedH1}`);
+  }
 
   for (const height of [900, 1713]) {
     await page.setViewportSize({ width: 1440, height });
@@ -207,7 +223,111 @@ async function browserChecks() {
   await browser.close();
 }
 
+// --- Cross-ecosystem answer-first guides -------------------------------------
+const WEDGE_GUIDES = [
+  '/iphone-to-windows',
+  '/windows-to-iphone',
+  '/android-to-iphone',
+  '/android-to-mac',
+  '/android-to-linux',
+  '/phone-to-laptop-without-cable',
+  '/snapdrop-alternative',
+  '/browser-sharing',
+];
+
+function visibleFaqMatches(html, faq) {
+  const strip = value => value.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const escapeRe = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let matched = 0;
+  for (const q of faq.mainEntity) {
+    const pattern = new RegExp(`<h3>\\s*${escapeRe(q.name)}\\s*<\\/h3>\\s*<p>\\s*${escapeRe(strip(q.acceptedAnswer.text))}\\s*<\\/p>`);
+    if (pattern.test(html)) matched++;
+  }
+  return matched;
+}
+
+async function wedgeGuideChecks() {
+  console.log('\n[WEDGE GUIDES] cross-ecosystem search pages');
+  const titles = new Set();
+  const h1s = new Set();
+  for (const route of WEDGE_GUIDES) {
+    const { status, html } = await get(route);
+    ok(`${route} answers 200`, status === 200, String(status));
+    const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+    const h1 = html.match(/<h1>([^<]*)<\/h1>/)?.[1] ?? '';
+    titles.add(title);
+    h1s.add(h1);
+    ok(`${route} title is specific`, title.length >= 35 && title.length <= 75, `${title.length} chars`);
+    ok(`${route} canonical is route-correct`, (html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? '') === ORIGIN + route);
+    ok(`${route} exactly one H1`, count(html, /<h1[\s>]/g) === 1, String(count(html, /<h1[\s>]/g)));
+    const lead = html.match(/<p class="subtitle">([\s\S]*?)<\/p>/)?.[1]?.replace(/<[^>]+>/g, '') ?? '';
+    const words = lead.split(/\s+/).filter(Boolean).length;
+    ok(`${route} answer is immediate`, words >= 35 && words <= 70, `${words} words`);
+    const lower = html.toLowerCase();
+    ok(`${route} explains browser pairing without an account`, lower.includes('browser') && lower.includes('qr code') && lower.includes('six-digit code') && lower.includes('no account'));
+    ok(`${route} names candid alternatives`, lower.includes('when sharetexts is not the best choice') && lower.includes('built-in apple sharing') && lower.includes('quick share') && lower.includes('localsend') && lower.includes('cloud storage'));
+    ok(`${route} has cluster internal links`, (html.match(/href="\//g) || []).length >= 8);
+    const graph = parseLd(html).flatMap(ld => ld['@graph'] ?? [ld]);
+    const faq = graph.find(n => n['@type'] === 'FAQPage');
+    const crumbs = graph.find(n => n['@type'] === 'BreadcrumbList');
+    const howto = graph.find(n => n['@type'] === 'HowTo');
+    const article = graph.find(n => n['@type'] === 'TechArticle');
+    ok(`${route} has FAQ and breadcrumb JSON-LD`, !!faq && !!crumbs);
+    ok(`${route} has honest HowTo and article JSON-LD`, !!howto && !!article && Array.isArray(howto?.step) && howto.step.length >= 4);
+    ok(`${route} shows review date and exact constraints`, lower.includes('guide last checked') && lower.includes('exact limits before you start') && lower.includes('190 mib') && lower.includes('90 mib'));
+    if (faq) {
+      const matched = visibleFaqMatches(html, faq);
+      ok(`${route} FAQ schema matches visible answers`, matched === faq.mainEntity.length, `${matched}/${faq.mainEntity.length}`);
+    }
+    ok(`${route} sitemap entry`, (await get('/sitemap.xml')).html.includes(ORIGIN + route));
+  }
+  ok('wedge guide titles unique', titles.size === WEDGE_GUIDES.length, `${titles.size}/${WEDGE_GUIDES.length}`);
+  ok('wedge guide H1s unique', h1s.size === WEDGE_GUIDES.length, `${h1s.size}/${WEDGE_GUIDES.length}`);
+}
+
 // --- Sitemap & robots ---------------------------------------------------------
+// Robots groups do not inherit one another's rules: a named crawler uses its
+// most specific group and ignores the wildcard group. Parse the small file as
+// groups instead of grepping it, so an inviting `Allow: /` for an answer
+// crawler cannot accidentally reopen /room/, /space/ or the other sessions.
+function parseRobotsGroups(text) {
+  const groups = [];
+  let agents = [];
+  let rules = [];
+  let sawRule = false;
+  const flush = () => {
+    if (agents.length) groups.push({ agents, rules });
+    agents = [];
+    rules = [];
+    sawRule = false;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/\s+#.*$/, '').trim();
+    if (!line || line.startsWith('#')) continue;
+    const match = line.match(/^([A-Za-z-]+):\s*(.*)$/);
+    if (!match) continue;
+    const field = match[1].toLowerCase();
+    const value = match[2].trim();
+    if (field === 'user-agent') {
+      if (sawRule) flush();
+      agents.push(value.toLowerCase());
+    } else if ((field === 'allow' || field === 'disallow') && agents.length) {
+      rules.push(`${field === 'allow' ? 'Allow' : 'Disallow'}: ${value}`);
+      sawRule = true;
+    }
+  }
+  flush();
+  return groups;
+}
+
+function robotsRulesFor(text, agent) {
+  const token = agent.toLowerCase();
+  const groups = parseRobotsGroups(text);
+  const specific = groups.filter(group => group.agents.includes(token));
+  const matching = specific.length ? specific : groups.filter(group => group.agents.includes('*'));
+  return matching.flatMap(group => group.rules);
+}
+
 async function sitemapAndRobots() {
   console.log('\n[SITEMAP + ROBOTS]');
   const sm = await get('/sitemap.xml');
@@ -215,17 +335,25 @@ async function sitemapAndRobots() {
   const locs = [...sm.html.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]);
   ok('sitemap has core routes', ['/','/docs','/about','/privacy','/terms'].every(p => locs.includes(ORIGIN + p)), locs.join(','));
   ok('sitemap URLs absolute', locs.every(u => u.startsWith('https://')));
-  ok('no session routes in sitemap', locs.every(u => !/\/(s|space|room)\//.test(u)));
+  ok('no session routes in sitemap', locs.every(u => !/\/(s|space|room|connect)\//.test(u)));
   const rb = await get('/robots.txt');
   ok('robots.txt 200', rb.status === 200);
   ok('robots allows /docs and /about', rb.html.includes('Allow: /docs') && rb.html.includes('Allow: /about'));
-  ok('robots blocks session routes', ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/'].every(d => rb.html.includes(d)));
+  const sessionBlocks = ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/', 'Disallow: /connect/'];
+  const wildcardRules = robotsRulesFor(rb.html, 'ExampleSearchBot');
+  ok('robots wildcard group blocks session routes', sessionBlocks.every(rule => wildcardRules.includes(rule)), wildcardRules.join(' | '));
+  const answerAgents = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'Claude-Web', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];
+  ok('robots named answer crawlers keep public access', answerAgents.every(agent => robotsRulesFor(rb.html, agent).includes('Allow: /')));
+  ok('robots named answer crawlers cannot crawl session routes', answerAgents.every(agent => {
+    const rules = robotsRulesFor(rb.html, agent);
+    return sessionBlocks.every(rule => rules.includes(rule));
+  }));
   ok('robots declares sitemap', rb.html.includes('Sitemap: https://sharetexts.online/sitemap.xml'));
 }
 
-// --- F21 new content: Temporary Spaces guide + llms.txt ---------------------
+// --- F21 new content: Temporary Spaces guide, Hop guide + llms.txt ----------
 async function newContentChecks() {
-  console.log('\n[NEW CONTENT] temporary-spaces guide + llms.txt');
+  console.log('\n[NEW CONTENT] temporary-spaces + hop guides + llms.txt');
   const g = await get('/guides/temporary-spaces.html');
   ok('guide 200', g.status === 200, String(g.status));
   const title = g.html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
@@ -253,6 +381,47 @@ async function newContentChecks() {
   const d = await get('/docs');
   ok('docs shell shows Temporary Space FAQ', d.html.includes('What is a Temporary Space?'));
   ok('robots still blocks /space/ session routes', (await get('/robots.txt')).html.includes('Disallow: /space/'));
+
+  const hop = await get('/guides/hop-linked-devices.html');
+  ok('Hop guide 200', hop.status === 200, String(hop.status));
+  const hopTitle = hop.html.match(/<title>([^<]*)<\/title>/)?.[1] ?? '';
+  ok('Hop guide title is specific', hopTitle.includes('Hop') && hopTitle.includes('linked devices'), hopTitle);
+  ok('Hop guide canonical route-correct', (hop.html.match(/<link rel="canonical" href="([^"]+)"/)?.[1] ?? '') === ORIGIN + '/guides/hop-linked-devices.html');
+  ok('Hop guide exactly one H1', count(hop.html, /<h1[\s>]/g) === 1, String(count(hop.html, /<h1[\s>]/g)));
+  const hopLd = parseLd(hop.html);
+  ok('Hop guide JSON-LD has FAQPage + BreadcrumbList', hopLd.some(n => n['@type'] === 'FAQPage') && hopLd.some(n => n['@type'] === 'BreadcrumbList'));
+  const hopFaq = hopLd.find(n => n['@type'] === 'FAQPage');
+  if (hopFaq) {
+    const matched = visibleFaqMatches(hop.html, hopFaq);
+    ok(`Hop FAQ visible verbatim (${matched}/${hopFaq.mainEntity.length})`, matched === hopFaq.mainEntity.length);
+  }
+  for (const [label, text] of [
+    ['four-emoji comparison', 'four emoji'],
+    ['browser encryption before upload', 'encrypts each item before upload'],
+    ['mailbox metadata honesty', 'delivery metadata'],
+    ['30-day lifetime', '30 days'],
+    ['190 MiB limit', '190 MiB'],
+    ['not a backup', 'not a backup'],
+    ['not send-to-anyone-later', 'not a way to send to anyone later'],
+  ]) {
+    ok(`Hop guide states ${label}`, hop.html.toLowerCase().includes(text.toLowerCase()));
+  }
+  ok('llms.txt links the Hop guide', lm.html.includes('/guides/hop-linked-devices.html'));
+  ok('sitemap lists the Hop guide', sm.html.includes('/guides/hop-linked-devices.html'));
+  ok('guide hub links the Hop guide', (await get('/guides')).html.includes('/guides/hop-linked-devices.html'));
+  ok('how-it-works links the Hop guide', (await get('/guides/how-it-works.html')).html.includes('/guides/hop-linked-devices.html'));
+
+  const security = await get('/guides/security.html');
+  for (const [label, text] of [
+    ['live-room 4 GiB cap', '4 GiB'],
+    ['Hop 190 MiB cap', '190 MiB'],
+    ['Temporary Space 90 MiB direct cap', '90 MiB'],
+    ['Temporary Space item cap', '500 item rows'],
+    ['participant ceiling wording', '64 participant seats'],
+    ['browser/device caveat', 'Browser memory'],
+  ]) {
+    ok(`security limits table states ${label}`, security.status === 200 && security.html.includes(text));
+  }
 }
 
 // --- Run ----------------------------------------------------------------------
@@ -261,6 +430,7 @@ for (const audit of audits) { try { await audit(); } catch (e) { failed = true; 
 try { await entityChecks(); } catch (e) { failed = true; console.log('  ✗ entity crashed:', e.message); }
 try { await faqHonestyCheck(); } catch (e) { failed = true; console.log('  ✗ faq crashed:', e.message); }
 try { await newContentChecks(); } catch (e) { failed = true; console.log('  ✗ new-content crashed:', e.message); }
+try { await wedgeGuideChecks(); } catch (e) { failed = true; console.log('  ✗ wedge-guide crashed:', e.message); }
 try { await sitemapAndRobots(); } catch (e) { failed = true; console.log('  ✗ sitemap crashed:', e.message); }
 try { await browserChecks(); } catch (e) { failed = true; console.log('  ✗ browser crashed:', e.message); }
 

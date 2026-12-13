@@ -1,5 +1,10 @@
 // Production smoke: pair on the LIVE site, text both ways, 3MB file A→B,
 // and room persistence across A's refresh. Uses the repo's proven helpers.
+// The file check is byte-exact: a bubble rendering the filename proves only
+// that metadata arrived — the release standard is that the receiver can
+// download bytes identical to what was sent.
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { launchBrowser, sleep, readLiveCode, waitForChat } from './lib.mjs';
 
 const LIVE = process.env.PROD_URL || 'https://sharetexts.online/';
@@ -9,10 +14,16 @@ const ok = (name, cond) => {
   if (!cond) FAILS.push(name);
 };
 
+// Position-dependent payload: uniform bytes cannot detect reordering or
+// truncation passing as completion. byte[i] = i % 251 catches both.
+const payload = Buffer.alloc(3 * 1024 * 1024);
+for (let i = 0; i < payload.length; i++) payload[i] = i % 251;
+const payloadSha = createHash('sha256').update(payload).digest('hex');
+
 async function main() {
   const browser = await launchBrowser();
-  const ctxA = await browser.newContext();
-  const ctxB = await browser.newContext();
+  const ctxA = await browser.newContext({ acceptDownloads: true });
+  const ctxB = await browser.newContext({ acceptDownloads: true });
   const A = await ctxA.newPage();
   const B = await ctxB.newPage();
   const errs = [];
@@ -54,16 +65,44 @@ async function main() {
   await fin.setInputFiles({
     name: 'probe.bin',
     mimeType: 'application/octet-stream',
-    buffer: Buffer.alloc(3 * 1024 * 1024, 7),
+    buffer: payload,
   });
   await sleep(1000);
   await A.getByRole('button', { name: 'Send', exact: true }).click();
-  let fileOk = false;
-  for (let i = 0; i < 40; i++) {
+  // Metadata is not delivery. The completion signal is the receiver's
+  // download affordance — it only renders once the bytes have arrived and
+  // the checksum pass has run. A consent offer, if one appears, is accepted
+  // first so the bytes can flow at all.
+  const acceptBtn = B.locator('[data-testid="incoming-file-accept"]');
+  const downloadBtn = B.locator('button[data-testid="transfer-download"]');
+  let fileReady = false;
+  for (let i = 0; i < 90; i++) {
     await sleep(1000);
-    if ((await B.locator('body').innerText()).includes('probe.bin')) { fileOk = true; break; }
+    if (await acceptBtn.isVisible().catch(() => false)) {
+      await acceptBtn.click().catch(() => {});
+      continue;
+    }
+    if ((await downloadBtn.count()) > 0) { fileReady = true; break; }
   }
-  ok('A→B 3MB file lands on B', fileOk);
+  ok('A→B 3MB file completes on B (download affordance, not filename)', fileReady);
+  if (fileReady) {
+    try {
+      const [download] = await Promise.all([
+        B.waitForEvent('download', { timeout: 30000 }),
+        downloadBtn.first().click(),
+      ]);
+      const saved = await download.path();
+      const got = await readFile(saved);
+      const gotSha = createHash('sha256').update(got).digest('hex');
+      ok('downloaded length matches exactly', got.length === payload.length);
+      ok('downloaded bytes are identical (sha-256)', gotSha === payloadSha);
+    } catch (e) {
+      ok('receiver download produces byte-identical file', false);
+      console.log('  download error:', String(e).slice(0, 200));
+    }
+  } else {
+    ok('downloaded bytes are identical (sha-256)', false);
+  }
 
   // Persistence: A refreshes → room must survive (composer returns).
   await A.reload({ waitUntil: 'domcontentloaded' });

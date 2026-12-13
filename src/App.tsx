@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { useSession } from './lib/SessionContext';
 import { RoomWorkspaceProvider } from './lib/RoomWorkspace';
 import { I18nProvider, useI18n } from './lib/i18n';
@@ -77,6 +77,17 @@ function DisconnectToast({ reason, onDone }: { reason: string, onDone: () => voi
       <span aria-hidden className="st-toast-timer absolute bottom-0 left-0 h-[2px] w-full bg-ember/70" />
     </div>
   );
+}
+
+function LoadingShellRemoval() {
+  useLayoutEffect(() => {
+    const shell = document.getElementById('loading-shell');
+    if (!shell) return undefined;
+    shell.classList.add('fade-out');
+    const timer = setTimeout(() => shell.remove(), 160);
+    return () => clearTimeout(timer);
+  }, []);
+  return null;
 }
 
 /**
@@ -226,6 +237,26 @@ const ErrorBoundary = class extends (React.Component as any) {
 function AppContent() {
   const { t } = useI18n();
   const { session, leaveView } = useSession();
+  // The routes below read window.location at render time, so the router only
+  // knows the world changed when SOMETHING re-renders it. Two signals mean
+  // "the URL moved": the browser's own back/forward (popstate — previously a
+  // dead key in this app: the bar changed, nothing answered) and the app's
+  // own in-place handoffs ('st:navigate' — the space sheets push the deep
+  // link onto history and ask for a render instead of paying a full reload,
+  // which is what tore down the painted landing and blanked the screen for
+  // a second). In-place is only ever a render: the lazy chunks are already
+  // warm wherever the handoff starts, so the next surface paints in the
+  // same frame instead of after a fresh boot.
+  const [, setNavTick] = useState(0);
+  useEffect(() => {
+    const rerender = () => setNavTick(tick => tick + 1);
+    window.addEventListener('popstate', rerender);
+    window.addEventListener('st:navigate', rerender);
+    return () => {
+      window.removeEventListener('popstate', rerender);
+      window.removeEventListener('st:navigate', rerender);
+    };
+  }, []);
   // When a room ends (closed, expired, or the peer hung up), the user goes
   // STRAIGHT back to the landing page — no "session ended" screen. The
   // reason surfaces as a small toast instead. Captured in state first: the
@@ -333,24 +364,13 @@ function AppContent() {
   );
 }
 
-function SkipLink() {
-  const { t } = useI18n();
-  if (['/docs', '/about', '/privacy', '/terms'].includes(window.location.pathname)) return null;
-  return (
-    // Keyboard users jump past the hero to main content
-    <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[9999] focus:px-4 focus:py-2 focus:bg-azure-600 focus:text-white focus:rounded-lg focus:text-[16px] focus:font-medium">
-      {t('app.skip')}
-    </a>
-  );
-}
-
 export default function App() {
   return (
     <CapabilityGate>
       <ErrorBoundary>
         <I18nProvider>
           <RoomWorkspaceProvider>
-            <SkipLink />
+            <LoadingShellRemoval />
             <OfflineBanner />
             <AppContent />
           </RoomWorkspaceProvider>

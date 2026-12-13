@@ -1,26 +1,28 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types';
 import { makeInvitation, waitForInvitation } from './invitation';
 import { devLog, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
 import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
-import { PeerManager, clearTransferState, getPartialInfo, setDeviceNameOverride } from './webrtc';
+import type { PeerManager } from './webrtc';
+import { clearTransferState, getPartialInfo } from './transferShared';
+import { setDeviceNameOverride } from './deviceNameOverride';
 import { humanizeError, ConnectError, describeConnectFailure } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
 import { mapToConnState } from './connectionState';
 import { startNetStats, stopNetStats } from './netStats';
-import { nearbyPresence } from './nearby';
+import { isNearbyPresenceActive } from './nearbyActivity';
 import { productEvent } from './telemetry';
 import { sanitizeDeviceName } from './utils';
 import { recordConnection, recordPartnerSeen } from './pairing';
 // Round 03 decomposition: focused session modules (behavior moved verbatim).
-import { sanitizeStoredMessages, type StoredSession } from './session/persistence';
+import { sanitizeStoredMessages, storedRoomIsStale, storedRoomWasLinked, type StoredSession } from './session/persistence';
 import { useRoomRuntime } from './session/RoomRuntime';
 // Multi-device room: roster mirror (membership vs. per-device links) and the
 // per-peer connection manager. A participant's link state never mutates
 // another participant's row; the roster store is the single source of truth.
 import { participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
-import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded } from './session/deviceIdentity';
+import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded, isAutoManagedDeviceName, markDeviceNameAuto, clearDeviceNameAuto } from './session/deviceIdentity';
 import { ensureSocketConnected as waitForSocket, humanJoinError, friendlyJoinCopy } from './session/socketReady';
 import { useCryptoKeyCache } from './session/cryptoCache';
 import { useSeenReceipts } from './session/seenReceipts';
@@ -29,13 +31,35 @@ import { useTransferWakeLock } from './session/wakeLock';
 import { discardComposerIntent } from './composerIntent';
 import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
 import { advanceTransferActivity, isActiveTransfer } from './roomTransferActivity';
+import { revokeTrackedObjectUrl } from './objectUrlBlobs';
+import { countQueuedOutgoing, deriveRoomConnection, type RoomConnectionModel, type RoomConnectionSignals, type RoomConnectionState } from './roomConnection';
 
 interface SessionContextValue {
   session: SessionState;
+  /** Canonical room-wide connection projection. Every calm/alarm surface
+   *  consumes this instead of re-interpreting transport flags locally. */
+  roomConnection: RoomConnectionModel;
+  /** Same canonical derivation scoped to selected recipient ids (an empty or
+   *  omitted list means the room aggregate). */
+  connectionForTargets: (targetIds?: readonly string[]) => RoomConnectionModel;
   transferActivity: ChatMessage[];
   dismissTransferActivity: () => void;
   /** The saved room has not yet been accepted or rejected by the server. */
   isRestoringSession: boolean;
+  /** A stale disconnected room held back from auto-restoring: the visit is
+   *  new, the room is hours old, so the user CHOOSES — resume the handoff
+   *  or start new. Null during live reload restoration and in fresh visits. */
+  staleRoom: {
+    roomId: string;
+    partnerName: string | null;
+    messageCount: number;
+    lastActiveAt?: number;
+    linked: boolean;
+  } | null;
+  /** Consume the stale offer by re-entering the room (history intact). */
+  resumeStaleRoom: () => void;
+  /** Consume the stale offer by letting the old room go — credentials die. */
+  discardStaleRoom: () => void;
   /** Creates a room; resolves with the fresh credentials once the server
    *  acknowledges (callers that don't need them may ignore the value). */
   createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean) => Promise<{ roomId: string; secret: string }>;
@@ -76,9 +100,10 @@ interface SessionContextValue {
   closeSession: () => void;
   leaveView: () => void;
   abandonSession: () => void;
-  /** Flip this room's Stay Connected promise (server echoes the state to
-   *  both devices). No-op when not seated in a room. */
-  setStayConnected: (enabled: boolean) => void;
+  /** Flip this room's Stay Connected promise. Resolves true only after the
+   *  service acknowledges the new state; false means the UI must not keep
+   *  painting a promise the server never accepted. */
+  setStayConnected: (enabled: boolean) => Promise<boolean>;
   /** Room viewer registration: ChatView calls this on mount/unmount and
    *  whenever the tab's visibility flips. Seen receipts are ONLY claimed
    *  while a viewer is registered and the page is visible. */
@@ -86,9 +111,12 @@ interface SessionContextValue {
   /** Mark every currently-rendered partner text message as seen — call only
    *  from the room viewer while mounted + visible. */
   claimSeen: () => void;
-  /** Re-enter the last Stay Connected room from the landing page. Resolves
-   *  false when no promise is remembered or the room is truly gone. */
-  rejoinStayRoom: () => Promise<boolean>;
+  /** Re-enter the last Stay Connected room from the landing page. The verdict
+   *  is three-way because the honest answer differs: 'gone' means the server
+   *  definitively rejected the room (it cannot come back — the credential is
+   *  already destroyed); 'unreachable' means we could not even ask, so the
+   *  room may still be alive and the offer must survive for a retry. */
+  rejoinStayRoom: () => Promise<'ok' | 'gone' | 'unreachable'>;
   /** Known room devices, including offline tabs; wire presence stays in RoomRoster. */
   peers: PeerDevice[];
   /** This device's stable participant id in the current room (or null). */
@@ -110,6 +138,15 @@ interface SessionContextValue {
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
+const subscribeDeviceOnline = (notify: () => void) => {
+  window.addEventListener('online', notify);
+  window.addEventListener('offline', notify);
+  return () => {
+    window.removeEventListener('online', notify);
+    window.removeEventListener('offline', notify);
+  };
+};
+
 export function useSession() {
   const ctx = useContext(SessionContext);
   if (!ctx) throw new Error('useSession must be used within SessionProvider');
@@ -117,19 +154,33 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials } = useRoomRuntime();
+  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials, touchStoredSessionActivity } = useRoomRuntime();
   const ensureSocketConnected = (timeout?: number) => waitForSocket(timeout, getSocket());
   const [isLandingPreview, setIsLandingPreview] = useState(false);
   const landingPreviewRef = useRef(false);
   const promoteLandingPreview = () => {
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
+    setStaleRoom(null); // a real handoff is starting — the offer is answered
   };
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const activeDeviceRef = useRef<string | null>(null);
-  const [isRestoringSession, setIsRestoringSession] = useState(() => !!loadStoredSession()?.roomId);
-  const [session, setSession] = useState<SessionState>(() => {
+  // The restore decision is made ONCE per page load: a stored room whose
+  // heartbeat is minutes fresh is a reload of a live session and restores
+  // seamlessly; a room disconnected for longer than any real reload takes is
+  // a STALE re-entry — yesterday's messages must not swallow today's visit,
+  // so the room waits behind the resume affordance instead. Reloads of the
+  // stale OFFER itself recompute the same verdict (the credential still has
+  // the old stamp), so the offer survives until the user chooses.
+  const restorePlanRef = useRef<{ stored: StoredSession | null; stale: boolean } | null>(null);
+  if (!restorePlanRef.current) {
     const stored = loadStoredSession();
+    restorePlanRef.current = { stored, stale: storedRoomIsStale(stored) };
+  }
+  const restorePlan = restorePlanRef.current;
+  const [isRestoringSession, setIsRestoringSession] = useState(() => Boolean(restorePlan.stored?.roomId) && !restorePlan.stale);
+  const [session, setSession] = useState<SessionState>(() => {
+    const stored = restorePlan.stale ? null : restorePlan.stored;
     return {
       roomId: stored?.roomId ?? null,
       secret: stored?.secret ?? null,
@@ -137,6 +188,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       isCreator: stored?.isCreator ?? false,
       partnerConnected: false,
       partnerConnecting: false,
+      peerEverJoined: storedRoomWasLinked(stored),
+      linkEverConnected: storedRoomWasLinked(stored),
       connectionType: stored?.roomId ? 'waiting' : 'disconnected',
       messages: sanitizeStoredMessages(stored?.messages),
       deviceName: stored?.deviceName || guessDeviceName(),
@@ -145,6 +198,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       lastStayRoom: loadLastStayRoom(),
       peers: [],
       recipients: []
+    };
+  });
+  const [staleRoom, setStaleRoom] = useState<{
+    roomId: string;
+    partnerName: string | null;
+    messageCount: number;
+    lastActiveAt?: number;
+    linked: boolean;
+  } | null>(() => {
+    if (!restorePlan.stale || !restorePlan.stored?.roomId) return null;
+    return {
+      roomId: restorePlan.stored.roomId,
+      partnerName: restorePlan.stored.partnerName ?? null,
+      messageCount: restorePlan.stored.messages?.length ?? 0,
+      lastActiveAt: restorePlan.stored.lastActiveAt,
+      linked: storedRoomWasLinked(restorePlan.stored),
     };
   });
 
@@ -214,6 +283,29 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // CURRENT render's messages exactly as the original closures did.
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  // Rooms the server has definitively pronounced dead during this page's
+  // life. The verdict outranks every queued write: a debounced persist
+  // scheduled while the room still looked seated must never resurrect the
+  // credential after the failure branch has buried it — and the commit that
+  // would cancel that write can trail the burial by whole frames on a busy
+  // machine, which is exactly when the corpse used to come back.
+  const deadRoomsRef = useRef(new Set<string>());
+  const roomConnectionRef = useRef<RoomConnectionModel | null>(null);
+  // Every render overwrites this mirror before anything can read it (the
+  // readers are dev/test hooks); the empty seat-less shape is only the type
+  // honest initial value, never a real room's picture.
+  const connectionSignalsRef = useRef<RoomConnectionSignals>({
+    roomSeated: false,
+    peers: [],
+    legacyConnected: false,
+    legacyConnecting: false,
+    legacyType: 'waiting',
+    peerEverJoined: false,
+    linkEverConnected: false,
+    signalingConnected: false,
+    deviceOnline: true,
+  });
+  const roomConnectionStatesRef = useRef<RoomConnectionState[]>([]);
   const { chatMountedRef, registerRoomViewer, claimSeen, catchUpSeenOnOpen, sendSeenWhenVisible } =
     useSeenReceipts(
       useCallback(() => messagesRef.current.filter(message => messageInDeviceTab(message, activeDeviceRef.current)), []),
@@ -246,6 +338,32 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // picker, room header and composer summary. One subscription per provider
   // — components never poll.
   const [peers, setPeers] = useState<PeerDevice[]>([]);
+  const peersRef = useRef<PeerDevice[]>([]);
+  peersRef.current = peers;
+  const deviceOnline = useSyncExternalStore(subscribeDeviceOnline, () => navigator.onLine, () => true);
+  // `socket.connected` is command readiness on the Cloudflare transport, not
+  // proof that the room socket exists. The canonical model consumes the
+  // narrower roomTransportReady signal whenever a transport exposes it.
+  const [roomSignalingReady, setRoomSignalingReady] = useState(false);
+  /** Explicit repair evidence for the canonical model. Transport flags alone
+   *  cannot tell a calm peer-away grace window from a user/system-triggered
+   *  re-establishment attempt during its first signaling round-trips. */
+  const [repairActive, setRepairActive] = useState(false);
+  useEffect(() => {
+    const socket = getSocket();
+    const update = () => setRoomSignalingReady(socket.roomTransportReady?.() ?? socket.connected);
+    update();
+    socket.on('connect', update);
+    socket.on('disconnect', update);
+    socket.on('reconnecting', update);
+    return () => {
+      socket.off('connect', update);
+      socket.off('disconnect', update);
+      socket.off('reconnecting', update);
+    };
+    // The runtime owns one socket for the room lifetime; room changes remake
+    // the relevant transport state and the immediate `update()` re-reads it.
+  }, [getSocket, session.roomId]);
   const peerRoomRef = useRef<string | null>(null);
   useEffect(() => {
     const mirror = () => {
@@ -296,7 +414,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       {
         onOpen: () => {
           roomRoster.setLink(participantId, 'connected');
-          setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false }));
+          setRepairActive(false);
+          setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false, peerEverJoined: true, linkEverConnected: true }));
           lastFailureCodeRef.current = null;
           // Recovery inside the grace window — cancel the calm timer.
           if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
@@ -349,8 +468,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           const pm = pcmRef.current?.get(pid);
           return pm ? { bound: pm.boundId, dc: pm.getDataChannel()?.readyState ?? null } : null;
         },
+        // The live mesh link itself, for tests that must observe or adjust
+        // what summaries cannot carry (capability negotiation, wire state).
+        pcmPeer: (pid: string) => pcmRef.current?.get(pid) ?? null,
         recipients: () => recipientsRef.current,
+        peers: () => peersRef.current,
         session: () => sessionRef.current,
+        roomConnection: () => roomConnectionRef.current,
+        roomConnectionFor: (targetIds?: readonly string[]) => deriveRoomConnection({
+          ...connectionSignalsRef.current,
+          targetIds,
+          queueDepth: countQueuedOutgoing(sessionRef.current.messages, targetIds),
+        }),
+        connectionSignals: () => connectionSignalsRef.current,
+        roomConnectionStates: () => [...roomConnectionStatesRef.current],
       };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -366,6 +497,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       pending = false;
       const session = sessionRef.current;
       if (!session.roomId || !session.secret || landingPreviewRef.current) return;
+      // A room the server has already pronounced dead this page-life owns
+      // nothing in storage — this write may have been scheduled while the
+      // room still looked seated, and landing now would unbury the corpse.
+      if (deadRoomsRef.current.has(session.roomId)) return;
       const payload: StoredSession = {
         roomId: session.roomId,
         secret: session.secret,
@@ -375,7 +510,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         partnerName: session.partnerName,
         peerLabels: roomRoster.otherEntries().map(({ id, name, platform }) => ({ id, name, platform })),
         stayConnected: session.stayConnected,
-        messages: sanitizeStoredMessages(session.messages.slice(-100))
+        messages: sanitizeStoredMessages(session.messages.slice(-100)),
+        lastActiveAt: Date.now()
       };
       // The last-room credential is remembered for EVERY seated room, not
       // only Stay Connected ones — the landing page's rejoin card must be
@@ -421,6 +557,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [session.roomId, session.secret, session.isCreator, session.deviceName, session.partnerName, session.messages, session.stayConnected, peers, isLandingPreview]);
 
+  // Aliveness heartbeat: while this device sits in a room the stored record
+  // keeps a fresh stamp, so the stale-visit gate can tell "a reload seconds
+  // later" (restore seamlessly) apart from "a visit hours later" (offer the
+  // choice). The persist effect above only fires on state changes — an idle
+  // open room would otherwise look abandoned after ten quiet minutes.
+  useEffect(() => {
+    // The landing's QR preview holds a room too, but it is never persisted —
+    // stamping the store for it would erase the staleness of the REAL stored
+    // room the moment the landing appeared, and the offer would never show.
+    if (!session.roomId || isLandingPreview) return;
+    touchStoredSessionActivity();
+    const t = setInterval(() => touchStoredSessionActivity(), 30_000);
+    return () => clearInterval(t);
+  }, [session.roomId, isLandingPreview, touchStoredSessionActivity]);
+
   // ---- Connection state machine mirror: feed the coarse lifecycle truth
   // from the fine-grained session state at every render. Explicit hops
   // (PAIRING on create/join, SIGNALING on peer_joined, CONNECTED on channel
@@ -437,7 +588,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       partnerConnecting: session.partnerConnecting,
       partnerConnected: session.partnerConnected,
       connectionType: session.connectionType,
-      presenceActive: nearbyPresence.isActive(),
+      presenceActive: isNearbyPresenceActive(),
       transferActive,
     });
     connMachine.to(next);
@@ -467,6 +618,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (cm === 'PAIRING' || cm === 'DISCOVERING' || cm === 'IDLE') connMachine.to('SIGNALING');
       setSession(s => ({
         ...s,
+        peerEverJoined: true,
         partnerConnecting: true,
         connectionType: s.connectionType === 'disconnected' || s.connectionType === 'waiting' ? 'connecting' : s.connectionType
       }));
@@ -490,7 +642,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           // senior at any time: the senior's parked link answers. Without it
           // the offer would find no handler and both devices would sit on
           // "Connecting…".
-          if (roomRoster.linkState(peerId) !== 'connected') roomRoster.setLink(peerId, 'connecting');
+          // Parking an answering link is not "connecting": no negotiation is
+          // in flight yet. Membership stays `none` (present) until an actual
+          // offer/answer begins, which onNegotiating then mirrors honestly.
           void ensureLinkFor(peerId).then(pm => {
             if (!pm) roomRoster.setLink(peerId, 'none'); // honest per-link failure
           }).catch(() => {
@@ -501,6 +655,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             diag('peer.joined_no_mesh', true, `roster=${roomSize} initiator=${amInitiator}`);
           }
         } else {
+          if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
@@ -521,6 +676,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       setSession(s => ({
         ...s,
+        peerEverJoined: true,
         partnerConnecting: true,
         connectionType: s.connectionType === 'disconnected' || s.connectionType === 'waiting' ? 'connecting' : s.connectionType
       }));
@@ -554,6 +710,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             roomRoster.setLink(peerId, 'none');
           })();
         } else {
+          if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
@@ -587,7 +744,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // partnerConnected tracks the CLASSIC link only in 1-to-1 rooms; in
         // a seated multi-device room other live links must keep it true (the
         // pcm onAnyLinkChange mirror below owns the truth).
-        if (roomRoster.size <= 2) setSession(s => ({ ...s, partnerConnected: false, connectionType: 'disconnected' }));
+        if (roomRoster.size <= 2) {
+          setRepairActive(false);
+          setSession(s => ({ ...s, partnerConnected: false, connectionType: 'disconnected' }));
+        }
       } else {
         peerManagerRef.current?.onDisconnectImmediate?.();
       }
@@ -660,6 +820,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // the UI can truthfully move from "Connecting…" to "Establishing secure
     // connection…". Never downgrades an established type (direct/relay).
     pm.onNegotiating = () => {
+      if (pm.boundId && roomRoster.linkState(pm.boundId) !== 'connected') roomRoster.setLink(pm.boundId, 'connecting');
       setSession(s => ({
         ...s,
         connectionType: s.connectionType === 'waiting' || s.connectionType === 'connecting' || s.connectionType === 'establishing' ? 'establishing' : s.connectionType,
@@ -677,7 +838,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // a link that predates the room's growth to 3+ is otherwise shown as
       // 'none' forever even while it carries live traffic.
       if (pm.boundId) roomRoster.setLink(pm.boundId, 'connected');
-      setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false }));
+      setRepairActive(false);
+      setSession(s => ({ ...s, partnerConnected: true, partnerConnecting: false, peerEverJoined: true, linkEverConnected: true }));
       // The one true "two devices connected" moment — the tracker listens
       // here so it counts real connections, not room creations.
       emitRoomConnected();
@@ -700,17 +862,49 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // partner count can honestly grow.
       recordPartnerSeen(name || null);
       // Same-platform default collision: two unrenamed devices on the same
-      // platform are indistinguishable ("Guest iPhone" on both sides). Only
-      // the JOINER auto-disambiguates — the creator's name is the anchor, so
-      // the outcome is deterministic even though both sides exchange hellos
-      // and neither side can outrace the other. Renames only fire while BOTH
-      // names are still unedited defaults; a deliberate rename is respected.
-      if (!name || session.isCreator) return;
+      // platform are indistinguishable ("Windows PC" on both sides). Exactly
+      // ONE side may auto-disambiguate, and which side must be deterministic
+      // across rejoins — the creator flag alone cannot decide it, because a
+      // resumed room can leave BOTH sides looking like joiners. The roster's
+      // seats are the tiebreak: the later seat (joinedAt, then participant id)
+      // steps aside while the senior seat keeps the clean name. Both ends
+      // compute the same answer from the same server-ordered roster, so the
+      // outcome survives rejoins and refreshes. Only auto-managed names are
+      // touched — a deliberate rename is always respected, and a name this
+      // product itself numbered stays adjustable so collisions converge even
+      // after simultaneous renames. Legacy servers carry no roster: fresh
+      // pairs only, exactly one creator — the creator anchors as before.
+      if (!name) return;
       const mine = (typeof localStorage !== 'undefined' && localStorage.getItem(DEVICE_NAME_KEY)) || session.deviceName;
-      if (mine !== name || mine !== platformDefaultName()) return;
-      const suggested = `${mine} 2`;
+      if (mine !== name || !isAutoManagedDeviceName(mine)) return;
+      const myId = selfPidRef.current;
+      const peerId = pm.boundId;
+      const mySeat = myId ? roomRoster.get(myId) : null;
+      const peerSeat = peerId ? roomRoster.get(peerId) : null;
+      let iRename: boolean;
+      if (mySeat && peerSeat) {
+        const order = (mySeat.joinedAt - peerSeat.joinedAt) || (myId! < peerId! ? -1 : myId! > peerId! ? 1 : 0);
+        iRename = order > 0;
+      } else {
+        iRename = !session.isCreator;
+      }
+      if (!iRename) return;
+      // Lowest free variant of the platform default, so a third same-platform
+      // device becomes "… 3" rather than colliding with the taken "… 2" —
+      // and a numbered name can collapse back down once the collision is gone.
+      const base = platformDefaultName();
+      const taken = new Set<string>();
+      for (const entry of roomRoster.entries()) if (!entry.isSelf) taken.add(entry.name);
+      taken.add(name);
+      let suggested: string | null = null;
+      for (let n = 1; n <= 99; n++) {
+        const candidate = n === 1 ? base : `${base} ${n}`;
+        if (candidate !== mine && !taken.has(candidate)) { suggested = candidate; break; }
+      }
+      if (!suggested) return;
       diag('name.auto_disambiguate', true, `${mine} → ${suggested}`);
-      setDeviceName(suggested);
+      setDeviceName(suggested); // clears the auto marker inside — re-mark below
+      markDeviceNameAuto();
       setSession(s => ({ ...s, nameAutoAdjusted: true, autoAdjustedName: suggested }));
     };
 
@@ -741,8 +935,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // (peer_disconnected) or the grace elapses without recovery.
     const DISCONNECT_CALM_MS = 60_000;
     pm.onDisconnect = () => {
+      // Membership and transport are separate facts: the roster row keeps
+      // the device, but its link immediately leaves the healthy evidence set.
+      if (pm.boundId) roomRoster.setLink(pm.boundId, 'reconnecting');
       if (roomRoster.size > 2 && pm.boundId) {
-        roomRoster.setLink(pm.boundId, 'reconnecting');
         return; // one device must not interrupt the room's other transfers
       }
       // Relay-transport drops ARE the connection — no WebRTC channel to
@@ -775,6 +971,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       disconnectCalmTimerRef.current = setTimeout(() => {
         // The peer never came back within the grace window — now it's real.
         diag('peer.grace_expired', true);
+        setRepairActive(false);
+        if (pm.boundId) roomRoster.setLink(pm.boundId, 'offline');
         setSession(s => ({
           ...s,
           connectionType: 'disconnected',
@@ -823,14 +1021,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   };
 
-  // Restore an in-progress session after a refresh. Requires the secret, so
-  // only a device that already held the room can resume it. Cancellable so
-  // React StrictMode's double-mount doesn't leave a zombie PeerManager.
-  useEffect(() => {
-    const stored = loadStoredSession();
-    if (!stored) return;
-
-    let cancelled = false;
+  // Resume a stored room against the server: the refresh-restore path below
+  // AND the stale-offer "Resume handoff" action share this one body, so both
+  // tell the server the same truth. Assigned per render (never a stale
+  // closure); a generation token replaces the old cancelled flag — a newer
+  // resume or the unmount cleanup invalidates every older in-flight one.
+  const resumeGenRef = useRef(0);
+  const runStoredResumeRef = useRef<(stored: StoredSession) => void>(() => {});
+  runStoredResumeRef.current = (stored: StoredSession) => {
+    const token = ++resumeGenRef.current;
+    const cancelled = () => token !== resumeGenRef.current;
     const socket = getSocket();
     let resumeAttempts = 0;
     const tryResume = async (attempt = 0): Promise<void> => {
@@ -842,11 +1042,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         // perfectly good room just because the user refreshed on a train.
         // Keep the credential and retry with backoff; only a REAL server
         // rejection (expired, full) below clears it.
-        if (cancelled) return;
+        if (cancelled()) return;
         resumeAttempts++;
         if (resumeAttempts <= 3) {
           diag('room.resume_wait', true, `socket down, retry ${resumeAttempts}/3`);
-          setTimeout(() => { if (!cancelled) void tryResume(0); }, 4000 * resumeAttempts);
+          setTimeout(() => { if (!cancelled()) void tryResume(0); }, 4000 * resumeAttempts);
         } else {
           // Still nothing after 4s+8s+12s: go idle but KEEP the stored
           // session — the next reload (or the visibility re-seat) tries
@@ -857,11 +1057,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
         return;
       }
-      if (cancelled) return;
+      if (cancelled()) return;
       const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }>((resolve) => {
         socket.emit('resume_room', { roomId: stored.roomId, secret: stored.secret, pid: participantIdFor(stored.roomId) }, resolve);
       });
-      if (cancelled) return;
+      if (cancelled()) return;
       diag('room.resume', !!res.success, res.success ? 'ok' : (res.error || 'unknown'));
       if (res.success) {
         // Back in the room, but the WebRTC channel is new — the app shows
@@ -928,27 +1128,87 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         }
       } else if (res.error?.includes('two devices') && attempt < 3) {
         // The previous socket may not have been cleaned up yet; retry shortly.
-        setTimeout(() => { if (!cancelled) void tryResume(attempt + 1); }, 1500);
+        setTimeout(() => { if (!cancelled()) void tryResume(attempt + 1); }, 1500);
       } else {
-        // Room is gone or we lost the credential — start clean.
+        // Room is gone or we lost the credential — start clean. The Stay
+        // Connected re-entry record for THIS room dies with it: the server
+        // just gave a definitive verdict, so re-offering the same room on
+        // the landing would invite the user to retry a corpse. (A transient
+        // socket failure never reaches this branch — see the retry above.)
+        // The verdict is marked FIRST: it outranks the debounced persist
+        // that the seating already scheduled, whose write would otherwise
+        // unbury both records in the frames before this teardown commits.
+        deadRoomsRef.current.add(stored.roomId);
         saveStoredSession(null);
-        setSession(s => ({ ...s, roomId: null, secret: null, isCreator: false, closedReason: 'expired' }));
+        if (loadLastStayRoom()?.roomId === stored.roomId) saveLastStayRoom(null);
+        setSession(s => ({ ...s, roomId: null, secret: null, isCreator: false, closedReason: 'expired', lastStayRoom: loadLastStayRoom() }));
         setIsRestoringSession(false);
       }
     };
-    // Start the resume on the NEXT tick, not "whenever the browser is idle"
-    // (requestIdleCallback could legally wait its full 2s timeout on a busy
-    // main thread — two dead seconds staring at the connecting screen after
-    // every refresh). tryResume is fully async — awaiting the socket and the
-    // resume ack — so nothing here blocks first paint; the shell renders
-    // this tick regardless. One macro-task of deferral just lets React
-    // commit the initial state first.
-    // (Multi-device: tryResume below carries the stored room's participant
+    // Start the resume immediately — tryResume is fully async (awaiting the
+    // socket and the resume ack), so nothing here blocks first paint; the
+    // shell renders this tick regardless.
+    // (Multi-device: tryResume above carries the stored room's participant
     // id so the server reclaims the SAME roster seat — never a duplicate.)
-    setTimeout(() => { if (!cancelled) void tryResume(); }, 0);
-    return () => { cancelled = true; };
+    void tryResume();
+  };
+
+  // Restore an in-progress session after a refresh. Requires the secret, so
+  // only a device that already held the room can resume it. A STALE room
+  // (disconnected longer than any real reload) is deliberately NOT resumed
+  // here: it waits behind the landing's resume affordance, because dropping
+  // a new visit straight into yesterday's chat is the bug this gate exists
+  // for. The cleanup invalidates the generation so React StrictMode's
+  // double-mount doesn't leave a zombie PeerManager.
+  useEffect(() => {
+    const stored = restorePlanRef.current?.stored;
+    if (!stored || restorePlanRef.current?.stale) return;
+    const t = setTimeout(() => runStoredResumeRef.current(stored), 0);
+    return () => { clearTimeout(t); resumeGenRef.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // The stale offer's "Resume handoff": hydrate the room exactly as a reload
+  // would have (history, names, Stay badge) and reseat it on the server.
+  // isRestoringSession keeps the room UI calm while the answer is pending —
+  // the same protection the reload path gets.
+  const resumeStaleRoom = useCallback(() => {
+    const stored = loadStoredSession();
+    setStaleRoom(null);
+    if (!stored?.roomId) return;
+    // The desktop landing's QR preview is an unstarted room sitting in the
+    // same state this hydration is about to overwrite. It must stop being
+    // "the preview" first — otherwise the panel sync keeps reading the visit
+    // as idle landing forever, and the resumed room never comes forward.
+    // (The orphaned empty preview expires server-side, exactly as it does
+    // when a landing tab simply closes.)
+    landingPreviewRef.current = false;
+    setIsLandingPreview(false);
+    setIsRestoringSession(true);
+    setSession(s => ({
+      ...s,
+      roomId: stored.roomId,
+      secret: stored.secret,
+      createdAt: stored.createdAt,
+      isCreator: stored.isCreator,
+      partnerConnected: false,
+      partnerConnecting: false,
+      connectionType: 'connecting',
+      messages: sanitizeStoredMessages(stored.messages),
+      partnerName: stored.partnerName ?? null,
+      stayConnected: stored.stayConnected ?? false,
+    }));
+    runStoredResumeRef.current(stored);
+  }, [loadStoredSession]);
+
+  // The stale offer's "Start new": the old credential dies so neither a
+  // reload nor the stay-rejoin card can resurrect a room the user let go.
+  const discardStaleRoom = useCallback(() => {
+    const roomId = loadStoredSession()?.roomId;
+    setStaleRoom(null);
+    saveStoredSession(null);
+    if (roomId && loadLastStayRoom()?.roomId === roomId) saveLastStayRoom(null);
+  }, [loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom]);
 
   /**
    * One create_room round-trip with a bounded ack window.
@@ -999,7 +1259,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             pcmRef.current = new PeerConnectionManager(res.roomId, res.secret, id => roomRoster.canConnect(id));
             setPcm(pcmRef.current); // fan-out legs route through per-recipient links
             setRecipients([]); // a new room starts unaddressed — never carry a stale selection
-            if (!landingPreviewRef.current) saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
+            if (!landingPreviewRef.current) {
+              saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
+              setStaleRoom(null); // the user chose a new handoff — the offer is answered
+            }
             connMachine.to('PAIRING');
             setSession({
               roomId: res.roomId,
@@ -1020,7 +1283,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           } else {
             const code = res.code || res.error || '';
             roomCreateDiagEnd(createDiagRequestRef.current, 'failure', 'ROOM_CREATE_REJECTED', code);
-            if (/too many attempts|rate/i.test(code)) reject(new ConnectError('RATE_LIMITED'));
+            if (res.code === 'UNREACHABLE') reject(new ConnectError('UNREACHABLE', res.error));
+            else if (/too many attempts|rate/i.test(code)) reject(new ConnectError('RATE_LIMITED'));
             else reject(new ConnectError('REJECTED', humanizeError(res.code, res.error || "Couldn't start a session."), res.code));
           }
         });
@@ -1103,13 +1367,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // join_with_code has no roomId yet (the code IS the address) — mint a
       // provisional pid; the server echoes the authoritative one back and
       // setupJoiner persists it under the real room.
-      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID() }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID() }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         clearTimeout(timeout);
         if (generation !== creationGeneration.current) return resolve({ success: false });
         diag('room.join', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
           roomCreateDiagEnd(requestId, 'success');
-          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never);
+          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected);
         } else {
           roomCreateDiagEnd(requestId, 'failure', 'ROOM_CREATE_REJECTED', res.code);
         }
@@ -1152,11 +1416,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
-      getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+      getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         clearTimeout(timeout);
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
-          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never);
+          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected);
         }
         resolve({ ...res, error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
       });
@@ -1215,7 +1479,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return joined.success ? joined : { ...joined, reason: 'not_found' as const };
   };
 
-  const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null) => {
+  const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null, joinStayConnected = false) => {
     abandonedRef.current = false;
     // Rejoining the SAME room (device dropped, re-entered the code): keep
     // this device's own history. Stored messages are reloaded below, and
@@ -1235,7 +1499,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     pcmRef.current?.destroy();
     pcmRef.current = new PeerConnectionManager(roomId, secret, id => roomRoster.canConnect(id));
     setPcm(pcmRef.current); // fan-out legs route through per-recipient links
-    saveStoredSession({ roomId, secret, isCreator: false, createdAt, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
+    saveStoredSession({ roomId, secret, isCreator: false, createdAt, stayConnected: joinStayConnected, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
+    setStaleRoom(null); // joining something new answers the offer
     connMachine.to('PAIRING');
     setSession({
       roomId,
@@ -1249,7 +1514,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       closedReason: null,
       deviceName: session.deviceName,
       partnerName: null,
-      stayConnected: false,
+      stayConnected: joinStayConnected,
       lastStayRoom: session.lastStayRoom
     });
     startSeatKeepalive();
@@ -1299,6 +1564,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // identical to what this device's UI shows; when it is writable the
     // override stays clear and storage remains the one source.
     setDeviceNameOverride(persisted ? null : name);
+    // Every rename passes through here, so this is the one place a name
+    // becomes DELIBERATE: the auto-disambiguation witness is dropped, and
+    // the collision handler will never adjust this name again. The auto
+    // path itself re-marks immediately after calling us.
+    clearDeviceNameAuto();
     setSession(s => ({ ...s, deviceName: name }));
     // Re-announce the new name so the peer's label ("who am I talking to")
     // updates live. sendHello reads localStorage, so the rename lands in the
@@ -1325,6 +1595,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // being broken: a pull-to-refresh over a healthy link is a no-op,
       // not an outage, and must not cry wolf.
       diag('room.reconnect_failed', false, 'signaling socket unreachable');
+      setRepairActive(false);
       const failedSelected = activeDeviceRef.current;
       if (failedSelected || roomRoster.size > 2) {
         const failedTargets = failedSelected ? [failedSelected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
@@ -1338,6 +1609,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       return;
     }
+    setRepairActive(true);
     const selected = activeDeviceRef.current;
     if (selected || roomRoster.size > 2) {
       const targets = selected ? [selected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
@@ -1345,7 +1617,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         try {
           await ensureLinkFor(id);
           const pm = pcmRef.current?.retryLink(id);
-          roomRoster.setLink(id, pm?.isReady() ? 'connected' : 'reconnecting');
+          roomRoster.setLink(id, pm?.isReady() ? 'connected' : 'connecting');
         } catch { roomRoster.setLink(id, 'failed'); }
       }));
       return;
@@ -1539,7 +1811,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     for (const m of messagesRef.current) {
       if (m.attachment?.url) {
-        try { URL.revokeObjectURL(m.attachment.url); } catch { /* noop */ }
+        try { revokeTrackedObjectUrl(m.attachment.url); } catch { /* noop */ }
       }
     }
     // 5. Clear localStorage FIRST — this prevents auto-resume on next load.
@@ -1554,6 +1826,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // IDLE → RECONNECTING rejection in the logs). Cancel it here where
     // every teardown path converges.
     if (disconnectCalmTimerRef.current) { clearTimeout(disconnectCalmTimerRef.current); disconnectCalmTimerRef.current = null; }
+    setRepairActive(false);
     // 6. Clear the URL bar (remove /s/<code> or ?join= params)
     try {
       if (isActive() && window.location.pathname !== '/' && window.location.pathname !== '/docs') {
@@ -1593,14 +1866,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    * Resumes with the stored secret (server validates), keeps this device's
    * local history, and re-establishes WebRTC exactly like requestReconnect.
    */
-  const rejoinStayRoom = async (): Promise<boolean> => {
+  const rejoinStayRoom = async (): Promise<'ok' | 'gone' | 'unreachable'> => {
     if (landingPreviewRef.current) abandonSession();
     const stay = session.lastStayRoom || loadLastStayRoom();
-    if (!stay) return false;
+    if (!stay) return 'gone';
     try {
       await ensureSocketConnected();
     } catch {
-      return false;
+      return 'unreachable';
     }
     const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; stayConnected?: boolean }>((resolve) => {
       const socket = getSocket();
@@ -1616,23 +1889,28 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // a timeout or unreachable network is transient — the card must survive
       // so the user can retry from a better connection.
       if (/not.?found|expired|invalid|denied|secret|gone|closed/i.test(res.error || '')) {
+        deadRoomsRef.current.add(stay.roomId);
         saveLastStayRoom(null);
         setSession(s => ({ ...s, lastStayRoom: null }));
+        return 'gone';
       }
-      return false;
+      return 'unreachable';
     }
     // History snapshot: the last-stay record keeps its own sanitized copy of
     // the room's messages (mirrored live by the persist effect), because the
     // main stored session was cleared when the device disconnected.
     const history = sanitizeStoredMessages(loadLastStayRoom()?.messages || []);
+    const stayConnected = !!res.stayConnected;
     saveStoredSession({
       roomId: stay.roomId,
       secret: stay.secret,
       isCreator: false,
       createdAt: res.createdAt,
-      stayConnected: true,
+      stayConnected,
+      partnerName: stay.partnerName ?? null,
       messages: history
     });
+    setStaleRoom(null); // the stay rejoin IS the answer
     if (peerManagerRef.current) peerManagerRef.current.destroy();
     startSeatKeepalive();
     const gen = ++pmGenerationRef.current;
@@ -1648,22 +1926,49 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       createdAt: res.createdAt,
       partnerConnected: false,
       partnerConnecting: false,
+      partnerName: stay.partnerName ?? null,
       connectionType: 'connecting',
       closedReason: null,
       messages: history,
-      stayConnected: true
+      stayConnected
     }));
-    return true;
+    return 'ok';
   };
 
-  /** Toggle the room-wide Stay Connected promise. The server validates
-   *  membership, flips its source-of-truth flag, and echoes the new state to
-   *  BOTH devices — so the client only optimistically paints, then trusts
-   *  the echo (stay_connected_state) as the real badge. */
-  const setStayConnected = (enabled: boolean) => {
-    if (!session.roomId) return;
-    setSession(s => ({ ...s, stayConnected: enabled }));
-    getSocket().emit(enabled ? 'stay_connected_enable' : 'stay_connected_disable', { roomId: session.roomId });
+  /** Toggle the room-wide Stay Connected promise. There is deliberately no
+   *  optimistic local truth here: the switch changes only after the server
+   *  acknowledges (or echoes) the new state, so closing the tab in the same
+   *  instant cannot persist a promise the service never accepted. */
+  const stayRequestGenRef = useRef(0);
+  const setStayConnected = async (enabled: boolean): Promise<boolean> => {
+    const roomId = sessionRef.current.roomId;
+    if (!roomId) return false;
+    const request = ++stayRequestGenRef.current;
+    const res = await new Promise<{ success?: boolean; enabled?: boolean; error?: string }>((resolve) => {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const finish = (value: { success?: boolean; enabled?: boolean; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      timer = setTimeout(() => finish({ success: false, error: 'timeout' }), 6000);
+      try {
+        getSocket().emit(enabled ? 'stay_connected_enable' : 'stay_connected_disable', { roomId }, finish);
+      } catch {
+        finish({ success: false, error: 'emit failed' });
+      }
+    });
+    // A newer flip or a room teardown owns the control now. The server echo
+    // still carries the real state; this stale acknowledgement must not paint
+    // over it.
+    if (request !== stayRequestGenRef.current || sessionRef.current.roomId !== roomId) return false;
+    diag('stay.toggle', !!res.success, res.success ? (enabled ? 'enabled' : 'disabled') : (res.error || 'rejected'));
+    if (!res.success) return false;
+    const confirmed = typeof res.enabled === 'boolean' ? res.enabled : enabled;
+    setSession(s => s.roomId === roomId ? { ...s, stayConnected: confirmed } : s);
+    return true;
   };
 
   // ---- Multi-recipient selection + send ------------------------------------
@@ -1721,8 +2026,39 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setSession(s => ({ ...s, peers, recipients }));
   }, [peers, recipients]);
 
+  // ONE canonical projection for room chrome. The inputs remain heterogeneous
+  // because the facts are heterogeneous (membership ≠ socket ≠ data channel ≠
+  // durable outbox), but no component is allowed to re-interpret them locally.
+  const connectionSignals = useMemo(() => ({
+    roomSeated: Boolean(session.roomId && session.secret),
+    peers,
+    legacyConnected: session.partnerConnected,
+    legacyConnecting: session.partnerConnecting,
+    legacyType: session.connectionType,
+    peerEverJoined: session.peerEverJoined === true,
+    linkEverConnected: session.linkEverConnected === true || peers.some(peer => !peer.isSelf && peer.everConnected),
+    signalingConnected: roomSignalingReady,
+    deviceOnline,
+    repairActive,
+    queueDepth: countQueuedOutgoing(session.messages),
+  }), [session.roomId, session.secret, session.partnerConnected, session.partnerConnecting, session.connectionType, session.peerEverJoined, session.linkEverConnected, session.messages, peers, roomSignalingReady, deviceOnline, repairActive]);
+  connectionSignalsRef.current = connectionSignals;
+  const roomConnection = useMemo(() => deriveRoomConnection(connectionSignals), [connectionSignals]);
+  roomConnectionRef.current = roomConnection;
+  useEffect(() => {
+    const states = roomConnectionStatesRef.current;
+    if (states[states.length - 1] === roomConnection.state) return;
+    states.push(roomConnection.state);
+    if (states.length > 40) states.splice(0, states.length - 40);
+  }, [roomConnection.state]);
+  const connectionForTargets = useCallback((targetIds?: readonly string[]) => deriveRoomConnection({
+    ...connectionSignals,
+    targetIds,
+    queueDepth: countQueuedOutgoing(sessionRef.current.messages, targetIds),
+  }), [connectionSignals]);
+
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );
