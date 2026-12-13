@@ -71,6 +71,11 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | be-delusional, be-ambitious, move-37, be-superintelligent | https://github.com/DannyMac180/skills — one folder each | MIT | `4f66c0a2bc72346b892dad464bfa994413d683e3` |
 | software-craft-glossary | https://github.com/Learnmore-smart/software-craft-glossary — `.` (without `assets/` images and CONTRIBUTING.md) | MIT | `c2de6c28d3e2eafcc8226e74880d3a00e22ff4ba` |
 | theory-of-mind | Written here, in our own words, from the idea in https://x.com/Vtrivedy10/status/2128146776066601372 (no upstream repo) | — | — |
+| interrupt-ui | https://github.com/emilkowalski/skills — `skills/interrupt-ui` | MIT | `8191efe18fc813cc77854c0b7dc10960d18130fa` |
+| marketing-psychology | https://github.com/coreyhaines31/marketingskills — `skills/marketing-psychology` | MIT | `64d38bd2457a813a7c8db1f2f7d0a0cd87bdecb1` |
+| ink-taste | https://github.com/keshav-exe/taste (`@kshv/taste@1.0.1`) + studio copy `https://taste.kshv.me/studio/ink?t=9ZrBQ0wM` | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
+| taste | https://github.com/keshav-exe/taste — `skills/taste` (companion required by `ink-taste`) | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
+| refactoring-ui, ios-hig-design, ux-heuristics, hooked-ux, improve-retention, web-typography, top-design, design-everyday-things, lean-ux, microinteractions, steve-jobs-design-review, cro-methodology, storybrand-messaging, contagious, influence-psychology, made-to-stick, obviously-awesome, high-perf-browser, jobs-to-be-done | https://github.com/wondelai/skills — 19 ShareTexts-relevant folders (all 11 `ux-design` plus messaging, psychology, growth, browser-networking and JTBD) | MIT | `436074a61568d7805e94607bdedec4a73784a6da` |
 
 ## Asset exclusions
 
@@ -99,12 +104,13 @@ Unused taste-skill hero photographs removed (528,724 bytes total). These files w
 
 ## Manifest compatibility
 
-Upstream manifests are unchanged. Folders were renamed to match their frontmatter names: composition-patterns → vercel-composition-patterns, react-best-practices → vercel-react-best-practices, react-view-transitions → vercel-react-view-transitions, scrapling → scrapling-official, taste-skill → design-taste-frontend. The grilling and domain-modeling dependencies invoked by grill-with-docs are installed alongside it.
+Upstream manifests are unchanged. Folders were renamed to match their frontmatter names: composition-patterns → vercel-composition-patterns, react-best-practices → vercel-react-best-practices, react-view-transitions → vercel-react-view-transitions, scrapling → scrapling-official, taste-skill → design-taste-frontend. The grilling and domain-modeling dependencies invoked by grill-with-docs are installed alongside it, and `taste` is installed alongside `ink-taste` as required by its SKILL.md (`ink-taste`'s studio copy lists Inter, while ShareTexts keeps Allo as its sole typeface per `AGENTS.md`).
 
 
 ## Removed after review
 
-- last30days: removed because it sends search queries (and, for person runs, names/emails) to third-party APIs and writes credentials to `~/.config` and the OS keychain. Install it per user if wanted: https://github.com/mvanhorn/last30days-skill
+- last30days: removed (re-verified at v4.10.0, `2f6d2437a734eb96b99efe5e6f6ae3c86ac461f7`) because it reads X/Reddit browser cookies, sends search queries (and, for person runs, names/emails) to third-party APIs, and writes credentials to `~/.config/last30days/.env` and the OS keychain. Install it per user if wanted: https://github.com/mvanhorn/last30days-skill
+- wondelai/skills (47 remaining folders): omitted B2B outbound sales, pricing/monetization, team-management, generic business/org metaskills, and overlapping code/system book summaries; ShareTexts is a free consumer web app and already vendors dedicated code/testing/architecture skills.
 
 ## Local edits
 

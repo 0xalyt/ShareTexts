@@ -44,20 +44,21 @@ All live in `.claude/skills/<name>/SKILL.md`. Some ask before installing tools (
 
 | Task | Skills |
 |---|---|
-| Any UI change | `impeccable`, `make-interfaces-feel-better`, `web-design-guidelines`, `emil-design-eng`, `fix-layout-shift` |
+| Any UI change | `impeccable`, `make-interfaces-feel-better`, `web-design-guidelines`, `emil-design-eng`, `fix-layout-shift`, `taste`, `ink-taste` (keep Allo as sole typeface per `AGENTS.md`), `refactoring-ui`, `ux-heuristics`, `design-everyday-things`, `web-typography`, `top-design` |
 | New page or section | `frontend-design`, `hallmark`, `design-taste-frontend`, `landing-page-design`, `ui-ux-pro-max` |
-| Motion | `animation-vocabulary`, `animate`, `choreograph`, `gestures`, `animation-performance`, `review-animations`, `remove-animations`, `find-animation-opportunities`, `improve-animations` |
-| Apple feel | `apple-design` |
+| Motion | `animation-vocabulary`, `animate`, `choreograph`, `gestures`, `animation-performance`, `review-animations`, `remove-animations`, `find-animation-opportunities`, `improve-animations`, `interrupt-ui`, `microinteractions` |
+| Apple feel | `apple-design`, `ios-hig-design`, `steve-jobs-design-review` |
 | Learning a reference site | `learn-taste`, `reverse-engineer-anything`, `reanimate`, `scrapling-official`, `extract-taste` |
-| React code | `vercel-react-best-practices`, `vercel-composition-patterns`, `vercel-react-view-transitions` |
+| React code | `vercel-react-best-practices`, `vercel-composition-patterns`, `vercel-react-view-transitions`, `high-perf-browser` |
 | Less code | `ponytail`, `ponytail-review` |
-| Copy | `humanizer`, `writing-guidelines` |
-| Planning | `grill-with-docs`, `grilling`, `domain-modeling`, `research`, `to-spec`, `be-ambitious`, `be-delusional`, `move-37`, `be-superintelligent`, `software-craft-glossary` |
+| Copy | `humanizer`, `writing-guidelines`, `storybrand-messaging`, `made-to-stick`, `obviously-awesome` |
+| Psychology, retention and growth | `marketing-psychology`, `influence-psychology`, `hooked-ux`, `improve-retention`, `cro-methodology`, `contagious` |
+| Planning | `grill-with-docs`, `grilling`, `domain-modeling`, `research`, `to-spec`, `be-ambitious`, `be-delusional`, `move-37`, `be-superintelligent`, `software-craft-glossary`, `jobs-to-be-done`, `lean-ux` |
 | Quality | `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `webapp-testing`, `code-review`, `find-bugs`, `security-review`, `break-ui`, `security-audit`, `pqc-audit`, `theory-of-mind` |
 | Films, demos, diagrams | `stageshow`, `dimensional-drawing`, `dimensional-drawing-motion`, `diagram-design` |
 | Search and AI answers | `openaeo` |
 
-Not installed, and why: `senlindesign/taste-skill` (no licence file), Graphify and Craft Anything (tools, not skills; install with their own CLIs if you want them: https://github.com/Graphify-Labs/graphify, https://github.com/storytold/craft-anything), Vidscribe (Apple Silicon only: https://github.com/SamuelZ12/vidscribe), Supabase skills (ShareTexts does not use Supabase), Last30Days (sends queries and person lookups to third-party APIs and stores keys in your keychain; install it for yourself if you want it: https://github.com/mvanhorn/last30days-skill). Uizze (http://uizze.com) and ThinkUI (http://thinkui.xyz) are websites, not repos; browse them for anti-slop examples.
+Not installed, and why: `senlindesign/taste-skill` (no licence file), Graphify and Craft Anything (tools, not skills; install with their own CLIs if you want them: https://github.com/Graphify-Labs/graphify, https://github.com/storytold/craft-anything), Vidscribe (Apple Silicon only: https://github.com/SamuelZ12/vidscribe), Supabase skills (ShareTexts does not use Supabase), Last30Days (re-verified at v4.10.0: reads X/Reddit browser cookies, sends queries and person lookups to third-party APIs, and writes keys to `~/.config/last30days/.env` and your keychain; install it per user if wanted: https://github.com/mvanhorn/last30days-skill), and the 47 non-product `wondelai/skills` folders (B2B outbound sales, pricing/monetization, team management, generic business metaskills, and overlapping code/system summaries; ShareTexts is a free consumer web app). Uizze (http://uizze.com) and ThinkUI (http://thinkui.xyz) are websites, not repos; browse them for anti-slop examples.
 
 ## References added from the second brief (devin-next-prompt.md)
 Garv supplied these as inspiration for specific purposes. They are catalogued here so they drive work instead of dying in chat logs. Open before copying; inspiration, not imitation, unless noted.
