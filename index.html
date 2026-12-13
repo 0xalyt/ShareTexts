@@ -298,9 +298,15 @@
           #loading-shell .st-sk--wordmark { width: 92px; height: 20px; }
           #loading-shell .st-sk--tools { width: 82px; height: 44px; border-radius: 999px; }
           #loading-shell .st-sk--theme { width: 40px; height: 40px; border-radius: 50%; }
-          #loading-shell .st-skel__heading { width: 100%; max-width: 740px; height: 2.2em; display: flex; flex-direction: column; align-items: center; justify-content: space-around; font-size: clamp(34px, 8.8vw, 46px); }
-          #loading-shell .st-sk--h1 { height: .8em; width: 60%; }
-          #loading-shell .st-sk--h1:last-child { width: 84%; }
+          #loading-shell .st-skel__heading { width: 100%; max-width: 740px; font-size: clamp(34px, 8.8vw, 46px); line-height: 1.1; }
+          /* Measure two real inline boxes instead of approximating them as
+             2.2em. Chromium rounds text line boxes inside inline layout;
+             a hidden measuring glyph follows the same rounding exactly, so
+             shell and hydrated hero occupy the same fractional pixel. */
+          #loading-shell .st-sk--hline { position: relative; text-align: center; }
+          #loading-shell .st-sk--measure { visibility: hidden; white-space: nowrap; }
+          #loading-shell .st-sk--h1 { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); height: .8em; width: 60%; }
+          #loading-shell .st-sk--hline:last-child .st-sk--h1 { width: 84%; }
           #loading-shell .st-skel__lede { width: 100%; max-width: 482px; height: 3.1em; font-size: 17px; margin-top: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
           #loading-shell .st-sk--line { width: 90%; height: 12px; border-radius: 999px; }
           #loading-shell .st-sk--line:last-child { width: 58%; }
@@ -350,7 +356,7 @@
             #loading-shell .st-skel__header, #loading-shell .st-skel__main { padding-inline: 32px; }
             #loading-shell .st-skel__intro { max-width: none; }
             #loading-shell .st-skel__heading { font-size: 60px; }
-            #loading-shell .st-sk--h1:first-child { width: 56%; }
+            #loading-shell .st-sk--hline:first-child .st-sk--h1 { width: 56%; }
             #loading-shell .st-skel__main { padding-bottom: 64px; }
             #loading-shell .st-sk--btn { height: 64px; }
             #loading-shell .st-skel__film { margin-top: 32px; }
@@ -422,8 +428,8 @@
           <div class="st-skel__main">
             <div class="st-skel__intro">
               <div class="st-skel__heading">
-                <div class="st-sk st-sk--h1"></div>
-                <div class="st-sk st-sk--h1"></div>
+                <div class="st-sk--hline"><span class="st-sk--measure">x</span><div class="st-sk st-sk--h1"></div></div>
+                <div class="st-sk--hline"><span class="st-sk--measure">x</span><div class="st-sk st-sk--h1"></div></div>
               </div>
               <div class="st-skel__lede">
                 <div class="st-sk st-sk--line"></div>

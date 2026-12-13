@@ -96,6 +96,9 @@ try {
   ) : 999;
   out(geometryDelta <= 1, 'the document shell hero geometry matches the live hero within 1px on a phone',
     shellRect && liveFilmRect ? `max delta ${geometryDelta.toFixed(3)}px` : 'missing shell or live film');
+  const largerHydratedPaint = firstLarge.size ? m.entries.slice(1).find((entry) => entry.size > firstLarge.size) : null;
+  out(!largerHydratedPaint, 'hydration does not replace the shell with a larger hero paint',
+    largerHydratedPaint ? `${largerHydratedPaint.el} grew ${firstLarge.size} → ${largerHydratedPaint.size} at ${largerHydratedPaint.t} ms` : 'the first paint remains the largest');
   await ctx.close();
 
   // Geometry is responsive, not one mobile rectangle. Probe the breakpoints
