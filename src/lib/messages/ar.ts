@@ -69,7 +69,7 @@ const ar: Dict = {
   "home.trust.layer.transport.job": "قناة بيانات WebRTC أو ترحيل مشفر",
   "home.trust.layer.discovery.name": "الاكتشاف",
   "home.trust.layer.discovery.job": "الرموز وQR وNearby والروابط",
-  "home.trust.aes.caption": "تشفير موثق لكل جزء.",
+  "home.trust.aes.caption": "تشفير موثّق أثناء النقل في الغرف المباشرة.",
   "home.trust.pq.caption": "تغليف مفاتيح هجين لإقران Circle.",
   "home.trust.zk.caption": "لا يمكن للخادم قراءة النص المشفر في Circle.",
 
@@ -965,7 +965,7 @@ const ar: Dict = {
   "home.faq.q4": "هل يعمل جهازي؟",
   "home.faq.a4": "أي هاتف أو جهاز لوحي أو حاسوب محمول أو مكتبي بشرط Chrome أو Edge أو Firefox أو Safari أو Samsung Internet حديثًا. WebRTC هو الشرط الوحيد.",
   "home.faq.q5": "أين يمكنني استخدامه؟",
-  "home.faq.a5": "في أي مكان يتوفر فيه متصفح على الجهازين. على نفس شبكة Wi-Fi يتصل مباشرة، وعلى شبكتين مختلفتين يستخدم Relay، لذا يعمل أيضًا خارج المنزل.",
+  "home.faq.a5": "يحتاج الجهازان إلى متصفح واتصال بالإنترنت. يتصل ShareTexts مباشرةً متى أمكن، وإلا مرّر البيانات عبر الخادم.",
   "home.faq.more": "اقرأ الدليل",
 
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
