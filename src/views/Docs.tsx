@@ -136,14 +136,14 @@ function PairingSection() {
 function NearbySection() {
   return <Chapter title="Find a device with Nearby" intro="Nearby lets you pick a device without typing a code. Start with both devices on the same network.">
     <Steps items={[
-      { title: 'Make the receiving device visible', text: 'Open ShareTexts on the device you want to send to. Turn Nearby on for 10 minutes. Opening the website alone does not make a device visible.' },
+      { title: 'Open the receiving device', text: 'Open ShareTexts on the device you want to send to. Outside a room, Nearby visibility starts for 10 minutes unless it was turned off on that browser.' },
       { title: 'Select it on the sending device', text: 'Open ShareTexts on the other device, on the same network. Look for the receiving device in Nearby and select it.' },
       { title: 'Accept on the receiving device', text: 'Check the invitation and accept only if you recognize the sender. Then use the room to share.' },
     ]} />
     <h3>If the device does not appear</h3>
-    <p>Check that Nearby is still on and neither device is already in a room. Some guest networks, VPNs, or hosting configurations prevent discovery. Use a <a href="#pairing">code, QR scan, or room link</a> instead; these do not depend on Nearby.</p>
+    <p>Open ShareTexts on the receiving device and check that Nearby is still on; it turns itself off after 10 minutes. Neither device can already be in a room. Some guest networks, VPNs, or hosting configurations prevent discovery. Use a <a href="#pairing">code, QR scan, or room link</a> instead; these do not depend on Nearby.</p>
     <h3>What other devices can see</h3>
-    <p>Nearby shows a temporary device label while visibility is on. It is not a list of everyone using ShareTexts, and it does not use Bluetooth or request location permission. Turn Nearby off when you no longer need it.</p>
+    <p>While visibility is on, devices that appear to be on the same network can see the device name, rough device type, browser, and a rotating temporary token. They cannot connect or receive anything until you accept. Nearby does not use Bluetooth or request location permission. Visibility closes after 10 minutes; turning it off is remembered in that browser.</p>
   </Chapter>;
 }
 
@@ -182,7 +182,7 @@ function TroubleshootingSection() {
     {[
       ['The room will not open', 'Check that both devices can load other websites. If room creation still fails, the service may be unavailable. Wait and try again rather than repeatedly creating rooms.'],
       ['The code is not accepted', 'Use the current six digits on the sending device. An eight-character code belongs on the Temporary Space join page. Use separate devices or browser profiles, not two tabs in the same profile.'],
-      ['Nearby is empty', 'Turn Nearby on on the receiving device for 10 minutes and check the network. If nothing appears, connect with a code or room link instead.'],
+      ['Nearby is empty', 'Open ShareTexts on the receiving device and check that Nearby is on; it closes after 10 minutes. If nothing appears, connect with a code or room link instead.'],
       ['The transfer stops progressing', 'Bring both tabs to the foreground, keep the devices awake, and check the connection. If a transfer reports failure, use Retry. Try a small file to separate connection trouble from file size or storage limits.'],
       ['A received file is not in Downloads', 'Receiving is not the same as saving. Use the file download control, then check your browser downloads or Files app. Allow downloads if the browser asks.'],
       ['A space code no longer works', 'Check that it is the eight-character code and ask the creator whether the space has closed. Closed or expired spaces cannot be reopened with an old invitation.'],

@@ -15,8 +15,8 @@
   ],
   "counts": {
     "files": 176,
-    "exports": 308,
-    "types": 54,
+    "exports": 299,
+    "types": 53,
     "duplicates": 36
   },
   "issues": {
@@ -568,17 +568,6 @@
       "src/lib/motion/tokens.ts": [
         "STAGGER_STEP"
       ],
-      "src/lib/nearby.ts": [
-        "detectBrowser",
-        "detectDeviceModel",
-        "getOrCreateDeviceId",
-        "isPresenceVisible",
-        "NEARBY_VISIBLE_MS",
-        "NearbyPresence",
-        "parsePresenceList",
-        "startVisibleFor",
-        "stopVisible"
-      ],
       "src/lib/pairing.ts": [
         "getDeviceStats"
       ],
@@ -792,9 +781,6 @@
       ],
       "src/lib/i18n.tsx": [
         "Dir"
-      ],
-      "src/lib/nearby.ts": [
-        "InviteResult"
       ],
       "src/lib/pairing.ts": [
         "DeviceStats"
