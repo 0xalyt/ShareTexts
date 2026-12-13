@@ -71,6 +71,7 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | be-delusional, be-ambitious, move-37, be-superintelligent | https://github.com/DannyMac180/skills — one folder each | MIT | `4f66c0a2bc72346b892dad464bfa994413d683e3` |
 | software-craft-glossary | https://github.com/Learnmore-smart/software-craft-glossary — `.` (without `assets/` images and CONTRIBUTING.md) | MIT | `c2de6c28d3e2eafcc8226e74880d3a00e22ff4ba` |
 | theory-of-mind | Written here, in our own words, from the idea in https://x.com/Vtrivedy10/status/2128146776066601372 (no upstream repo) | — | — |
+| tokeneconomizer | https://github.com/microsoft/TokenEconomizer — project-scoped skill adapting the upstream multi-agent hook plugin (not a standalone `SKILL.md`) with free ShareTexts setup, seeded micro-skills, tool-pruning, and loop-guard rules | MIT | `7993da53b42288263e2837c96707a2fc30f90066` |
 
 ## Asset exclusions
 
