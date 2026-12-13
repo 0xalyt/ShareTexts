@@ -154,7 +154,23 @@ const seenOnStranger = stranger.ws.sent.join('\n');
 check('a device on the same network sees the other one', /Redmi 9/.test(seenOnLaptop));
 check('a device on another network sees nothing',
   !/Redmi 9/.test(seenOnStranger) && !/Garv/.test(seenOnStranger),
-  seenOnStranger ? 'it received something — bad' : 'empty list, correct');
+  'no foreign devices');
+
+// Joining after the coalesced broadcast must not wait for another peer's
+// 45s keepalive. Opening an observer socket must never announce that device.
+const beforeObserver = laptopA.ws.sent.length;
+const observer = await net.connect('203.0.113.7');
+const snapshot = observer.ws.sent.map(JSON.parse).find(frame => frame.event === 'presence_list');
+check('a late hidden observer immediately discovers already-visible peers',
+  snapshot?.payload.devices.length === 2
+    && snapshot.payload.devices.some(device => device.name === 'Garv’s laptop')
+    && snapshot.payload.devices.some(device => device.name === 'Redmi 9'));
+check('discovery leaves the new observer hidden',
+  (await observer.ctx.storage.get('conn:' + observer.cid))?.deviceId === null
+    && (await observer.ctx.storage.list({ prefix: 'dev:' })).size === 2);
+await new Promise(resolve => setTimeout(resolve, 700));
+check('an observer connection does not broadcast to the whole lobby',
+  laptopA.ws.sent.length === beforeObserver);
 
 // ── 4. capacity ────────────────────────────────────────────────────────────
 const full = new Harness();
