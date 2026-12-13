@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
+import { tsImport } from 'tsx/esm/api';
 
 // Regressions: another live room must not overwrite this room's history,
 // and closing either room must not clear the other's restore credentials.
@@ -11,6 +12,18 @@ globalThis.localStorage = {
   key: index => [...values.keys()][index] ?? null,
   get length() { return values.size; },
 };
+const { getRecentDevices, isTrustedToken, recordRecentDevice } = await tsImport('../src/lib/pairing.ts', import.meta.url);
+const legacyRecent = { token: 'old-token', name: 'My PC', pairedAt: Date.now() - 2000, lastConnectedAt: Date.now() - 1000 };
+values.set('sharetext.recentDevices.v1', JSON.stringify([legacyRecent]));
+recordRecentDevice('new-token', 'My PC');
+assert.deepEqual(getRecentDevices().find(device => device.token === legacyRecent.token), legacyRecent,
+  'a distinct peer with the same normalized name must not replace a saved pairing');
+assert(isTrustedToken('old-token') && isTrustedToken('new-token'));
+recordRecentDevice('new-token', 'Renamed PC');
+assert.equal(getRecentDevices().filter(device => device.token === 'new-token').length, 1);
+assert.equal(getRecentDevices().find(device => device.token === 'new-token')?.name, 'Renamed PC');
+values.delete('sharetext.recentDevices.v1');
+console.log('PASS Nearby recents retain saved pairings and update only the matching token');
 const bundle = await build({
   banner: { js: `import { createRequire } from 'node:module'; const require = createRequire(${JSON.stringify(process.cwd() + '/package.json')});` },
   stdin: { contents: `export * from './src/lib/session/persistence'; export * from './src/lib/cloudflareSocket'; export * from './src/lib/webrtc'; export * from './src/lib/composerIntent'; export * from './src/lib/roomRoster';`, resolveDir: process.cwd() },
