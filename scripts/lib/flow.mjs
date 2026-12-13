@@ -61,16 +61,22 @@ export async function sendMessage(page, text) {
   await page.getByTestId(IDS.send).first().click();
 }
 
-/** Consent belongs to the receiver; don't mistake its offer for a delivered card. */
+/** Consent belongs to the receiver; accept the first offer from a sender, then
+ *  later files from that approved sender land directly in the thread. */
 export async function acceptIncomingFile(page, name) {
-  await page.waitForFunction(name =>
-    document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') === name,
-  name, { timeout: 15000 });
-  await page.getByTestId('incoming-file-accept').click();
-  await page.waitForFunction(name =>
-    document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') !== name,
-  name);
-  await page.locator('[data-transfer-message]').filter({ hasText: name }).waitFor();
+  const card = page.locator('[data-transfer-message]').filter({ hasText: name });
+  const offer = page.locator(`[data-testid="incoming-file-name"][title=${JSON.stringify(name)}]`);
+  const outcome = await Promise.race([
+    offer.waitFor({ timeout: 20000 }).then(() => 'offer'),
+    card.getByTestId('transfer-download').waitFor({ timeout: 20000 }).then(() => 'complete'),
+  ]);
+  if (outcome === 'offer' && await offer.isVisible().catch(() => false)) {
+    await page.getByTestId('incoming-file-accept').click();
+    await page.waitForFunction(n =>
+      document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') !== n,
+    name);
+  }
+  await card.waitFor();
 }
 
 /** Full pair: returns { code, msToPairing, msToConnected }. */

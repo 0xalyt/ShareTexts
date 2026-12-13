@@ -346,7 +346,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // room manager refs), and useMessageEngine must not capture a TDZ binding.
     ensureLink: (pid: string) => ensureLinkRef.current(pid),
   });
-  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
+  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, revokePeerApproval, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
 
   // ---- Multi-device roster mirror -------------------------------------------
   // The authoritative roster lives in the framework-free RoomRoster store;
@@ -625,6 +625,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // DELTA — the new member is added to the picker, but WebRTC connects
       // ONLY when a data relationship is needed (never a full mesh).
       diag('peer.peer_joined', true, peerId.slice(0, 8));
+      if (peerId) revokePeerApproval(pcmRef.current?.get(peerId));
       const multi = roomRoster.size > 0;
       if (payload.roster && Array.isArray(payload.roster.participants)) {
         roomRoster.applySnapshot(payload.roster as never);
@@ -693,6 +694,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     socket.on('peer_recovered', (payload: { peerId?: string; roster?: { participants?: never[]; seq?: number } }) => {
       const peerId = payload?.peerId || '';
       diag('peer.peer_recovered', true, peerId.slice(0, 8));
+      if (peerId) revokePeerApproval(pcmRef.current?.get(peerId));
       if (payload.roster && Array.isArray(payload.roster.participants)) {
         roomRoster.applySnapshot(payload.roster as never);
       }

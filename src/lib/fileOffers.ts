@@ -7,9 +7,16 @@ export interface FileOffer {
   preview?: string;
 }
 
+interface FileOfferResponseOptions {
+  /** Remember this sender for future files in the current room session. */
+  rememberSender?: boolean;
+}
+
 export interface PendingFileOffer extends FileOffer {
+  /** Stable sender key within the room (participant id or link-scoped fallback). */
+  senderKey?: string;
   sender: string;
-  respond(accepted: boolean): void;
+  respond(accepted: boolean, options?: FileOfferResponseOptions): void;
 }
 
 let offers: PendingFileOffer[] = [];
@@ -20,6 +27,7 @@ const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(listener => listener());
 export const pendingFileOffers = () => offers;
 export const subscribeFileOffers = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+export const offerSenderKey = (offer: Pick<PendingFileOffer, 'senderKey' | 'sender'>) => offer.senderKey ?? offer.sender;
 
 export function addFileOffer(offer: PendingFileOffer) {
   if (offers.some(item => item.transferId === offer.transferId)) return;
@@ -33,6 +41,19 @@ export function removeFileOffer(transferId: string) {
   if (next.length === offers.length) return;
   offers = next;
   notify();
+}
+
+/** Answer one pending offer and, when accepting with sender trust or declining a
+ *  batch, resolve all currently queued offers from the same sender together. */
+export function respondToSenderOffers(primary: PendingFileOffer, accepted: boolean, rememberSender = true) {
+  const key = offerSenderKey(primary);
+  const targets = (!accepted || rememberSender)
+    ? offers.filter(item => offerSenderKey(item) === key)
+    : [primary];
+  const resolved = targets.length ? targets : [primary];
+  for (const item of resolved) {
+    item.respond(accepted, { rememberSender: accepted && rememberSender });
+  }
 }
 
 /** Only a small raster data URL is ever displayed, never a peer's URL/SVG. */

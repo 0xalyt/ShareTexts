@@ -62,6 +62,7 @@ const GATES = [
   ['keyboard', 'verify-a11y-thread.mjs'],
   ['handoff', 'verify-handoff.mjs'],
   ['first-transfer', 'verify-first-transfer.mjs'],
+  ['incoming-consent', 'verify-incoming-consent.mjs'],
   ['transfer-status', 'verify-transfer-status.mjs'],
   ['multi-device-speed', 'verify-multidevice-speed.mjs'],
   ['relay-throughput', 'verify-relay-throughput.mjs'],

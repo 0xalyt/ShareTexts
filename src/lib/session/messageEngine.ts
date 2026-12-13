@@ -129,6 +129,8 @@ export interface MessageEngine {
   deleteLocalMessage(messageId: string): void;
   /** Assign the message/transfer callbacks onto a PeerManager. */
   wirePeerHandlers(pm: PeerManager): void;
+  /** Drop in-memory file approval for a peer link (e.g. when a seat is reclaimed). */
+  revokePeerApproval(pm: PeerManager | null | undefined): void;
   /** Channel-open consequences: resume interrupted transfers, then honest
    *  late DELIVERED receipts + resend requests for lost bytes. */
   handleChannelOpen(pm: PeerManager): void;
@@ -184,6 +186,17 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
   // Control frames can overtake metadata on the separate channels.
   const fileOfferStates = useRef(new Map<string, 'waiting' | 'receiving' | 'cancelled'>());
+  // Live peer links the user explicitly accepted files from in THIS room session.
+  // Scoped strictly to the PeerManager instance (never a claimable participant
+  // ID, and never persisted across reloads or rooms): joining a room or
+  // reclaiming a seat is not permission for unsolicited transfers, and a fresh
+  // page session still asks before resuming disk-backed writes.
+  const approvedFilePeers = useRef(new WeakSet<PeerManager>());
+  const peerOfferKeys = useRef(new WeakMap<PeerManager, string>());
+  const peerOfferKeySeq = useRef(0);
+  const revokePeerApproval = useCallback((pm: PeerManager | null | undefined) => {
+    if (pm) approvedFilePeers.current.delete(pm);
+  }, []);
   const sourceFor = async (message: ChatMessage) => pendingFilesRef.current.get(message.id)
     ?? (message.attachment ? await getSendable(message.attachment.id) : null);
   // Bytes recovered from the verified-receive store are Blobs: the store
@@ -953,6 +966,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         return m.attachment?.id === transferId ? { ...m, attachment: { ...m.attachment, status } } : m;
       }) }));
     };
+    const senderKeyFor = () => {
+      const id = senderId();
+      if (id) return `pid:${id}`;
+      let fallback = peerOfferKeys.current.get(pm);
+      if (!fallback) {
+        fallback = `peer:${++peerOfferKeySeq.current}`;
+        peerOfferKeys.current.set(pm, fallback);
+      }
+      return fallback;
+    };
+    const isSenderApproved = () => approvedFilePeers.current.has(pm);
+    const approveSender = () => { approvedFilePeers.current.add(pm); };
     pm.onFileOffer = (offer, respond) => {
       // A byte retrieval the user explicitly asked for carries its consent
       // with it: the Retrieve tap IS the answer, so the offer sheet would
@@ -965,8 +990,25 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         retrieveConsent.current.delete(offer.transferId);
         if (Date.now() <= consentExpiry) { respond(true); return; }
       }
+      // Once the user explicitly accepts from this sender in the current room
+      // session, avoid repeating the same receive prompt for remaining batch
+      // items or later files from them. Received files still remain in the
+      // thread until the user chooses to save them (never auto-downloaded).
+      if (isSenderApproved()) {
+        respond(true);
+        return;
+      }
       offerStatus(offer.transferId, 'waiting');
-      addFileOffer({ ...offer, name: sanitizeFilename(offer.name), sender: sanitizeDeviceName(pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name || ''), respond });
+      addFileOffer({
+        ...offer,
+        senderKey: senderKeyFor(),
+        name: sanitizeFilename(offer.name),
+        sender: sanitizeDeviceName(pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name || ''),
+        respond: (accepted, options) => {
+          if (accepted && options?.rememberSender !== false) approveSender();
+          respond(accepted);
+        },
+      });
     };
     pm.onFileOfferEnd = (transferId, accepted) => {
       removeFileOffer(transferId);
@@ -2500,6 +2542,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     incomingReliableChains.current.clear();
     pendingFilesRef.current.clear();
     fileOfferStates.current.clear();
+    approvedFilePeers.current = new WeakSet();
     cancelledRecipients.current.clear();
     activeRecipientOps.current.clear();
     receivedIdsRef.current.clear();
@@ -2711,6 +2754,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   return {
     updateMessageAttachment,
     wirePeerHandlers,
+    revokePeerApproval,
     handleChannelOpen,
     handlePushMessage,
     sendMessage,

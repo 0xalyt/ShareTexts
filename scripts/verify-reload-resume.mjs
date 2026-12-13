@@ -367,7 +367,6 @@ try {
   {
     const file = makeFile('s6-opfs-wiped.bin', 17);
     await sendFile(file);
-    await acceptOnB(file);
     const early = await waitForOpfsWindow(B, file, 0.15, 0.85, 60000, 'S6 wipe');
     console.log(`S6 wipe: receiver OPFS floor ${early.contiguousFloor}/${early.totalChunks} — reloading`);
     await B.reload({ waitUntil: 'domcontentloaded' });
@@ -396,7 +395,6 @@ try {
   {
     const file = makeFile('s8-both-reload.bin', 29);
     await sendFile(file);
-    await acceptOnB(file);
     const p = await waitForWindow(B, 0.15, 0.85, 60000, 'S8');
     console.log(`S8: sender at ${((p.acked / p.total) * 100) | 0}% — reloading both`);
     await Promise.all([

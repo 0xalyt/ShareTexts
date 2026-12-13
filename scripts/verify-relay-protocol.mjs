@@ -745,7 +745,7 @@ try {
   proofSender.destroy(); proofReceiver.destroy();
   console.log('PASS encrypted completion proof: a withheld chunk blocks Sent until the actual receiver assembles the file');
   {
-  const { safeFilePreview, addFileOffer, removeFileOffer, pendingFileOffers } = await load('fileOffers');
+  const { safeFilePreview, addFileOffer, removeFileOffer, pendingFileOffers, respondToSenderOffers } = await load('fileOffers');
   assert.equal(safeFilePreview('https://example.com/photo.jpg'), undefined);
   assert.equal(safeFilePreview('data:image/svg+xml;base64,PHN2Zz4='), undefined);
   assert.equal(safeFilePreview('data:image/jpeg;base64,' + 'A'.repeat(32000)), undefined);
@@ -813,6 +813,47 @@ try {
     clearTransferState(id);
   }
   batchReceiver.destroy();
+  {
+    const decisions = [];
+    const makeOffer = (transferId, senderKey, sender) => ({
+      transferId,
+      senderKey,
+      sender,
+      name: `${transferId}.txt`,
+      size: 10,
+      mimeType: 'text/plain',
+      respond(accepted, options) {
+        decisions.push({ transferId, accepted, rememberSender: options?.rememberSender });
+        removeFileOffer(transferId);
+      },
+    });
+    const a1 = makeOffer('a-1', 'pid:a', 'Alice');
+    const b1 = makeOffer('b-1', 'pid:b', 'Bob');
+    const a2 = makeOffer('a-2', 'pid:a', 'Alice');
+    addFileOffer(a1); addFileOffer(b1); addFileOffer(a2);
+    respondToSenderOffers(a1, true, false);
+    assert.deepEqual(decisions, [{ transferId: 'a-1', accepted: true, rememberSender: false }],
+      'accepting one file without remembering the sender must leave other queued offers pending');
+    assert.deepEqual(pendingFileOffers().map(o => o.transferId), ['b-1', 'a-2']);
+    const a3 = makeOffer('a-3', 'pid:a', 'Alice');
+    addFileOffer(a3);
+    decisions.length = 0;
+    respondToSenderOffers(a2, true, true);
+    assert.deepEqual(decisions, [
+      { transferId: 'a-2', accepted: true, rememberSender: true },
+      { transferId: 'a-3', accepted: true, rememberSender: true },
+    ], 'accepting with sender trust resolves every queued offer from that sender and preserves other senders');
+    assert.deepEqual(pendingFileOffers().map(o => o.transferId), ['b-1']);
+    const b2 = makeOffer('b-2', 'pid:b', 'Bob');
+    addFileOffer(b2);
+    decisions.length = 0;
+    respondToSenderOffers(b1, false);
+    assert.deepEqual(decisions, [
+      { transferId: 'b-1', accepted: false, rememberSender: false },
+      { transferId: 'b-2', accepted: false, rememberSender: false },
+    ], 'declining resolves all queued offers from the declined sender in one click');
+    assert.equal(pendingFileOffers().length, 0);
+  }
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   try {
     for (const remotelyCancelled of [false, true]) {
