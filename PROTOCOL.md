@@ -409,10 +409,16 @@ NORMAL `create_room` → answers with credentials → inviter runs the NORMAL
 `join_with_link`. From there it is the standard room: same secret, same
 WebRTC, same transfer checks. Decline/gone → nothing is shared.
 
-Privacy posture: no IPs, no persistent ids on the wire (rotating tokens),
-presence is ephemeral (90s TTL, 30s sweep), pool capped at 24 devices, and a
-seated device is invisible. Validation covers deviceId UUID shape, token
-shape (32 hex), room UUID + secret length, and name sanitization; client-side
+Privacy posture: opening ShareTexts roomless starts one 10-minute visibility
+window per fresh tab session unless the person turned Nearby off; turning it
+off is remembered in that browser, expiry does not restart in the same tab,
+and a seated device is invisible. Presence uses no IPs or persistent ids on
+the wire (rotating tokens), is ephemeral (90s TTL, 30s sweep), and is bounded
+(24 devices in the socket.io pool; the Cloudflare transport groups network
+shards of at most 64). Cloudflare derives that shard from the public IP
+network key (IPv6 /64), HMACs it with a daily salt, and drops the raw key
+rather than storing it in the Lobby object. Validation covers deviceId UUID
+shape, token shape (32 hex), room UUID + secret length, and name sanitization; client-side
 parsing re-validates every list entry before render.
 
 Test suite: `npm run test:nearby` (protocol tests incl. existing-flow

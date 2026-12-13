@@ -757,6 +757,70 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
    *  dedupe memory for the gapless relay (see the relay_message handler). */
   seenSeqs: new Set<number>(),
   seqOrder: [] as number[],
+  /** Bounded hold for relay/signal frames that arrive during the brief async
+   *  window after resume_room ack while createPeerManager() derives crypto
+   *  keys and registers the link. Without this, Worker gap-frame flushes on
+   *  reload/rejoin are dropped on the floor after the Worker already deleted
+   *  them from storage. */
+  earlyRelays: [] as Array<{ from: string; data: string | ArrayBuffer; s?: number; at: number }>,
+  earlySignals: [] as Array<{ from: string; signal: SignalData; at: number }>,
+  recordSeq(s?: number): boolean {
+    if (typeof s !== 'number') return true;
+    if (this.seenSeqs.has(s)) return false;
+    this.seenSeqs.add(s);
+    this.seqOrder.push(s);
+    if (this.seqOrder.length > 1024) {
+      const drop = this.seqOrder.splice(0, this.seqOrder.length - 1024);
+      for (const n of drop) this.seenSeqs.delete(n);
+    }
+    return true;
+  },
+  pruneEarly(now = Date.now()): void {
+    while (this.earlyRelays.length && now - this.earlyRelays[0].at > 15_000) this.earlyRelays.shift();
+    while (this.earlySignals.length && now - this.earlySignals[0].at > 10_000) this.earlySignals.shift();
+  },
+  drainEarlyFor(pm: PeerManager, peerId?: string): void {
+    if (pm.isDestroyed()) return;
+    this.pruneEarly();
+    const targetPeer = peerId ?? pm.boundId ?? undefined;
+    let fallbackFrom: string | null = null;
+    if (this.earlySignals.length) {
+      const remaining: typeof this.earlySignals = [];
+      for (const entry of this.earlySignals) {
+        let matches = false;
+        if (targetPeer) {
+          matches = entry.from === targetPeer;
+        } else if (this.fallback === pm) {
+          if (fallbackFrom === null) fallbackFrom = entry.from;
+          matches = entry.from === fallbackFrom;
+        }
+        if (matches && !pm.isDestroyed()) {
+          void pm.acceptSignal({ from: entry.from, signal: entry.signal });
+        } else {
+          remaining.push(entry);
+        }
+      }
+      this.earlySignals = remaining;
+    }
+    if (this.earlyRelays.length) {
+      const remaining: typeof this.earlyRelays = [];
+      for (const entry of this.earlyRelays) {
+        let matches = false;
+        if (targetPeer) {
+          matches = entry.from === targetPeer || (!entry.from && entry.data instanceof ArrayBuffer && this.classicBinaryTarget() === pm);
+        } else if (this.fallback === pm && this.links.size === 0) {
+          if (fallbackFrom === null && entry.from) fallbackFrom = entry.from;
+          matches = !entry.from || entry.from === fallbackFrom;
+        }
+        if (matches && !pm.isDestroyed()) {
+          if (this.recordSeq(entry.s)) void pm.acceptRelay(entry.data);
+        } else {
+          remaining.push(entry);
+        }
+      }
+      this.earlyRelays = remaining;
+    }
+  },
   ensure(): void {
     if (this.installed) return;
     this.installed = true;
@@ -768,37 +832,40 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
       // answering link (which binds itself on accept) — NEVER to "whatever
       // single link happens to exist". That shortcut misrouted a third
       // device's answer into another pair's negotiation and silently hung
-      // the fan-out. When nothing matches, the frame is dropped: a real
-      // peer re-sends; a stale generation stays dead.
+      // the fan-out. When nothing matches, the frame is buffered briefly for
+      // a link that is still hydrating; a stale generation stays dead.
       return this.fallback ?? undefined;
     };
     socket.on('signal', (msg: LinkFrame) => {
       const from = typeof msg?.from === 'string' ? msg.from : '';
       const target = targetFor(from);
-      if (target && msg.signal) target.acceptSignal({ from, signal: msg.signal });
+      if (target && msg.signal) {
+        target.acceptSignal({ from, signal: msg.signal });
+      } else if (msg?.signal) {
+        this.pruneEarly();
+        this.earlySignals.push({ from, signal: msg.signal, at: Date.now() });
+        if (this.earlySignals.length > 64) this.earlySignals.shift();
+      }
     });
     socket.on('relay_message', (msg: LinkFrame) => {
       // Gapless-relay dedupe. A frame can legitimately arrive TWICE: it was
       // delivered live just as the socket dropped (the server then stored it
       // for the reconnect flush), or a resume flush raced a live re-send.
-      // The server's sequence number is the dedupe key; a small rolling
-      // window of recently seen numbers is enough, because duplicates only
-      // ever span the moments around one reconnection. Frames from a server
-      // that predates sequencing carry no `s` and flow exactly as before.
-      if (typeof msg?.s === 'number') {
-        if (this.seenSeqs.has(msg.s)) return;
-        this.seenSeqs.add(msg.s);
-        this.seqOrder.push(msg.s);
-        if (this.seqOrder.length > 1024) {
-          const drop = this.seqOrder.splice(0, this.seqOrder.length - 1024);
-          for (const n of drop) this.seenSeqs.delete(n);
-        }
-      }
+      // Only record the sequence number once a target actually receives it so
+      // an undelivered frame during link hydration is never poisoned.
+      if (typeof msg?.s === 'number' && this.seenSeqs.has(msg.s)) return;
       const from = typeof msg?.from === 'string' ? msg.from : '';
       const target = !from && msg.data instanceof ArrayBuffer
         ? this.classicBinaryTarget()
         : targetFor(from);
-      if (target && msg.data !== undefined) target.acceptRelay(msg.data);
+      if (target && msg.data !== undefined) {
+        if (!this.recordSeq(msg.s)) return;
+        target.acceptRelay(msg.data);
+      } else if (msg?.data !== undefined) {
+        this.pruneEarly();
+        this.earlyRelays.push({ from, data: msg.data, s: msg.s, at: Date.now() });
+        if (this.earlyRelays.length > 256) this.earlyRelays.shift();
+      }
     });
   },
   classicBinaryTarget(): PeerManager | undefined {
@@ -815,11 +882,17 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
     this.ensure();
     this.links.set(peerId, pm);
     if (this.fallback === pm) this.fallback = null;
+    queueMicrotask(() => this.drainEarlyFor(pm, peerId));
   },
   /** Park an unbound (answering) link as the unaddressed-frames target. */
   registerFallback(pm: PeerManager): void {
     this.ensure();
-    if (!this.fallback || this.fallback.isDestroyed()) this.fallback = pm;
+    if (!this.fallback || this.fallback.isDestroyed()) {
+      this.fallback = pm;
+      queueMicrotask(() => {
+        if (this.fallback === pm && !pm.boundId) this.drainEarlyFor(pm);
+      });
+    }
   },
   unregister(peerId: string, pm: PeerManager): void {
     if (this.links.get(peerId) === pm) this.links.delete(peerId);
@@ -829,6 +902,8 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
   },
   clear(): void {
     this.links.clear();
+    this.earlyRelays.length = 0;
+    this.earlySignals.length = 0;
   },
 }; }
 
@@ -856,8 +931,10 @@ export class PeerManager {
   private cryptoPromise: Promise<CryptoKey>;
   private destroyed = false;
   private peerRelayFragments: boolean | null = null;
+  private peerDcFragments: boolean | null = null;
   private peerFileAcks: boolean | null = null;
   private peerFileOffers: boolean | null = null;
+  private linkTransport: 'local' | 'direct' | 'relay' | undefined;
   private outgoingFileOffers = new Map<string, (accepted: boolean) => void>();
   private incomingFileOffers = new Map<string, (accepted: boolean) => void>();
   private offeredBinaryTransfers = new Map<string, number>();
@@ -867,6 +944,7 @@ export class PeerManager {
   private pendingAcks = new Set<string>();
   private relayCapabilityWaiters = new Set<() => void>();
   private relayAssembly: RelayBinaryAssembler | null = null;
+  private dcAssembly: RelayBinaryAssembler | null = null;
   /** Invocation FIFO for relay-bound bulk packets. Only preparation and the
    *  ordered handoff into the socket lane are chained; socket acceptance is
    *  tracked separately so one frame's turnaround cannot idle the next one. */
@@ -972,7 +1050,7 @@ export class PeerManager {
 
   /** @param precomputedKey Optional pre-derived crypto key to skip the
    *  PBKDF2 derivation (~100ms saved on reconnect/refresh). */
-  constructor(roomId: string, secret: string, isInitiator: boolean, precomputedKey?: CryptoKey, private readonly getTransport = getSocket) {
+  constructor(roomId: string, secret: string, private readonly isInitiator: boolean, precomputedKey?: CryptoKey, private readonly getTransport = getSocket) {
     this.roomId = roomId;
     this.secret = secret;
     let router = roomRouters.get(getTransport);
@@ -988,7 +1066,6 @@ export class PeerManager {
     } else {
       this.cryptoPromise = this.initCrypto();
     }
-    void isInitiator;
   }
 
   private async initCrypto(): Promise<CryptoKey> {
@@ -1042,13 +1119,14 @@ export class PeerManager {
     // re-offer. Only the initiating side retries, so no SDP glare is created.
     let attempts = 0;
     let attemptStartedAt = Date.now();
+    if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
     this.retryTimer = setInterval(() => {
       if (this.destroyed || !this.peerId) {
-        if (this.retryTimer) clearInterval(this.retryTimer);
+        if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
         return;
       }
       if (this.dc && this.dc.readyState === 'open') {
-        if (this.retryTimer) clearInterval(this.retryTimer);
+        if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
         return;
       }
       const pc = this.pc;
@@ -1057,7 +1135,7 @@ export class PeerManager {
           && Date.now() - attemptStartedAt < ICE_CONNECT_CEILING) return;
       attempts++;
       if (attempts >= OFFER_RETRY_MAX) {
-        if (this.retryTimer) clearInterval(this.retryTimer);
+        if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
         return;
       }
       this.teardownPeerConnection();
@@ -1085,6 +1163,7 @@ export class PeerManager {
     this.dc = null;
     this.cc = null;
     this.ccOpen = false;
+    this.dcAssembly?.clear();
     if (pc) {
       pc.onicecandidate = null;
       pc.onconnectionstatechange = null;
@@ -1214,6 +1293,15 @@ export class PeerManager {
           this.lastFailureCode = 'ICE_FAILED';
         }
         if (st !== 'closed') this.notifyDirectDisconnect();
+        // Route change recovery: if ICE failed while our signaling transport
+        // is still connected, re-offer a fresh PeerConnection without falsely
+        // declaring relay readiness. If the peer is still reachable on the new
+        // route it answers and recovers immediately; if it is truly gone the
+        // offers go unanswered and the grace window stays honest.
+        if (st === 'failed' && this.isInitiator && this.peerId && this.getTransport().connected && !this.retryTimer && !this.destroyed) {
+          this.teardownPeerConnection();
+          this.startOfferCycle();
+        }
       }
     };
 
@@ -1279,6 +1367,15 @@ export class PeerManager {
     };
     channel.onmessage = (event) => {
       if (this.destroyed || this.dc !== channel) return;
+      if (event.data instanceof ArrayBuffer) {
+        const bytes = new Uint8Array(event.data);
+        if (bytes.length >= 8 &&
+            bytes[0] === 0x53 && bytes[1] === 0x54 && bytes[2] === 0x46 && bytes[3] === 0x52 &&
+            bytes[4] === 0x41 && bytes[5] === 0x47 && bytes[6] === 0x30 && bytes[7] === 0x31) {
+          void this.acceptDirectFragment(event.data);
+          return;
+        }
+      }
       void this.handleIncomingData(event.data);
     };
     channel.onclose = () => {
@@ -1547,6 +1644,7 @@ export class PeerManager {
         // knows its capabilities. Reply once, never bounce replies forever.
         if (this.peerRelayFragments === null || inner.requestReply === true) void this.sendHello(false);
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
+        this.peerDcFragments = Array.isArray(inner.features) && inner.features.includes('dc-fragments-v1');
         this.peerFileAcks = Array.isArray(inner.features) && inner.features.includes('file-ack-v1');
         this.peerFileOffers = this.peerFileOffers === true || (Array.isArray(inner.features) && inner.features.includes('file-offer-v1'));
         // Metadata can arrive while the hello is still in flight. Those
@@ -1650,6 +1748,25 @@ export class PeerManager {
     }
   };
 
+  /** Reassemble STFRAG01 frames sent over a direct DataChannel whose SCTP
+   *  maxMessageSize (RFC 8831 §6.6) is smaller than a 128 KiB chunk packet. */
+  private async acceptDirectFragment(frame: ArrayBuffer) {
+    if (this.destroyed) return;
+    if (!this.dcAssembly) {
+      const { RelayBinaryAssembler } = await loadRelayCodec();
+      if (this.destroyed) return;
+      this.dcAssembly ??= new RelayBinaryAssembler();
+    }
+    const packet = this.dcAssembly.push(frame);
+    if (!packet) return;
+    void this.handleIncomingData(packet);
+  }
+
+  private directMaxMessageSize(): number | null {
+    const max = this.pc?.sctp?.maxMessageSize;
+    return typeof max === 'number' && Number.isFinite(max) && max > 0 ? Math.floor(max) : null;
+  }
+
   /** Relay chunks addressed to THIS link (routed by participant id) — inert
    *  once destroyed. */
   public acceptRelay = async (data: string | ArrayBuffer) => {
@@ -1727,7 +1844,7 @@ export class PeerManager {
     // itself as the router's fallback so the FIRST offer finds a handler;
     // acceptSignal binds the id and promotes it to a full registration.
     if (this.peerId) this.router.register(this.peerId, this);
-    else this.router.registerFallback(this);
+    else if (!this.isInitiator) this.router.registerFallback(this);
     this.armRelayFallback();
   }
 
@@ -2214,11 +2331,13 @@ export class PeerManager {
         const localCandidate = stats.get(activeCandidatePair.localCandidateId);
         if (localCandidate && localCandidate.candidateType === 'host') {
           diag('webrtc.link', true, 'host (same network)');
+          this.linkTransport = 'local';
           setCurrentTransport('local');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('local');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
         } else {
           diag('webrtc.link', true, 'non-host candidate');
+          this.linkTransport = 'direct';
           setCurrentTransport('direct');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('direct');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
@@ -2240,7 +2359,7 @@ export class PeerManager {
    * of guessing (the receiver simply never uses features the peer lacks).
    */
   public static readonly TRANSFER_PROTOCOL = 2;
-  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1', 'history-sync-v1'] as const;
+  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'dc-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1', 'history-sync-v1'] as const;
 
   /**
    * Announce this device's name + capabilities (reads localStorage at send
@@ -2662,10 +2781,12 @@ export class PeerManager {
     prog.updatedAt = Date.now();
     sendProgress.set(transferId, prog);
     diag('transfer.start', true, `${file.name} (${file.size}b, chunks=${numChunks}) from ${start}/${numChunks}`);
-    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', name: file.name, bytes: file.size });
+    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', name: file.name, bytes: file.size, chunks: numChunks });
     // If the channel's flow control wedges (bufferedAmount stuck), fall back
     // to the relay for the rest of this transfer instead of hanging forever.
     let wedged = false;
+    let transferTransport: 'local' | 'direct' | 'relay' | undefined = this.isRelayFallback ? 'relay' : this.linkTransport;
+    let dcFragmenter: ((packet: ArrayBuffer, maxFrameBytes: number) => ArrayBuffer[]) | null = null;
 
     // Wait for BOTH budgets: the GLOBAL page-wide fan-out ceiling first, then
     // this link's own per-connection slots. A cancel that lands while queued
@@ -2756,8 +2877,9 @@ export class PeerManager {
           throw new Error('chunk pipeline produced no data (grid invariant violated)');
         }
 
-        // Fill pipeline slot (refill one less than depth while adapting)
-        if (readIdx < numChunks) {
+        // Honor adaptive pipelineDepth: deepen when throughput rises, and let
+        // in-flight work drain naturally when throughput drops.
+        while (inflight.length < pipelineDepth && readIdx < numChunks) {
           inflight.push(readAndEncrypt(readIdx));
           readIdx++;
         }
@@ -2779,10 +2901,30 @@ export class PeerManager {
         }
         let sentViaDc = false;
         if (!wedged && this.dc && this.dc.readyState === 'open') {
-          try { this.dc.send(entry.packet.buffer); sentViaDc = true; } catch { /* fall through */ }
+          const maxDcBytes = this.directMaxMessageSize();
+          if (maxDcBytes !== null && entry.packet.byteLength > maxDcBytes) {
+            if (this.peerDcFragments === true && maxDcBytes >= 1024 + 36) {
+              if (!dcFragmenter) {
+                dcFragmenter = (await loadRelayCodec()).relayBinaryFrames;
+              }
+              if (this.dc && this.dc.readyState === 'open') {
+                const frames = dcFragmenter(entry.packet.buffer as ArrayBuffer, maxDcBytes);
+                let allSent = true;
+                for (const frame of frames) {
+                  if (!this.dc || this.dc.readyState !== 'open') { allSent = false; break; }
+                  try { this.dc.send(frame); } catch { allSent = false; break; }
+                }
+                sentViaDc = allSent;
+              }
+            }
+          } else {
+            try { this.dc.send(entry.packet.buffer); sentViaDc = true; } catch { /* fall through */ }
+          }
         }
         if (!sentViaDc) {
           this.isRelayFallback = true;
+          this.linkTransport = 'relay';
+          transferTransport = 'relay';
           setCurrentTransport('relay');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('relay');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
@@ -2798,6 +2940,7 @@ export class PeerManager {
           // one accepted frame and the next.
           if (relayPending.length >= 4) await settleRelayHead();
         } else {
+          transferTransport ??= this.linkTransport ?? 'direct';
           markSent(entry);
         }
         issuedIdx++;
@@ -2828,7 +2971,11 @@ export class PeerManager {
       if (await this.supportsFileAcks()) await this.queryFileProgress(transferId, signal, numChunks);
       if (signal.aborted) throw cancellation();
       diag('transfer.complete', true, file.name);
-      finishTransferRecord(transferId, 'sent', file.size);
+      finishTransferRecord(transferId, 'sent', file.size, 'ok', {
+        transport: transferTransport,
+        finalDepth: pipelineDepth,
+        chunks: numChunks,
+      });
       productEvent('product.transfer_completed');
       productEvent('product.activation');
     } finally {
@@ -3012,13 +3159,14 @@ export class PeerManager {
 
   public destroy() {
     this.relayAssembly?.clear();
+    this.dcAssembly?.clear();
     for (const done of this.relayCapabilityWaiters) done();
     this.destroyed = true;
     this.transferControllers.forEach(c => c.abort(new TransferInterruptedError()));
     this.transferControllers.clear();
     for (const respond of this.incomingFileOffers.values()) respond(false);
     this.offeredBinaryTransfers.clear();
-    if (this.retryTimer) clearInterval(this.retryTimer);
+    if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
     if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);
     this.teardownPeerConnection();
     // Detach THIS link from the shared router only. Other links (multi-device

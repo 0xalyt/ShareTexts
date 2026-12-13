@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m, AnimatePresence } from 'motion/react';
 import { MotionSurface } from './ui/MotionSurface';
@@ -10,7 +10,8 @@ import { Zap, Eye, EyeOff, Search, X, QrCode, Link as Link2 } from 'lucide-react
 import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
-import { nearbyPresence, isPresenceHidden, setPresenceHidden, visibleUntil, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
+import { nearbyPresence, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
+import { ensureAutomaticVisibility, isPresenceHidden, setPresenceHidden, visibleUntil } from '../lib/nearbyVisibility';
 import { getRecentDevices, recordRecentDevice, isTrustedToken, forgetRecentDevice, resolveLiveToken, lastSeenParts } from '../lib/pairing';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
@@ -182,7 +183,8 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      No slot (any surface without one) falls back to rendering in place. */
   const [host, setHost] = useState<HTMLElement | null>(null);
   useEffect(() => { setHost(document.getElementById('nearby-suggest-host')); }, []);
-  // Hidden until explicitly enabled; visibility lasts ten minutes.
+  // Visibility normally starts automatically for ten minutes; an explicit
+  // Off choice is remembered and keeps this device hidden.
   const [presenceHidden, setPresenceHiddenState] = useState<boolean>(() => isPresenceHidden());
   const changeVisibility = useCallback(() => {
     const hidden = !isPresenceHidden();
@@ -194,16 +196,17 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   useEffect(() => {
     const syncVisibility = () => { setPresenceHiddenState(isPresenceHidden()); setVisitTick(Date.now()); };
     const syncPreferences = () => setAutoOn(isAutoConnectEnabled());
+    const syncStorage = () => { syncPreferences(); syncVisibility(); };
     const syncOnline = () => setOnline(navigator.onLine);
     window.addEventListener('sharetext:nearby-visibility', syncVisibility);
     window.addEventListener('sharetext:nearby-preferences', syncPreferences);
-    window.addEventListener('storage', syncPreferences);
+    window.addEventListener('storage', syncStorage);
     window.addEventListener('online', syncOnline);
     window.addEventListener('offline', syncOnline);
     return () => {
       window.removeEventListener('sharetext:nearby-visibility', syncVisibility);
       window.removeEventListener('sharetext:nearby-preferences', syncPreferences);
-      window.removeEventListener('storage', syncPreferences);
+      window.removeEventListener('storage', syncStorage);
       window.removeEventListener('online', syncOnline);
       window.removeEventListener('offline', syncOnline);
     };
@@ -214,6 +217,18 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      window closed while the tab was asleep, the first tick notices and drops
      the switch back to Off — no negative timer, no lying label. */
   const [visitTick, setVisitTick] = useState<number>(() => Date.now());
+  /* Opening ShareTexts roomless is itself the discovery gesture (PairDrop's
+     model), bounded to one ten-minute window per fresh tab unless the person
+     turned Nearby off. This must be a layout effect: the passive presence
+     effect below attaches immediately afterwards, so writing the deadline
+     here prevents a hidden first attach followed by a corrective second one. */
+  useLayoutEffect(() => {
+    if (!idle) return;
+    if (ensureAutomaticVisibility()) {
+      setPresenceHiddenState(false);
+      setVisitTick(Date.now());
+    }
+  }, [idle]);
   useEffect(() => {
     if (presenceHidden) return;
     const tick = setInterval(() => {
