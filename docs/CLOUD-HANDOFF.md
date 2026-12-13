@@ -150,8 +150,10 @@ of them is a product-critical regression.
    share the space code (the `codeBySpace` mirror in join responses). A broken
    space link must say which side of the link/token flow failed, not one
    generic error.
-7. **Nearby means same-network**: opt-in, time-bounded visibility. Never imply
-   a device is visible merely because a page is open.
+7. **Nearby means same-network**: opening ShareTexts outside a room starts one
+   time-bounded 10-minute visibility window per fresh tab unless the user turned
+   Nearby off. Never imply permanent visibility or discovery across unsupported
+   networks.
 8. **Multi-device scoping**: per-device participant ids; actions on one device
    must not corrupt another's state.
 
@@ -181,8 +183,8 @@ on a quiet machine before concluding anything.
 - `npm run verify:claims` enforces much of this mechanically — 11 rules plus
   self-tests. It must stay green.
 - Trust pills/facts on the landing page must be **verifiable by a skeptic**:
-  "No account", "Nothing to install", "Nearby is opt-in", "Spaces expire within
-  30 days" — that is the caliber of every claim.
+  "No account", "Nothing to install", "Nearby turns itself off", "Spaces expire
+  within 30 days" — that is the caliber of every claim.
 
 ---
 
