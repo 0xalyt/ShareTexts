@@ -63,6 +63,14 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | web-design-guidelines | https://github.com/vercel-labs/agent-skills — `skills/web-design-guidelines` | MIT (README declaration; no LICENSE file) | `5a37a6329fbad3666c3207392a6a7c0110e92efb` |
 | webapp-testing | https://github.com/anthropics/skills — `skills/webapp-testing` | Apache-2.0 | `e4bb5d960d87126ff3b3a8af1a104b7db67560ba` |
 | writing-guidelines | https://github.com/vercel-labs/agent-skills — `skills/writing-guidelines` | MIT (README declaration; no LICENSE file) | `5a37a6329fbad3666c3207392a6a7c0110e92efb` |
+| fix-layout-shift | https://github.com/emilkowalski/skills — `skills/fix-layout-shift` | MIT | `f2a50de0df80919bea4a498af1c7d2b38bce5ebf` |
+| extract-taste | https://github.com/ibelick/skills — `skills/extract-taste` | MIT | `aa3806d9817883d1c9d7a0a31d14d22d2da06571` |
+| security-audit | https://github.com/cloudflare/security-audit-skill — `skills/security-audit` | MIT | `c1c8a8c1471069fb0e188eeaff69b8e8db6564a8` |
+| pqc-audit | https://github.com/0xburn/post-quantum-pqc-audit-skill — `skills/pqc-audit` | MIT | `eac3d652a2bfc4b9aecdff6b5de72ae124453aa8` |
+| openaeo | https://github.com/wespreadjam/openaeo — `skills/openaeo` | MIT | `c2ceed6613c58da37aea4b5e1e4df97f8fb3d659` |
+| be-delusional, be-ambitious, move-37, be-superintelligent | https://github.com/DannyMac180/skills — one folder each | MIT | `4f66c0a2bc72346b892dad464bfa994413d683e3` |
+| software-craft-glossary | https://github.com/Learnmore-smart/software-craft-glossary — `.` (without `assets/` images and CONTRIBUTING.md) | MIT | `c2de6c28d3e2eafcc8226e74880d3a00e22ff4ba` |
+| theory-of-mind | Written here, in our own words, from the idea in https://x.com/Vtrivedy10/status/2128146776066601372 (no upstream repo) | — | — |
 
 ## Asset exclusions
 

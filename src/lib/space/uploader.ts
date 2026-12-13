@@ -10,10 +10,10 @@
  *
  * Integrity: a SHA-256 digest is computed with an incremental implementation
  * (WebCrypto has no streaming digest) while reading the file in chunks —
- * memory-safe for huge files. The server verifies the received bytes against
- * it before the item goes READY; a mismatch fails the upload honestly
- * instead of publishing broken content. Real progress only: bytes the
- * server acknowledged. No fake completion.
+ * memory-safe for huge files. Direct uploads verify the received bytes
+ * against it before READY. Multipart completion checks the server-recorded
+ * parts and final object size instead of re-verifying the whole-file digest.
+ * Real progress only: bytes the server acknowledged. No fake completion.
  */
 
 import { initFile, uploadStatus, spaceApiBase, localCreds, headers } from './api';
@@ -90,8 +90,8 @@ export function uploadFile(
     try {
       prog('preparing', { prepare: 0 });
 
-      // Digest first (streamed) so init can carry it; the server verifies
-      // the received bytes against this before publishing the item.
+      // Digest first (streamed) so init can carry it. Direct paths verify it
+      // before publishing; multipart completion checks parts and final size.
       const hash = await sha256OfBlob(file, (read, total) => prog('preparing', { prepare: total ? read / total : 0 }));
 
       const init = await initFile(spaceId, {

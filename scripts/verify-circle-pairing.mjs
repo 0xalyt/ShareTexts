@@ -227,6 +227,47 @@ check('a classical joiner still gets a v1 wrap in the same circle',
   !approvalC.wrapped.startsWith('v2.') && approvalC.wrapped.split('.').length === 2,
   approvalC.wrapped.slice(0, 12));
 
+// ── the take-back: a pending joiner can un-ask, and only itself ──────────
+// "Stop waiting" on the joiner is only honest if the inviter's confirm
+// screen stops offering the device that walked away — and only the device
+// whose key is on the pending record may ever remove it.
+const invite4 = await P.startInvite(clientA, material.circleId);
+const D = await device();
+const clientD = new A_.CircleClient(BASE, D);
+await P.joinWithInvite(clientD, { circleId: material.circleId, inviteId: invite4.inviteId, code: invite4.code });
+check('a fresh join is pending before the take-back',
+  (await clientA.pending(material.circleId)).pending.some((m) => m.deviceId === D.deviceId));
+
+const withdrew = await clientD.withdraw(material.circleId);
+check('the joiner takes its own request back', withdrew.ok === true);
+check('the inviter no longer sees the withdrawn device',
+  !(await clientA.pending(material.circleId)).pending.some((m) => m.deviceId === D.deviceId));
+
+let twiceGone = '';
+try {
+  await clientD.withdraw(material.circleId);
+} catch (err) { twiceGone = err.code || err.message; }
+check('taking back twice is a clean NO_PENDING', twiceGone === 'NO_PENDING', twiceGone);
+
+// A third device knows the victim's deviceId but not its key: the server must
+// verify against the stored record, so the forged take-back dies on the sig.
+const invite5 = await P.startInvite(clientA, material.circleId);
+const F = await device();
+const clientF = new A_.CircleClient(BASE, F);
+await P.joinWithInvite(clientF, { circleId: material.circleId, inviteId: invite5.inviteId, code: invite5.code });
+const G = await device();
+const clientG = new A_.CircleClient(BASE, G);
+let forged = '';
+try {
+  // withdraw() signs as G but names G in the body — a forged take-back names
+  // the VICTIM instead, which is what must fail. Reach into openCall's shape:
+  // same path, victim's deviceId in the body, attacker's key on the wire.
+  await clientG.openCall(`/circle/${material.circleId}/withdraw`, { deviceId: F.deviceId });
+} catch (err) { forged = err.code || err.message; }
+check('another device cannot take back what it never asked', forged === 'BAD_SIGNATURE' || forged === 'NO_PENDING', forged);
+check('the victim is still pending after the forged attempt',
+  (await clientA.pending(material.circleId)).pending.some((m) => m.deviceId === F.deviceId));
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed}/${passed + failed} checks passed`);
 process.exit(failed === 0 ? 0 : 1);

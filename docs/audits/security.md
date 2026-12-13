@@ -9,7 +9,7 @@ CORS, logging, marketing copy. `npm audit`: **0 vulnerabilities**.
 | Threat | Defense | Status |
 |---|---|---|
 | Random room discovery | roomId = crypto.randomUUID(); rooms never indexed/listed | ✅ |
-| Code guessing / brute force | 6-digit TOTP (90s rotation, ±3 validation steps) + per-room 10 fails/min (worker) + per-IP lookup limits (20/min on the Worker, 10/min on Node) | ✅ |
+| Code guessing / brute force | 6-digit TOTP (90s rotation, ±1 validation steps) + per-room 10 fails/min (worker) + per-IP lookup limits (20/min on the Worker, 10/min on Node) + adaptive discovery proof-of-work | ✅ |
 | Roster abuse | multi-device rooms are bounded by the internal 64-participant abuse guard; beyond it the join fails with `ROOM_FULL` | ✅ |
 | Room hijack / replay | TOTP window validation; resume requires the room-secret bearer credential | ✅ |
 | Message injection / malformed frames | protocol version check; event allowlist; type checks; unknown events → `INVALID_MESSAGE` | ✅ |
@@ -19,7 +19,7 @@ CORS, logging, marketing copy. `npm audit`: **0 vulnerabilities**.
 | Origin spoofing | strict origin allowlists on both servers; CORS reflects allowlisted origin only (never `*`); CSP `connect-src https:` for the worker, `frame-ancestors 'none'` | ✅ |
 | CSRF | no cookies/auth; state changes require the random roomId; same-origin signals carry no ambient credentials | ✅ |
 | Metadata leakage in logs | servers log only room-id prefixes, socket-id prefixes, IPs, lifecycle events — **never text, filenames, SDP, ICE, keys, or secrets** | ✅ |
-| Content persistence | rooms keep no product history; encrypted relay frames may be held in DO storage for an offline/Stay Connected member until delivery or room deletion, and room storage is deleted on close/expiry. Temporary Spaces are server-backed by design for their chosen lifetime (up to 7 days) | ✅ |
+| Content persistence | rooms keep no product history; encrypted relay frames may be held in DO storage for an offline/Stay Connected member until delivery or room deletion, and room storage is deleted on close/expiry. Temporary Spaces are server-backed by design for their chosen lifetime (up to 30 days) | ✅ |
 | Dependency vulnerabilities | `npm audit` clean | ✅ |
 | Prototype pollution | inbound payloads are validated per-field before use; no dangerous `__proto__` merging | ✅ |
 

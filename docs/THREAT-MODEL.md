@@ -6,8 +6,9 @@ trust shape but different operational details.
 
 ## Assets
 
-- Room secrets: 128-bit bearer credentials from which room content keys are derived.
-- Room pairing codes: six-digit TOTP codes whose successful use discloses the room secret.
+- Legacy v1 room secrets: 128-bit bearer credentials from which room content keys are derived.
+- v2 room credentials: pairing seeds, content seeds, enrolment link secrets, scoped push secrets, and device private keys. Pairing/content seeds are still server-held in this compatibility phase.
+- Room pairing codes: six-digit TOTP codes. In v1 their successful use discloses the master secret; in v2 they only enrol a device key.
 - Circle keys: the circle key `K`, derived item keys, and device private keys.
   These are client assets; the current server design never receives `K`.
 - Space credentials: the 192-bit access token, 192-bit manage key, and 8-character codes.
@@ -81,47 +82,66 @@ is outside what the storage proof covers.
 
 Spaces are server-backed by design. Text items are stored in DO storage and file
 bytes in R2 without application-level end-to-end encryption. The service can read
-them. Access tokens authorize API use; they are not a secrecy boundary against
+them. Access credentials authorize API use; they are not a secrecy boundary against
 the service operator.
 
-The manage key is stored only as a SHA-256 hash. The access token is different:
-while a space is active, its plaintext is stored under `access-token` so join-by-code
-can hand it to a joining device. It is deleted when expiry or a creator close begins.
+Legacy v1 Spaces store the manage key only as a SHA-256 hash, but store the active
+access token in plaintext so join-by-code can hand it to a joining device. The v2
+protocol stores only the hash of a high-entropy enrolment secret and authorizes
+ongoing access by per-device ECDSA signatures. A valid v2 link or code can still
+enrol a device while valid; rotation, device removal, expiry, and close are the
+revocation boundaries. Neither generation makes Space content unavailable to the
+service operator.
 
 ## Bearer links and codes
 
 ### Room pairing codes
 
 A correct six-digit TOTP joins the room, and the join acknowledgement returns the
-room secret. Codes rotate every 90 seconds and validation accepts ±3 steps, so
-several counter values are valid at once. Mitigations are per-room failure limits
-(10 failures/minute), per-IP lookup limits (20/minute on the Worker), expiry, and
-the need to guess a currently valid code. This is suitable for short-lived human
-pairing, not as a long-lived access-control secret.
+room secret. Codes rotate every 90 seconds and validation accepts ±1 step, so up
+to three counter values are valid at once. Mitigations are per-room failure limits
+(10 failures/minute), per-IP lookup limits (20/minute on the Worker), expiry, the
+need to guess a currently valid code, and adaptive discovery proof-of-work. The
+discovery guard charges well-formed misses into per-IP and deployment-wide token
+buckets; successful lookups refund only their own charge. As pressure rises, the
+client must solve a hashcash-style SHA-256 puzzle whose cost increases with scan
+pressure. This preserves availability for clients that implement the proof flow,
+but it is a cost control, not a secrecy boundary: low-entropy codes remain suitable
+only for short-lived human pairing, not as long-lived access-control secrets.
 
 ### `/s/<8-hex>` room links
 
 The 8 hex characters are a stable 32-bit alias derived from the room id. Resolving
-the alias returns the room id and room secret while the room is live. Anyone who
-sees the link receives full room credentials; that is the product's sharing model.
+a v1 alias returns the room id and room secret while the room is live. For v2
+rooms the alias returns only discovery metadata; the high-entropy enrolment
+secret travels in the URL fragment. Anyone who sees a valid complete link can
+still enrol while it is valid; that is the product's sharing model, but the
+link is not an ongoing membership credential.
 
 Random room ids make the live population sparse inside the 32-bit alias space, and
-`/resolve-short` is limited to 20 attempts/minute/IP. Those controls make casual
-scanning impractical, but they do not make leaked links safe and they do not impose
-a global scan budget. A distributed botnet can multiply per-IP attempts. Residual
-risk: link disclosure, distributed guessing, and credential reuse for the room's lifetime.
+`/resolve-short` is limited to 20 attempts/minute/IP and shares the adaptive
+discovery proof-of-work guard, including its deployment-wide scan-pressure budget.
+Those controls raise distributed-scanning cost, but they do not make leaked links
+safe and they do not turn a 32-bit alias into a strong credential. Residual risk:
+link disclosure, distributed guessing, proof-solving botnets, and credential reuse
+for the room's lifetime.
 
 ### 8-character Space codes
 
 Random Space codes use 8 characters from a 27-character alphabet, about 2.8×10^11
-possibilities. Join-by-code does more than identify the space: it returns the active
-access token (`x-space-token`) so the device can rejoin. The code is therefore a
-bearer capability while the space is open.
+possibilities. In legacy v1, join-by-code also returns the active access token
+(`x-space-token`), making the code equivalent to a reusable bearer credential while
+the space is open. In v2 the code is only an enrolment ticket: join-by-code enrols
+the joining device's public key and returns no reusable member credential. A correct
+code can still enrol while valid, so it remains a bootstrap capability rather than
+a secret boundary.
 
 Mitigations are the large random code space, per-IP code lookup limits (30/minute),
-no-oracle join responses, expiry, and unregistration at close. User-chosen codes can
-be much weaker than random codes. Distributed guessing and deliberate code sharing
-or disclosure remain residual risks.
+adaptive discovery proof-of-work with a deployment-wide scan-pressure budget,
+no-oracle join responses, expiry, unregistration at close, and v2 creator code
+rotation. User-chosen codes can be much weaker than random codes. Distributed
+guessing, proof-solving botnets, and deliberate code sharing or disclosure remain
+residual risks.
 
 ## Abuse economics
 
@@ -130,11 +150,13 @@ and bytes, space membership/subscription counts, upload sizes, room roster size 
 and per-IP request rates. Spaces and circle items expire. These controls raise the
 cost of simple abuse and bound the blast radius of a single tenant.
 
-Known gap: limits are primarily per IP and per object. There is no aggregate global
-quota for room creation, space storage, circle storage, or bandwidth across all
-tenants beyond Cloudflare/account-level limits. A distributed abusive tenant can
-amplify cost even while each IP stays under its own limit. Malicious legitimate
-members can consume the quota of objects they belong to until caps stop them.
+Known gap: limits are primarily per IP and per object. Temporary Spaces storage
+now has central per-IP and deployment-wide byte/item quotas with exact-once
+leases, but there is still no aggregate global quota for room creation, circle
+storage, or bandwidth across all tenants beyond Cloudflare/account-level
+limits. A distributed abusive tenant can amplify cost even while each IP stays
+under its own limit. Malicious legitimate members can consume the quota of
+objects they belong to until caps stop them.
 
 ## Compromised server operator
 

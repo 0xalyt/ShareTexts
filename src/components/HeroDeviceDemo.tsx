@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  motion, AnimatePresence, useReducedMotion, useMotionValue, useSpring, useTransform,
+  m, AnimatePresence, useReducedMotion, useMotionValue, useSpring, useTransform,
 } from 'motion/react';
 import { cn } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
@@ -353,7 +353,7 @@ export function HeroDeviceDemo({
               )}
             >
               {active ? (
-                <motion.span
+                <m.span
                   key={phase}
                   className="absolute inset-y-0 left-0 rounded-full bg-ember"
                   initial={{ width: reduced ? '100%' : '0%' }}
@@ -390,7 +390,7 @@ export function HeroDeviceDemo({
       data-testid="demo-caption"
     >
       <AnimatePresence initial={false} mode="wait">
-        <motion.div
+        <m.div
           key={phase}
           initial={{ opacity: 0, y: 5, filter: 'blur(3px)' }}
           animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
@@ -421,7 +421,7 @@ export function HeroDeviceDemo({
           >
             {t(SUBLINES[phase])}
           </p>
-        </motion.div>
+        </m.div>
       </AnimatePresence>
     </div>
   );
@@ -545,7 +545,7 @@ export function HeroDeviceDemo({
               </linearGradient>
             </defs>
             {/* Bed: the channel that exists once the two ends are paired. */}
-            <motion.path
+            <m.path
               d={beam.d}
               stroke={`url(#${gradId})`}
               strokeWidth={1.75}
@@ -558,7 +558,7 @@ export function HeroDeviceDemo({
             {/* The live line: a short ember pulse that rides the channel the
                 moment the packet leaves. */}
             {linked && (
-              <motion.path
+              <m.path
                 d={beam.d}
                 stroke="currentColor"
                 strokeWidth={2.25}
@@ -576,7 +576,7 @@ export function HeroDeviceDemo({
               />
             )}
             {/* End caps: the two addresses on the wire. */}
-            <motion.circle
+            <m.circle
               cx={beam.start.x}
               cy={beam.start.y}
               r={3.5}
@@ -586,7 +586,7 @@ export function HeroDeviceDemo({
               transition={{ duration: 0.4, ease: EASE, delay: linked ? 0.55 : 0 }}
               style={{ transformOrigin: `${beam.start.x}px ${beam.start.y}px` }}
             />
-            <motion.circle
+            <m.circle
               cx={beam.end.x}
               cy={beam.end.y}
               r={3.5}
@@ -601,7 +601,7 @@ export function HeroDeviceDemo({
 
         {/* The window: the sender's room, crowded up into the top-left. */}
         {variant !== 'phone' && (
-          <motion.div
+          <m.div
             className={cn(
               'absolute z-20',
               stacked
@@ -632,14 +632,14 @@ export function HeroDeviceDemo({
                 />
               </div>
             </LaptopFrame>
-          </motion.div>
+          </m.div>
         )}
 
         {/* The packet: a file card that leaves the composer and lands as a
             bubble. Transform-only, and it dissolves into the thing that
             receives it — the hand-off reads as one event, not two. */}
         {variant !== 'phone' && beam && (
-          <motion.div
+          <m.div
             aria-hidden
             key={`packet-${beat}-${phase}`}
             className="pointer-events-none absolute left-0 top-0 z-30"
@@ -671,7 +671,7 @@ export function HeroDeviceDemo({
                 <SpinLoader size={10} className="text-ember" />
               </div>
             </div>
-          </motion.div>
+          </m.div>
         )}
 
         {/* The hand-off, made causal: a ring opens where the packet lands, so
@@ -693,7 +693,7 @@ export function HeroDeviceDemo({
         )}
 
         {/* The phone: the receiver, larger than life, cropped by the floor. */}
-        <motion.div
+        <m.div
           className={cn(
             'absolute z-20',
             variant === 'phone'
@@ -717,7 +717,7 @@ export function HeroDeviceDemo({
             />
             {/* The receiving screen's own light, warm, brightest on impact —
                 the same beat the bubbles spring in. */}
-            <motion.div
+            <m.div
               aria-hidden
               className="pointer-events-none absolute -inset-[38px] -z-10 rounded-[24px] bg-[radial-gradient(ellipse_at_center,rgba(255,171,48,0.20),transparent_66%)] blur-[18px]"
               animate={{ opacity: arrived ? 1 : 0.45 }}
@@ -736,7 +736,7 @@ export function HeroDeviceDemo({
               </PhoneFrame>
             </div>
           </div>
-        </motion.div>
+        </m.div>
 
         {/* On the panel the words live inside the frame, bottom-left, under
             the window — the phone owns the bottom-right, so the composition
@@ -802,13 +802,13 @@ function PairCode({
             )}
           >
             {on && (
-              <motion.span
+              <m.span
                 initial={{ opacity: 0, y: -2, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ delay: stagger ? i * 0.15 : 0, duration: 0.16, ease: [0.23, 1, 0.32, 1] as [number, number, number, number] }}
               >
                 {d}
-              </motion.span>
+              </m.span>
             )}
           </span>
         );
@@ -855,7 +855,7 @@ export function RoomWindow({
         <span className="ml-auto flex shrink-0 items-center gap-1.5">
           <AnimatePresence initial={false}>
             {linked && (
-              <motion.span
+              <m.span
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
@@ -864,7 +864,7 @@ export function RoomWindow({
               >
                 <span className="h-[4px] w-[4px] rounded-full bg-status-success" />
                 2
-              </motion.span>
+              </m.span>
             )}
           </AnimatePresence>
           <span className="flex items-center gap-[3px] rounded-full bg-black/[0.05] px-1.5 py-[3px] text-[8px] font-semibold text-apple-ink-muted dark:bg-white/[0.07] dark:text-white/55">
@@ -891,7 +891,7 @@ export function RoomWindow({
       <div className="flex min-h-0 flex-1 flex-col justify-end gap-1.5 overflow-hidden px-3 py-1">
         <AnimatePresence initial={false}>
           {!sent ? (
-            <motion.div
+            <m.div
               key="starters"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -909,9 +909,9 @@ export function RoomWindow({
                   </span>
                 ))}
               </div>
-            </motion.div>
+            </m.div>
           ) : (
-            <motion.div
+            <m.div
               key="payload"
               initial={{ opacity: 0, y: 8, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -922,7 +922,7 @@ export function RoomWindow({
                 {note}
               </span>
               <FileChip arrived={arrived} compact={compact} />
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
       </div>
@@ -945,7 +945,7 @@ export function RoomWindow({
               </span>
             )}
           </span>
-          <motion.span
+          <m.span
             animate={
               sent
                 ? { scale: 1, backgroundColor: 'rgba(20,18,14,0.16)' }
@@ -959,7 +959,7 @@ export function RoomWindow({
             className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full text-white"
           >
             <PaperPlane className="h-[11px] w-[11px]" />
-          </motion.span>
+          </m.span>
         </div>
       </div>
 
@@ -985,14 +985,14 @@ export function PhoneScreen({
     <div className="relative h-full w-full bg-apple-canvas dark:bg-night-900">
       {/* Arrival, seen from the receiver's side: the screen warms for a moment
           instead of only the thread changing. */}
-      <motion.div
+      <m.div
         aria-hidden
         className="pointer-events-none absolute inset-0 z-10 bg-[radial-gradient(ellipse_at_50%_18%,rgba(255,171,48,0.18),transparent_62%)]"
         initial={false}
         animate={{ opacity: arrived ? 1 : 0 }}
         transition={{ duration: 0.5, ease: EASE }}
       />
-      <motion.div
+      <m.div
         key={`bump-${bump}`}
         animate={bump ? { y: [0, 1.5, 0] } : { y: 0 }}
         transition={{ duration: 0.34, ease: [0.3, 0.7, 0.4, 1], times: [0, 0.35, 1] }}
@@ -1002,7 +1002,7 @@ export function PhoneScreen({
 
         <AnimatePresence mode="popLayout" initial={false}>
           {!joined ? (
-            <motion.div
+            <m.div
               key="join"
               initial={false}
               exit={{ opacity: 0, y: -6, filter: 'blur(2px)' }}
@@ -1027,9 +1027,9 @@ export function PhoneScreen({
               >
                 {t('demo.join')}
               </span>
-            </motion.div>
+            </m.div>
           ) : (
-            <motion.div
+            <m.div
               key="room"
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -1054,7 +1054,7 @@ export function PhoneScreen({
               <div className="flex min-h-0 flex-1 flex-col justify-end gap-1.5 overflow-hidden px-[6%] py-[5%]">
                 <AnimatePresence initial={false}>
                   {flying && (
-                    <motion.span
+                    <m.span
                       key="receiving"
                       initial={{ opacity: 0, y: 4 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -1063,11 +1063,11 @@ export function PhoneScreen({
                     >
                       <SpinLoader size={8} className="text-ember" />
                       {t('demo.receiving')}
-                    </motion.span>
+                    </m.span>
                   )}
                   {arrived && (
                     <>
-                      <motion.span
+                      <m.span
                         key="note-in"
                         initial={{ opacity: 0, y: 10, scale: 0.96 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1075,8 +1075,8 @@ export function PhoneScreen({
                         className="max-w-[88%] self-start rounded-[12px] rounded-bl-[3px] bg-white px-2.5 py-1.5 text-[10.5px] leading-snug text-apple-ink shadow-[0_2px_6px_-2px_rgba(20,16,10,0.14)] dark:bg-white/[0.09] dark:text-white"
                       >
                         {t('demo.note')}
-                      </motion.span>
-                      <motion.div
+                      </m.span>
+                      <m.div
                         key="file-in"
                         initial={{ opacity: 0, y: 10, scale: 0.92 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -1084,7 +1084,7 @@ export function PhoneScreen({
                         className="self-start"
                       >
                         <FileChip side="in" compact />
-                      </motion.div>
+                      </m.div>
                     </>
                   )}
                 </AnimatePresence>
@@ -1104,10 +1104,10 @@ export function PhoneScreen({
                   <PaperPlane className="h-[9px] w-[9px]" />
                 </span>
               </div>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </m.div>
 
       <RoomClosedVeil closed={closed} />
     </div>
@@ -1162,13 +1162,13 @@ function FileChip({
       {out && (
         <AnimatePresence mode="wait" initial={false}>
           {arrived ? (
-            <motion.span key="tick" className="flex leading-none" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] as [number, number, number, number] }}>
+            <m.span key="tick" className="flex leading-none" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] as [number, number, number, number] }}>
               <CheckDouble className={compact ? 'h-[9px] w-[9px]' : 'h-[10px] w-[10px]'} />
-            </motion.span>
+            </m.span>
           ) : (
-            <motion.span key="ring" className="flex leading-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <m.span key="ring" className="flex leading-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <SpinLoader size={compact ? 9 : 10} />
-            </motion.span>
+            </m.span>
           )}
         </AnimatePresence>
       )}
@@ -1184,7 +1184,7 @@ function RoomClosedVeil({ closed }: { closed: boolean }) {
   return (
     <AnimatePresence>
       {closed && (
-        <motion.div
+        <m.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -1202,7 +1202,7 @@ function RoomClosedVeil({ closed }: { closed: boolean }) {
           <span className="rounded-full bg-apple-ink/85 px-2.5 py-1 text-[9px] font-semibold text-white dark:bg-white/90 dark:text-apple-canvas">
             {t('demo.closed')}
           </span>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

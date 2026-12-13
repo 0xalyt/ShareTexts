@@ -1,7 +1,9 @@
 import type { ChatMessage } from '../types';
 
-// 'restoring' reads saved bytes from disk; only a real resend is activity.
-const active = new Set(['waiting', 'preparing', 'sending', 'receiving', 'interrupted', 'resuming', 'paused']);
+// 'restoring' is a byteless placeholder at rest — nothing is in flight.
+// 'requesting' is real activity: a person asked for the bytes and the
+// network answer (or its bounded timeout) is outstanding.
+const active = new Set(['waiting', 'preparing', 'sending', 'receiving', 'interrupted', 'resuming', 'paused', 'requesting']);
 export const isActiveTransfer = (message: ChatMessage) => !!message.attachment?.status && active.has(message.attachment.status);
 
 /** Keep one activity group through completion, without replaying restored history.

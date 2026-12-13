@@ -1,0 +1,17 @@
+{"type":"receiver-ready","advertisement":{"serviceType":"_FC9F5ED42C8A._tcp.","wireServiceType":"_FC9F5ED42C8A._tcp.local.","instanceName":"I3paSDT8n14AAA","fullServiceName":"I3paSDT8n14AAA._FC9F5ED42C8A._tcp.local.","hostName":"garv.local.","port":64963,"endpointId":"zZH4","txt":{"n":"BmD6LU5dYJ5IyPEDfNHXHKsER0FSVg"},"endpointInfoHex":"0660fa2d4e5d609e48c8f1037cd1d71cab0447415256","deviceName":"GARV","deviceType":3}}
+Quick Share bridge listening on TCP 64963; receiving into C:\Users\garvd\ShareTexts\.freebuff\ShareTexts\bridge\received
+Consent prompts are local-terminal only. Compare the four-digit PIN before accepting.
+{"type":"connection-open","at":"2026-12-12T05:55:03.122Z","state":"initial","pinCode":null,"remoteAddress":"192.168.71.34","remotePort":50405}
+{"type":"connection-request","at":"2026-12-12T05:55:03.281Z","state":"received-connection-request","pinCode":null,"endpointId":"VTIX","remoteDevice":{"version":1,"visible":true,"deviceType":1,"deviceName":"sdk_gphone64_x86_64","tlvRecords":[]},"mediums":[5,8,3,9,10,2,4]}
+{"type":"ukey2-client-init-accepted","at":"2026-12-12T05:55:03.329Z","state":"sent-ukey-server-init","pinCode":null}
+{"type":"ukey2-key-exchange-complete","at":"2026-12-12T05:55:03.623Z","state":"received-ukey-client-finish","pinCode":"2298"}
+{"type":"connection-response-sent","at":"2026-12-12T05:55:03.635Z","state":"received-ukey-client-finish","pinCode":"2298"}
+{"type":"paired-key-encryption-received","at":"2026-12-12T05:55:03.707Z","state":"sent-connection-response","pinCode":"2298"}
+{"type":"paired-key-result-received","at":"2026-12-12T05:55:03.753Z","state":"sent-paired-key-result","pinCode":"2298","status":3}
+{"type":"transfer-request","at":"2026-12-12T05:55:03.773Z","state":"waiting-consent","pinCode":"2298","remoteDevice":{"deviceName":"sdk_gphone64_x86_64","deviceType":1,"visible":true},"files":[],"texts":[{"payloadId":"-6765645198991806393","textTitle":"proof2","size":6,"type":1}],"totalBytes":6}
+
+Incoming Quick Share transfer
+  device: sdk_gphone64_x86_64
+  PIN:    2298 (compare with the sender before accepting)
+  text:   proof2 (6 bytes)
+Accept? [y/N] 

@@ -16,6 +16,10 @@ const app = express();
 // so the shipped CSP is strict — no unsafe-inline/unsafe-eval. The dev server
 // (Vite middleware) needs them for HMR, so they're dev-only.
 const isProd = process.env.NODE_ENV === 'production';
+// The Quick Share companion is a user-consented loopback service. CSP must
+// name that scheme/host explicitly: `https:` does not cover http://127.0.0.1,
+// and omitting it silently makes native receiving impossible in production.
+const companionConnectSrc = [47653, 47654, 47655, 47656, 47657].map((port) => `http://127.0.0.1:${port}`);
 
 // Hash-pin the inline scripts we actually ship, computed from the built HTML
 // at boot. A hand-maintained pin drifts the first time its script changes —
@@ -100,7 +104,8 @@ const securityOptions = {
         "ws:",
         "wss:",
         "https:",
-        ...(isProd ? (process.env.VITE_CI_LOCAL_WORKER === '1' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(process.env.VITE_SIGNALING_URL || '') ? [process.env.VITE_SIGNALING_URL!] : []) : ["http://localhost:*", "ws://localhost:*"]),
+        ...companionConnectSrc,
+        ...(isProd ? (process.env.VITE_CI_LOCAL_WORKER === '1' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(process.env.VITE_SIGNALING_URL || '') ? [process.env.VITE_SIGNALING_URL!] : []) : ["ws://localhost:*"]),
       ],
       frameAncestors: ["'none'"],
     }
@@ -531,7 +536,7 @@ interface Room {
   /** Room creation time — also the pairing-code anchor until refreshed. */
   createdAt: number;
   /** The TOTP anchor. Re-anchored on refresh_code so the creator always sees
-   *  a fresh 40s code window on the connect screen; the previous code stays
+   *  a fresh 90s code window on the connect screen; the previous code stays
    *  valid for one more window (±1 validation) so a typing joiner isn't cut off. */
   codeAnchor: number;
   lastActive: number;
@@ -737,13 +742,32 @@ const PRESENCE_SWEEP_MS = 30_000;     // sweep cadence (also broadcasts removals
 const PRESENCE_BROADCAST_MIN_MS = 800;// coalesce list broadcasts (no per-announce spam)
 const PRESENCE_MAX_DEVICES = 24;      // pool cap — this is a pairing lobby, not a directory
 const PRESENCE_NAME_MAX = 32;
+const PRESENCE_INVITE_TTL_MS = 30_000;      // an unanswered invitation dies after 30s
+const PRESENCE_INVITE_RATE_PER_MIN = 10;    // per inviter — pairing is rare by nature
+const PRESENCE_NONCE_RE = /^[0-9a-f]{32}$/; // crypto-random hex, binds invitation to result
 
 // Rotating-token salt: a random per-process value. Tokens are thus only
 // meaningful within one server lifetime — another ephemeral layer.
 const presenceSalt = crypto.randomBytes(16).toString('hex');
 interface PresenceEntry { socketId: string; name: string; token: string; announcedAt: number; kind: string; browser: string; model: string; }
+interface PresenceInvitation { nonce: string; inviterToken: string; inviteeToken: string; createdAt: number; expiresAt: number; }
 const presenceByDevice = new Map<string, PresenceEntry>();
 const presenceBySocket = new Map<string, string>(); // socketId → deviceId
+// Outstanding invitations, keyed by invitee token then inviter token. The
+// socket.io development transport keeps presence in memory, so these live in
+// the same process-local scope as the entries they correlate.
+const presenceInvitations = new Map<string, PresenceInvitation>();
+const presenceInviteRates = new Map<string, { count: number; windowStart: number }>();
+
+function presenceInvitationKey(inviteeToken: string, inviterToken: string): string {
+  return inviteeToken + ':' + inviterToken;
+}
+
+function dropPresenceInvitationsForToken(token: string): void {
+  for (const [key, invite] of presenceInvitations) {
+    if (invite.inviterToken === token || invite.inviteeToken === token) presenceInvitations.delete(key);
+  }
+}
 
 function presenceToken(deviceId: string): string {
   return crypto.createHash('sha256').update(deviceId + presenceSalt).digest('hex').slice(0, 32);
@@ -803,6 +827,7 @@ function withdrawPresence(socketId: string): void {
   presenceBySocket.delete(socketId);
   if (entry && entry.socketId === socketId) {
     presenceByDevice.delete(deviceId);
+    dropPresenceInvitationsForToken(entry.token);
     broadcastPresenceList();
   }
 }
@@ -815,9 +840,16 @@ setInterval(() => {
   for (const [deviceId, entry] of presenceByDevice.entries()) {
     if (now - entry.announcedAt > PRESENCE_TTL || !io.sockets.sockets.has(entry.socketId)) {
       presenceByDevice.delete(deviceId);
+      dropPresenceInvitationsForToken(entry.token);
       if (presenceBySocket.get(entry.socketId) === deviceId) presenceBySocket.delete(entry.socketId);
       changed = true;
     }
+  }
+  for (const [key, invite] of presenceInvitations) {
+    if (invite.expiresAt <= now) presenceInvitations.delete(key);
+  }
+  for (const [token, rate] of presenceInviteRates) {
+    if (now - rate.windowStart >= 60_000) presenceInviteRates.delete(token);
   }
   if (changed) broadcastPresenceList();
 }, PRESENCE_SWEEP_MS);
@@ -977,6 +1009,124 @@ spaceDev.start();
 
 // --- Socket handlers -------------------------------------------------------
 
+/** Per-connection relay budgets, mirroring the Worker room model but making
+ *  the byte cost explicit. They start only after a socket has joined a room;
+ *  pairing attempts already have their own IP limits. 1200 binary frames per
+ *  10s at the normal 128 KiB chunk size is ~15 MiB/s — comfortably above a
+ *  realistic relay fallback — while 160 MiB catches padding with maximum-size
+ *  frames. Text/control traffic is far smaller in real use; 8 MiB still lets
+ *  legacy text-carried chunks proceed, only slowly. */
+const SOCKET_FRAME_WINDOW_MS = 10_000;
+const SOCKET_TEXT_FRAMES_MAX = 60;
+const SOCKET_BINARY_FRAMES_MAX = 1200;
+const SOCKET_TEXT_BYTES_MAX = 8 * 1024 * 1024;
+const SOCKET_BINARY_BYTES_MAX = 160 * 1024 * 1024;
+const SOCKET_VIOLATIONS_MAX = 3;
+
+interface SocketAbuseBucket {
+  windowStart: number;
+  textFrames: number;
+  binaryFrames: number;
+  textBytes: number;
+  binaryBytes: number;
+  violations: number;
+}
+
+function frameByteCost(args: unknown[]): { binary: boolean; bytes: number } {
+  let binary = false;
+  let bytes = 0;
+  // Walk iteratively rather than recursively: a hostile packet can be deeply
+  // nested, but socket.io's own maxHttpBufferSize bounds the decoded input,
+  // so exact accounting need not become unbounded recursion. Do not cap the
+  // depth, property count, or string length here — every one of those caps
+  // would let an attacker hide payload bytes behind the uncounted tail.
+  const stack: unknown[] = [...args];
+  const seenObjects = new Set<object>();
+  while (stack.length) {
+    const value = stack.pop();
+    if (value == null) {
+      bytes += 4; // null/undefined wire cost
+      continue;
+    }
+    if (typeof value === 'string') {
+      bytes += Buffer.byteLength(value);
+      continue;
+    }
+    if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+      bytes += String(value).length;
+      continue;
+    }
+    if (typeof Buffer !== 'undefined' && Buffer.isBuffer(value)) {
+      binary = true;
+      bytes += value.byteLength;
+      continue;
+    }
+    if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+      binary = true;
+      bytes += value.byteLength;
+      continue;
+    }
+    if (typeof value !== 'object') continue;
+    // Decoded socket.io packets are acyclic JSON/binary structures. The set
+    // is only a guard against a custom client handing the runtime a cyclic
+    // object; it is not a truncation mechanism for ordinary payloads.
+    if (seenObjects.has(value)) continue;
+    seenObjects.add(value);
+    if (Array.isArray(value)) {
+      bytes += 128 + value.length; // envelope plus one-byte positional overhead per slot
+      for (const entry of value) stack.push(entry);
+      continue;
+    }
+    // Object keys are payload bytes too: before they were counted, a very
+    // long key could smuggle almost a whole max-size frame past the budget.
+    bytes += 256;
+    try {
+      for (const key of Object.keys(value as Record<string, unknown>)) {
+        bytes += Buffer.byteLength(key);
+        stack.push((value as Record<string, unknown>)[key]);
+      }
+    } catch {
+      bytes += 1024;
+    }
+  }
+  return { binary, bytes };
+}
+
+function allowJoinedSocketFrame(socket: import('socket.io').Socket, bucket: SocketAbuseBucket, args: unknown[]): boolean {
+  const now = Date.now();
+  if (now - bucket.windowStart >= SOCKET_FRAME_WINDOW_MS) {
+    bucket.windowStart = now;
+    bucket.textFrames = 0;
+    bucket.binaryFrames = 0;
+    bucket.textBytes = 0;
+    bucket.binaryBytes = 0;
+  }
+  const cost = frameByteCost(args);
+  if (cost.binary) {
+    bucket.binaryFrames += 1;
+    bucket.binaryBytes += cost.bytes;
+  } else {
+    bucket.textFrames += 1;
+    bucket.textBytes += cost.bytes;
+  }
+  const exceeded = bucket.textFrames > SOCKET_TEXT_FRAMES_MAX
+    || bucket.binaryFrames > SOCKET_BINARY_FRAMES_MAX
+    || bucket.textBytes > SOCKET_TEXT_BYTES_MAX
+    || bucket.binaryBytes > SOCKET_BINARY_BYTES_MAX;
+  if (!exceeded) return true;
+
+  bucket.violations += 1;
+  if (bucket.violations >= SOCKET_VIOLATIONS_MAX) {
+    log('socket terminated for repeated relay-budget violations', socket.id.slice(0, 8));
+    try { socket.emit('error', { code: 'RELAY_BUDGET', message: 'This connection is sending too much data.' }); } catch { /* closing anyway */ }
+    socket.disconnect(true);
+    return false;
+  }
+  const ack = typeof args[args.length - 1] === 'function' ? args[args.length - 1] as (value: unknown) => void : null;
+  ack?.({ success: false, error: 'This connection is sending too much data. Slow down and try again.' });
+  return false;
+}
+
 io.on('connection', (socket) => {
   const ip = clientIp(socket);
   log('socket connected', socket.id.slice(0, 8), 'ip', ip, 'recovered', !!socket.recovered);
@@ -986,6 +1136,9 @@ io.on('connection', (socket) => {
   // to attribute frames on the multi-device wire.
   const socketRoomsById = socketParticipants.get(socket.id) ?? new Map<string, string>();
   socketParticipants.set(socket.id, socketRoomsById);
+  const abuseBucket: SocketAbuseBucket = {
+    windowStart: Date.now(), textFrames: 0, binaryFrames: 0, textBytes: 0, binaryBytes: 0, violations: 0,
+  };
   const platformLabel = ((): string => {
     try {
       const ua = String(socket.handshake.headers['user-agent'] || '');
@@ -1001,6 +1154,10 @@ io.on('connection', (socket) => {
   const safeOn = (ev: string, fn: (...args: any[]) => void) => {
     socket.on(ev, (...args: any[]) => {
       try {
+        // Once seated, every client emit spends this socket's own frame and
+        // byte budget. Pairing/login frames are excluded because they happen
+        // before membership and already have narrower endpoint limits.
+        if (socketRoomsById.size > 0 && !allowJoinedSocketFrame(socket, abuseBucket, args)) return;
         // If the client emitted WITHOUT an ack callback, append a noop so
         // handlers can always call `cb(...)` — payloads are never touched.
         if (args.length === 0 || typeof args[args.length - 1] !== 'function') {
@@ -1080,9 +1237,9 @@ io.on('connection', (socket) => {
         secret: room.secret
       });
 
-      // Room-anchored window: counter = (now - createdAt) / 40s, so the
-      // first code is always a full 40s and both devices agree on it.
-      const delta = totp.validate({ token: code, window: 3, timestamp: Date.now() - room.codeAnchor });
+      // Room-anchored window: counter = (now - createdAt) / 90s, so the
+      // first code is always a full 90s and both devices agree on it.
+      const delta = totp.validate({ token: code, window: 1, timestamp: Date.now() - room.codeAnchor });
       if (delta !== null) {
         matchedRoom = room;
         break;
@@ -1399,6 +1556,7 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
   for (const [id, e] of presenceByDevice) {
     if (id !== payload.deviceId && e.socketId === socket.id) {
       presenceByDevice.delete(id);
+      dropPresenceInvitationsForToken(e.token);
       count('presence.evicted_stale');
     }
   }
@@ -1418,8 +1576,14 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
   broadcastPresenceList();
 });
 
-safeOn('presence_withdraw', () => {
+safeOn('presence_withdraw', (payload, cb) => {
   withdrawPresence(socket.id);
+  // Hidden devices use this idempotent frame as their observer attach on the
+  // Cloudflare path. Acknowledging it lets the client distinguish a live lobby
+  // from a failed dial and retry instead of silently losing discovery. The
+  // socket.io client may send either (callback) or (undefined, callback).
+  const ack = typeof payload === 'function' ? payload : cb;
+  ack?.({ success: true });
 });
 
 safeOn('presence_update', (payload: { name?: unknown }) => {
@@ -1457,38 +1621,75 @@ safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
   const targetSocket = io.sockets.sockets.get(targetEntry.socketId);
   if (!targetSocket) {
     presenceByDevice.delete(targetDeviceId);
+    dropPresenceInvitationsForToken(targetEntry.token);
     broadcastPresenceList();
     return cb?.({ success: false, error: 'Device no longer available' });
   }
-  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model });
+  // Pairing is a rare human act. The cap mirrors the worker lobby and keeps
+  // the invitation records themselves from becoming a write-amplification surface.
+  const now = Date.now();
+  const rate = presenceInviteRates.get(entry.token) ?? { count: 0, windowStart: now };
+  const inWindow = now - rate.windowStart < 60_000;
+  const countInWindow = inWindow ? rate.count : 0;
+  if (countInWindow >= PRESENCE_INVITE_RATE_PER_MIN) {
+    count('presence.invite_failed:rate_limited');
+    return cb?.({ success: false, error: 'Too many invitations — wait a moment.' });
+  }
+  presenceInviteRates.set(entry.token, { count: countInWindow + 1, windowStart: inWindow ? rate.windowStart : now });
+  // Persist the outstanding invitation BEFORE forwarding it: the result is
+  // accepted only against this inviter/invitee/nonce/expiry record and is
+  // consumed exactly once.
+  const nonce = crypto.randomUUID().replace(/-/g, '');
+  presenceInvitations.set(presenceInvitationKey(targetEntry.token, entry.token), {
+    nonce,
+    inviterToken: entry.token,
+    inviteeToken: targetEntry.token,
+    createdAt: now,
+    expiresAt: now + PRESENCE_INVITE_TTL_MS,
+  });
+  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
   count('presence.invited');
-  cb?.({ success: true });
+  cb?.({ success: true, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
 });
 
 // The invitee's answer. For accept, the invitee's client ALSO created a room
 // and passes its fresh roomId+secret; the server relays those to the inviter
 // only (never broadcast). The inviter then runs the ordinary join_with_link.
-safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; roomId?: unknown; secret?: unknown }, cb) => {
+safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; nonce?: unknown; roomId?: unknown; secret?: unknown }, cb) => {
   const fromDeviceId = presenceBySocket.get(socket.id);
   if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
   const entry = presenceByDevice.get(fromDeviceId);
   if (!entry) return cb?.({ success: false, error: 'Not present' });
-  if (typeof payload?.to !== 'string' || payload.to.length !== 32) {
+  if (typeof payload?.to !== 'string' || !/^[0-9a-f]{32}$/.test(payload.to)) {
     return cb?.({ success: false, error: 'Invalid target' });
   }
+  const nonce = payload?.nonce;
+  if (typeof nonce !== 'string' || !PRESENCE_NONCE_RE.test(nonce)) {
+    return cb?.({ success: false, error: 'Invalid invitation nonce' });
+  }
   const accepted = payload.accepted === true;
-  let fwd: { accepted: boolean; roomId?: string; secret?: string } = { accepted };
+  let fwd: { accepted: boolean; nonce: string; roomId?: string; secret?: string } = { accepted, nonce };
   if (accepted) {
     if (typeof payload.roomId !== 'string' || !UUID_RE.test(payload.roomId) ||
         typeof payload.secret !== 'string' || payload.secret.length < 16 || payload.secret.length > 64) {
       return cb?.({ success: false, error: 'Invalid room' });
     }
-    fwd = { accepted: true, roomId: payload.roomId, secret: payload.secret };
+    fwd = { accepted: true, roomId: payload.roomId, secret: payload.secret, nonce };
   }
   const target = [...presenceByDevice.entries()].find(([, e]) => e.token === payload.to);
   if (!target) return cb?.({ success: false, error: 'Device no longer available' });
   const targetSocket = io.sockets.sockets.get(target[1].socketId);
   if (!targetSocket) return cb?.({ success: false, error: 'Device no longer available' });
+  const key = presenceInvitationKey(entry.token, payload.to);
+  const invite = presenceInvitations.get(key);
+  const now = Date.now();
+  if (invite && invite.expiresAt <= now) presenceInvitations.delete(key);
+  if (!invite || invite.expiresAt <= now || invite.nonce !== nonce || invite.inviterToken !== payload.to || invite.inviteeToken !== entry.token) {
+    return cb?.({ success: false, error: 'Invitation expired or unknown.' });
+  }
+  // One invitation, one answer. The map is process-local and this handler is
+  // synchronous, so deleting here is the socket.io transport's single-use burn.
+  presenceInvitations.delete(key);
   targetSocket.emit('presence_invite_result', fwd);
   count(accepted ? 'presence.accepted' : 'presence.declined');
   cb?.({ success: true });
@@ -1592,6 +1793,21 @@ async function start() {
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-iphone.html'));
     });
+    app.get('/windows-to-iphone', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'windows-to-iphone.html'));
+    });
+    app.get('/android-to-mac', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-mac.html'));
+    });
+    app.get('/android-to-linux', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'android-to-linux.html'));
+    });
+    app.get('/phone-to-laptop-without-cable', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'phone-to-laptop-without-cable.html'));
+    });
+    app.get('/snapdrop-alternative', (_req, res) => {
+      res.sendFile(path.join(process.cwd(), 'public', 'guides', 'snapdrop-alternative.html'));
+    });
     // Keep previously shared guide links working without old branding.
     app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));
     app.get('/guides/compare-airdrop.html', (_req, res) => res.redirect(301, '/guides/compare-device-sharing.html'));
@@ -1618,6 +1834,21 @@ async function start() {
     });
     app.get('/android-to-iphone', (_req, res) => {
       res.sendFile(path.join(distPath, 'guides', 'android-to-iphone.html'));
+    });
+    app.get('/windows-to-iphone', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'windows-to-iphone.html'));
+    });
+    app.get('/android-to-mac', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'android-to-mac.html'));
+    });
+    app.get('/android-to-linux', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'android-to-linux.html'));
+    });
+    app.get('/phone-to-laptop-without-cable', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'phone-to-laptop-without-cable.html'));
+    });
+    app.get('/snapdrop-alternative', (_req, res) => {
+      res.sendFile(path.join(distPath, 'guides', 'snapdrop-alternative.html'));
     });
     // Keep previously shared guide links working without old branding.
     app.get(['/airdrop-alternative', '/guides/airdrop-alternative.html'], (_req, res) => res.redirect(301, '/browser-sharing'));

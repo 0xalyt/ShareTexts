@@ -60,6 +60,46 @@ export interface StoredSession {
   messages?: ChatMessage[];
   /** Room's Stay Connected state, persisted so a refresh restores the badge. */
   stayConnected?: boolean;
+  /** Last moment this room was alive on this device (heartbeat or persist).
+   *  The stale-visit gate reads it: a room that has been disconnected for
+   *  hours must not drop a NEW visit straight into yesterday's chat. */
+  lastActiveAt?: number;
+}
+
+/** How long a disconnected room may sit before a fresh visit treats it as
+ *  stale. Far beyond the 60s reconnect grace and any plausible reload gap —
+ *  a genuine refresh of a live room is seconds, never minutes — and far below
+ *  "hours later", which is exactly the visit the gate exists for. */
+export const STALE_ROOM_GRACE_MS = 10 * 60 * 1000;
+
+/** True when the stored session is a stale re-entry: the room has been
+ *  disconnected longer than any real reload takes. Records written before
+ *  the heartbeat existed carry no timestamp and keep legacy behaviour once;
+ *  the first persist after upgrade stamps them. */
+export function storedRoomIsStale(s: StoredSession | null, now = Date.now()): boolean {
+  if (!s?.roomId) return false;
+  // Stay Connected is the explicit exception to the stale-visit gate: the
+  // user already chose continuity, so a later visit resumes the room instead
+  // of making them rediscover it behind a "pick up where you left off" card.
+  // Server expiry still gives the final verdict when the resume is attempted.
+  if (s.stayConnected) return false;
+  if (typeof s.lastActiveAt !== 'number') return false;
+  return now - s.lastActiveAt > STALE_ROOM_GRACE_MS;
+}
+
+/** Heartbeat write: stamp the stored session as alive RIGHT NOW without
+ *  touching anything else. Read-modify-write in one synchronous turn so a
+ *  concurrent persist effect can never lose the stamp or vice versa. */
+export function touchStoredSessionActivity(scope = 'default') {
+  try {
+    const key = scopedKey(STORAGE_KEY, scope);
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.roomId !== 'string') return;
+    parsed.lastActiveAt = Date.now();
+    localStorage.setItem(key, JSON.stringify(parsed));
+  } catch { /* best-effort — the next beat retries */ }
 }
 
 // Rooms are persistent: credentials + recent messages live in localStorage so
@@ -159,6 +199,51 @@ export function sanitizeStoredMessages(msgs: ChatMessage[] | undefined): ChatMes
       a.status = 'restoring';
       a.progress = 0;
     }
+    // 'requesting' is a pre-byte runtime state owned by the retrieve
+    // machine's timers — none of which survive a reload. At rest the truth
+    // is 'restoring': the bytes are not here and nothing is in flight.
+    if (a.status === 'requesting') {
+      a.status = 'restoring';
+      a.progress = 0;
+    }
     return { ...m, attachment: a };
   });
+}
+
+/* ------------------------------------------------------------------ */
+/*  First-pairing celebration — once per room per browser.            */
+/* ------------------------------------------------------------------ */
+
+const CELEBRATED_KEY = 'sharetext.celebratedRooms.v1';
+/** Rooms rarely accumulate — a generous cap keeps the record tiny. */
+const CELEBRATED_CAP = 50;
+
+function readCelebrated(): string[] {
+  try {
+    const raw = localStorage.getItem(CELEBRATED_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter(x => typeof x === 'string') : [];
+  } catch { return []; }
+}
+
+/**
+ * True when this browser already played the first-pairing moment for the
+ * room. The record lives in localStorage (not sessionStorage) because the
+ * celebration is a per-room life event, not a per-tab one: a restored or
+ * re-entered room must never replay it, whatever tab the return happens in.
+ * Storage may be unavailable (private mode); a miss then degrades to a
+ * replayed beat — never to a swallowed first one.
+ */
+export function wasRoomCelebrated(roomId: string): boolean {
+  if (!roomId) return false;
+  return readCelebrated().includes(roomId);
+}
+
+export function markRoomCelebrated(roomId: string): void {
+  if (!roomId) return;
+  try {
+    const list = readCelebrated().filter(id => id !== roomId);
+    list.push(roomId);
+    localStorage.setItem(CELEBRATED_KEY, JSON.stringify(list.slice(-CELEBRATED_CAP)));
+  } catch { /* storage unavailable — the beat may replay in this browser */ }
 }

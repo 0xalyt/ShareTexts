@@ -11,16 +11,40 @@ import { cn } from '../lib/utils';
  *
  * Both seated devices render this control; the server is the source of truth
  * and echoes the new state to the WHOLE room (stay_connected_state), so the
- * two badges can never disagree. Optimistic paint keeps the switch instant.
+ * two badges can never disagree. The switch itself waits for the server's
+ * acknowledgement: a promise the service did not accept must not be painted.
  *
- * A Stay Connected room is exempt from every server expiry sweep — it lives
- * until one device explicitly disconnects. The switch lives in the connection
- * details sheet (ChatView) and the desktop summary pane (SingleScreenApp).
+ * The room is exempt from the ordinary idle sweep. When both devices are
+ * gone, the empty room still has a bounded server lifetime (30 days); the
+ * hint says that plainly instead of promising forever. The switch lives in
+ * the connection details sheet (ChatView) and the desktop summary pane.
  */
 export function StayConnectedToggle({ className, compact = false }: { className?: string; compact?: boolean }) {
   const { session, setStayConnected } = useSession();
   const { t } = useI18n();
   const on = session.stayConnected;
+  const [pending, setPending] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const lastServerTruth = React.useRef(on);
+  React.useEffect(() => {
+    if (lastServerTruth.current === on) return;
+    lastServerTruth.current = on;
+    // A room echo from either device is newer truth than this control's last
+    // local attempt. Never leave stale failure copy contradicting a switch
+    // the server has since confirmed.
+    setPending(false);
+    setFailed(false);
+  }, [on]);
+  const change = (next: boolean) => {
+    if (pending || next === on) return;
+    hapticTick();
+    setFailed(false);
+    setPending(true);
+    void setStayConnected(next)
+      .then(ok => { if (!ok) setFailed(true); })
+      .finally(() => setPending(false));
+  };
+  const hint = failed ? t('stay.error') : pending ? t('stay.updating') : t('stay.hint');
 
   return (
     /* A SETTINGS ROW, not a card: it lives inside the details card, and a
@@ -43,10 +67,7 @@ export function StayConnectedToggle({ className, compact = false }: { className?
         type="button"
         aria-hidden="true"
         tabIndex={-1}
-        onClick={() => {
-          hapticTick();
-          setStayConnected(!on);
-        }}
+        onClick={() => change(!on)}
         className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 rounded-[12px] text-left outline-none"
       >
         <span
@@ -61,8 +82,15 @@ export function StayConnectedToggle({ className, compact = false }: { className?
         </span>
         <span className="flex flex-col min-w-0 leading-tight">
           <span className="st-label text-apple-ink dark:text-white">{t('stay.title')}</span>
-          {!compact && <span className="mt-0.5 text-[12px] font-medium leading-snug text-apple-ink-muted dark:text-white/65">
-            {t('stay.hint')}
+          {(!compact || failed) && <span
+            role={failed || pending ? 'status' : undefined}
+            data-testid={failed ? 'stay-error' : undefined}
+            className={cn(
+              'mt-0.5 text-[12px] font-medium leading-snug',
+              failed ? 'text-status-danger' : 'text-apple-ink-muted dark:text-white/65'
+            )}
+          >
+            {hint}
           </span>}
         </span>
       </button>
@@ -71,7 +99,8 @@ export function StayConnectedToggle({ className, compact = false }: { className?
           way in, so both work and neither steals the other's gesture. */}
       <StandardSwitch
         checked={on}
-        onChange={(next) => setStayConnected(next)}
+        disabled={pending}
+        onChange={change}
         ariaLabel={t('stay.title')}
         testId="stay-connected-toggle"
       />

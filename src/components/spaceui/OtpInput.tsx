@@ -27,7 +27,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { cn } from '../../lib/utils';
 
@@ -318,17 +318,20 @@ export function OtpInput({
   // The active cell — the one wearing the dark outline — is the first empty
   // slot, or the last slot while a full code is being edited in place.
   const activeIndex = slots.findIndex((slot) => !slot);
+  const entryIndex = activeIndex === -1 ? length - 1 : activeIndex;
+  const tabbableIndex = focused ?? entryIndex;
 
   return (
     <div
       data-slot="otp-input"
       data-status={status}
       data-testid="join-code-input"
+      role="group"
       dir="ltr"
       className={cn('relative w-full flex justify-center', className)}
       {...props}
     >
-      <motion.div
+      <m.div
         /* EXPANSION BEAT: the control enters as a compact pill and widens
            into the six-cell capsule — the reference's "one key splits into
            cells". Width animates px → 100% (motion measures the element);
@@ -366,7 +369,7 @@ export function OtpInput({
         }}
       >
         {/* SHAKE LANE: the whole capsule answers a rejected code. */}
-        <motion.div
+        <m.div
           animate={{ x: status === 'error' && !reduceMotion ? SHAKE : 0 }}
           transition={{ duration: 0.32, ease: 'easeOut' }}
           data-slot="otp-input-shake"
@@ -396,7 +399,11 @@ export function OtpInput({
                 onKeyDown={(event) => handleKeyDown(index, event)}
                 onPaste={(event) => handlePaste(index, event)}
                 onPointerDown={(event) => handlePointerDown(index, event)}
-                onFocus={(event) => event.target.select()}
+                onFocus={(event) => {
+                  editingAt.current = index;
+                  event.target.select();
+                }}
+                tabIndex={index === tabbableIndex ? 0 : -1}
                 type={mask ? 'password' : 'text'}
                 inputMode={numeric ? 'numeric' : 'text'}
                 autoCapitalize={numeric ? undefined : 'characters'}
@@ -434,7 +441,7 @@ export function OtpInput({
               <span className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden">
                 <AnimatePresence initial={false} custom={cleared}>
                   {slot && (
-                    <motion.span
+                    <m.span
                       key={`${index}-${slot}`}
                       custom={cleared}
                       variants={ROLL}
@@ -452,7 +459,7 @@ export function OtpInput({
                       )}
                     >
                       {mask ? '•' : slot}
-                    </motion.span>
+                    </m.span>
                   )}
                 </AnimatePresence>
                 {/* PER-CELL CARET: a blinking bar in the active empty cell —
@@ -462,11 +469,11 @@ export function OtpInput({
                   !slot &&
                   !disabled &&
                   focused === index && (
-                    <motion.span
+                    <m.span
                       aria-hidden
                       data-slot="otp-input-caret"
-                      animate={{ opacity: [1, 1, 0, 0] }}
-                      transition={BLINK}
+                      animate={reduceMotion ? { opacity: 1 } : { opacity: [1, 1, 0, 0] }}
+                      transition={reduceMotion ? { duration: 0 } : BLINK}
                       className={cn(
                         'absolute w-[2px] rounded-full bg-apple-ink dark:bg-white',
                         flat ? 'h-6' : scale.caret,
@@ -476,8 +483,8 @@ export function OtpInput({
               </span>
             </div>
           ))}
-        </motion.div>
-      </motion.div>
+        </m.div>
+      </m.div>
     </div>
   );
 }

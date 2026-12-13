@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence, useIsPresent } from 'motion/react';
+import { m, AnimatePresence, useIsPresent } from 'motion/react';
 import {
   Smartphone, Monitor, Tablet, Search, Check, Users, CircleDashed,
   CircleSlash, RefreshCw, X,
@@ -9,6 +9,7 @@ import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
 import { useScrollFade } from '../lib/useScrollFade';
 import type { PeerDevice } from '../types';
+import { deriveDeviceConnection, deviceConnectionLabelKey } from '../lib/roomConnection';
 
 /**
  * DevicePicker — multi-device recipient selection.
@@ -26,47 +27,28 @@ function PlatformIcon({ platform, className }: { platform: string; className?: s
   return <Monitor className={className} aria-hidden="true" />;
 }
 
-/** One plain-language link badge per state — never ICE/SCTP jargon. */
-function LinkBadge({ link }: { link: PeerDevice['link'] }) {
+/** One plain-language link badge per canonical state — never ICE/SCTP jargon,
+ *  and never the old collapse of "temporarily away" into "connecting". */
+function LinkBadge({ peer }: { peer: PeerDevice }) {
   const { t } = useI18n();
-  switch (link) {
-    case 'connected':
-      return (
-        <span className="inline-flex items-center gap-1 text-[12px] text-emerald-600 dark:text-emerald-400">
-          <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
-          {t('picker.ready')}
-        </span>
-      );
-    case 'connecting':
-    case 'reconnecting':
-      return (
-        <span className="inline-flex items-center gap-1 text-[12px] text-amber-600 dark:text-amber-400">
-          <SpinLoader size={12} className="text-current" aria-hidden="true" />
-          {t('picker.connecting')}
-        </span>
-      );
-    case 'offline':
-      return (
-        <span className="inline-flex items-center gap-1 text-[12px] text-neutral-400">
-          <CircleSlash className="h-3 w-3" aria-hidden="true" />
-          {t('picker.offline')}
-        </span>
-      );
-    case 'failed':
-      return (
-        <span className="inline-flex items-center gap-1 text-[12px] text-red-600 dark:text-red-400">
-          <RefreshCw className="h-3 w-3" aria-hidden="true" />
-          {t('picker.failed')}
-        </span>
-      );
-    default:
-      return (
-        <span className="inline-flex items-center gap-1 text-[12px] text-neutral-400">
-          <CircleDashed className="h-3 w-3" aria-hidden="true" />
-          {t('picker.idle')}
-        </span>
-      );
+  const state = deriveDeviceConnection(peer);
+  const base = 'inline-flex min-w-[11ch] items-center gap-1 text-[12px]';
+  if (state === 'live') {
+    return <span className={cn(base, 'text-emerald-600 dark:text-emerald-400')}><span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />{t('picker.ready')}</span>;
   }
+  if (state === 'connecting' || state === 'reconnecting') {
+    return <span className={cn(base, 'text-apple-ink-muted dark:text-white/65')}><SpinLoader size={12} className="text-current" aria-hidden="true" />{t(deviceConnectionLabelKey(peer))}</span>;
+  }
+  if (state === 'away-returning') {
+    return <span className={cn(base, 'text-neutral-500 dark:text-neutral-400')}><CircleDashed className="h-3 w-3" aria-hidden="true" />{t('picker.away')}</span>;
+  }
+  if (state === 'present') {
+    return <span className={cn(base, 'text-neutral-500 dark:text-neutral-400')}><CircleDashed className="h-3 w-3" aria-hidden="true" />{t('picker.idle')}</span>;
+  }
+  if (peer.link === 'failed') {
+    return <span className={cn(base, 'text-red-600 dark:text-red-400')}><RefreshCw className="h-3 w-3" aria-hidden="true" />{t('picker.failed')}</span>;
+  }
+  return <span className={cn(base, 'text-status-warning-ink dark:text-status-warning-ink-dark')}><CircleSlash className="h-3 w-3" aria-hidden="true" />{t('picker.offline')}</span>;
 }
 
 export function DevicePicker({
@@ -174,7 +156,7 @@ export function DevicePicker({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t('picker.search')}
-              className="w-full bg-transparent text-[16px] text-neutral-800 outline-none placeholder:text-neutral-400 dark:text-neutral-100"
+              className="w-full rounded-[8px] bg-transparent text-[16px] text-neutral-800 outline-none placeholder:text-neutral-400 focus-visible:ring-2 focus-visible:ring-focus/35 dark:text-neutral-100"
               aria-label={t('picker.search')}
             />
           </div>
@@ -231,7 +213,7 @@ export function DevicePicker({
                     )}
                   </span>
                   <span className="mt-0.5 block">
-                    <LinkBadge link={offline ? 'offline' : p.link} />
+                    <LinkBadge peer={p} />
                   </span>
                 </span>
                 <span
@@ -308,7 +290,7 @@ export function RecipientSummary({
       </button>
       <AnimatePresence initial={false}>
         {shown.map((id) => (
-          <motion.span
+          <m.span
             key={id}
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -324,7 +306,7 @@ export function RecipientSummary({
             >
               <X className="h-3 w-3" aria-hidden="true" />
             </button>
-          </motion.span>
+          </m.span>
         ))}
       </AnimatePresence>
       {rest > 0 && (

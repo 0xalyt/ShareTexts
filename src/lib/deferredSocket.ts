@@ -1,8 +1,7 @@
 import type { SignalingSocket } from './socket';
-import type { CloudflareSocket } from './cloudflareSocket';
 
 type Handler = (...args: any[]) => void;
-type DeferredTransport = SignalingSocket & Omit<CloudflareSocket, 'on' | 'once' | 'off' | 'emit'>;
+type DeferredTransport = SignalingSocket & { destroy?: () => void };
 
 export class DeferredSocket implements DeferredTransport {
   private transport: DeferredTransport | null = null;
@@ -35,6 +34,10 @@ export class DeferredSocket implements DeferredTransport {
 
   get connected(): boolean { return !this.destroyed && (this.transport?.connected ?? false); }
   get connectsOnDemand(): boolean { return !this.destroyed && this.transport?.connectsOnDemand === true; }
+
+  roomTransportReady(): boolean {
+    return !this.destroyed && (this.transport?.roomTransportReady?.() ?? this.transport?.connected ?? false);
+  }
 
   on(event: string, listener: Handler): this {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
@@ -73,6 +76,13 @@ export class DeferredSocket implements DeferredTransport {
     this.transport?.retarget?.(endpoint);
   }
 
+  async relayBinaryFrameLimit(): Promise<number> {
+    await this.ready;
+    if (this.destroyed || this.failure || !this.transport) return 126 * 1024;
+    const limit = await this.transport.relayBinaryFrameLimit?.();
+    return typeof limit === 'number' && limit > 0 ? limit : 126 * 1024;
+  }
+
   async sendRelay(payload: { roomId: string; to?: string; data: string | ArrayBuffer }, signal?: AbortSignal): Promise<void> {
     await this.ready;
     if (this.destroyed || this.failure || !this.transport) throw this.failure ?? new Error('Relay unavailable');
@@ -94,7 +104,11 @@ export class DeferredSocket implements DeferredTransport {
 
   destroy(): void {
     this.destroyed = true;
-    this.transport?.destroy?.();
+    const transport = this.transport;
+    if (transport) {
+      if (transport.destroy) transport.destroy();
+      else transport.disconnect?.();
+    }
     for (const { args } of this.pending) this.failAck(args);
     this.pending = [];
   }

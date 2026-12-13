@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# A new push to a PR cancels that PR's older runs. Pushes to main get a unique
+# group (run_id), so main runs are never cancelled or queued behind each other.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -32,6 +38,15 @@ jobs:
 
       - name: Typecheck client
         run: npm run lint
+
+      - name: Dead-code ratchet
+        run: npm run verify:deadcode
+
+      - name: Import boundaries
+        run: npm run verify:import-boundaries
+
+      - name: Connection-truth lint
+        run: npm run lint:connection-truth
 
       - name: Haptic feedback contracts
         run: node scripts/verify-haptics.mjs
@@ -116,11 +131,17 @@ jobs:
           BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-room-workspace.mjs
 
       - name: Nearby opt-in lifecycle
-        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
+        # Prior room suites share one loopback IP. Start this independent
+        # lifecycle with fresh volatile quotas, never weaker Worker limits.
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
 
       - name: Nearby invite acceptance and two-way room
         if: matrix.browsers != 'webkit'
-        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-accept.mjs
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-accept.mjs
 
       - name: Responsive Settings preferences
         run: |

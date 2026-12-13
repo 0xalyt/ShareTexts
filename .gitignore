@@ -52,6 +52,7 @@ audit/
 # one-off probe/capture scripts written while chasing a bug — scratch, not
 # tooling. The named verify-*.mjs gates are the durable checks.
 scripts/_*.mjs
+/scripts/tmp-*.mjs
 
 # Temporary Space dev backend: uploaded content lives here at runtime
 # (devSpaceBackend.ts) — data, never source

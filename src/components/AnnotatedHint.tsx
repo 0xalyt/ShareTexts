@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { cn } from '../lib/utils';
 
 // ---------------------------------------------------------------------------
@@ -50,7 +50,7 @@ export function AnnotatedHint({ children, note, className, noteClassName }: Anno
         {children}
       </span>
       {open && (
-        <motion.span
+        <m.span
           id={id}
           role="tooltip"
           initial={{ opacity: 0, y: 4, scale: 0.97 }}
@@ -67,7 +67,7 @@ export function AnnotatedHint({ children, note, className, noteClassName }: Anno
           )}
         >
           {note}
-        </motion.span>
+        </m.span>
       )}
     </span>
   );

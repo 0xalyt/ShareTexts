@@ -6,10 +6,10 @@
  * the single source for the client and the Node dev backend.
  */
 
-/** Hard maximum lifetime — "up to 7 days" is a product promise AND a cap. */
-export const SPACE_TTL_CAP = 7 * 24 * 60 * 60 * 1000;
+/** Hard maximum lifetime — "up to one month" is a product promise AND a cap. */
+export const SPACE_TTL_CAP = 30 * 24 * 60 * 60 * 1000;
 
-/** The create-flow options, in display order. 6h → 7d. */
+/** The create-flow options, in display order. 6h → 30d. */
 export const SPACE_DURATIONS: number[] = [
   6 * 60 * 60 * 1000,
   12 * 60 * 60 * 1000,
@@ -18,6 +18,9 @@ export const SPACE_DURATIONS: number[] = [
   3 * 24 * 60 * 60 * 1000,
   5 * 24 * 60 * 60 * 1000,
   7 * 24 * 60 * 60 * 1000,
+  14 * 24 * 60 * 60 * 1000,
+  21 * 24 * 60 * 60 * 1000,
+  30 * 24 * 60 * 60 * 1000,
 ];
 
 /** Text items live in metadata (DO state / memory) — bounded. */

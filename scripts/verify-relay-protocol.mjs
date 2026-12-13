@@ -35,7 +35,17 @@ try {
   assert.equal(bytesToUuid(Uint8Array.of(...uuidToBytes(uuid), 1)), uuid);
   assert.throws(() => bytesToUuid(allBytes.subarray(0, 15)), TypeError);
   console.log('PASS hex encoding: all byte values, subviews and UUID framing');
-  const { relayBinaryFrames, RelayBinaryAssembler } = await load('relayBinary');
+  const { relayBinaryFrames, RelayBinaryAssembler, createRelayPacer } = await load('relayBinary');
+  assert.equal(typeof createRelayPacer, 'function', 'relay pacing exposes a testable shared-lane scheduler');
+  const paced = createRelayPacer();
+  assert.equal(paced(0), 0, 'the first relay frame starts immediately');
+  assert.equal(paced(1), 9, 'ordinary relay frames keep a 10 ms lane');
+  assert.equal(paced(11), 9, 'a 1 ms timer overrun must not permanently tax every later frame');
+  const stalledPacer = createRelayPacer();
+  assert.equal(stalledPacer(0), 0);
+  assert.equal(stalledPacer(0), 10);
+  const caughtUp = [stalledPacer(100), stalledPacer(100), stalledPacer(100), stalledPacer(100), stalledPacer(100)];
+  assert.deepEqual(caughtUp, [0, 0, 0, 0, 10], 'a long event-loop stall recovers only a bounded three-frame credit');
   const transport = new CloudflareSocket('http://localhost:8787');
   const received = [];
   transport.on('relay_message', frame => received.push(frame));
@@ -72,7 +82,9 @@ try {
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
   assert.equal(sent.pop(), raw);
   assert.equal(sent.length, 1, 'old Worker receives no target hints');
-  transport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true } }));
+  assert.equal(await transport.relayBinaryFrameLimit(), 126 * 1024, 'an uncapable Worker keeps the legacy fragment budget');
+  transport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, binaryFrameBytes: 132 * 1024 } }));
+  assert.equal(await transport.relayBinaryFrameLimit(), 132 * 1024, 'the Worker frame budget reaches the client');
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
   assert.equal(JSON.parse(sent[1]).event, 'relay_binary_target');
   assert.equal(JSON.parse(sent[1]).payload.to, 'selected-peer');
@@ -80,10 +92,47 @@ try {
   await transport.sendRelay({ roomId: 'room', data: raw });
   assert.equal(sent[3], raw);
   transport.closeWs();
+  assert.equal(await transport.relayBinaryFrameLimit(), 126 * 1024, 'the frame budget resets with the connection');
+  transport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true } }));
+  assert.equal(await transport.relayBinaryFrameLimit(), 132 * 1024, 'binary-target Workers already accept the current encrypted chunk whole');
+  transport.closeWs();
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
   assert.equal(sent[4], raw);
   assert.equal(sent.length, 5, 'target capability must reset on reconnect');
   console.log('PASS relay recipient: targeted text, adjacent binary target hint, unchanged legacy bytes');
+
+  const stickyTransport = new CloudflareSocket('http://localhost:8787');
+  const stickySent = [];
+  stickyTransport.openRoom = async () => ({ readyState: 1, bufferedAmount: 0, send: data => stickySent.push(data) });
+  const hintCount = (fromIndex) => stickySent.slice(fromIndex).filter(frame => {
+    if (typeof frame !== 'string') return false;
+    try { return JSON.parse(frame).event === 'relay_binary_target'; } catch { return false; }
+  }).length;
+  stickyTransport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true } }));
+  let sentFrom = stickySent.length;
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  assert.equal(hintCount(sentFrom), 2, 'a Worker without sticky capability still gets one hint per frame');
+  stickyTransport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, stickyBinaryTargets: true } }));
+  sentFrom = stickySent.length;
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  assert.equal(hintCount(sentFrom), 1, 'sticky-capable relay sends one hint for a contiguous recipient run');
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-two', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-two', data: raw });
+  assert.equal(hintCount(sentFrom), 2, 'switching sticky recipients sends exactly one new hint');
+  await stickyTransport.sendRelay({ roomId: 'room', data: raw });
+  await stickyTransport.sendRelay({ roomId: 'room', data: raw });
+  assert.equal(hintCount(sentFrom), 3, 'returning to broadcast sends exactly one explicit empty target');
+  const broadcastHints = stickySent.slice(sentFrom).filter(frame => typeof frame === 'string').map(frame => JSON.parse(frame));
+  assert.equal(broadcastHints.at(-1).payload.to, null, 'the broadcast transition clears the sticky recipient');
+  stickyTransport.closeWs();
+  stickyTransport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, stickyBinaryTargets: true } }));
+  sentFrom = stickySent.length;
+  await stickyTransport.sendRelay({ roomId: 'room', to: 'peer-one', data: raw });
+  assert.equal(hintCount(sentFrom), 1, 'sticky target memory resets with the room socket');
+  stickyTransport.destroy();
+  console.log('PASS sticky relay recipient: capability-compatible transition hints');
 
   const NativeWebSocket = globalThis.WebSocket;
   const roomSockets = [];
@@ -195,6 +244,16 @@ try {
   }
   console.log('PASS readiness boundary: unloaded and non-lazy transports retain their real connection gate');
 
+  const capableTransport = {
+    connected: true,
+    on() {}, off() {}, emit() {},
+    relayBinaryFrameLimit: () => 132 * 1024,
+  };
+  const capableFacade = new DeferredSocket(async () => () => capableTransport);
+  assert.equal(await capableFacade.relayBinaryFrameLimit(), 132 * 1024, 'the lazy facade forwards the Worker frame budget');
+  capableFacade.destroy();
+  console.log('PASS relay frame budget: lazy transport forwarding');
+
   globalThis.WebSocket = RoomWebSocket;
   const recovery = new CloudflareSocket('http://localhost:8787');
   recovery.classifyFailure = async () => 'offline';
@@ -235,7 +294,7 @@ try {
   let afterStallError;
   let afterStallDelivered = false;
   let disconnected = false;
-  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
+  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 1200 * 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
   const replacementWs = { readyState: 1, bufferedAmount: 0, send() { afterStallDelivered = true; }, close() {} };
   stalled.currentRoom = 'stalled'; stalled.ws = stalledWs;
   stalled.openRoom = async () => stalled.ws ?? (stalled.ws = replacementWs);
@@ -247,9 +306,9 @@ try {
     const stuckFlush = stalled.sendRelay({ roomId: 'stalled', data: raw }).catch(error => { stalledError = error; });
     const followingFlush = stalled.sendRelay({ roomId: 'stalled', data: 'next recipient' }).catch(error => { afterStallError = error; });
     await new Promise(resolve => setImmediate(resolve));
-    flushClock = 20000; stalledWs.bufferedAmount = 512;
+    flushClock = 20000; stalledWs.bufferedAmount = 1190 * 1024;
     await new Promise(resolve => setTimeout(resolve, 15));
-    flushClock = 40000; stalledWs.bufferedAmount = 256;
+    flushClock = 40000; stalledWs.bufferedAmount = 1180 * 1024;
     await new Promise(resolve => setTimeout(resolve, 15));
     assert.equal(stalledError, undefined, 'a slow but draining upload is not limited by a total flush deadline');
     flushClock = 71000;
@@ -266,16 +325,30 @@ try {
   }
   console.log('PASS relay stall recovery: progress extends flush, inactivity replaces socket and unblocks following recipients');
 
+  const burstPressure = new CloudflareSocket('http://localhost:8787');
+  const burstWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 4 * 132 * 1024; } };
+  burstPressure.currentRoom = 'pressure';
+  burstPressure.ws = burstWs;
+  burstPressure.openRoom = async () => burstWs;
+  let burstFlushed = false;
+  const burstFlush = burstPressure.sendRelay({ roomId: 'pressure', data: raw }).then(() => { burstFlushed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  const burstFlushedImmediately = burstFlushed;
+  burstWs.bufferedAmount = 0;
+  await burstFlush;
+  assert.equal(burstFlushedImmediately, true, 'four maximum relay frames must fit inside the bounded native high water');
+  burstPressure.destroy();
+
   const pressure = new CloudflareSocket('http://localhost:8787');
   const pressureFrames = [];
-  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1024; } };
+  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1200 * 1024; } };
   pressure.currentRoom = 'pressure';
   pressure.ws = pressureWs;
   pressure.openRoom = async () => pressureWs;
   let flushed = false;
   const firstFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }).then(() => { flushed = true; });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(flushed, false, 'a relay frame is not flushed while the browser WebSocket still has queued bytes');
+  assert.equal(flushed, false, 'a relay frame is not flushed while the browser WebSocket queue exceeds the bounded relay high water');
   const queuedCancel = new AbortController();
   const cancelledFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }, queuedCancel.signal).catch(error => error);
   const lastFlush = pressure.sendRelay({ roomId: 'pressure', data: raw });
@@ -291,6 +364,15 @@ try {
   await lastFlush;
 
   const pressureKey = await generateKey('pressure-secret');
+  // Encryption + relay queue setup is asynchronous: on a loaded machine the
+  // first frame reaches the fake socket after more than a fixed 25ms sleep.
+  // Poll for the backpressure state instead of racing it.
+  const waitForNativeBuffered = async () => {
+    const deadline = Date.now() + 5000;
+    while (pressureWs.bufferedAmount <= 0 && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  };
   const pressurePeer = new PeerManager('pressure', 'secret', false, pressureKey);
   pressurePeer.peerFileAcks = true;
   pressurePeer.peerRelayFragments = false;
@@ -299,14 +381,14 @@ try {
   globalThis.__relaySocket = pressure;
   const pressureId = crypto.randomUUID();
   const pressureSend = pressurePeer.sendFile(new File(['slow uplink'], 'slow.txt'), pressureId);
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await waitForNativeBuffered();
   assert.ok(pressureWs.bufferedAmount > 0);
   assert.equal(pressureControls.some(packet => packet.type === 'resume_query'), false,
     'the receiver-confirmation deadline must not start behind file bytes still queued on a slow WebSocket');
-  pressureWs.bufferedAmount = 0;
+  pressureWs.bufferedAmount = 256 * 1024;
   await new Promise(resolve => setTimeout(resolve, 25));
   const pressureQuery = pressureControls.find(packet => packet.type === 'resume_query');
-  assert.ok(pressureQuery, 'EOF proof starts once the transport really drains');
+  assert.ok(pressureQuery, 'EOF proof starts once the transport drains inside the bounded relay high water');
   pressurePeer.routeControl({ type: 'ack', transferId: pressureId, received: 1, complete: true, requestId: pressureQuery.requestId });
   await pressureSend;
   pressurePeer.destroy();
@@ -319,7 +401,7 @@ try {
   interruptedPeer.peerRelayFragments = false;
   interruptedPeer.sendControl = async () => {};
   const droppedSend = interruptedPeer.sendFile(new File(['socket closes during native flush'], 'drop.txt'), crypto.randomUUID()).catch(error => error);
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await waitForNativeBuffered();
   assert.ok(pressureWs.bufferedAmount > 0, 'precondition: file frame is waiting on the native socket');
   pressureWs.readyState = 3;
   assert.equal((await droppedSend)?.name, 'TransferInterruptedError', 'a relay disconnect must remain automatically resumable, not become a permanent failure');
@@ -332,7 +414,7 @@ try {
   cancelledPeer.sendControl = async () => {};
   const cancelId = crypto.randomUUID();
   const activeCancel = cancelledPeer.sendFile(new File(['cancel native flush'], 'cancel-native.txt'), cancelId).catch(error => error);
-  await new Promise(resolve => setTimeout(resolve, 25));
+  await waitForNativeBuffered();
   assert.ok(pressureWs.bufferedAmount > 0);
   const beforeCancel = pressureFrames.length;
   cancelledPeer.cancelTransfer(cancelId);
@@ -471,6 +553,31 @@ try {
   assert.ok(globalThis.__relayFrames.every(([, frame]) => frame.data.byteLength <= 126 * 1024));
   delete globalThis.__relayFrames;
   console.log('PASS relay fragmentation: bounded frames, exact out-of-order reassembly, duplicates, empty/legacy, malformed bounds, reset, legacy capability fallback');
+
+  const capableFrames = [];
+  const capableRelaySocket = {
+    connected: true,
+    on() {}, off() {},
+    emit(...args) { capableFrames.push(args); },
+    sendRelay: async payload => { capableFrames.push(['relay_message', payload]); },
+    relayBinaryFrameLimit: () => 132 * 1024,
+  };
+  globalThis.__relaySocket = capableRelaySocket;
+  try {
+    peer.peerRelayFragments = true;
+    await peer.sendRelayBinary(fullPacket.buffer);
+    assert.equal(capableFrames.length, 1, 'a Worker with a large enough frame budget receives the encrypted chunk whole');
+    assert.equal(capableFrames[0][1].data, fullPacket.buffer);
+    capableFrames.length = 0;
+    capableRelaySocket.relayBinaryFrameLimit = () => 126 * 1024;
+    await peer.sendRelayBinary(fullPacket.buffer);
+    assert.equal(capableFrames.length, 3, 'a legacy frame budget still fragments the same packet');
+    assert.ok(capableFrames.every(([, frame]) => frame.data.byteLength <= 126 * 1024));
+  } finally {
+    delete globalThis.__relaySocket;
+  }
+  console.log('PASS relay frame budget: whole encrypted chunks when the Worker allows them, fragmentation preserved for legacy Workers');
+
   const otherSender = new PeerManager('relay-test', 'secret', false, key);
   otherSender.peerRelayFragments = true;
   peer.peerRelayFragments = true;
@@ -608,10 +715,15 @@ try {
     for (const remotelyCancelled of [false, true]) {
       let releaseOpen, closed = 0, removed = 0;
       const diskHandle = { createWritable: () => new Promise(resolve => { releaseOpen = () => resolve({ close: async () => { closed++; } }); }), remove: async () => { removed++; } };
-      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => diskHandle }) } } });
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { storage: { getDirectory: async () => ({ getFileHandle: async () => diskHandle, removeEntry: async () => { removed++; } }) } } });
       const diskReceiver = new PeerManager('disk', 'secret', false, key);
       diskReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
       const diskId = crypto.randomUUID();
+      // Legacy peer (no file-offer consent): without the capability handshake
+      // the expectation is parked in offeredBinaryTransfers forever and the
+      // receive sink never opens — the test would wait on createWritable
+      // indefinitely. A real receiver always learns capabilities first.
+      diskReceiver.routeControl({ type: 'hello', features: [] });
       diskReceiver.expectBinaryTransfer(diskId, 512);
       while (!releaseOpen) await new Promise(resolve => setImmediate(resolve));
       if (remotelyCancelled) diskReceiver.routeControl({ type: 'cancel', transferId: diskId });

@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
     <!-- Primary -->
-    <title>ShareTexts: Share between devices</title>
-    <meta name="description" content="Send text, links, photos, videos and files between devices in your browser. No app or account. Use a room to send now, or a Temporary Space for text and links later." />
+    <title>Share Text, Links & Files Between Devices | ShareTexts</title>
+    <meta name="description" content="Send text, links, photos, and files between your devices in your browser. No app or account needed. Connect with a QR code or a six-digit code." />
     <!-- Vite supplies theme-specific posters from the player's asset source.
          The existing theme bootstrap preloads only the one actually shown. -->
     <meta name="robots" content="index, follow" />
@@ -25,8 +25,9 @@
       html.dark, html.dark body { background: #181818; }
     </style>
 
-    <!-- One efficient Allo cut for text and display, shared with static pages. -->
-    <link rel="preload" as="font" type="font/woff2" href="/fonts/allo-crisp.woff2" crossorigin />
+    <!-- One efficient Allo core cut for text and display; rare extended glyphs
+         fetch the full family on demand through normal font fallback. -->
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/allo-crisp-core.woff2" crossorigin />
     <link rel="stylesheet" href="/typography.css" />
 
     <meta name="mobile-web-app-capable" content="yes" />
@@ -45,8 +46,8 @@
          the URL, so the same path would keep serving the retired card. -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ShareTexts" />
-    <meta property="og:title" content="ShareTexts: Share between devices" />
-    <meta property="og:description" content="Send text, links, photos, videos and files between devices in your browser. No app or account. Use a room to send now, or a Temporary Space for text and links later." />
+    <meta property="og:title" content="Share Text, Links & Files Between Devices | ShareTexts" />
+    <meta property="og:description" content="Send text, links, photos, and files between your devices in your browser. No app or account needed. Connect with a QR code or a six-digit code." />
     <meta property="og:url" content="https://sharetexts.online/" />
     <meta property="og:locale" content="en_US" />
     <meta property="og:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
@@ -60,8 +61,8 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:site" content="@0xalyt" />
     <meta name="twitter:creator" content="@0xalyt" />
-    <meta name="twitter:title" content="ShareTexts: Share between devices" />
-    <meta name="twitter:description" content="Send text, links, photos, videos and files between devices in your browser. No app or account. Use a room to send now, or a Temporary Space for text and links later." />
+    <meta name="twitter:title" content="Share Text, Links & Files Between Devices | ShareTexts" />
+    <meta name="twitter:description" content="Send text, links, photos, and files between your devices in your browser. No app or account needed. Connect with a QR code or a six-digit code." />
     <meta name="twitter:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
     <meta name="twitter:image:src" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
     <meta name="twitter:image:width" content="1200" />
@@ -115,7 +116,7 @@
           "name": "ShareTexts",
           "alternateName": "ShareTexts",
           "url": "https://sharetexts.online/",
-          "description": "Move text, links, photos, and files between any two devices. No app, no account. Pair, send, done. Live rooms for handoffs. Temporary Spaces store text and links for later.",
+          "description": "Move text, links, photos, videos, and files between devices in a browser. No app or account. Live rooms handle present devices; Temporary Spaces are server-backed for later; Hop links your own devices.",
           "applicationCategory": "UtilitiesApplication",
           "operatingSystem": "Any modern browser with WebRTC support",
           "browserRequirements": "Requires a supported browser and an internet connection",
@@ -128,9 +129,11 @@
             "Six-digit live pairing code",
             "QR code pairing",
             "Shareable room links",
-            "Transfer text, links, photos, videos, audio, and any file",
-            "Encrypted peer-to-peer transfers",
-            "Works between iPhone, Android, Windows, macOS, and Linux"
+            "Transfer text, links, photos, videos, audio, and files",
+            "Live transfers encrypted in transit — direct when possible, encrypted relay otherwise",
+            "Temporary Spaces for server-backed text, links, and files for 6 hours to 30 days",
+            "Hop browser-encrypted items up to 190 MiB for linked devices",
+            "Works between iPhone, Android, Windows, macOS, Linux, and ChromeOS"
           ],
           "offers": {
             "@type": "Offer",
@@ -140,6 +143,38 @@
           "publisher": {
             "@id": "https://sharetexts.online/#organization"
           }
+        },
+        {
+          "@type": "FAQPage",
+          "@id": "https://sharetexts.online/#faq",
+          "isPartOf": { "@id": "https://sharetexts.online/#website" },
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "What can I send?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Text, links and any file type, including photos, videos, PDFs and archives. Files keep their original quality." }
+            },
+            {
+              "@type": "Question",
+              "name": "Do both devices need to be online?",
+              "acceptedAnswer": { "@type": "Answer", "text": "For Send and Receive, keep ShareTexts open on both devices. To leave content for later, use a Space instead." }
+            },
+            {
+              "@type": "Question",
+              "name": "Is it free?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes. No account and no subscription. There is nothing to install either." }
+            },
+            {
+              "@type": "Question",
+              "name": "Does my device work?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Any phone, tablet, laptop or desktop with a current Chrome, Edge, Firefox, Safari or Samsung Internet." }
+            },
+            {
+              "@type": "Question",
+              "name": "Is it private and safe?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details." }
+            }
+          ]
         },
         {
           "@type": "WebSite",
@@ -166,12 +201,26 @@
         } catch (e) {
           document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);
         }
+        // A tab that reloads inside a linked room boots straight back into
+        // it, so the placeholder must be room-shaped: a landing skeleton
+        // there is a screen the user never asked for. Same test as
+        // storedRoomWasLinked() in src/lib/session/persistence.ts. Resolve it
+        // before media preload too — a room boot must not spend bandwidth on
+        // a landing poster it will never paint.
+        var resumeShell = false;
+        try {
+          var s = location.pathname === '/' && JSON.parse(localStorage.getItem('sharetext.session.v1') || 'null');
+          resumeShell = !!(s && s.roomId && (s.partnerName || (s.messages && s.messages.length)));
+          if (resumeShell) document.documentElement.classList.add('st-resume');
+        } catch (e) { /* no stored room — the landing skeleton is right */ }
         // Run before React, after resolving the saved theme. Static media
         // preloads alone follow the OS and waste the opposite poster when a
-        // visitor saved an override. Metadata comes from heroFilmAssets.
+        // visitor saved an override. Metadata comes from heroFilmAssets. The
+        // same selected URL is exposed as the shell's background, so the real
+        // film picture is the largest paint instead of a grey placeholder.
         try {
           var film = document.querySelector('meta[name="hero-film-posters"]');
-          if (film) {
+          if (film && !resumeShell) {
             var picture = document.createElement('link');
             picture.rel = 'preload'; picture.as = 'image';
             picture.setAttribute('fetchpriority', 'high');
@@ -180,20 +229,13 @@
               var theme = document.documentElement.classList.contains('dark') ? 'data-dark' : 'data-light';
               var poster = film.getAttribute(theme + (filmViewport.matches ? '-mobile' : ''));
               if (picture.getAttribute('href') !== poster) picture.setAttribute('href', poster);
+              document.documentElement.style.setProperty('--st-boot-poster', 'url("' + poster + '")');
             };
             syncFilmPoster(); document.head.appendChild(picture);
             new MutationObserver(syncFilmPoster).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
             filmViewport.addEventListener('change', syncFilmPoster);
           }
         } catch (e) { /* a preload must never block app boot */ }
-        // A tab that reloads inside a linked room boots straight back into
-        // it, so the placeholder must be room-shaped: a landing skeleton
-        // there is a screen the user never asked for. Same test as
-        // storedRoomWasLinked() in src/lib/session/persistence.ts.
-        try {
-          var s = location.pathname === '/' && JSON.parse(localStorage.getItem('sharetext.session.v1') || 'null');
-          if (s && s.roomId && (s.partnerName || (s.messages && s.messages.length))) document.documentElement.classList.add('st-resume');
-        } catch (e) { /* no stored room — the landing skeleton is right */ }
         // Slow-boot honesty (mirrors the in-app connecting screen): an 8s boot
         // is NOT normal — say so instead of shimmering forever. Folded into
         // this whitelisted script so the strict CSP keeps exactly ONE inline
@@ -210,12 +252,15 @@
   <body>
     <div id="root">
       <!-- Keep this document-only shell aligned with landing-page.css and
-           hero-film.css: header, centered intro, actions and film. Secondary
-           tools now follow the proof/browser sections, not the hero.
-           Hold the first viewport before any JavaScript or app CSS arrives. -->
+           hero-film.css: header, centered intro, Nearby, actions, tools and
+           film. Hold the first viewport before any JavaScript or app CSS
+           arrives. -->
       <div id="loading-shell">
         <style>
           #loading-shell {
+            position: fixed;
+            inset: 0;
+            z-index: 80;
             min-height: 100dvh;
             display: block;
             background: #fbfbfd;
@@ -225,6 +270,7 @@
             scrollbar-gutter: stable;
             scrollbar-width: none;
           }
+          #loading-shell { transition: opacity 150ms cubic-bezier(0.32, 0.72, 0, 1); }
           #loading-shell.fade-out { opacity: 0; }
           html.dark #loading-shell { background: #181818; }
           #loading-shell *, #loading-shell *::after { box-sizing: border-box; }
@@ -248,33 +294,43 @@
             border-radius: 8px;
           }
           html.dark #loading-shell .st-sk { background: rgba(255, 255, 255, 0.08); }
-          /* Only the film sweeps; text and controls stay quiet. */
-          #loading-shell .st-sk--picture::after {
-            content: '';
-            position: absolute;
-            inset: 0;
-            transform: translateX(-100%);
-            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
-            animation: st-sk-shimmer 1.45s cubic-bezier(0.4, 0, 0.6, 1) 3;
-          }
-          html.dark #loading-shell .st-sk::after {
-            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.07), transparent);
-          }
-          @keyframes st-sk-shimmer { 100% { transform: translateX(100%); } }
           #loading-shell .st-sk--mark { width: 36px; height: 36px; border-radius: 12px; }
           #loading-shell .st-sk--wordmark { width: 92px; height: 20px; }
           #loading-shell .st-sk--tools { width: 82px; height: 44px; border-radius: 999px; }
           #loading-shell .st-sk--theme { width: 40px; height: 40px; border-radius: 50%; }
-          #loading-shell .st-skel__heading { width: 100%; max-width: 740px; height: 2.2em; display: flex; flex-direction: column; align-items: center; justify-content: space-around; font-size: clamp(34px, 8.8vw, 46px); }
-          #loading-shell .st-sk--h1 { height: .8em; width: 60%; }
-          #loading-shell .st-sk--h1:last-child { width: 84%; }
+          #loading-shell .st-skel__heading { width: 100%; max-width: 740px; font-size: clamp(34px, 8.8vw, 46px); line-height: 1.1; }
+          /* Measure two real inline boxes instead of approximating them as
+             2.2em. Chromium rounds text line boxes inside inline layout;
+             a hidden measuring glyph follows the same rounding exactly, so
+             shell and hydrated hero occupy the same fractional pixel. */
+          #loading-shell .st-sk--hline { position: relative; text-align: center; }
+          #loading-shell .st-sk--measure { visibility: hidden; white-space: nowrap; }
+          #loading-shell .st-sk--h1 { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); height: .8em; width: 60%; }
+          #loading-shell .st-sk--hline:last-child .st-sk--h1 { width: 84%; }
           #loading-shell .st-skel__lede { width: 100%; max-width: 482px; height: 3.1em; font-size: 17px; margin-top: 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
           #loading-shell .st-sk--line { width: 90%; height: 12px; border-radius: 999px; }
           #loading-shell .st-sk--line:last-child { width: 58%; }
           #loading-shell .st-sk--btn { height: 56px; border-radius: 12px; }
+          #loading-shell .st-skel__nearby { width: 100%; max-width: 480px; height: 128px; margin-top: 24px; padding-top: 17px; align-self: center; }
+          #loading-shell .st-sk--nearby { width: 248px; max-width: 80%; height: 44px; margin-inline: auto; border-radius: 12px; }
+          #loading-shell .st-sk--nearby-line { width: 90%; height: 12px; margin: 17px auto 0; border-radius: 999px; }
           #loading-shell .st-skel__btns { width: 100%; max-width: 480px; display: grid; gap: 12px; margin-top: 24px; grid-template-columns: 1fr 1fr; }
+          #loading-shell .st-sk--qr { display: none; width: 88px; height: 88px; border-radius: 10px; }
+          #loading-shell .st-skel__toolsrow { width: 100%; max-width: 480px; height: 44px; margin-top: 16px; align-self: center; }
+          #loading-shell .st-sk--toolsrow { width: 90%; height: 44px; margin-inline: auto; border-radius: 12px; }
           #loading-shell .st-skel__film { width: 100%; margin-block: 40px 8px; overflow: hidden; border: 1px solid transparent; border-radius: 12px; }
-          #loading-shell .st-sk--picture { aspect-ratio: 4 / 3; border-radius: 0; }
+          #loading-shell .st-sk--picture {
+            aspect-ratio: 4 / 3;
+            border-radius: 0;
+            background-image: var(--st-boot-poster, none);
+            background-position: center;
+            background-repeat: no-repeat;
+            background-size: 100% 100%;
+          }
+          @media (min-width: 480px) {
+            #loading-shell .st-skel__lede { height: 1.55em; }
+            #loading-shell .st-sk--line:last-child { display: none; }
+          }
           @media (min-width: 640px) {
             #loading-shell .st-skel__header, #loading-shell .st-skel__main { padding-inline: 24px; }
             #loading-shell .st-skel__main { padding-top: 32px; }
@@ -282,8 +338,6 @@
             #loading-shell .st-sk--wordmark { width: 120px; height: 24px; }
             #loading-shell .st-sk--tools { width: 184px; }
             #loading-shell .st-sk--picture { aspect-ratio: 16 / 9; }
-            #loading-shell .st-skel__lede { height: 1.55em; }
-            #loading-shell .st-sk--line:last-child { display: none; }
           }
           @media (min-width: 768px) {
             #loading-shell { scrollbar-width: auto; }
@@ -294,11 +348,15 @@
           @media (min-width: 768px) and (hover: hover) and (pointer: fine) {
             #loading-shell { scrollbar-width: thin; scrollbar-color: rgba(29, 29, 31, .1) transparent; }
           }
+          @media (min-width: 1024px) and (pointer: fine) {
+            #loading-shell .st-skel__btns { max-width: 704px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 224px; align-items: center; }
+            #loading-shell .st-sk--qr { display: block; margin-inline-start: 28px; }
+          }
           @media (min-width: 1024px) {
             #loading-shell .st-skel__header, #loading-shell .st-skel__main { padding-inline: 32px; }
             #loading-shell .st-skel__intro { max-width: none; }
             #loading-shell .st-skel__heading { font-size: 60px; }
-            #loading-shell .st-sk--h1:first-child { width: 56%; }
+            #loading-shell .st-sk--hline:first-child .st-sk--h1 { width: 56%; }
             #loading-shell .st-skel__main { padding-bottom: 64px; }
             #loading-shell .st-sk--btn { height: 64px; }
             #loading-shell .st-skel__film { margin-top: 32px; }
@@ -341,9 +399,6 @@
             letter-spacing: -0.01em;
           }
           html.dark #loading-shell .st-note { color: #a1a1a6; background: #181818; border-color: rgba(255, 255, 255, 0.12); }
-          @media (prefers-reduced-motion: reduce) {
-            #loading-shell .st-sk::after { animation: none; opacity: 0; }
-          }
           /* Room resume: the same three regions as SkeletonScreen's room
              variant (device bar, message column, composer), so shell →
              skeleton → room replaces blocks in place. */
@@ -373,16 +428,24 @@
           <div class="st-skel__main">
             <div class="st-skel__intro">
               <div class="st-skel__heading">
-                <div class="st-sk st-sk--h1"></div>
-                <div class="st-sk st-sk--h1"></div>
+                <div class="st-sk--hline"><span class="st-sk--measure">x</span><div class="st-sk st-sk--h1"></div></div>
+                <div class="st-sk--hline"><span class="st-sk--measure">x</span><div class="st-sk st-sk--h1"></div></div>
               </div>
               <div class="st-skel__lede">
                 <div class="st-sk st-sk--line"></div>
                 <div class="st-sk st-sk--line"></div>
               </div>
+              <div class="st-skel__nearby">
+                <div class="st-sk st-sk--nearby"></div>
+                <div class="st-sk st-sk--nearby-line"></div>
+              </div>
               <div class="st-skel__btns">
                 <div class="st-sk st-sk--btn"></div>
                 <div class="st-sk st-sk--btn"></div>
+                <div class="st-sk st-sk--qr"></div>
+              </div>
+              <div class="st-skel__toolsrow">
+                <div class="st-sk st-sk--toolsrow"></div>
               </div>
               <div class="st-skel__film">
                 <div class="st-sk st-sk--picture"></div>
@@ -420,6 +483,7 @@
            app replaces this whole block on boot. -->
       <noscript>
         <style>
+          #loading-shell { display: none !important; }
           .st-ns-head { max-width: 720px; margin: 0 auto; padding: 20px 24px 8px;
             font-family: var(--st-font-sans); }
           .st-ns-head a { display: inline-flex; align-items: center; gap: 8px;
@@ -435,7 +499,7 @@
           .st-ns h3 { font-size: 15px; font-weight: 600; margin: 16px 0 4px; }
           .st-ns p, .st-ns li { font-size: 15px; line-height: 1.65; color: #3d3d3d; }
           .st-ns p { margin: 0 0 10px; }
-          .st-ns a { color: #c04b09; }
+          .st-ns a { color: #c04b09; padding: 4px 0; }
         </style>
         <!-- Landmarks live here so the pre-hydration document is still an
              outline (header + main + one H1) for crawlers and no-JS
@@ -444,8 +508,8 @@
           <a href="/"><img src="/brand/logo-glyph-orange.webp" alt="" aria-hidden="true" />ShareTexts</a>
         </header>
         <main class="st-ns">
-          <h1>Move anything between your devices.</h1>
-          <p>ShareTexts sends text, links, photos, videos, and files directly between any two
+          <h1>Send anything to your other device.</h1>
+          <p>ShareTexts sends text, links, photos, videos, and files between any two
             devices — phone to PC, iPhone to Windows — straight from your browser. No app, no
             account, no cable.</p>
           <h2>How ShareTexts works</h2>
@@ -453,32 +517,41 @@
             <li><strong>Open</strong> sharetexts.online on both devices — in the browser. Nothing to install.</li>
             <li><strong>Find your other device.</strong> On the device you want to send to, turn on Nearby for 10 minutes — it then appears on devices on the same network. Or connect with a six-digit code, a QR code, or a share link.</li>
             <li><strong>Connect with one tap.</strong> The connection is encrypted in transit.</li>
-            <li><strong>Send anything</strong> — text, links, photos, videos, audio, any file. It moves directly between the two devices.</li>
+            <li><strong>Send anything</strong> — text, links, photos, videos, audio, any file, arriving as the original bytes.</li>
             <li><strong>Receive it on the other device</strong> — then close the room. Copies you save remain on your device.</li>
           </ol>
+          <h2>Exact sharing modes and limits</h2>
+          <ul>
+            <li><strong>Live rooms:</strong> both devices need internet access and an open browser tab at the same time. Practical file size depends on the browser, device memory, available storage, and connection. There is no server-side message history to reopen.</li>
+            <li><strong>Temporary Spaces:</strong> the server stores text, links, and files for 6 hours to 30 days, or until the creator closes the space. Text items can be up to 512 KiB; built-in file uploads can be up to 90 MiB each.</li>
+            <li><strong>Hop:</strong> link your own devices and compare the four emoji before approving. Browser-encrypted items can wait up to 30 days, and each item can be up to 190 MiB.</li>
+            <li><strong>Saved Items:</strong> explicit copies stay in the browser where you save them. They do not sync and have no automatic expiry.</li>
+          </ul>
+          <p>Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data.</p>
           <h2>Frequently asked questions</h2>
-          <h3>What is ShareTexts?</h3>
-          <p>ShareTexts is a temporary bridge between two devices. Move text, links, photos, videos, and files directly from one screen to another. No app, no account. Live rooms for handoffs; Temporary Spaces store content for later. Saved items stay in your browser.</p>
-          <h3>Do I need to install an app or create an account?</h3>
-          <p>No. ShareTexts runs in the browser — no app, no account, nothing to install. It works between an iPhone and a Windows PC, or any two devices with a modern browser.</p>
           <h3>What can I send?</h3>
-          <p>Text, links, photos, videos, audio, documents — any file type, transferred as the original bytes. Transfers are encrypted in transit. Live-room content is not stored server-side. Temporary Spaces store text and links until closed or expired; saved items stay in your browser.</p>
+          <p>Text, links and any file type, including photos, videos, PDFs and archives. Files keep their original quality.</p>
+          <h3>Do both devices need to be online?</h3>
+          <p>For Send and Receive, keep ShareTexts open on both devices. To leave content for later, use a Space instead.</p>
+          <h3>Is it free?</h3>
+          <p>Yes. No account and no subscription. There is nothing to install either.</p>
+          <h3>Does my device work?</h3>
+          <p>Any phone, tablet, laptop or desktop with a current Chrome, Edge, Firefox, Safari or Samsung Internet.</p>
+          <h3>Is it private and safe?</h3>
+          <p>Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details.</p>
           <h3>How do devices find each other?</h3>
           <p>Four ways: Nearby (turn it on, on the device you want to send to, for 10 minutes — it then appears on devices on the same network), a six-digit code, a QR code, or a share link. The code, QR, and link work over any internet connection.</p>
           <h3>Is device discovery private?</h3>
           <p>Yes. Your device appears only when you turn Nearby on, for 10 minutes at a time, and only to devices on the same network. Those devices see a coarse label like “iPhone · Safari” — never your IP, accounts, or any permanent identifier.</p>
-          <h3>Is ShareTexts private?</h3>
-          <p>Live rooms encrypt transfers in transit, using a direct connection when available or an encrypted relay. The service issues room secrets; this is not a zero-knowledge system. Temporary Spaces store content until closed or expired; saved items stay in your browser.</p>
-          <h3>What happens if my internet drops mid-transfer?</h3>
-          <p>ShareTexts tells you whether the transfer can be retried. For large files, a stable connection is recommended.</p>
-          <h3>Can I use ShareTexts between an iPhone and an Android phone?</h3>
-          <p>Yes. ShareTexts works between any two devices with a modern browser — iPhone to Android, Android to Windows, iPhone to Mac.</p>
           <h3>What is a Temporary Space?</h3>
-          <p>A Temporary Space is a shared shelf that lives for a set time — 6 hours up to 7 days. You create it, get an 8-character space code, and share that code instead of files. Anyone with the code can add text and links, and everyone in the space sees them. When the time is up, the space closes and the content is deleted.</p>
+          <p>A Temporary Space is a shared shelf that lives for a set time — 6 hours up to 30 days. You create it, get an 8-character space code, and share that code instead of files. Anyone with the code can add text, links, and files while file storage is enabled, and everyone in the space sees them. When the time is up, the space closes, access ends, and server content enters deletion.</p>
           <h3>How do I join a Temporary Space with a code?</h3>
           <p>Open sharetexts.online/space/join, enter the 8-character code the creator gave you, and tap Join space. You can also paste a full space link — it carries the same access. Both the code and the link stop working when the space closes.</p>
           <h2>More</h2>
-          <p><a href="/docs">Docs</a> · <a href="/guides">Guides</a> · <a href="/about">About</a> ·
+          <p><a href="/docs">Docs</a> · <a href="/guides">Guides</a> · <a href="/iphone-to-windows">iPhone to Windows</a> ·
+            <a href="/windows-to-iphone">Windows to iPhone</a> · <a href="/phone-to-laptop-without-cable">Phone to laptop</a> ·
+            <a href="/guides/send-text-between-devices.html">Send text between devices</a> · <a href="/snapdrop-alternative">Snapdrop alternatives</a> ·
+            <a href="/guides/security.html">Security and exact limits</a> · <a href="/about">About</a> ·
             <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> ·
             <a href="https://x.com/0xalyt" rel="noopener">x.com/0xalyt</a></p>
         </main>

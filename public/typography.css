@@ -2,7 +2,7 @@
    Rebuild the crisp text and symbol cuts: python3 scripts/build-allo-fonts.py.
    Keep one definition for the app, static guides and no-JavaScript shells. */
 :root {
-  --st-font-sans: "Allo", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --st-font-sans: "Allo", "Allo Full", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-optical-sizing: auto;
   /* Explicit roles also work in WebKit versions that ignore automatic opsz. */
   font-variation-settings: "opsz" 16;
@@ -12,6 +12,17 @@
 }
 @font-face {
   font-family: "Allo";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/allo-crisp-core.woff2") format("woff2");
+}
+/* Rare Latin extensions, currency/letterlike forms and user text outside the
+   exact core subset keep the complete variable font. A separate family makes
+   this ordinary per-character font fallback: the browser downloads the file
+   only when a painted glyph is absent from core Allo, never with first paint. */
+@font-face {
+  font-family: "Allo Full";
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;

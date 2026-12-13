@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, QrCode } from 'lucide-react';
 import { OtpInput } from '../spaceui/OtpInput';
+import { QuickShareBridgeCard } from '../QuickShareBridgeCard';
 import { haptic } from '../../lib/haptics';
 import { useI18n } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
@@ -93,10 +94,13 @@ export function ReceiveScreen({
      problem — the code may be perfect — so focus stays on the button that
      retries it and we do not pretend the input is what is broken. */
   const fieldRef = useRef<HTMLDivElement>(null);
+  const focusCodeInput = useCallback(() => {
+    fieldRef.current?.querySelector<HTMLInputElement>('[data-slot="otp-input-slot"]:not([tabindex="-1"])')?.focus();
+  }, []);
   useEffect(() => {
     if (!error || error.kind === 'offline') return;
-    fieldRef.current?.querySelector<HTMLInputElement>('input')?.focus();
-  }, [error]);
+    focusCodeInput();
+  }, [error, focusCodeInput]);
 
   return (
     <div
@@ -123,8 +127,9 @@ export function ReceiveScreen({
             // A label that cannot be clicked is a lost hit area. Six cells look
             // tappable, the words above them are the biggest thing on the
             // screen, and people reach for the words. htmlFor cannot point at a
-            // group of inputs, so the label forwards focus to the first cell.
-            onClick={() => fieldRef.current?.querySelector('input')?.focus()}
+            // group of inputs, so the label forwards focus to the group's
+            // roving tab stop.
+            onClick={focusCodeInput}
             className="mb-2 block cursor-text text-[13px] font-medium text-apple-ink-muted dark:text-white/70 [@media(max-height:520px)]:mb-1"
           >
             {t('receive.codeLabel')}
@@ -177,6 +182,7 @@ export function ReceiveScreen({
             whole — the field's own auto-submit is the fast path, this is the
             explicable one. While joining, the label stays in place. */}
         {error?.kind === 'offline' ? <button
+          type="button"
           onClick={submit}
           disabled={!full || isJoining || accepted}
           aria-busy={isJoining || undefined}
@@ -203,12 +209,13 @@ export function ReceiveScreen({
               setPasteError(false);
               handleChange(text);
               onComplete(text);
-            } catch { setPasteError(true); fieldRef.current?.querySelector('input')?.focus(); }
+            } catch { setPasteError(true); focusCodeInput(); }
           }}
         >{isJoining ? t('receive.joining') : t('receive.paste')}</button>}
         {pasteError && <p role="status" className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/70">{t('receive.pasteHint')}</p>}
 
         <button
+          type="button"
           onClick={onScan}
           disabled={isJoining || accepted}
           className="press mt-4 w-full min-h-[48px] flex items-center justify-center gap-2 rounded-full bg-white dark:bg-white/[0.06] border border-apple-divider/60 dark:border-white/10 text-[15px] font-medium text-apple-ink dark:text-white"
@@ -216,6 +223,10 @@ export function ReceiveScreen({
         >
           <QrCode className="w-4 h-4 text-apple-ink-muted dark:text-white/70" aria-hidden /> {t('receive.scan')}
         </button>
+
+        <div className="mt-5 border-t border-apple-divider/70 pt-4 dark:border-white/[0.08]">
+          <QuickShareBridgeCard />
+        </div>
 
         {accepted && <p role="status" className="sr-only">{t('code.accepted')}</p>}
       </div>

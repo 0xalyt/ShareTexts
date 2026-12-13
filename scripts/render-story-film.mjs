@@ -111,8 +111,8 @@ try {
   };
   for (const t of probes) await capture(t, `probe-${t}.jpg`);
   await capture(vertical ? 1 : 13, 'poster-source.jpg');
-  ffmpeg(['-i', path.join(out, 'poster-source.jpg'), '-vf', `scale=${size}`, '-q:v', '4', '-frames:v', '1', path.join(web, `sharetexts-${family}-poster.jpg`)]);
-  if (statSync(path.join(web, `sharetexts-${family}-poster.jpg`)).size > 150_000) throw Error('Poster exceeds 150 KB budget');
+  ffmpeg(['-i', path.join(out, 'poster-source.jpg'), '-vf', `scale=${size}`, '-frames:v', '1', '-c:v', 'libwebp', '-quality', '78', '-compression_level', '6', path.join(web, `sharetexts-${family}-poster.webp`)]);
+  if (statSync(path.join(web, `sharetexts-${family}-poster.webp`)).size > 80_000) throw Error('Poster exceeds 80 KB budget');
   if (mode === 'render') {
     for (let i = 0; i < duration * fps; i++) {
       const file = `f${String(i).padStart(5, '0')}.jpg`;

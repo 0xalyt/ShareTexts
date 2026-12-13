@@ -1,11 +1,12 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { animate, motion, useIsPresent, type DOMKeyframesDefinition } from 'motion/react';
+import { m, useIsPresent, type DOMKeyframesDefinition } from 'motion/react';
+import { animateWhenReady } from '../../lib/motionFeatureLoader';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { usePointerMotionIntent } from '../../lib/motionIntent';
 
 /** Structural motion belongs to the opening action, not a later pointer
  * event. Exiting surfaces may remain visible, but never own input or focus. */
-export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentProps<typeof motion.div>>(
+export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentProps<typeof m.div>>(
   function MotionSurface({ style, initial, exit, transition, ...props }, ref) {
     const present = useIsPresent();
     const reduced = useMotionPreference();
@@ -21,11 +22,11 @@ export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentPro
       // Changing a transition doesn't interrupt an already-running animation
       // whose target is unchanged. Settle that same visual element explicitly.
       if (becameQuiet && present && element.current && props.animate && typeof props.animate === 'object' && !Array.isArray(props.animate) && !('start' in props.animate)) {
-        animate(element.current, props.animate as DOMKeyframesDefinition, { duration: 0 }).complete();
+        animateWhenReady(element.current, props.animate as DOMKeyframesDefinition, { duration: 0 }).complete();
       }
     }, [quiet, present, props.animate]);
     return (
-      <motion.div
+      <m.div
         {...props}
         ref={element}
         data-motion-entry={pointerEntry ? 'pointer' : 'quiet'}

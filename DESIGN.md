@@ -245,8 +245,8 @@ softened.
 - **Hero-film budget** (the cinematic brief in
   `docs/design-playbook/PROMPTS.md` §5): a 15–25 s silent film, up to 60 fps,
   with synchronized light/dark and phone/desktop cuts. Each inline H.264 MP4
-  must be **less than 3,000,000 bytes**; each JPEG poster at most **150,000
-  bytes**. One selected movie plus its poster is therefore under 3,150,000
+  must be **less than 3,000,000 bytes**; each WebP poster at most **80,000
+  bytes**. One selected movie plus its poster is therefore under 3,080,000
   bytes, not the sum of every alternative on disk. `npm run verify:bundle`
   enforces those limits on the actual build and every selectable family.
   A first visit preloads only the matching theme/framing poster, never an

@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '../../lib/i18n';
 import type { ComponentProps, KeyboardEvent } from 'react';
 import { Slot } from '@radix-ui/react-slot';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { hapticTick } from '../../lib/haptics';
@@ -123,6 +123,9 @@ export interface EmojiReactionProps extends Omit<ComponentProps<'div'>, 'onReact
   /** Accessibility label for each palette option (defaults to the emoji
    *  name, spaced). Callers pass a localized "React with …" sentence. */
   optionLabel?: (name: string) => string;
+  /** tabIndex for the trigger button — message rows pass −1 while their row
+   *  is not the thread's active tab stop (roving tabindex). */
+  triggerTabIndex?: number;
 }
 
 export function EmojiReaction({
@@ -135,6 +138,7 @@ export function EmojiReaction({
   children,
   triggerLabel,
   optionLabel,
+  triggerTabIndex,
   ...props
 }: EmojiReactionProps) {
   const { t } = useI18n();
@@ -362,7 +366,7 @@ export function EmojiReaction({
                 )}
               >
                 {emojis.map((name, i) => (
-                  <motion.button
+                  <m.button
                     key={`${name}-${i}`}
                     ref={(node) => {
                       itemRefs.current[i] = node;
@@ -394,7 +398,7 @@ export function EmojiReaction({
                     whileTap={reduced ? undefined : { scale: 0.97 }}
                   >
                     <Emoji id={name} size={s.emoji} className="max-w-none" />
-                  </motion.button>
+                  </m.button>
                 ))}
               </div>
 
@@ -421,14 +425,15 @@ export function EmojiReaction({
         <Trigger
           ref={setTriggerRef}
           type={asChild ? undefined : 'button'}
+          tabIndex={triggerTabIndex}
           aria-haspopup="true"
           aria-expanded={open}
           aria-label={
             triggerLabel
               ? triggerLabel
               : open
-                ? 'Close reactions'
-                : 'Add a reaction'
+                ? t('msg.closeReactions')
+                : t('msg.addReaction')
           }
           data-testid="add-reaction"
           onPointerDown={onTriggerPointerDown}

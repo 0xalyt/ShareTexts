@@ -134,9 +134,9 @@ const HELPERS = () => {
   out('landing: live regions carry text', live > 0, `${live} non-empty`);
 
   // INP: tap → first visual mutation of the create-space sheet.
-  // Since §18 the entry is two steps: the Home row opens the Space chooser,
-  // then its Create row opens the create sheet. Both hops are user-visible,
-  // so both are measured against the same 300 ms budget.
+  // Open the grouped home tools first, then measure the Space chooser
+  // and its Create action against the same 300 ms budget.
+  await page.getByTestId('home-tools-toggle').click();
   const spaceRow = page.getByTestId('home-space');
   if (await spaceRow.count()) {
     const rowMs = await page.evaluate(() => new Promise(res => {

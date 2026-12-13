@@ -3,233 +3,135 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>iPhone to Windows: send a file in about 20 seconds</title>
-  <meta name="description" content="Send photos and files from an iPhone to a Windows PC in the browser. No iTunes, no cable, no app. Both devices show a code; the file arrives encrypted." />
+  <title>How to send files from iPhone to Windows in a browser</title>
+  <meta name="description" content="Send photos, videos, links, and files from an iPhone to a Windows PC with a browser, QR code, or six-digit code. No app, cable, account, or iTunes." />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://sharetexts.online/iphone-to-windows" />
   <meta property="og:type" content="article" />
   <meta property="og:site_name" content="ShareTexts" />
-  <meta property="og:title" content="iPhone to Windows: send a file in about 20 seconds" />
-  <meta property="og:description" content="Send photos and files from an iPhone to a Windows PC in the browser. No iTunes, no cable, no app. Both devices show a code; the file arrives encrypted." />
+  <meta property="og:title" content="How to send files from iPhone to Windows in a browser" />
+  <meta property="og:description" content="Send photos, videos, links, and files from an iPhone to a Windows PC with a browser, QR code, or six-digit code. No app, cable, account, or iTunes." />
   <meta property="og:url" content="https://sharetexts.online/iphone-to-windows" />
   <meta property="og:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:type" content="image/jpeg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="iPhone to Windows: send a file in about 20 seconds" />
-  <meta name="twitter:description" content="Send photos and files from an iPhone to a Windows PC in the browser. No iTunes, no cable, no app. Both devices show a code; the file arrives encrypted." />
+  <meta name="twitter:title" content="How to send files from iPhone to Windows in a browser" />
+  <meta name="twitter:description" content="Send photos, videos, links, and files from an iPhone to a Windows PC with a browser, QR code, or six-digit code. No app, cable, account, or iTunes." />
   <meta name="twitter:image" content="https://sharetexts.online/og/sharetext-og-icon-v6.jpg" />
-  
-    <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
+  <link rel="icon" href="/favicon.ico?v=22" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png?v=21" />
-  <style>
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; color: #1d1d1f; background: #ffffff; line-height: 1.6; -webkit-font-smoothing: antialiased; }
-    @media (prefers-color-scheme: dark) { body { color: #e4e4e4; background: #181818; } .card { background: #262626 !important; border-color: rgba(228,228,228,.1) !important; } .muted { color: rgba(228,228,228,.55) !important; } .accent { color: #fb9243 !important; } .callout { background: rgba(240,100,19,.08) !important; border-color: rgba(251,146,67,.2) !important; } nav, header, .related-links a { border-color: rgba(228,228,228,.08) !important; } .related-links a { background: #262626; color: #e4e4e4; } }
-    .container { max-width: 720px; margin: 0 auto; padding: 0 24px; }
-    header { border-bottom: 1px solid rgba(29,29,31,.08); padding: 16px 24px; position: sticky; top: 0; background: rgba(251,251,253,.92); backdrop-filter: blur(12px); z-index: 40; }
-    @media (prefers-color-scheme: dark) { header { background: rgba(24,24,24,.92); } }
-    .hdr-inner { max-width: 720px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
-    .hdr-inner svg { width: 20px; height: 20px; }
-    .hdr-inner span { font-size: 15px; font-weight: 600; letter-spacing: -.02em; }
-    .back { font-size: 13px; font-weight: 500; color: #6e6e73; text-decoration: none; margin-left: auto; }
-    .back:hover { color: #1d1d1f; }
-    article { padding: 48px 0 80px; }
-    h1 { font-size: 32px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; margin-bottom: 12px; }
-    .subtitle { font-size: 17px; color: #6e6e73; max-width: 560px; margin-bottom: 32px; }
-    h2 { font-size: 22px; font-weight: 600; letter-spacing: -.02em; margin: 40px 0 16px; }
-    p { margin-bottom: 16px; font-size: 16px; }
-    .muted { color: #6e6e73; }
-    .accent { color: #f06413; }
-    .steps { counter-reset: step; list-style: none; padding: 0; }
-    .steps li { counter-increment: step; display: flex; gap: 16px; margin-bottom: 24px; align-items: flex-start; }
-    .steps li::before { content: counter(step); min-width: 36px; height: 36px; border-radius: 50%; background: rgba(240,100,19,.08); color: #f06413; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .steps li h3 { margin: 0 0 4px; font-size: 16px; }
-    .steps li p { margin: 0; font-size: 15px; color: #6e6e73; }
-    .callout { background: rgba(240,100,19,.04); border: 1px solid rgba(240,100,19,.12); border-radius: 12px; padding: 16px 20px; margin: 24px 0; }
-    .callout p { margin: 0; font-size: 15px; }
-    .cta { display: inline-flex; align-items: center; gap: 8px; background: #f06413; color: #fff; padding: 14px 28px; border-radius: 12px; font-size: 15px; font-weight: 600; text-decoration: none; transition: background .15s; margin: 16px 0; }
-    .cta:hover { background: #d9560e; }
-    ul { padding-left: 20px; margin-bottom: 16px; }
-    li { margin-bottom: 8px; font-size: 15px; }
-    .related { margin-top: 48px; padding-top: 32px; border-top: 1px solid rgba(29,29,31,.08); }
-    .related h2 { margin-top: 0; }
-    .related-links { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .related-links a { display: block; padding: 14px 18px; background: #ffffff; border: 1px solid rgba(29,29,31,.06); border-radius: 12px; text-decoration: none; font-size: 14px; font-weight: 500; color: #1d1d1f; transition: all .15s; }
-    .related-links a:hover { border-color: #f06413; transform: translateY(-1px); }
-    footer { border-top: 1px solid rgba(29,29,31,.08); padding: 24px; text-align: center; font-size: 13px; color: #6e6e73; }
-    @media (max-width: 600px) { h1 { font-size: 26px; } h2 { font-size: 20px; } .related-links { grid-template-columns: 1fr; } }
-      /* ── Tap targets (40px, both axes) ────────────────────────────────────────────────────────
-       Every link clears 40px in BOTH dimensions, and no line moves:
-       · A link inside prose or a footer sentence grows its hit box with
-         vertical padding only. Vertical padding on an inline element expands
-         the clickable area but does NOT affect the line box, so the
-         paragraph keeps its rhythm and the page does not reflow.
-       · The header's back link is a flex item, so it takes min-height plus a
-         matching negative vertical margin: the target is 40px tall while the
-         row keeps the height it always had. */
-    .back { display: inline-flex; align-items: center; min-height: 40px; margin: -10px -6px -10px 0; }
-    article p a, article li a, article .callout a,
-    .steps a, footer p a, .footer p a { padding: 11px 0; }
-</style>
-<style>
-    /* st-crumb — injected by scripts/seo-harden.mjs (idempotent). */
-    .st-crumb { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin: 0 0 4px; }
-    .st-crumb a { display: inline-flex; align-items: center; min-height: 40px; color: var(--brand, #d9560e); text-decoration: none; font-weight: 500; }
-    .st-crumb a:hover { text-decoration: underline; }
-    .st-crumb [aria-current] { display: inline-flex; align-items: center; min-height: 40px; color: var(--text-secondary, #6e6e73); }
-    html.dark .st-crumb [aria-current] { color: #888888; }
-    @media (prefers-color-scheme: dark) { html:not(.light):not(.dark) .st-crumb [aria-current] { color: #888888; } }
-  </style>
-  
-  
-
-  <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "BreadcrumbList",
-      "itemListElement": [
-        {
-          "@type": "ListItem",
-          "position": 1,
-          "name": "ShareTexts",
-          "item": "https://sharetexts.online/"
-        },
-        {
-          "@type": "ListItem",
-          "position": 2,
-          "name": "Guides",
-          "item": "https://sharetexts.online/guides"
-        },
-        {
-          "@type": "ListItem",
-          "position": 3,
-          "name": "How to send a file from iPhone to Windows",
-          "item": "https://sharetexts.online/iphone-to-windows"
-        }
-      ]
-    },
-    {
-      "@type": "FAQPage",
-      "mainEntity": [
-        {
-          "@type": "Question",
-          "name": "Do I need iTunes on Windows?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "No. iTunes is not used. The transfer happens between the two browsers."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Do I need to install anything on the iPhone?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "No. Open ShareTexts in your browser."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Does it work away from home Wi-Fi?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes, if both devices have internet. The connection goes through the network each device is on, so a phone on mobile data can send to a PC on home broadband."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Where do the files go afterwards?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "After you save the file, check your browser’s downloads list. Closing the room does not delete that copy."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Can I send a whole album at once?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes. Select several photos in the picker; they queue and arrive one after another."
-          }
-        }
-      ]
-    }
-  ]
-}
-  </script>
+  <script src="/guides/theme.js"></script>
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#181818" media="(prefers-color-scheme: dark)" />
   <link rel="stylesheet" href="/guides/_template.css" />
-</head></head>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"ShareTexts","item":"https://sharetexts.online/"},{"@type":"ListItem","position":2,"name":"Guides","item":"https://sharetexts.online/guides"},{"@type":"ListItem","position":3,"name":"How to send files from iPhone to Windows","item":"https://sharetexts.online/iphone-to-windows"}]},{"@type":"TechArticle","headline":"How to send files from iPhone to Windows","description":"Send photos, videos, links, and files from an iPhone to a Windows PC with a browser, QR code, or six-digit code. No app, cable, account, or iTunes.","dateModified":"2026-12-12","author":{"@type":"Organization","name":"ShareTexts","url":"https://sharetexts.online/"},"mainEntityOfPage":"https://sharetexts.online/iphone-to-windows"},{"@type":"HowTo","name":"How to send files from iPhone to Windows","description":"Open sharetexts.online in Safari on the iPhone and in a browser on the Windows PC. Choose Send on the iPhone, join with the QR code or six-digit code on the PC, then send the item. Download it on the PC when it arrives.","step":[{"@type":"HowToStep","position":1,"name":"Open ShareTexts on both devices","text":"Use the browser already on the iPhone and the Windows PC. Go to sharetexts.online on both. No account or email is needed."},{"@type":"HowToStep","position":2,"name":"Start the room on the sending device","text":"Choose Send. ShareTexts shows a QR code, a room link, and a six-digit code."},{"@type":"HowToStep","position":3,"name":"Join from the receiving device","text":"Choose Receive, then scan the QR code or type the six digits. The browser connects the two devices."},{"@type":"HowToStep","position":4,"name":"Send and save","text":"Choose text, a link, photos, videos, or files on the iPhone. When they arrive on the Windows PC, download or save the copies you want to keep."}]},{"@type":"FAQPage","mainEntity":[{"@type":"Question","name":"Do I need iTunes or a cable?","acceptedAnswer":{"@type":"Answer","text":"No. The transfer happens in the two browsers. iTunes, iCloud for Windows, and a USB cable are not required."}},{"@type":"Question","name":"Does the Windows PC need an app?","acceptedAnswer":{"@type":"Answer","text":"No. Use Edge, Chrome, Firefox, or another modern browser on the PC."}},{"@type":"Question","name":"Can the PC send files back to the iPhone?","acceptedAnswer":{"@type":"Answer","text":"Yes. After the room connects, either device can use the same composer to send text, links, photos, videos, or files."}},{"@type":"Question","name":"Do both devices need the same Wi-Fi network?","acceptedAnswer":{"@type":"Answer","text":"No. Both devices need internet access, but they can be on different networks."}},{"@type":"Question","name":"Is the transfer private?","acceptedAnswer":{"@type":"Answer","text":"Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data. Save received files you want to keep."}},{"@type":"Question","name":"How large can the file be?","acceptedAnswer":{"@type":"Answer","text":"Live transfer size depends on the browser, device memory, available storage, and connection quality. Try a small file first. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each."}},{"@type":"Question","name":"Can the other device open it later?","acceptedAnswer":{"@type":"Answer","text":"A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 30 days or until the creator closes it."}}]}]}</script>
+</head>
 <body>
   <header class="header"><div class="header-inner">
     <a href="/" class="header-brand" aria-label="ShareTexts home">
       <img src="/brand/logo-glyph-orange.webp" alt="" width="20" height="20" />
       <span>ShareTexts</span>
     </a>
-    <a href="/" class="header-back">Home &rarr;</a>
+    <a href="/guides" class="header-back">← Guides</a>
   </div></header>
-
-  
   <main class="container">
     <article>
-      <p class="muted" style="font-size:13px; margin-bottom:8px;">Guide</p>
       <nav class="st-crumb" aria-label="Breadcrumb">
         <a href="/">ShareTexts</a>
         <span aria-hidden="true">›</span>
         <a href="/guides">Guides</a>
         <span aria-hidden="true">›</span>
-        <span aria-current="page">How to send a file from iPhone to Windows</span>
+        <span aria-current="page">How to send files from iPhone to Windows</span>
       </nav>
-      <h1>How to send a file from iPhone to Windows</h1>
-      <p class="subtitle">Open sharetexts.online on both devices. On the iPhone tap Send, then type the six-digit code on the PC. Pick the file. It arrives on the PC with a Save button. Nothing is installed on either side, and both devices must keep the tab open until the transfer finishes.</p>
-
+      <h1>How to send files from iPhone to Windows</h1>
+      <p class="subtitle">Open sharetexts.online in Safari on the iPhone and in a browser on the Windows PC. Choose Send on the iPhone, join with the QR code or six-digit code on the PC, then send the item. Download it on the PC when it arrives.</p>
+      <p class="muted" style="font-size:13px;margin-top:-12px">Guide last checked 12 December 2026. Limits reflect the current ShareTexts documentation, not competitor claims.</p>
       <div class="callout">
-        <p><strong>Quick answer:</strong> open <a href="/" class="accent">sharetexts.online</a> on both devices, tap Send on one, type the six-digit code on the other, pick the file. It arrives with a Save button.</p>
+        <p><strong>Quick answer:</strong> open <a href="/">ShareTexts</a> in both browsers, choose Send on one device, join with the QR code or six-digit code on the other, then send and save the item. No account is needed.</p>
       </div>
 
-      <h2>Why this works without iTunes or a cable</h2>
-      <p>You do not need iTunes or a cable. ShareTexts connects the two browsers over the internet. It passes encrypted data through its servers if the browsers cannot connect directly.</p>
+      <h2>Why the built-in tools do not solve it</h2>
+      <p>Apple device sharing is built for Apple destinations, so a Windows PC cannot appear as a destination. Quick Share for Windows is built for Android phones, not iPhones. iCloud can move a file through a web upload, but that adds a cloud copy and a second download step.</p>
 
-      <h2>Step by step</h2>
+      <h2>What ShareTexts does instead</h2>
+      <p>Both devices meet in a browser room. The iPhone can send text, links, photos, videos, and files to the PC. After the room connects, the PC can also send something back; Send and Receive only choose how the room starts.</p>
+
+      <h2>Before a large transfer</h2>
+      <p>Keep Safari visible on the iPhone and keep both devices awake until the transfer finishes. iOS can pause a background tab. A weak mobile network or limited browser memory can make very large videos slow.</p>
+
+      <h2>Ways to move files from iPhone to Windows</h2>
+      <table>
+        <thead><tr><th scope="col">Method</th><th scope="col">What it asks of you</th><th scope="col">When it fits</th></tr></thead>
+        <tbody>
+          <tr><td>ShareTexts browser room</td><td>Both devices online with browser tabs open; no account or install</td><td>One-off or repeated transfers across the Apple–Windows boundary</td></tr>
+          <tr><td>USB cable and Windows device access</td><td>A cable, device trust prompts, and sometimes extra software or app-specific file sharing</td><td>Large camera-roll copies or situations without internet access</td></tr>
+          <tr><td>iCloud or another cloud drive</td><td>An account, an upload, then a second download; the file is stored in that cloud account</td><td>Files you want to keep available later on several devices</td></tr>
+          <tr><td>Apple sharing or Quick Share</td><td>A supported Apple or Android ecosystem combination</td><td>Not a general path for sending from an iPhone to Windows</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Exact limits before you start</h2>
+      <table>
+        <thead><tr><th scope="col">ShareTexts mode</th><th scope="col">Availability</th><th scope="col">Size and storage truth</th></tr></thead>
+        <tbody>
+          <tr><td>Live room</td><td>Both devices need internet access and an open browser tab at the same time.</td><td>Practical file size depends on the browser, device memory, available storage, and connection. There is no server-side message history to reopen.</td></tr>
+          <tr><td>Temporary Space</td><td>The server stores content for 6 hours to 30 days, or until the creator closes it.</td><td>Text items can be up to 512 KiB. Built-in file uploads can be up to 90 MiB each; larger multipart uploads depend on object-storage configuration.</td></tr>
+          <tr><td>Hop</td><td>Browser-encrypted items can wait up to 30 days for your own linked devices.</td><td>Each item can be up to 190 MiB. Hop is not for sending to arbitrary recipients.</td></tr>
+          <tr><td>Saved Items</td><td>Saving is explicit and happens only in the browser where you save.</td><td>Saved copies do not sync and have no automatic expiry.</td></tr>
+        </tbody>
+      </table>
+      <p>These modes are different tools. Do not treat a live room as storage, a Temporary Space as zero-knowledge, or Hop as a backup.</p>
+
+      <h2>When ShareTexts is not the best choice</h2>
+      <ul>
+        <li><strong>Nearby Apple devices:</strong> Use built-in Apple sharing when both Apple devices support it and are nearby. It is already integrated and can be faster for large files.</li>
+        <li><strong>Supported nearby devices:</strong> Use Quick Share when both devices support it and are nearby. It is already integrated and can be faster for large local transfers.</li>
+        <li><strong>An offline local network:</strong> Use LocalSend when installing its app is acceptable and both devices are on the same local network. It does not need the internet connection ShareTexts uses.</li>
+        <li><strong>Much-later delivery to anyone:</strong> Use cloud storage when an arbitrary recipient needs a file much later, needs a lasting link, or must open it after a live room or Temporary Space has ended.</li>
+      </ul>
+
+      <h2>The exact ShareTexts flow</h2>
       <ol class="steps">
-        <li><div><h3>Open the site on both devices</h3><p>Open sharetexts.online in your usual browser on both devices.</p></div></li>
-        <li><div><h3>Tap Send on the iPhone</h3><p>A six-digit code and a QR code appear. Leave this screen open.</p></div></li>
-        <li><div><h3>Enter the code on the PC</h3><p>On the PC, choose Receive and type the six digits shown on the iPhone.</p></div></li>
-        <li><div><h3>Pick the file, then save it</h3><p>Choose the photo or file on the iPhone. On the PC it appears with a Save button.</p></div></li>
+        <li><div><h3>Open ShareTexts on both devices</h3><p>Use the browser already on the iPhone and the Windows PC. Go to sharetexts.online on both. No account or email is needed.</p></div></li>
+        <li><div><h3>Start the room on the sending device</h3><p>Choose Send. ShareTexts shows a QR code, a room link, and a six-digit code.</p></div></li>
+        <li><div><h3>Join from the receiving device</h3><p>Choose Receive, then scan the QR code or type the six digits. The browser connects the two devices.</p></div></li>
+        <li><div><h3>Send and save</h3><p>Choose text, a link, photos, videos, or files on the iPhone. When they arrive on the Windows PC, download or save the copies you want to keep.</p></div></li>
       </ol>
 
-      <h2>What people usually send</h2>
-      <p>Camera-roll photos, screenshots, PDFs from Mail, a link from Safari, a paragraph of text. All of it takes the same route. ShareTexts sends the file the photo picker supplies without changing it.</p>
-
-      <h2>When it will not work</h2>
-      <p>Keep the page visible and both devices awake until the file arrives. A wired internet connection on the PC works too. If a large video stalls, try a small file to check the connection.</p>
-
       <h2>Questions people ask</h2>
-      <h3 style="font-size:16px; margin:20px 0 6px;">Do I need iTunes on Windows?</h3>
-      <p>No. iTunes is not used. The transfer happens between the two browsers.</p>
-      <h3 style="font-size:16px; margin:20px 0 6px;">Do I need to install anything on the iPhone?</h3>
-      <p>No. Open ShareTexts in your browser.</p>
-      <h3 style="font-size:16px; margin:20px 0 6px;">Does it work away from home Wi-Fi?</h3>
-      <p>Yes, if both devices have internet. The connection goes through the network each device is on, so a phone on mobile data can send to a PC on home broadband.</p>
-      <h3 style="font-size:16px; margin:20px 0 6px;">Where do the files go afterwards?</h3>
-      <p>After you save the file, check your browser’s downloads list. Closing the room does not delete that copy.</p>
-      <h3 style="font-size:16px; margin:20px 0 6px;">Can I send a whole album at once?</h3>
-      <p>Yes. Select several photos in the picker; they queue and arrive one after another.</p>
+      <h3>Do I need iTunes or a cable?</h3>
+      <p>No. The transfer happens in the two browsers. iTunes, iCloud for Windows, and a USB cable are not required.</p>
+      <h3>Does the Windows PC need an app?</h3>
+      <p>No. Use Edge, Chrome, Firefox, or another modern browser on the PC.</p>
+      <h3>Can the PC send files back to the iPhone?</h3>
+      <p>Yes. After the room connects, either device can use the same composer to send text, links, photos, videos, or files.</p>
+      <h3>Do both devices need the same Wi-Fi network?</h3>
+      <p>No. Both devices need internet access, but they can be on different networks.</p>
+      <h3>Is the transfer private?</h3>
+      <p>Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data. Save received files you want to keep.</p>
+      <h3>How large can the file be?</h3>
+      <p>Live transfer size depends on the browser, device memory, available storage, and connection quality. Try a small file first. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each.</p>
+      <h3>Can the other device open it later?</h3>
+      <p>A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 30 days or until the creator closes it.</p>
 
-      <div style="text-align:center; margin: 40px 0;">
-        <a href="/" class="cta">Try ShareTexts Free →</a>
-      </div>
+      <p class="cta-row"><a href="/" class="cta">Open ShareTexts</a></p>
 
-      <section class="related">
-        <h2>Related</h2>
+      <section class="related" aria-labelledby="related-guides">
+        <h2 id="related-guides">Related guides</h2>
         <div class="related-links">
-          <a href="/android-to-iphone">Android → iPhone</a>
-          <a href="/browser-sharing">Browser sharing</a>
-          <a href="/guides/how-to-transfer-files-from-phone-to-computer.html">Phone → Computer</a>
-          <a href="/guides/transfer-photos-without-an-app.html">Photos without an app</a>
+          <a href="/windows-to-iphone">Windows to iPhone</a>
+          <a href="/phone-to-laptop-without-cable">Phone to laptop without a cable</a>
+          <a href="/browser-sharing">Browser sharing compared</a>
+          <a href="/guides/transfer-photos-without-an-app.html">Photos without installing an app</a>
+          <a href="/guides/compare-device-sharing.html">Compare built-in sharing</a>
+          <a href="/guides/security.html">Exact security and storage limits</a>
+          <a href="/guides/send-text-between-devices.html">Send text between devices</a>
+          <a href="/guides/temporary-spaces.html">Leave content in a Temporary Space</a>
+          <a href="/guides/hop-linked-devices.html">Link your devices with Hop</a>
+          <a href="/guides/troubleshooting.html">Fix a stalled transfer</a>
         </div>
       </section>
     </article>

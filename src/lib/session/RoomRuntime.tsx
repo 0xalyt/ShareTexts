@@ -23,6 +23,7 @@ export function createRoomRuntime(id: string, isActive = () => true) {
     loadLastStayRoom: () => persistence.loadLastStayRoom(id),
     saveLastStayRoom: (room: persistence.LastStayRoom | null) => persistence.saveLastStayRoom(room, id),
     saveLastStayCredentials: (roomId: string, secret: string) => persistence.saveLastStayCredentials(roomId, secret, id),
+    touchStoredSessionActivity: () => persistence.touchStoredSessionActivity(id),
   };
 }
 
