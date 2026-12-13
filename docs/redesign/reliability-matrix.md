@@ -7,13 +7,19 @@ Rows marked `measured earlier` were measured by `scripts/verify-chaos.mjs`
 on 2026-11-14 (`be53dd0`) and have not changed since. `NOT VERIFIED` means the
 condition could not be produced here — it is a gap, not a pass.
 
-2026-12-13 update: S6, S7 and S8 are now hard browser gates in
-`scripts/verify-reload-resume.mjs`, run through `scripts/verify-browser.mjs`.
-The gate uses the forced-relay path, 20 MiB deterministic files, byte-for-byte
-download comparison, sender-sendable cleanup assertions, OPFS witness/bitmap
-inspection, and proof that a resumed receiver does not retransmit chunks below
-the honest floor. It also covers OPFS backing-file loss and abandoned partial
-receive cleanup.
+2026-12-13 update: S5, S6, S7 and S8 are now hard browser gates run through
+`scripts/verify-browser.mjs`. `scripts/verify-frozen-recovery.mjs` suspends
+the receiver renderer with the Chrome debugger so timers and WebSocket tasks
+cannot run, then proves that the sender keeps the message in a truthful
+waiting/sending state, no receipt is claimed, exactly one copy appears on
+wake, and the receipt arrives only after wake. (Headless Chrome accepts
+`Page.setWebLifecycleState` without reliably stopping those tasks, so the
+legacy S5 measurement was not a valid freeze.) `scripts/verify-reload-resume.mjs`
+uses the forced-relay path, 20 MiB deterministic files, byte-for-byte download
+comparison, sender-sendable cleanup assertions, OPFS witness/bitmap inspection,
+and proof that a resumed receiver does not retransmit chunks below the honest
+floor. It also covers OPFS backing-file loss and abandoned partial receive
+cleanup.
 
 | id | scenario | result | evidence |
 | --- | --- | --- | --- |
@@ -21,7 +27,7 @@ receive cleanup.
 | S2 | server unreachable shows a recoverable state | PASS | {"blank":false,"retry":true,"honest":true,"phantomCode":false} — measured 2026-11-14 in `verify-chaos.mjs` (`be53dd0`), not re-run here |
 | S3 | repeated wrong codes hit a rate limit | PASS | 12 attempts, last: "Too many attempts. Try again later." — measured 2026-11-14 in `verify-chaos.mjs` (`be53dd0`), not re-run here |
 | S4 | A sends while B is closed: honest waiting, delivered once on return | PASS | send enabled while away=false, A claimed sent=false, honest=true, delivered after return=1 |
-| S5 | A sends while B is frozen: honest waiting, delivered once on wake | PASS | send enabled=true, A claimed sent=false, honest=false, woke and got=1 |
+| S5 | A sends while B is frozen: honest waiting, delivered once on wake | PASS | hard gate: receiver renderer is verifiably suspended; sender stays waiting/sending with no receipt; exactly one copy arrives on wake; receipt follows wake |
 | S6 | 20 MB file, B reloads at 40%: resumes, checksum OK | PASS | hard gate: OPFS witness survives reload, first resumed wire chunk is the honest floor, no pre-floor retransmission, bytes arrive byte-identical |
 | S6b | receiver OPFS backing file is lost while the witness remains | PASS | hard gate: witness is invalidated, transfer restarts from chunk zero, bytes arrive byte-identical, completed witness is retired |
 | S7 | A reloads at 40%: resumes from the IndexedDB sendable | PASS | hard gate: byte-identical after sender reload; durable sendable is cleaned after completion |

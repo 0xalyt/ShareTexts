@@ -20,7 +20,7 @@ type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
 import {
-  X as X, Copy, Check, CheckCheck, Download,
+  X as X, Copy, Check, CheckCheck, Clock, Download,
   Image as ImageIcon, Play, Pause, RefreshCw,
   CircleAlert as AlertCircle, ChevronDown, ChevronUp,
   Share2, ShieldCheck, Terminal, ZoomIn, Ellipsis,
@@ -414,10 +414,20 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
       </span>
     );
   }
+  if (state === 'queued' || state === 'sending') {
+    return (
+      <span data-testid="msg-state" data-state={state} className="flex items-center gap-1 text-apple-ink-muted dark:text-white/65">
+        <span className="flex">
+          <Clock className="w-3.5 h-3.5" />
+        </span>
+        <span className="font-medium">{label}</span>
+      </span>
+    );
+  }
   return (
-    <span data-testid="msg-state" data-state="sent" className="flex items-center gap-1 text-apple-ink-muted dark:text-white/65">
+    <span data-testid="msg-state" data-state={state} className="flex items-center gap-1 text-apple-ink-muted dark:text-white/65">
       <span className="flex">
-        <Check className="w-3.5 h-3.5" />
+        {state === 'failed' || state === 'expired' ? <AlertCircle className="w-3.5 h-3.5" /> : state === 'paused' ? <Pause className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
       </span>
       <span className="font-medium">{label}</span>
     </span>

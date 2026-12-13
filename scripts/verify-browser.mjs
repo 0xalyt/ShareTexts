@@ -73,6 +73,7 @@ const GATES = [
   ['desktop', 'verify-desktop.mjs'],
   ['room-feed', 'verify-room-feed.mjs'],
   ['connection-lifecycle', 'verify-connection-lifecycle.mjs'],
+  ['frozen-recovery', 'verify-frozen-recovery.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],
