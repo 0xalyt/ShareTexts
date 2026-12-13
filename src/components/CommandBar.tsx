@@ -12,7 +12,7 @@ import {
   RefreshCw, LogOut, Smartphone,
   Sun, Moon, FileText,
   Info, Clock, Keyboard, Paperclip, Bookmark,
-  MessageSquare, Zap,
+  MessageSquare, Zap, Settings,
 } from 'lucide-react';
 import { Gauge, Activity, Languages } from 'lucide-react';
 import { IconButton3D } from './IconButton3D';
@@ -68,6 +68,9 @@ export interface CommandBarProps {
    *  the DOM (the file's contract: every action is a real handler). */
   onSpace?: (which: 'create' | 'join') => void;
   onEditDeviceName?: () => void;
+  onSettings?: () => void;
+  /** Open the root's Cancel-first confirmation; never disconnect directly. */
+  onDisconnect?: () => void;
   /** Personal/discovery surfaces are owned by the root screen; expose them
    *  through the same explicit callback contract as Spaces. */
   onSaved?: () => void;
@@ -78,9 +81,9 @@ export interface CommandBarProps {
   composerAvailable?: boolean;
 }
 
-export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
+export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSettings, onDisconnect, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
   const { t, lang, setLang } = useI18n();
-  const { session, roomConnection, createSession, requestReconnect, abandonSession, retryText, retryTransfer } = useSession();
+  const { session, roomConnection, createSession, requestReconnect, retryText, retryTransfer } = useSession();
   const { rooms, hasMultiple, selectRoom } = useRoomList();
   const { resolved, setChoice } = useTheme();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -106,19 +109,6 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   // still allows queue-compatible actions, but only a live usable link counts
   // as "connected" for actions that need an answer now.
   const connected = roomConnection.state === 'live';
-
-  // Global toggle. Ctrl/⌘+K is captured even while typing — it never
-  // conflicts with text entry, and GitHub/Slack-style palettes do the same.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setOpen(o => !o);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setOpen]);
 
   // Focus the input on open; restore focus on close.
   useEffect(() => {
@@ -312,11 +302,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
             void copyText(generateTOTP(session.secret, session.createdAt));
           },
         },
-        {
+        ...(onDisconnect ? [{
           id: 'disconnect', label: t('common.disconnect'), group: t('command.group.room'),
           icon: <LogOut className="w-4 h-4" />, keywords: 'close end leave session',
-          run: () => { abandonSession(); },
-        },
+          run: onDisconnect,
+        }] : []),
       );
     }
     list.push(
@@ -344,6 +334,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         id: 'nearby', label: t('nearby.title'), group: t('command.group.actions'),
         icon: <Zap className="w-4 h-4" />, keywords: 'nearby devices local network discover airdrop quick share',
         run: onNearby,
+      }] : []),
+      ...(onSettings ? [{
+        id: 'settings', label: t('settings.title'), group: t('command.group.settings'),
+        icon: <Settings className="w-4 h-4" />, keywords: 'preferences options accessibility',
+        run: onSettings,
       }] : []),
       ...(onEditDeviceName ? [{
         id: 'devicename', label: t('command.deviceName'), group: t('command.group.settings'),
@@ -408,12 +403,20 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       },
     );
     return list;
-  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, abandonSession, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable]);
+  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSettings, onDisconnect, onSaved, onDevices, onNearby, composerAvailable]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
-    if (!q) return commands;
-    return commands.filter(c => fuzzy(q, `${c.label} ${c.keywords ?? ''} ${c.group}`));
+    const matches = q ? commands.filter(c => fuzzy(q, `${c.label} ${c.keywords ?? ''} ${c.group}`)) : commands;
+    // Render order is grouped. Keyboard selection, active descendant and
+    // pointer indices must use that same order, not command insertion order.
+    const grouped = new Map<string, Cmd[]>();
+    for (const cmd of matches) {
+      const group = grouped.get(cmd.group) ?? [];
+      group.push(cmd);
+      grouped.set(cmd.group, group);
+    }
+    return [...grouped.values()].flat();
   }, [commands, query]);
 
   // A new query is a new result list: keyboard activation starts at its first
@@ -454,6 +457,8 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
     if (subOpen || statsOpen || diagOpen || shortcutsOpen) {
       if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); setShortcutsOpen(false); }
       return; // submenu owns the keys while open
