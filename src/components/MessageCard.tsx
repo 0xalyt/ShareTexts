@@ -636,9 +636,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         window.setTimeout(() => setShared(false), 2000);
       } catch (e) {
         // AbortError means the sheet was dismissed or no target was available.
-        // Neither case is a failed byte transfer, so nothing falls back or
-        // claims success. Other rejections leave Download as the honest path.
-        if ((e as Error)?.name !== 'AbortError') downloadInstead();
+        // Leave Download explicit when the sheet is dismissed or unavailable.
+        const name = (e as Error | null)?.name;
+        if (name !== 'AbortError' && name !== 'NotAllowedError') downloadInstead();
       }
     };
 
@@ -1157,7 +1157,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
                     {fileSharePlan.shareable && (
-                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
+                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} viaClick compact onBlue={isMe} testId="transfer-share" />
                     )}
                     <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>
