@@ -141,7 +141,7 @@ export function forgetSpace(spaceId: string): void {
 // ── request plumbing ──────────────────────────────────────────────────────
 
 /** Auth + identity headers for v1 fetches and unauthenticated enrolment calls. */
-export function headers(token: string | null): Record<string, string> {
+function headers(token: string | null): Record<string, string> {
   const h: Record<string, string> = { 'x-device-key': spaceDeviceKey(), 'x-device-name': spaceDeviceName() };
   if (token) h.authorization = `Bearer ${token}`;
   return h;

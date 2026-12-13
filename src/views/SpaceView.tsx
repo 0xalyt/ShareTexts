@@ -962,6 +962,18 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
 
   const storedCreds = localCreds(spaceId);
   const isV2Creator = Boolean(snapshot?.isCreator || (isV2Creds(storedCreds) && storedCreds?.isCreator));
+  useEffect(() => {
+    if (!shareOpen || !client.isV2 || isV2Creator) return;
+    let cancelled = false;
+    joinSpace(spaceId, '')
+      .then((snap) => {
+        if (!cancelled && typeof snap.code === 'string' && snap.code) {
+          setSpaceCode(snap.code);
+        }
+      })
+      .catch(() => { /* keep cached code if offline */ });
+    return () => { cancelled = true; };
+  }, [shareOpen, client.isV2, isV2Creator, spaceId]);
   const localToken = client.isV2
     ? (isV2Creator ? (client.inviteSecret || storedCreds?.inviteSecret || token || '') : (spaceCode ? '' : token))
     : (token || storedCreds?.token || '');
