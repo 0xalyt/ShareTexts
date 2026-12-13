@@ -25,8 +25,9 @@
       html.dark, html.dark body { background: #181818; }
     </style>
 
-    <!-- One efficient Allo cut for text and display, shared with static pages. -->
-    <link rel="preload" as="font" type="font/woff2" href="/fonts/allo-crisp.woff2" crossorigin />
+    <!-- One efficient Allo core cut for text and display; rare extended glyphs
+         fetch the full family on demand through normal font fallback. -->
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/allo-crisp-core.woff2" crossorigin />
     <link rel="stylesheet" href="/typography.css" />
 
     <meta name="mobile-web-app-capable" content="yes" />

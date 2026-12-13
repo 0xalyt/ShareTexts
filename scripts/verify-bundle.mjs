@@ -150,5 +150,20 @@ const css = readdirSync(ASSETS).filter((f) => f.endsWith('.css'))
   .map((f) => ({ f, gz: gzipSync(readFileSync(join(ASSETS, f))).length }));
 if (css.length) console.log(`  css: ${css.map((c) => `${c.f} ${kb(c.gz)}`).join(', ')}`);
 
+// The font budget is part of first load even though WOFF2 files are not JS:
+// hash/coverage drift otherwise appears only as a slower or broken page.
+try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-font-subsets.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'font subsets match their coverage manifest and byte budget');
+} catch (e) {
+  out(false, 'font subsets match their coverage manifest and byte budget', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
+try {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/verify-font-loading.mjs')], { cwd: ROOT, stdio: 'pipe' });
+  out(true, 'the browser lazy-loads the full Allo fallback exactly once');
+} catch (e) {
+  out(false, 'the browser lazy-loads the full Allo fallback exactly once', String(e.stdout || e.stderr || e.message).trim().slice(0, 240));
+}
+
 console.log(`\n[verify-bundle] ${failures === 0 ? 'GREEN' : `${failures} FAILURE(S)`}`);
 process.exit(failures === 0 ? 0 : 1);

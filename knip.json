@@ -23,6 +23,8 @@
         "scripts/verify-multidevice-speed.mjs",
         "scripts/verify-relay-throughput.mjs",
         "scripts/verify-hash-offload.mjs",
+        "scripts/verify-font-loading.mjs",
+        "scripts/verify-font-subsets.mjs",
         "scripts/verify-reload-resume.mjs",
         "scripts/verify-stay-continuity.mjs",
         "scripts/verify-stay-toggle-truth.mjs",
