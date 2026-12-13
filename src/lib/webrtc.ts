@@ -1112,13 +1112,14 @@ export class PeerManager {
     // re-offer. Only the initiating side retries, so no SDP glare is created.
     let attempts = 0;
     let attemptStartedAt = Date.now();
+    if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
     this.retryTimer = setInterval(() => {
       if (this.destroyed || !this.peerId) {
-        if (this.retryTimer) clearInterval(this.retryTimer);
+        if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
         return;
       }
       if (this.dc && this.dc.readyState === 'open') {
-        if (this.retryTimer) clearInterval(this.retryTimer);
+        if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
         return;
       }
       const pc = this.pc;
@@ -1127,7 +1128,7 @@ export class PeerManager {
           && Date.now() - attemptStartedAt < ICE_CONNECT_CEILING) return;
       attempts++;
       if (attempts >= OFFER_RETRY_MAX) {
-        if (this.retryTimer) clearInterval(this.retryTimer);
+        if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
         return;
       }
       this.teardownPeerConnection();
@@ -3097,7 +3098,7 @@ export class PeerManager {
     this.transferControllers.clear();
     for (const respond of this.incomingFileOffers.values()) respond(false);
     this.offeredBinaryTransfers.clear();
-    if (this.retryTimer) clearInterval(this.retryTimer);
+    if (this.retryTimer) { clearInterval(this.retryTimer); this.retryTimer = null; }
     if (this.relayFallbackTimer) clearTimeout(this.relayFallbackTimer);
     this.teardownPeerConnection();
     // Detach THIS link from the shared router only. Other links (multi-device
