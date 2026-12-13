@@ -856,8 +856,10 @@ export class PeerManager {
   private cryptoPromise: Promise<CryptoKey>;
   private destroyed = false;
   private peerRelayFragments: boolean | null = null;
+  private peerDcFragments: boolean | null = null;
   private peerFileAcks: boolean | null = null;
   private peerFileOffers: boolean | null = null;
+  private linkTransport: 'local' | 'direct' | 'relay' | undefined;
   private outgoingFileOffers = new Map<string, (accepted: boolean) => void>();
   private incomingFileOffers = new Map<string, (accepted: boolean) => void>();
   private offeredBinaryTransfers = new Map<string, number>();
@@ -867,6 +869,7 @@ export class PeerManager {
   private pendingAcks = new Set<string>();
   private relayCapabilityWaiters = new Set<() => void>();
   private relayAssembly: RelayBinaryAssembler | null = null;
+  private dcAssembly: RelayBinaryAssembler | null = null;
   /** Invocation FIFO for relay-bound bulk packets. Only preparation and the
    *  ordered handoff into the socket lane are chained; socket acceptance is
    *  tracked separately so one frame's turnaround cannot idle the next one. */
@@ -1085,6 +1088,7 @@ export class PeerManager {
     this.dc = null;
     this.cc = null;
     this.ccOpen = false;
+    this.dcAssembly?.clear();
     if (pc) {
       pc.onicecandidate = null;
       pc.onconnectionstatechange = null;
@@ -1279,6 +1283,15 @@ export class PeerManager {
     };
     channel.onmessage = (event) => {
       if (this.destroyed || this.dc !== channel) return;
+      if (event.data instanceof ArrayBuffer) {
+        const bytes = new Uint8Array(event.data);
+        if (bytes.length >= 8 &&
+            bytes[0] === 0x53 && bytes[1] === 0x54 && bytes[2] === 0x46 && bytes[3] === 0x52 &&
+            bytes[4] === 0x41 && bytes[5] === 0x47 && bytes[6] === 0x30 && bytes[7] === 0x31) {
+          void this.acceptDirectFragment(event.data);
+          return;
+        }
+      }
       void this.handleIncomingData(event.data);
     };
     channel.onclose = () => {
@@ -1547,6 +1560,7 @@ export class PeerManager {
         // knows its capabilities. Reply once, never bounce replies forever.
         if (this.peerRelayFragments === null || inner.requestReply === true) void this.sendHello(false);
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
+        this.peerDcFragments = Array.isArray(inner.features) && inner.features.includes('dc-fragments-v1');
         this.peerFileAcks = Array.isArray(inner.features) && inner.features.includes('file-ack-v1');
         this.peerFileOffers = this.peerFileOffers === true || (Array.isArray(inner.features) && inner.features.includes('file-offer-v1'));
         // Metadata can arrive while the hello is still in flight. Those
@@ -1649,6 +1663,25 @@ export class PeerManager {
       // Signaling is best-effort; the initiator retry loop recovers.
     }
   };
+
+  /** Reassemble STFRAG01 frames sent over a direct DataChannel whose SCTP
+   *  maxMessageSize (RFC 8831 §6.6) is smaller than a 128 KiB chunk packet. */
+  private async acceptDirectFragment(frame: ArrayBuffer) {
+    if (this.destroyed) return;
+    if (!this.dcAssembly) {
+      const { RelayBinaryAssembler } = await loadRelayCodec();
+      if (this.destroyed) return;
+      this.dcAssembly ??= new RelayBinaryAssembler();
+    }
+    const packet = this.dcAssembly.push(frame);
+    if (!packet) return;
+    void this.handleIncomingData(packet);
+  }
+
+  private directMaxMessageSize(): number | null {
+    const max = this.pc?.sctp?.maxMessageSize;
+    return typeof max === 'number' && Number.isFinite(max) && max > 0 ? Math.floor(max) : null;
+  }
 
   /** Relay chunks addressed to THIS link (routed by participant id) — inert
    *  once destroyed. */
@@ -2214,11 +2247,13 @@ export class PeerManager {
         const localCandidate = stats.get(activeCandidatePair.localCandidateId);
         if (localCandidate && localCandidate.candidateType === 'host') {
           diag('webrtc.link', true, 'host (same network)');
+          this.linkTransport = 'local';
           setCurrentTransport('local');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('local');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
         } else {
           diag('webrtc.link', true, 'non-host candidate');
+          this.linkTransport = 'direct';
           setCurrentTransport('direct');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('direct');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
@@ -2240,7 +2275,7 @@ export class PeerManager {
    * of guessing (the receiver simply never uses features the peer lacks).
    */
   public static readonly TRANSFER_PROTOCOL = 2;
-  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1', 'history-sync-v1'] as const;
+  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'dc-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1', 'history-sync-v1'] as const;
 
   /**
    * Announce this device's name + capabilities (reads localStorage at send
@@ -2662,10 +2697,12 @@ export class PeerManager {
     prog.updatedAt = Date.now();
     sendProgress.set(transferId, prog);
     diag('transfer.start', true, `${file.name} (${file.size}b, chunks=${numChunks}) from ${start}/${numChunks}`);
-    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', name: file.name, bytes: file.size });
+    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', name: file.name, bytes: file.size, chunks: numChunks });
     // If the channel's flow control wedges (bufferedAmount stuck), fall back
     // to the relay for the rest of this transfer instead of hanging forever.
     let wedged = false;
+    let transferTransport: 'local' | 'direct' | 'relay' | undefined = this.isRelayFallback ? 'relay' : this.linkTransport;
+    let dcFragmenter: ((packet: ArrayBuffer, maxFrameBytes: number) => ArrayBuffer[]) | null = null;
 
     // Wait for BOTH budgets: the GLOBAL page-wide fan-out ceiling first, then
     // this link's own per-connection slots. A cancel that lands while queued
@@ -2756,8 +2793,9 @@ export class PeerManager {
           throw new Error('chunk pipeline produced no data (grid invariant violated)');
         }
 
-        // Fill pipeline slot (refill one less than depth while adapting)
-        if (readIdx < numChunks) {
+        // Honor adaptive pipelineDepth: deepen when throughput rises, and let
+        // in-flight work drain naturally when throughput drops.
+        while (inflight.length < pipelineDepth && readIdx < numChunks) {
           inflight.push(readAndEncrypt(readIdx));
           readIdx++;
         }
@@ -2779,10 +2817,30 @@ export class PeerManager {
         }
         let sentViaDc = false;
         if (!wedged && this.dc && this.dc.readyState === 'open') {
-          try { this.dc.send(entry.packet.buffer); sentViaDc = true; } catch { /* fall through */ }
+          const maxDcBytes = this.directMaxMessageSize();
+          if (maxDcBytes !== null && entry.packet.byteLength > maxDcBytes) {
+            if (this.peerDcFragments === true && maxDcBytes >= 1024 + 36) {
+              if (!dcFragmenter) {
+                dcFragmenter = (await loadRelayCodec()).relayBinaryFrames;
+              }
+              if (this.dc && this.dc.readyState === 'open') {
+                const frames = dcFragmenter(entry.packet.buffer as ArrayBuffer, maxDcBytes);
+                let allSent = true;
+                for (const frame of frames) {
+                  if (!this.dc || this.dc.readyState !== 'open') { allSent = false; break; }
+                  try { this.dc.send(frame); } catch { allSent = false; break; }
+                }
+                sentViaDc = allSent;
+              }
+            }
+          } else {
+            try { this.dc.send(entry.packet.buffer); sentViaDc = true; } catch { /* fall through */ }
+          }
         }
         if (!sentViaDc) {
           this.isRelayFallback = true;
+          this.linkTransport = 'relay';
+          transferTransport = 'relay';
           setCurrentTransport('relay');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('relay');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
@@ -2798,6 +2856,7 @@ export class PeerManager {
           // one accepted frame and the next.
           if (relayPending.length >= 4) await settleRelayHead();
         } else {
+          transferTransport ??= this.linkTransport ?? 'direct';
           markSent(entry);
         }
         issuedIdx++;
@@ -2828,7 +2887,11 @@ export class PeerManager {
       if (await this.supportsFileAcks()) await this.queryFileProgress(transferId, signal, numChunks);
       if (signal.aborted) throw cancellation();
       diag('transfer.complete', true, file.name);
-      finishTransferRecord(transferId, 'sent', file.size);
+      finishTransferRecord(transferId, 'sent', file.size, 'ok', {
+        transport: transferTransport,
+        finalDepth: pipelineDepth,
+        chunks: numChunks,
+      });
       productEvent('product.transfer_completed');
       productEvent('product.activation');
     } finally {
@@ -3012,6 +3075,7 @@ export class PeerManager {
 
   public destroy() {
     this.relayAssembly?.clear();
+    this.dcAssembly?.clear();
     for (const done of this.relayCapabilityWaiters) done();
     this.destroyed = true;
     this.transferControllers.forEach(c => c.abort(new TransferInterruptedError()));

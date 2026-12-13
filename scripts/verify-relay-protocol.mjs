@@ -11,7 +11,7 @@ const directory = mkdtempSync(path.join(tmpdir(), 'sharetexts-relay-'));
 try {
   const stub = 'export const getSocket=()=>globalThis.__relaySocket??({connected:globalThis.__socketConnected!==false,on(){},off(){},emit:(...args)=>{globalThis.__relayFrames?.push(args);if(args[1]?.data instanceof ArrayBuffer)globalThis.__relayTimes?.push(performance.now())}}); export const signalingConfigIssue=()=>null; export const probeSignalingHealth=async()=>"ok"; export const diag=(...args)=>globalThis.__peerDiags?.push(args); export const devLog=()=>{}; export const beginTransferRecord=()=>{}; export const finishTransferRecord=()=>{}; export const recordTransferProgress=()=>{}; export const setCurrentTransport=()=>{}; export const productEvent=()=>{}; export const setDataChannel=()=>{};';
   await build({
-    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts', 'src/lib/deferredSocket.ts', 'src/lib/session/socketReady.ts', 'src/lib/fileOffers.ts'],
+    entryPoints: ['src/lib/webrtc.ts', 'src/lib/cloudflareSocket.ts', 'src/lib/crypto.ts', 'src/lib/binaryUtils.ts', 'src/lib/relayBinary.ts', 'src/lib/connectionState.ts', 'src/lib/deferredSocket.ts', 'src/lib/session/socketReady.ts', 'src/lib/fileOffers.ts', 'src/lib/transferMetrics.ts'],
     bundle: true, platform: 'node', format: 'esm', outdir: directory,
     define: { 'import.meta.env': '{}' }, logLevel: 'silent',
     plugins: [{ name: 'browser-services', setup(builder) {
@@ -553,6 +553,109 @@ try {
   assert.ok(globalThis.__relayFrames.every(([, frame]) => frame.data.byteLength <= 126 * 1024));
   delete globalThis.__relayFrames;
   console.log('PASS relay fragmentation: bounded frames, exact out-of-order reassembly, duplicates, empty/legacy, malformed bounds, reset, legacy capability fallback');
+
+  // Direct DataChannel SCTP maxMessageSize (RFC 8831 §6.6) fragmentation
+  const sctp64k = 64 * 1024;
+  const dcFrames = relayBinaryFrames(fullPacket.buffer, sctp64k);
+  assert.ok(dcFrames.length >= 3, '64 KiB SCTP limit splits 128 KiB chunk into >= 3 frames');
+  assert.ok(dcFrames.every(frame => frame.byteLength <= sctp64k), 'every direct fragment fits within maxMessageSize');
+  const dcAssembly = new RelayBinaryAssembler();
+  for (let i = dcFrames.length - 1; i >= 1; i--) assert.equal(dcAssembly.push(dcFrames[i]), null);
+  assert.deepEqual(new Uint8Array(dcAssembly.push(dcFrames[0])), fullPacket, 'direct SCTP fragments reassemble byte-identically out of order');
+  assert.throws(() => relayBinaryFrames(fullPacket.buffer, 512), RangeError, 'frame limit below header + min slice rejects cleanly');
+
+  peer.routeControl({ type: 'hello', features: ['relay-fragments-v1', 'dc-fragments-v1'] });
+  assert.equal(peer.peerDcFragments, true);
+  peer.routeControl({ type: 'hello', features: ['relay-fragments-v1'] });
+  assert.equal(peer.peerDcFragments, false);
+
+  // End-to-end direct DataChannel fragmented receive + legacy fallback
+  const dcSent = [];
+  const dcPeer = Object.assign(new PeerManager('dc-sctp', 'secret', true, key), {
+    pc: { sctp: { maxMessageSize: sctp64k } },
+    peerDcFragments: true,
+    peerFileAcks: false,
+    peerFileOffers: false,
+    linkTransport: 'direct',
+    isRelayFallback: false,
+  });
+  const fakeDc = {
+    readyState: 'open',
+    bufferedAmount: 0,
+    binaryType: 'arraybuffer',
+    send(data) { dcSent.push(data); },
+  };
+  dcPeer.dc = fakeDc;
+  const dcRx = new PeerManager('dc-sctp', 'secret', false, key);
+  const rxCompleted = new Promise(resolve => { dcRx.onFileComplete = (_id, blob) => resolve(blob); });
+  const fakeRxDc = { readyState: 'open', binaryType: 'arraybuffer', bufferedAmountLowThreshold: 0, send() {} };
+  dcRx.dc = fakeRxDc;
+  dcRx.setupDataChannel(fakeRxDc);
+  const directBytes = new Uint8Array(128 * 1024 + 4096);
+  for (let i = 0; i < directBytes.length; i++) directBytes[i] = (i * 29) & 0xff;
+  const directFile = new File([directBytes], 'sctp-64k.bin', { type: 'application/octet-stream' });
+  const directTransferId = crypto.randomUUID();
+  dcRx.expectBinaryTransfer(directTransferId, 2);
+  const relayCallsDuringDirect = [];
+  dcPeer.sendRelayBinary = async () => { relayCallsDuringDirect.push(1); };
+  dcPeer.sendControl = async () => {};
+  await dcPeer.sendFile(directFile, directTransferId, 0, new AbortController(), true);
+  assert.equal(relayCallsDuringDirect.length, 0, 'capable peer stays on direct DataChannel when SCTP maxMessageSize is 64 KiB');
+  const binaryDcFrames = dcSent.filter(x => x instanceof ArrayBuffer);
+  assert.ok(binaryDcFrames.length >= 4, 'oversized chunks were fragmented over direct DataChannel');
+  assert.ok(binaryDcFrames.every(f => f.byteLength <= sctp64k), 'every direct DataChannel binary frame respects SCTP maxMessageSize');
+  for (const frame of dcSent) fakeRxDc.onmessage({ data: frame });
+  const receivedDirect = new Uint8Array(await (await rxCompleted).arrayBuffer());
+  assert.deepEqual(receivedDirect, directBytes, 'direct DataChannel reassembled file matches original bytes');
+
+  // Legacy peer without dc-fragments-v1 falls back to relay instead of sending STFRAG01 over dc
+  const legacyDcSent = [];
+  const legacyRelaySent = [];
+  const legacyPeer = Object.assign(new PeerManager('dc-legacy', 'secret', true, key), {
+    pc: { sctp: { maxMessageSize: sctp64k } },
+    peerDcFragments: false,
+    peerFileAcks: false,
+    peerFileOffers: false,
+    isRelayFallback: false,
+    dc: { readyState: 'open', bufferedAmount: 0, send(data) { legacyDcSent.push(data); } },
+  });
+  legacyPeer.sendControl = async () => {};
+  legacyPeer.sendRelayBinary = async (buf) => { legacyRelaySent.push(buf); };
+  await legacyPeer.sendFile(directFile, crypto.randomUUID(), 0, new AbortController(), true);
+  assert.equal(legacyDcSent.filter(x => x instanceof ArrayBuffer).length, 1, 'legacy peer only sends the small <= 64 KiB trailing chunk directly and never sends STFRAG01 over dc');
+  assert.equal(legacyRelaySent.length, 1, 'legacy peer falls back cleanly to relay for the chunk exceeding SCTP maxMessageSize');
+  dcPeer.destroy();
+  dcRx.destroy();
+  legacyPeer.destroy();
+  console.log('PASS direct DataChannel SCTP maxMessageSize: dc-fragments-v1 negotiation, bounded direct framing, reassembly, legacy relay fallback');
+
+  // Transfer metrics: finalDepth, maxDepth, chunks, and per-link transport isolation
+  const metricsStore = new Map();
+  const prevLocalStorage = globalThis.localStorage;
+  globalThis.localStorage = {
+    getItem: k => metricsStore.get(k) ?? null,
+    setItem: (k, v) => { metricsStore.set(k, String(v)); },
+    removeItem: k => { metricsStore.delete(k); },
+  };
+  try {
+    const metrics = await load('transferMetrics');
+    metrics.setCurrentTransport('local');
+    metrics.beginTransferRecord({ transferId: 'm-1', kind: 'file', direction: 'sent', name: 'a.bin', bytes: 256 * 1024, chunks: 2 });
+    metrics.recordTransferProgress('m-1', 12 * 1024 * 1024, 64);
+    metrics.recordTransferProgress('m-1', 1 * 1024 * 1024, 56);
+    metrics.setCurrentTransport('relay'); // another link flips global transport
+    metrics.finishTransferRecord('m-1', 'sent', 256 * 1024, 'ok', { transport: 'direct', finalDepth: 52, chunks: 2 });
+    const latestMetric = metrics.getTransferRing().find(r => r.transferId === 'm-1');
+    assert.ok(latestMetric, 'transfer metric record was persisted');
+    assert.equal(latestMetric.finalDepth, 52);
+    assert.equal(latestMetric.maxDepth, 64);
+    assert.equal(latestMetric.chunks, 2);
+    assert.equal(latestMetric.transport, 'direct');
+  } finally {
+    if (prevLocalStorage === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = prevLocalStorage;
+  }
+  console.log('PASS transfer metrics: finalDepth, maxDepth, chunks and per-link transport');
 
   const capableFrames = [];
   const capableRelaySocket = {
