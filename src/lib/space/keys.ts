@@ -115,22 +115,30 @@ async function readStoredKey(): Promise<StoredSpaceKey | null> {
   }
 }
 
-async function writeStoredKey(rec: StoredSpaceKey): Promise<void> {
-  if (typeof indexedDB === 'undefined') return;
+async function claimStoredKey(rec: StoredSpaceKey): Promise<StoredSpaceKey> {
+  if (typeof indexedDB === 'undefined') return rec;
+  const db = await openKeyDb();
   try {
-    const db = await openKeyDb();
-    try {
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(rec);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    } finally {
-      db.close();
-    }
-  } catch {
-    // Private browsing or storage quota: keep the key in memory for this session.
+    return await new Promise<StoredSpaceKey>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      let chosen: StoredSpaceKey = rec;
+      const getReq = store.get(RECORD_ID);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as StoredSpaceKey | undefined;
+        if (existing?.sign && existing.signPub && existing.deviceId) {
+          chosen = existing;
+          return;
+        }
+        store.put(rec);
+      };
+      getReq.onerror = () => reject(getReq.error ?? new Error('IndexedDB read failed'));
+      tx.oncomplete = () => resolve(chosen);
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    });
+  } finally {
+    db.close();
   }
 }
 
@@ -148,14 +156,14 @@ async function loadOrCreateIdentity(): Promise<SpaceDeviceIdentity> {
   const signPub = base64urlOf(spki);
   // Hashes the base64url SPKI text, matching worker/src/space.ts deviceIdFromSignPub.
   const deviceId = 'd_' + (await sha256Utf8Hex(signPub)).slice(0, 24);
-  await writeStoredKey({
+  const stored = await claimStoredKey({
     id: RECORD_ID,
     deviceId,
     signPub,
     sign: pair.privateKey,
     createdAt: Date.now(),
   });
-  return { deviceId, signPub, sign: pair.privateKey };
+  return { deviceId: stored.deviceId, signPub: stored.signPub, sign: stored.sign };
 }
 
 /** Return this device's persistent non-extractable ECDSA P-256 Space identity. */
