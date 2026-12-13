@@ -22,6 +22,7 @@
         "scripts/verify-transfer-status.mjs",
         "scripts/verify-multidevice-speed.mjs",
         "scripts/verify-relay-throughput.mjs",
+        "scripts/verify-hash-offload.mjs",
         "scripts/verify-reload-resume.mjs",
         "scripts/verify-stay-continuity.mjs",
         "scripts/verify-stay-toggle-truth.mjs",

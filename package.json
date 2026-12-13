@@ -65,7 +65,7 @@
     "verify:room-paint": "node scripts/verify-room-paint.mjs",
     "verify:basics": "node scripts/verify-basics.mjs",
     "verify:seo": "node scripts/verify-seo-run.mjs",
-    "verify:layout": "node scripts/verify-browser.mjs desktop,sheets,no-flash,room-paint,basics,first-transfer,transfer-status,multi-device-speed,relay-throughput",
+    "verify:layout": "node scripts/verify-browser.mjs desktop,sheets,no-flash,room-paint,basics,first-transfer,transfer-status,multi-device-speed,relay-throughput,hash-offload",
     "verify:first-transfer": "node scripts/verify-browser.mjs first-transfer",
     "verify:handoff": "node scripts/verify-browser.mjs handoff",
     "verify:hop": "node scripts/verify-browser.mjs hop",

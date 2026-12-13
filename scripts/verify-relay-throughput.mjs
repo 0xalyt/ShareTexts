@@ -34,13 +34,21 @@ const device = async (name, viewport) => {
       constructor() { throw new DOMException('Forced relay regression', 'NotSupportedError'); }
     };
 
-    const probe = window.__relayProbe = { ws: [], timeouts: [], encryptMs: 0, encryptCount: 0, decryptMs: 0, decryptCount: 0, blobReadMs: 0, blobReadCount: 0, blobReads: [] };
+    const probe = window.__relayProbe = { ws: [], timeouts: [], encryptMs: 0, encryptCount: 0, decryptMs: 0, decryptCount: 0, blobReadMs: 0, blobReadCount: 0, blobReads: [], longTaskMs: 0, longTaskCount: 0 };
+    try {
+      new PerformanceObserver(list => {
+        for (const entry of list.getEntries()) { probe.longTaskMs += entry.duration; probe.longTaskCount++; }
+      }).observe({ type: 'longtask', buffered: true });
+    } catch { /* long tasks are diagnostic only */ }
     const nativeSend = WebSocket.prototype.send;
     WebSocket.prototype.send = function (data) {
       const before = this.bufferedAmount;
+      const started = performance.now();
       nativeSend.call(this, data);
+      const sendMs = performance.now() - started;
       probe.ws.push({
         t: performance.now(),
+        sendMs,
         before,
         after: this.bufferedAmount,
         bytes: typeof data === 'string' ? data.length : data.byteLength ?? 0,
@@ -106,6 +114,13 @@ try {
   writeFileSync(filePath, Buffer.alloc(16 * 1024 * 1024, 9));
   await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
   await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
+  const profiling = process.env.RELAY_PROFILE === '1';
+  const senderCdp = profiling ? await sender.context().newCDPSession(sender) : null;
+  const receiverCdp = profiling ? await receiver.context().newCDPSession(receiver) : null;
+  for (const cdp of [senderCdp, receiverCdp].filter(Boolean)) {
+    await cdp.send('Profiler.enable');
+    await cdp.send('Profiler.start');
+  }
   const startedAt = Date.now();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   await receiver.getByTestId('incoming-file-accept').click({ timeout: 20000 });
@@ -118,6 +133,7 @@ try {
     .filter(event => event.stage === 'transfer.sent')
     .map(event => ({ t: event.t, sent: Number((event.detail || '').split('/')[0]) }))
     .filter(event => Number.isFinite(event.sent) && event.sent > 0)) : [];
+  if (samples.length) console.log(`relay throughput samples: ${samples.map(row => `${row.sent}@${Math.round(row.t)}`).join(' ')}`);
 
   let steadyBytesPerSecond = 0;
   if (samples.length >= 2) {
@@ -130,6 +146,39 @@ try {
     Number.isFinite(steadyBytesPerSecond) ? `${formatRate(steadyBytesPerSecond)} measured from transfer.sent samples` : 'not enough transfer.sent samples');
 
   const completed = await receiver.getByTestId('transfer-download').waitFor({ timeout: 30000 }).then(() => true).catch(() => false);
+  if (completed) {
+    const finalSamples = await sender.evaluate(() => window.__sharetextDiag.snapshot()
+      .filter(event => event.stage === 'transfer.sent')
+      .map(event => ({ t: event.t, sent: Number((event.detail || '').split('/')[0]) }))
+      .filter(event => Number.isFinite(event.sent) && event.sent > 0));
+    const intervals = finalSamples.slice(1).map((row, index) => {
+      const previous = finalSamples[index];
+      return ((row.sent - previous.sent) * CHUNK / ((row.t - previous.t) / 1000) / 1024 / 1024).toFixed(1);
+    });
+    console.log(`relay throughput final samples: ${finalSamples.map(row => `${row.sent}@${Math.round(row.t)}`).join(' ')} intervalsMBps=${intervals.join(',')}`);
+  }
+  const profiles = [];
+  for (const [label, cdp] of [['sender', senderCdp], ['receiver', receiverCdp]].filter(([, cdp]) => cdp)) {
+    try {
+      const { profile } = await cdp.send('Profiler.stop');
+      profiles.push([label, profile]);
+    } catch { /* profiler output is diagnostic only */ }
+  }
+  for (const [label, profile] of profiles) {
+    if (!profile?.nodes || !profile.samples || !profile.timeDeltas) continue;
+    const byId = new Map(profile.nodes.map(node => [node.id, node]));
+    const totals = new Map();
+    profile.samples.forEach((id, index) => {
+      const node = byId.get(id);
+      if (!node) return;
+      const frame = node.callFrame;
+      const key = `${frame.functionName || '(anonymous)'} ${frame.url.split('/').pop()}:${frame.lineNumber + 1}`;
+      totals.set(key, (totals.get(key) ?? 0) + (profile.timeDeltas[index] ?? 0) / 1000);
+    });
+    const top = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
+      .map(([name, ms]) => `${name}=${ms.toFixed(0)}ms`).join(' | ');
+    console.log(`relay throughput profile ${label}: ${top}`);
+  }
   const endToEndBytesPerSecond = (16 * 1024 * 1024) / ((Date.now() - startedAt) / 1000);
   out('relay throughput: the transfer completes end to end', completed,
     completed ? `${formatRate(endToEndBytesPerSecond)} including pairing/acceptance and receive assembly` : 'completion control missing');
@@ -150,8 +199,16 @@ try {
       return latest ? row.t - latest.end : null;
     }).filter(row => row !== null).sort((a, b) => a - b);
     const lagPick = fraction => readToSendLags.length ? readToSendLags[Math.min(readToSendLags.length - 1, Math.floor(readToSendLags.length * fraction))] : 0;
+    const hashReads = probe.blobReads.filter(row => row.size >= 1024 * 1024).sort((a, b) => a.start - b.start);
+    const hashGaps = hashReads.slice(1).map((row, index) => row.start - hashReads[index].end);
+    const chunkReadBytes = chunkReads.reduce((sum, row) => sum + row.size, 0);
+    const chunkReadSpan = chunkReads.length ? Math.max(...chunkReads.map(row => row.end)) - Math.min(...chunkReads.map(row => row.start)) : 0;
     return {
       binaryFrames: binary.length,
+      wsSendAvgMs: binary.length ? Number((binary.reduce((sum, row) => sum + (row.sendMs || 0), 0) / binary.length).toFixed(2)) : 0,
+      wsSendMaxMs: Number(Math.max(0, ...binary.map(row => row.sendMs || 0)).toFixed(2)),
+      longTaskCount: probe.longTaskCount,
+      longTaskMs: Number(probe.longTaskMs.toFixed(1)),
       readToSendLagMs: { p50: Number(lagPick(0.5).toFixed(1)), p90: Number(lagPick(0.9).toFixed(1)) },
       binaryIntervalMs: { p50: Number(pick(0.5).toFixed(1)), p90: Number(pick(0.9).toFixed(1)) },
       highWaterSends: probe.ws.filter(row => row.binary && row.after > 512 * 1024).length,
@@ -164,6 +221,11 @@ try {
       blobReadAvgMs: probe.blobReadCount ? Number((probe.blobReadMs / probe.blobReadCount).toFixed(2)) : 0,
       blobReadCount: probe.blobReadCount,
       blobReadTotalMs: Number(probe.blobReadMs.toFixed(1)),
+      chunkReadWallMBps: chunkReadSpan ? Number((chunkReadBytes / (chunkReadSpan / 1000) / 1024 / 1024).toFixed(1)) : 0,
+      chunkReadSpanMs: Number(chunkReadSpan.toFixed(1)),
+      hashReadCount: hashReads.length,
+      hashReadSpanMs: hashReads.length ? Number((hashReads[hashReads.length - 1].end - hashReads[0].start).toFixed(1)) : 0,
+      hashBetweenReadMs: Number(hashGaps.reduce((sum, row) => sum + row, 0).toFixed(1)),
       blobReadBuckets: Object.fromEntries(Object.entries(probe.blobReads.reduce((groups, row) => {
         const key = row.size >= 1024 * 1024 ? '1MiB+' : row.size >= 128 * 1024 ? '128KiB' : 'small';
         groups[key] = groups[key] ?? { count: 0, totalMs: 0 };
