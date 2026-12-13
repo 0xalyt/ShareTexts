@@ -709,16 +709,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     const gen = ++backGuardGenRef.current;
     const depth = backGuardDepthRef.current;
     w.__stEscDisconnect = false; // re-arm per room
-    // If returning via browser Back to a history entry that already carries
-    // a room guard marker, replace it in place so the browser Forward stack
-    // (e.g. Docs/About) is preserved instead of truncated.
-    const existingState = (history.state ?? null) as { stRoom?: unknown } | null;
-    if (existingState && typeof existingState.stRoom === 'number') {
-      history.replaceState({ stRoom: gen }, '');
-    } else {
-      history.pushState({ stRoom: gen }, '');
-      backGuardDepthRef.current = depth + 1;
-    }
+    history.pushState({ stRoom: gen }, '');
+    backGuardDepthRef.current = depth + 1;
     const onPop = (e: PopStateEvent) => {
       const st = (e.state ?? null) as { stRoom?: number } | null;
       // Not our own entry (initial load, external navigation): ignore, and
