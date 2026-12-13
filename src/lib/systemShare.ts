@@ -2,7 +2,7 @@ export function canSystemShare(data: ShareData): boolean {
   const platform = globalThis.navigator;
   if (typeof platform?.share !== 'function' || typeof platform.canShare !== 'function') return false;
   try {
-    return platform.canShare(data.files ? { files: data.files } : data);
+    return platform.canShare(data);
   } catch {
     return false;
   }

@@ -40,7 +40,6 @@ import type { I18nApi } from '../lib/i18n';
 import { ChatMessage, Attachment } from '../types';
 import { partialFileDelivery } from '../lib/recipientState';
 import { canSystemShare, trySystemShare } from '../lib/systemShare';
-import { copyText } from '../lib/clipboard';
 import { looksLikeStructuredText, maxLineLength, sliceAtGraphemeBoundary, hasStrongRtl } from '../lib/textFidelity';
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
 import { pureLinkUrl } from '../lib/linkUrl';
@@ -485,7 +484,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     : msg.senderDeviceName || peers.find(peer => peer.id === msg.senderParticipantId)?.name || (!msg.senderParticipantId ? session.partnerName : null);
   const [copied, setCopied] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [shared, setShared] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
   const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
@@ -517,7 +515,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     [a?.url, a?.name, a?.mimeType],
   );
   const handleCopy = async (text: string) => {
-    if (!await copyText(text)) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -554,6 +561,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     link.click();
     document.body.removeChild(link);
   };
+  const [shared, setShared] = useState(false);
   // Selection mode still exists, but it is no longer what a long-press means:
   // it moved into the action menu as one row. A tap on one of the bubble's own
   // buttons (Copy/Retry/…) stays a button press, never a selection toggle.
@@ -609,19 +617,18 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     if ((e.target as HTMLElement).closest('button')) return;
     onToggleSelect?.();
   };
-  const textShare = linkUrl ? { url: linkUrl } : { text: msg.text };
   // Native file share has one hard constraint: navigator.share must be called
   // while the tap's transient activation is still alive. The common path below
   // has zero awaits before that call — the object-URL registry already knows
   // the backing bytes. The fetch path is only a best-effort rescue for an
   // unregistered blob URL, and it degrades to the download that is already the
   // primary fallback instead of pretending the sheet opened.
-  const handleShare = async (fallbackToDownload = false) => {
+  const handleShare = async () => {
     if (!a?.url) return;
     const url = a.url;
     const name = a.name;
     const mime = a.mimeType || 'application/octet-stream';
-    const downloadInstead = () => { if (fallbackToDownload) handleDownload(url, name); };
+    const downloadInstead = () => handleDownload(url, name);
     const settleShare = async (sharePromise: Promise<void>) => {
       try {
         await sharePromise;
@@ -675,6 +682,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       downloadInstead();
     }
   };
+  const textShare = linkUrl ? { url: linkUrl } : { text: msg.text };
   // Text-only message — a clean bubble with an in-bubble footer.
   // Psychology: messages from me feel "sent" (blue, right-aligned, tight),
   // messages from partner feel "received" (white, left-aligned, warm).
@@ -1138,9 +1146,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     icon={saved ? <Check /> : <Download />}
                     label={saved ? t('action.downloadStarted') : saveToPhotos ? t('action.savePhotos') : t('action.download')}
                     active={saved}
-                    onClick={() => { if (saveToPhotos) void handleShare(true); else handleDownload(a.url!, a.name); }}
+                    onClick={() => { if (saveToPhotos) void handleShare(); else handleDownload(a.url!, a.name); }}
                     primary
-                    viaClick={saveToPhotos}
                     onBlue={isMe}
                     testId="transfer-download"
                   />
@@ -1150,7 +1157,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
                     {fileSharePlan.shareable && (
-                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.systemShare')} active={shared} onClick={() => { void handleShare(); }} viaClick compact onBlue={isMe} testId="transfer-share" />
+                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
                     )}
                     <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>

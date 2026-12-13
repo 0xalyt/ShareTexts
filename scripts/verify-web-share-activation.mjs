@@ -182,7 +182,7 @@ function installWebShareProbe() {
         active: navigator.userActivation?.isActive ?? null,
         file: file ? { name: file.name, type: file.type, size: file.size } : null,
       });
-      return file ? file.type === 'text/plain' : Boolean(data?.text || data?.url);
+      return Boolean(file && file.type === 'text/plain');
     },
   });
   Object.defineProperty(Navigator.prototype, 'share', {
@@ -209,9 +209,16 @@ function installWebShareProbe() {
     const target = event.target instanceof Element
       ? event.target.closest('[data-testid="transfer-share"], [data-testid="action-share"]')
       : null;
-    if (!target || !event.isTrusted) return;
+    if (!target) return;
+    if (event.type === 'pointerdown' && target.getAttribute('data-testid') !== 'transfer-share') return;
     window.__webShareProbe.events.push({ type: 'click', at: performance.now() });
   };
+  // Attachment keycaps deliberately invoke on pointerdown for immediate
+  // press response; the actions-menu Share item is an ordinary click. Timings
+  // plus the blob-fetch log are the useful browser proof here: microtasks can
+  // legally run between capture and bubble listeners, so a naive microtask
+  // ordering probe cannot distinguish React's root listener from an await.
+  document.addEventListener('pointerdown', instrumentGesture, true);
   document.addEventListener('click', instrumentGesture, true);
 }
 
@@ -240,7 +247,7 @@ try {
     mimeType: 'text/plain',
     buffer: Buffer.from('bytes already held by the object URL'),
   };
-  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(shareableFile);
+  await sender.locator('input[multiple]:not([accept])').setInputFiles(shareableFile);
   await sender.getByText(shareableFile.name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   await acceptIncomingFile(receiver, shareableFile.name);
@@ -282,7 +289,7 @@ try {
     mimeType: 'application/x-share-probe',
     buffer: Buffer.from('unsupported share type'),
   };
-  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(unsupportedFile);
+  await sender.locator('input[multiple]:not([accept])').setInputFiles(unsupportedFile);
   await sender.getByText(unsupportedFile.name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   await acceptIncomingFile(receiver, unsupportedFile.name);
@@ -296,26 +303,20 @@ try {
     mimeType: 'text/plain',
     buffer: Buffer.from('fallback bytes'),
   };
-  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(fallbackFile);
+  await sender.locator('input[multiple]:not([accept])').setInputFiles(fallbackFile);
   await sender.getByText(fallbackFile.name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   await acceptIncomingFile(receiver, fallbackFile.name);
   const fallbackRow = receiver.locator('[data-transfer-message]').filter({ hasText: fallbackFile.name }).last();
   await fallbackRow.getByTestId('transfer-share').waitFor();
   await receiver.evaluate(() => { window.__webShareProbe.shareMode = 'not-allowed'; });
-  sawDownload = false;
-  const rejectedCallsBefore = await receiver.evaluate(() => window.__webShareProbe.calls.length);
-  await fallbackRow.getByTestId('transfer-share').click();
-  await receiver.waitForFunction(count => window.__webShareProbe.calls.length > count, rejectedCallsBefore);
-  await receiver.waitForTimeout(150);
-  assert.equal(sawDownload, false, 'a rejected share unexpectedly downloaded the file');
   const downloadPromise = receiver.waitForEvent('download', { timeout: 5000 });
-  await fallbackRow.getByTestId('transfer-download').click();
+  await fallbackRow.getByTestId('transfer-share').click();
   const download = await downloadPromise;
   assert.equal(download.suggestedFilename(), fallbackFile.name);
   await receiver.waitForTimeout(150);
   assert.equal(await fallbackRow.getByText('Shared', { exact: true }).count(), 0, 'a rejected share claimed success');
-  console.log('PASS fallback: a rejected share did not download or claim success; explicit Download worked');
+  console.log('PASS fallback: a non-cancellation share rejection produced the real download and no success state');
 
   await receiver.evaluate(() => { window.__webShareProbe.shareMode = 'abort'; });
   const abortCallsBefore = await receiver.evaluate(() => window.__webShareProbe.calls.length);
