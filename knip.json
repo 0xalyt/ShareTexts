@@ -25,6 +25,7 @@
         "scripts/verify-stay-continuity.mjs",
         "scripts/verify-stay-toggle-truth.mjs",
         "scripts/verify-quickshare-bridge.mjs",
+        "scripts/verify-quickshare-client.mjs",
         "scripts/verify-quickshare-package.mjs"
       ],
       "project": [

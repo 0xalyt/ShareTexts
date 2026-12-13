@@ -150,6 +150,19 @@ function validSnapshot(value: unknown): value is QuickShareSnapshot {
   return !!snapshot && snapshot.ok === true && snapshot.name === 'sharetexts-quickshare-bridge' && typeof snapshot.apiVersion === 'number';
 }
 
+async function readControlSnapshot(baseUrl: string, timeoutMs: number): Promise<QuickShareSnapshot | null> {
+  const [statusResponse, transfersResponse] = await Promise.all([
+    fetchWithTimeout(`${baseUrl}/v1/status`, {}, timeoutMs),
+    fetchWithTimeout(`${baseUrl}/v1/transfers`, {}, timeoutMs),
+  ]);
+  if (!statusResponse.ok || !transfersResponse.ok) return null;
+  const body = await statusResponse.json();
+  if (!validSnapshot(body)) return null;
+  const transfers = await transfersResponse.json() as { pending?: unknown; recent?: unknown };
+  if (!Array.isArray(transfers.pending) || !Array.isArray(transfers.recent)) return null;
+  return { ...body, pending: transfers.pending as QuickShareTransfer[], recent: transfers.recent as QuickShareTransfer[] };
+}
+
 class QuickShareBridgeClient {
   private state: QuickShareBridgeState = initialState;
   private listeners = new Set<() => void>();
@@ -211,15 +224,8 @@ class QuickShareBridgeClient {
     const attempts = CONTROL_PORTS.map(async (port) => {
       const baseUrl = `http://127.0.0.1:${port}`;
       try {
-        const response = await fetchWithTimeout(`${baseUrl}/v1/status`, {}, timeoutMs);
-        if (!response.ok) return null;
-        const body = await response.json();
-        if (!validSnapshot(body)) return null;
-        const transfersResponse = await fetchWithTimeout(`${baseUrl}/v1/transfers`, {}, timeoutMs);
-        if (!transfersResponse.ok) return null;
-        const transfers = await transfersResponse.json() as { pending?: unknown; recent?: unknown };
-        if (!Array.isArray(transfers.pending) || !Array.isArray(transfers.recent)) return null;
-        return { baseUrl, snapshot: { ...body, pending: transfers.pending as QuickShareTransfer[], recent: transfers.recent as QuickShareTransfer[] } };
+        const snapshot = await readControlSnapshot(baseUrl, timeoutMs);
+        return snapshot ? { baseUrl, snapshot } : null;
       } catch {
         return null;
       }
@@ -338,10 +344,11 @@ class QuickShareBridgeClient {
     await this.post('/v1/visibility', { visible });
     const baseUrl = this.state.baseUrl;
     if (!baseUrl) return;
-    const response = await fetchWithTimeout(`${baseUrl}/v1/status`, {}, 2500);
-    if (response.ok) {
-      const snapshot = await response.json();
-      if (validSnapshot(snapshot)) this.setState({ snapshot });
+    try {
+      const snapshot = await readControlSnapshot(baseUrl, 2500);
+      if (snapshot) this.setState({ snapshot });
+    } catch {
+      // The mutation already completed; the event loop owns honest loss recovery.
     }
   }
 
