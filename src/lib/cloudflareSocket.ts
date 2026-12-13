@@ -46,7 +46,7 @@ export class CloudflareSocket implements SignalingSocket {
   readonly connectsOnDemand: boolean = true;
 
   private listeners = new Map<string, Set<Handler>>();
-  private pending = new Map<string, (res: any) => void>();
+  private pending = new Map<string, { resolve: (res: any) => void; ws: WebSocket }>();
   private reqSeq = 0;
   private binaryFrom: string | undefined;
   private binaryTargets = false;
@@ -101,9 +101,25 @@ export class CloudflareSocket implements SignalingSocket {
       };
       document.addEventListener('visibilitychange', this._onVisibility);
     }
+    if (typeof window !== 'undefined') {
+      this._onOnline = () => {
+        if (!this.canRecoverRoom()) return;
+        this.reconnectAttempts = 0;
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          devLog('CloudflareSocket: browser online — reconnecting immediately');
+          void this.openRoom(this.currentRoom!).catch(() => this.scheduleReconnect());
+        }
+      };
+      window.addEventListener('online', this._onOnline);
+    }
   }
 
   private _onVisibility: (() => void) | null = null;
+  private _onOnline: (() => void) | null = null;
 
   /**
    * Point the transport at a different signaling worker — the boot probe's
@@ -203,10 +219,11 @@ export class CloudflareSocket implements SignalingSocket {
 
   // ---- room socket management --------------------------------------------
 
-  private openRoom(roomId: string): Promise<WebSocket> {
+  private openRoom(roomId: string, forClose = false): Promise<WebSocket> {
     if (this.ws?.readyState === WebSocket.OPEN && this.currentRoom === roomId) return Promise.resolve(this.ws);
-    if (this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
-    const promise = this.connectRoom(roomId);
+    if (!forClose && this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
+    const promise = this.connectRoom(roomId, forClose);
+    if (forClose) return promise;
     const attempt = { roomId, promise };
     this.openingRoom = attempt;
     const release = () => { if (this.openingRoom === attempt) this.openingRoom = null; };
@@ -218,7 +235,7 @@ export class CloudflareSocket implements SignalingSocket {
     return promise;
   }
 
-  private async connectRoom(roomId: string): Promise<WebSocket> {
+  private async connectRoom(roomId: string, forClose = false): Promise<WebSocket> {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom === roomId) {
       return this.ws;
     }
@@ -269,19 +286,33 @@ export class CloudflareSocket implements SignalingSocket {
 
       ws.onopen = () => {
         clearTimeout(timer);
+        if ((!forClose && this.stopped) || this.currentRoom !== roomId) {
+          try { ws.close(1000, 'stopped'); } catch { /* noop */ }
+          reject(new Error('Room closed before connect'));
+          return;
+        }
         opened = true;
         this.ws = ws;
+        if (forClose) {
+          resolve(ws);
+          return;
+        }
         this.connected = true;
         this.reconnectAttempts = 0;
         this.emitLocal('connect');
-        // Transport-level recovery: re-seat the session so the peer re-offers.
-        if (this.lastSecret && this.currentRoom) {
+        // Transport-level recovery: re-seat an already-confirmed room so the
+        // peer re-offers. Initial create/join/resume commands send their own
+        // tracked request right after openRoom() resolves; firing an untracked
+        // resume_room before that ack flushes Worker gap frames before the app
+        // has even created its PeerManager.
+        if (this.confirmedRoom === this.currentRoom && this.lastSecret && this.currentRoom) {
           this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId, reconnect: true });
         }
         resolve(ws);
       };
       ws.onmessage = (ev) => { if (this.ws === ws) this.handleMessage(ev.data); };
       ws.onclose = () => {
+        this.failPendingForSocket(ws);
         if (opened && this.ws !== ws) return;
         if (this.ws === ws) this.binaryFrom = undefined;
         if (this.ws === ws) this.ws = null;
@@ -349,6 +380,14 @@ export class CloudflareSocket implements SignalingSocket {
     }, delay);
   }
 
+  private failPendingForSocket(ws: WebSocket) {
+    for (const [id, entry] of [...this.pending]) {
+      if (entry.ws !== ws) continue;
+      this.pending.delete(id);
+      entry.resolve({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
+    }
+  }
+
   private closeWs() {
     this.binaryFrom = undefined;
     this.binaryTargets = false;
@@ -358,6 +397,7 @@ export class CloudflareSocket implements SignalingSocket {
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
+      this.failPendingForSocket(old);
       try { old.close(1000, 'replaced'); } catch { /* noop */ }
     }
   }
@@ -378,12 +418,16 @@ export class CloudflareSocket implements SignalingSocket {
         this.pending.delete(id);
         resolve({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
       }, WS_OPEN_TIMEOUT + 4000);
-      this.pending.set(id, (res) => {
+      const settle = (res: any) => {
         clearTimeout(timer);
-        if (membership && this.currentRoom === roomId) this.confirmedRoom = res.success ? roomId : null;
         resolve(res);
-      });
-      ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      };
+      this.pending.set(id, { resolve: settle, ws });
+      try {
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      } catch {
+        if (this.pending.delete(id)) settle({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
+      }
     });
   }
 
@@ -396,10 +440,10 @@ export class CloudflareSocket implements SignalingSocket {
         return;
       }
       if (msg?.type === 'ack') {
-        const resolver = this.pending.get(msg.id);
-        if (resolver) {
+        const entry = this.pending.get(msg.id);
+        if (entry) {
           this.pending.delete(msg.id);
-          resolver(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
+          entry.resolve(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
         }
       } else if (msg?.type === 'error') {
         this.emitLocal('error', { code: msg.code, message: msg.message });
@@ -457,7 +501,8 @@ export class CloudflareSocket implements SignalingSocket {
       await this.settleProbe();
       const roomId = payload?.roomId || uuid();
       const res = await this.request(roomId, 'create_room', payload);
-      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      if (res.success) { this.confirmedRoom = roomId; this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      else if (this.confirmedRoom === roomId) { this.confirmedRoom = null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
@@ -480,7 +525,8 @@ export class CloudflareSocket implements SignalingSocket {
       const found = (await res.json()) as { roomId?: string };
       if (!found.roomId) return cb?.({ success: false, error: 'Invalid or expired code' });
       const joined = await this.request(found.roomId, 'join_with_code', { code, pid: payload?.pid });
-      if (joined.success) { this.lastSecret = joined.secret; this.lastParticipantId = joined.myParticipantId ?? payload?.pid ?? null; }
+      if (joined.success) { this.confirmedRoom = found.roomId; this.lastSecret = joined.secret; this.lastParticipantId = joined.myParticipantId ?? payload?.pid ?? null; }
+      else if (this.confirmedRoom === found.roomId) { this.confirmedRoom = null; }
       cb?.(joined);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -494,7 +540,8 @@ export class CloudflareSocket implements SignalingSocket {
       const secret = payload?.secret;
       if (!roomId || !secret) return cb?.({ success: false, error: 'Invalid session' });
       const res = await this.request(roomId, 'join_with_link', { roomId, secret, pid: payload?.pid });
-      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      if (res.success) { this.confirmedRoom = roomId; this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      else if (this.confirmedRoom === roomId) { this.confirmedRoom = null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -510,6 +557,8 @@ export class CloudflareSocket implements SignalingSocket {
       this.lastSecret = secret;
       this.lastParticipantId = payload?.pid ?? (roomId === this.currentRoom ? this.lastParticipantId : null);
       const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(this.lastParticipantId ? { pid: this.lastParticipantId } : {}), ...(payload?.reconnect === true ? { reconnect: true } : {}) });
+      if (res.success) { this.confirmedRoom = roomId; }
+      else if (this.confirmedRoom === roomId && res.code !== 'UNREACHABLE') { this.confirmedRoom = null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -620,7 +669,7 @@ export class CloudflareSocket implements SignalingSocket {
       this.reconnectTimer = null;
     }
     try {
-      const ws = await this.openRoom(roomId);
+      const ws = await this.openRoom(roomId, true);
       if (this.stopped && this.currentRoom === roomId) this.sendJson(ws, 'close_room', undefined);
     } catch {
       /* nothing to close */
@@ -653,10 +702,16 @@ export class CloudflareSocket implements SignalingSocket {
   /** For tests / hard teardown. */
   destroy() {
     this.stopped = true;
+    this.currentRoom = null;
+    this.confirmedRoom = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this._onVisibility && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this._onVisibility);
       this._onVisibility = null;
+    }
+    if (this._onOnline && typeof window !== 'undefined') {
+      window.removeEventListener('online', this._onOnline);
+      this._onOnline = null;
     }
     this.closeLobby();
     this.closeWs();
@@ -681,11 +736,16 @@ export class CloudflareSocket implements SignalingSocket {
         this.pending.delete(id);
         cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
       }, WS_OPEN_TIMEOUT + 4000);
-      this.pending.set(id, (res) => {
+      const settle = (res: any) => {
         clearTimeout(timer);
         cb?.(res);
-      });
-      ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      };
+      this.pending.set(id, { resolve: settle, ws });
+      try {
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      } catch {
+        if (this.pending.delete(id)) settle({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
+      }
     } catch {
       cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
     }
@@ -721,6 +781,7 @@ export class CloudflareSocket implements SignalingSocket {
       };
       ws.onclose = () => {
         if (timer) { clearTimeout(timer); timer = null; }
+        this.failPendingForSocket(ws);
         if (this.lobbyWs === ws) this.lobbyWs = null;
         if (!settled) {
           settled = true;
@@ -756,10 +817,10 @@ export class CloudflareSocket implements SignalingSocket {
     let msg: any;
     try { msg = JSON.parse(data); } catch { return; }
     if (msg?.type === 'ack') {
-      const resolver = this.pending.get(msg.id);
-      if (resolver) {
+      const entry = this.pending.get(msg.id);
+      if (entry) {
         this.pending.delete(msg.id);
-        resolver(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
+        entry.resolve(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
       }
     } else if (msg?.type === 'event') {
       this.emitLocal(msg.event, msg.payload);
@@ -770,6 +831,7 @@ export class CloudflareSocket implements SignalingSocket {
     if (this.lobbyWs) {
       const old = this.lobbyWs;
       this.lobbyWs = null;
+      this.failPendingForSocket(old);
       try { old.close(1000, 'gone'); } catch { /* noop */ }
     }
   }
