@@ -117,7 +117,7 @@ import { InstallLink } from '../components/InstallLink';
 import { cn, shortCodeOf, sanitizeDeviceName, formatBytes } from '../lib/utils';
 import { AlloSymbol } from '../components/AlloSymbol';
 import { deviceIconFor } from '../components/deviceIcons';
-import { currentDeviceKind } from '../lib/nearby';
+import { currentDeviceKind } from '../lib/deviceKind';
 // Allo supplies interface marks; Lucide supplies detailed pictograms.
 import {
   LogOut, QrCode, Link as Link2, Copy,

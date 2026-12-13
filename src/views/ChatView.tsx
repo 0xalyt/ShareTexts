@@ -10,7 +10,7 @@ import { PullToRefresh } from '../components/PullToRefresh';
 import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
 import { RoomRail } from '../components/RoomRail';
-import { currentDeviceKind } from '../lib/nearby';
+import { currentDeviceKind } from '../lib/deviceKind';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
 import { OfflineBanner } from '../components/AnnouncementBar';

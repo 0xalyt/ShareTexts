@@ -1769,8 +1769,14 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
   broadcastPresenceList();
 });
 
-safeOn('presence_withdraw', () => {
+safeOn('presence_withdraw', (payload, cb) => {
   withdrawPresence(socket.id);
+  // Hidden devices use this idempotent frame as their observer attach on the
+  // Cloudflare path. Acknowledging it lets the client distinguish a live lobby
+  // from a failed dial and retry instead of silently losing discovery. The
+  // socket.io client may send either (callback) or (undefined, callback).
+  const ack = typeof payload === 'function' ? payload : cb;
+  ack?.({ success: true });
 });
 
 safeOn('presence_update', (payload: { name?: unknown }) => {

@@ -86,6 +86,8 @@ const GATES = [
   ['return-honesty', 'verify-return-honesty.mjs'],
   ['hop-waiting', 'verify-hop-waiting.mjs'],
   ['space-sharing', 'verify-space-sharing.mjs'],
+  ['nearby-optin', 'verify-nearby-optin.mjs'],
+  ['nearby-accept', 'verify-nearby-accept.mjs'],
 ];
 
 const only = (() => {

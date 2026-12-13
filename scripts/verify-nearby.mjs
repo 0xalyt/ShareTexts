@@ -180,7 +180,8 @@ try {
   await emitAck(E1, 'presence_invite', { deviceId: tokenA }); // old socket must NOT be in the pool anymore
   check('stale socket cannot invite (no longer present)', (await emitAck(E1, 'presence_invite', { deviceId: tokenA })).success === false);
 
-  await emitAck(E2, 'presence_withdraw');
+  const withdrawn = await emitAck(E2, 'presence_withdraw');
+  check('withdrawal is acknowledged for observer reconnects', withdrawn.success === true, withdrawn);
   await waitMs(1100); // coalesced broadcast
   const listC = await waitEvent(A, 'presence_list');
   check('withdrawal removes the device from lists', !(listC?.devices || []).some(d => d.name === 'Refreshed name'));

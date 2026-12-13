@@ -10,7 +10,7 @@ import { humanizeError, ConnectError, describeConnectFailure } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
 import { mapToConnState } from './connectionState';
 import { startNetStats, stopNetStats } from './netStats';
-import { nearbyPresence } from './nearby';
+import { isNearbyPresenceActive } from './nearbyActivity';
 import { productEvent } from './telemetry';
 import { sanitizeDeviceName } from './utils';
 import { recordConnection, recordPartnerSeen } from './pairing';
@@ -588,7 +588,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       partnerConnecting: session.partnerConnecting,
       partnerConnected: session.partnerConnected,
       connectionType: session.connectionType,
-      presenceActive: nearbyPresence.isActive(),
+      presenceActive: isNearbyPresenceActive(),
       transferActive,
     });
     connMachine.to(next);

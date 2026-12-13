@@ -8,7 +8,7 @@ import { productEvent } from './telemetry';
 import type { ChunkEnvelope } from './protocol';
 import { setDataChannel } from './netStats';
 import type { RelayBinaryAssembler } from './relayBinary';
-import { currentDeviceKind } from './nearby';
+import { currentDeviceKind } from './deviceKind';
 import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
 import { deleteOpfsReceiveState, getOpfsReceiveState, saveOpfsReceiveState, sweepExpiredOpfsReceiveStates, type OpfsReceiveStateRecord } from './transferStore';
 import {
