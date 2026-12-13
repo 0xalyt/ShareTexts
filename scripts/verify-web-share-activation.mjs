@@ -210,15 +210,8 @@ function installWebShareProbe() {
       ? event.target.closest('[data-testid="transfer-share"], [data-testid="action-share"]')
       : null;
     if (!target) return;
-    if (event.type === 'pointerdown' && target.getAttribute('data-testid') !== 'transfer-share') return;
     window.__webShareProbe.events.push({ type: 'click', at: performance.now() });
   };
-  // Attachment keycaps deliberately invoke on pointerdown for immediate
-  // press response; the actions-menu Share item is an ordinary click. Timings
-  // plus the blob-fetch log are the useful browser proof here: microtasks can
-  // legally run between capture and bubble listeners, so a naive microtask
-  // ordering probe cannot distinguish React's root listener from an await.
-  document.addEventListener('pointerdown', instrumentGesture, true);
   document.addEventListener('click', instrumentGesture, true);
 }
 
