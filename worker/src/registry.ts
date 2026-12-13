@@ -70,7 +70,7 @@ export function shortCodeOf(roomId: string): string {
   return roomId.replace(/-/g, '').slice(0, 8).toLowerCase();
 }
 
-export const SHORT_CODE_RE = /^[0-9a-f]{8}$/;
+export const SHORT_CODE_RE = /^[0-9a-f]{8}$/i;
 
 async function sha256Bytes(input: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input)));
@@ -211,6 +211,23 @@ export class Registry extends DurableObject<Env> {
   private discoveryIpBuckets = new Map<string, DiscoveryBucket>();
   private discoveryPowSecretCache: string | null = null;
   private discoveryPowKeyPromise: Promise<CryptoKey> | null = null;
+  private bearerCodeBuckets = new Map<string, number>();
+  private bearerWindow = -1;
+
+  private allowBearerResolution(code: string, ip?: string): boolean {
+    if (!ip) return true;
+    const window = Math.floor(Date.now() / 60_000);
+    if (window !== this.bearerWindow) {
+      this.bearerWindow = window;
+      this.bearerCodeBuckets.clear();
+    }
+    const key = code + ':' + ip;
+    const count = this.bearerCodeBuckets.get(key) ?? 0;
+    if (count >= 10) return false;
+    if (!count && this.bearerCodeBuckets.size >= 10_000) return true;
+    this.bearerCodeBuckets.set(key, count + 1);
+    return true;
+  }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -1203,7 +1220,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   private async resolveShort(request: Request): Promise<Response> {
-    const body = await this.jsonBody<{ code?: string }>(request);
+    const body = await this.jsonBody<{ code?: string; ip?: string }>(request);
     if (!body) return json({ error: 'Invalid link' }, 404);
     if (!body.code || !SHORT_CODE_RE.test(body.code)) {
       return json({ error: 'Invalid link' }, 404);
@@ -1215,7 +1232,10 @@ export class Registry extends DurableObject<Env> {
     // Hand back the full credentials so the joiner can go straight to the
     // room's WebSocket — same trust model as a valid 6-digit code.
     const roomEntry = await this.ctx.storage.get<RegistryEntry>('room:' + entry.roomId);
-    if (!roomEntry) return json({ error: 'Invalid link' }, 404);
+    if (!roomEntry || roomEntry.expiresAt < Date.now()) return json({ error: 'Invalid link' }, 404);
+    if (!this.allowBearerResolution('short:' + body.code.toLowerCase(), body.ip)) {
+      return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429);
+    }
     return json({
       roomId: entry.roomId,
       createdAt: roomEntry.createdAt,
@@ -1256,7 +1276,7 @@ export class Registry extends DurableObject<Env> {
   }
 
   private async spaceCodeLookup(request: Request): Promise<Response> {
-    const body = await this.jsonBody<{ code?: string }>(request);
+    const body = await this.jsonBody<{ code?: string; ip?: string }>(request);
     if (!body) return json({ error: 'bad request' }, 400);
     const code = normalizeSpaceCode(typeof body.code === 'string' ? body.code : '');
     if (!isValidSpaceCode(code)) return json({ error: 'not found' }, 404);
@@ -1266,6 +1286,9 @@ export class Registry extends DurableObject<Env> {
     if (entry.expiresAt < Date.now()) {
       await this.ctx.storage.delete(key); // lazy sweep
       return json({ error: 'not found' }, 404);
+    }
+    if (!this.allowBearerResolution(key, body.ip)) {
+      return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429);
     }
     return json({ spaceId: entry.spaceId });
   }
