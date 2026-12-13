@@ -75,7 +75,7 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | marketing-psychology | https://github.com/coreyhaines31/marketingskills — `skills/marketing-psychology` | MIT | `64d38bd2457a813a7c8db1f2f7d0a0cd87bdecb1` |
 | ink-taste | https://github.com/keshav-exe/taste (`@kshv/taste@1.0.1`) + studio copy `https://taste.kshv.me/studio/ink?t=9ZrBQ0wM` | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
 | taste | https://github.com/keshav-exe/taste — `skills/taste` (companion required by `ink-taste`) | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
-| refactoring-ui, ios-hig-design, ux-heuristics, hooked-ux, improve-retention, web-typography, top-design, design-everyday-things, lean-ux, microinteractions, steve-jobs-design-review, cro-methodology, influence-psychology, high-perf-browser, jobs-to-be-done | https://github.com/wondelai/skills — UX, retention, psychology, growth & browser-networking subset | MIT | `436074a61568d7805e94607bdedec4a73784a6da` |
+| refactoring-ui, ios-hig-design, ux-heuristics, hooked-ux, improve-retention, web-typography, top-design, design-everyday-things, lean-ux, microinteractions, steve-jobs-design-review, cro-methodology, storybrand-messaging, contagious, influence-psychology, made-to-stick, obviously-awesome, high-perf-browser, jobs-to-be-done | https://github.com/wondelai/skills — 19 ShareTexts-relevant folders (all 11 `ux-design` plus messaging, psychology, growth, browser-networking and JTBD) | MIT | `436074a61568d7805e94607bdedec4a73784a6da` |
 
 ## Asset exclusions
 

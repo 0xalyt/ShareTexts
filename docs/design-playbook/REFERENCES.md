@@ -51,8 +51,8 @@ All live in `.claude/skills/<name>/SKILL.md`. Some ask before installing tools (
 | Learning a reference site | `learn-taste`, `reverse-engineer-anything`, `reanimate`, `scrapling-official`, `extract-taste` |
 | React code | `vercel-react-best-practices`, `vercel-composition-patterns`, `vercel-react-view-transitions`, `high-perf-browser` |
 | Less code | `ponytail`, `ponytail-review` |
-| Copy | `humanizer`, `writing-guidelines` |
-| Psychology, retention and growth | `marketing-psychology`, `influence-psychology`, `hooked-ux`, `improve-retention`, `cro-methodology` |
+| Copy | `humanizer`, `writing-guidelines`, `storybrand-messaging`, `made-to-stick`, `obviously-awesome` |
+| Psychology, retention and growth | `marketing-psychology`, `influence-psychology`, `hooked-ux`, `improve-retention`, `cro-methodology`, `contagious` |
 | Planning | `grill-with-docs`, `grilling`, `domain-modeling`, `research`, `to-spec`, `be-ambitious`, `be-delusional`, `move-37`, `be-superintelligent`, `software-craft-glossary`, `jobs-to-be-done`, `lean-ux` |
 | Quality | `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `webapp-testing`, `code-review`, `find-bugs`, `security-review`, `break-ui`, `security-audit`, `pqc-audit`, `theory-of-mind` |
 | Films, demos, diagrams | `stageshow`, `dimensional-drawing`, `dimensional-drawing-motion`, `diagram-design` |
