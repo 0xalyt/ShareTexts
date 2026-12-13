@@ -7,6 +7,14 @@ Rows marked `measured earlier` were measured by `scripts/verify-chaos.mjs`
 on 2026-11-14 (`be53dd0`) and have not changed since. `NOT VERIFIED` means the
 condition could not be produced here — it is a gap, not a pass.
 
+2026-12-13 update: S6, S7 and S8 are now hard browser gates in
+`scripts/verify-reload-resume.mjs`, run through `scripts/verify-browser.mjs`.
+The gate uses the forced-relay path, 20 MiB deterministic files, byte-for-byte
+download comparison, sender-sendable cleanup assertions, OPFS witness/bitmap
+inspection, and proof that a resumed receiver does not retransmit chunks below
+the honest floor. It also covers OPFS backing-file loss and abandoned partial
+receive cleanup.
+
 | id | scenario | result | evidence |
 | --- | --- | --- | --- |
 | S1 | create a room on Slow 3G: progress inside 150 ms, no hang, ack timeout recovers | PASS | first signal 484ms; after 15s code=true honest=false retry=false |
@@ -14,9 +22,10 @@ condition could not be produced here — it is a gap, not a pass.
 | S3 | repeated wrong codes hit a rate limit | PASS | 12 attempts, last: "Too many attempts. Try again later." — measured 2026-11-14 in `verify-chaos.mjs` (`be53dd0`), not re-run here |
 | S4 | A sends while B is closed: honest waiting, delivered once on return | PASS | send enabled while away=false, A claimed sent=false, honest=true, delivered after return=1 |
 | S5 | A sends while B is frozen: honest waiting, delivered once on wake | PASS | send enabled=true, A claimed sent=false, honest=false, woke and got=1 |
-| S6 | 20 MB file, B reloads at 40%: resumes, checksum OK | NOT VERIFIED | needs a stable two-peer WebRTC session held for a 20 MB transfer plus a mid-transfer reload; not run in this budget |
-| S7 | A reloads at 40%: resumes from the IndexedDB sendable | NOT VERIFIED | same session requirement as S6; the resume path exists in src/lib/webrtc.ts but nothing measured it this run |
-| S8 | both reload together mid-transfer | NOT VERIFIED | both tabs reloading together needs S6/S7 to be automatable first |
+| S6 | 20 MB file, B reloads at 40%: resumes, checksum OK | PASS | hard gate: OPFS witness survives reload, first resumed wire chunk is the honest floor, no pre-floor retransmission, bytes arrive byte-identical |
+| S6b | receiver OPFS backing file is lost while the witness remains | PASS | hard gate: witness is invalidated, transfer restarts from chunk zero, bytes arrive byte-identical, completed witness is retired |
+| S7 | A reloads at 40%: resumes from the IndexedDB sendable | PASS | hard gate: byte-identical after sender reload; durable sendable is cleaned after completion |
+| S8 | both reload together mid-transfer | PASS | hard gate: byte-identical after simultaneous sender and receiver recovery; durable sendable is cleaned |
 | S9 | A offline for 20 s, then online: transfer resumes, states stay honest | PASS | offline copy=true, send disabled=true, delivered after=1 |
 | S10 | a new service worker mid-session: no forced reload, no lost composer text | NOT VERIFIED | needs two production builds and a swapped service worker; the dev server registers no SW |
 | S11 | same-device second tab does not duplicate the message | PASS | B saw 1, second tab saw 0 — measured 2026-11-14 in `verify-chaos.mjs` (`be53dd0`), not re-run here |
@@ -24,3 +33,4 @@ condition could not be produced here — it is a gap, not a pass.
 | S13 | B background 2 min, then foreground: catches up within 2 s | PASS | caught up in 17ms (1 copy) |
 | S14 | Stay Connected: one returns after 3 hours, room re-enterable, history kept | NOT VERIFIED | needs a controllable server clock; the running stack has no test clock, and 3 real hours do not fit a run |
 | S15 | a device clock off by ±10 min: the copy is clear and the six-digit route recovers | PASS | skewed client joined=true, explained=false, code used=696739 |
+| S16 | abandoned partial receive is older than 24h | PASS | hard gate: both the IndexedDB witness and orphaned OPFS backing file are removed |

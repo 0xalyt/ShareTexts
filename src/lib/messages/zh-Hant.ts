@@ -453,6 +453,16 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "quickshare.copyText": "複製文字",
   "quickshare.senderUnknown": "附近的裝置",
 
+  'end.activeBody': '仍有未完成的傳輸。中斷兩台裝置的連線會停止這些傳輸，且無法復原。',
+  'transfer.bytesOf': '{received}（共 {total}）',
+  'transfer.eta.few': '還剩幾秒鐘',
+  'transfer.eta.seconds': '還剩約 {sec} 秒',
+  'transfer.eta.minutes': '還剩約 {min} 分鐘',
+  'viewer.open': '查看 {name}',
+  'viewer.title': '正在查看 {name}',
+  'viewer.zoomHint': '捲動或捏合以縮放',
+  'msg.noPreview': '檔案已保留 — 沒有可用預覽',
+
 };
 
 export default zhHant;

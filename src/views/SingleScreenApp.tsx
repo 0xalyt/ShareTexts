@@ -69,6 +69,7 @@ import { RoomRail } from '../components/RoomRail';
 import { useRoomList } from '../lib/useRoomList';
 import { PresenceDock } from '../components/PresenceDock';
 import { deriveDeviceConnection, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
+import { isActiveTransfer } from '../lib/roomTransferActivity';
 import type { PresenceEntry as PresenceEntryType } from '../components/PresenceDock';
 import { BookOpen } from 'lucide-react';
 /* The handshake drawing and the room's empty-state scene are decoration in
@@ -2703,7 +2704,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       <ConfirmSheet
         open={confirmDisconnect}
         title={t('common.disconnect')}
-        body={t('end.body')}
+        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : t('end.body')}
         confirmLabel={t('common.disconnect')}
         cancelLabel={t('cancel')}
         onConfirm={() => { setConfirmDisconnect(false); handleDisconnect(); }}

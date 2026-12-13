@@ -375,6 +375,16 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "quickshare.copyText": "Copiar texto",
   "quickshare.senderUnknown": "Um dispositivo próximo",
 
+  'end.activeBody': 'Há transferências por concluir. Desligar os dois dispositivos interrompe-as e não é possível anular.',
+  'transfer.bytesOf': '{received} de {total}',
+  'transfer.eta.few': 'faltam alguns segundos',
+  'transfer.eta.seconds': 'faltam ~{sec} s',
+  'transfer.eta.minutes': 'faltam ~{min} min',
+  'viewer.open': 'Ver {name}',
+  'viewer.title': 'A visualizar {name}',
+  'viewer.zoomHint': 'Desloque ou use dois dedos para ampliar',
+  'msg.noPreview': 'Ficheiro guardado — sem pré-visualização disponível',
+
 };
 
 export default ptPT;

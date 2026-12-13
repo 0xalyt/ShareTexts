@@ -59,6 +59,7 @@ import { useI18n } from '../lib/i18n';
 import { fmtDayHeading, fmtShortDate, fmtTime } from '../lib/format';
 import { applyFormat, type FormatKind } from '../lib/richText';
 import { deriveDeviceConnection, deviceConnectionLabelKey, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
+import { isActiveTransfer } from '../lib/roomTransferActivity';
 
 const SavedItemsOverlay = React.lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
 
@@ -2138,7 +2139,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       <ConfirmSheet
         open={confirmDisconnect}
         title={t('common.disconnect')}
-        body={t('end.body')}
+        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : t('end.body')}
         confirmLabel={t('common.disconnect')}
         cancelLabel={t('cancel')}
         onConfirm={() => { setConfirmDisconnect(false); closeSession(); }}

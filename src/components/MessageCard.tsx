@@ -301,11 +301,11 @@ function shortFormat(mime?: string): string {
   return m ? m[1].toUpperCase() : base.toUpperCase();
 }
 
-/** In-flight byte progress: "1.2 MB of 4.1 MB", falling back to a percent. */
-function byteProgress(a: Attachment): string {
+/** In-flight byte progress, falling back to a percent when size is unknown. */
+function byteProgress(a: Attachment, t: I18nApi['t']): string {
   const progress = Number.isFinite(a.progress) ? Math.max(0, Math.min(1, a.progress!)) : 0;
   return a.size
-    ? `${formatBytes(Math.floor(a.size * progress))} of ${formatBytes(a.size)}`
+    ? t('transfer.bytesOf', { received: formatBytes(Math.floor(a.size * progress)), total: formatBytes(a.size) })
     : `${Math.round(progress * 100)}%`;
 }
 
@@ -332,7 +332,7 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
   const partial = isMe ? partialFileDelivery(a.recipients) : undefined;
   if (partial) return t('xfer.sentSome', { sent: String(partial.sent), total: String(partial.total) });
   if ((a.status === 'sending' || a.status === 'receiving') && peerName) {
-    return `${t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} · ${byteProgress(a)}`;
+    return `${t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} · ${byteProgress(a, t)}`;
   }
   switch (a.status) {
     case 'failed':
@@ -356,11 +356,11 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
     // not; the Retrieve action beside it says how they get here.
     case 'restoring': return synced && !a.progress ? t('status.notOnDevice') : t('status.restoring', { pct: a.progress ? ` ${Math.round(a.progress * 100)}%` : '' });
     case 'cancelled': return t('status.cancelled');
-    case 'paused': return t('status.paused');
+    case 'paused': return `${t('status.paused')} · ${byteProgress(a, t)}`;
     case 'interrupted': return t('status.interrupted');
-    case 'resuming': return t('status.resuming', { progress: byteProgress(a) });
-    case 'sending': return t('status.sending', { progress: byteProgress(a) });
-    case 'receiving': return t('status.receiving', { progress: byteProgress(a) });
+    case 'resuming': return t('status.resuming', { progress: byteProgress(a, t) });
+    case 'sending': return t('status.sending', { progress: byteProgress(a, t) });
+    case 'receiving': return t('status.receiving', { progress: byteProgress(a, t) });
     default: return isMe ? t('status.sendingShort') : t('status.receivingShort');
   }
 }
@@ -983,7 +983,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   // Bytes can finish before the browser has image dimensions.
                   // Keep the transfer's preview slot until onLoad supplies them.
                   className={cn("block w-full cursor-zoom-in group relative", !imgMeta && "aspect-video")}
-                  aria-label={`View ${a.name}`}
+                  aria-label={t('viewer.open', { name: a.name })}
+                  data-testid="image-viewer-open"
                 >
                   {/* Rendered from the received original bytes in place
                       (object-contain, never cropped or stretched).
@@ -1046,7 +1047,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
                   {formatBytes(a.size)}
                   {a.type === 'image' && decodeFailed && (
-                    <span className="hidden sm:inline"> · File kept — no preview available</span>
+                    <span className="hidden sm:inline"> · {t('msg.noPreview')}</span>
                   )}
                 </span>}
               </div>
@@ -1178,7 +1179,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               placeholder ('restoring') and the pre-byte ask ('requesting')
               have no measurable progress — an empty bar would pretend they
               do. The bar appears the moment bytes actually move. */}
-          {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && a.status !== 'restoring' && a.status !== 'requesting' && (
+          {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'waiting' && a.status !== 'restoring' && a.status !== 'requesting' && (
             <div className="px-3 pb-3">
               <div
                 className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10 text-ember"
@@ -1186,6 +1187,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(Math.max(0, Math.min(1, a.progress || 0)) * 100)}
+                aria-valuetext={transferStatusText(a, isMe, t, peerName, msg.synced)}
                 aria-label={a.name}
               >
                 <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
@@ -1220,6 +1222,7 @@ function ProgressState({ attachment: a, isMe, peerName, synced }: { attachment: 
  *  plus ETA, rendered only while bytes are actually moving. */
 function LiveSpeed({ transferId }: { transferId: string }) {
   const { transferSpeedFor } = useSession();
+  const { t } = useI18n();
   const [, force] = useState(0);
   useEffect(() => {
     const iv = setInterval(() => force(n => n + 1), 500);
@@ -1228,9 +1231,9 @@ function LiveSpeed({ transferId }: { transferId: string }) {
   const speed = transferSpeedFor(transferId);
   if (!speed || speed.bytesPerSec <= 0) return null;
   const txt = formatSpeed(speed.bytesPerSec);
-  const eta = formatEta(speed.etaSec);
+  const eta = formatEta(speed.etaSec, t);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite" aria-atomic="true">
+    <div data-testid="transfer-speed" className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum">
       <span className="font-medium">{txt}</span>
       {eta && <span>· {eta}</span>}
     </div>
@@ -1477,7 +1480,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       onPointerDown={(e) => { e.stopPropagation(); onClose(); }}
       role="dialog"
       aria-modal="true"
-      aria-label={`Viewing ${name}`}
+      aria-label={t('viewer.title', { name })}
     >
       <div
         className="max-w-full max-h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
@@ -1507,7 +1510,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
         <span className="truncate max-w-[220px]">{name}</span>
         <span className="w-px h-3.5 bg-white/25" />
         <span className="flex items-center gap-1 whitespace-nowrap">
-          <ZoomIn className="w-3.5 h-3.5" /> {Math.round(scale * 100)}% · scroll or pinch to zoom
+          <ZoomIn className="w-3.5 h-3.5" /> {Math.round(scale * 100)}% · {t('viewer.zoomHint')}
         </span>
       </div>
     </motion.div>,

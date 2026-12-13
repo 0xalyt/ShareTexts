@@ -8,10 +8,12 @@
  * breath to real bandwidth changes.
  *
  * Consumers:
- *  - MessageCard: live "42.7 MB/s · ~14 s remaining" under the progress bar.
+ *  - MessageCard: live throughput plus ETA under the progress bar.
  *  - SessionContext: samples PeerManager.lastPace into per-transfer trackers.
  *  - Diagnostics panel: rolling send/receive throughput.
  */
+
+import type { I18nApi } from './i18n';
 
 /** One timestamped byte sample of progress. */
 interface Sample {
@@ -110,11 +112,11 @@ export function formatSpeed(bps: number): string {
   return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
 }
 
-/** Format ETA for UI: "~14 s remaining", "~3 min remaining". */
-export function formatEta(sec: number | null): string {
+/** Format ETA through the active locale. */
+export function formatEta(sec: number | null, t: I18nApi['t']): string {
   if (sec === null || !isFinite(sec)) return '';
-  if (sec < 5) return 'a few seconds remaining';
-  if (sec < 60) return `~${sec} s remaining`;
-  const m = Math.ceil(sec / 60);
-  return `~${m} min remaining`;
+  if (sec < 5) return t('transfer.eta.few');
+  if (sec < 60) return t('transfer.eta.seconds', { sec });
+  const min = Math.ceil(sec / 60);
+  return t('transfer.eta.minutes', { min });
 }

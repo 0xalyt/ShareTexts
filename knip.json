@@ -19,6 +19,8 @@
         "worker/test/cf-shim.ts",
         "worker/test/measure-entry.ts",
         "scripts/verify-first-transfer.mjs",
+        "scripts/verify-transfer-status.mjs",
+        "scripts/verify-reload-resume.mjs",
         "scripts/verify-stay-continuity.mjs",
         "scripts/verify-stay-toggle-truth.mjs",
         "scripts/verify-quickshare-bridge.mjs",

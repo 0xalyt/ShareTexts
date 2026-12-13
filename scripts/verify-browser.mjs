@@ -62,6 +62,8 @@ const GATES = [
   ['keyboard', 'verify-a11y-thread.mjs'],
   ['handoff', 'verify-handoff.mjs'],
   ['first-transfer', 'verify-first-transfer.mjs'],
+  ['transfer-status', 'verify-transfer-status.mjs'],
+  ['reload-resume', 'verify-reload-resume.mjs'],
   ['typing', 'verify-typing.mjs'],
   ['sheets', 'verify-sheets.mjs'],
   ['desktop', 'verify-desktop.mjs'],
