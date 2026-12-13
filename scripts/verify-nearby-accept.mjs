@@ -22,7 +22,6 @@ try {
         await context.addInitScript(({ index, run }) => {
           if (location.protocol !== 'http:') return;
           localStorage.setItem('sharetext.deviceName', `Accept ${index === 0 ? 'A' : 'B'} ${run}`);
-          if (index === 0) localStorage.setItem('sharetext.autoConnect.v1', '1');
           sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
         }, { index, run });
         const page = await context.newPage();
@@ -41,8 +40,13 @@ try {
       const row = a.getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
       await row.waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'discovery without acceptance must not join');
+      assert.equal(await a.getByTestId('nearby-suggest').count(), 0, 'the passive suggestion must not duplicate the open sheet');
       // A landing invitation must surface its recovery even with Nearby shut.
       await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+      const suggestion = a.getByTestId('nearby-suggest');
+      await suggestion.waitFor({ state: 'visible', timeout: 10_000 });
+      assert.match((await suggestion.textContent()) || '', new RegExp(`Accept B ${run}`), 'the passive suggestion names the discovered device');
+      assert.equal((await a.getByTestId('nearby-suggest-connect').textContent())?.trim(), 'Connect', 'the outgoing suggestion must say Connect, not Accept');
       const homeDevice = a.getByTestId('home-discovery').getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
       await homeDevice.waitFor({ state: 'visible' });
       await homeDevice.click();
@@ -53,7 +57,9 @@ try {
       assert.equal(await incoming.isVisible(), true, 'opening the backdrop context menu must not decline');
       assert.equal(await homeDevice.getAttribute('aria-busy'), 'true', 'sender remains pending after a secondary click');
       await b.getByTestId('nearby-detect-decline').click();
-      await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
+      const failure = a.getByTestId('nearby-failure-card');
+      await failure.waitFor({ state: 'visible' });
+      assert.match((await failure.textContent()) || '', /ShareTexts is open and Nearby is on/, 'failure recovery must say exactly what to check on the other device');
       assert.deepEqual(joins, [0, 0], 'declining must not join');
       await delay(12_500);
       assert.equal(await a.getByTestId('nearby-fail-retry').isVisible(), true, 'recovery must not expire while the person reads it');

@@ -306,6 +306,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
   const [nearbyHomeHost, setNearbyHomeHost] = useState<HTMLDivElement | null>(null);
+  const [nearbySuggestHost, setNearbySuggestHost] = useState<HTMLDivElement | null>(null);
   // The portal host is empty for its first commit. Reserve the height the
   // automatic/hidden Nearby card will occupy so the hero does not move when
   // the portal arrives; once populated, the card itself owns the height.
@@ -1560,6 +1561,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <p className="landing-lede order-2">
                 {t('home.subtitle')}
               </p>
+              <div ref={setNearbySuggestHost} className="order-3 mt-4 w-full max-w-[480px] self-center empty:hidden" data-testid="nearby-suggest-slot" />
               <div ref={setNearbyHomeHost} className={cn('order-3 mt-6 w-full max-w-[480px] self-center', nearbyHomeInitiallyVisible ? 'empty:min-h-[179px]' : 'empty:min-h-32')} data-testid="home-nearby-host" />
               <div className="landing-actions order-4 grid w-full grid-cols-2 gap-3">
                 {/* One tactile family, with Send as the filled primary and
@@ -2748,7 +2750,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
             <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />

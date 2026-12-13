@@ -134,8 +134,9 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
+export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
   homeHost?: HTMLElement | null;
+  suggestHost?: HTMLElement | null;
   expanded?: boolean;
   onOpen?: () => void;
   onStatus?: (s: string | null) => void;
@@ -180,12 +181,10 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   const [suggest, setSuggest] = useState<NearbyDevice | null>(null);
   /* Where the strip is allowed to appear. The engine lives inside a
      keep-mounted sheet, so its own DOM position is off-screen when that sheet
-     is shut — which is almost always. The page publishes a slot
-     (#nearby-suggest-host) in the hero; the strip portals there and the
-     suggestion becomes a line on the landing page instead of a popup over it.
-     No slot (any surface without one) falls back to rendering in place. */
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => { setHost(document.getElementById('nearby-suggest-host')); }, []);
+     is shut — which is almost always. The landing page passes a live slot in
+     the hero; the strip portals there instead of becoming a popup. A ref-owned
+     slot (rather than a one-time id lookup) keeps working after the hero is
+     unmounted by a room and then restored. */
   // Visibility normally starts automatically for ten minutes; an explicit
   // Off choice is remembered and keeps this device hidden.
   const [presenceHidden, setPresenceHiddenState] = useState<boolean>(() => isPresenceHidden());
@@ -282,15 +281,19 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     setDevices(list.filter(d => d.id !== selfToken));
   }), []);
 
-  // The search grace: fallback copy appears only after we've genuinely
-  // waited — and the timer resets whenever the first devices arrive. The
-  // detection overlay PAUSES the grace (the user is looking at a popup,
-  // not at the search row) so "Can't see your device?" never fights it.
+  // The search grace belongs to an actual search. Time spent hidden or
+  // offline must not consume it: when visibility starts, the person gets a
+  // quiet grace first and the network fallback only after we genuinely wait.
+  // The detection overlay pauses the grace so "Can't see your device?"
+  // never fights it.
+  useLayoutEffect(() => {
+    if (presenceHidden || !online) setSearchExpired(false);
+  }, [presenceHidden, online]);
   useEffect(() => {
-    if (overlayTarget) return;
+    if (overlayTarget || presenceHidden || !online) return;
     const timer = setTimeout(() => setSearchExpired(true), SEARCH_GRACE_MS);
     return () => clearTimeout(timer);
-  }, [overlayTarget]);
+  }, [overlayTarget, presenceHidden, online]);
   useEffect(() => {
     if (devices.length > 0) setSearchExpired(true);
   }, [devices.length]);
@@ -349,10 +352,10 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   const autoCooldownRef = useRef<Map<string, number>>(new Map());
   const AUTO_COOLDOWN_MS = 45_000;
   useEffect(() => {
-    // Trigger: auto-connect ON — or this device still holds a Stay Connected
-    // room (a stay pair opening ShareTexts on both devices gets the SAME
-    // confirmed overlay, with the ∞ badge riding next to the name).
-    if ((!autoOn && !session.lastStayRoom) || !['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
+    // Discovery itself never depends on Auto Connect: that switch governs
+    // zero-tap trusted reconnection only. A visible device still gets the
+    // passive one-tap suggestion even when zero-tap recovery is off.
+    if (!['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
     // An unresolved decline belongs to that device, not to all discovery.
     // Other devices can still be offered; only explicit Retry may re-invite
     // this target, even after its normal auto-connect cooldown has elapsed.
@@ -376,7 +379,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // saves the person from having to work out which row to press.
     setSuggest((prev) => (prev?.id === target.id ? prev : target));
     productEvent('product.method_nearby');
-  }, [autoOn, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice, startAutomaticInvite]);
+  }, [autoOn, phase.kind, overlayTarget, devices, failedDevice, startAutomaticInvite]);
 
   // The device the overlay is about went away (tab closed, withdrew): the
   // overlay follows reality instead of pointing at a ghost.
@@ -758,7 +761,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      it can be ignored without being dismissed. */
   const suggestStrip = (
       <AnimatePresence initial={false}>
-        {suggest && (
+        {suggest && !expanded && (
           <MotionSurface
             key={suggest.id}
             data-testid="nearby-suggest"
@@ -791,7 +794,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
                  tap-target floor rather than inherit the label's line height. */
               className="press inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center rounded-full bg-ember-ink px-3.5 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(240,100,19,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/35 focus-visible:ring-offset-2 dark:bg-azure-400 dark:text-apple-ink"
             >
-              {t('nearby.accept')}
+              {t('nearby.connect')}
             </button>
             <button
               type="button"
@@ -824,7 +827,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     </section>
   );
 
-  const homePanel = <div role="region" className="min-h-32 w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]" aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
+  const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">
       <button type="button" data-testid="home-nearby" onClick={onOpen}
         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[16px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">
@@ -839,13 +842,14 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}
     {!expanded && online && deviceGrid}
-    {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('nearby.searchingHint')}</p>}
-    {!expanded && waiting && !presenceHidden && <button type="button" onClick={onOpen} className="mt-1 min-h-11 text-[13px] font-medium text-apple-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">{t('nearby.nothingFound')}</button>}
+    {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] text-apple-ink-muted dark:text-white/65">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
+    {!expanded && waiting && !presenceHidden && searchExpired && <button type="button" onClick={onOpen} className="mt-1 min-h-11 text-[13px] font-medium text-apple-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">{t('nearby.nothingFound')}</button>}
   </div>;
 
   return (
     <div className="w-full">
-      {homeHost ? createPortal(homePanel, homeHost) : host ? createPortal(suggestStrip, host) : suggestStrip}
+      {homeHost && createPortal(homePanel, homeHost)}
+      {suggestHost ? createPortal(suggestStrip, suggestHost) : suggestStrip}
 
       {pickerHeader}
       <div className="mb-4 pr-9">
