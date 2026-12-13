@@ -58,6 +58,7 @@ process.env.CI_WORKER_PORT = localWorkerPort;
 const PORT = process.env.VERIFY_BROWSER_PORT || String(await freePort());
 const BASE = `http://localhost:${PORT}`;
 const GATES = [
+  ['transparency', 'verify-theme-transparency.mjs'],
   ['overlay-focus', 'verify-overlay-focus.mjs'],
   ['keyboard', 'verify-a11y-thread.mjs'],
   ['handoff', 'verify-handoff.mjs'],
