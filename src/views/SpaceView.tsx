@@ -961,8 +961,9 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   const closingSoon = !!snapshot && isRunningOut(snapshot.createdAt ?? snapshot.expiresAt - 24 * 3_600_000, snapshot.expiresAt, nowMs);
 
   const storedCreds = localCreds(spaceId);
+  const isV2Creator = Boolean(snapshot?.isCreator || (isV2Creds(storedCreds) && storedCreds?.isCreator));
   const localToken = client.isV2
-    ? (client.inviteSecret || token || storedCreds?.inviteSecret || '')
+    ? (isV2Creator ? (client.inviteSecret || storedCreds?.inviteSecret || token || '') : (spaceCode ? '' : token))
     : (token || storedCreds?.token || '');
   const shareUrl = localToken
     ? spaceShareLink(spaceId, localToken)

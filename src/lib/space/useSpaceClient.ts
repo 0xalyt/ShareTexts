@@ -92,7 +92,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
   const [keyProblem, setKeyProblem] = useState<KeyProblem>(null);
   const [isV2, setIsV2] = useState<boolean>(() => isV2Creds(initialCreds));
   const [inviteSecret, setInviteSecret] = useState<string>(() => (
-    isV2Creds(initialCreds) ? (initialCreds?.inviteSecret || token || '') : ''
+    isV2Creds(initialCreds) && initialCreds?.isCreator ? (initialCreds?.inviteSecret || token || '') : ''
   ));
   const [nowMs, setNowMs] = useState(() => Date.now());
   const uploadsRef = useRef(new Map<string, LocalUpload>());
@@ -125,7 +125,7 @@ export function useSpaceClient(spaceId: string, token: string): SpaceClient {
         const nextCreds = localCreds(spaceId);
         const v2 = isV2Creds(nextCreds);
         setIsV2(v2);
-        if (v2) setInviteSecret(nextCreds?.inviteSecret || token || '');
+        if (v2) setInviteSecret(snap.isCreator ? (nextCreds?.inviteSecret || token || '') : '');
         setSnapshot(snap);
         seqRef.current = Math.max(seqRef.current, ...snap.items.map(i => i.seq), 0);
         upsertSorted([...snap.items]);

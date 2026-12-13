@@ -483,7 +483,7 @@ export async function joinSpace(spaceId: string, token: string): Promise<SpaceSn
         token: '',
         isCreator: !!out.isCreator,
         deviceId: identity.deviceId,
-        inviteSecret: token,
+        inviteSecret: out.isCreator ? token : undefined,
         replaceInviteSecret: true,
         name: out.name,
         expiresAt: out.expiresAt,
