@@ -652,6 +652,12 @@ function removeParticipant(room: Room, participantId: string): boolean {
 }
 
 const rooms = new Map<string, Room>();
+// Short-lived idempotency table for lost create_room ack retries: maps a
+// client invitation's opaque roomId to the server-minted room it created,
+// gated by sha256(clientSecret). Server-minted room IDs are never chosen by
+// the client, so closed /s/<code> short links cannot be reclaimed.
+const CREATE_RETRY_TTL_MS = 60 * 1000;
+const createRetryRooms = new Map<string, { roomId: string; secretHash: string; at: number }>();
 
 // --- Stay Connected durability ---------------------------------------------
 // A Stay Connected promise must survive a server restart/redeploy. The
@@ -1357,32 +1363,32 @@ io.on('connection', (socket) => {
       ? pidRaw
       : crypto.randomUUID();
 
-    if (reqRoomId) {
-      const existing = rooms.get(reqRoomId);
-      if (existing) {
-        if (reqSecret && secretMatches(existing.secret, reqSecret)) {
-          // Idempotent retry of a lost create_room ack — re-seat on the
-          // existing room without double-counting rooms.confirmed_created.
-          const seat = existing.participants.get(selfId);
-          if (seat) {
-            if (seat.socketId && seat.socketId !== socket.id) existing.activePeers.delete(seat.socketId);
-            seat.socketId = socket.id;
-          } else {
-            existing.participants.set(selfId, { id: selfId, socketId: socket.id, name: 'Creator', platform: platformLabel, joinedAt: Date.now() });
-            existing.rosterSeq++;
+    if (reqRoomId && reqSecret) {
+      const now = Date.now();
+      for (const [key, entry] of createRetryRooms) {
+        if (now - entry.at > CREATE_RETRY_TTL_MS || !rooms.has(entry.roomId)) createRetryRooms.delete(key);
+      }
+      const entry = createRetryRooms.get(reqRoomId);
+      if (entry && secretMatches(entry.secretHash, secretHash(reqSecret))) {
+        const existing = rooms.get(entry.roomId);
+        if (existing) {
+          // Idempotent retry of a lost create_room ack — re-seat via
+          // seatParticipant so any pending disconnect grace timer on the old
+          // socket is canceled, without double-counting rooms.confirmed_created.
+          const seatResult = seatParticipant(existing, socket.id, { id: selfId, name: 'Creator', platform: platformLabel });
+          if (seatResult === 'full') {
+            return cbFn({ success: false, error: 'This room is at its internal capacity. Please start a new session.' });
           }
-          existing.activePeers.add(socket.id);
-          existing.lastActive = Date.now();
+          existing.lastActive = now;
           socketRoomsById.set(existing.id, selfId);
           socket.join(existing.id);
           return cbFn({ success: true, roomId: existing.id, secret: existing.secret, createdAt: existing.codeAnchor, stayConnected: false, participantId: selfId, myParticipantId: selfId, roster: { participants: rosterList(existing), seq: existing.rosterSeq } });
         }
-        return cbFn({ success: false, code: 'ROOM_EXISTS', error: 'Room already exists.' });
       }
     }
 
-    const roomId = reqRoomId ?? crypto.randomUUID();
-    const secret = reqSecret ?? new OTPAuth.Secret({ size: 16 }).base32;
+    const roomId = crypto.randomUUID();
+    const secret = new OTPAuth.Secret({ size: 16 }).base32;
 
     const room: Room = {
       id: roomId,
@@ -1397,6 +1403,9 @@ io.on('connection', (socket) => {
     room.participants.set(selfId, { id: selfId, socketId: socket.id, name: 'Creator', platform: platformLabel, joinedAt: room.createdAt });
     socketRoomsById.set(roomId, selfId);
     rooms.set(roomId, room);
+    if (reqRoomId && reqSecret) {
+      createRetryRooms.set(reqRoomId, { roomId, secretHash: secretHash(reqSecret), at: room.createdAt });
+    }
 
     socket.join(roomId);
     log('room created', roomId.slice(0, 8), 'by participant', selfId.slice(0, 8));
