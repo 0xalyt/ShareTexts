@@ -326,6 +326,7 @@ try {
   {
     const file = makeFile('s6-receiver-reload.bin', 13);
     await sendFile(file);
+    await acceptOnB(file);
     const early = await waitForOpfsWindow(B, file, 0.15, 0.85, 60000, 'S6');
     console.log(`S6: receiver OPFS floor ${early.contiguousFloor}/${early.totalChunks} — reloading`);
     await B.reload({ waitUntil: 'domcontentloaded' });
