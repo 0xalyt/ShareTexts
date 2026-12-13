@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+/**
+ * verify-relay-throughput — relay fallback is the availability promise, so it
+ * cannot be an order of magnitude slower than the direct path. This measures
+ * steady-state user bytes moving through a real forced-relay browser transfer,
+ * not a raw socket loop.
+ *
+ * Run through: node scripts/verify-browser.mjs relay-throughput
+ */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launchBrowser, URL, readLiveCode, gotoPage, waitForChat } from './lib.mjs';
+
+const CHUNK = 128 * 1024;
+const MIN_STEADY_BYTES_PER_SECOND = 4 * 1024 * 1024;
+
+const results = [];
+const out = (name, ok, extra = '') => {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`);
+};
+const formatRate = bytesPerSecond => `${(bytesPerSecond / 1024 / 1024).toFixed(1)} MB/s`;
+
+const browser = await launchBrowser();
+const errors = [];
+const contexts = [];
+const device = async (name, viewport) => {
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  contexts.push(context);
+  await context.addInitScript(deviceName => {
+    localStorage.setItem('sharetext.deviceName', deviceName);
+    window.RTCPeerConnection = class {
+      constructor() { throw new DOMException('Forced relay regression', 'NotSupportedError'); }
+    };
+
+    const probe = window.__relayProbe = { ws: [], timeouts: [], encryptMs: 0, encryptCount: 0, decryptMs: 0, decryptCount: 0, blobReadMs: 0, blobReadCount: 0, blobReads: [] };
+    const nativeSend = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      const before = this.bufferedAmount;
+      nativeSend.call(this, data);
+      probe.ws.push({
+        t: performance.now(),
+        before,
+        after: this.bufferedAmount,
+        bytes: typeof data === 'string' ? data.length : data.byteLength ?? 0,
+        binary: typeof data !== 'string',
+      });
+    };
+    const nativeSetTimeout = window.setTimeout;
+    window.setTimeout = function (callback, delay, ...args) {
+      const started = performance.now();
+      return nativeSetTimeout.call(this, (...inner) => {
+        probe.timeouts.push({ requested: delay ?? 0, actual: performance.now() - started });
+        return typeof callback === 'function' ? callback.apply(this, inner) : undefined;
+      }, delay, ...args);
+    };
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    crypto.subtle.encrypt = async (...args) => {
+      const started = performance.now();
+      try { return await encrypt(...args); }
+      finally { probe.encryptMs += performance.now() - started; probe.encryptCount++; }
+    };
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    crypto.subtle.decrypt = async (...args) => {
+      const started = performance.now();
+      try { return await decrypt(...args); }
+      finally { probe.decryptMs += performance.now() - started; probe.decryptCount++; }
+    };
+    const arrayBuffer = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () {
+      const started = performance.now();
+      return arrayBuffer.call(this).then(result => {
+        const elapsed = performance.now() - started;
+        probe.blobReadMs += elapsed;
+        probe.blobReadCount++;
+        probe.blobReads.push({ size: this.size, ms: elapsed, start: started, end: performance.now() });
+        return result;
+      });
+    };
+  }, name);
+  const page = await context.newPage();
+  page.on('pageerror', error => errors.push(`${name}: ${error.message}`));
+  return page;
+};
+
+let fixtureDir;
+try {
+  const sender = await device('Relay sender', { width: 1280, height: 900 });
+  const receiver = await device('Relay receiver', { width: 390, height: 844 });
+
+  await gotoPage(sender, URL, { waitUntil: 'domcontentloaded' });
+  await sender.getByTestId('home-send').click();
+  await sender.getByTestId('send-screen').waitFor({ timeout: 25000 });
+  const code = await readLiveCode(sender);
+
+  await gotoPage(receiver, URL, { waitUntil: 'domcontentloaded' });
+  await receiver.getByTestId('home-receive').click();
+  await receiver.getByTestId('join-code-input').locator('input').first().fill(code);
+  await waitForChat(receiver, 'Relay receiver');
+  await waitForChat(sender, 'Relay sender');
+
+  const fileName = 'relay-throughput.bin';
+  fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-relay-throughput-'));
+  const filePath = path.join(fixtureDir, fileName);
+  writeFileSync(filePath, Buffer.alloc(16 * 1024 * 1024, 9));
+  await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
+  await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
+  const startedAt = Date.now();
+  await sender.getByRole('button', { name: 'Send', exact: true }).click();
+  await receiver.getByTestId('incoming-file-accept').click({ timeout: 20000 });
+
+  const enoughSamples = await sender.waitForFunction(() => {
+    const samples = window.__sharetextDiag?.snapshot().filter(event => event.stage === 'transfer.sent') ?? [];
+    return samples.length >= 2;
+  }, null, { timeout: 15000 }).then(() => true).catch(() => false);
+  const samples = enoughSamples ? await sender.evaluate(() => window.__sharetextDiag.snapshot()
+    .filter(event => event.stage === 'transfer.sent')
+    .map(event => ({ t: event.t, sent: Number((event.detail || '').split('/')[0]) }))
+    .filter(event => Number.isFinite(event.sent) && event.sent > 0)) : [];
+
+  let steadyBytesPerSecond = 0;
+  if (samples.length >= 2) {
+    const first = samples[0];
+    const second = samples[1];
+    steadyBytesPerSecond = ((second.sent - first.sent) * CHUNK) / ((second.t - first.t) / 1000);
+  }
+  out('relay throughput: steady forced-relay transfer moves at least 4 MB/s',
+    Number.isFinite(steadyBytesPerSecond) && steadyBytesPerSecond >= MIN_STEADY_BYTES_PER_SECOND,
+    Number.isFinite(steadyBytesPerSecond) ? `${formatRate(steadyBytesPerSecond)} measured from transfer.sent samples` : 'not enough transfer.sent samples');
+
+  const completed = await receiver.getByTestId('transfer-download').waitFor({ timeout: 30000 }).then(() => true).catch(() => false);
+  const endToEndBytesPerSecond = (16 * 1024 * 1024) / ((Date.now() - startedAt) / 1000);
+  out('relay throughput: the transfer completes end to end', completed,
+    completed ? `${formatRate(endToEndBytesPerSecond)} including pairing/acceptance and receive assembly` : 'completion control missing');
+
+  const summarizeProbe = probe => {
+    const binary = probe.ws.filter(row => row.binary && row.bytes > 1024);
+    const intervals = binary.slice(1).map((row, index) => row.t - binary[index].t).sort((a, b) => a - b);
+    const pick = fraction => intervals.length ? intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * fraction))] : 0;
+    const timeout10 = probe.timeouts.filter(row => row.requested >= 8 && row.requested <= 12).map(row => row.actual).sort((a, b) => a - b);
+    const timeoutPick = fraction => timeout10.length ? timeout10[Math.min(timeout10.length - 1, Math.floor(timeout10.length * fraction))] : 0;
+    const chunkReads = probe.blobReads.filter(row => row.size >= 128 * 1024 && row.size < 1024 * 1024).sort((a, b) => a.end - b.end);
+    const readToSendLags = binary.map(row => {
+      let latest = null;
+      for (const read of chunkReads) {
+        if (read.end > row.t) break;
+        latest = read;
+      }
+      return latest ? row.t - latest.end : null;
+    }).filter(row => row !== null).sort((a, b) => a - b);
+    const lagPick = fraction => readToSendLags.length ? readToSendLags[Math.min(readToSendLags.length - 1, Math.floor(readToSendLags.length * fraction))] : 0;
+    return {
+      binaryFrames: binary.length,
+      readToSendLagMs: { p50: Number(lagPick(0.5).toFixed(1)), p90: Number(lagPick(0.9).toFixed(1)) },
+      binaryIntervalMs: { p50: Number(pick(0.5).toFixed(1)), p90: Number(pick(0.9).toFixed(1)) },
+      highWaterSends: probe.ws.filter(row => row.binary && row.after > 512 * 1024).length,
+      maxBuffered: Math.max(0, ...probe.ws.map(row => row.after)),
+      timeout10Ms: { p50: Number(timeoutPick(0.5).toFixed(1)), p90: Number(timeoutPick(0.9).toFixed(1)), count: timeout10.length },
+      encryptAvgMs: probe.encryptCount ? Number((probe.encryptMs / probe.encryptCount).toFixed(2)) : 0,
+      encryptCount: probe.encryptCount,
+      decryptAvgMs: probe.decryptCount ? Number((probe.decryptMs / probe.decryptCount).toFixed(2)) : 0,
+      decryptCount: probe.decryptCount,
+      blobReadAvgMs: probe.blobReadCount ? Number((probe.blobReadMs / probe.blobReadCount).toFixed(2)) : 0,
+      blobReadCount: probe.blobReadCount,
+      blobReadTotalMs: Number(probe.blobReadMs.toFixed(1)),
+      blobReadBuckets: Object.fromEntries(Object.entries(probe.blobReads.reduce((groups, row) => {
+        const key = row.size >= 1024 * 1024 ? '1MiB+' : row.size >= 128 * 1024 ? '128KiB' : 'small';
+        groups[key] = groups[key] ?? { count: 0, totalMs: 0 };
+        groups[key].count++;
+        groups[key].totalMs += row.ms;
+        return groups;
+      }, {})).map(([key, row]) => [key, { count: row.count, totalMs: Number(row.totalMs.toFixed(1)) }])),
+    };
+  };
+  const senderProbe = await sender.evaluate(() => window.__relayProbe).then(summarizeProbe).catch(() => null);
+  const receiverProbe = await receiver.evaluate(() => window.__relayProbe).then(summarizeProbe).catch(() => null);
+  console.log(`relay throughput probe: sender=${JSON.stringify(senderProbe)} receiver=${JSON.stringify(receiverProbe)}`);
+
+  out('relay throughput: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
+} catch (error) {
+  out('relay throughput regression ran to completion', false, error instanceof Error ? error.message : String(error));
+} finally {
+  for (const context of contexts) await context.close().catch(() => {});
+  await browser.close().catch(() => {});
+  if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });
+}
+
+const failed = results.filter(result => !result.ok).length;
+if (failed) {
+  console.error(`verify-relay-throughput: ${failed}/${results.length} failed`);
+  process.exit(1);
+}
+console.log(`verify-relay-throughput: ${results.length}/${results.length} passed`);

@@ -1774,12 +1774,18 @@ export class PeerManager {
 
   private async sendRelayBinary(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
     const { relayBinaryFrames, relayFrameDelay, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
-    if (packet.byteLength > RELAY_PACKET_LIMIT && this.peerRelayFragments === null) {
+    const socket = this.getTransport();
+    const advertisedFrameLimit = await socket.relayBinaryFrameLimit?.();
+    const frameLimit = typeof advertisedFrameLimit === 'number' && advertisedFrameLimit > 0
+      ? advertisedFrameLimit
+      : RELAY_PACKET_LIMIT;
+    const exceedsWorkerFrame = packet.byteLength > frameLimit;
+    if (exceedsWorkerFrame && packet.byteLength > RELAY_PACKET_LIMIT && this.peerRelayFragments === null) {
       void this.sendHello();
       await waitForRelayCapability(this.relayCapabilityWaiters);
     }
     if (this.destroyed) throw new TransferInterruptedError();
-    const frames = this.peerRelayFragments ? relayBinaryFrames(packet) : [packet];
+    const frames = exceedsWorkerFrame && this.peerRelayFragments ? relayBinaryFrames(packet) : [packet];
     for (const data of frames) {
       const delay = relayFrameDelay();
       if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));

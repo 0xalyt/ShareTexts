@@ -573,7 +573,7 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.put('conn:' + cid, { roomId: null } satisfies ConnMeta);
     await this.ensureConns();
     this.conns!.set(cid, { roomId: null });
-    server.send(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true } }));
+    server.send(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, binaryFrameBytes: RELAY_BIN_MAX } }));
     return new Response(null, { status: 101, webSocket: client });
   }
 

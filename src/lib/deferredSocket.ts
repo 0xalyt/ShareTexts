@@ -76,6 +76,13 @@ export class DeferredSocket implements DeferredTransport {
     this.transport?.retarget?.(endpoint);
   }
 
+  async relayBinaryFrameLimit(): Promise<number> {
+    await this.ready;
+    if (this.destroyed || this.failure || !this.transport) return 126 * 1024;
+    const limit = await this.transport.relayBinaryFrameLimit?.();
+    return typeof limit === 'number' && limit > 0 ? limit : 126 * 1024;
+  }
+
   async sendRelay(payload: { roomId: string; to?: string; data: string | ArrayBuffer }, signal?: AbortSignal): Promise<void> {
     await this.ready;
     if (this.destroyed || this.failure || !this.transport) throw this.failure ?? new Error('Relay unavailable');

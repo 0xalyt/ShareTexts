@@ -72,13 +72,19 @@ try {
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
   assert.equal(sent.pop(), raw);
   assert.equal(sent.length, 1, 'old Worker receives no target hints');
-  transport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true } }));
+  assert.equal(await transport.relayBinaryFrameLimit(), 126 * 1024, 'an uncapable Worker keeps the legacy fragment budget');
+  transport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true, binaryFrameBytes: 132 * 1024 } }));
+  assert.equal(await transport.relayBinaryFrameLimit(), 132 * 1024, 'the Worker frame budget reaches the client');
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
   assert.equal(JSON.parse(sent[1]).event, 'relay_binary_target');
   assert.equal(JSON.parse(sent[1]).payload.to, 'selected-peer');
   assert.equal(sent[2], raw);
   await transport.sendRelay({ roomId: 'room', data: raw });
   assert.equal(sent[3], raw);
+  transport.closeWs();
+  assert.equal(await transport.relayBinaryFrameLimit(), 126 * 1024, 'the frame budget resets with the connection');
+  transport.handleMessage(JSON.stringify({ type: 'event', event: 'relay_capabilities', payload: { binaryTargets: true } }));
+  assert.equal(await transport.relayBinaryFrameLimit(), 132 * 1024, 'binary-target Workers already accept the current encrypted chunk whole');
   transport.closeWs();
   await transport.sendRelay({ roomId: 'room', to: 'selected-peer', data: raw });
   assert.equal(sent[4], raw);
@@ -195,6 +201,16 @@ try {
   }
   console.log('PASS readiness boundary: unloaded and non-lazy transports retain their real connection gate');
 
+  const capableTransport = {
+    connected: true,
+    on() {}, off() {}, emit() {},
+    relayBinaryFrameLimit: () => 132 * 1024,
+  };
+  const capableFacade = new DeferredSocket(async () => () => capableTransport);
+  assert.equal(await capableFacade.relayBinaryFrameLimit(), 132 * 1024, 'the lazy facade forwards the Worker frame budget');
+  capableFacade.destroy();
+  console.log('PASS relay frame budget: lazy transport forwarding');
+
   globalThis.WebSocket = RoomWebSocket;
   const recovery = new CloudflareSocket('http://localhost:8787');
   recovery.classifyFailure = async () => 'offline';
@@ -235,7 +251,7 @@ try {
   let afterStallError;
   let afterStallDelivered = false;
   let disconnected = false;
-  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
+  const stalledWs = { readyState: 1, bufferedAmount: 0, send() { this.bufferedAmount = 600 * 1024; }, close() { this.readyState = 3; this.bufferedAmount = 0; } };
   const replacementWs = { readyState: 1, bufferedAmount: 0, send() { afterStallDelivered = true; }, close() {} };
   stalled.currentRoom = 'stalled'; stalled.ws = stalledWs;
   stalled.openRoom = async () => stalled.ws ?? (stalled.ws = replacementWs);
@@ -247,9 +263,9 @@ try {
     const stuckFlush = stalled.sendRelay({ roomId: 'stalled', data: raw }).catch(error => { stalledError = error; });
     const followingFlush = stalled.sendRelay({ roomId: 'stalled', data: 'next recipient' }).catch(error => { afterStallError = error; });
     await new Promise(resolve => setImmediate(resolve));
-    flushClock = 20000; stalledWs.bufferedAmount = 512;
+    flushClock = 20000; stalledWs.bufferedAmount = 590 * 1024;
     await new Promise(resolve => setTimeout(resolve, 15));
-    flushClock = 40000; stalledWs.bufferedAmount = 256;
+    flushClock = 40000; stalledWs.bufferedAmount = 580 * 1024;
     await new Promise(resolve => setTimeout(resolve, 15));
     assert.equal(stalledError, undefined, 'a slow but draining upload is not limited by a total flush deadline');
     flushClock = 71000;
@@ -268,14 +284,14 @@ try {
 
   const pressure = new CloudflareSocket('http://localhost:8787');
   const pressureFrames = [];
-  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 1024; } };
+  const pressureWs = { readyState: 1, bufferedAmount: 0, send(data) { pressureFrames.push(data); this.bufferedAmount = 600 * 1024; } };
   pressure.currentRoom = 'pressure';
   pressure.ws = pressureWs;
   pressure.openRoom = async () => pressureWs;
   let flushed = false;
   const firstFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }).then(() => { flushed = true; });
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(flushed, false, 'a relay frame is not flushed while the browser WebSocket still has queued bytes');
+  assert.equal(flushed, false, 'a relay frame is not flushed while the browser WebSocket queue exceeds the bounded relay high water');
   const queuedCancel = new AbortController();
   const cancelledFlush = pressure.sendRelay({ roomId: 'pressure', data: raw }, queuedCancel.signal).catch(error => error);
   const lastFlush = pressure.sendRelay({ roomId: 'pressure', data: raw });
@@ -312,10 +328,10 @@ try {
   assert.ok(pressureWs.bufferedAmount > 0);
   assert.equal(pressureControls.some(packet => packet.type === 'resume_query'), false,
     'the receiver-confirmation deadline must not start behind file bytes still queued on a slow WebSocket');
-  pressureWs.bufferedAmount = 0;
+  pressureWs.bufferedAmount = 256 * 1024;
   await new Promise(resolve => setTimeout(resolve, 25));
   const pressureQuery = pressureControls.find(packet => packet.type === 'resume_query');
-  assert.ok(pressureQuery, 'EOF proof starts once the transport really drains');
+  assert.ok(pressureQuery, 'EOF proof starts once the transport drains inside the bounded relay high water');
   pressurePeer.routeControl({ type: 'ack', transferId: pressureId, received: 1, complete: true, requestId: pressureQuery.requestId });
   await pressureSend;
   pressurePeer.destroy();
@@ -480,6 +496,31 @@ try {
   assert.ok(globalThis.__relayFrames.every(([, frame]) => frame.data.byteLength <= 126 * 1024));
   delete globalThis.__relayFrames;
   console.log('PASS relay fragmentation: bounded frames, exact out-of-order reassembly, duplicates, empty/legacy, malformed bounds, reset, legacy capability fallback');
+
+  const capableFrames = [];
+  const capableRelaySocket = {
+    connected: true,
+    on() {}, off() {},
+    emit(...args) { capableFrames.push(args); },
+    sendRelay: async payload => { capableFrames.push(['relay_message', payload]); },
+    relayBinaryFrameLimit: () => 132 * 1024,
+  };
+  globalThis.__relaySocket = capableRelaySocket;
+  try {
+    peer.peerRelayFragments = true;
+    await peer.sendRelayBinary(fullPacket.buffer);
+    assert.equal(capableFrames.length, 1, 'a Worker with a large enough frame budget receives the encrypted chunk whole');
+    assert.equal(capableFrames[0][1].data, fullPacket.buffer);
+    capableFrames.length = 0;
+    capableRelaySocket.relayBinaryFrameLimit = () => 126 * 1024;
+    await peer.sendRelayBinary(fullPacket.buffer);
+    assert.equal(capableFrames.length, 3, 'a legacy frame budget still fragments the same packet');
+    assert.ok(capableFrames.every(([, frame]) => frame.data.byteLength <= 126 * 1024));
+  } finally {
+    delete globalThis.__relaySocket;
+  }
+  console.log('PASS relay frame budget: whole encrypted chunks when the Worker allows them, fragmentation preserved for legacy Workers');
+
   const otherSender = new PeerManager('relay-test', 'secret', false, key);
   otherSender.peerRelayFragments = true;
   peer.peerRelayFragments = true;

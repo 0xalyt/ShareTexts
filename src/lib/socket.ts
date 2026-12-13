@@ -27,6 +27,8 @@ export interface SignalingSocket {
   emit(event: string, ...args: any[]): unknown;
   /** Await real relay flush, not just a local WebSocket enqueue. */
   sendRelay?(payload: { roomId: string; to?: string; data: string | ArrayBuffer }, signal?: AbortSignal): Promise<void>;
+  /** Largest binary relay frame the current signaling Worker accepts. */
+  relayBinaryFrameLimit?(): number | Promise<number>;
   /** Boot-probe redirect: point the live transport at the current worker.
    *  Only the Cloudflare transport implements it. */
   retarget?(endpoint: string): void;

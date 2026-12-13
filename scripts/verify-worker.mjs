@@ -149,7 +149,12 @@ async function runRoomProtocol() {
   const SECOND_PID = 'pid-second-device-00000000';
   const creator = await connect(room, roomId);
   const created = await creator.send('create_room', { pid: 'pid-creator-device-00000000' });
-  check('Worker advertises binary targeting on every room connection', creator.server.sent.some(frame => typeof frame === 'string' && JSON.parse(frame).event === 'relay_capabilities'));
+  const capabilities = creator.server.sent
+    .filter(frame => typeof frame === 'string')
+    .map(frame => JSON.parse(frame))
+    .find(frame => frame.event === 'relay_capabilities');
+  check('Worker advertises binary targeting on every room connection', capabilities?.payload?.binaryTargets === true);
+  check('Worker advertises the exact binary frame budget', capabilities?.payload?.binaryFrameBytes === 132 * 1024, JSON.stringify(capabilities?.payload));
   check('create_room ack', created.success === true && created.roomId === roomId, `room ${String(created.roomId).slice(0, 8)}`);
   check('creator roster + stable pid in ack', created.myParticipantId === 'pid-creator-device-00000000' && created.roster?.participants?.length === 1);
   const secret = created.secret;

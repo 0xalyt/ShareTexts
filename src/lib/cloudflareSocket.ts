@@ -25,6 +25,15 @@ const PROTOCOL_VERSION = 1;
 type Handler = (...args: any[]) => void;
 
 const WS_OPEN_TIMEOUT = 5000;
+const LEGACY_RELAY_BINARY_FRAME_LIMIT = 126 * 1024;
+// Binary targeting shipped after the Worker raised RELAY_BIN_MAX to 132 KiB,
+// so that capability is also a safe legacy fallback for the frame budget.
+const TARGETING_RELAY_BINARY_FRAME_LIMIT = 132 * 1024;
+// Bound native memory without serializing every relay frame behind a
+// drain-to-zero timer: after one frame the worst native queue stays below
+// roughly this watermark plus one 132 KiB frame, and EOF confirmation can
+// trail real network acceptance by no more than the watermark.
+const RELAY_BUFFER_HIGH_WATER = 512 * 1024;
 
 function uuid(): string {
   return crypto.randomUUID();
@@ -39,6 +48,7 @@ export class CloudflareSocket implements SignalingSocket {
   private reqSeq = 0;
   private binaryFrom: string | undefined;
   private binaryTargets = false;
+  private binaryFrameBytes = LEGACY_RELAY_BINARY_FRAME_LIMIT;
 
   private httpBase: string; // https://host (for POST /lookup)
   private wsBase: string;   // wss://host/ws (for the room socket)
@@ -338,6 +348,7 @@ export class CloudflareSocket implements SignalingSocket {
   private closeWs() {
     this.binaryFrom = undefined;
     this.binaryTargets = false;
+    this.binaryFrameBytes = LEGACY_RELAY_BINARY_FRAME_LIMIT;
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
@@ -389,6 +400,10 @@ export class CloudflareSocket implements SignalingSocket {
       } else if (msg?.type === 'event') {
         if (msg.event === 'relay_capabilities') {
           this.binaryTargets = msg.payload?.binaryTargets === true;
+          const advertised = msg.payload?.binaryFrameBytes;
+          this.binaryFrameBytes = Number.isFinite(advertised) && advertised > 0
+            ? advertised
+            : this.binaryTargets ? TARGETING_RELAY_BINARY_FRAME_LIMIT : LEGACY_RELAY_BINARY_FRAME_LIMIT;
         } else if (msg.event === 'relay_binary') {
           this.binaryFrom = typeof msg.payload?.from === 'string' && msg.payload.from ? msg.payload.from : undefined;
         } else {
@@ -518,6 +533,10 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
+  relayBinaryFrameLimit(): number {
+    return this.binaryFrameBytes;
+  }
+
   sendRelay(payload: { roomId?: string; to?: string; data?: string | ArrayBuffer } | undefined, signal?: AbortSignal): Promise<void> {
     if (!payload?.roomId) return Promise.resolve();
     const roomId = payload.roomId;
@@ -540,11 +559,13 @@ export class CloudflareSocket implements SignalingSocket {
         if (payload.to && this.binaryTargets) this.sendJson(ws, 'relay_binary_target', { to: payload.to });
         ws.send(payload.data);
       }
-      // Bound native memory and do not start EOF confirmation behind an
-      // entire file on a slow uplink. Keep target hint + binary atomic.
+      // Pipeline inside a small bounded native queue instead of serializing
+      // every frame behind drain-to-zero. EOF confirmation can trail socket
+      // acceptance by at most this watermark — never by the rest of a file.
+      // Keep target hint + binary atomic.
       let buffered = ws.bufferedAmount;
       let progressedAt = performance.now();
-      while (ws.bufferedAmount > 0) {
+      while (ws.bufferedAmount > RELAY_BUFFER_HIGH_WATER) {
         if (ws.readyState !== 1 || this.ws !== ws) throw new Error('Relay disconnected');
         const now = performance.now();
         if (ws.bufferedAmount < buffered) progressedAt = now;

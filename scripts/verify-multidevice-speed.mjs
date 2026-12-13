@@ -72,7 +72,10 @@ try {
   const fileName = 'multidevice-speed.bin';
   fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-multidevice-speed-'));
   const filePath = path.join(fixtureDir, fileName);
-  writeFileSync(filePath, Buffer.alloc(12 * 1024 * 1024, 9));
+  // Large enough that a healthy fast relay cannot finish before the rolling
+  // speed window has a chance to appear; a small fixture made this gate
+  // time out only because the transfer had already completed.
+  writeFileSync(filePath, Buffer.alloc(48 * 1024 * 1024, 9));
   await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
   await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
@@ -98,7 +101,8 @@ try {
     const receiverRow = rowFor(page);
     await receiverRow.waitFor({ timeout: 10000 });
     const visible = await receiverRow.getByTestId('transfer-speed').waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-    out(`multi-device speed: the ${name} sees live throughput`, visible);
+    const rowText = visible ? '' : await receiverRow.innerText().then(text => text.replace(/\s+/g, ' ').slice(0, 180)).catch(() => 'row unreadable');
+    out(`multi-device speed: the ${name} sees live throughput`, visible, rowText);
   }
 
   await sender.getByRole('tab', { name: /^Laptop, / }).click();
