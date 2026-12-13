@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 // All glyphs are lucide (Phase 3): one icon system, strokeWidth 1.5.
 import { Info, TriangleAlert as AlertTriangle, ShieldAlert, WifiOff, ServerOff } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -63,7 +63,7 @@ export function SystemAlert({ tone = 'danger', icon = 'info', title, children, a
   const toneClasses = TONE_CLASSES[tone];
   const Glyph = tone === 'danger' && icon === 'info' ? ShieldAlert : ICONS[icon];
   return (
-    <motion.div
+    <m.div
       role="alert"
       initial={{ opacity: 0, y: 6, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -102,6 +102,6 @@ export function SystemAlert({ tone = 'danger', icon = 'info', title, children, a
           </button>
         )}
       </div>
-    </motion.div>
+    </m.div>
   );
 }

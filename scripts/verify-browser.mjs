@@ -14,43 +14,81 @@
  *   node scripts/verify-browser.mjs               # all of them
  *   node scripts/verify-browser.mjs sheets,typing # a subset, by name
  */
-import { spawn } from 'node:child_process';
-import { mkdirSync, openSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { freePort } from './lib/free-port.mjs';
 
 // The pre-push hook calls this without shell configuration. A local app
-// must never quietly fall back to production signaling.
-const localWorker = process.env.VITE_SIGNALING_URL || 'http://localhost:8787';
+// must never quietly fall back to production signaling. When the caller did
+// not choose a Worker, use a private ephemeral loopback port: this repository
+// is often worked on by parallel agents, and a long-running `npm run
+// worker:dev` on the documented 8787 must not make the browser gate test (or
+// fight over) someone else's mutable Worker state.
+const callerChoseWorker = !!process.env.VITE_SIGNALING_URL;
+const localWorker = process.env.VITE_SIGNALING_URL || `http://localhost:${await freePort()}`;
 if (!/^http:\/\/(localhost|127\.0\.0\.1):\d+\/?$/.test(localWorker)) {
   throw new Error('verify:browser requires a private local Worker; run npm run worker:dev');
 }
 process.env.VITE_CI_LOCAL_WORKER = '1';
 process.env.VITE_SIGNALING_URL = localWorker;
+const localWorkerPort = new URL(localWorker).port;
+const privateWorkerPidPath = localWorkerPort === '8787' ? 'audit/worker.pid' : `audit/worker-${localWorkerPort}.pid`;
+const stopPrivateWorker = () => {
+  // A caller-supplied Worker may belong to the developer or another agent;
+  // only the ephemeral Worker this gate allocated is ours to stop.
+  if (callerChoseWorker || !existsSync(privateWorkerPidPath)) return;
+  const pid = Number(readFileSync(privateWorkerPidPath, 'utf8'));
+  if (pid) {
+    if (process.platform === 'win32') {
+      spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    } else {
+      try { process.kill(-pid, 'SIGTERM'); } catch { /* already gone */ }
+    }
+  }
+  try { rmSync(privateWorkerPidPath, { force: true }); } catch { /* another gate already cleaned it */ }
+};
+// Gates that reset their own quota shell out to start-ci-worker directly.
+// They inherit this variable, so those nested restarts must target the same
+// private worker rather than the documented default port another dev agent
+// may be using.
+process.env.CI_WORKER_PORT = localWorkerPort;
 
 // Own an isolated port, rather than silently testing a stale dev server.
-const PORT = process.env.VERIFY_BROWSER_PORT || await new Promise((resolve, reject) => {
-  const probe = createServer();
-  probe.once('error', reject);
-  probe.listen(0, '127.0.0.1', () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(String(port)));
-  });
-});
+const PORT = process.env.VERIFY_BROWSER_PORT || String(await freePort());
 const BASE = `http://localhost:${PORT}`;
 const GATES = [
   ['overlay-focus', 'verify-overlay-focus.mjs'],
+  ['keyboard', 'verify-a11y-thread.mjs'],
   ['handoff', 'verify-handoff.mjs'],
+  ['first-transfer', 'verify-first-transfer.mjs'],
+  ['transfer-status', 'verify-transfer-status.mjs'],
+  ['multi-device-speed', 'verify-multidevice-speed.mjs'],
+  ['relay-throughput', 'verify-relay-throughput.mjs'],
+  ['hash-offload', 'verify-hash-offload.mjs'],
+  ['reload-resume', 'verify-reload-resume.mjs'],
   ['typing', 'verify-typing.mjs'],
   ['sheets', 'verify-sheets.mjs'],
   ['desktop', 'verify-desktop.mjs'],
   ['room-feed', 'verify-room-feed.mjs'],
+  ['connection-lifecycle', 'verify-connection-lifecycle.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
+  ['web-share', 'verify-web-share-activation.mjs'],
+  ['quickshare-bridge', 'verify-quickshare-bridge.mjs'],
   ['basics', 'verify-basics.mjs'],
   ['chaos', 'verify-chaos.mjs'],
   ['key-at-rest', 'verify-key-at-rest.mjs'],
   ['hop', 'verify-hop.mjs'],
+  ['stale-room', 'verify-stale-room.mjs'],
+  ['stay-continuity', 'verify-stay-continuity.mjs'],
+  ['stay-toggle-truth', 'verify-stay-toggle-truth.mjs'],
+  ['return-honesty', 'verify-return-honesty.mjs'],
+  ['hop-waiting', 'verify-hop-waiting.mjs'],
+  ['space-sharing', 'verify-space-sharing.mjs'],
+  ['nearby-optin', 'verify-nearby-optin.mjs'],
+  ['nearby-accept', 'verify-nearby-accept.mjs'],
+  ['nearby-expiry', 'verify-nearby-expiry.mjs'],
 ];
 
 const only = (() => {
@@ -72,7 +110,11 @@ const logFd = openSync(logPath, 'a');
 // serves everything the gates drive, plugins and all.
 const server = spawn('npx', ['vite', '--port', PORT, '--strictPort', '--host', '127.0.0.1'], {
   shell: process.platform === 'win32',
-  env: { ...process.env, PORT },
+  // The gate measures the module graph it warmed, not the editor's next
+  // keystroke. Vite already honours DISABLE_HMR by disabling both HMR and the
+  // file watcher; without that, parallel agents' saves force-reload a browser
+  // mid-navigation and look exactly like a product timeout or white flash.
+  env: { ...process.env, PORT, DISABLE_HMR: 'true' },
   stdio: ['ignore', logFd, logFd],
   detached: process.platform !== 'win32',
 });
@@ -96,7 +138,10 @@ for (let i = 0; i < 90 && !serverUp; i += 1) {
 const stopServer = () => {
   try {
     if (process.platform === 'win32') {
-      spawn('taskkill', ['/PID', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
+      // Synchronous on purpose: a fire-and-forget taskkill can lose the race
+      // with process exit and leave the strict-port Vite tree running, which
+      // then steals memory from every subsequent browser gate on this machine.
+      spawnSync('taskkill', ['/PID', String(server.pid), '/T', '/F'], { stdio: 'ignore' });
     } else {
       process.kill(-server.pid, 'SIGTERM');
     }
@@ -144,7 +189,19 @@ for (const [name, file] of GATES) {
   // local suites fresh volatile quotas, not weaker production rate limits.
   if (process.env.VITE_CI_LOCAL_WORKER === '1') {
     const ready = await new Promise((resolve) => {
-      const worker = spawn(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], { stdio: 'inherit' });
+      const worker = spawn(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], {
+        stdio: 'inherit',
+        env: {
+          ...process.env,
+          CI_WORKER_PORT: localWorkerPort,
+          // The lifecycle and Stay gates prove the real grace-expiry eviction
+          // path. These overrides only exist in the private CI Worker; the
+          // production wrangler config never defines them.
+          ...(name === 'connection-lifecycle' ? { CI_DISCONNECT_GRACE_MS: '8000' } : {}),
+          ...(name === 'stay-continuity' ? { CI_DISCONNECT_GRACE_MS: '3000' } : {}),
+          ...(name === 'nearby-expiry' ? { CI_PRESENCE_INVITE_TTL_MS: '2600' } : {}),
+        },
+      });
       worker.on('exit', (code) => resolve(code ?? 1));
     });
     if (ready !== 0) { failed.push(`${name} (local Worker setup)`); break; }
@@ -152,7 +209,14 @@ for (const [name, file] of GATES) {
   const code = await new Promise((resolve) => {
     const child = spawn(process.execPath, [`scripts/${file}`], {
       stdio: 'inherit',
-      env: { ...process.env, BASE_URL: BASE, URL: BASE },
+      env: {
+        ...process.env,
+        BASE_URL: BASE,
+        URL: BASE,
+        // stay-continuity's CI grace is 3s; waiting past it makes the first
+        // return cross the real both-seats-empty eviction boundary.
+        ...(name === 'stay-continuity' ? { STAY_TEST_EMPTY_WAIT_MS: '6500' } : {}),
+      },
     });
     child.on('exit', (c) => resolve(c ?? 1));
   });
@@ -160,6 +224,7 @@ for (const [name, file] of GATES) {
 }
 
 stopServer();
+stopPrivateWorker();
 await sleep(500);
 
 if (failed.length) {

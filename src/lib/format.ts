@@ -47,7 +47,9 @@ interface Formatters {
   shortDate: Intl.DateTimeFormat;   // Oct 22
   dayHeading: Intl.DateTimeFormat;  // Thu, Oct 22
   dateTime: Intl.DateTimeFormat;    // Oct 22, 2026, 10:05 AM
+  shortDateTime: Intl.DateTimeFormat; // Oct 22, 10:05 AM
   number: Intl.NumberFormat;        // 1,234 · 1.234
+  units: Record<'day' | 'hour' | 'minute' | 'second', Intl.NumberFormat>;
 }
 
 const CACHE = new Map<string, Formatters>();
@@ -63,7 +65,14 @@ function formatters(lang: Lang): Formatters {
       shortDate: new Intl.DateTimeFormat(key, { month: 'short', day: 'numeric' }),
       dayHeading: new Intl.DateTimeFormat(key, { weekday: 'short', month: 'short', day: 'numeric' }),
       dateTime: new Intl.DateTimeFormat(key, { dateStyle: 'medium', timeStyle: 'short' }),
+      shortDateTime: new Intl.DateTimeFormat(key, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
       number: new Intl.NumberFormat(key),
+      units: {
+        day: new Intl.NumberFormat(key, { style: 'unit', unit: 'day', unitDisplay: 'narrow' }),
+        hour: new Intl.NumberFormat(key, { style: 'unit', unit: 'hour', unitDisplay: 'narrow' }),
+        minute: new Intl.NumberFormat(key, { style: 'unit', unit: 'minute', unitDisplay: 'narrow' }),
+        second: new Intl.NumberFormat(key, { style: 'unit', unit: 'second', unitDisplay: 'narrow' }),
+      },
     };
     CACHE.set(key, f);
   }
@@ -88,6 +97,10 @@ export const fmtDateTime = (lang: Lang, ts: number | Date): string =>
 export const fmtShortDate = (lang: Lang, ts: number | Date): string =>
   safe(() => formatters(lang).shortDate.format(ts));
 
+/** "Oct 22, 10:05 AM" — day-or-longer deadlines where the date matters. */
+export const fmtShortDateTime = (lang: Lang, ts: number | Date): string =>
+  safe(() => formatters(lang).shortDateTime.format(ts));
+
 /** "Mon 10:05" — an end time within three days. */
 export const fmtWeekdayTime = (lang: Lang, ts: number | Date): string =>
   safe(() => formatters(lang).weekdayTime.format(ts));
@@ -99,3 +112,6 @@ export const fmtDayHeading = (lang: Lang, ts: number | Date): string =>
 /** "1,234" / "1.234" — counts, room totals, transfer tallies. */
 export const fmtNumber = (lang: Lang, n: number): string =>
   safe(() => formatters(lang).number.format(n));
+/** "30d" / "30 j" / "٣٠ ي" — compact units shaped by the app language. */
+export const fmtUnitNarrow = (lang: Lang, unit: 'day' | 'hour' | 'minute' | 'second', value: number): string =>
+  safe(() => formatters(lang).units[unit].format(value));

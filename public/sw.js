@@ -53,7 +53,7 @@ const SHELL = [
   '/',
   '/index.html',
   '/typography.css',
-  '/fonts/allo-crisp-latin.woff2',
+  '/fonts/allo-crisp-core.woff2',
   '/fonts/allo-symbols.woff2',
   '/manifest.json',
   '/favicon.ico',

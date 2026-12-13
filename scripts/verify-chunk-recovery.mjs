@@ -175,8 +175,8 @@ const browser = await chromium.launch();
   const cacheMisses = await page.evaluate(async (assets) => {
     const hits = await Promise.all(assets.map(url => caches.match(url)));
     return assets.filter((_, i) => !hits[i]);
-  }, [...precache, '/fonts/allo-crisp-latin.woff2']);
-  record('entry, lazy dependencies and Latin font are cached on the first visit', cacheMisses.length === 0, cacheMisses.join(', '));
+  }, [...precache, '/fonts/allo-crisp-core.woff2']);
+  record('entry, lazy dependencies and core Allo font are cached on the first visit', cacheMisses.length === 0, cacheMisses.join(', '));
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   const bootedOffline = await page.getByTestId('home-send').waitFor({ timeout: 10000 }).then(() => true, () => false);

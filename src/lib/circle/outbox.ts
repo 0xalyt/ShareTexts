@@ -33,7 +33,7 @@ import { CIRCLE_ORIGIN } from './endpoint';
 import { blobReader, newItemId, sealItemStreaming, type ItemKind } from './items';
 import { Sha256Stream } from '../sha256';
 import { hexOf } from '../binaryUtils';
-import { openDb } from './idb';
+import { idbRequest, openDb } from './idb';
 import type { ItemState } from '../itemState';
 
 const DB = 'sharetext-outbox';
@@ -198,12 +198,7 @@ async function payloadReader(itemId: string): Promise<{
 } | null> {
   const db = await open();
   try {
-    const meta = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
-      const t = db.transaction(PAYLOADS, 'readonly');
-      const r = t.objectStore(PAYLOADS).get(itemId);
-      r.onsuccess = () => resolve(r.result as PayloadRecord | undefined);
-      r.onerror = () => reject(r.error);
-    });
+    const meta = await idbRequest<PayloadRecord | undefined>(db, PAYLOADS, 'readonly', store => store.get(itemId));
     if (!meta) {
       db.close();
       return null;
@@ -225,12 +220,7 @@ async function payloadReader(itemId: string): Promise<{
           while (pos < end) {
             const idx = Math.floor(pos / PAYLOAD_SLICE_BYTES);
             if (idx >= slices) throw new Error('PAYLOAD_SHORT');
-            const rec = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
-              const t = db.transaction(PAYLOADS, 'readonly');
-              const r = t.objectStore(PAYLOADS).get(`${itemId}/${idx}`);
-              r.onsuccess = () => resolve(r.result as PayloadRecord | undefined);
-              r.onerror = () => reject(r.error);
-            });
+            const rec = await idbRequest<PayloadRecord | undefined>(db, PAYLOADS, 'readonly', store => store.get(`${itemId}/${idx}`));
             if (!rec?.bytes) throw new Error('PAYLOAD_MISSING');
             const sliceBytes = new Uint8Array(rec.bytes);
             const sliceStart = idx * PAYLOAD_SLICE_BYTES;
@@ -266,12 +256,7 @@ async function dropPayload(itemId: string): Promise<void> {
   try {
     // Sliced payloads own a family of keys — `<itemId>/<idx>` — and the meta
     // record knows how many. Deleting only the meta would orphan the bytes.
-    const meta = await new Promise<PayloadRecord | undefined>((resolve, reject) => {
-      const t = db.transaction(PAYLOADS, 'readonly');
-      const r = t.objectStore(PAYLOADS).get(itemId);
-      r.onsuccess = () => resolve(r.result as PayloadRecord | undefined);
-      r.onerror = () => reject(r.error);
-    });
+    const meta = await idbRequest<PayloadRecord | undefined>(db, PAYLOADS, 'readonly', store => store.get(itemId));
     const keys = [itemId];
     for (let idx = 0; idx < (meta?.slices ?? 0); idx++) keys.push(`${itemId}/${idx}`);
     await new Promise<void>((resolve, reject) => {

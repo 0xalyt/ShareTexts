@@ -19,7 +19,7 @@
  * 120 ms instead of scaling.
  */
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { Monitor, Smartphone } from 'lucide-react';
 import { AlloSymbol } from './AlloSymbol';
 import { useI18n } from '../lib/i18n';
@@ -143,7 +143,7 @@ export function ConnectHandshake({ phase, localIcon = 'phone', partnerName, quie
 
 function DeviceCircle({ icon: Icon, tone, offset, entrance, immediate }: { icon: React.ComponentType<{ className?: string }>; tone: 'linking' | 'waiting' | 'settled'; offset: number; entrance: number; immediate: boolean }) {
   return (
-    <motion.span
+    <m.span
       aria-hidden="true"
       initial={immediate ? false : { x: entrance }}
       animate={{ x: offset }}
@@ -157,7 +157,7 @@ function DeviceCircle({ icon: Icon, tone, offset, entrance, immediate }: { icon:
       )}
     >
       <Icon className="h-6 w-6" />
-    </motion.span>
+    </m.span>
   );
 }
 

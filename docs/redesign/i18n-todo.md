@@ -79,7 +79,7 @@ its own name, which needs no translation.
 These keys were added or corrected for the landing (DESIGN.md §20). English is
 the source; the other eight dictionaries carry the English sentence until a
 translator replaces it. `home.faq.a5` also lost an untrue sentence ("stores no
-files, text, or history" — a Temporary Space stores files for up to seven days).
+files, text, or history" — a Temporary Space stores files for up to 30 days).
 
 - `footer.github`
 - `footer.language`

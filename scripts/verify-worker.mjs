@@ -14,12 +14,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
+import { createHash } from 'node:crypto';
 import * as OTPAuth from 'otpauth';
 import { tsImport } from 'tsx/esm/api';
 
 const { encryptText, generateKey } = await tsImport('../src/lib/crypto.ts', import.meta.url);
 const { makeInvitation } = await tsImport('../src/lib/invitation.ts', import.meta.url);
 const { generateTOTP } = await tsImport('../src/lib/totp.ts', import.meta.url);
+const { validateTOTP: validateWorkerTOTP } = await tsImport('../worker/src/totp.ts', import.meta.url);
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -37,6 +39,8 @@ function check(name, cond, extra = '') {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const uuid = () => crypto.randomUUID();
+const isGapStorageKey = (key) => key.startsWith('gap:') || key.startsWith('gapframe:') || key.startsWith('gapbox:');
+const gapMailboxSeqs = (ctx, pid) => ctx.storage.map.get(`gapbox:${pid}`)?.seqs ?? [];
 
 // ---- build the real classes against the shim ------------------------------
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'sharetext-worker-'));
@@ -145,7 +149,13 @@ async function runRoomProtocol() {
   const SECOND_PID = 'pid-second-device-00000000';
   const creator = await connect(room, roomId);
   const created = await creator.send('create_room', { pid: 'pid-creator-device-00000000' });
-  check('Worker advertises binary targeting on every room connection', creator.server.sent.some(frame => typeof frame === 'string' && JSON.parse(frame).event === 'relay_capabilities'));
+  const capabilities = creator.server.sent
+    .filter(frame => typeof frame === 'string')
+    .map(frame => JSON.parse(frame))
+    .find(frame => frame.event === 'relay_capabilities');
+  check('Worker advertises binary targeting on every room connection', capabilities?.payload?.binaryTargets === true);
+  check('Worker advertises sticky binary target state', capabilities?.payload?.stickyBinaryTargets === true, JSON.stringify(capabilities?.payload));
+  check('Worker advertises the exact binary frame budget', capabilities?.payload?.binaryFrameBytes === 132 * 1024, JSON.stringify(capabilities?.payload));
   check('create_room ack', created.success === true && created.roomId === roomId, `room ${String(created.roomId).slice(0, 8)}`);
   check('creator roster + stable pid in ack', created.myParticipantId === 'pid-creator-device-00000000' && created.roster?.participants?.length === 1);
   const secret = created.secret;
@@ -469,6 +479,11 @@ async function runInstantInvitation() {
   const fastJoiner = await connect(skewedRoom, fastInvitation.roomId);
   const initialCode = generateTOTP(fastInvitation.secret, Date.now()); // creator sees counter zero before acknowledgement
   check('the provisional initial code still joins with a fast creator clock', (await fastJoiner.send('join_with_code', { code: initialCode, pid: uuid() })).success);
+  const nearFastInvitation = { ...makeInvitation(), createdAt: Date.now() + 100_000 };
+  const nearFastRoom = new Room(new FakeCtx(), makeEnv());
+  const nearFastCreator = await connect(nearFastRoom, nearFastInvitation.roomId);
+  const nearFastCreated = await nearFastCreator.send('create_room', nearFastInvitation);
+  check('a clock outside the ±1 validation window falls back to server time', nearFastCreated.success && Math.abs(nearFastCreated.createdAt - Date.now()) < 1000, `anchor delta ${nearFastCreated.createdAt - Date.now()}`);
 }
 
 async function runLinkJoinAuth() {
@@ -752,6 +767,157 @@ async function runStayEmptySurvival() {
   returning.close();
 }
 
+// Regression for the real return-later failure shape: two devices rarely
+// close in the same millisecond, so their disconnect-grace deadlines are
+// staggered. Finalizing the FIRST seat must not destroy the room while the
+// second seat is still inside grace; only the last eviction may enter the
+// empty-room phase. The browser continuity gate proved this red end-to-end.
+async function runStayStaggeredGraceSurvival() {
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const secret = created.secret;
+  const joiner = await connect(room, roomId);
+  const code = codeFor(secret, ctx.storage.map.get('room').codeAnchor);
+  await joiner.send('join_with_code', { code, pid: 'joiner-device' });
+  await joiner.send('stay_connected_enable');
+
+  creator.client.close();
+  await room.webSocketClose(creator.server);
+  joiner.client.close();
+  await room.webSocketClose(joiner.server);
+
+  const st = ctx.storage.map.get('room');
+  const joinerDeadline = Date.now() + 60_000;
+  ctx.storage.map.set('room', {
+    ...st,
+    grace: { 'creator-device': Date.now() - 10, 'joiner-device': joinerDeadline },
+  });
+  await new Room(ctx, makeEnv()).alarm();
+  const afterFirst = ctx.storage.map.get('room');
+  check('stay-staggered: first grace eviction does not destroy the room', afterFirst != null);
+  check('stay-staggered: later seat survives inside its grace', afterFirst?.participants?.length === 1 && afterFirst.participants[0].pid === 'joiner-device');
+  const nextAlarm = await ctx.storage.getAlarm();
+  check('stay-staggered: next grace deadline stays armed', typeof nextAlarm === 'number' && nextAlarm <= joinerDeadline);
+
+  if (afterFirst) {
+    ctx.storage.map.set('room', {
+      ...afterFirst,
+      grace: { 'joiner-device': Date.now() - 10 },
+    });
+    await new Room(ctx, makeEnv()).alarm();
+    const empty = ctx.storage.map.get('room');
+    check('stay-staggered: final eviction enters the empty stay phase', empty != null && empty.participants.length === 0 && typeof empty.stayExpiresAt === 'number');
+    const postEviction = new Room(ctx, makeEnv());
+    const returning = await connect(postEviction, roomId);
+    const resumed = await returning.send('resume_room', { roomId, secret, pid: 'creator-device' });
+    check('stay-staggered: remembered member re-enters after real eviction', resumed.success === true, resumed.error || '');
+    check('stay-staggered: server Stay truth survives re-entry', resumed.stayConnected === true);
+    returning.close();
+  }
+}
+
+// The staggered-grace invariant is not Stay-specific. An ordinary room also
+// has to survive the first eviction while the second seat is still inside
+// grace; after the LAST eviction it becomes the normal rejoinable tombstone.
+async function runOrdinaryStaggeredGraceSurvival() {
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const secret = created.secret;
+  const joiner = await connect(room, roomId);
+  const code = codeFor(secret, ctx.storage.map.get('room').codeAnchor);
+  await joiner.send('join_with_code', { code, pid: 'joiner-device' });
+
+  creator.client.close();
+  await room.webSocketClose(creator.server);
+  joiner.client.close();
+  await room.webSocketClose(joiner.server);
+  const st = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', {
+    ...st,
+    grace: { 'creator-device': Date.now() - 10, 'joiner-device': Date.now() + 60_000 },
+  });
+  await new Room(ctx, makeEnv()).alarm();
+  const afterFirst = ctx.storage.map.get('room');
+  check('ordinary-staggered: first grace eviction does not destroy the room', afterFirst != null);
+  check('ordinary-staggered: later ordinary seat survives inside grace', afterFirst?.participants?.length === 1 && afterFirst.participants[0].pid === 'joiner-device');
+  if (!afterFirst) return;
+  ctx.storage.map.set('room', { ...afterFirst, grace: { 'joiner-device': Date.now() - 10 } });
+  await new Room(ctx, makeEnv()).alarm();
+  const empty = ctx.storage.map.get('room');
+  check('ordinary-staggered: final eviction leaves a rejoinable tombstone', empty != null && empty.participants.length === 0 && empty.stayExpiresAt === undefined);
+  const postEviction = new Room(ctx, makeEnv());
+  const returning = await connect(postEviction, roomId);
+  const resumed = await returning.send('resume_room', { roomId, secret, pid: 'creator-device' });
+  check('ordinary-staggered: member re-enters the ordinary tombstone', resumed.success === true, resumed.error || '');
+  check('ordinary-staggered: ordinary re-entry stays ordinary', resumed.stayConnected === false);
+  returning.close();
+}
+
+// Regression for the red-team heatmap high finding "Stay Connected empty
+// rooms never actually expire": the empty-stay alarm used to recompute
+// `now + STAY_EMPTY_MS` on every fire, so the 30-day cap slid forward
+// forever. The deadline must now be set once, survive intermediate alarms
+// unchanged, destroy the room when reached, and clear when a member rejoins.
+async function runStayEmptyExpiry() {
+  const STAY_EMPTY_MS = 30 * 24 * 60 * 60 * 1000;
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room');
+  const secret = created.secret;
+  const joiner = await connect(room, roomId);
+  const code = codeFor(secret, ctx.storage.map.get('room').codeAnchor);
+  await joiner.send('join_with_code', { code });
+  await joiner.send('stay_connected_enable');
+
+  // Both devices go away; back-date grace so the alarm evicts both seats.
+  creator.close();
+  joiner.close();
+  await sleep(50);
+  const st1 = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', { ...st1, grace: Object.fromEntries(Object.entries(st1.grace ?? {}).map(([k, v]) => [k, Date.now() - 10])) });
+  const fresh = new Room(ctx, makeEnv());
+  await fresh.alarm();
+  const afterFirst = ctx.storage.map.get('room');
+  check('stay-expiry: room survives first empty alarm', afterFirst != null);
+  check('stay-expiry: absolute deadline persisted once', typeof afterFirst?.stayExpiresAt === 'number' && afterFirst.stayExpiresAt > Date.now());
+  const firstDeadline = afterFirst?.stayExpiresAt;
+
+  // Second and third alarms must NOT move the deadline — this was the bug.
+  await new Room(ctx, makeEnv()).alarm();
+  await new Room(ctx, makeEnv()).alarm();
+  const afterMore = ctx.storage.map.get('room');
+  check('stay-expiry: repeated alarms never extend the deadline', afterMore?.stayExpiresAt === firstDeadline);
+
+  // A remembered member re-entering before the deadline clears the countdown.
+  const returning = await connect(room, roomId);
+  const resumed = await returning.send('resume_room', { roomId, secret });
+  check('stay-expiry: member re-enters before deadline', resumed.success === true, resumed.error || '');
+  check('stay-expiry: rejoin clears the deadline', ctx.storage.map.get('room')?.stayExpiresAt === undefined);
+  returning.close();
+  await sleep(50);
+
+  // Empty again (grace back-dated): a FRESH deadline is earned, not the old one.
+  const st2 = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', { ...st2, grace: Object.fromEntries(Object.entries(st2.grace ?? {}).map(([k, v]) => [k, Date.now() - 10])) });
+  await new Room(ctx, makeEnv()).alarm();
+  const secondDeadline = ctx.storage.map.get('room')?.stayExpiresAt;
+  check('stay-expiry: fresh empty period earns a fresh deadline', typeof secondDeadline === 'number' && secondDeadline > Date.now() + STAY_EMPTY_MS - 60_000);
+
+  // Past the deadline the room is actually destroyed — no more renewal loop.
+  const st3 = ctx.storage.map.get('room');
+  ctx.storage.map.set('room', { ...st3, stayExpiresAt: Date.now() - 1000 });
+  await new Room(ctx, makeEnv()).alarm();
+  check('stay-expiry: room destroyed once the deadline passes', ctx.storage.map.size === 0);
+}
+
 // Regression for the "rejoin doesn't always work" bug: a device whose
 // connection id CHANGED (every real reconnect after the old socket dies)
 // must be able to re-enter a room it holds the secret for — stay promise or
@@ -873,8 +1039,7 @@ async function runGaplessRelay() {
     for (const data of ['enc:RA==', 'enc:Rg==', 'enc:Rw==']) {
       await creator.send('relay_message', { data });
     }
-    const heldKeys = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
-    check('frames for an away device are held', heldKeys.length === 3, `${heldKeys.length} held`);
+    check('frames for an away device are held', gapMailboxSeqs(ctx, 'joiner-device').length === 3, `${gapMailboxSeqs(ctx, 'joiner-device').length} held`);
 
     const returning = await connect(room, roomId);
     const resumed = await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
@@ -883,8 +1048,8 @@ async function runGaplessRelay() {
     check('held frames arrive on return', flushed.length === 3, `${flushed.length} arrived`);
     check('held frames arrive in order', flushed.length === 3 && flushed.every((m, i) => i === 0 || m.payload.s > flushed[i - 1].payload.s), flushed.map(m => m.payload?.s).join(','));
     check('held frames arrive with their payloads intact', ['enc:RA==', 'enc:Rg==', 'enc:Rw=='].every(d => flushed.some(m => m.payload?.data === d)));
-    const afterFlush = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
-    check('the hold is empty after delivery', afterFlush.length === 0);
+    const afterFlush = [...ctx.storage.map.keys()].filter(isGapStorageKey);
+    check('the hold is empty after delivery', afterFlush.length === 0, `${afterFlush.length} keys left`);
 
     // 3. frames delivered live are NOT re-delivered after a resume (no dupes).
     const beforeLive = returning.inbox.filter(m => m.event === 'relay_message').length;
@@ -902,7 +1067,7 @@ async function runGaplessRelay() {
     again.client.close();
     await room.webSocketClose(again.server);
     await creator.send('relay_message', { to: 'joiner-device', data: 'enc:UA==' });
-    check('targeted frame held for its away addressee', [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:')).length === 1);
+    check('targeted frame held for its away addressee', gapMailboxSeqs(ctx, 'joiner-device').length === 1);
     const returning2 = await connect(room, roomId);
     await returning2.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
     check('targeted frame reaches its addressee on return', returning2.inbox.some(m => m.event === 'relay_message' && m.payload?.data === 'enc:UA=='));
@@ -938,18 +1103,278 @@ async function runGaplessRelay() {
     } finally {
       Date.now = realNow;
     }
-    const held = [...ctx.storage.map.keys()].filter(k => k.startsWith('gap:joiner-device:'));
-    check('the hold caps at 200 frames', held.length === 200, `${held.length} held`);
+    check('the hold caps at 200 frames', gapMailboxSeqs(ctx, 'joiner-device').length === 200, `${gapMailboxSeqs(ctx, 'joiner-device').length} held`);
+    const canonicalHeld = [...ctx.storage.map.keys()].filter(k => k.startsWith('gapframe:'));
+    check('the cap keeps exactly the surviving canonical payloads', canonicalHeld.length === 200, `frames=${canonicalHeld.length}`);
     const returning = await connect(room, roomId);
     await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
     const flushed = returning.inbox.filter(m => m.event === 'relay_message').map(m => m.payload.s).sort((a, b) => a - b);
     check('exactly the newest 200 frames survive', flushed.length === 200, `${flushed.length}`);
     check('the dropped oldest frames leave a visible hole (first surviving seq = 6)', flushed[0] === 6, `first=${flushed[0]}`);
     check('the surviving frames are contiguous after the hole', flushed.every((v, i) => i === 0 || v === flushed[i - 1] + 1));
+    const residue = [...ctx.storage.map.keys()].filter(isGapStorageKey);
+    check('a fully flushed capped mailbox leaves no gap storage behind', residue.length === 0, `${residue.length} keys left`);
+    creator.close();
+    returning.close();
+  }
+
+  // 6. rows written by the pre-canonical deploy remain deliverable: storage
+  //    migration must never turn a room upgrade into silent message loss.
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    for (let seq = 1; seq <= 150; seq++) {
+      ctx.storage.map.set(`gap:joiner-device:${String(seq).padStart(12, '0')}`, { s: seq, from: 'creator-device', data: `enc:legacy-row-${seq}` });
+    }
+    const returning = await connect(room, roomId);
+    await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    check('legacy per-recipient rows still flush after the storage migration', returning.inbox.filter((m) => m.event === 'relay_message').length === 150);
+    check('legacy rows are consumed after delivery beyond the 128-key storage batch limit', [...ctx.storage.map.keys()].filter((key) => key.startsWith('gap:joiner-device:')).length === 0);
+    creator.close();
+    returning.close();
+  }
+
+  // 7. deployment straddle: legacy rows and canonical rows can coexist for
+  //    one recipient. Ordering is by sequence number across both formats.
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    const roomRow = ctx.storage.map.get('room');
+    roomRow.relaySeq = 2;
+    ctx.storage.map.set('room', roomRow);
+    ctx.storage.map.set('gap:joiner-device:000000000001', { s: 1, from: 'creator-device', data: 'enc:legacy-one' });
+    ctx.storage.map.set('gap:joiner-device:000000000002', { s: 2, from: 'creator-device', data: 'enc:legacy-two' });
+    await creator.send('relay_message', { data: 'enc:bW9kZXJuT25l' });
+    await creator.send('relay_message', { data: 'enc:bW9kZXJuVHdv' });
+    const returning = await connect(room, roomId);
+    await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    const payloads = returning.inbox.filter((m) => m.event === 'relay_message').map((m) => m.payload?.data);
+    check('legacy and canonical frames flush in sequence order across formats', payloads.join('|') === 'enc:legacy-one|enc:legacy-two|enc:bW9kZXJuT25l|enc:bW9kZXJuVHdv', payloads.join('|'));
+    check('mixed-format flush leaves no gap storage behind', [...ctx.storage.map.keys()].filter(isGapStorageKey).length === 0);
+    creator.close();
+    returning.close();
+  }
+
+  // 8. a store that commits while the flush is in flight must not fall into
+  //    a now-open socket's blind spot: the same return visit keeps draining
+  //    until the mailbox is genuinely quiet.
+  {
+    const ctx = new FakeCtx();
+    const roomId = uuid();
+    const room = new Room(ctx, makeEnv());
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'creator-device' });
+    const joiner = await connect(room, roomId);
+    await joiner.send('join_with_code', { code: codeFor(created.secret, created.createdAt), pid: 'joiner-device' });
+    joiner.client.close();
+    await room.webSocketClose(joiner.server);
+    await creator.send('relay_message', { data: 'enc:Zmlyc3Q' });
+
+    const realTransaction = ctx.storage.transaction.bind(ctx.storage);
+    let injectedMidFlush = false;
+    ctx.storage.transaction = async (fn) => {
+      if (!injectedMidFlush) {
+        injectedMidFlush = true;
+        ctx.storage.map.set('gapframe:000000000002', { s: 2, from: 'creator-device', data: 'enc:c2Vjb25k' });
+        ctx.storage.map.set('gapbox:joiner-device', { seqs: [1, 2] });
+      }
+      return realTransaction(fn);
+    };
+    const returning = await connect(room, roomId);
+    await returning.send('resume_room', { roomId, secret: created.secret, pid: 'joiner-device' });
+    const payloads = returning.inbox.filter((m) => m.event === 'relay_message').map((m) => m.payload?.data);
+    check('a frame committed mid-flush is delivered on the same return', payloads.join('|') === 'enc:Zmlyc3Q|enc:c2Vjb25k', payloads.join('|'));
+    check('a drained mid-flush mailbox leaves no gap storage behind', [...ctx.storage.map.keys()].filter(isGapStorageKey).length === 0);
     creator.close();
     returning.close();
   }
 }
+
+async function runStickyBinaryTargets() {
+  // Binary fan-out must not need one targeting text frame per chunk. A new
+  // client opts into sticky state explicitly; a legacy client's attachment
+  // keeps the old one-shot semantics so mixed deploys never change routing.
+  const ctx = new FakeCtx();
+  const roomId = uuid();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const code = codeFor(created.secret, created.createdAt);
+  const first = await connect(room, roomId);
+  await first.send('join_with_code', { code, pid: 'target-one' });
+  const second = await connect(room, roomId);
+  await second.send('join_with_code', { code, pid: 'target-two' });
+  const hint = (to, sticky = false) => JSON.stringify({
+    v: 1,
+    event: 'relay_binary_target',
+    payload: { to, ...(sticky ? { sticky: true } : {}) },
+  });
+  const binary = (byte) => new Uint8Array([byte]).buffer;
+  const counts = () => [first.binary.length, second.binary.length];
+
+  await room.webSocketMessage(creator.server, hint('target-one'));
+  await room.webSocketMessage(creator.server, binary(1));
+  check('legacy binary target state remains one-shot', creator.server.deserializeAttachment() === null);
+
+  await room.webSocketMessage(creator.server, hint('target-one', true));
+  await room.webSocketMessage(creator.server, binary(2));
+  check('sticky binary target state survives its first frame', creator.server.deserializeAttachment()?.relayTo === 'target-one');
+  const beforeSticky = counts();
+  await room.webSocketMessage(creator.server, binary(3));
+  await sleep(25);
+  const afterSticky = counts();
+  check('sticky binary target routes repeated frames without another hint', afterSticky[0] === beforeSticky[0] + 1 && afterSticky[1] === beforeSticky[1], JSON.stringify({ beforeSticky, afterSticky }));
+
+  await room.webSocketMessage(creator.server, hint('target-two', true));
+  await room.webSocketMessage(creator.server, binary(4));
+  await sleep(25);
+  const afterSwitch = counts();
+  check('sticky binary target switches only when a new hint arrives', afterSwitch[0] === afterSticky[0] && afterSwitch[1] === afterSticky[1] + 1, JSON.stringify({ afterSticky, afterSwitch }));
+
+  await room.webSocketMessage(creator.server, hint(null, true));
+  await room.webSocketMessage(creator.server, binary(5));
+  await sleep(25);
+  const afterBroadcast = counts();
+  check('an explicit empty sticky target broadcasts again', afterBroadcast[0] === afterSwitch[0] + 1 && afterBroadcast[1] === afterSwitch[1] + 1, JSON.stringify({ afterSwitch, afterBroadcast }));
+
+  await room.webSocketMessage(creator.server, hint('missing-participant', true));
+  await room.webSocketMessage(creator.server, binary(6));
+  await sleep(25);
+  const afterMissing = counts();
+  check('sticky binary targeting still drops frames for unknown recipients', afterMissing[0] === afterBroadcast[0] && afterMissing[1] === afterBroadcast[1], JSON.stringify({ afterBroadcast, afterMissing }));
+
+  await room.webSocketMessage(creator.server, hint('x'.repeat(2048), true));
+  const oversizedAttachment = creator.server.deserializeAttachment();
+  check('oversized binary target state stays bounded', typeof oversizedAttachment?.relayTo === 'string' && oversizedAttachment.relayTo.length <= 64, JSON.stringify({ length: oversizedAttachment?.relayTo?.length }));
+  await room.webSocketMessage(creator.server, binary(7));
+  await sleep(25);
+  const afterOversized = counts();
+  check('oversized sticky binary targets drop instead of broadcasting', afterOversized[0] === afterMissing[0] && afterOversized[1] === afterMissing[1], JSON.stringify({ afterMissing, afterOversized }));
+  creator.close();
+  first.close();
+  second.close();
+}
+
+async function runGapFanoutStorage() {
+  // ── abuse economics: fan-out must not photocopy the ciphertext ──────────
+  // Red-team proof: 63 away recipients turned one 512 KiB relay frame into
+  // 63 stored copies. The product behavior is store-and-forward for every
+  // away recipient; the storage behavior must be one canonical ciphertext
+  // plus tiny per-recipient sequence indexes.
+  const ctx = new FakeCtx();
+  const roomId = uuid();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const code = codeFor(created.secret, created.createdAt);
+  const first = await connect(room, roomId);
+  await first.send('join_with_code', { code, pid: 'away-device-one' });
+  const second = await connect(room, roomId);
+  await second.send('join_with_code', { code, pid: 'away-device-two' });
+  first.client.close();
+  await room.webSocketClose(first.server);
+  second.client.close();
+  await room.webSocketClose(second.server);
+
+  const payload = 'enc:' + 'A'.repeat(32 * 1024);
+  const realPut = ctx.storage.put.bind(ctx.storage);
+  let canonicalWriteBytes = 0;
+  ctx.storage.put = async (key, value) => {
+    if (key.startsWith('gapframe:')) canonicalWriteBytes += (JSON.stringify(value) ?? '').length;
+    return realPut(key, value);
+  };
+  await creator.send('relay_message', { data: payload });
+  const afterStoreWriteBytes = canonicalWriteBytes;
+  const gapEntries = [...ctx.storage.map.entries()].filter(([key]) => isGapStorageKey(key));
+  const footprint = gapEntries.reduce((sum, [key, value]) => {
+    const serialized = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+    return sum + key.length + serialized.length;
+  }, 0);
+  check('fan-out stores one ciphertext copy, not one per away recipient', footprint < payload.length * 1.5, `${footprint} stored bytes for a ${payload.length}-byte frame`);
+  check('fan-out indexes do not multiply storage rows per frame', gapEntries.length <= 3, `${gapEntries.length} rows for one frame and two recipients`);
+
+  const firstReturn = await connect(room, roomId);
+  await firstReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-one' });
+  check('first away recipient receives the shared frame intact', firstReturn.inbox.some((m) => m.event === 'relay_message' && m.payload?.data === payload));
+  check('consuming one mailbox never rewrites the shared ciphertext', canonicalWriteBytes === afterStoreWriteBytes, `${afterStoreWriteBytes} → ${canonicalWriteBytes} canonical write bytes`);
+  const secondReturn = await connect(room, roomId);
+  await secondReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-two' });
+  check('second away recipient receives the same frame intact exactly once', secondReturn.inbox.filter((m) => m.event === 'relay_message' && m.payload?.data === payload).length === 1);
+  const leftBehind = [...ctx.storage.map.keys()].filter(isGapStorageKey);
+  check('shared fan-out storage is empty after every recipient returns', leftBehind.length === 0, `${leftBehind.length} keys left`);
+  creator.close();
+  firstReturn.close();
+  secondReturn.close();
+}
+
+async function runGapEvictionRejoin() {
+  // Grace eviction removes the seat, not the device's entitlement to frames
+  // already held for it: the product promise is that a device with the room
+  // credential can rejoin and recover. The shared ciphertext must survive
+  // until every owed recipient has consumed it.
+  const ctx = new FakeCtx();
+  const roomId = uuid();
+  const room = new Room(ctx, makeEnv());
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { pid: 'creator-device' });
+  const code = codeFor(created.secret, created.createdAt);
+  const evicted = await connect(room, roomId);
+  await evicted.send('join_with_code', { code, pid: 'away-device-one' });
+  const survivor = await connect(room, roomId);
+  await survivor.send('join_with_code', { code, pid: 'away-device-two' });
+  evicted.client.close();
+  await room.webSocketClose(evicted.server);
+  survivor.client.close();
+  await room.webSocketClose(survivor.server);
+  const payload = 'enc:' + 'B'.repeat(1024);
+  await creator.send('relay_message', { data: payload });
+
+  const roomRow = ctx.storage.map.get('room');
+  roomRow.grace['away-device-one'] = Date.now() - 1;
+  ctx.storage.map.set('room', roomRow);
+  await room.alarm();
+
+  check('grace eviction keeps the evicted device’s held frame for rejoin', gapMailboxSeqs(ctx, 'away-device-one').length === 1, `${gapMailboxSeqs(ctx, 'away-device-one').length} seqs held`);
+  check('eviction preserves the other recipient’s reference to the shared frame', gapMailboxSeqs(ctx, 'away-device-two').length === 1 && [...ctx.storage.map.keys()].some((key) => key.startsWith('gapframe:')));
+  const evictedReturn = await connect(room, roomId);
+  await evictedReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-one' });
+  check('evicted device rejoins and receives its held frame exactly once', evictedReturn.inbox.filter((m) => m.event === 'relay_message' && m.payload?.data === payload).length === 1);
+  check('one rejoin does not consume the survivor’s shared frame', gapMailboxSeqs(ctx, 'away-device-two').length === 1 && [...ctx.storage.map.keys()].some((key) => key.startsWith('gapframe:')));
+  const survivorReturn = await connect(room, roomId);
+  await survivorReturn.send('resume_room', { roomId, secret: created.secret, pid: 'away-device-two' });
+  check('surviving recipient receives the shared frame after the evicted device', survivorReturn.inbox.some((m) => m.event === 'relay_message' && m.payload?.data === payload));
+  check('shared storage empties only after every owed recipient returns', [...ctx.storage.map.keys()].filter(isGapStorageKey).length === 0);
+  creator.close();
+  evictedReturn.close();
+  survivorReturn.close();
+}
+
+const randomBase32Secret = () => {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  return [...crypto.getRandomValues(new Uint8Array(26))].map((byte) => alphabet[byte % 32]).join('');
+};
+
+const registryTotp = (secret) => new OTPAuth.TOTP({ issuer: 'ShareText', label: 'Session', algorithm: 'SHA1', digits: 6, period: 90, secret });
+const registryCodeAtStep = (secret, createdAt, at, step) => registryTotp(secret).generate({ timestamp: at - createdAt + step * 90_000 });
+const registryCodesValidAt = (secret, createdAt, at) => {
+  const codes = new Set();
+  for (let step = -1; step <= 1; step++) codes.add(registryCodeAtStep(secret, createdAt, at, step));
+  return codes;
+};
 
 async function runRegistry() {
   const ctx = new FakeCtx();
@@ -965,11 +1390,56 @@ async function runRegistry() {
   const miss = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: '000000' }) }));
   check('registry rejects a wrong code', miss.status === 404);
 
+  const infiniteExpiryId = uuid();
+  const infiniteExpiry = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${infiniteExpiryId}","secret":"${secret}","createdAt":${createdAt},"expiresAt":1e999}`,
+  }));
+  check('registry rejects a non-finite room expiry', infiniteExpiry.status === 400 && !ctx.storage.map.has(`room:${infiniteExpiryId}`));
+  const infiniteAnchorId = uuid();
+  const infiniteAnchor = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${infiniteAnchorId}","secret":"${secret}","createdAt":1e999,"expiresAt":${createdAt + 3600e3}}`,
+  }));
+  check('registry rejects a non-finite TOTP anchor', infiniteAnchor.status === 400 && !ctx.storage.map.has(`room:${infiniteAnchorId}`));
+  const unsafeExpiryId = uuid();
+  const unsafeExpiry = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${unsafeExpiryId}","secret":"${secret}","createdAt":${createdAt},"expiresAt":1e18}`,
+  }));
+  check('registry rejects an inexact room expiry', unsafeExpiry.status === 400 && !ctx.storage.map.has(`room:${unsafeExpiryId}`));
+  const unsafeAnchorId = uuid();
+  const unsafeAnchor = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: `{"roomId":"${unsafeAnchorId}","secret":"${secret}","createdAt":1e18,"expiresAt":${createdAt + 3600e3}}`,
+  }));
+  check('registry rejects an inexact TOTP anchor', unsafeAnchor.status === 400 && !ctx.storage.map.has(`room:${unsafeAnchorId}`));
+  const badSecretId = uuid();
+  const badSecret = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: JSON.stringify({ roomId: badSecretId, secret: '!!!!!!!!', createdAt, expiresAt: createdAt + 3600e3 }),
+  }));
+  check('registry rejects a secret that cannot feed HMAC', badSecret.status === 400 && !ctx.storage.map.has(`room:${badSecretId}`));
+
   // Stable short-code share links: /s/<8 chars> resolves to full credentials.
   const shortCode = roomId.replace(/-/g, '').slice(0, 8);
   const short = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: shortCode }) }));
   const shortFound = await short.json();
   check('registry resolves a short share code to the room', short.status === 200 && shortFound.roomId === roomId && shortFound.secret === secret && shortFound.createdAt === createdAt);
+  const v2RoomId = uuid();
+  const v2Pairing = new OTPAuth.Secret({ size: 16 }).base32;
+  const v2Register = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: JSON.stringify({ roomId: v2RoomId, secret: v2Pairing, credentialV: 2, createdAt, expiresAt: createdAt + 3600e3 }),
+  }));
+  check('registry accepts a v2 room registration using only the pairing seed', v2Register.status === 200);
+  const v2Short = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: v2RoomId.replace(/-/g, '').slice(0, 8) }) }));
+  const v2ShortFound = await v2Short.json();
+  check('registry v2 short links are discovery-only', v2Short.status === 200
+    && v2ShortFound.roomId === v2RoomId
+    && v2ShortFound.credentialVersion === 2
+    && v2ShortFound.secret === undefined);
+
   const shortMiss = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: 'deadbeef' }) }));
   check('registry rejects an unknown short code', shortMiss.status === 404);
   const shortBad = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: 'not-a-code' }) }));
@@ -1003,6 +1473,235 @@ async function runRegistry() {
   check('rate leases never exceed the per-window limit', granted === 20, `got ${granted}`);
 }
 
+async function runRegistryIndexedLookup() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    const rooms = [];
+    const futureLookupAt = now + 9 * 90 * 1000;
+    const codesOverlap = (first, second, at) => {
+      const secondCodes = registryCodesValidAt(second.secret, second.createdAt, at);
+      return [...registryCodesValidAt(first.secret, first.createdAt, at)].some((code) => secondCodes.has(code));
+    };
+    const nonCollidingSecret = (createdAt) => {
+      for (;;) {
+        const secret = randomBase32Secret();
+        const candidate = { secret, createdAt };
+        if (rooms.every((other) => !codesOverlap(candidate, other, now) && !codesOverlap(candidate, other, futureLookupAt))) return secret;
+      }
+    };
+    for (let i = 0; i < 6; i++) {
+      const room = {
+        roomId: uuid(),
+        secret: nonCollidingSecret(now - i * 1000),
+        createdAt: now - i * 1000,
+        expiresAt: now + 3600e3,
+      };
+      rooms.push(room);
+      await reg.fetch(new Request('http://x/register', { method: 'POST', body: JSON.stringify(room) }));
+    }
+
+    const first = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[0].secret, rooms[0].createdAt) }) }));
+    check('indexed registry lookup finds the first registered room', first.status === 200 && (await first.json()).roomId === rooms[0].roomId);
+
+    const realList = ctx.storage.list.bind(ctx.storage);
+    let listCalls = 0;
+    ctx.storage.list = (opts) => {
+      listCalls++;
+      return realList(opts);
+    };
+
+    for (const room of rooms) {
+      const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(room.secret, room.createdAt) }) }));
+      check('indexed registry lookup finds every live room without rescanning', hit.status === 200 && (await hit.json()).roomId === room.roomId);
+    }
+    const parallel = await Promise.all(rooms.map((room) => reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(room.secret, room.createdAt) }) }))));
+    check('concurrent indexed lookups remain correct', parallel.every((res) => res.status === 200));
+    const validNow = new Set();
+    for (const room of rooms) {
+      for (const code of registryCodesValidAt(room.secret, room.createdAt, now)) validNow.add(code);
+    }
+    for (const step of [-1, 1]) {
+      const edgeHit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: registryCodeAtStep(rooms[0].secret, rooms[0].createdAt, now, step) }) }));
+      check('indexed lookup accepts the exact validation-window edges', edgeHit.status === 200 && (await edgeHit.json()).roomId === rooms[0].roomId, `step ${step}`);
+    }
+    const outsideCodes = [];
+    for (const room of rooms) {
+      for (const step of [-2, 2]) {
+        const code = registryCodeAtStep(room.secret, room.createdAt, now, step);
+        if (!validNow.has(code)) outsideCodes.push(code);
+      }
+    }
+    check('validation-window test has codes outside the accepted range', outsideCodes.length > 0, `${outsideCodes.length}`);
+    for (const code of outsideCodes.slice(0, 3)) {
+      const outside = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code }) }));
+      check('indexed lookup rejects codes just outside the validation window', outside.status === 404);
+    }
+    let twoStepOutside = null;
+    for (const room of rooms) {
+      for (const step of [-2, 2]) {
+        const code = registryCodeAtStep(room.secret, room.createdAt, now, step);
+        if (!validNow.has(code)) { twoStepOutside = { room, code, step }; break; }
+      }
+      if (twoStepOutside) break;
+    }
+    check('room validation rejects codes two TOTP steps away', !!twoStepOutside && !(await validateWorkerTOTP(twoStepOutside.room.secret, twoStepOutside.code, twoStepOutside.room.createdAt)), twoStepOutside ? `step ${twoStepOutside.step}` : 'no independent outside code');
+    const absentCodes = [];
+    for (let value = 0; value < 1_000_000 && absentCodes.length < 3; value++) {
+      const code = String(value).padStart(6, '0');
+      if (!validNow.has(code)) absentCodes.push(code);
+    }
+    const originalSign = crypto.subtle.sign;
+    const realSign = originalSign.bind(crypto.subtle);
+    let hmacSigns = 0;
+    crypto.subtle.sign = async (...args) => {
+      hmacSigns++;
+      return realSign(...args);
+    };
+    for (const code of absentCodes) {
+      const miss = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code }) }));
+      check('indexed registry misses stay cheap and negative', miss.status === 404);
+    }
+    check('indexed registry misses do not HMAC the room population', hmacSigns === 0, `${hmacSigns} HMACs`);
+    hmacSigns = 0;
+    const hitForHmacCount = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[0].secret, rooms[0].createdAt) }) }));
+    check('indexed registry hits validate only their candidates', hitForHmacCount.status === 200 && hmacSigns <= 3, `${hmacSigns} HMACs`);
+    crypto.subtle.sign = originalSign;
+    check('warm indexed lookups do not scan stored room rows', listCalls === 0, `${listCalls} scans`);
+
+    ctx.storage.map.set('room:corrupt', { secret: rooms[0].secret, createdAt: Number.NaN, expiresAt: now + 3600e3 });
+    const beforeColdStart = listCalls;
+    const restarted = new Registry(ctx, {});
+    const coldHit = await restarted.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[0].secret, rooms[0].createdAt) }) }));
+    check('a registry restart rebuilds lookup state from durable rows', coldHit.status === 200 && (await coldHit.json()).roomId === rooms[0].roomId);
+    check('a cold restart drops malformed durable rows instead of poisoning lookup', !ctx.storage.map.has('room:corrupt'));
+    check('a cold restart scans durable rows once, not once per lookup', listCalls === beforeColdStart + 1, `${listCalls - beforeColdStart} scans`);
+    const warmAfterRestart = await restarted.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[1].secret, rooms[1].createdAt) }) }));
+    check('the rebuilt index is warm after one restart scan', warmAfterRestart.status === 200 && (await warmAfterRestart.json()).roomId === rooms[1].roomId && listCalls === beforeColdStart + 1, `${listCalls - beforeColdStart} scans`);
+
+    const beforeRolling = listCalls;
+    now += 9 * 90 * 1000;
+    for (const room of rooms) {
+      const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(room.secret, room.createdAt) }) }));
+      check('indexed lookup survives rolling TOTP windows', hit.status === 200 && (await hit.json()).roomId === room.roomId);
+    }
+    const rolledEdge = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: registryCodeAtStep(rooms[0].secret, rooms[0].createdAt, now, 1) }) }));
+    check('rolling maintenance preserves the forward validation edge', rolledEdge.status === 200 && (await rolledEdge.json()).roomId === rooms[0].roomId);
+    check('rolling the TOTP index does not rescan stored room rows', listCalls === beforeRolling, `${listCalls - beforeRolling} scans`);
+
+    let refreshedSecret = randomBase32Secret();
+    for (;;) {
+      const candidate = { secret: refreshedSecret, createdAt: now };
+      if (rooms.slice(1).every((other) => !codesOverlap(candidate, other, now))) break;
+      refreshedSecret = randomBase32Secret();
+    }
+    const refreshed = { ...rooms[0], secret: refreshedSecret, createdAt: now };
+    await reg.fetch(new Request('http://x/register', { method: 'POST', body: JSON.stringify(refreshed) }));
+    const refreshedHit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(refreshed.secret, refreshed.createdAt) }) }));
+    check('re-registering a refreshed anchor updates the lookup index', refreshedHit.status === 200 && (await refreshedHit.json()).roomId === refreshed.roomId);
+    const refreshedValid = registryCodesValidAt(refreshed.secret, refreshed.createdAt, now);
+    const staleCode = [...registryCodesValidAt(rooms[0].secret, rooms[0].createdAt, now)].find((code) => !refreshedValid.has(code));
+    const staleHit = staleCode
+      ? await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: staleCode }) }))
+      : null;
+    check('re-registering drops the room\'s stale codes from the lookup index', !!staleCode && staleHit?.status === 404);
+
+    now += 3601e3;
+    const expired = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(rooms[1].secret, rooms[1].createdAt) }) }));
+    check('expired rooms are never returned from the lookup index', expired.status === 404);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function runRegistryColdPagination() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const now = Date.now();
+  const roomId = uuid();
+  const secret = randomBase32Secret();
+  const createdAt = now;
+  const realList = ctx.storage.list.bind(ctx.storage);
+  let listCalls = 0;
+  ctx.storage.list = (opts) => {
+    listCalls++;
+    return realList(opts);
+  };
+  const registered = await reg.fetch(new Request('http://x/register', {
+    method: 'POST',
+    body: JSON.stringify({ roomId, secret, createdAt, expiresAt: now + 3600e3 }),
+  }));
+  check('registering a room does not cold-scan existing registry rows', registered.status === 200 && listCalls === 0, `${listCalls} scans`);
+  for (let i = 0; i < 513; i++) {
+    ctx.storage.map.set(`room:expired-${String(i).padStart(3, '0')}`, { secret, createdAt, expiresAt: now - 1 });
+  }
+  const originalSign = crypto.subtle.sign;
+  const realSign = originalSign.bind(crypto.subtle);
+  let hmacSigns = 0;
+  crypto.subtle.sign = async (...args) => {
+    hmacSigns++;
+    return realSign(...args);
+  };
+  const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(secret, createdAt) }) }));
+  crypto.subtle.sign = originalSign;
+  check('cold registry rebuild paginates large shards', hit.status === 200 && (await hit.json()).roomId === roomId && listCalls === 2, `${listCalls} scans`);
+  check('cold rebuild reuses write-path index entries instead of recomputing them', hmacSigns <= 7, `${hmacSigns} HMACs`);
+  check('cold registry rebuild sweeps expired rows across every page', ![...ctx.storage.map.keys()].some((key) => key.startsWith('room:expired-')));
+  const warm = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(secret, createdAt) }) }));
+  check('paginated cold rebuild is warm afterwards', warm.status === 200 && listCalls === 2, `${listCalls} scans`);
+}
+
+async function runRegistryRegistrationRaces() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const realNow = Date.now;
+  const now = realNow();
+  Date.now = () => now;
+  const realPut = ctx.storage.put.bind(ctx.storage);
+  try {
+    const roomId = uuid();
+    const secret = randomBase32Secret();
+    const firstCreatedAt = now - 4 * 90 * 1000;
+    const refreshedCreatedAt = now;
+    let releaseShortPut;
+    let firstShortSeen;
+    const firstShortPut = new Promise((resolve) => { releaseShortPut = resolve; });
+    const firstShortStarted = new Promise((resolve) => { firstShortSeen = resolve; });
+    let blockShortPut = true;
+    ctx.storage.put = async (key, value) => {
+      if (blockShortPut && key.startsWith('short:')) {
+        blockShortPut = false;
+        firstShortSeen();
+        await firstShortPut;
+      }
+      return realPut(key, value);
+    };
+
+    const firstRegister = reg.fetch(new Request('http://x/register', {
+      method: 'POST',
+      body: JSON.stringify({ roomId, secret, createdAt: firstCreatedAt, expiresAt: now + 3600e3 }),
+    }));
+    await firstShortStarted;
+    const refreshedRegisterPromise = reg.fetch(new Request('http://x/register', {
+      method: 'POST',
+      body: JSON.stringify({ roomId, secret, createdAt: refreshedCreatedAt, expiresAt: now + 3600e3 }),
+    }));
+    await sleep(10);
+    releaseShortPut();
+    const [initialRegister, refreshedRegister] = await Promise.all([firstRegister, refreshedRegisterPromise]);
+    check('overlapping room registrations both complete', initialRegister.status === 200 && refreshedRegister.status === 200);
+    check('the later registration wins durable room state', ctx.storage.map.get(`room:${roomId}`)?.createdAt === refreshedCreatedAt);
+    const hit = await reg.fetch(new Request('http://x/lookup', { method: 'POST', body: JSON.stringify({ code: codeFor(secret, refreshedCreatedAt) }) }));
+    check('the lookup index cannot rewind to an older anchor after a registration race', hit.status === 200 && (await hit.json()).roomId === roomId);
+  } finally {
+    Date.now = realNow;
+    ctx.storage.put = realPut;
+  }
+}
+
 /** The router spends leased attempts locally: the 21st lookup from one IP
  *  still 429s, and the Registry is asked far less than once per request. */
 async function runRateLease() {
@@ -1030,6 +1729,38 @@ async function runRateLease() {
     body: JSON.stringify({ code: '123456' }),
   }), env);
   check('router rate limit stays per-IP', other.status !== 429, `got ${other.status}`);
+}
+
+async function runRegistryDayRollover() {
+  const realNow = Date.now;
+  let now = Date.UTC(2026, 0, 1, 23, 30, 0);
+  Date.now = () => now;
+  try {
+    const dayFor = (at) => new Date(at).toISOString().slice(0, 10);
+    const shards = new Map();
+    const shardFor = (name) => {
+      if (!shards.has(name)) shards.set(name, new Registry(new FakeCtx(), {}));
+      return shards.get(name);
+    };
+    const roomId = uuid();
+    const secret = randomBase32Secret();
+    const createdAt = now;
+    const createdShard = shardFor('registry-' + dayFor(createdAt));
+    await createdShard.fetch(new Request('http://x/register', {
+      method: 'POST',
+      body: JSON.stringify({ roomId, secret, createdAt, expiresAt: createdAt + 3 * 3600e3 }),
+    }));
+    now += 90 * 60 * 1000;
+    const env = { REGISTRY: { idFromName: (name) => name, get: shardFor } };
+    const hit = await worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': '198.51.100.30', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: codeFor(secret, createdAt) }),
+    }), env);
+    check('indexed lookup survives the UTC registry-shard rollover', hit.status === 200 && (await hit.json()).roomId === roomId, `status ${hit.status}`);
+  } finally {
+    Date.now = realNow;
+  }
 }
 
 /** Leases are per isolate and Cloudflare may spread one visitor's requests
@@ -1092,6 +1823,233 @@ async function runRateLeaseIsolates() {
  * Room-side "counted once per room" behavior is covered by the recomputeState
  * flag, verified in the room-flow test.
  */
+
+const discoveryProofBits = (payload, solution) => {
+  const digest = createHash('sha256').update(`${payload}|${solution}`).digest();
+  let bits = 0;
+  for (const byte of digest) {
+    if (byte === 0) { bits += 8; continue; }
+    bits += Math.clz32(byte) - 24;
+    break;
+  }
+  return bits;
+};
+const encodeDiscoveryProof = (challenge, solution) => Buffer.from(JSON.stringify({ challenge, solution })).toString('base64url');
+const solveDiscoveryProofValue = (challenge, start = 0) => {
+  const payload = challenge?.payload || 'missing-challenge';
+  const difficulty = challenge?.difficulty || 1;
+  for (let i = start; i < 100_000_000; i++) {
+    const solution = String(i);
+    if (discoveryProofBits(payload, solution) >= difficulty) {
+      return { proof: encodeDiscoveryProof(challenge, solution), solution };
+    }
+  }
+  throw new Error('proof search exhausted');
+};
+const solveDiscoveryProof = (challenge) => solveDiscoveryProofValue(challenge).proof;
+const invalidDiscoveryProof = (challenge) => {
+  const payload = challenge?.payload || 'missing-challenge';
+  const difficulty = challenge?.difficulty || 1;
+  for (let i = 0; i < 1000; i++) {
+    const solution = 'bad-' + i;
+    if (discoveryProofBits(payload, solution) < difficulty) return encodeDiscoveryProof(challenge, solution);
+  }
+  throw new Error('could not construct an invalid proof');
+};
+
+async function runDiscoveryProofOfWork() {
+  const ctx = new FakeCtx();
+  const reg = new Registry(ctx, {});
+  const realNow = Date.now;
+  let now = 1_800_000_000_000;
+  Date.now = () => now;
+  const attempt = (ip, scope = 'room-code', proof) => reg.fetch(new Request('http://x/discovery-guard/attempt', {
+    method: 'POST', body: JSON.stringify({ ip, scope, proof }),
+  }));
+  const hit = (ip, scope = 'room-code') => reg.fetch(new Request('http://x/discovery-guard/hit', {
+    method: 'POST', body: JSON.stringify({ ip, scope }),
+  }));
+  const roomPressure = () => ctx.storage.map.get('dg:v1:global:room-code')?.level ?? 0;
+  const spentCount = () => [...ctx.storage.map.keys()].filter((key) => key.startsWith('dg:v1:spent:')).length;
+  try {
+    const ip = '203.0.113.90';
+    const first = await attempt(ip);
+    const second = await attempt(ip);
+    check('discovery guard allows the room-code burst before proof is needed', first.status === 200 && second.status === 200, `${first.status},${second.status}`);
+    const challenged = await attempt(ip);
+    const challengeBody = await challenged.json();
+    const challenge = challengeBody.proofOfWork;
+    check('repeated room-code misses require adaptive proof of work', challenged.status === 428 && challengeBody.error === 'proof_of_work_required', `status ${challenged.status}`);
+    check('discovery challenge carries the signed v1 work contract', !!challenge
+      && challenge.v === 1 && challenge.scope === 'room-code'
+      && typeof challenge.payload === 'string' && /^[A-Za-z0-9_-]+$/.test(challenge.signature || '')
+      && Number.isSafeInteger(challenge.issuedAt) && challenge.expiresAt - now === 120_000
+      && challenge.difficulty >= 16 && challenge.difficulty <= 23, JSON.stringify(challengeBody));
+    check('an unproven challenge response does not spend scan budget', roomPressure() === 8, `level ${roomPressure()}`);
+
+    const wrong = await attempt(ip, 'room-code', invalidDiscoveryProof(challenge));
+    check('a wrong proof is rejected with a fresh challenge', wrong.status === 428, `status ${wrong.status}`);
+    const firstSolution = solveDiscoveryProofValue(challenge);
+    const secondSolution = solveDiscoveryProofValue(challenge, Number(firstSolution.solution) + 1);
+    const proof = firstSolution.proof;
+    const proved = await attempt(ip, 'room-code', proof);
+    check('a valid proof pays for exactly one discovery attempt', proved.status === 200 && roomPressure() === 12, `status ${proved.status}, level ${roomPressure()}`);
+    check('a valid proof is persisted as spent exactly once', spentCount() === 1, `${spentCount()} rows`);
+    const replay = await attempt(ip, 'room-code', proof);
+    check('replaying the same proof cannot pay for a second attempt', replay.status === 428 && roomPressure() === 12 && spentCount() === 1, `status ${replay.status}, level ${roomPressure()}, rows ${spentCount()}`);
+    const credit = await hit(ip);
+    check('a real hit refunds exactly its own miss precharge without refilling scan pressure', credit.status === 200 && roomPressure() === 8, `level ${roomPressure()}`);
+    const alternateReplay = await attempt(ip, 'room-code', secondSolution.proof);
+    check('another solution to the same challenge cannot pay for a second attempt', alternateReplay.status === 428 && roomPressure() === 8 && spentCount() === 1, `status ${alternateReplay.status}, level ${roomPressure()}, rows ${spentCount()}`);
+    const isolated = await attempt(ip, 'short-link');
+    check('discovery pressure is scoped so one oracle does not burn another', isolated.status === 200, `status ${isolated.status}`);
+
+    for (let i = 0; i < 20; i++) await attempt('203.0.113.' + (100 + i));
+    const distributed = await attempt('203.0.113.150');
+    check('fresh distributed IPs still meet the global scan budget', distributed.status === 428, `status ${distributed.status}`);
+
+    ctx.storage.map.set('dg:v1:global:room-code', { level: 240, updatedAt: now });
+    const heavy = await attempt('203.0.113.151');
+    const heavyChallenge = (await heavy.json()).proofOfWork;
+    check('sustained global pressure raises proof difficulty', heavy.status === 428 && heavyChallenge?.difficulty > (challenge?.difficulty ?? 0), `${challenge?.difficulty} → ${heavyChallenge?.difficulty}`);
+
+    const selfHitBefore = roomPressure();
+    const selfHitChallenge = (await (await attempt('203.0.113.160')).json()).proofOfWork;
+    const selfHitProof = solveDiscoveryProof(selfHitChallenge);
+    const selfHitAttempt = await attempt('203.0.113.160', 'room-code', selfHitProof);
+    await hit('203.0.113.160');
+    check('a self-hit at maximum pressure cannot drain victim scan pressure', selfHitAttempt.status === 200 && roomPressure() === selfHitBefore, `${selfHitBefore} → ${roomPressure()}`);
+
+    const raceChallenge = (await (await attempt('203.0.113.152')).json()).proofOfWork;
+    const raceProof = solveDiscoveryProof(raceChallenge);
+    const race = await Promise.all(Array.from({ length: 5 }, () => attempt('203.0.113.152', 'room-code', raceProof)));
+    check('concurrent replays spend one proof at most once', race.filter((res) => res.status === 200).length === 1 && race.filter((res) => res.status === 428).length === 4, race.map((res) => res.status).join(','));
+
+    const expiredChallenge = (await (await attempt('203.0.113.153')).json()).proofOfWork;
+    now += 121_000;
+    const expiredProof = solveDiscoveryProof(expiredChallenge);
+    const expired = await attempt('203.0.113.153', 'room-code', expiredProof);
+    check('an otherwise valid expired proof is rejected', expired.status === 428, `status ${expired.status}`);
+
+    now += 9 * 60_000;
+    const recovered = await attempt('203.0.113.154');
+    check('proof pressure decays after scanning stops', recovered.status === 200, `status ${recovered.status}`);
+    reg.discoveryIpBuckets.clear();
+    for (let i = 0; i < 4096; i++) reg.discoveryIpBuckets.set(`room-code:192.0.2.${i}`, { level: 0, updatedAt: now - 60_000 });
+    const admittedFreshIp = await attempt('198.51.100.200');
+    check('a full memory table evicts decayed rows instead of banning fresh users', admittedFreshIp.status === 200, `status ${admittedFreshIp.status}`);
+
+    await reg.alarm();
+    check('the discovery alarm sweeps expired spent-proof rows', spentCount() === 0, `${spentCount()} rows left`);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+async function runDiscoveryEdgeProofOfWork() {
+  const realNow = Date.now;
+  let now = 1_800_000_100_000;
+  Date.now = () => now;
+  try {
+    const dos = new Map();
+    const doFor = (name) => {
+      if (!dos.has(name)) dos.set(name, new Registry(new FakeCtx(), {}));
+      return dos.get(name);
+    };
+    let lookupCalls = 0;
+    let discoveryHitCalls = 0;
+    const env = {
+      REGISTRY: { idFromName: (name) => name, get: (name) => ({ fetch: (req) => {
+        const pathName = new URL(req.url).pathname;
+        if (name.startsWith('registry-') && pathName === '/lookup') lookupCalls++;
+        if (pathName === '/discovery-guard/hit') discoveryHitCalls++;
+        return doFor(name).fetch(req);
+      } }) },
+    };
+    const ip = '198.51.100.99';
+    const lookup = (proof, code = '123456', ipOverride = ip) => worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST',
+      headers: {
+        'cf-connecting-ip': ipOverride,
+        'content-type': 'application/json',
+        ...(proof ? { 'x-discovery-proof': proof } : {}),
+      },
+      body: JSON.stringify({ code }),
+    }), env);
+
+    const one = await lookup();
+    const two = await lookup();
+    const lookupsBeforeChallenge = lookupCalls;
+    const challenged = await lookup();
+    check('edge lookup allows ordinary mistakes before challenging', one.status === 404 && two.status === 404, `${one.status},${two.status}`);
+    const challengeBody = await challenged.json();
+    check('edge lookup returns the proof challenge instead of scanning the registry', challenged.status === 428 && challengeBody.error === 'proof_of_work_required' && lookupCalls === lookupsBeforeChallenge, `status ${challenged.status}, lookups ${lookupCalls}`);
+    const proof = solveDiscoveryProof(challengeBody.proofOfWork);
+    const proved = await lookup(proof);
+    check('a solved edge proof retries the same lookup once', proved.status === 404 && lookupCalls > lookupsBeforeChallenge, `status ${proved.status}, lookups ${lookupCalls}`);
+    const lookupsAfterProof = lookupCalls;
+    const replayed = await lookup(proof);
+    check('edge proof replay is rejected before the registry oracle', replayed.status === 428 && lookupCalls === lookupsAfterProof, `status ${replayed.status}, lookups ${lookupCalls}`);
+
+    const day = new Date(now).toISOString().slice(0, 10);
+    const roomId = uuid();
+    const secret = randomBase32Secret();
+    await doFor('registry-' + day).fetch(new Request('http://x/register', {
+      method: 'POST', body: JSON.stringify({ roomId, secret, createdAt: now, expiresAt: now + 3600e3 }),
+    }));
+    const correct = codeFor(secret, now);
+    const hitIp = '198.51.100.100';
+    const hitStatuses = [];
+    for (let i = 0; i < 3; i++) hitStatuses.push((await lookup(undefined, correct, hitIp)).status);
+    check('successful room lookups invoke the exact hit refund path', hitStatuses.every((status) => status === 200) && discoveryHitCalls === 3, `${hitStatuses.join(',')}, credits ${discoveryHitCalls}`);
+
+    const shortIp = '198.51.100.101';
+    const shortStatuses = [];
+    for (let i = 0; i < 5; i++) {
+      shortStatuses.push((await worker.fetch(new Request('https://worker.test/resolve-short', {
+        method: 'POST', headers: { 'cf-connecting-ip': shortIp, 'content-type': 'application/json' },
+        body: JSON.stringify({ code: 'deadbeef' }),
+      }), env)).status);
+    }
+    check('short-link discovery gets its own adaptive challenge budget', shortStatuses.slice(0, 4).every((status) => status === 404) && shortStatuses[4] === 428, shortStatuses.join(','));
+
+    const spaceIp = '198.51.100.102';
+    const checkStatuses = [];
+    for (let i = 0; i < 8; i++) {
+      checkStatuses.push((await worker.fetch(new Request('https://worker.test/space-code/check?code=AAAAAAAA', {
+        headers: { 'cf-connecting-ip': spaceIp },
+      }), env)).status);
+    }
+    check('space-code availability checks share the space scan budget', checkStatuses.slice(0, 7).every((status) => status === 200) && checkStatuses[7] === 428, checkStatuses.join(','));
+
+    const joinIp = '198.51.100.103';
+    const joinStatuses = [];
+    for (let i = 0; i < 8; i++) {
+      joinStatuses.push((await worker.fetch(new Request('https://worker.test/space/join-code', {
+        method: 'POST', headers: { 'cf-connecting-ip': joinIp, 'content-type': 'application/json' },
+        body: JSON.stringify({ code: 'AAAAAAAA' }),
+      }), env)).status);
+    }
+    check('space-code joins share the space scan budget', joinStatuses.slice(0, 7).every((status) => status === 404) && joinStatuses[7] === 428, joinStatuses.join(','));
+
+    const outageEnv = {
+      REGISTRY: { idFromName: (name) => name, get: (name) => ({
+        fetch: (req) => {
+          if (name === 'discovery-guard') throw new Error('guard unavailable');
+          return doFor(name).fetch(req);
+        },
+      }) },
+    };
+    const outage = await worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST', headers: { 'cf-connecting-ip': '198.51.100.104', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: correct }),
+    }), outageEnv);
+    check('the discovery oracle fails closed when the guard is unavailable', outage.status === 503, `status ${outage.status}`);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 async function runMetrics() {
   const metrics = new Metrics(new FakeCtx(), {});
   const post = (name) => metrics.fetch(new Request('http://x/event', {
@@ -1138,6 +2096,117 @@ async function runMetrics() {
   check('a batch with a bad count is rejected whole', badBatch.status === 400);
 }
 
+// Room credential v2: pairing, content, link enrolment, and membership proof
+// are separate objects. The old room secret must not be a master bearer.
+async function runRoomV2CredentialEnrollment() {
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const shaHex = async (data) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? new TextEncoder().encode(data) : data))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const makeDevice = async () => {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const signPub = b64u(await crypto.subtle.exportKey('spki', pair.publicKey));
+    return { pair, signPub, deviceId: 'd_' + (await shaHex(signPub)).slice(0, 24) };
+  };
+  const deviceProof = async (device, action, roomId) => {
+    const time = Date.now();
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.pair.privateKey,
+      new TextEncoder().encode(`${action}\n${roomId}\n${time}\n${nonce}`));
+    return { v: 2, pid: device.deviceId, time, nonce, sig: b64u(sig) };
+  };
+  const resumeProof = (device, roomId) => deviceProof(device, 'resume_room', roomId);
+  const creator = await makeDevice();
+  const joiner = await makeDevice();
+  const linker = await makeDevice();
+  const pairingSecret = new OTPAuth.Secret({ size: 16 }).base32;
+  const contentSecret = new OTPAuth.Secret({ size: 16 }).base32;
+  const linkSecret = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const linkHash = await shaHex(linkSecret);
+  const pushSecret = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const pushHash = await shaHex(pushSecret);
+  const roomId = uuid();
+  const ctx = new FakeCtx();
+  const room = new Room(ctx, makeEnv());
+
+  const a = await connect(room, roomId);
+  const created = await a.send('create_room', {
+    v: 2,
+    pairingSecret,
+    contentSecret,
+    linkHash,
+    pushHash,
+    signPub: creator.signPub,
+  });
+  check('Room v2 create splits credentials and returns no master secret', created.success === true
+    && created.credentialVersion === 2
+    && created.secret === undefined
+    && created.pairingSecret === pairingSecret
+    && created.contentSecret === contentSecret
+    && created.myParticipantId === creator.deviceId);
+
+  const refreshBearer = await a.send('refresh_code', { secret: pairingSecret });
+  check('Room v2 pairing secret alone cannot refresh codes', refreshBearer.success === false);
+  const refreshProof = await deviceProof(creator, 'refresh_code', roomId);
+  const refreshSeated = await a.send('refresh_code', refreshProof);
+  check('Room v2 signed membership proof can refresh pairing codes', refreshSeated.success === true);
+  const refreshReplay = await a.send('refresh_code', refreshProof);
+  check('Room v2 refresh proof cannot be replayed', refreshReplay.success === false);
+
+  const code = codeFor(pairingSecret, created.createdAt);
+  const b = await connect(room, roomId);
+  const joined = await b.send('join_with_code', { v: 2, code, signPub: joiner.signPub });
+  check('Room v2 code enrolment returns content access without master authority', joined.success === true
+    && joined.secret === undefined
+    && joined.contentSecret === contentSecret
+    && joined.myParticipantId === joiner.deviceId);
+
+  check('Room v2 non-creator enrolment does not receive the pairing seed', joined.pairingSecret === undefined);
+  const joinerRefreshProof = await deviceProof(joiner, 'refresh_code', roomId);
+  const joinerRefresh = await b.send('refresh_code', joinerRefreshProof);
+  check('Room v2 non-creator cannot rotate the pairing window', joinerRefresh.success === false);
+  const c = await connect(room, roomId);
+  const linked = await c.send('join_with_link', { v: 2, linkSecret, signPub: linker.signPub });
+  check('Room v2 link secret is enrolment-only', linked.success === true && linked.secret === undefined && linked.contentSecret === contentSecret);
+
+  const duplicateLink = await c.send('join_with_link', { v: 2, linkSecret, signPub: linker.signPub });
+  check('Room v2 duplicate link acknowledgement never reissues a master secret', duplicateLink.success === true && duplicateLink.secret === undefined);
+
+  const rotatedLinkSecret = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const rotateProof = await deviceProof(creator, 'rotate_link', roomId);
+  const rotateBad = await a.send('rotate_link', { ...rotateProof, linkHash: '00'.repeat(32) });
+  const rotateOk = rotateBad.success === false ? await a.send('rotate_link', { ...await deviceProof(creator, 'rotate_link', roomId), linkHash: await shaHex(rotatedLinkSecret) }) : rotateBad;
+  check('Room v2 creator can rotate link enrolment', rotateOk.success === true);
+  const oldLinkJoin = await connect(room, roomId);
+  const oldLinkResult = await oldLinkJoin.send('join_with_link', { v: 2, linkSecret, signPub: (await makeDevice()).signPub });
+  check('Room v2 rotated-out link secret cannot enrol', oldLinkResult.success === false);
+  oldLinkJoin.close();
+
+  const pushBody = JSON.stringify({ roomId, text: 'hello from an agent' });
+  const deniedPush = await room.fetch(new Request('http://x/push', { method: 'POST', headers: { authorization: 'Bearer ' + contentSecret }, body: pushBody }));
+  check('Room v2 content secret cannot authorize agent push', deniedPush.status === 401);
+  const pushed = await room.fetch(new Request('http://x/push', { method: 'POST', headers: { authorization: 'Bearer ' + pushSecret }, body: pushBody }));
+  check('Room v2 scoped push capability authorizes only agent push', pushed.status === 200);
+
+  b.close();
+  const returning = await connect(room, roomId);
+  const bearerOnly = await returning.send('resume_room', { secret: contentSecret, pid: joiner.deviceId });
+  check('Room v2 content secret alone cannot resume membership', bearerOnly.success === false);
+  const proof = await resumeProof(joiner, roomId);
+  const resumed = await returning.send('resume_room', proof);
+  check('Room v2 signed device proof resumes membership', resumed.success === true && resumed.contentSecret === contentSecret && resumed.myParticipantId === joiner.deviceId);
+  const replayed = await returning.send('resume_room', proof);
+  check('Room v2 resume proof cannot be replayed', replayed.success === false);
+  const stored = ctx.storage.map.get('room');
+  stored.participants = stored.participants.filter((p) => p.pid !== joiner.deviceId);
+  const evictedReturn = await connect(room, roomId);
+  const evictedProof = await resumeProof(joiner, roomId);
+  const evictedResume = await evictedReturn.send('resume_room', evictedProof);
+  check('Room v2 evicted member can re-enter with device proof', evictedResume.success === true && evictedResume.myParticipantId === joiner.deviceId);
+  evictedReturn.close();
+  a.close();
+  c.close();
+  returning.close();
+}
+
 // ── Temporary Space (F14) DO ──────────────────────────────────────────────
 // Drives the REAL Space DO under the shim: create/join auth, per-device
 // membership, text items, delete/close permissions, 410-on-valid-cred after
@@ -1175,6 +2244,15 @@ async function runSpace() {
   check('DO 6h reminder = 5h after create', Math.round((crj.reminderAt - crj.createdAt) / 3.6e6) === 5);
   const reCr = await space.fetch(H());
   check('DO re-create is 409', reCr.status === 409);
+
+  const sidMonth = uuid();
+  const monthSpace = new Space(new FakeCtx(), env);
+  const month = 30 * 24 * 3600_000;
+  const monthCreate = await monthSpace.fetch(new Request('https://internal/space/' + sidMonth + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-key': 'wk' }, body: JSON.stringify({ durationMs: month }) }));
+  const monthJson = await monthCreate.json();
+  check('DO accepts a one-month Space lifetime', monthCreate.status === 200 && monthJson.expiresAt - monthJson.createdAt === month, `${monthCreate.status}`);
+  const overMonth = await new Space(new FakeCtx(), env).fetch(new Request('https://internal/space/' + uuid() + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-key': 'wk' }, body: JSON.stringify({ durationMs: 31 * 24 * 3600_000 }) }));
+  check('DO rejects a lifetime beyond one month', overMonth.status === 400, `${overMonth.status}`);
 
   const T = crj.token, M = crj.manageKey;
   const join = (t) => space.fetch(new Request('https://internal/space/' + sid + '/join', { method: 'POST', headers: { ...bearer(t), 'content-type': 'application/json' }, body: '{}' }));
@@ -1287,7 +2365,7 @@ async function runCorsPreflight() {
   const clients = [
     ['space', '/space/example/join', 'POST', ['content-type', 'authorization', 'x-device-key', 'x-device-name']],
     ['mailbox', '/circle/example/items/example/0', 'PUT', ['content-type', 'x-st-device', 'x-st-time', 'x-st-nonce', 'x-st-sig', 'x-st-chunks', 'x-st-epoch', 'x-st-size']],
-    ['lookup', '/lookup', 'POST', ['content-type']],
+    ['lookup', '/lookup', 'POST', ['content-type', 'x-discovery-proof']],
   ];
   for (const origin of ['https://sharetexts.online', 'http://localhost:3311', 'http://127.0.0.1:49123']) {
     for (const [client, pathname, method, headers] of clients) {
@@ -1370,6 +2448,227 @@ async function runSpaceCors() {
   check('Space code join credential authorizes a normal rejoin', rejoined.status === 200);
 }
 
+// Space credential v2: enrolment secrets only enrol. Ongoing authority is a
+// per-device ECDSA key, and the server never stores the plaintext invite.
+async function runSpaceV2Enrollment() {
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const hexOfBytes = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const shaHex = async (data) => hexOfBytes(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? new TextEncoder().encode(data) : data));
+  const makeDevice = async (name) => {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const signPub = b64u(await crypto.subtle.exportKey('spki', pair.publicKey));
+    return { name, pair, signPub, deviceId: 'd_' + (await shaHex(signPub)).slice(0, 24) };
+  };
+  const signedHeaders = async (device, method, path, raw = '') => {
+    const bytes = typeof raw === 'string' ? new TextEncoder().encode(raw) : raw;
+    const time = Date.now();
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
+    const digest = await shaHex(bytes);
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.pair.privateKey,
+      new TextEncoder().encode(`${method}\n${path}\n${digest}\n${time}\n${nonce}`));
+    return {
+      'x-st-device': device.deviceId,
+      'x-st-time': String(time),
+      'x-st-nonce': nonce,
+      'x-st-sig': b64u(sig),
+      'x-device-name': device.name,
+    };
+  };
+
+  const ctx = new FakeCtx();
+  const registry = new Registry(new FakeCtx(), {});
+  const env = { REGISTRY: { idFromName: name => name, get: () => ({ fetch: request => registry.fetch(request) }) } };
+  const space = new Space(ctx, env);
+  const sid = uuid();
+  const invite = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const inviteHash = await shaHex(invite);
+  const creator = await makeDevice('Creator');
+  const joiner = await makeDevice('Joiner');
+  const stranger = await makeDevice('Stranger');
+  const pathFor = tail => `/space/${sid}${tail}`;
+  const req = (tail, method, body, device) => {
+    const raw = body === undefined ? '' : JSON.stringify(body);
+    return (async () => new Request('https://internal' + pathFor(tail), {
+      method,
+      headers: {
+        'content-type': 'application/json',
+        ...(device ? await signedHeaders(device, method, pathFor(tail), raw) : {}),
+      },
+      ...(method === 'GET' || method === 'DELETE' ? {} : { body: raw }),
+    }))();
+  };
+
+  // Validation happens before code registration: a rejected create must not
+  // squat a human code in the global Registry.
+  const badSid = uuid();
+  const badSpace = new Space(new FakeCtx(), env);
+  const badCreate = await badSpace.fetch(new Request('https://internal/space/' + badSid + '/create', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ v: 2, durationMs: 6 * 3600_000, code: 'ACDE73QK', inviteHash, signPub: 'bad' }),
+  }));
+  check('Space v2 malformed create is rejected before code registration', badCreate.status === 400);
+  const squatted = await registry.fetch(new Request('https://internal/space-code/lookup', { method: 'POST', body: JSON.stringify({ code: 'ACDE73QK' }) }));
+  check('Space v2 rejected create does not squat its code', squatted.status !== 200);
+
+  const created = await space.fetch(await req('/create', 'POST', {
+    v: 2,
+    name: 'Signed space',
+    durationMs: 6 * 3600_000,
+    code: 'ACDE73QK',
+    inviteHash,
+    signPub: creator.signPub,
+  }));
+  const createdJson = await created.json();
+  check('Space v2 create returns no bearer credential', created.status === 200 && !createdJson.token && !createdJson.manageKey && createdJson.participantId === creator.deviceId);
+  check('Space v2 never stores the plaintext enrolment secret', !JSON.stringify([...ctx.storage.map.values()]).includes(invite));
+
+  const badJoin = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: 'wrong', signPub: joiner.signPub }));
+  check('Space v2 wrong enrolment secret cannot enrol', badJoin.status === 401);
+  const joined = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: invite, signPub: joiner.signPub }));
+  const joinedJson = await joined.json();
+  check('Space v2 enrolment registers the device key without issuing a token', joined.status === 200 && joinedJson.participantId === joiner.deviceId && !joinedJson.token && joinedJson.memberCount === 2);
+  check('Space v2 plaintext enrolment secret is still absent after join', !JSON.stringify([...ctx.storage.map.values()]).includes(invite));
+
+  const textBody = { text: 'signed item' };
+  const unsigned = await space.fetch(await req('/items/text', 'POST', textBody));
+  check('Space v2 rejects unsigned member writes', unsigned.status === 401);
+  const added = await space.fetch(await req('/items/text', 'POST', textBody, joiner));
+  const addedJson = await added.json();
+  check('Space v2 signed member write succeeds', added.status === 200 && addedJson.item.addedBy === joiner.deviceId);
+
+  const strangerDelete = await space.fetch(await req('/items/' + addedJson.item.id, 'DELETE', undefined, stranger));
+  check('Space v2 unknown device key is not a member', strangerDelete.status === 401);
+  const joinerClose = await space.fetch(await req('/close', 'POST', {}, joiner));
+  check('Space v2 member cannot close the space', joinerClose.status === 403);
+
+  const replayHeaders = await signedHeaders(joiner, 'POST', pathFor('/heartbeat'), '{}');
+  const heartbeat = () => space.fetch(new Request('https://internal' + pathFor('/heartbeat'), {
+    method: 'POST', headers: { 'content-type': 'application/json', ...replayHeaders }, body: '{}',
+  }));
+  check('Space v2 signed heartbeat succeeds once', (await heartbeat()).status === 200);
+  check('Space v2 replayed nonce is rejected', (await heartbeat()).status === 409);
+
+  const fileBytes = new TextEncoder().encode('signed streaming file');
+  const fileDigest = await shaHex(fileBytes);
+  const fileInit = await space.fetch(await req('/items/file/init', 'POST', { name: 'signed.txt', mime: 'text/plain', size: fileBytes.byteLength, sha256: fileDigest }, joiner));
+  const fileInitJson = await fileInit.json();
+  check('Space v2 signed file init succeeds', fileInit.status === 200 && !!fileInitJson.itemId);
+  const uploadPath = pathFor('/items/file/direct') + '?itemId=' + fileInitJson.itemId;
+  const uploadHeaders = await signedHeaders(joiner, 'PUT', pathFor('/items/file/direct'), '');
+  const upload = await space.fetch(new Request('https://internal' + uploadPath, {
+    method: 'PUT',
+    headers: { 'content-type': 'application/octet-stream', ...uploadHeaders },
+    body: fileBytes,
+  }));
+  check('Space v2 streaming upload authenticates without buffering body bytes', upload.status === 200);
+
+  const memberRotate = await space.fetch(await req('/v2/invite/rotate', 'POST', { inviteHash: await shaHex('new-invite') }, joiner));
+  check('Space v2 member cannot rotate enrolment', memberRotate.status === 403);
+  const nextInvite = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const rotate = await space.fetch(await req('/v2/invite/rotate', 'POST', { inviteHash: await shaHex(nextInvite) }, creator));
+  check('Space v2 creator rotates the enrolment secret', rotate.status === 200);
+  const oldInviteJoin = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: invite, signPub: stranger.signPub }));
+  check('Space v2 rotated-out enrolment secret dies', oldInviteJoin.status === 401);
+  const newInviteJoin = await space.fetch(await req('/v2/join', 'POST', { inviteSecret: nextInvite, signPub: stranger.signPub }));
+  check('Space v2 replacement enrolment secret works', newInviteJoin.status === 200);
+
+  const memberRemove = await space.fetch(await req('/v2/members/remove', 'POST', { deviceId: stranger.deviceId }, joiner));
+  check('Space v2 member cannot remove another device', memberRemove.status === 403);
+  const remove = await space.fetch(await req('/v2/members/remove', 'POST', { deviceId: stranger.deviceId }, creator));
+  check('Space v2 creator removes an enrolled device', remove.status === 200);
+  const removedHeartbeat = await space.fetch(await req('/heartbeat', 'POST', {}, stranger));
+  check('Space v2 removed device loses proof-of-possession access', removedHeartbeat.status === 401);
+
+  const rotateCode = await space.fetch(await req('/v2/code/rotate', 'POST', {}, creator));
+  const rotateCodeJson = await rotateCode.json();
+  check('Space v2 creator rotates the human enrolment code', rotateCode.status === 200 && typeof rotateCodeJson.code === 'string');
+  const oldCodeLookup = await registry.fetch(new Request('https://internal/space-code/lookup', { method: 'POST', body: JSON.stringify({ code: joinedJson.code }) }));
+  check('Space v2 old human code leaves discovery', oldCodeLookup.status !== 200);
+
+  await space.fetch(new Request(`https://internal/space-ws?space=${sid}`, { headers: { Upgrade: 'websocket' } }));
+  const { client: wsClient, server: wsServer } = lastPair;
+  const wsFrames = [];
+  wsClient.onmessage = event => wsFrames.push(JSON.parse(event.data));
+  const wsProof = await signedHeaders(joiner, 'GET', pathFor('/ws'), '');
+  await space.webSocketMessage(wsServer, JSON.stringify({
+    v: 1,
+    event: 'join_space',
+    payload: {
+      deviceId: joiner.deviceId,
+      time: Number(wsProof['x-st-time']),
+      nonce: wsProof['x-st-nonce'],
+      sig: wsProof['x-st-sig'],
+      name: joiner.name,
+    },
+  }));
+  check('Space v2 WebSocket joins by signed device proof', wsFrames.some(frame => frame.event === 'space_sync'));
+  check('Space v2 WebSocket attachment stores no enrolment secret', !JSON.stringify(wsServer.deserializeAttachment()).includes(nextInvite));
+
+  const close = await space.fetch(await req('/close', 'POST', {}, creator));
+  check('Space v2 creator closes by device role rather than manage key', close.status === 200);
+}
+
+// The edge owns a subtle part of v2: code join must forward only the joining
+// public key, and control-body canonicalization must be exact or signatures
+// that passed direct-DO tests would fail in production.
+async function runSpaceV2Edge() {
+  const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const hexOfBytes = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const shaHex = async (data) => hexOfBytes(await crypto.subtle.digest('SHA-256', typeof data === 'string' ? new TextEncoder().encode(data) : data));
+  const makeDevice = async () => {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const signPub = b64u(await crypto.subtle.exportKey('spki', pair.publicKey));
+    return { pair, signPub, deviceId: 'd_' + (await shaHex(signPub)).slice(0, 24) };
+  };
+  const sign = async (device, method, path, raw) => {
+    const time = Date.now();
+    const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
+    const digest = await shaHex(new TextEncoder().encode(raw));
+    const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, device.pair.privateKey,
+      new TextEncoder().encode(`${method}\n${path}\n${digest}\n${time}\n${nonce}`));
+    return { 'x-st-device': device.deviceId, 'x-st-time': String(time), 'x-st-nonce': nonce, 'x-st-sig': b64u(sig) };
+  };
+  const registry = new Registry(new FakeCtx(), {});
+  const spaces = new Map();
+  const env = {
+    REGISTRY: { idFromName: name => name, get: () => registry },
+    SPACES: { idFromName: name => name, get: id => {
+      if (!spaces.has(id)) spaces.set(id, new Space(new FakeCtx(), env));
+      return spaces.get(id);
+    } },
+  };
+  const origin = 'https://sharetexts.online';
+  const id = uuid();
+  const creator = await makeDevice();
+  const joiner = await makeDevice();
+  const invite = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const post = (path, body, headers = {}) => worker.fetch(new Request(`https://worker.test${path}`, {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  }), env);
+  const created = await post(`/space/${id}/create`, {
+    v: 2, durationMs: 6 * 3600_000, inviteHash: await shaHex(invite), signPub: creator.signPub,
+  });
+  const createdJson = await created.json();
+  check('Space v2 edge create mints no bearer credential', created.status === 200 && !createdJson.token && !createdJson.manageKey);
+  const codeJoin = await post('/space/join-code', { code: createdJson.code, signPub: joiner.signPub });
+  const codeJoinJson = await codeJoin.json();
+  check('Space v2 edge code join enrols without x-space-token', codeJoin.status === 200 && codeJoinJson.participantId === joiner.deviceId && !codeJoin.headers.get('x-space-token'));
+
+  const heartbeatPath = `/space/${id}/heartbeat`;
+  const heartbeat = await post(heartbeatPath, {}, await sign(joiner, 'POST', heartbeatPath, '{}'));
+  check('Space v2 edge canonical control body verifies', heartbeat.status === 200);
+  const textPath = `/space/${id}/items/text`;
+  const textRaw = JSON.stringify({ text: 'edge signed' });
+  const text = await worker.fetch(new Request(`https://worker.test${textPath}`, {
+    method: 'POST',
+    headers: { origin, 'content-type': 'application/json', ...(await sign(joiner, 'POST', textPath, textRaw)) },
+    body: textRaw,
+  }), env);
+  check('Space v2 edge forwards exact signed JSON bytes', text.status === 200);
+}
 
 async function runRatings() {
   const registry = new Registry(new FakeCtx(), {});
@@ -1595,6 +2894,126 @@ async function runLobbyDiscovery() {
   }
 }
 
+// Regression for the red-team heatmap high finding "Nearby invite acceptances
+// are forgeable": any present device could send presence_invite_result straight
+// at a victim and steer it into an attacker's room. The worker now records
+// every outstanding invitation (inviter+invitee bound, nonce, 30s expiry) and
+// consumes it atomically — forged, replayed, cross-device, wrong-nonce and
+// expired answers must all die, while the honest flow keeps working.
+async function runLobbyInviteCorrelation() {
+  const ctx = new FakeCtx();
+  const lobby = new Lobby(ctx, {});
+  const a = await connect(lobby, uuid());
+  const b = await connect(lobby, uuid());
+  const c = await connect(lobby, uuid());
+  const devA = uuid(), devB = uuid(), devC = uuid();
+  await a.send('presence_announce', { deviceId: devA, name: 'Inviter' });
+  await b.send('presence_announce', { deviceId: devB, name: 'Invitee' });
+  await c.send('presence_announce', { deviceId: devC, name: 'Attacker' });
+  const listFrame = await a.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 3);
+  const tokenOf = name => listFrame.devices.find(d => d.name === name)?.id;
+  const tokA = tokenOf('Inviter'), tokB = tokenOf('Invitee'), tokC = tokenOf('Attacker');
+  check('invite-correlation: all three tokens present', !!(tokA && tokB && tokC));
+  const roomId = uuid();
+  const secret = 'x'.repeat(32);
+  const fakeNonce = () => crypto.randomUUID().replace(/-/g, '');
+
+  // 1. Forged result with NO outstanding invitation at all — the original attack.
+  a.inbox.length = 0;
+  const forged = await c.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: fakeNonce() });
+  check('invite-correlation: forged result rejected', forged.success === false, forged.error || '');
+  await sleep(50);
+  check('invite-correlation: victim receives nothing forged', !a.inbox.some(f => f.event === 'presence_invite_result'));
+
+  // 2. The honest flow still works end to end.
+  const inviteAck = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-correlation: invite acked with nonce', inviteAck.success === true && typeof inviteAck.nonce === 'string');
+  check('invite-correlation: invite ack carries the bounded answer window', inviteAck.expiresIn === 30_000, inviteAck.expiresIn);
+  const invitation = await b.waitFor(frame => frame.event === 'presence_invitation');
+  check('invite-correlation: invitation carries the same nonce', invitation?.nonce === inviteAck.nonce);
+  check('invite-correlation: invitation carries the bounded answer window', invitation?.expiresIn === 30_000, invitation?.expiresIn);
+  const stored = ctx.storage.map.get('inv:' + tokB + ':' + tokA);
+  check('invite-correlation: stored record binds both parties with created-at and expiry', stored?.inviterToken === tokA && stored?.inviteeToken === tokB && typeof stored?.createdAt === 'number' && stored?.expiresAt > stored?.createdAt, stored);
+  check('invite-correlation: stored invitation expires inside the bounded answer window', stored?.expiresAt - stored?.createdAt === 30_000, stored?.expiresAt - stored?.createdAt);
+  a.inbox.length = 0;
+  const answer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce });
+  check('invite-correlation: honest accept succeeds', answer.success === true, answer.error || '');
+  const delivered = await a.waitFor(frame => frame.event === 'presence_invite_result', 400);
+  check('invite-correlation: inviter receives room credentials', delivered?.roomId === roomId && delivered?.nonce === inviteAck.nonce);
+
+  // 2b. A socket write failure is not delivery. The inviter must be told the
+  // invitation itself failed, and an answer write failure must be a definite
+  // negative acknowledgement so the invitee can close the room it created.
+  const realBSend = b.server.send;
+  b.server.send = () => { throw new Error('closing socket'); };
+  const undeliveredInvite = await a.send('presence_invite', { deviceId: tokB });
+  b.server.send = realBSend;
+  check('invite-correlation: undeliverable invitation is not acknowledged as sent', undeliveredInvite.success === false, undeliveredInvite.error || '');
+  check('invite-correlation: undeliverable invitation leaves no answerable record', !ctx.storage.map.has('inv:' + tokB + ':' + tokA));
+
+  const inviteForFailedRelay = await a.send('presence_invite', { deviceId: tokB });
+  await b.waitFor(frame => frame.event === 'presence_invitation');
+  const realASend = a.server.send;
+  a.server.send = () => { throw new Error('closing socket'); };
+  const undeliveredAnswer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteForFailedRelay.nonce });
+  a.server.send = realASend;
+  check('invite-correlation: undeliverable answer is not acknowledged as relayed', undeliveredAnswer.success === false, undeliveredAnswer.error || '');
+
+  // 3. Replay of the byte-identical honest answer — consumed, must fail.
+  a.inbox.length = 0;
+  const replay = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce });
+  check('invite-correlation: replayed result rejected', replay.success === false, replay.error || '');
+  await sleep(50);
+  check('invite-correlation: replay delivers nothing', !a.inbox.some(f => f.event === 'presence_invite_result'));
+
+  // 4. A wrong-nonce answer must neither validate NOR burn the real invitation.
+  const invite2 = await a.send('presence_invite', { deviceId: tokB });
+  const wrong = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: fakeNonce() });
+  check('invite-correlation: wrong nonce rejected', wrong.success === false, wrong.error || '');
+  const stillValid = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite2.nonce });
+  check('invite-correlation: real invitation survives wrong-nonce noise', stillValid.success === true, stillValid.error || '');
+
+  // 5. Cross-device binding: the attacker cannot answer an invitation meant for B.
+  const invite3 = await a.send('presence_invite', { deviceId: tokB });
+  const cross = await c.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: invite3.nonce });
+  check('invite-correlation: cross-device answer rejected', cross.success === false, cross.error || '');
+  const legit = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite3.nonce });
+  check('invite-correlation: intended invitee still answered', legit.success === true, legit.error || '');
+
+  // 6. Expired invitations die even with the correct nonce.
+  const invite4 = await a.send('presence_invite', { deviceId: tokB });
+  const key = 'inv:' + tokB + ':' + tokA; // invitee first, then inviter
+  const rec = ctx.storage.map.get(key);
+  ctx.storage.map.set(key, { ...rec, expiresAt: Date.now() - 1000 });
+  const expired = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite4.nonce });
+  check('invite-correlation: expired invitation rejected', expired.success === false, expired.error || '');
+
+  // 7. Withdrawal ends the offer. Tokens are deterministic for a device in
+  // this DO, so re-announcing would resurrect the old pairing without the
+  // explicit invitation cleanup — these two answers must stay invalid.
+  const invite5 = await a.send('presence_invite', { deviceId: tokB });
+  await b.send('presence_withdraw');
+  await b.send('presence_announce', { deviceId: devB, name: 'Invitee' });
+  const afterInviteeReturn = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite5.nonce });
+  check('invite-correlation: invitee withdrawal invalidates invitation', afterInviteeReturn.success === false, afterInviteeReturn.error || '');
+
+  const invite6 = await a.send('presence_invite', { deviceId: tokB });
+  await a.send('presence_withdraw');
+  await a.send('presence_announce', { deviceId: devA, name: 'Inviter' });
+  const afterInviterReturn = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite6.nonce });
+  check('invite-correlation: inviter withdrawal invalidates invitation', afterInviterReturn.success === false, afterInviterReturn.error || '');
+
+  // 8. Rate limit: ten invites a minute per inviter, the eleventh is refused.
+  let rateLimited = false;
+  for (let i = 0; i < 12; i++) {
+    const r = await a.send('presence_invite', { deviceId: tokC });
+    if (r.success === false) { rateLimited = true; break; }
+  }
+  check('invite-correlation: invite spray is rate limited', rateLimited);
+
+  for (const peer of [a, b, c]) peer.close();
+}
+
 await runCorsPreflight();
 await runSpaceCors();
 await runRoomProtocol();
@@ -1603,6 +3022,9 @@ await runLinkJoinAuth();
 await runRefreshCode();
 await runStayConnected();
 await runStayEmptySurvival();
+await runStayStaggeredGraceSurvival();
+await runOrdinaryStaggeredGraceSurvival();
+await runStayEmptyExpiry();
 await runFreshCidRejoin();
 await runPush();
 await runLiveIdleExpiry();
@@ -1611,18 +3033,31 @@ await runGraceHeartbeat();
 await runGraceReclaim();
 await runConnectionReclaims();
 await runGaplessRelay();
+await runRoomV2CredentialEnrollment();
+await runStickyBinaryTargets();
+await runGapFanoutStorage();
+await runGapEvictionRejoin();
 await runRegistry();
+await runRegistryIndexedLookup();
+await runRegistryColdPagination();
+await runRegistryRegistrationRaces();
 await runRateLease();
+await runRegistryDayRollover();
 await runRateLeaseIsolates();
+await runDiscoveryProofOfWork();
+await runDiscoveryEdgeProofOfWork();
 await runMetrics();
 await runUncaughtErrors();
 await runSpace();
 await runSpaceHibernation();
+await runSpaceV2Enrollment();
+await runSpaceV2Edge();
 await runRatings();
 await runStatsHonesty();
 await runLobbyWithdrawal();
 await runLobbySaltRouting();
 await runLobbyDiscovery();
+await runLobbyInviteCorrelation();
 
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -1,5 +1,6 @@
 import { chromium, firefox, webkit } from 'playwright';
 import fs from 'fs';
+import os from 'os';
 
 export const URL = process.env.URL || 'http://localhost:3010';
 
@@ -32,6 +33,7 @@ export function tapTargetIssues({ minTarget } = {}) {
 }
 
 const KNOWN_PATHS = [
+  `${os.homedir()}/.local/bin/google-chrome`,
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',

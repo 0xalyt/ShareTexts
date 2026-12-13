@@ -3,25 +3,31 @@
  *  no fake urgency. All clock times go through format.ts with the APP's
  *  active language (B16) — never the machine locale. */
 
-import { fmtTime } from '../format';
+import { fmtDateTime, fmtShortDateTime, fmtTime, fmtUnitNarrow } from '../format';
 import type { Lang } from '../i18n';
 
-/** "5h 42m", "2d 3h", "45s". */
-export function remainingShort(msLeft: number): string {
-  if (msLeft <= 0) return '0m';
+/** "5h 42m", "2d 3h", "45s" — in the app's active language and digits. */
+export function remainingShort(msLeft: number, lang: Lang): string {
+  const unit = (unitName: 'day' | 'hour' | 'minute' | 'second', value: number) => fmtUnitNarrow(lang, unitName, value);
+  if (msLeft <= 0) return unit('minute', 0);
   const s = Math.floor(msLeft / 1000);
   const d = Math.floor(s / 86_400);
   const h = Math.floor((s % 86_400) / 3_600);
   const m = Math.floor((s % 3_600) / 60);
-  if (d > 0) return h > 0 ? `${d}d ${h}h` : `${d}d`;
-  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
-  if (m > 0) return `${m}m`;
-  return `${s}s`;
+  if (d > 0) return h > 0 ? `${unit('day', d)} ${unit('hour', h)}` : unit('day', d);
+  if (h > 0) return m > 0 ? `${unit('hour', h)} ${unit('minute', m)}` : unit('hour', h);
+  if (m > 0) return unit('minute', m);
+  return unit('second', s);
 }
 
-/** Local closing time: "10:40 PM" / "22:40" — shaped by the app language. */
-export function closingTime(lang: Lang, expiresAt: number): string {
-  return fmtTime(lang, expiresAt);
+/** Deadline label for a space: clock time is enough inside a day; once the
+ *  lifetime reaches days, the calendar date is part of the answer. A year
+ *  boundary keeps the year rather than becoming ambiguous. */
+export function closingWhen(lang: Lang, expiresAt: number, now = Date.now()): string {
+  if (expiresAt - now < 24 * 3_600_000) return fmtTime(lang, expiresAt);
+  return new Date(expiresAt).getFullYear() === new Date(now).getFullYear()
+    ? fmtShortDateTime(lang, expiresAt)
+    : fmtDateTime(lang, expiresAt);
 }
 
 /** Visual emphasis tier: calm → soon → imminent. Pure UI semantics. */

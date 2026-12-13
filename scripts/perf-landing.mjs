@@ -27,20 +27,27 @@ await cdp.send('Network.emulateNetworkConditions', {
 });
 await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 
-const transfer = { bytes: 0, requests: 0, js: 0 };
-page.on('response', async (res) => {
-  try {
-    const len = Number(res.headers()['content-length'] || 0);
-    transfer.requests++;
-    transfer.bytes += len;
-    if (res.url().endsWith('.js')) transfer.js += len;
-  } catch {
-    /* a response that vanished is not a measurement */
-  }
+const requests = new Map();
+const totals = { bytes: 0, requests: 0, byType: {} };
+cdp.on('Network.requestWillBeSent', (event) => {
+  requests.set(event.requestId, { type: event.type || 'Other', url: event.request?.url || '' });
 });
+cdp.on('Network.loadingFinished', (event) => {
+  const request = requests.get(event.requestId) || { type: 'Other', url: '' };
+  const bytes = event.encodedDataLength || 0;
+  totals.requests++;
+  totals.bytes += bytes;
+  totals.byType[request.type] = (totals.byType[request.type] || 0) + bytes;
+});
+const snapshot = () => JSON.parse(JSON.stringify(totals));
+const delta = (after, before) => {
+  const out = { bytes: after.bytes - before.bytes, requests: after.requests - before.requests, byType: {} };
+  for (const [type, bytes] of Object.entries(after.byType)) out.byType[type] = bytes - (before.byType[type] || 0);
+  return out;
+};
 
 await page.addInitScript(() => {
-  window.__metrics = { lcp: 0, cls: 0, inp: 0 };
+  window.__metrics = { lcp: 0, cls: 0, inp: 0, longTaskMs: 0, longTasks: 0 };
   new PerformanceObserver((list) => {
     for (const e of list.getEntries()) window.__metrics.lcp = Math.round(e.startTime);
   }).observe({ type: 'largest-contentful-paint', buffered: true });
@@ -54,23 +61,39 @@ await page.addInitScript(() => {
       window.__metrics.inp = Math.max(window.__metrics.inp, Math.round(e.duration));
     }
   }).observe({ type: 'event', buffered: true, durationThreshold: 16 });
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) {
+      window.__metrics.longTasks++;
+      window.__metrics.longTaskMs += e.duration;
+    }
+  }).observe({ type: 'longtask', buffered: true });
 });
 
 const t0 = Date.now();
 await page.goto(URL, { waitUntil: 'load' });
 const load = Date.now() - t0;
+const atLoad = snapshot();
 await page.waitForTimeout(2500);
 
 // One real interaction so INP has something to measure.
 await page.mouse.wheel(0, 240);
 await page.waitForTimeout(600);
 const m = await page.evaluate(() => window.__metrics);
+const afterSettle = snapshot();
+const postLoad = delta(afterSettle, atLoad);
 
-const gz = (n) => `${(n / 1024).toFixed(1)} KB`;
+const kb = (n) => `${(n / 1024).toFixed(1)} KB`;
+const rows = (value) => Object.entries(value.byType)
+  .sort((a, b) => b[1] - a[1])
+  .map(([type, bytes]) => `${type}:${kb(bytes)}`)
+  .join(' ');
 console.log(`LCP              ${m.lcp} ms        (budget 2000)`);
 console.log(`CLS              ${m.cls.toFixed(3)}         (budget 0.05)`);
 console.log(`INP (observed)   ${m.inp} ms         (budget 150)`);
+console.log(`long tasks       ${Math.round(m.longTaskMs)} ms across ${m.longTasks}`);
 console.log(`load event       ${load} ms`);
-console.log(`JS over the wire ${gz(transfer.js)} uncompressed  ${transfer.requests} requests, ${gz(transfer.bytes)} total`);
+console.log(`wire at load     ${kb(atLoad.bytes)} across ${atLoad.requests} requests — ${rows(atLoad)}`);
+console.log(`wire after load  ${kb(postLoad.bytes)} across ${postLoad.requests} requests — ${rows(postLoad)}`);
+console.log(`wire total       ${kb(afterSettle.bytes)} across ${afterSettle.requests} requests`);
 
 await browser.close();

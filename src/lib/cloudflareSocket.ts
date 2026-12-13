@@ -25,6 +25,17 @@ const PROTOCOL_VERSION = 1;
 type Handler = (...args: any[]) => void;
 
 const WS_OPEN_TIMEOUT = 5000;
+const LEGACY_RELAY_BINARY_FRAME_LIMIT = 126 * 1024;
+// Binary targeting shipped after the Worker raised RELAY_BIN_MAX to 132 KiB,
+// so that capability is also a safe legacy fallback for the frame budget.
+const TARGETING_RELAY_BINARY_FRAME_LIMIT = 132 * 1024;
+// Bound native memory without serializing every relay frame behind a
+// drain-to-zero timer. Four whole encrypted chunks are already slightly above
+// 512 KiB, so a 1 MiB watermark lets a bounded catch-up burst drain as one
+// burst instead of stalling every fourth frame behind a timer poll. The
+// renderer queue and EOF-confirmation lag remain capped at about 1 MiB plus
+// one frame — under 100 ms at the relay lane's nominal capacity.
+const RELAY_BUFFER_HIGH_WATER = 1024 * 1024;
 
 function uuid(): string {
   return crypto.randomUUID();
@@ -39,6 +50,9 @@ export class CloudflareSocket implements SignalingSocket {
   private reqSeq = 0;
   private binaryFrom: string | undefined;
   private binaryTargets = false;
+  private stickyBinaryTargets = false;
+  private lastBinaryTarget: string | null = null;
+  private binaryFrameBytes = LEGACY_RELAY_BINARY_FRAME_LIMIT;
 
   private httpBase: string; // https://host (for POST /lookup)
   private wsBase: string;   // wss://host/ws (for the room socket)
@@ -124,6 +138,12 @@ export class CloudflareSocket implements SignalingSocket {
 
   // ---- SignalingSocket surface -------------------------------------------
 
+  /** Unlike `connected` (command-ready even before the lazy first dial), this
+   *  is specifically the open room WebSocket that carries signaling and relay. */
+  roomTransportReady(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN && this.connected;
+  }
+
   on(event: string, listener: Handler): this {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
     this.listeners.get(event)!.add(listener);
@@ -167,9 +187,9 @@ export class CloudflareSocket implements SignalingSocket {
     } else if (event === 'close_room') {
       void this.sendClose();
     } else if (event === 'stay_connected_enable' || event === 'stay_connected_disable') {
-      // Stay Connected rides the room socket; the worker echoes the room-wide
-      // state back as a stay_connected_state event (both peers get it).
-      void this.sendStayConnected(event === 'stay_connected_enable');
+      // Stay Connected rides the room socket; the worker acknowledges the
+      // command and echoes the room-wide state back as stay_connected_state.
+      void this.sendStayConnected(event === 'stay_connected_enable', cb);
     } else if (event === 'presence_announce' || event === 'presence_withdraw' ||
                event === 'presence_update' || event === 'presence_invite' ||
                event === 'presence_invite_result') {
@@ -332,6 +352,9 @@ export class CloudflareSocket implements SignalingSocket {
   private closeWs() {
     this.binaryFrom = undefined;
     this.binaryTargets = false;
+    this.stickyBinaryTargets = false;
+    this.lastBinaryTarget = null;
+    this.binaryFrameBytes = LEGACY_RELAY_BINARY_FRAME_LIMIT;
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
@@ -383,6 +406,11 @@ export class CloudflareSocket implements SignalingSocket {
       } else if (msg?.type === 'event') {
         if (msg.event === 'relay_capabilities') {
           this.binaryTargets = msg.payload?.binaryTargets === true;
+          this.stickyBinaryTargets = msg.payload?.stickyBinaryTargets === true;
+          const advertised = msg.payload?.binaryFrameBytes;
+          this.binaryFrameBytes = Number.isFinite(advertised) && advertised > 0
+            ? advertised
+            : this.binaryTargets ? TARGETING_RELAY_BINARY_FRAME_LIMIT : LEGACY_RELAY_BINARY_FRAME_LIMIT;
         } else if (msg.event === 'relay_binary') {
           this.binaryFrom = typeof msg.payload?.from === 'string' && msg.payload.from ? msg.payload.from : undefined;
         } else {
@@ -512,6 +540,10 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
+  relayBinaryFrameLimit(): number {
+    return this.binaryFrameBytes;
+  }
+
   sendRelay(payload: { roomId?: string; to?: string; data?: string | ArrayBuffer } | undefined, signal?: AbortSignal): Promise<void> {
     if (!payload?.roomId) return Promise.resolve();
     const roomId = payload.roomId;
@@ -531,14 +563,27 @@ export class CloudflareSocket implements SignalingSocket {
         this.nextRelayTextAt = performance.now() + 125;
         this.sendJson(ws, 'relay_message', { to: payload.to, data: payload.data });
       } else if (payload.data instanceof ArrayBuffer) {
-        if (payload.to && this.binaryTargets) this.sendJson(ws, 'relay_binary_target', { to: payload.to });
+        if (this.binaryTargets) {
+          const target = typeof payload.to === 'string' && payload.to ? payload.to : null;
+          const legacyHint = !this.stickyBinaryTargets && target !== null;
+          const stickyTransition = this.stickyBinaryTargets && target !== this.lastBinaryTarget;
+          if (legacyHint || stickyTransition) {
+            // Old Workers treat a hint as one-shot, so uncapable connections
+            // keep the legacy hint-every-frame behavior. Sticky Workers retain
+            // it; the extra `sticky` field is ignored by the old protocol.
+            this.sendJson(ws, 'relay_binary_target', { to: target, sticky: true });
+            if (this.stickyBinaryTargets) this.lastBinaryTarget = target;
+          }
+        }
         ws.send(payload.data);
       }
-      // Bound native memory and do not start EOF confirmation behind an
-      // entire file on a slow uplink. Keep target hint + binary atomic.
+      // Pipeline inside a small bounded native queue instead of serializing
+      // every frame behind drain-to-zero. EOF confirmation can trail socket
+      // acceptance by at most this watermark — never by the rest of a file.
+      // Keep target hint + binary atomic.
       let buffered = ws.bufferedAmount;
       let progressedAt = performance.now();
-      while (ws.bufferedAmount > 0) {
+      while (ws.bufferedAmount > RELAY_BUFFER_HIGH_WATER) {
         if (ws.readyState !== 1 || this.ws !== ws) throw new Error('Relay disconnected');
         const now = performance.now();
         if (ws.bufferedAmount < buffered) progressedAt = now;
@@ -591,16 +636,17 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
-  /** Stay Connected: send the flip on the room socket; the worker echoes
-   *  stay_connected_state to BOTH peers, which is the real state (same
-   *  contract as the socket.io server). */
-  private async sendStayConnected(enabled: boolean) {
-    if (!this.currentRoom) return;
+  /** Stay Connected: the worker acknowledges the flip on the room socket and
+   *  echoes stay_connected_state to BOTH peers. The acknowledgement matters:
+   *  without it the switch could paint a promise the service never accepted. */
+  private async sendStayConnected(enabled: boolean, cb?: (r: any) => void) {
+    const roomId = this.currentRoom;
+    if (!roomId) return cb?.({ success: false, error: 'Room unavailable' });
     try {
-      const ws = await this.openRoom(this.currentRoom);
-      this.sendJson(ws, enabled ? 'stay_connected_enable' : 'stay_connected_disable', undefined);
+      const res = await this.request(roomId, enabled ? 'stay_connected_enable' : 'stay_connected_disable', undefined);
+      cb?.(res);
     } catch {
-      /* best-effort: the toggle optimistically flipped; echo corrects */
+      cb?.({ success: false, error: "Couldn't reach ShareTexts." });
     }
   }
 

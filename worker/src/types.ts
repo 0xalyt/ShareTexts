@@ -27,10 +27,22 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
   /** If set, GET /metrics requires `Authorization: Bearer <token>`. */
   METRICS_TOKEN?: string;
+  /** Test-only disconnect grace override in ms (never set in production). */
+  DISCONNECT_GRACE_MS?: string;
+  /** Test-only nearby invitation TTL override in ms (never set in production). */
+  PRESENCE_INVITE_TTL_MS?: string;
+  /** Optional aggregate Temporary Spaces quota overrides, integer bytes/items
+   *  encoded as strings. Defaults live in spaceQuota.ts; tests use small ones. */
+  SPACE_QUOTA_IP_DO_BYTES?: string;
+  SPACE_QUOTA_GLOBAL_DO_BYTES?: string;
+  SPACE_QUOTA_IP_R2_BYTES?: string;
+  SPACE_QUOTA_GLOBAL_R2_BYTES?: string;
+  SPACE_QUOTA_IP_ITEMS?: string;
+  SPACE_QUOTA_GLOBAL_ITEMS?: string;
 }
 
-/** Day key used to shard the Registry — rooms live < 24h so entries never
- *  outlive their shard; lookups check today + yesterday for the TOTP ±window. */
+/** Day key used to shard the Registry. Lookups check today + yesterday so a
+ *  room registered before midnight stays discoverable after the day rolls over. */
 export function dayKey(now: number = Date.now()): string {
   return new Date(now).toISOString().slice(0, 10);
 }

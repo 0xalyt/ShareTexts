@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { Check } from 'lucide-react';
 import { cn } from '../lib/utils';
@@ -143,7 +143,7 @@ export function MorphButton({
       </span>
 
       <AnimatePresence initial={false}>
-        <motion.span
+        <m.span
           key={phase}
           className="morph-btn__layer"
           initial={{ opacity: 0 }}
@@ -164,7 +164,7 @@ export function MorphButton({
               <span>{label}</span>
             </>
           )}
-        </motion.span>
+        </m.span>
       </AnimatePresence>
 
       {/* Busy information remains available without relying on motion. */}

@@ -6,6 +6,8 @@ const a = photo('a'), b = photo('b');
 assert.equal(roomMessageGroups([], false).length, 0);
 assert.deepEqual(roomMessageGroups([a, b], false).map(group => group.map(item => item.msg.id)), [['a', 'b']]);
 assert.equal(roomMessageGroups([a, photo('mine', 'me')], false).length, 2);
+assert.equal(roomMessageGroups([a, photo('just-inside', 'partner', 60_999)], false).length, 1, '59.999 seconds remains inside one file run');
+assert.equal(roomMessageGroups([a, photo('boundary', 'partner', 61_000)], false).length, 2, 'exactly 60 seconds is outside the file-group boundary');
 assert.equal(roomMessageGroups([a, photo('later', 'partner', 61_001)], false).length, 2);
 assert.equal(roomMessageGroups([a, b], true).length, 2, 'different remote senders must never be collapsed in multi-device rooms');
 assert.equal(roomMessageGroups([a, { ...b, attachment: { ...b.attachment, recipients: {} } }], false).length, 2);

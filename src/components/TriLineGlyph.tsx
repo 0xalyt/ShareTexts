@@ -19,7 +19,7 @@
  * the glyph reads as anything but play or pause.
  */
 import React from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { m, useReducedMotion } from 'motion/react';
 
 export type TriLineState = 'play' | 'pause';
 
@@ -68,7 +68,7 @@ export function TriLineGlyph({
       {target.map((endpoints, i) => {
         const [x1, y1, x2, y2] = endpoints;
         return (
-          <motion.line
+          <m.line
             key={i}
             // Reduced motion: jump straight to the state, no interpolation.
             initial={false}

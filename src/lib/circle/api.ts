@@ -207,24 +207,16 @@ export class CircleClient {
     return this.call<InviteRecord>('POST', circleId, '/invite', { json: { inviteId } });
   }
 
-  async join(
-    circleId: string,
-    args: { inviteId: string; code: string },
-  ): Promise<{ pending: boolean; circleId: string; epoch: number; transcript: string }> {
-    // The joiner is not a member yet, so this request signs with the key it is
-    // SUBMITTING — the one request the server allows before membership exists.
-    const path = `/circle/${circleId}/join`;
-    const body = JSON.stringify({
-      inviteId: args.inviteId,
-      code: args.code,
-      deviceId: this.identity.deviceId,
-      signPub: this.identity.signPub,
-      ecdhPub: this.identity.dhPub,
-      ...(this.identity.kemPub ? { kemPub: this.identity.kemPub } : {}),
-    });
-    const raw = new TextEncoder().encode(body);
-    // Nothing is preserved from the join: on a STALE clock this repeats with
-    // the offset the server just told us about.
+  /**
+   * A request signed with the device's own keys before membership exists.
+   * Join and its withdrawal are the only two the server answers this way;
+   * both verify the signature against the key the server itself holds for
+   * the device — the submitted one on a join, the stored one on a take-back.
+   */
+  private async openCall<T>(path: string, payload: Record<string, unknown>): Promise<T> {
+    const raw = new TextEncoder().encode(JSON.stringify(payload));
+    // Nothing is preserved from the attempt: on a STALE clock this repeats
+    // with the offset the server just told us about.
     for (let round = 0; round < 2; round++) {
       const time = Date.now() + this.skewMs;
       const nonce = b64u(crypto.getRandomValues(new Uint8Array(12)));
@@ -246,7 +238,7 @@ export class CircleClient {
         body: raw,
         credentials: 'omit',
       });
-      if (res.ok) return res.json();
+      if (res.ok) return res.json() as Promise<T>;
       const parsed = (await res.json().catch(() => ({}))) as { error?: string; now?: number };
       // Same clock courtesy as every other call: a phone a minute off must
       // still be able to link.
@@ -258,6 +250,31 @@ export class CircleClient {
       throw new CircleApiError(parsed.error ?? `HTTP_${res.status}`, res.status);
     }
     throw new CircleApiError('STALE', 401);
+  }
+
+  join(
+    circleId: string,
+    args: { inviteId: string; code: string },
+  ): Promise<{ pending: boolean; circleId: string; epoch: number; transcript: string }> {
+    // The joiner is not a member yet, so this request signs with the key it is
+    // SUBMITTING — the one request the server allows before membership exists.
+    return this.openCall(`/circle/${circleId}/join`, {
+      inviteId: args.inviteId,
+      code: args.code,
+      deviceId: this.identity.deviceId,
+      signPub: this.identity.signPub,
+      ecdhPub: this.identity.dhPub,
+      ...(this.identity.kemPub ? { kemPub: this.identity.kemPub } : {}),
+    });
+  }
+
+  /**
+   * Take back a join nobody has answered. Best-effort by contract: a 404
+   * means it is already gone (approved or swept), and a network failure
+   * means the invite's own sweep answers for it later.
+   */
+  withdraw(circleId: string): Promise<{ ok: boolean }> {
+    return this.openCall(`/circle/${circleId}/withdraw`, { deviceId: this.identity.deviceId });
   }
 
   pending(circleId: string): Promise<{ pending: CircleMember[] }> {

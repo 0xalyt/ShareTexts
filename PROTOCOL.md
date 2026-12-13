@@ -11,6 +11,12 @@ to an active room through the [push API](#agent-push-api-implemented).
 
 ## Layer model
 
+The layer contracts — what each layer owns, what it must never do, and
+how faults map to layers — are defined in [docs/protocol-stack.md](docs/protocol-stack.md),
+the project's reference model in the OSI/TCP-IP tradition. The table below
+is the fact inventory; that document is the discipline.
+
+
 | Layer | Responsibility | Implementation |
 | --- | --- | --- |
 | **Transport** | Move bytes between peers | socket.io WebSocket signaling (`server.ts`, `src/lib/socket.ts`) + WebRTC data channel (`src/lib/webrtc.ts`); encrypted relay fallback when no direct route exists |
@@ -19,6 +25,27 @@ to an active room through the [push API](#agent-push-api-implemented).
 | **Encryption** | Keep content private | Encrypted in transit: peers derive an AES-GCM key from the room secret via WebCrypto (`src/lib/crypto.ts`). This is **not** end-to-end today — the Worker mints that secret (`worker/src/room.ts`), so it could derive the key. Do not claim E2E for rooms. |
 | **Transfer** | Reliable chunked delivery | Chunked envelope ordered by `transferId`/`sequence`; files use a compact binary variant; relay mirrors chunks when the data channel is down |
 | **Object type** | What is being moved | Typed objects with metadata (`src/lib/protocol.ts`) |
+
+
+## Room credential generations
+
+Existing v1 rooms use one room `secret` as the shared bearer credential and
+encryption seed. The v1 descriptions in this document remain accurate for
+those rooms while they age out.
+
+New capability-enrolled v2 rooms separate those uses: a pairing secret only
+feeds the rotating human code, a content secret only feeds the existing
+AES-GCM key derivation, a high-entropy link secret only enrols a device, and
+a scoped push secret only authorizes the agent-push API. A joining device
+enrols an ECDSA P-256 public key; resume and code-refresh require a signed,
+single-use proof of possession. A valid code or link can still enrol while
+valid — that is the instant-join product contract — but enrolment no longer
+discloses one reusable master credential.
+
+For v2, `/s/<8-hex>` resolution is discovery-only and returns no secret; the
+enrolment secret belongs in the URL fragment. Rooms remain encrypted in
+transit, not end-to-end encrypted: the Cloudflare room service still holds
+the content secret in this compatibility phase and can read relayed content.
 
 ## Object model
 
@@ -52,6 +79,169 @@ ChunkEnvelope {
 
 Receivers reassemble by `transferId`, verify `sequence`/`total`, and surface
 progress. A transfer is complete only when all chunks arrive.
+
+## Reliable room text (v1)
+
+Text uses the normal encrypted `ChunkEnvelope`; reliability lives INSIDE the
+decrypted chat-message object, so older clients parse the message exactly as
+before and simply ignore the extra field:
+
+```json
+{
+  "id": "stable-message-uuid",
+  "sender": "partner",
+  "text": "…",
+  "timestamp": 1733600000000,
+  "reliability": { "v": 1, "seq": 7, "baseSeq": 1, "from": "sender-participant-id" }
+}
+```
+
+`seq` is scoped to one sender→recipient link (the only ordering domain that
+means anything in a multi-device room). `baseSeq` is the first sequence the
+sender still promises; it advances only when lower rows were acknowledged or
+terminally abandoned as expired/cancelled. The sender durably writes the
+plaintext payload to its local IndexedDB outbox BEFORE the first wire attempt,
+retries the same stable message id, and retires that row only after the
+receiver's existing encrypted `{ "type": "receipt", "messageId" }` control
+frame. SCTP/WebSocket handoff is never a delivery transition. The first
+acceptance receipt is deliberately delayed past the receiver's debounced
+room-history persistence window; losing that race must cause a retransmit,
+never retirement of the sender's only durable copy.
+
+Receivers dedupe authoritative stable message ids durably, buffer bounded
+out-of-order text, and release only contiguous sequence order. A hole triggers
+this additive control frame:
+
+```json
+{ "type": "message_resync", "afterSeq": 6 }
+```
+
+It means “replay your durable stream after this contiguous point.” Unknown
+control types already fall through the control table, so a legacy peer ignores
+it safely. A legacy peer that lacks receipts cannot prove delivery; a modern
+sender therefore leaves that copy honestly unconfirmed rather than inventing
+`sent`/`delivered` success.
+
+The local outbox is bounded (count and byte caps) with a seven-day local
+backstop; closing or expiring the room sweeps it sooner. Overflow refuses the
+new send with a terminal local failure — it never silently evicts an
+unacknowledged older message. This is local reliability metadata, not a
+server message history and not end-to-end encryption.
+
+## Peer-to-peer history sync (v1)
+
+Rooms store no history server-side by design — the only place a room's past
+exists is the browsers that lived it. When a participant joins or rejoins
+blind (a second device, a browser whose storage was cleared, a re-entry past
+the server-side seat eviction), the peers already in the room hold the
+history locally and can offer it directly. Negotiation rides the existing
+capability machinery: `history-sync-v1` appears in the encrypted hello
+feature list, and a peer that does not advertise it never sees a sync frame
+and behaves exactly as before (empty room, no crash).
+
+Three additive encrypted control frames:
+
+```json
+{ "type": "history_sync_offer", "syncId": "hs-…", "count": 42, "newestTs": 1733600000000 }
+{ "type": "history_sync_accept", "syncId": "hs-…", "accepted": true, "haveIds": ["id-1", "id-2"] }
+{ "type": "history_sync_batch", "syncId": "hs-…", "seq": 0, "done": false, "messages": [ … ] }
+```
+
+The final batch carries `"done": true` and `"total": <exact streamed count>`.
+`count` in the offer is an upper bound — the true total shrinks once the
+accept frame's `haveIds` delta is applied.
+
+**Consent model.** The joiner auto-accepts BY DESIGN: joining a room is
+itself consent to receive the room's content, and nothing new leaves the
+room — every frame is encrypted exactly like live traffic and the server
+relays ciphertext it cannot read, so it learns nothing (no new plaintext, no
+new metadata beyond the relay frames it already carries). The explicit
+offer/accept exchange still exists at the protocol layer: it carries the
+resume set, keeps the negotiation honest and observable, and leaves room for
+a future user-facing consent affordance without a wire-format change. The
+zero-config common case is intentional and documented here.
+
+**Trust boundary and eviction.** The trust boundary is the room, not the
+participant id. Joining requires the pairing code — proof of the room
+secret — so a participant rejoining after server-side eviction with a fresh
+participant id has re-proven full room membership; they are not a lesser
+member entitled to less of the room they just rejoined. Eviction is
+liveness bookkeeping (a dead seat is recycled), not security revocation:
+the protocol has no per-participant access control to be evicted from,
+because every seated member can already read all live traffic, and any
+member can copy or reshare room content out of band no matter what the wire
+format says. Automating the backlog handoff therefore grants a rejoiner
+nothing the membership proof itself does not already grant, and nothing a
+cooperating peer could not already do manually. The incremental exposure is
+real but bounded: a short-lived code holder who joins and leaves now
+receives up to the newest 100 messages of backlog rather than only the
+traffic live during their seat — the same cap the source browser itself
+retains, inside the same encrypted-in-transit model. When a room's content
+must not outlive a member, the honest lever is unchanged: close the room,
+which sweeps the reliability stores and ends every seat.
+
+**Scope.** Text and link messages sync fully — they are small. File
+attachments sync as metadata bubbles only: the receiving side renders a
+normal file bubble in `restoring` state whose bytes transfer lazily when the
+recipient explicitly acts, through the existing resend machinery
+(`resend_request` / re-offer / checksum verification). Bulk re-transfer on
+join is deliberately impossible: the automatic channel-open resend loop
+skips synced bubbles, so a joiner with fifty file bubbles triggers zero byte
+movement until the person asks. Terminal states (cancelled, failed) sync
+as informational history. Files already delivered-and-complete on the devices
+that exchanged them are never re-transferred — a lazy fetch is always a copy
+the requesting device never had. Any history-holding peer can serve bytes it
+still holds (sent or received), not only the original author: the byte
+channel is per-link, but the content is the room's.
+
+**Wire copy.** Messages stream oldest-first in small paced batches (24 KiB
+serialized cap, ≤ 24 messages, ~120 ms apart — one encrypted envelope per
+batch on either transport, live frames interleave). Authorship travels
+explicitly as `authorPid` because `me`/`partner` are relative to the device
+that wrote the history; the receiver recomputes roles against its own
+participant id, so a rejoining device that kept its seat sees its own
+messages as its own again, and a second device correctly sees everything as
+partner content. Receipt state (`delivered`/`seen`/`delivery`) travels with
+the copy because it is the truth of the original message, not a claim about
+the sync. Ephemeral runtime fields (blob urls, fan-out bookkeeping, the
+`synced` marker itself) never cross the wire. Reaction ownership folds into
+plain counts — `mine` is per-device and meaningless across a sync.
+
+**Merge and exactly-once.** The receiver deep-validates every entry, marks
+it `synced` locally (never trusted from the wire — the marker exists so the
+UI can distinguish history from live arrivals while rendering both as
+ordinary room content), dedupes by the same stable message ids live traffic
+uses, and inserts in original timestamp order. Exactly-once holds across
+interruption and overlapping offers from several devices because merge is
+idempotent by id and the accept frame's `haveIds` reflects everything
+already merged — a re-offer streams only the missing delta, never a restart.
+Synced messages emit no receipts, no seen claims, no typing state and no
+notifications. Completeness is honest: the receiver compares what it merged
+against the final batch's `total`, a shortfall surfaces `failed` rather than
+a silent gap, and a sync whose batches go silent for 30 s produces a
+`failed` state instead of an eternal spinner (every arriving batch re-arms
+that timer, so a slow live stream is never declared dead).
+
+**Resume.** Interruption recovery does not depend on fresh objects: a channel
+that flaps mid-stream usually renegotiates onto the SAME peer connection, so
+every channel open re-offers history unless a stream is provably live on that
+link, an unanswered offer re-offers after 15 s, and a stream that completes
+across a flap re-offers once because frames may have died in the dead window.
+Re-offers are cheap by construction — `haveIds` covers everything already
+merged, so the re-stream is exactly the missing tail. A receiver that
+reloaded mid-sync has no offer state left; it auto-adopts incoming batches
+(batches only ever follow an accept, and acceptance is automatic), which is
+what makes resumption seamless rather than a restart. An explicit decline is
+respected for the life of the link.
+
+**Bounds and priority.** The sync mirror is exactly the local persistence
+mirror: the newest 100 messages, honestly truncated — a peer never offers
+more than its own browser would survive a reload with. History never blocks
+live traffic: before every batch the sender yields while the reliable-text
+outbox for that recipient is non-empty, so real-time content always goes
+first and history fills the gaps. This is peer-to-peer exchange of local
+copies inside the encrypted room — not a server history, not end-to-end
+encryption, and no new retention anywhere.
 
 ## Ephemeral control frames: typing
 
@@ -97,6 +287,12 @@ re-establishes WebRTC.
   origins (`ALLOWED_ORIGINS`, default: localhost dev + the Vercel frontend).
   Never `*`.
 - Per-IP rate limits on room creation and code attempts.
+- Public low-entropy discovery (`/lookup`, `/resolve-short`, space-code
+  check/join) is additionally protected by adaptive proof-of-work. Under scan
+  pressure the Worker answers HTTP 428 with a signed, expiring, single-use
+  SHA-256 challenge; clients retry the original request once with the solution
+  in `x-discovery-proof`. This is an abuse-cost control, not an authorization
+  secret.
 - Payload caps on signaling and relay messages; files always prefer the data
   channel.
 - Logs never contain message contents, secrets, or tokens (server logs print
@@ -164,16 +360,16 @@ Client → server (JSON payloads, existing socket):
 | `presence_announce` | `{ deviceId: UUIDv4, name }` | `{ success, token }` | Roomless sockets only. Name sanitized (control chars + `<>` stripped, ≤32 chars). Joins the `presence` lobby room. Acts as keepalive — entries expire after 90s without one. |
 | `presence_withdraw` | — | — | Leave the pool (also implied by disconnect or seating into a room). |
 | `presence_update` | `{ name }` | — | Rename while present. |
-| `presence_invite` | `{ deviceId: token }` | `{ success }` | Server resolves the token to the target's CURRENT socket and relays `{ from: token, name }`. |
-| `presence_invite_result` | `{ to, accepted, roomId?, secret? }` | `{ success }` | Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. |
+| `presence_invite` | `{ deviceId: token }` | `{ success, nonce, expiresIn }` | Server records the outstanding invitation (inviter+invitee bound, crypto nonce as the invitation id, creation time, 30s expiry), resolves the token to the target's CURRENT socket and relays `{ from: token, name, nonce, expiresIn }`. Withdrawal, disconnect or expiry of either side burns the record; the sweep also removes expired records. Rate limited to 10/min per inviter. |
+| `presence_invite_result` | `{ to, accepted, nonce, roomId?, secret? }` | `{ success }` | The nonce MUST match the outstanding invitation's: the worker consumes the record atomically (single-use) inside a transaction and rejects forged, replayed, cross-device, wrong-nonce or expired answers with `INVITE_INVALID`. Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. `success: true` means the invitation was consumed and the answer accepted for relay to the inviter; any failure acknowledgement means it was not relayed. |
 
 Server → client:
 
 | Event | Payload | Notes |
 |---|---|---|
 | `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart). Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
-| `presence_invitation` | `{ from: token, name }` | To the invited device. |
-| `presence_invite_result` | `{ accepted, roomId?, secret? }` | To the inviter. |
+| `presence_invitation` | `{ from: token, name, nonce, expiresIn }` | To the invited device. Clients drop nonce-less frames without surfacing them; the overlay answers or disappears before `expiresIn` elapses. |
+| `presence_invite_result` | `{ accepted, nonce, roomId?, secret? }` | To the inviter. Clients accept only results whose nonce matches an invitation they actually have in flight and whose correlated target is still the invitation being awaited, consuming it on first match. |
 
 Flow: select device → invite → invitee accepts → invitee's client runs the
 NORMAL `create_room` → answers with credentials → inviter runs the NORMAL
@@ -216,6 +412,18 @@ never duplicates a member.
 | `peer_disconnected` | s→room | `{ peerId, remaining }` | CONFIRMED leave (grace elapsed / clean leave). Isolates to that participant's row — never a room-wide teardown. |
 | `signal` / `relay_message` | c→s | `{ ..., to: participantId }` | Addressed per-link. The client's signal router dispatches strictly by participant id; an unknown sender's frame goes only to a parked answering link — never to "whatever link exists". |
 
+### Gapless encrypted relay
+
+The room Worker stamps every relayed text frame with a monotonic room-scoped
+`s` sequence. If the addressed participant's socket is open the frame is
+forwarded live; otherwise the Worker stores the still-encrypted frame under
+that participant's gap prefix (capped at 200 frames per participant, oldest
+dropped first) and flushes the prefix in sequence order when the participant
+resumes. Clients keep a rolling dedupe window of relay sequence numbers.
+This is temporary store-and-forward ciphertext plus routing metadata inside
+the room's authoritative lifetime — not plaintext message history, not a
+separate retention promise, and not end-to-end encryption.
+
 ### Link discipline
 
 Joining a room of N opens ZERO WebRTC connections (the picker warms an
@@ -244,43 +452,54 @@ destroys only that pair's links.
 
 A **Temporary Space** is a SERVER-BACKED shared shelf — not a WebRTC room that
 stays open. Contents persist independently of any browser; the space closes
-itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
+itself at a precise, server-authoritative `expiresAt` (6h → 30d, absolute).
 
 ### Deployment topology
 - **Worker**: one SQLite Durable Object per space (`SPACES` binding) holds
-  metadata/items/membership; files live in R2 (`SPACE_BUCKET`), keys
-  `spaces/<spaceId>/<itemId>/object`. Absent bucket binding → spaces degrade
-  honestly to text-only (503 on file routes), never fake success.
-- The public Space UI currently accepts text and links only
-  (`FEATURE_SPACE_FILES` in `src/lib/space/capabilities.ts`). The file
-  endpoints below describe backend capabilities, not a public UI feature.
+  metadata/items/membership. Text rows and direct-upload chunks can live in
+  Durable Object storage; R2 (`SPACE_BUCKET`) is used for object storage when
+  bound, keys `spaces/<spaceId>/<itemId>/object`. Direct file uploads are
+  available up to the 90 MiB per-file direct cap; multipart uploads above
+  that threshold require the bucket binding. DO-backed text and file bytes
+  share a 256 MiB per-space budget, and logical item rows (including
+  unfinished uploads) are capped at 500.
+- The public Space UI accepts text, links, and files
+  (`FEATURE_SPACE_FILES` in `src/lib/space/capabilities.ts`).
 - **Dev/self-hosted** (`tsx server.ts`): `src/lib/space/devSpaceBackend.ts`
   serves the IDENTICAL REST contract; files land on disk under `.spaces/`,
   live updates ride a dedicated socket.io namespace `/space-live`.
 
 ### Access model
-- 192-bit random access token (members) and manage key (creator). The
-  Worker stores the manage key as a SHA-256 hash. It also stores the access
+- **v2 (new protocol):** the share link carries a client-generated enrolment
+  secret in `/space/<uuid>#k=<secret>`; the Worker stores only its hash. Link
+  or code enrolment registers a device ECDSA public key, subsequent requests
+  are signed per device, and creator power comes from the creator member role.
+  The creator can rotate enrolment capabilities and remove devices. V2 mints
+  no access token or manage key.
+- **legacy v1:** 192-bit random access token (members) and manage key
+  (creator). The Worker stores the manage key as a SHA-256 hash and the access
   token in plaintext while the space is active so a code join can return it.
-- Share link: `/space/<uuid>#k=<token>` — the secret rides in the URL
-  fragment (never hits server logs, proxies, or Referer).
-- Per-device identity: `pid = sha256(tokenHash + '.' + deviceKey)` where
-  `deviceKey` is a stable LOCAL seed (not a secret, never stored). Two devices
-  sharing one link are two members; a rejoin keeps its pid. The manage key
-  authorizes creator actions but never registers a member row — the creator
-  counts once.
-- Permissions: members add content, remove THEIR OWN items, download, copy;
-  the creator (manage key) additionally removes any item and closes early.
-  No other roles.
+  Per-device identity is `pid = sha256(tokenHash + '.' + deviceKey)`. These
+  spaces keep the old credential contract and age out within their configured lifetime.
+- Permissions in both generations: members add content, remove THEIR OWN
+  items, download, copy; the creator additionally removes any item and closes
+  early. No other roles.
 
 ### Uploads & downloads
-- ≤90 MB: one streaming PUT (browser streams the File; worker streams to R2).
-- >90 MB: resumable multipart — 8 MiB parts (×4 growth, 512 MiB cap, ≤10k
-  parts), server-recorded part numbers/etags, per-part retry, bounded client
-  concurrency (3), pause/resume/cancel, `/items/file/status` for resume.
-- SHA-256 computed client-side (incremental, chunked) and verified SERVER-side
-  before an item goes READY; mismatch → never published. Only READY items are
-  listable/downloadable.
+- ≤90 MiB: one streaming PUT. With no R2 bucket, the worker stores bounded
+  chunks in Durable Object storage; with R2, it can stream to object storage.
+- >90 MiB: resumable multipart when R2 is bound — 8 MiB parts (×4 growth,
+  512 MiB cap, ≤10k parts), server-recorded part numbers/etags, per-part retry,
+  bounded client concurrency (3), pause/resume/cancel, `/items/file/status` for
+  resume. Without R2 these larger uploads are unavailable rather than silently
+  downgraded.
+- The browser client computes SHA-256 incrementally while reading the file.
+  Direct uploads validate a supplied hash before READY (the DO path hashes
+  the received stream; the R2 path uses it as the object-write integrity
+  check) and confirm the stored size. Multipart completion validates the
+  server-recorded part numbers/etags and final object size before READY; it
+  does not re-verify the whole-file SHA-256. Failed checks are not published.
+  Only READY items are listable/downloadable.
 - Downloads are per-request authorized and stream; headers are
   `attachment` + `nosniff` + `private, no-store`. Uploaded content is never
   executed on the app origin. A download can never outlive the space.
@@ -294,7 +513,7 @@ itself at a precise, server-authoritative `expiresAt` (6h → 7d, absolute).
   delete objects (batched), wipe all state, retry on failure. Logical closure
   is precise; physical cleanup is background work.
 - One push reminder per space per subscribed device, at a lifetime-scaled
-  offset (6h→1h, 12h→3h, 1d→6h … 7d→24h; `reminderOffsetFor`), sent via the
+  offset (6h→1h, 12h→3h, 1d→6h … 7d or longer→24h; `reminderOffsetFor`), sent via the
   Worker's VAPID Web Push. Dead subscriptions are pruned. Push is a
   convenience: the in-app countdown always works, and unsupported contexts
   say "Reminders aren't available here" instead of promising.

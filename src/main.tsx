@@ -1,7 +1,8 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import { MotionConfig } from 'motion/react';
+import { LazyMotion, MotionConfig } from 'motion/react';
 import App from './App.tsx';
+import { loadMotionFeatures } from './lib/motionFeatureLoader';
 import { installDiagGlobal, diag } from './lib/diag';
 import { prewarmSignaling, signalingHttpBaseForTelemetry } from './lib/socket';
 import { productEvent } from './lib/telemetry';
@@ -88,6 +89,22 @@ window.addEventListener('error', (e) => {
 // finally commits. The connection is reused as-is by both flows.
 prewarmSignaling();
 
+// The room wire protocol stays out of the first-paint preload path, but it
+// should still be ready before intent. Warm it after the document has loaded
+// and the browser has had a quiet beat; Save-Data users pay only on demand.
+if (import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
+    window.setTimeout(() => {
+      const warm = () => { void import('./lib/webrtc').catch(() => {}); };
+      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (ric) ric(warm, { timeout: 1500 });
+      else warm();
+    }, 1200);
+  }, { once: true });
+}
+
 // Listen for the browser's install offer from the very first tick: Chromium
 // can fire beforeinstallprompt well before React mounts the nudge, and an
 // offer that arrives unattended is an offer we can never show again.
@@ -107,6 +124,14 @@ function mount() {
   // import is inside `import.meta.env.DEV`, so a production build contains no
   // branch and no chunk for it.
   const kitRoot = document.getElementById('root')!;
+  const kitPath = import.meta.env.DEV && window.location.pathname.startsWith('/__kit');
+  if (!kitPath) {
+    // React owns #root and clears everything inside it. The shell is document
+    // chrome, not React content: move it out first so it can crossfade away
+    // after React commits instead of vanishing with the root container.
+    const shell = document.getElementById('loading-shell');
+    if (shell?.parentElement === kitRoot) document.body.insertBefore(shell, kitRoot);
+  }
   if (import.meta.env.DEV && window.location.pathname === '/__kit/art') {
     void import('./dev/ArtPage').then(({ ArtPage }) => {
       createRoot(kitRoot).render(<StrictMode><ArtPage /></StrictMode>);
@@ -128,20 +153,14 @@ function mount() {
     <StrictMode>
       {/* Respect prefers-reduced-motion: JS-driven animations (hero demo,
           message cards, code digits) are disabled when the user asks for it. */}
-      <MotionConfig reducedMotion="user">
-        <App />
-      </MotionConfig>
+      <LazyMotion features={loadMotionFeatures} strict>
+        <MotionConfig reducedMotion="user">
+          <App />
+        </MotionConfig>
+      </LazyMotion>
     </StrictMode>,
   );
 
-  // Remove the branded loading shell now that React is painting in the right
-  // language. It stays up for the length of one chunk fetch at most, and the
-  // fetch is usually already warm by the time this runs.
-  const shell = document.getElementById("loading-shell");
-  if (shell) {
-    shell.classList.add("fade-out");
-    setTimeout(() => shell.remove(), 260);
-  }
 }
 
 void bootDict.then(mount);

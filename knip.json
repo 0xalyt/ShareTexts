@@ -1,0 +1,57 @@
+{
+  "$schema": "https://unpkg.com/knip@6.51.1/schema.json",
+  "include": [
+    "files",
+    "exports",
+    "types",
+    "duplicates"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "index.html",
+        "film.html",
+        "src/film/main.tsx",
+        "server.ts",
+        "vite.config.ts",
+        "vite.test.config.ts",
+        "worker/src/index.ts",
+        "worker/test/cf-shim.ts",
+        "worker/test/measure-entry.ts",
+        "scripts/verify-entry-graph.mjs",
+        "scripts/verify-first-transfer.mjs",
+        "scripts/verify-transfer-status.mjs",
+        "scripts/verify-multidevice-speed.mjs",
+        "scripts/verify-relay-throughput.mjs",
+        "scripts/verify-hash-offload.mjs",
+        "scripts/verify-font-loading.mjs",
+        "scripts/verify-font-subsets.mjs",
+        "scripts/verify-reload-resume.mjs",
+        "scripts/verify-stay-continuity.mjs",
+        "scripts/verify-stay-toggle-truth.mjs",
+        "scripts/verify-quickshare-bridge.mjs",
+        "scripts/verify-quickshare-client.mjs",
+        "scripts/verify-quickshare-package.mjs",
+        "scripts/verify-nearby-expiry.mjs"
+      ],
+      "project": [
+        "src/**/*.{ts,tsx,js,css}",
+        "worker/**/*.{ts,tsx}",
+        "scripts/**/*.{mjs,ts}",
+        "*.{ts,tsx,js,mjs}"
+      ]
+    },
+    "bridge": {
+      "entry": [
+        "src/cli.js",
+        "test/*.test.js",
+        "scripts/*.js"
+      ],
+      "project": [
+        "src/**/*.js",
+        "test/**/*.js",
+        "scripts/**/*.js"
+      ]
+    }
+  }
+}

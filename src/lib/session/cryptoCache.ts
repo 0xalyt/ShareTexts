@@ -4,7 +4,7 @@
  */
 
 import { useRef } from 'react';
-import { PeerManager } from '../webrtc';
+import type { PeerManager } from '../webrtc';
 import { generateKey } from '../crypto';
 import { getSocket, type SignalingSocket } from '../socket';
 
@@ -35,7 +35,7 @@ export function useCryptoKeyCache(getTransport: () => SignalingSocket = getSocke
   };
 
   const createPeerManager = async (roomId: string, secret: string, isInitiator: boolean): Promise<PeerManager> => {
-    const key = await getCryptoKey(secret);
+    const [{ PeerManager }, key] = await Promise.all([import('../webrtc'), getCryptoKey(secret)]);
     return new PeerManager(roomId, secret, isInitiator, key, getTransport);
   };
 

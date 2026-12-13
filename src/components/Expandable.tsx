@@ -16,7 +16,7 @@
  *     is a layout value, so we zero the transition ourselves here.
  */
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { useMeasure } from '../lib/useMeasure';
 import { cn } from '../lib/utils';
@@ -51,14 +51,14 @@ export function Expandable({
   const reduced = useMotionPreference();
   const fit = bounds.height > 0 ? bounds.height : 'auto';
   return (
-    <motion.div
+    <m.div
       className={cn('overflow-hidden', className)}
       initial={false}
       animate={{ height: open === false ? 0 : fit }}
       transition={reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer') ? { duration: 0 } : { duration, ease: EASE.out }}
     >
       <div ref={ref}>{children}</div>
-    </motion.div>
+    </m.div>
   );
 }
 

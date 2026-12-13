@@ -107,12 +107,12 @@ try {
       assert.equal(await demo.getAttribute('data-state'), 'film');
       const media = demo.locator('video');
       check(`${locale}/${width}: reduced motion does not request the film`, await media.getAttribute('src') === null);
-      check(`${locale}/${width}: a meaningful still is available`, (await media.getAttribute('poster')).endsWith('-poster.jpg'));
+      check(`${locale}/${width}: a meaningful still is available`, await demo.evaluate(el => getComputedStyle(el.querySelector('.hero-film-picture')).backgroundImage.includes('-poster.webp')));
       // Observe the real built/dev HTML and mounted player, not two copies of
       // an expected version string. A stale or duplicate preload wastes the
       // first high-priority image request even when playback itself works.
       const poster = await demo.evaluate(el => ({
-        displayed: el.querySelector('video')?.poster,
+        displayed: (() => { const artwork = getComputedStyle(el.querySelector('.hero-film-picture')).backgroundImage; const url = artwork.match(/^url\(["']?(.*?)["']?\)$/)?.[1]; return url ? new URL(url, location.href).href : ''; })(),
         preloads: [...document.querySelectorAll('link[rel~="preload"][as="image"]')]
           .filter(link => new URL(link.href).pathname.startsWith('/film/'))
           .map(link => ({ href: link.href, priority: link.getAttribute('fetchpriority') })),
@@ -132,7 +132,7 @@ try {
           // DOMRects can differ by a sub-layout unit across browser engines.
           clipped: [...el.querySelectorAll('button')].some(b => { const br = b.getBoundingClientRect(); return br.left < picture.left || br.right > picture.right || br.top < picture.top || br.bottom > picture.bottom || br.width < 44 || br.height < 44; }),
           framing: Math.abs(picture.width / picture.height - (innerWidth <= 639 ? 4 / 3 : 16 / 9)) < .02 &&
-            el.querySelector('video').poster.includes('-mobile-') === (innerWidth <= 639),
+            getComputedStyle(el.querySelector('.hero-film-picture')).backgroundImage.includes('-mobile-') === (innerWidth <= 639),
           bare: getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' &&
             parseFloat(getComputedStyle(el).paddingLeft) === 0 &&
             Math.abs(picture.left - r.left) <= 1.1 && Math.abs(picture.right - r.right) <= 1.1,
@@ -320,7 +320,7 @@ try {
         const video = document.querySelector('[data-testid="hero-demo"] video');
         const links = [...document.querySelectorAll('link[rel~="preload"][as="image"]')]
           .filter(link => new URL(link.href).pathname.startsWith('/film/'));
-        return { dark: document.documentElement.classList.contains('dark'), poster: video.poster,
+        return { dark: document.documentElement.classList.contains('dark'), poster: (() => { const artwork = getComputedStyle(document.querySelector('[data-testid="hero-demo"] .hero-film-picture')).backgroundImage; const url = artwork.match(/^url\(["']?(.*?)["']?\)$/)?.[1]; return url ? new URL(url, location.href).href : ''; })(),
           preload: links.length === 1 ? links[0].href : '', priority: links[0]?.getAttribute('fetchpriority') };
       });
       const state = await inspect();
@@ -331,7 +331,7 @@ try {
       check(`${name}: exactly one matching high-priority poster`, state.preload === state.poster && state.priority === 'high');
       check(`${name}: no opposite poster requested at boot`, requests.length > 0 && requests.every(url => url === state.poster));
       const brightness = await page.evaluate(async () => {
-        const image = new Image(); image.src = document.querySelector('[data-testid="hero-demo"] video').poster;
+        const image = new Image(); image.src = new URL(getComputedStyle(document.querySelector('[data-testid="hero-demo"] .hero-film-picture')).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1], location.href).href;
         let timer;
         try {
           await Promise.race([image.decode(), new Promise((_, reject) => {
@@ -351,14 +351,14 @@ try {
       if (!saved) {
         await page.emulateMedia({ colorScheme: os === 'dark' ? 'light' : 'dark', reducedMotion: 'reduce' });
         await page.waitForFunction(({ wasDark, oldPoster }) => document.documentElement.classList.contains('dark') !== wasDark &&
-          document.querySelector('[data-testid="hero-demo"] video').poster !== oldPoster, { wasDark: state.dark, oldPoster: state.poster });
+          new URL(getComputedStyle(document.querySelector('[data-testid="hero-demo"] .hero-film-picture')).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1], location.href).href !== oldPoster, { wasDark: state.dark, oldPoster: state.poster });
         const changed = await inspect();
         check(`${name}: live OS changes keep poster/preload together`, changed.preload === changed.poster && changed.priority === 'high');
       }
       await demo.locator('.hero-film-play').click();
       await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="hero-demo"] video').getAttribute('src')));
-      const assets = await demo.evaluate(el => ({ movie: el.querySelector('video').src, poster: el.querySelector('video').poster }));
-      check(`${name}: movie and still use the same cut`, assets.movie === assets.poster.replace('-poster.jpg', '.mp4'));
+      const assets = await demo.evaluate(el => ({ movie: el.querySelector('video').src, poster: new URL(getComputedStyle(el.querySelector('.hero-film-picture')).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1], location.href).href }));
+      check(`${name}: movie and still use the same cut`, assets.movie === assets.poster.replace('-poster.webp', '.mp4'));
       // Portrait launch exports are a separate family, not a URL derived
       // from the short landing cut. Check the actual selected movie.
       const file = await page.request.get(assets.movie, { headers: { Range: 'bytes=0-63' } });
@@ -470,7 +470,7 @@ try {
   await page.evaluate(() => navigator.serviceWorker.register('/sw.js'));
   await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller), null, { timeout: 15000 });
   const range = await demo.locator('video').evaluate(async el => {
-    const movie = el.poster.replace(/-poster\.jpg$/, '.mp4');
+    const movie = new URL(getComputedStyle(el.closest('.hero-film-picture')).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1], location.href).pathname.replace(/-poster\.webp$/, '.mp4');
     const full = await fetch(movie);
     if (!full.ok) throw new Error(`Film fixture returned ${full.status}`);
     const expected = new Uint8Array(await full.clone().arrayBuffer()).slice(32, 64);
@@ -507,7 +507,7 @@ try {
       const video = document.querySelector('[data-testid="hero-demo"] video');
       const preload = [...document.querySelectorAll('link[rel~="preload"][as="image"]')]
         .find(link => new URL(link.href).pathname.startsWith('/film/'));
-      return video.poster.includes('-mobile-') === phone && preload?.href === video.poster &&
+      const artwork = new URL(getComputedStyle(video.closest('.hero-film-picture')).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1], location.href).href; return artwork.includes('-mobile-') === phone && preload?.href === artwork &&
         video.readyState >= 2 && Math.abs(video.videoWidth / video.videoHeight - (phone ? 4 / 3 : 16 / 9)) < .01 &&
         video.paused && Math.abs(video.currentTime - at) < .12;
     }, { phone: width <= 639, at: pausedAt });

@@ -2,6 +2,8 @@
 
 Written 2026-11-30, updated 2026-12-06 after the hardening and zero-knowledge work landed. Sources are linked inline. No usage numbers are quoted because none are public yet; where a number matters, the plan says how to measure it.
 
+See [Positioning, proof and ad engineering](positioning-proof-and-ads.md) for the second brief’s competitor comparisons, on-site proof, and distribution scripts.
+
 ## 1. What ShareTexts is for
 
 - **Product:** a browser page for moving text, links, photos, videos and files between devices. No app, no account.
@@ -17,7 +19,7 @@ Written 2026-11-30, updated 2026-12-06 after the hardening and zero-knowledge wo
 | Desktop access | Mac | Select PCs with the Windows app | With the app | In a browser | In a browser; see [Browsers and devices](/public/guides/supported-devices.html) |
 | Devices far apart | No | No | No (same network) | Yes, with pairing | Yes |
 | Text and links as first-class | Weak | Weak | Yes | Yes | Yes |
-| Groups / keep for later | No | No | No | No | Temporary Spaces, up to 7 days |
+| Groups / keep for later | No | No | No | No | Temporary Spaces, up to 30 days |
 | Strangers need setup | "Everyone for 10 minutes" toggle, accept prompt | Receive mode + accept | Same network | Same network or code | Code, QR or link |
 
 Sources: [Google’s Nov 20, 2025 Quick Share announcement](https://blog.google/products-and-platforms/platforms/android/quick-share-airdrop/), [Android supported devices](https://www.android.com/quick-share/with-iphone/), [Pixel help](https://support.google.com/pixelphone/answer/9286773), [MacRumors on the 10-minute limit](https://www.macrumors.com/2022/12/07/airdrop-everyone-limit-ios-16-2/), [iOS 26.2 temporary sharing code discussion](https://forums.macrumors.com/threads/ios-26-2-adds-temporary-airdrop-access-with-shareable-codes.2471348/), [Big Iron: LocalSend vs PairDrop](https://www.bigiron.cc/guides/localsend-vs-pairdrop-replacing-airdrop-in-a-mixed-household), [Snapdrop sold to LimeWire, users move to PairDrop](https://github.com/SnapDrop/snapdrop/issues/651).
@@ -27,7 +29,7 @@ Sources: [Google’s Nov 20, 2025 Quick Share announcement](https://blog.google/
 1. **No installation.** Use a browser to share between devices that run different operating systems. Try a small transfer first on older devices or a restricted network.
 2. **Not in the same room.** Built-in sharing needs the devices nearby. ShareTexts works over the internet.
 3. **Text first.** People also move links, one-time codes, addresses and paragraphs. Tools already target [sending text from a phone to a computer without an app](https://clipboard.shuttlelab.org/tools/phone-to-computer/). Treat the size of that audience as a hypothesis to test.
-4. **More than two people, and later.** A Temporary Space lets a group leave notes and links for up to seven days, even when people are not online together.
+4. **More than two people, and later.** A Temporary Space lets a group leave notes and links for up to 30 days, even when people are not online together.
 
 **Where ShareTexts stands on privacy.** The linked-device storage check (`npm run verify:zk`) covers Circle content, not the rest of the service or the data the service uses to route and deliver items. Live-room transfers are encrypted in transit; the service can derive the key used for relayed traffic. Temporary Space content is stored on the server and the service can read it.
 

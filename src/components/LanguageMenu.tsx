@@ -41,6 +41,7 @@ export function LanguageMenu({
   const [sheetOpen, setSheetOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   // The list unfolds from the globe that opened it.
   const { panelRef, origin } = useTriggerOrigin(open, btnRef);
   // Keyboard highlight index (-1 = none). Active while navigating.
@@ -61,6 +62,10 @@ export function LanguageMenu({
         setOpen(false);
         btnRef.current?.focus();
       }
+      // Tab means "I'm done": close and let focus go where Tab takes it —
+      // the same contract the message-action menu keeps. Without it the
+      // eleven rows were an eleven-stop trap in the header's tab order.
+      if (e.key === 'Tab') setOpen(false);
     };
     window.addEventListener('pointerdown', onDown);
     window.addEventListener('keydown', onKey);
@@ -68,6 +73,21 @@ export function LanguageMenu({
       window.removeEventListener('pointerdown', onDown);
       window.removeEventListener('keydown', onKey);
     };
+  }, [open]);
+
+  // Real focus moves INTO the list on open (the house menu pattern — see
+  // MessageActions), landing on the current language: arrow keys then move
+  // actual focus row to row, so screen readers announce every highlighted
+  // row instead of a silent visual highlight.
+  useEffect(() => {
+    if (!open) return;
+    const raf = requestAnimationFrame(() => {
+      const rows = listRef.current?.querySelectorAll<HTMLElement>('button[data-lang-row]');
+      if (!rows?.length) return;
+      const current = LANGS.findIndex((l) => l.code === lang);
+      rows[Math.max(0, current)]?.focus();
+    });
+    return () => cancelAnimationFrame(raf);
   }, [open]);
 
   // A dropdown anchored to a button near the bottom of a short viewport is
@@ -109,6 +129,22 @@ export function LanguageMenu({
     btnRef.current?.focus();
   };
 
+  // Arrow keys move REAL focus between the rows of the list the focus is in
+  // (dropdown and sheet alike), so the highlight a sighted user watches and
+  // the row a screen reader announces are the same row.
+  const focusRow = (el: HTMLElement, key: string) => {
+    const list = el.closest('ul');
+    if (!list) return;
+    const rows = Array.from(list.querySelectorAll<HTMLElement>('button[data-lang-row]'));
+    const at = rows.indexOf(el);
+    if (at < 0 || rows.length === 0) return;
+    const next = key === 'ArrowDown' ? (at + 1) % rows.length
+      : key === 'ArrowUp' ? (at - 1 + rows.length) % rows.length
+      : key === 'Home' ? 0
+      : rows.length - 1;
+    rows[next]?.focus();
+  };
+
   const options = (variant: 'dropdown' | 'sheet') => (
     <>
       {LANGS.map((l, i) => {
@@ -118,19 +154,18 @@ export function LanguageMenu({
           <li key={l.code} role="option" aria-selected={active}>
             <button
               type="button"
+              data-lang-row
               onClick={() => choose(l.code)}
               onKeyDown={(e) => {
-                if (e.key === 'ArrowDown') {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
                   e.preventDefault();
-                  setKbIdx((idx) => (idx + 1) % LANGS.length);
-                } else if (e.key === 'ArrowUp') {
-                  e.preventDefault();
-                  setKbIdx((idx) => (idx - 1 + LANGS.length) % LANGS.length);
+                  focusRow(e.currentTarget, e.key);
                 } else if (e.key === 'Enter') {
                   e.preventDefault();
                   choose(l.code);
                 }
               }}
+              onFocus={() => setKbIdx(i)}
               onMouseEnter={() => setKbIdx(i)}
               lang={l.code}
               className={cn(
@@ -274,7 +309,7 @@ export function LanguageMenu({
               align === 'right' ? 'right-0' : 'left-0',
             )}
           >
-            <ul role="listbox" aria-label={t('lang.menu')}>{options('dropdown')}</ul>
+            <ul ref={listRef} role="listbox" aria-label={t('lang.menu')}>{options('dropdown')}</ul>
           </MotionSurface>
         )}
       </AnimatePresence>

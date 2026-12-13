@@ -23,7 +23,7 @@ import { hasOpenLayer } from '../lib/layers';
 import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { DUR, SPRING } from '../lib/motion/tokens';
 import { ShareTextsLogo } from '../components/ShareTextsLogo';
@@ -35,18 +35,22 @@ const QrArt = lazy(() => import('../components/qr/QrArt').then(m => ({ default: 
 import { BrandLockup } from '../components/BrandLockup';
 import { IconButton3D } from '../components/IconButton3D';
 import { ThemeToggle } from '../components/ThemeToggle';
-import { SendScreen } from '../components/send/SendScreen';
-import { ReceiveScreen, type ReceiveError } from '../components/receive/ReceiveScreen';
+// Pairing screens are post-intent surfaces. Keep their OTP/Quick Share/copy
+// machinery out of the anonymous landing entry, then warm the chunks after
+// first paint so a tap still feels immediate.
+const loadSendScreen = () => import('../components/send/SendScreen');
+const loadReceiveScreen = () => import('../components/receive/ReceiveScreen');
+const SendScreen = lazy(() => loadSendScreen().then(m => ({ default: m.SendScreen })));
+const ReceiveScreen = lazy(() => loadReceiveScreen().then(m => ({ default: m.ReceiveScreen })));
+import type { ReceiveError } from '../components/receive/ReceiveScreen';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { DisconnectGlyph } from '../components/TransferIcons';
-import { IntentField } from '../components/IntentField';
 import { UploadFolder } from '../components/ui/Detent';
 import { ShuffleHeading } from '../components/ShuffleHeading';
 import { GlassCapsule } from '../components/ui/GlassCapsule';
 import { GlassCircleButton } from '../components/ui/GlassCircleButton';
 import { ListRow } from '../components/ui/ListRow';
 import { HomeTools } from '../components/ui/HomeTools';
-import { RecentDevicesRow } from '../components/RecentDevicesRow';
 import { ScreenStack } from '../components/ui/ScreenStack';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { TactileButton } from '../components/TactileButton';
@@ -68,7 +72,8 @@ import { InlineConfirm } from '../components/InlineConfirm';
 import { RoomRail } from '../components/RoomRail';
 import { useRoomList } from '../lib/useRoomList';
 import { PresenceDock } from '../components/PresenceDock';
-import { roomHasReadyRecipient } from '../lib/roomTabs';
+import { deriveDeviceConnection, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
+import { isActiveTransfer } from '../lib/roomTransferActivity';
 import type { PresenceEntry as PresenceEntryType } from '../components/PresenceDock';
 import { BookOpen } from 'lucide-react';
 /* The handshake drawing and the room's empty-state scene are decoration in
@@ -79,14 +84,18 @@ import { CommandBarChip } from '../components/CommandBarChip';
 // The palette is 6 KB gzip that exists only after a keystroke or a click.
 const CommandBar = lazy(() => import('../components/CommandBar').then(m => ({ default: m.CommandBar })));
 import { signalingConfigIssue, prewarmSignaling } from '../lib/socket';
-import { storedRoomWasLinked } from '../lib/session/persistence';
+import { storedRoomWasLinked, storedRoomIsStale, wasRoomCelebrated, markRoomCelebrated } from '../lib/session/persistence';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/errors';
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
+// Reassurance copy, shortcuts and the grouped footer are below the first
+// screen; they load one frame after the usable hero instead of sharing its
+// critical parse/evaluation budget.
+const loadLandingBelowFold = () => import('../components/landing/LandingBelowFold');
+const LandingBelowFold = lazy(() => loadLandingBelowFold().then(m => ({ default: m.LandingBelowFold })));
+const LandingBelowFoldFooter = lazy(() => loadLandingBelowFold().then(m => ({ default: m.LandingBelowFoldFooter })));
 import '../components/landing/landing-page.css';
 import { XProfileLink } from '../components/XProfileLink';
-import { ThreeThings, LandingFaq, BrowserCompatibility } from '../components/marketing/LandingSections';
-import { LandingActivity } from '../components/landing/LandingActivity';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
 import { ConfirmSheet } from '../components/ConfirmSheet';
@@ -96,6 +105,7 @@ import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggl
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
 const IncomingFileOffer = lazy(() => import('../components/IncomingFileOffer').then(m => ({ default: m.IncomingFileOffer })));
+const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { useI18n } from '../lib/i18n';
@@ -107,7 +117,7 @@ import { InstallLink } from '../components/InstallLink';
 import { cn, shortCodeOf, sanitizeDeviceName, formatBytes } from '../lib/utils';
 import { AlloSymbol } from '../components/AlloSymbol';
 import { deviceIconFor } from '../components/deviceIcons';
-import { currentDeviceKind } from '../lib/nearby';
+import { currentDeviceKind } from '../lib/deviceKind';
 // Allo supplies interface marks; Lucide supplies detailed pictograms.
 import {
   LogOut, QrCode, Link as Link2, Copy,
@@ -124,7 +134,8 @@ import { HOP_EVENT, HOP_OPEN_EVENT, parseHopLink, readHopCache, readSharedText, 
 const HopSheet = lazy(() => import('../components/hop/HopSheet').then(m => ({ default: m.HopSheet })));
 // The Space sheets live in SpaceView, which is already a lazy route. Importing
 // the sheets statically dragged the WHOLE view (10.7 KB gzip) into the entry.
-const loadSpaceView = () => import('./SpaceView');
+const SpaceCreateSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceCreateSheet })));
+const SpaceJoinSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceJoinSheet })));
 import { recentSpaces } from '../lib/space/api';
 import { Bar } from '../components/SkeletonScreen';
 import { remainingShort as remainingShortOf } from '../lib/space/time';
@@ -137,9 +148,57 @@ import { discardComposerIntent } from '../lib/composerIntent';
 type PanelMode = 'idle' | 'sending' | 'receiving' | 'connecting' | 'connected';
 const EASE = [0.22, 1, 0.36, 1] as const;
 
+function focusMainContent(event: React.MouseEvent<HTMLAnchorElement>) {
+  const target = document.getElementById('main-content');
+  if (!target) return;
+  event.preventDefault();
+  target.focus();
+}
+
+type TaskOpener = {
+  element: HTMLElement | null;
+  testId: string | null;
+  fallbackTestId: 'home-send' | 'home-receive';
+};
+
+function captureTaskOpener(fallbackTestId: TaskOpener['fallbackTestId']): TaskOpener {
+  const active = visibleActiveElement();
+  const labelled = active?.closest('[data-testid]') as HTMLElement | null;
+  return { element: active, testId: labelled?.dataset.testid ?? null, fallbackTestId };
+}
+
+function visibleByTestId(testId: string): HTMLElement | null {
+  const el = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  return el?.isConnected && el.getClientRects().length > 0 ? el : null;
+}
+
+function visibleActiveElement(): HTMLElement | null {
+  const active = document.activeElement;
+  return active instanceof HTMLElement && active !== document.body && active.isConnected && active.getClientRects().length > 0
+    ? active
+    : null;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Tiny hooks                                                        */
 /* ------------------------------------------------------------------ */
+function useMountedAfterFirstOpen(open: boolean) {
+  const [mounted, setMounted] = useState(open);
+  useEffect(() => {
+    if (open) setMounted(true);
+  }, [open]);
+  return mounted;
+}
+
+function useMountedAfterDelay(ms: number) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setMounted(true), ms);
+    return () => window.clearTimeout(timer);
+  }, [ms]);
+  return mounted;
+}
+
 /**
  * True when the two-pane desktop layout is active. Desktop and mobile layout
  * branches both reference the same leftPanel/roomPanel elements; only mounting
@@ -170,13 +229,21 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { loadStoredSession } = useRoomRuntime();
   const { hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
-  const { session, isRestoringSession, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
+  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
-  // "Is the link actually usable right now?" — during a stall the room
-  // settles into 'connecting' while partnerConnected stays true; every green
-  // "Connected" treatment must key off this, not the flag alone.
-  const partnerLinkHealthy = session.partnerConnected && session.connectionType !== 'disconnected' && session.connectionType !== 'connecting';
+  const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
+  useEffect(() => {
+    setShowLandingBelowFold(true);
+    const warmPairing = window.setTimeout(() => {
+      void loadSendScreen();
+      void loadReceiveScreen();
+    }, 700);
+    return () => window.clearTimeout(warmPairing);
+  }, []);
+  // Canonical room truth. `partnerLinkHealthy` is only a readability alias
+  // for the few pairing effects below; it is never a second derivation.
+  const partnerLinkHealthy = roomConnection.state === 'live';
   const [panelMode, setPanelMode] = useState<PanelMode>(() => {
     // REFRESH HONESTY: the stored session is the truth about where this
     // device was. Deriving the first panel from it (instead of always
@@ -187,7 +254,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // resumes onto the connecting screen, which the sync effect holds
     // until the channel reopens — no state argues with the initial one.
     const stored = loadStoredSession();
-    if (!stored?.roomId) return 'idle';
+    if (!stored?.roomId || storedRoomIsStale(stored)) return 'idle';
     // A room that already had its other device resumes AS the room: its
     // messages are in storage and the reconnect banner tells the rest. The
     // pairing screen here was a lie for a beat — a code nobody needs.
@@ -223,18 +290,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // /space/create and /space/join land here with the right sheet already
   // open — the code entry point IS the app, not a dead end.
   const [spaceSheet, setSpaceSheet] = useState<null | 'create' | 'join' | 'choose'>(initialSpaceSheet ?? null);
-  const [spaceForms, setSpaceForms] = useState<Awaited<ReturnType<typeof loadSpaceView>>>();
-  const [spaceLoadError, setSpaceLoadError] = useState<{ error: unknown }>();
-  const spaceRequested = spaceSheet !== null;
-  useEffect(() => {
-    if (!spaceRequested || spaceForms) return;
-    let active = true;
-    void loadSpaceView().then(forms => {
-      if (!forms) throw new Error('Space forms could not load');
-      if (active) setSpaceForms(forms);
-    }).catch(error => { if (active) setSpaceLoadError({ error }); });
-    return () => { active = false; };
-  }, [spaceRequested, spaceForms]);
+  const spaceReturnFocusRef = useRef<HTMLElement | null>(null);
+  const spaceReturnFocus = useCallback(() => {
+    const remembered = spaceReturnFocusRef.current;
+    if (remembered?.isConnected && remembered.getClientRects().length > 0) return remembered;
+    return visibleByTestId('home-space');
+  }, []);
   // Nearby moved into a sheet (§18): discovery keeps running underneath, the
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
@@ -345,7 +406,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [copiedCode, setCopiedCode] = useState(false);
   // Stay Connected re-entry: remembers failure so the button can honestly
   // say the room is gone (after a close or expiry) instead of blinking.
+  // stayUnreachable is the softer failure: the network or service kept us
+  // from even asking, so the offer stays and the card explains the retry.
   const [stayGone, setStayGone] = useState(false);
+  const [stayUnreachable, setStayUnreachable] = useState(false);
   const [isRejoining, setIsRejoining] = useState(false);
   // Desktop drop-to-send: files released anywhere over the idle home screen
   // stage instantly and create the room in one motion — the fastest path
@@ -358,8 +422,29 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [draftName, setDraftName] = useState('');
   const [dismissedNameNotice, setDismissedNameNotice] = useState(false);
   // ⌘K command bar — shared open state between the global hotkey (inside
-  // CommandBar) and the header chip (here).
+  // CommandBar) and the header chip (here). Every entry point uses the same
+  // layer replacement: the palette never becomes a second dialog stacked over
+  // the sheet the user was already inside.
   const [cmdOpen, setCmdOpen] = useState(false);
+  const commandBarMounted = useMountedAfterFirstOpen(cmdOpen);
+  const settingsMounted = useMountedAfterFirstOpen(showSettings);
+  const savedMounted = useMountedAfterFirstOpen(showSaved);
+  const spaceFlowMounted = useMountedAfterFirstOpen(spaceSheet !== null);
+  const incomingOfferMounted = useMountedAfterFirstOpen(panelMode !== 'idle' || Boolean(session.roomId));
+  const quickShareIncomingMounted = useMountedAfterDelay(1200);
+  const openCommandBar = useCallback(() => {
+    setSpaceSheet(null);
+    setNearbySheet(false);
+    setShowQRScan(false);
+    setShowQROverlay(false);
+    setHopSheet(false);
+    setShowSaved(false);
+    setShowSettings(false);
+    setSettingsEditName(false);
+    setShowMore(false);
+    setConfirmDisconnect(false);
+    setCmdOpen(true);
+  }, []);
   const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
@@ -461,7 +546,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // instantly instead of waiting for a handshake.
   // A fresh Stay Connected promise (or a new credential) clears the
   // "room gone" state so the landing button comes back.
-  useEffect(() => { if (session.lastStayRoom) setStayGone(false); }, [session.lastStayRoom]);
+  useEffect(() => { if (session.lastStayRoom) { setStayGone(false); setStayUnreachable(false); } }, [session.lastStayRoom]);
   useEffect(() => { prewarmSignaling(); }, []);
   useEffect(() => {
     const m = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i);
@@ -507,7 +592,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const resumedLinked = useRef<{ roomId: string | null; linked: boolean } | null>(null);
   if (resumedLinked.current === null) {
     const stored = loadStoredSession();
-    resumedLinked.current = { roomId: stored?.roomId ?? null, linked: storedRoomWasLinked(stored) };
+    const stale = storedRoomIsStale(stored);
+    resumedLinked.current = { roomId: stale ? null : stored?.roomId ?? null, linked: !stale && storedRoomWasLinked(stored) };
   }
   const everConnectedRoomRef = useRef<string | null>(resumedLinked.current.linked ? resumedLinked.current.roomId : null);
   const everConnectedRef = useRef(resumedLinked.current.linked);
@@ -533,20 +619,28 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }, [panelMode, session.roomId, session.partnerConnecting]);
   /* --- panel mode sync --- */
   useEffect(() => {
-    if (landingInvitation.isPreview && !session.partnerConnected && !session.partnerConnecting) {
-      setPanelMode('idle');
-      return;
-    }
     if (session.roomId !== everConnectedRoomRef.current) {
       everConnectedRoomRef.current = session.roomId;
       everConnectedRef.current = false;
       creatorLeftConnectingRef.current = false;
     }
-    if (session.partnerConnected) {
+    if (partnerLinkHealthy) {
       everConnectedRef.current = true;
       creatorLeftConnectingRef.current = false;
     }
-    if (session.partnerConnected) setPanelMode('connected');
+    // A SETTLED room is never re-derived away while its seat exists. Drops,
+    // stalls, reseats, grace windows and renegotiation are recoverable states
+    // the room itself narrates (canonical header state, banner, composer
+    // queue hint) — bouncing the panel unmounts the composer mid-keystroke,
+    // and the durable outbox exists precisely so writing continues through
+    // recovery. Every intentional exit (Disconnect, room closed, leaveView)
+    // clears the seat first, so this pin never fights the user.
+    if (session.roomId && panelMode === 'connected') return;
+    if (landingInvitation.isPreview && !partnerLinkHealthy && !session.partnerConnecting) {
+      setPanelMode('idle');
+      return;
+    }
+    if (partnerLinkHealthy) setPanelMode('connected');
     // Multi-device room (3+ members): this device is SEATED — the room is
     // real even before a personal WebRTC link opens (link-on-demand means a
     // member may hold NO link). Hiding behind "connecting" would strand
@@ -564,12 +658,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // in the room so the reconnect banner + retry live where the transfer
     // was, instead of bouncing the creator back to the pairing screen and
     // hiding the in-flight messages.
-    else if (session.roomId && session.connectionType === 'disconnected') setPanelMode('connected');
+    else if (session.roomId && roomConnection.state === 'offline-terminal') setPanelMode('connected');
     else if (session.roomId && session.isCreator) setPanelMode('sending');
     else if (session.roomId && !session.isCreator) setPanelMode(p => (p === 'connecting' ? 'connecting' : 'receiving'));
     else if (session.pendingRoomId) setPanelMode('sending');
     else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
-  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnected, session.partnerConnecting, session.connectionType, landingInvitation.isPreview]);
+  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
 
   /* --- tab status light (pill favicon + live title, room UI only) ---
      `connected` panel = the room UI is on screen. Landing, pairing and
@@ -585,35 +679,44 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       connected: partnerLinkHealthy,
       // Amber covers both first handshake and stall/recovery — neither is
       // the user's fault, and neither is a red "problem".
-      connecting: session.connectionType === 'connecting' || session.connectionType === 'establishing' || (session.roomId !== null && !partnerLinkHealthy && session.connectionType !== 'disconnected'),
+      connecting: session.roomId !== null && roomConnection.state !== 'live' && roomConnection.state !== 'offline-terminal' && roomConnection.state !== 'idle',
       partnerName: session.partnerName,
       unread: 0, // future: unread count when the tab is hidden
     });
-  }, [roomViewMounted, partnerLinkHealthy, session.connectionType, session.partnerName, session.roomId]);
+  }, [roomViewMounted, partnerLinkHealthy, roomConnection.state, session.partnerName, session.roomId]);
 
   // The QR overlay is a pairing tool — the moment the partner is actually
   // connected it has done its job. Close it automatically so the user never
   // has to dismiss it themselves while the room is already taking over.
   useEffect(() => {
-    if (session.partnerConnected && !qrDismissedForRoomRef.current) {
+    if (partnerLinkHealthy && !qrDismissedForRoomRef.current) {
       qrDismissedForRoomRef.current = session.roomId;
       setShowQROverlay(false);
     }
-  }, [session.partnerConnected, session.roomId]);
-  // One celebration per room, at the true channel-open moment. Once it has
-  // played, reconnects and drops never replay it — the room's own banner
-  // owns those stories.
+  }, [partnerLinkHealthy, session.roomId]);
+  // One celebration per room PER BROWSER, at the true channel-open moment.
+  // The page-lifetime ref alone replayed the beat on every reload; the
+  // durable record (localStorage) is what makes restore silent. Reconnects
+  // and drops never replay it — the room's own banner owns those stories.
   useEffect(() => {
-    if (!session.partnerConnected || !session.roomId) return;
+    if (!partnerLinkHealthy || !session.roomId) return;
     if (celebratedRoomRef.current === session.roomId) return;
     celebratedRoomRef.current = session.roomId;
+    if (wasRoomCelebrated(session.roomId)) return;
+    // Mark before playing: the moment is at-most-once, so even an
+    // interrupted beat never earns a replay.
+    markRoomCelebrated(session.roomId);
+    // A room that was already linked when this page loaded had its
+    // first-pairing moment in an earlier visit (or in a build that
+    // pre-dates the record) — restoring it is not a first pairing.
+    if (resumedLinked.current?.linked && resumedLinked.current.roomId === session.roomId) return;
     // The same one-off connection moment belongs to both devices.
     // Reduced motion keeps the announcement and skips the waiting scene.
     hapticSuccess();
     setCelebrateConnected(!reduceMotion);
     const timer = setTimeout(() => setCelebrateConnected(false), reduceMotion ? 0 : devBeat || 600);
     return () => { clearTimeout(timer); setCelebrateConnected(false); };
-  }, [session.partnerConnected, session.roomId, reduceMotion]);
+  }, [partnerLinkHealthy, session.roomId, reduceMotion]);
 
   // Keep panelMode honest when session flags move without a panel action:
   //  · creator: peer starts joining → handshake replaces the code screen
@@ -626,12 +729,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     if (!session.roomId) return;
     if (session.isCreator) {
       if (session.partnerConnecting && !creatorLeftConnectingRef.current) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
-      else if (!session.partnerConnected) setPanelMode(p => (p === 'connecting' ? 'sending' : p));
+      else if (!partnerLinkHealthy) setPanelMode(p => (p === 'connecting' ? 'sending' : p));
     } else {
-      const linking = session.partnerConnecting || session.connectionType === 'establishing' || session.connectionType === 'connecting';
+      const linking = session.partnerConnecting || roomConnection.state === 'connecting';
       if (linking) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
     }
-  }, [session.roomId, session.isCreator, session.partnerConnected, session.partnerConnecting, session.connectionType]);
+  }, [session.roomId, session.isCreator, partnerLinkHealthy, session.partnerConnecting, roomConnection.state]);
 
   // Focus traps for QR overlays
   const qrScanTrapRef = useFocusTrap(showQRScan, () => setShowQRScan(false), () => {
@@ -682,8 +785,29 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // the user chose next — the F25 cancel→receive→join probe showed it eat a
   // valid join outright. A ref closes the same-tick window.
   const creatingRef = useRef(false);
+  const taskOpenerRef = useRef<TaskOpener | null>(null);
+  const restoreTaskOpenerRef = useRef<TaskOpener | null>(null);
+
+  // Pairing and connecting screens replace the landing control that opened
+  // them, so the focus trap pattern cannot discover that control on Cancel.
+  // Capture it on entry and restore it after the landing screen remounts.
+  useEffect(() => {
+    if (panelMode !== 'idle' || !restoreTaskOpenerRef.current) return;
+    const opener = restoreTaskOpenerRef.current;
+    restoreTaskOpenerRef.current = null;
+    const raf = requestAnimationFrame(() => {
+      const remembered = opener.element;
+      const target = (remembered?.isConnected && remembered.getClientRects().length > 0 ? remembered : null) ||
+        (opener.testId && visibleByTestId(opener.testId)) ||
+        visibleByTestId(opener.fallbackTestId);
+      target?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [panelMode]);
+
   const handleSend = useCallback(async () => {
     if (creatingRef.current || isCreating) return;
+    taskOpenerRef.current = captureTaskOpener('home-send');
     creatingRef.current = true;
     productEvent('product.first_interaction');
     productEvent('product.method_code'); // Send = create room → the code/QR/link path
@@ -725,6 +849,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // empty capsule — a previous attempt's in-flight or accepted state must
   // never carry over into the new one.
   const handleReceive = useCallback(() => {
+    taskOpenerRef.current = captureTaskOpener('home-receive');
     landingInvitation.cancel();
     productEvent('product.first_interaction');
     clearAcceptBeat();
@@ -828,15 +953,47 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return () => { delete w.__stCommandSend; delete w.__stCommandReceive; };
   }, [handleSend, handleReceive]);
 
-  // One-tap re-entry into the last Stay Connected room. False = the room
-  // is really gone (close/expiry) — say so instead of blinking the button.
+  // One-tap re-entry into the last Stay Connected room. The verdict is
+  // three-way: 'gone' means the server definitively rejected the room, so
+  // the card mutates into the honest answer in place (never a silent
+  // vanish); 'unreachable' means nobody could even ask — the room may well
+  // still be alive, so the card keeps its offer and says why this try
+  // failed, leaving the retry in the user's hands.
   const handleStayRejoin = useCallback(async () => {
     if (isRejoining) return;
+    // A rejoined room is a room that already existed, not a new joiner
+    // waiting on the first handshake. Prime the same “linked before” memory
+    // the stale-resume path primes, or the panel ladder strands the restored
+    // room on a connecting screen whenever the other device is still away.
+    const stay = session.lastStayRoom;
+    if (stay?.roomId && (stay.partnerName || (stay.messageCount ?? 0) > 0)) {
+      everConnectedRoomRef.current = stay.roomId;
+      everConnectedRef.current = true;
+    }
     setIsRejoining(true);
-    const ok = await rejoinStayRoom();
+    setStayUnreachable(false);
+    const verdict = await rejoinStayRoom();
     setIsRejoining(false);
-    if (!ok) setStayGone(true);
-  }, [isRejoining, rejoinStayRoom]);
+    if (verdict === 'gone') setStayGone(true);
+    else if (verdict === 'unreachable') setStayUnreachable(true);
+  }, [isRejoining, rejoinStayRoom, session.lastStayRoom]);
+
+  // Stale re-entry choice: resuming must feel exactly like the reload the
+  // room never got — the panel refs are primed BEFORE hydration so the sync
+  // effect reads the room as "already connected once" and lands on the chat,
+  // not the pairing ladder. Starting new simply lets the old credential die;
+  // the landing underneath is already the new-handoff surface.
+  const handleStaleResume = useCallback(() => {
+    const stored = loadStoredSession();
+    if (stored?.roomId && storedRoomWasLinked(stored)) {
+      everConnectedRoomRef.current = stored.roomId;
+      everConnectedRef.current = true;
+    }
+    resumeStaleRoom();
+  }, [loadStoredSession, resumeStaleRoom]);
+  const handleStaleStartNew = useCallback(() => {
+    discardStaleRoom();
+  }, [discardStaleRoom]);
 
   /* --- Esc on desktop opens the disconnect confirmation -------------------
      Only when a room is live and nothing else is open — otherwise Esc
@@ -1002,8 +1159,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     delete pending.__stHomeDropFiles;
     delete pending.__stPendingIntentText;
     clearAcceptBeat();
+    if (panelMode === 'sending' || panelMode === 'receiving' || panelMode === 'connecting') {
+      restoreTaskOpenerRef.current = taskOpenerRef.current;
+    }
     setPanelMode('idle'); abandonSession(); setCreateError(null); setIsCreating(false); setJoinError(null); setIsJoining(false);
-  }, [abandonSession, clearAcceptBeat]);
+  }, [panelMode, abandonSession, clearAcceptBeat]);
   // Dismiss the connecting overlay. The creator goes back to their pairing
   // screen (the room stays open — the peer can still connect); the joiner
   // abandons and can enter a fresh code.
@@ -1083,6 +1243,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     joinAbortRef.current++;
     clearAcceptBeat();
     setIsJoining(false);
+    restoreTaskOpenerRef.current = taskOpenerRef.current;
     setPanelMode('idle'); abandonSession(); setJoinError(null);
   }, [session.isCreator, abandonSession, clearAcceptBeat]);
 
@@ -1125,15 +1286,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const peerRows = (session.peers ?? []).filter(p => !p.isSelf);
   const hasRoster = (session.peers?.length ?? 0) > 0;
   const showRoomCount = hasRoster && peerRows.length !== 1;
-  // A relay route being available does not prove another device is reachable.
-  const roomHeaderState = roomHasReadyRecipient(session.peers ?? [], [], partnerLinkHealthy) ? 'connected'
-    : peerRows.some(peer => ['none', 'connecting', 'reconnecting'].includes(peer.link)) ? 'connecting'
-    : hasRoster || session.connectionType === 'disconnected' ? 'disconnected' : 'connecting';
+  // The desktop room header and presence dock consume the same canonical
+  // projection as the standalone room. Device tiles additionally keep their
+  // own per-device projection; one offline row never rewrites the whole room.
+  const roomHeaderState = roomConnection.state;
+  const roomHeaderLabel = t(roomConnectionLabelKey[roomHeaderState]);
   const PartnerDeviceIcon = deviceIconFor(showRoomCount ? 'group' : peerRows[0]?.platform);
-  // Presence dock data (rail): other devices only; this device is named above.
-  // Each keeps its own link state, so a multi-device room reads as tiles. The
-  // classic two-device room has no roster rows, so the connected partner
-  // becomes the single peer tile.
   const otherTiles: PresenceEntry[] = peerRows.length > 0
     ? peerRows.map(p => {
       const Icon = deviceIconFor(p.platform);
@@ -1141,17 +1299,17 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         id: p.id,
         label: p.name,
         icon: <Icon className="w-4 h-4" />,
-        state: p.link === 'connected' ? 'connected' : (p.link === 'connecting' || p.link === 'reconnecting') ? 'connecting' : 'offline',
+        state: deriveDeviceConnection(p),
       }); })
-    : !hasRoster && (session.partnerName || session.partnerConnected)
+    : !hasRoster && (session.partnerName || roomConnection.hasDestination)
       ? [{
           id: 'partner',
           label: session.partnerName ?? t('connect.otherDevice'),
           icon: <PartnerDeviceIcon className="w-4 h-4" />,
-          state: session.partnerConnected ? 'connected' as const : 'connecting' as const,
+          state: roomHeaderState,
         }]
       : [];
-  const connected = otherTiles.filter(peer => peer.state === 'connected').length;
+  const connected = roomConnection.liveCount || (roomConnection.hasLiveDestination ? 1 : 0);
   const connectedLabel = t(connected === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: connected });
   // No ambient blobs: colored blur washes were template decor. The paper
   // canvas and the tile composition carry the screen now — quiet is the
@@ -1181,6 +1339,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           reach the page every single time. */}
       <a
         href="#main-content"
+        onClick={focusMainContent}
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-apple-ink focus:px-4 focus:text-[13px] focus:font-medium focus:text-white focus:outline-none dark:focus:bg-white dark:focus:text-apple-ink"
       >
         {t('app.skip')}
@@ -1230,7 +1389,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               {t('nav.docs')}
             </a>
             <GlassCapsule label={t('nav.more')}>
-              <CommandBarChip onClick={() => { productEvent('product.diagnostics_opened'); setCmdOpen(true); }} />
+              <CommandBarChip onClick={() => { productEvent('product.diagnostics_opened'); openCommandBar(); }} />
               <LanguageMenu />
               {panelMode !== 'connected' && (
                 <IconButton3D
@@ -1298,32 +1457,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const inApp = React.useMemo(() => detectInApp(), []);
   const showInAppNotice = inApp.inApp && !inAppDismissed && (inApp.limited || inApp.ios || inApp.android);
 
-  const moreWaysNode = (
-    <section className="landing-more w-full" aria-labelledby="more-ways-title">
-      <h2 id="more-ways-title" className="st-h2">{t('home.moreWays')}</h2>
-      <div>
-              <div className="landing-shortcut w-full">
-                <IntentField
-                  onCreate={handleIntentCreate}
-                  onJoin={handleIntentJoin}
-                  busy={isCreating || isJoining}
-                />
-              </div>
-
-              {/* Recent rooms stay beside the code shortcut. Device discovery
-                  and personal tools have one home in the hero above. */}
-              <div className="landing-utilities flex w-full flex-col" data-testid="home-rows">
-                <RecentDevicesRow onOpen={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }} />
-              </div>
-
-      </div>
-    </section>
-  );
-
   const idleHeroNode = (
             // Deterministic first paint: the hero renders visible immediately;
             // only the swap-out fades. Never gate first paint on animation.
-            <motion.div key="idle" exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="landing-intro w-full max-w-[470px] lg:max-w-none mx-auto flex flex-col">
+            <m.div key="idle" exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="landing-intro w-full max-w-[470px] lg:max-w-none mx-auto flex flex-col">
               {deadLink && (
                 <div
                   data-testid="dead-link"
@@ -1406,22 +1543,170 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   unread={hop?.unread ?? 0} savedLabel={savedNavLabel}
                   onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
                   onSaved={trigger => openSaved(trigger)}
-                  onSpaces={() => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  onSpaces={(trigger) => { spaceReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
                   onSettings={() => setShowSettings(true)}
                 />
               </div>
               {/* Reading order follows the task: devices, alternate pairing,
-                  then personal tools. Marketing stays below the actions. */}
-              <div className="landing-hero-film st-hide-landscape order-5 w-full">
+                  then personal tools. Resume offers come next — ahead of the
+                  marketing film — because the returning user's unfinished
+                  business outranks a product demo, and on a phone the film
+                  is exactly what pushed "pick up where you left off" past
+                  the bottom edge of the first viewport. */}
+              <div className="landing-hero-film st-hide-landscape order-7 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
+              {/* Stale re-entry: a disconnected room from hours ago is NOT
+                  this visit's room — the user chooses. "Resume handoff"
+                  re-enters with its history; "Start new" is right beside it,
+                  equally available, and lets the old credential go. */}
+              <AnimatePresence>
+                {(() => {
+                  if (!staleRoom) return null;
+                  // Same honest facts the stay card shows: who, how much
+                  // history, when — nothing fabricated.
+                  const facts: string[] = [];
+                  if (staleRoom.linked) {
+                    if (staleRoom.partnerName) facts.push(staleRoom.partnerName);
+                    if (staleRoom.messageCount > 0) {
+                      facts.push(t('stay.rejoinMsgs', { n: fmtNumber(lang, staleRoom.messageCount) }));
+                    }
+                    if (typeof staleRoom.lastActiveAt === 'number') {
+                      const d = new Date(staleRoom.lastActiveAt);
+                      const today = new Date();
+                      const isToday = d.toDateString() === today.toDateString();
+                      const isYesterday = new Date(today.getTime() - 86_400_000).toDateString() === d.toDateString();
+                      facts.push(isToday ? t('time.today')
+                        : isYesterday ? t('time.yesterday')
+                        : fmtShortDate(lang, d));
+                    }
+                  }
+                  return (
+                    <m.div
+                      key="stale-room-offer"
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 4 }}
+                      transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
+                      className="order-5 mt-5 w-full"
+                    >
+                      <div
+                        data-testid="stale-room-offer"
+                        className="w-full rounded-[16px] st-card px-3.5 py-3"
+                      >
+                        <div className="flex items-center gap-3.5">
+                          <span className="shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
+                            <Clock3 className="w-4 h-4" strokeWidth={2} />
+                          </span>
+                          <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
+                            <span className="text-[13px] font-medium text-apple-ink dark:text-white">
+                              {t('stale.title')}
+                            </span>
+                            {facts.length > 0 ? (
+                              <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 min-w-0">
+                                {facts.map((f, i) => (
+                                  <span key={i} className="flex items-center gap-1.5 min-w-0">
+                                    {i > 0 && <span className="opacity-50" aria-hidden>·</span>}
+                                    <span className="truncate">{f}</span>
+                                  </span>
+                                ))}
+                              </span>
+                            ) : (
+                              <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 truncate">
+                                {t('stale.unlinked')}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <div className="mt-2.5 flex items-center gap-2">
+                          <TactileButton
+                            variant="primary"
+                            size="md"
+                            data-testid="stale-resume"
+                            onClick={handleStaleResume}
+                          >
+                            {t('stale.resume')}
+                          </TactileButton>
+                          <TactileButton
+                            variant="ghost"
+                            size="md"
+                            data-testid="stale-start-new"
+                            onClick={handleStaleStartNew}
+                          >
+                            {t('stale.startNew')}
+                          </TactileButton>
+                        </div>
+                      </div>
+                    </m.div>
+                  );
+                })()}
+              </AnimatePresence>
               {/* Stay Connected re-entry: the room this device promised to
                   keep alive is one tap away — history included. Only shown
                   when idle AND not currently seated elsewhere. */}
               <AnimatePresence>
                 {(() => {
                   const stay = session.lastStayRoom;
-                  if (!stay || stayGone) return null;
+                  // The rejoin came back with the server's definitive NO:
+                  // the room is gone and the credential is already destroyed.
+                  // The card does not vanish — it becomes the answer, in the
+                  // exact spot the user just tapped, with the one way forward
+                  // (a fresh room) beside a quiet dismissal.
+                  if (stayGone) {
+                    return (
+                      <m.div
+                        key="stay-gone"
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: 4 }}
+                        transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
+                        className="order-6 mt-5 w-full"
+                      >
+                        <div
+                          data-testid="stay-gone"
+                          role="status"
+                          className="w-full rounded-[16px] st-card px-3.5 py-3"
+                        >
+                          <div className="flex items-center gap-3.5">
+                            <span className="shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
+                              <LogOut className="w-4 h-4" strokeWidth={2} />
+                            </span>
+                            <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
+                              <span className="text-[13px] font-medium text-apple-ink dark:text-white">
+                                {t('stay.goneTitle')}
+                              </span>
+                              <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65">
+                                {t('stay.goneBody')}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setStayGone(false)}
+                              aria-label={t('pair.dismiss')}
+                              data-testid="stay-gone-dismiss"
+                              className="shrink-0 w-11 h-11 -mr-1.5 rounded-full flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:text-white/65 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                            >
+                              <AlloSymbol name="close" size={16} />
+                            </button>
+                          </div>
+                          <div className="mt-2.5 flex items-center gap-2">
+                            <TactileButton
+                              variant="primary"
+                              size="md"
+                              data-testid="stay-gone-new"
+                              onClick={() => { setStayGone(false); void handleSend(); }}
+                            >
+                              {t('stay.goneAction')}
+                            </TactileButton>
+                          </div>
+                        </div>
+                      </m.div>
+                    );
+                  }
+                  if (!stay) return null;
+                  // The stale-room offer above already presents THIS room as a
+                  // choice — two cards for one room would argue with each other.
+                  if (staleRoom && stay.roomId === staleRoom.roomId) return null;
                   // The card earns trust by showing real, local facts: who
                   // this room was with, how much history it holds, and when
                   // it was last used. Nothing here is fabricated.
@@ -1440,13 +1725,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       : fmtShortDate(lang, d));
                   }
                   return (
-                    <motion.div
+                    <m.div
                       key="stay-rejoin"
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 4 }}
                       transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
-                      className="order-8 mt-5 w-full"
+                      className="order-6 mt-5 w-full"
                     >
                       <button
                         type="button"
@@ -1456,15 +1741,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                         className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card hover:border-apple-ink-muted/45 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
                       >
                         <span className="relative shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
-                          {/* Live pulse: this room is still breathing upstream. */}
-                          <span className="absolute inset-0 rounded-full bg-ember/20 dark:bg-azure-400/20 st-halo-ring motion-reduce:animate-none" />
+                          {/* No live pulse here: this card is a local recovery
+                              offer, and only the server can prove the room is
+                              still available. The tap itself performs that check. */}
                           <InfinityIcon className="relative w-4 h-4" strokeWidth={2} />
                         </span>
                         <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
                           <span className="text-[13px] font-medium text-apple-ink dark:text-white">
                             {isRejoining ? t('stay.rejoining') : t('stay.rejoinTitle')}
                           </span>
-                          {facts.length > 0 ? (
+                          {stayUnreachable ? (
+                            /* The ask never reached the server, so the room may
+                               still be alive — the offer stays, and this line is
+                               why the last tap did nothing. Tapping again retries. */
+                            <span data-testid="stay-rejoin-error" role="status" className="text-[13px] font-medium text-status-danger truncate">
+                              {t('stay.unreachable')}
+                            </span>
+                          ) : facts.length > 0 ? (
                             <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 min-w-0">
                               {facts.map((f, i) => (
                                 <span key={i} className="flex items-center gap-1.5 min-w-0">
@@ -1486,7 +1779,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             buttons rather than one thing you tap. */}
                         <ArrowRightLeft className="shrink-0 w-4 h-4 text-apple-ink-muted dark:text-white/65 group-hover:text-ember dark:group-hover:text-azure-400 transition-colors duration-200" aria-hidden />
                       </button>
-                    </motion.div>
+                    </m.div>
                   );
                 })()}
               </AnimatePresence>
@@ -1503,7 +1796,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   {createError.text}
                 </SystemAlert>
               )}
-            </motion.div>
+            </m.div>
   );
 
   /* The connect moment's success word says HOW the devices reached each
@@ -1539,46 +1832,50 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
           {/* ── SENDING: the code hand-over (§18, P3) ─────────────── */}
           {panelMode === 'sending' && (
-            <motion.div key="sending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <SendScreen
-                secret={session.secret}
-                createdAt={session.createdAt}
-                isCreating={isCreating}
-                error={createError}
-                partnerConnecting={session.partnerConnecting}
-                onRefreshCode={refreshCode}
-                onRetry={handleSend}
-                onNewCode={handleSend}
-                onCopyCode={copyCode}
-                shareUrl={shareUrl}
-                onShareLink={shareLink}
-              />
-            </motion.div>
+            <m.div key="sending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
+              <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
+                <SendScreen
+                  secret={session.secret}
+                  createdAt={session.createdAt}
+                  isCreating={isCreating}
+                  error={createError}
+                  partnerConnecting={session.partnerConnecting}
+                  onRefreshCode={refreshCode}
+                  onRetry={handleSend}
+                  onNewCode={handleSend}
+                  onCopyCode={copyCode}
+                  shareUrl={shareUrl}
+                  onShareLink={shareLink}
+                />
+              </Suspense>
+            </m.div>
           )}
 
           {/* ── RECEIVING: flat code entry (§18, P3) ─────────────── */}
           {panelMode === 'receiving' && (
-            <motion.div key="receiving" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <ReceiveScreen
-                onComplete={handleCodeComplete}
-                isJoining={isJoining}
-                error={receiveError}
-                accepted={codeAccepted}
-                onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
-              />
-            </motion.div>
+            <m.div key="receiving" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
+              <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
+                <ReceiveScreen
+                  onComplete={handleCodeComplete}
+                  isJoining={isJoining}
+                  error={receiveError}
+                  accepted={codeAccepted}
+                  onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
+                />
+              </Suspense>
+            </m.div>
           )}
 
           {/* ── CONNECTING: code accepted, channel opening ────────── */}
           {panelMode === 'connecting' && (
-            <motion.div key="connecting" data-testid="connecting-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="max-w-md mx-auto text-center">
+            <m.div key="connecting" data-testid="connecting-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="max-w-md mx-auto text-center">
               <div className="flex flex-col items-center py-6">
                 {/* The handshake IS the connecting screen — and the first
                     beat of it is watched here on the joiner side, including
                     the moment the tiles settle into the room's own pair
                     visual (same tiles, same gap, same story). */}
                 <ConnectHandshake route={connectRoute}
-                  phase={session.partnerConnected ? 'connected' : 'connecting'}
+                  phase={partnerLinkHealthy ? 'connected' : 'connecting'}
                   localIcon={isMobileDevice ? 'phone' : 'monitor'}
                   partnerName={session.partnerName}
                 />
@@ -1609,12 +1906,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <AlloSymbol name="close" size={14} /> {t('cancel')}
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {/* ── CONNECTED: device pair + ready to transfer ───────── */}
           {panelMode === 'connected' && !celebrateConnected && (
-            <motion.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: EASE }} className="max-w-md 2xl:max-w-lg mx-auto w-full">
+            <m.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: EASE }} className="max-w-md 2xl:max-w-lg mx-auto w-full">
               {/* Desktop connected rail — decluttered. The room header already
                   carries identity (this ⇄ partner + live status) and the room
                   itself is the product; this rail keeps only what the header
@@ -1683,6 +1980,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <PresenceDock
                 className="mb-4 px-1"
                 title={otherTiles.map(peer => peer.label).join(' · ')}
+                subtitle={roomHeaderLabel}
                 entries={otherTiles}
               />
 
@@ -1717,7 +2015,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               </div>
               {/* A quiet action; the confirmation sheet protects the room. */}
               <button type="button" onClick={() => setConfirmDisconnect(true)} data-testid="end-session" className="press mt-3 min-h-11 px-3 text-[13px] text-apple-ink-muted hover:text-status-danger dark:text-white/60">{t('common.disconnect')}</button>
-            </motion.div>
+            </m.div>
           )}
           {/* ── CONNECTED: the payoff beat — the handshake the user just
               watched completes, visibly, before the room takes over. Same
@@ -1725,7 +2023,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               workspace arrives. Reduced-motion users skip the wait (the
               beat is a reveal, not information). */}
           {panelMode === 'connected' && celebrateConnected && (
-            <motion.div
+            <m.div
               key="connected-celebrate"
               data-testid="connected-celebration"
               initial={{ opacity: 1 }}
@@ -1741,89 +2039,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   partnerName={session.partnerName}
                 />
               </div>
-            </motion.div>
+            </m.div>
           )}
     </AnimatePresence>
     </div>
   );
-  const footerNode = (
-    <footer data-testid="landing-footer" className="shrink-0 mt-4 border-t border-black/[0.06] px-6 pt-8 pb-[max(env(safe-area-inset-bottom),24px)] dark:border-white/[0.08] sm:pt-10 sm:pb-8 lg:px-8 2xl:px-12">
-      {/* The front door's footer (DESIGN.md §20d): text links only. No icon
-          row, no social buttons, no marketing band. Every link keeps a 44px
-          hit area even though the label is 13px — that is what closes B20.
-
-          Two things changed in this pass: the container is now the same
-          1200px / px-8 column as the header and the hero (it was px-6 of a
-          6xl box, so the brand sat ~80px left of everything above it), and
-          the link row is a real <nav> with a name that describes it — it
-          used to be labelled with the footer.language string, which told a
-          screen reader the wrong thing about the links inside it. */}
-      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-8">
-        <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between sm:gap-10">
-          <div className="flex min-w-0 flex-col gap-3">
-            <BrandLockup className="self-start" />
-            <p className="max-w-[34ch] text-[13px] font-normal leading-relaxed text-apple-ink-muted dark:text-white/65">
-              {t('footer.trust')}
-            </p>
-            {/* The one line that answers "will this work on MY things?"
-                without a support page. Same dot + wording as the long-form
-                footer, so the two footers describe one product. */}
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] font-normal text-apple-ink-muted dark:text-white/65">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-success" aria-hidden />
-              iPhone · Android · Windows · macOS · Linux
-            </p>
-          </div>
-          {/* A two-column phone grid gives translated labels room to wrap
-              without squeezing targets. Desktop links form a quiet group. */}
-          <nav aria-label={t('footer.read')} className="grid w-full grid-cols-2 gap-x-6 sm:flex sm:w-auto sm:max-w-[55%] sm:flex-wrap sm:justify-end sm:gap-x-6">
-            {[
-              { label: t('nav.docs'), href: '/docs' },
-              { label: t('nav.guides'), href: '/guides' },
-              { label: t('nav.about'), href: '/about' },
-              { label: t('nav.privacy'), href: '/privacy' },
-              { label: t('nav.terms'), href: '/terms' },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-apple-ink-muted decoration-[1px] underline-offset-[5px] transition-colors hover:text-apple-ink hover:underline dark:text-white/60 dark:hover:text-white"
-              >
-                <span className="min-w-0 break-words [hyphens:auto]">{item.label}</span>
-              </a>
-            ))}
-          </nav>
-        </div>
-        {/* Let the utility row wrap naturally; never compress its targets. */}
-        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-t border-black/[0.05] pt-4 dark:border-white/[0.06]">
-          <div className="flex flex-wrap items-center gap-x-5">
-            {/* The current language, named, opening the same sheet the header
-                uses — so a visitor never has to hunt for the switcher. */}
-            <span className="inline-flex min-h-[44px] items-center">
-              <LanguageMenu inline />
-            </span>
-            {/* The maker sits with the language control, not across the row
-                with the copyright: both are "who and how you read this
-                page", and the © line stays alone on the right instead of
-                balancing a face against a paragraph. */}
-            <XProfileLink />
-            {/* Only renders when the browser can truly install in one tap,
-                so it is a real option rather than a permanent teaser. */}
-            <InstallLink />
-          </div>
-          <span className="flex shrink-0 items-center gap-3">
-            <span className="text-[12px] font-medium leading-none text-apple-ink-muted dark:text-white/70">
-              © {new Date().getFullYear()} ShareTexts
-            </span>
-          </span>
-        </div>
-      </div>
-    </footer>
-  );
 
   /* The compact footer for APP surfaces (desktop room left panel, pairing,
       mobile single-screen): one quiet line — brand · links · X. The grouped
-      landing footer below would eat a third of the room rail and read as
-      marketing inside a tool; app surfaces keep the one-band footer. */
+      landing footer would eat a third of the room rail and read as marketing
+      inside a tool; app surfaces keep the one-band footer. */
   const compactFooterNode = (
     <footer className="shrink-0 border-t border-apple-divider/60 px-5 pt-3 pb-[max(env(safe-area-inset-bottom),16px)] dark:border-white/[0.06] sm:px-6 sm:pb-3 lg:px-8">
       {/* Two tidy rows on a phone (brand + X, then the links) instead of one
@@ -1850,7 +2075,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const homeDropVeil = (
     <AnimatePresence>
       {homeDrop && panelMode === 'idle' && (
-        <motion.div
+        <m.div
           key="home-drop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -1862,7 +2087,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           <div className="flex flex-col items-center gap-3 px-10 py-8 rounded-[24px] border-2 border-dashed border-ember/50 dark:border-azure-400/50">
             <p className="text-[17px] font-normal text-apple-ink dark:text-white">{t('drop.send')}</p>
           </div>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );
@@ -1930,14 +2155,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <ArrowRightLeft className="w-3.5 h-3.5 shrink-0 text-apple-ink-muted dark:text-white/65" />
               <span className={cn(
                 "relative flex items-center justify-center w-7 h-7 rounded-[8px] shrink-0 transition-colors",
-                roomHeaderState === 'disconnected'
-                  ? "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
-                  : roomHeaderState === 'connecting'
-                    ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
-                    : "bg-status-success/10 border border-status-success/20 text-status-success"
+                roomHeaderState === 'offline-terminal'
+                  ? "bg-status-warning/10 border border-status-warning/25 text-status-warning"
+                  : roomHeaderState === 'live'
+                    ? "bg-status-success/10 border border-status-success/20 text-status-success"
+                    : "bg-black/[0.05] dark:bg-white/[0.06] border border-apple-divider/40 dark:border-white/[0.08] text-apple-ink-muted dark:text-white/65"
               )}>
-                {roomHeaderState === 'connecting' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-warning/20 st-halo-ring" />}
-                {roomHeaderState === 'connected' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
+                {(roomHeaderState === 'connecting' || roomHeaderState === 'reconnecting') && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-focus/15 st-halo-ring" />}
+                {roomHeaderState === 'live' && <span aria-hidden className="absolute inset-0 rounded-[8px] bg-status-success/20 st-halo-ring" />}
                 <PartnerDeviceIcon className="relative w-4 h-4" />
               </span>
               <span className="hidden md:flex flex-col leading-tight min-w-0">
@@ -1949,22 +2174,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     ? connectedLabel
                     : (peerRows[0]?.name || session.partnerName || t('chat.pairedDevice'))}
                 </span>
-                {!showRoomCount && (
-                <span key="conn-word" className={cn("text-[12px] font-medium", roomHeaderState === 'connected' ? "text-status-success-ink dark:text-status-success-ink-dark" : "text-status-warning-ink dark:text-status-warning-ink-dark")}>
-                  {roomHeaderState === 'disconnected'
-                    ? t('chat.offline')
-                    : roomHeaderState === 'connecting'
-                      ? t('chat.reconnecting')
-                      : session.connectionType === 'direct' || session.connectionType === 'local'
-                        ? t('chat.directBadge')
-                        : session.connectionType === 'relay'
-                          ? t('conn.relay')
-                          : t('common.connected')}
+                <span key="conn-word" title={roomHeaderLabel} className={cn("inline-block w-[14ch] truncate text-[12px] font-medium", roomConnectionTextClass[roomHeaderState])}>
+                  {roomHeaderLabel}
                 </span>
-                )}
               </span>
               <span className="md:hidden w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" aria-hidden>
-                <span className={cn("block w-1.5 h-1.5 rounded-full", roomHeaderState === 'connected' ? "bg-status-success animate-pulse" : "bg-status-warning")} />
+                <span className={cn("block w-1.5 h-1.5 rounded-full", roomConnectionDotClass[roomHeaderState])} />
               </span>
               <StayBadge />
             </>
@@ -2024,7 +2239,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           </Suspense>
         ) : (
           <AnimatePresence mode="wait">
-            <motion.div
+            <m.div
               key={panelMode}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -2129,7 +2344,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </div>
                 </div>
               )}
-            </motion.div>
+            </m.div>
           </AnimatePresence>
         )}
       </div>
@@ -2156,6 +2371,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       {headerNode}
       <main
         id="main-content"
+        tabIndex={-1}
         className="relative z-10 flex flex-col"
       >
         {hasMultiple && <RoomRail className="mx-auto w-full max-w-md px-6 py-4" />}
@@ -2173,17 +2389,26 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 Keep the same source order as the phone, not a CSS reorder. */}
             <div className="w-full min-w-0">{idleHeroNode}</div>
           </div>
-          <LandingActivity />
-          <ThreeThings />
-          <BrowserCompatibility />
-          {moreWaysNode}
-          <LandingFaq />
+          {showLandingBelowFold && (
+            <Suspense fallback={null}>
+              <LandingBelowFold
+                onCreate={handleIntentCreate}
+                onJoin={handleIntentJoin}
+                busy={isCreating || isJoining}
+                onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+              />
+            </Suspense>
+          )}
           {/* No repeat CTA down here. The hero already owns Send / Receive,
               and a second pair at the foot of the page made the same two
               decisions twice — the thing people kept asking was which one
               was "the" button. */}
         </div>
-        {footerNode}
+        {showLandingBelowFold && (
+          <Suspense fallback={null}>
+            <LandingBelowFoldFooter />
+          </Suspense>
+        )}
       </main>
     </div>
   );
@@ -2191,8 +2416,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   /* ---------------------------------------------------------------- */
   /*  RENDER                                                          */
   /* ---------------------------------------------------------------- */
-  if (spaceLoadError && (spaceSheet === 'create' || spaceSheet === 'join')) throw spaceLoadError.error;
-
   return (
     <div
       data-install-idle={panelMode === 'idle' && !homeDrop ? 'true' : 'false'}
@@ -2212,17 +2435,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           boolean, so the command palette could open on top of the Nearby
           sheet (two live dialogs, two Escape handlers, an ambiguous tab
           order). Opening any of them now closes the others. */}
+      {commandBarMounted && (
       <Suspense fallback={null}>
         <CommandBar
           open={cmdOpen}
           onOpenChange={(open) => {
-            if (open) { setSpaceSheet(null); setNearbySheet(false); setShowQRScan(false); }
-            setCmdOpen(open);
+            if (open) openCommandBar();
+            else setCmdOpen(false);
           }}
-          onSpace={(which) => { setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
+          onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
+          onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
+          onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
+          onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
+          composerAvailable={panelMode === 'connected' && !celebrateConnected}
         />
       </Suspense>
+      )}
       {/* Only the ACTIVE layout is mounted — the other branch stays unmounted
           so components (ChatView, composer, pairing input) exist exactly once
           in the DOM instead of twice with one hidden copy. */}
@@ -2289,6 +2518,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     right under the header on every phone height. */}
                 <div
                   id="main-content"
+                  tabIndex={-1}
                   className={`flex-1 flex flex-col justify-start px-5 sm:px-6 pb-8 min-h-0 ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-8'}`}
                 >
                   {hasMultiple && <RoomRail className="mb-5" />}
@@ -2297,16 +2527,25 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </ScreenStack>
                   {panelMode === 'idle' && (
                     <div className="w-full">
-                      <LandingActivity />
-                      <ThreeThings />
-                      <BrowserCompatibility />
-                      {moreWaysNode}
-                      <LandingFaq />
+                      {showLandingBelowFold && (
+                        <Suspense fallback={null}>
+                          <LandingBelowFold
+                            onCreate={handleIntentCreate}
+                            onJoin={handleIntentJoin}
+                            busy={isCreating || isJoining}
+                            onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+                          />
+                        </Suspense>
+                      )}
                     </div>
                   )}
                 </div>
               </div>
-              {panelMode === 'idle' && footerNode}
+              {panelMode === 'idle' && showLandingBelowFold && (
+                <Suspense fallback={null}>
+                  <LandingBelowFoldFooter />
+                </Suspense>
+              )}
             </div>
           </div>
         )
@@ -2314,8 +2553,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       {/* QR scan overlay (for receiving) */}
       <AnimatePresence>
         {showQRScan && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-4" onClick={() => setShowQRScan(false)}>
-            <motion.div ref={qrScanTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[360px] bg-white dark:bg-surface-dark rounded-[24px] p-6 shadow-2xl relative" role="dialog" aria-modal="true" aria-label={t('receive.scan')}>
+          <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-4" onClick={() => setShowQRScan(false)}>
+            <m.div ref={qrScanTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[360px] bg-white dark:bg-surface-dark rounded-[24px] p-6 shadow-2xl relative" role="dialog" aria-modal="true" aria-label={t('receive.scan')}>
               <button onClick={() => setShowQRScan(false)} className="absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-full bg-apple-parchment dark:bg-white/5 flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:hover:text-white transition-colors z-10" aria-label={t('common.close')}><AlloSymbol name="close" size={16} /></button>
               <kbd aria-hidden="true" className="hidden sm:inline absolute top-5 right-16 px-1.5 py-0.5 rounded-[8px] border border-apple-divider dark:border-white/10 bg-white/60 dark:bg-white/5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
               <h3 className="text-[16px] font-medium text-apple-ink dark:text-white mb-2">{t('qr.scan.title')}</h3>
@@ -2341,15 +2580,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               >
                 {t('qr.scan.typeCode')}
               </button>
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
       {/* QR display overlay (for sending) */}
       <AnimatePresence>
         {showQROverlay && session.roomId && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-6" onClick={() => setShowQROverlay(false)}>
-            <motion.div ref={qrDisplayTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[340px] bg-apple-canvas dark:bg-surface-dark rounded-[24px] p-6 pt-14 shadow-2xl text-center relative border border-apple-divider/50 dark:border-white/[0.08]" role="dialog" aria-modal="true" aria-label={t('qr.display.title')}>
+          <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-6" onClick={() => setShowQROverlay(false)}>
+            <m.div ref={qrDisplayTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[340px] bg-apple-canvas dark:bg-surface-dark rounded-[24px] p-6 pt-14 shadow-2xl text-center relative border border-apple-divider/50 dark:border-white/[0.08]" role="dialog" aria-modal="true" aria-label={t('qr.display.title')}>
               {/* pt-14 reserves the top strip for the absolutely-positioned
                   close/Esc controls — instruction text can never run under
                   them again. */}
@@ -2387,12 +2626,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 /></Suspense>
               </div>
               <button onClick={() => setShowQROverlay(false)} className="w-full mt-2 py-2.5 min-h-[44px] rounded-full text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors">{t('qr.close')}</button>
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
       {/* Settings — theme, language, saved items, stay connected, reconnection. */}
-      <Suspense fallback={null}><IncomingFileOffer /></Suspense>
+      {incomingOfferMounted && <Suspense fallback={null}><IncomingFileOffer /></Suspense>}
+      {quickShareIncomingMounted && <Suspense fallback={null}><QuickShareIncoming /></Suspense>}
+      {settingsMounted && (
       <Suspense fallback={null}>
       <SettingsOverlay
         open={showSettings}
@@ -2401,6 +2642,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         onOpenSaved={() => { setSettingsEditName(false); openSaved(); }}
       />
       </Suspense>
+      )}
       {hopMounted && (
         <Suspense fallback={null}>
           <HopSheet
@@ -2415,9 +2657,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         </Suspense>
       )}
       {/* The ONE Saved Items library — landing header and settings both open it. */}
+      {savedMounted && (
       <Suspense fallback={null}>
         <SavedItemsOverlay open={showSaved} onClose={() => setShowSaved(false)} returnFocusTo={() => savedReturnFocusRef.current} />
       </Suspense>
+      )}
       {/* More — the phone header's overflow (§18). A sheet on phones, and the
           same rows on a desktop popover-sized sheet; every destination the
           capsule can't hold without becoming a toolbar. */}
@@ -2436,7 +2680,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               undifferentiated stack of eight. The split needs no words, so
               it survives every one of the nine locales unchanged. */}
           <ListRow title={t('nav.saved')} leading={<Bookmark className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => { setShowMore(false); openSaved(moreTriggerRef.current); }} testId="more-saved" />
-          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={() => { setShowMore(false); setCmdOpen(true); }} testId="more-search" />
+          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={openCommandBar} testId="more-search" />
           {/* aria-current marks where you already are, so the menu answers
               "which page is this?" without a visual badge. */}
           <ListRow title={t('nav.docs')} href="/docs" current={here === '/docs'} leading={<BookOpen className="h-4 w-4" strokeWidth={1.6} aria-hidden />} />
@@ -2473,7 +2717,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       </OverlaySheet>
       {/* Temporary Space chooser — the two verbs and the recents that used to
           live in the hero, one level down. */}
-      <OverlaySheet open={spaceSheet === 'choose'} onClose={() => setSpaceSheet(null)} label={t('space.entryTitle')} labelledBy="space-sheet-title" maxWidth={420} testId="space-sheet">
+      <OverlaySheet open={spaceSheet === 'choose'} onClose={() => setSpaceSheet(null)} label={t('space.entryTitle')} labelledBy="space-sheet-title" maxWidth={420} testId="space-sheet" returnFocusTo={spaceReturnFocus}>
         <div className="flex flex-col">
           {/* Every sheet says what it is. This one used to start straight into
               two rows under a floating ✕, which read as a stray popover. */}
@@ -2486,22 +2730,24 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             <ListRow
               key={r.spaceId}
               title={r.name}
-              subtitle={t('space.closesIn', { time: remainingShortOf(r.expiresAt - nowTick) })}
+              subtitle={t('space.closesIn', { time: remainingShortOf(r.expiresAt - nowTick, lang) })}
               leading={<Clock3 className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
               onClick={() => { window.location.href = `/space/${r.spaceId}`; }}
             />
           ))}
         </div>
       </OverlaySheet>
-      {spaceForms && <>
-        <spaceForms.SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} />
-        <spaceForms.SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} />
-      </>}
+      {spaceFlowMounted && (
+      <Suspense fallback={null}>
+        <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} returnFocusTo={spaceReturnFocus} />
+        <SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} returnFocusTo={spaceReturnFocus} />
+      </Suspense>
+      )}
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <ConfirmSheet
         open={confirmDisconnect}
         title={t('common.disconnect')}
-        body={t('end.body')}
+        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : t('end.body')}
         confirmLabel={t('common.disconnect')}
         cancelLabel={t('cancel')}
         onConfirm={() => { setConfirmDisconnect(false); handleDisconnect(); }}

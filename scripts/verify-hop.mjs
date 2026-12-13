@@ -353,8 +353,11 @@ try {
   ok((await C.getByTestId('hop-room-offer').count()) === 0, 'a room that has carried nothing does not ask to be kept');
   const R1 = `room first ${Date.now()}`;
   await sendMessage(C, R1);
+  // A composed message is a LOCAL fact — it proves nothing about the other
+  // device. The offer must stay quiet until the arrival receipt comes back.
+  ok((await C.getByTestId('hop-room-offer').count()) === 0, 'a message that has only been sent locally does not ask to be kept yet');
   await waitForText(D, R1, 20_000);
-  ok(await until(async () => (await C.getByTestId('hop-room-offer').count()) === 1, 10_000), 'after the first item arrives, the room offers to keep the devices linked');
+  ok(await until(async () => (await C.getByTestId('hop-room-offer').count()) === 1, 10_000), 'once the arrival receipt returns, the room offers to keep the devices linked');
   await C.getByTestId('hop-room-keep').click();
   ok(await until(async () => (await D.getByTestId('hop-room-incoming').count()) === 1, 30_000), 'the other device is asked, over the room, without scanning anything');
   ok((await view(D)) === null, 'and nothing links until that device agrees');

@@ -1,0 +1,11 @@
+Production route spot check - 12 December 2026 (before this branch deploys)
+/iphone-to-windows: HTTP 200; fetched bytes 11469; title: How to send files from iPhone to Windows in a browser
+/windows-to-iphone: HTTP 200; fetched bytes 11237; title: How to send files from Windows to iPhone in a browser
+/android-to-iphone: HTTP 200; fetched bytes 11734; title: How to send files from Android to iPhone without a cable
+/android-to-mac: HTTP 200; fetched bytes 11595; title: How to send files from Android to Mac without a cable
+/android-to-linux: HTTP 200; fetched bytes 11333; title: How to send files from Android to Linux in a browser
+/phone-to-laptop-without-cable: HTTP 200; fetched bytes 11593; title: How to send photos from phone to laptop without a cable
+/snapdrop-alternative: HTTP 404
+/browser-sharing: HTTP 200; fetched bytes 12784; title: Share files across iPhone, Android, Windows, Mac, and Linux in a browser
+/guides/send-text-between-devices.html: HTTP 200; fetched bytes 15105; title: How to Send Text Between Devices — ShareTexts
+Note: this is live production, not the seo-dominance branch build. Existing money routes are live in older form; /snapdrop-alternative is not live yet.

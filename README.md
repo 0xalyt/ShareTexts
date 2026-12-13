@@ -9,7 +9,7 @@ installation or account is required.
   the six-digit code, scan the QR code, or open the room link. Keep both
   devices connected until the transfer finishes.
 - **Temporary Spaces:** Leave notes and links for others to open later, for
-  6 hours to 7 days or until the creator closes the space.
+  6 hours to 30 days or until the creator closes the space.
 - **Hop:** Link your own devices once. Encrypted items can wait for a linked
   device to come back online.
 - **Saved Items:** Keep a copy in the browser where you save it.

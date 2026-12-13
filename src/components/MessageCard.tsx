@@ -7,12 +7,12 @@
  * and calls back into SessionContext for retry/cancel/send actions.
  */
 import { EASE } from '../lib/motion/tokens';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useSession } from '../lib/SessionContext';
-import { formatSpeed, formatEta } from '../lib/speedEngine';
+import { formatSpeed, formatEta, transferSpeedLegs, combinedTransferSpeed } from '../lib/speedEngine';
 import { renderRichText } from '../lib/richText';
 import { messageState, isFailed, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
 import { MessageActions } from './MessageActions';
@@ -45,9 +45,52 @@ import { pureLinkUrl } from '../lib/linkUrl';
 export { pureLinkUrl };
 import { useSavedItems } from '../lib/savedItems';
 import { savedOriginKey, saveMessageItem, removeItem, SavedStoreError, type SavedErrorCode } from '../lib/savedStore';
+import { blobForTrackedObjectUrl } from '../lib/objectUrlBlobs';
 
 const LARGE_TEXT_THRESHOLD = 8000; // chars
 const LARGE_TEXT_PREVIEW = 1400;
+
+type FileSharePlan = {
+  /** Backing bytes already held by this page — share can be invoked synchronously. */
+  file: File | null;
+  /** navigator.canShare({ files }) is the only supported-file signal that does
+   *  not consume transient activation. When it says no, the share sheet is not
+   *  offered at all; the download action stays primary. */
+  shareable: boolean;
+};
+
+/** Build everything Web Share can know before the tap. The registered Blob is
+ *  a reference to the same bytes backing the object URL, so wrapping it in a
+ *  File here does not read or copy the attachment. If the bytes are not in the
+ *  registry, a zero-byte File with the same name/type is still enough for the
+ *  canShare type gate; the real bytes are then the only possible async work. */
+function planFileShare(url: string | undefined, name: string, mimeType: string | undefined): FileSharePlan {
+  if (!url || typeof navigator === 'undefined' || typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+    return { file: null, shareable: false };
+  }
+  const backingBlob = blobForTrackedObjectUrl(url);
+  const type = mimeType || backingBlob?.type || 'application/octet-stream';
+  try {
+    const probe = backingBlob
+      ? new File([backingBlob], name, { type })
+      : new File([], name, { type });
+    return {
+      file: backingBlob ? probe : null,
+      shareable: navigator.canShare({ files: [probe] }),
+    };
+  } catch {
+    return { file: null, shareable: false };
+  }
+}
+
+/** The best-effort async rescue is allowed only when activation is explicitly
+ *  observable and still live. If the UserActivation API is absent, the honest
+ *  fallback is the download the attachment already offers. */
+function transientActivationLive(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const activation = (navigator as Navigator & { userActivation?: { isActive?: boolean } }).userActivation;
+  return activation?.isActive === true;
+}
 
 /**
  * Prepare an image blob for clipboard byte-copy. Chromium's ClipboardItem
@@ -87,7 +130,7 @@ async function toPngClipboardBlob(blob: Blob): Promise<Blob | null> {
  */
 function SelectionRing({ selected }: { selected: boolean }) {
   return (
-    <motion.span
+    <m.span
       aria-hidden="true"
       data-testid="message-selection-marker"
       initial={false}
@@ -101,15 +144,15 @@ function SelectionRing({ selected }: { selected: boolean }) {
       )}
     >
       {selected && (
-        <motion.span
+        <m.span
           initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.2, ease: EASE.out }}
         >
           <Check className="w-3 h-3 text-white" strokeWidth={3.2} />
-        </motion.span>
+        </m.span>
       )}
-    </motion.span>
+    </m.span>
   );
 }
 
@@ -133,6 +176,10 @@ const CHAR_BY_NAME: Record<string, string> = Object.fromEntries(
 const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, disabled = false }) => {
   const { t } = useI18n();
   const { reactToMessage } = useSession();
+  // Roving tabindex: chips are tab stops only while their row is the
+  // thread's active stop (or no context — Saved view — where they stay
+  // natively tabbable).
+  const innerTab = useRowInnerTabIndex();
   const entries = Object.entries(msg.reactions ?? {}) as Array<[string, { count: number; mine: boolean }]>;
   const pick = (emoji: string) => {
     reactToMessage(msg.id, emoji);
@@ -150,11 +197,12 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
         : 'relative mt-1.5',
     )}>
       {entries.map(([emoji, r]) => (
-        <motion.button
+        <m.button
           key={emoji}
           type="button"
           initial={false}
           disabled={disabled}
+          tabIndex={innerTab}
           onPointerDown={(e) => { if (!e.pointerType) return; e.preventDefault(); if (!disabled) pick(emoji); }}
           onClick={(e) => { if (e.detail === 0 && !disabled) pick(emoji); }}
           aria-pressed={r.mine}
@@ -177,7 +225,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
             <span className="text-[13px] leading-none"><Emoji char={emoji} size={20} /></span>
             {r.count > 0 && <span className="tnum">{r.count}</span>}
           </span>
-        </motion.button>
+        </m.button>
       ))}
       {/* The picker's trigger is a convenience, not part of the message: on a
           pointer device it fades in with the row instead of floating a pale
@@ -188,6 +236,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
             size="md"
             align={isMeSide(msg) ? 'right' : 'left'}
             triggerLabel={t('msg.react')}
+            triggerTabIndex={innerTab}
             optionLabel={(name) => t('msg.reactWith', { emoji: CHAR_BY_NAME[name] ?? name })}
             onReact={(name) => {
               const char = CHAR_BY_NAME[name];
@@ -252,11 +301,11 @@ function shortFormat(mime?: string): string {
   return m ? m[1].toUpperCase() : base.toUpperCase();
 }
 
-/** In-flight byte progress: "1.2 MB of 4.1 MB", falling back to a percent. */
-function byteProgress(a: Attachment): string {
+/** In-flight byte progress, falling back to a percent when size is unknown. */
+function byteProgress(a: Attachment, t: I18nApi['t']): string {
   const progress = Number.isFinite(a.progress) ? Math.max(0, Math.min(1, a.progress!)) : 0;
   return a.size
-    ? `${formatBytes(Math.floor(a.size * progress))} of ${formatBytes(a.size)}`
+    ? t('transfer.bytesOf', { received: formatBytes(Math.floor(a.size * progress)), total: formatBytes(a.size) })
     : `${Math.round(progress * 100)}%`;
 }
 
@@ -279,11 +328,11 @@ function formatElapsed(ms: number): string {
   return `${m}m ${s % 60}s`;
 }
 
-function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string): string {
+function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerName?: string, synced?: boolean): string {
   const partial = isMe ? partialFileDelivery(a.recipients) : undefined;
   if (partial) return t('xfer.sentSome', { sent: String(partial.sent), total: String(partial.total) });
   if ((a.status === 'sending' || a.status === 'receiving') && peerName) {
-    return `${t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} · ${byteProgress(a)}`;
+    return `${t(isMe ? 'xfer.to' : 'xfer.from', { name: peerName })} · ${byteProgress(a, t)}`;
   }
   switch (a.status) {
     case 'failed':
@@ -294,16 +343,24 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
         ? t('status.failed.resend')
         : a.note === 'checksum-mismatch'
           ? t('status.failed.checksum')
-          : t('status.failed.generic');
+          : a.note === 'resend-no-answer'
+            ? t('status.failed.noAnswer')
+            : a.note === 'resend-unreachable'
+              ? t('status.failed.unreachable')
+              : t('status.failed.generic');
     case 'preparing': return t('status.preparing');
     case 'waiting': return t('status.waiting');
-    case 'restoring': return t('status.restoring', { pct: a.progress ? ` ${Math.round(a.progress * 100)}%` : '' });
+    case 'requesting': return t('status.requesting');
+    // A synced placeholder at rest is not "restoring" anything — nothing is
+    // in flight until somebody asks. The calm truth is where the bytes are
+    // not; the Retrieve action beside it says how they get here.
+    case 'restoring': return synced && !a.progress ? t('status.notOnDevice') : t('status.restoring', { pct: a.progress ? ` ${Math.round(a.progress * 100)}%` : '' });
     case 'cancelled': return t('status.cancelled');
-    case 'paused': return t('status.paused');
+    case 'paused': return `${t('status.paused')} · ${byteProgress(a, t)}`;
     case 'interrupted': return t('status.interrupted');
-    case 'resuming': return t('status.resuming', { progress: byteProgress(a) });
-    case 'sending': return t('status.sending', { progress: byteProgress(a) });
-    case 'receiving': return t('status.receiving', { progress: byteProgress(a) });
+    case 'resuming': return t('status.resuming', { progress: byteProgress(a, t) });
+    case 'sending': return t('status.sending', { progress: byteProgress(a, t) });
+    case 'receiving': return t('status.receiving', { progress: byteProgress(a, t) });
     default: return isMe ? t('status.sendingShort') : t('status.receivingShort');
   }
 }
@@ -313,9 +370,13 @@ const STATUS_TONE: Record<string, string> = {
   failed: 'text-status-danger',
   cancelled: 'text-apple-ink-muted',
   interrupted: 'text-apple-ink-muted',
-  preparing: 'text-apple-ink-muted animate-pulse',
-  waiting: 'text-apple-ink-muted animate-pulse',
-  restoring: 'text-apple-ink-muted animate-pulse',
+  preparing: 'text-apple-ink-muted motion-safe:animate-pulse',
+  waiting: 'text-apple-ink-muted motion-safe:animate-pulse',
+  // 'restoring' at rest is a placeholder, not an operation — no pulse, or the
+  // card would claim work that does not exist. The pulse belongs to states
+  // where something is genuinely in flight.
+  restoring: 'text-apple-ink-muted',
+  requesting: 'text-apple-ink-muted motion-safe:animate-pulse',
   resuming: 'text-apple-blue',
   sending: 'text-apple-ink-muted',
   receiving: 'text-apple-ink-muted',
@@ -363,6 +424,23 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
   );
 }
 
+/**
+ * Inner-control tab stops follow the row's roving position: the row that
+ * holds the thread's one tab stop keeps its buttons and media in the order;
+ * every other row's controls are reached by arrowing to that row first (or
+ * by pressing Enter on it — the action menu covers copy, save, share,
+ * react, select and delete). Pointer behaviour is untouched: a click still
+ * lands on the control directly, and the focus it carries marks the row
+ * active through the row's own focus handler.
+ */
+export const MessageRowTabContext = React.createContext<number | undefined>(undefined);
+
+/** tabIndex for a control inside a message row: real in the active row,
+ *  −1 everywhere else. */
+export function useRowInnerTabIndex(): number | undefined {
+  return React.useContext(MessageRowTabContext);
+}
+
 export interface MessageCardProps {
   msg: ChatMessage;
   isLatest?: boolean;
@@ -382,9 +460,16 @@ export interface MessageCardProps {
    *  message only. Older ones speak only when something is wrong. */
   showStateWord?: boolean;
   receipt?: React.ReactNode;
+  /** Roving tabindex (owned by ChatView): 0 on the one row the thread keeps
+   *  in the tab order, −1 on every other row. */
+  rovingTabIndex?: number;
+  /** ArrowUp/ArrowDown on the row ask the thread to move the stop. */
+  onRovingNavigate?: (delta: -1 | 1 | 'home' | 'end') => void;
+  /** Focus anywhere in the row marks it as the thread's tab stop. */
+  onRovingFocus?: () => void;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt, rovingTabIndex = 0, onRovingNavigate, onRovingFocus }) => {
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -422,6 +507,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const preview = isLargeText && !expanded ? sliceAtGraphemeBoundary(msg.text, LARGE_TEXT_PREVIEW) : msg.text;
   // Paste a URL → LINK: a bare link gets a tappable card, not a text bubble.
   const linkUrl = useMemo(() => pureLinkUrl(msg.text), [msg.text]);
+  // Web Share preparation is render-time work, not click-time work: the tap
+  // must be able to spend its transient activation on navigator.share itself.
+  const fileSharePlan = useMemo(
+    () => planFileShare(a?.url, a?.name ?? '', a?.mimeType),
+    [a?.url, a?.name, a?.mimeType],
+  );
   const handleCopy = async (text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -487,51 +578,107 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       navigator.vibrate(10);
     }
   };
+  // Inner controls ride the row's roving position: real tab stops in the
+  // active row, −1 everywhere else (the row's Enter menu covers the actions).
+  // Selection mode keeps the natural order it always had — its rows are not
+  // focusable at all, so there is no roving position to follow.
+  const innerTab = !selectMode && rovingTabIndex !== 0 ? -1 : undefined;
   const rowKeyboard = selectMode ? {} : {
-    tabIndex: 0,
+    tabIndex: rovingTabIndex,
+    // Focus bubbles up from any inner control, so a pointer click into an
+    // inactive row also moves the thread's tab stop onto this row — the
+    // control the clicker is now sitting on is never stranded at −1.
+    onFocus: () => onRovingFocus?.(),
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
       if (e.target !== e.currentTarget) return;
-      if (e.key !== 'Enter' && e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
+        if (!onRovingNavigate) return;
+        e.preventDefault();
+        onRovingNavigate(e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : e.key === 'Home' ? 'home' : 'end');
+        return;
+      }
+      if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
       e.preventDefault();
       const r = e.currentTarget.getBoundingClientRect();
       openActions({ clientX: isMe ? r.right - 16 : r.left + 16, clientY: r.top + r.height / 2 });
     },
   };
+  // The row's accessible name: who and when (plus the file's name for a
+  // transfer), ending with what Enter does — so a screen reader announces a
+  // message instead of a row-shaped hole. Comma composition is the house
+  // pattern (the device tabs build theirs the same way).
+  const rowA11yLabel = `${t('chat.messageFrom', {
+    name: isMe ? t('chat.you') : peerName ?? t('chat.otherDevice'),
+  })}${a ? `, ${a.name}` : ''}, ${fmtTime(lang, msg.timestamp)}. ${t('msg.enterForActions')}`;
   const longPress = useLongPress(selectMode ? undefined : () => openActions(), msg.id);
   const handleBubbleTap = (e: React.MouseEvent) => {
     if (!selectMode) return;
     if ((e.target as HTMLElement).closest('button')) return;
     onToggleSelect?.();
   };
-  // One-click Share: native sheet when the platform supports it (with the
-  // actual file bytes attached), otherwise it degrades to a download — the
-  // button is never a dead end.
+  // Native file share has one hard constraint: navigator.share must be called
+  // while the tap's transient activation is still alive. The common path below
+  // has zero awaits before that call — the object-URL registry already knows
+  // the backing bytes. The fetch path is only a best-effort rescue for an
+  // unregistered blob URL, and it degrades to the download that is already the
+  // primary fallback instead of pretending the sheet opened.
   const handleShare = async () => {
     if (!a?.url) return;
+    const url = a.url;
     const name = a.name;
     const mime = a.mimeType || 'application/octet-stream';
-    try {
-      if (typeof navigator.share === 'function') {
-        const blob = await (await fetch(a.url)).blob();
-        const file = new File([blob], name, { type: mime || blob.type });
-        const canSendFile = typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
-        if (canSendFile) {
-          await navigator.share({ files: [file], title: name });
-        } else {
-          // A blob: URL only works in this browser. Never hand it to
-          // another app as though it were a public download link.
-          handleDownload(a.url, name);
-          return;
-        }
+    const downloadInstead = () => handleDownload(url, name);
+    const settleShare = async (sharePromise: Promise<void>) => {
+      try {
+        await sharePromise;
         setShared(true);
-        setTimeout(() => setShared(false), 2000);
-      } else {
-        handleDownload(a.url, name);
+        window.setTimeout(() => setShared(false), 2000);
+      } catch (e) {
+        // AbortError means the sheet was dismissed or no target was available.
+        // Neither case is a failed byte transfer, so nothing falls back or
+        // claims success. Other rejections leave Download as the honest path.
+        if ((e as Error)?.name !== 'AbortError') downloadInstead();
       }
-    } catch (e) {
-      // AbortError = the user closed the sheet; anything else = the bytes
-      // were unavailable, so fall back to a plain download.
-      if ((e as Error)?.name !== 'AbortError') handleDownload(a.url, name);
+    };
+
+    if (!fileSharePlan.shareable) {
+      // A blob: URL only works in this browser. Never hand it to another app
+      // as though it were a public download link.
+      downloadInstead();
+      return;
+    }
+
+    if (fileSharePlan.file) {
+      try {
+        // Evaluation order matters here: navigator.share is invoked before
+        // the first await in the click handler, inside the activation window.
+        const sharePromise = navigator.share({ files: [fileSharePlan.file], title: name });
+        await settleShare(sharePromise);
+      } catch {
+        downloadInstead();
+      }
+      return;
+    }
+
+    try {
+      // Last resort for a blob URL this build did not create (for example a
+      // fixture or an object URL handed in by a future caller). Local blob
+      // fetches are normally sub-second, but there is no platform guarantee:
+      // do not even start one unless activation is explicitly live, and
+      // re-check both the file gate and the activation state before calling.
+      if (!transientActivationLive()) {
+        downloadInstead();
+        return;
+      }
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], name, { type: mime || blob.type || 'application/octet-stream' });
+      if (!navigator.canShare({ files: [file] }) || !transientActivationLive()) {
+        downloadInstead();
+        return;
+      }
+      await settleShare(navigator.share({ files: [file], title: name }));
+    } catch {
+      downloadInstead();
     }
   };
   // Text-only message — a clean bubble with an in-bubble footer.
@@ -541,10 +688,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // with tighter spacing and softer corners, like a chat thread.
   if (!a) {
     return (
+      <MessageRowTabContext.Provider value={innerTab}>
       <div
+        data-message-row={msg.id}
         data-latest-message={isLatest || undefined}
+        role="group"
+        aria-label={rowA11yLabel}
         className={cn(
-          "group/msg relative flex w-full items-center gap-2",
+          "group/msg relative flex w-full items-center gap-2 rounded-[10px] focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
           // Row-reverse for own messages puts the selection ring OUTSIDE the
           // bubble (right side) while the bubble stays flush right, exactly
           // as the plain justify-end layout renders without a ring.
@@ -623,6 +774,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             {isStructured ? preview : renderRichText(preview)}
             {isLargeText && !expanded && (
               <button
+                tabIndex={innerTab}
                 onClick={() => setExpanded(true)}
                 className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
               >
@@ -631,6 +783,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             )}
             {isLargeText && expanded && (
               <button
+                tabIndex={innerTab}
                 onClick={() => setExpanded(false)}
                 className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
               >
@@ -643,16 +796,18 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               right content edge. The copy button keeps its 44px hit box but
               its negative margin equals half the box minus the icon, so the
               ICON's right edge lands exactly on the text edge above — the
-              old -6px left the icon floating ~7px inside the bubble. */}
-          <div className="mt-1 flex items-center justify-end gap-1 sm:gap-1.5">
+              old -6px left the icon floating ~7px inside the bubble. Below
+              340px the utility icons take a second row instead of squeezing
+              the sender's device name into an ellipsis. */}
+          <div className="mt-1 flex items-center justify-end gap-1 max-[340px]:flex-wrap sm:gap-1.5">
             {msg.delivery === 'failed' ? (
               <>
                 <span className="text-[12px] font-medium flex items-center gap-1 text-status-danger">
                   <AlertCircle className="w-3.5 h-3.5" /> {t('msg.couldNotSend')}
                 </span>
                 <button
-                  onPointerDown={(e) => { e.preventDefault(); void retryText(msg.id); }}
-                  onClick={(e) => { if (e.detail === 0) void retryText(msg.id); }}
+                  tabIndex={innerTab}
+                  onClick={() => { void retryText(msg.id); }}
                   className="st-tap flex min-h-11 items-center gap-1 px-2.5 py-1 rounded-full text-[12px] font-medium transition-motion active:scale-[0.97] bg-apple-parchment dark:bg-apple-tile-2 text-apple-ink dark:text-white"
                 >
                   <RefreshCw className="w-3 h-3" /> {t('action.retry')}
@@ -661,7 +816,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               </>
             ) : (
               <>
-                <span className="min-w-0 flex-1 text-[12px] font-medium flex items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
+                <span className="min-w-0 flex-1 max-[340px]:basis-full text-[12px] font-medium flex items-center gap-x-1 text-apple-ink-muted dark:text-white/65">
                   {isMe ? (
                     // One state word, one bubble: the newest own message carries
                     // the receipt; older ones stay silent unless they failed.
@@ -692,8 +847,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 </span>
                 <BookmarkButton msg={msg} />
                 <button
-                  onPointerDown={() => handleCopy(msg.text)}
-                  onClick={(e) => { if (e.detail === 0) handleCopy(msg.text); }}
+                  tabIndex={innerTab}
+                  onClick={() => handleCopy(msg.text)}
                   aria-label={t('msg.copyMessage')}
                   title={t('msg.copy')}
                   className={cn(
@@ -714,6 +869,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         {receipt}
         </div>
       </div>
+      </MessageRowTabContext.Provider>
     );
   }
   // Attachment message — image/video/file card.
@@ -735,6 +891,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // other device holds the file — "Sent" is truthful), partner files we
   // received become 'restoring' (re-requested from the peer on reconnect).
   const lost = a.status === 'complete' && !a.url;
+  // A byteless copy this device can ask for: synced history placeholders and
+  // reload-restored partner files. The action is never automatic — the card
+  // waits for a person to say the bytes are worth fetching.
+  const canRetrieve = a.status === 'restoring' && (!isMe || !!msg.synced);
   const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
   // The live byte readout already owns the total in these states.
   const liveTransfer = a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming';
@@ -743,12 +903,21 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
     && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
+  // iOS's Photos target is reached through the prepared Web Share file path.
+  // If the real bytes are not already in hand — or canShare says this file
+  // cannot go to the sheet — the primary action stays honestly named Download
+  // instead of promising Photos and saving a file.
+  const saveToPhotos = savesPhotos && isImage && fileSharePlan.shareable && fileSharePlan.file !== null;
   return (
+    <MessageRowTabContext.Provider value={innerTab}>
     <div
+      data-message-row={msg.id}
       data-transfer-message={msg.id}
       data-latest-message={isLatest || undefined}
+      role="group"
+      aria-label={rowA11yLabel}
       className={cn(
-        "group/msg relative flex w-full items-center gap-2",
+        "group/msg relative flex w-full items-center gap-2 rounded-[10px] focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2",
         isMe ? "flex-row-reverse justify-start" : "justify-start",
         isGroupStart ? "mt-3" : "mt-0.5",
         selectMode && "st-message-selecting px-1"
@@ -766,7 +935,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         onReact={(emoji) => reactToMessage(msg.id, emoji)}
         onCopy={() => { void copyAttachment(a); }}
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
-        onShare={() => { void handleShare(); }}
+        onShare={fileSharePlan.shareable ? () => { void handleShare(); } : undefined}
         onSelect={() => onLongPressStart?.(msg.id)}
         onDelete={() => deleteLocalMessage(msg.id)}
         align={isMe ? 'right' : 'left'}
@@ -809,11 +978,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               {complete ? (
                 <button
                   type="button"
+                  tabIndex={innerTab}
                   onClick={() => { if (!selectMode) setViewerOpen(true); }}
                   // Bytes can finish before the browser has image dimensions.
                   // Keep the transfer's preview slot until onLoad supplies them.
                   className={cn("block w-full cursor-zoom-in group relative", !imgMeta && "aspect-video")}
-                  aria-label={`View ${a.name}`}
+                  aria-label={t('viewer.open', { name: a.name })}
+                  data-testid="image-viewer-open"
                 >
                   {/* Rendered from the received original bytes in place
                       (object-contain, never cropped or stretched).
@@ -838,7 +1009,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
                   <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
             </div>
@@ -847,9 +1018,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           {isVideo && !lost && (
             <div className="relative w-full aspect-video bg-black/90 flex items-center justify-center overflow-hidden">
               {complete ? (
-                <motion.video
+                <m.video
                   src={a.url}
                   controls
+                  tabIndex={innerTab}
                   preload="metadata"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -859,7 +1031,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
                   <Play className="w-10 h-10 mb-3 opacity-50" />
-                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} />
+                  <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
             </div>
@@ -875,7 +1047,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
                   {formatBytes(a.size)}
                   {a.type === 'image' && decodeFailed && (
-                    <span className="hidden sm:inline"> · File kept — no preview available</span>
+                    <span className="hidden sm:inline"> · {t('msg.noPreview')}</span>
                   )}
                 </span>}
               </div>
@@ -884,7 +1056,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           {/* Audio playback — plays once the transfer completes */}
           {a.type === 'audio' && complete && (
             <div className="px-4 pb-4 bg-apple-parchment/50 dark:bg-black/20">
-              <audio src={a.url} controls className="w-full" preload="metadata" />
+              <audio src={a.url} controls tabIndex={innerTab} className="w-full" preload="metadata" />
             </div>
           )}
           {/* Footer: status info on row 1, actions on row 2 */}
@@ -893,8 +1065,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             "border-apple-divider/30 dark:border-white/[0.06] bg-apple-canvas/30 dark:bg-black/5",
             // A card whose status lives in the media placeholder and that has
             // no actions yet (mid-restore) renders a bare border band — hide
-            // the footer entirely until it has something to say.
-            mediaPlaceholderVisible && a.status !== 'complete' && "hidden"
+            // the footer entirely until it has something to say. A retrievable
+            // placeholder DOES have something to say: the Retrieve action.
+            mediaPlaceholderVisible && a.status !== 'complete' && !canRetrieve && "hidden"
           )}>
             {/* Row 1: status / time — full width, no competing for space */}
             <div className="min-w-0">
@@ -945,21 +1118,45 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   {/* Media cards already show this status inside the image/
                       video placeholder — repeating it in the footer doubled
                       the words ("Restoring file…" twice on one card). */}
-                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName)}</span>}
+                  {!mediaPlaceholderVisible && <span>{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>}
                 </span>
               )}
             </div>
             {/* Row 2: action buttons — separate row, never fights with text */}
             <div className="flex items-center gap-1 sm:gap-1.5 mt-2 flex-wrap">
+              {canRetrieve && (
+                // The one action a byteless placeholder offers. The tap is
+                // the consent — nothing fetches these bytes on its own — and
+                // the same tap answers the incoming offer in advance, so the
+                // file simply arrives instead of asking a second question.
+                <ActionButton
+                  icon={<Download />}
+                  label={t('action.retrieve')}
+                  onClick={() => { void retryTransfer(msg.id); }}
+                  primary
+                  onBlue={isMe}
+                  testId="retrieve-transfer"
+                />
+              )}
               {complete && (
                 <>
-                  <ActionButton icon={saved ? <Check /> : <Download />} label={saved ? t('action.downloadStarted') : savesPhotos && isImage && typeof navigator.share === 'function' ? t('action.savePhotos') : t('action.download')} active={saved} onClick={() => { if (savesPhotos && isImage && typeof navigator.share === 'function') void handleShare(); else handleDownload(a.url!, a.name); }} primary onBlue={isMe} testId="transfer-download" />
+                  <ActionButton
+                    icon={saved ? <Check /> : <Download />}
+                    label={saved ? t('action.downloadStarted') : saveToPhotos ? t('action.savePhotos') : t('action.download')}
+                    active={saved}
+                    onClick={() => { if (saveToPhotos) void handleShare(); else handleDownload(a.url!, a.name); }}
+                    primary
+                    onBlue={isMe}
+                    testId="transfer-download"
+                  />
                   <div className="st-file-utilities flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:gap-1.5">
                     {a.type === 'image' && (
                       <ActionButton icon={copied ? <Check /> : <Copy />} label={copied ? t('action.copied') : t('action.copy')} active={copied} onClick={() => { void copyAttachment(a); }} compact onBlue={isMe} testId="transfer-copy" />
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
-                    <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
+                    {fileSharePlan.shareable && (
+                      <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
+                    )}
                     <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>
                 </>
@@ -978,8 +1175,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               )}
             </div>
           </div>
-          {/* Progress bar + live rolling-window speed readout */}
-          {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'paused' && a.status !== 'waiting' && (
+          {/* Progress bar + live rolling-window speed readout. A byteless
+              placeholder ('restoring') and the pre-byte ask ('requesting')
+              have no measurable progress — an empty bar would pretend they
+              do. The bar appears the moment bytes actually move. */}
+          {a.status !== 'complete' && a.status !== 'draft' && a.status !== 'failed' && a.status !== 'cancelled' && a.status !== 'waiting' && a.status !== 'restoring' && a.status !== 'requesting' && (
             <div className="px-3 pb-3">
               <div
                 className="h-1 w-full overflow-hidden rounded-full bg-black/[0.06] dark:bg-white/10 text-ember"
@@ -987,11 +1187,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={Math.round(Math.max(0, Math.min(1, a.progress || 0)) * 100)}
+                aria-valuetext={transferStatusText(a, isMe, t, peerName, msg.synced)}
                 aria-label={a.name}
               >
-                <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
+                <span className="block h-full w-full origin-left rounded-full bg-current transition-transform duration-200 ease-linear motion-reduce:transition-none" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
               </div>
-              {liveTransfer && <LiveSpeed transferId={a.id} />}
+              {liveTransfer && <LiveSpeed attachment={a} activeDeviceId={activeDeviceId} />}
             </div>
           )}
         </div>
@@ -1002,35 +1203,37 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         )}
       </div>
     </div>
+    </MessageRowTabContext.Provider>
   );
 };
 
 /** Placeholder status shown in the media area while an image/video arrives. */
-function ProgressState({ attachment: a, isMe, peerName }: { attachment: Attachment; isMe: boolean; peerName?: string }) {
+function ProgressState({ attachment: a, isMe, peerName, synced }: { attachment: Attachment; isMe: boolean; peerName?: string; synced?: boolean }) {
   const { t } = useI18n();
   if (a.status === 'complete') return null;
   return (
     <span className={cn("font-medium", STATUS_TONE[a.status] || 'text-apple-ink-muted')}>
-      {transferStatusText(a, isMe, t, peerName)}
+      {transferStatusText(a, isMe, t, peerName, synced)}
     </span>
   );
 }
 
 /** Live speed readout under the progress bar — rolling-window throughput
  *  plus ETA, rendered only while bytes are actually moving. */
-function LiveSpeed({ transferId }: { transferId: string }) {
+function LiveSpeed({ attachment, activeDeviceId }: { attachment: Attachment; activeDeviceId: string | null }) {
   const { transferSpeedFor } = useSession();
+  const { t } = useI18n();
   const [, force] = useState(0);
   useEffect(() => {
     const iv = setInterval(() => force(n => n + 1), 500);
     return () => clearInterval(iv);
   }, []);
-  const speed = transferSpeedFor(transferId);
+  const speed = combinedTransferSpeed(transferSpeedLegs(attachment, activeDeviceId), transferSpeedFor);
   if (!speed || speed.bytesPerSec <= 0) return null;
   const txt = formatSpeed(speed.bytesPerSec);
-  const eta = formatEta(speed.etaSec);
+  const eta = formatEta(speed.etaSec, t);
   return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum" aria-live="polite">
+    <div data-testid="transfer-speed" className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-2 text-[12px] text-apple-ink-muted dark:text-white/65 tnum">
       <span className="font-medium">{txt}</span>
       {eta && <span>· {eta}</span>}
     </div>
@@ -1099,6 +1302,7 @@ function BookmarkButton({ msg }: { msg: ChatMessage }) {
     <>
       <button
         type="button"
+        tabIndex={useRowInnerTabIndex()}
         onClick={() => { void bm.toggle(); }}
         aria-label={name}
         title={name}
@@ -1163,6 +1367,7 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
   return (
     <button
       type="button"
+      tabIndex={useRowInnerTabIndex()}
       onClick={(e) => { if (!disabled && (viaClick || e.detail === 0)) onClick(); }}
       onPointerDown={viaClick ? undefined : (e) => { e.preventDefault(); if (!disabled) onClick(); }}
       aria-label={ariaLabel ?? label}
@@ -1181,7 +1386,7 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
         "hover:brightness-[1.02]"
       )}
     >
-      <motion.span
+      <m.span
         key={active ? 'check' : 'icon'}
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -1189,11 +1394,13 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
         className="shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5"
       >
         {active ? (activeIcon ?? <Check />) : icon}
-      </motion.span>
+      </m.span>
       <span className={compact ? 'sr-only sm:not-sr-only' : 'min-w-0 break-words'}>{label}</span>
     </button>
   );
 }
+
+const clampViewerScale = (s: number) => Math.min(6, Math.max(1, s));
 
 /**
  * Full-screen image viewer — same original quality, zoomable.
@@ -1202,16 +1409,37 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
  */
 function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: string; onClose: () => void; trapRef: React.Ref<HTMLDivElement> }) {
   const { t } = useI18n();
+  const keyboardHelpId = useId();
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
+  const scaleRef = useRef(1);
+  const onCloseRef = useRef(onClose);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchDist = useRef<number | null>(null);
   const lastTap = useRef(0);
-  const clampScale = (s: number) => Math.min(6, Math.max(1, s));
+  useEffect(() => { scaleRef.current = scale; }, [scale]);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
+    if (scale === 1) setPos(p => (p.x === 0 && p.y === 0 ? p : { x: 0, y: 0 }));
+  }, [scale]);
+  useEffect(() => {
+    const resetView = () => { setScale(1); setPos({ x: 0, y: 0 }); };
+    const zoomBy = (factor: number) => setScale(s => clampViewerScale(s * factor));
+    const panBy = (dx: number, dy: number) => {
+      if (scaleRef.current <= 1) return;
+      setPos(pp => ({ x: pp.x + dx, y: pp.y + dy }));
+    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'r' || e.key === 'R') { setScale(1); setPos({ x: 0, y: 0 }); }
+      if (e.key === 'Escape') onCloseRef.current();
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetView(); return; }
+      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1.25); return; }
+      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomBy(1 / 1.25); return; }
+      const step = 48;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); panBy(-step, 0); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); panBy(step, 0); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); panBy(0, -step); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); panBy(0, step); }
     };
     // A window-level flag so global Esc handlers (ChatView's disconnect
     // guard) know a fullscreen viewer owns this Escape — the first press
@@ -1224,11 +1452,13 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [onClose]);
+  // One listener for the viewer's lifetime. Rebinding it after every pan
+  // render opens a cleanup/setup gap that can swallow the next rapid key.
+  }, []);
   const onWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    setScale(s => clampScale(s * factor));
+    setScale(s => clampViewerScale(s * factor));
   };
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -1256,7 +1486,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const prev = pinchDist.current ?? dist;
       pinchDist.current = dist;
-      if (prev > 0) setScale(s => clampScale(s * (dist / prev)));
+      if (prev > 0) setScale(s => clampViewerScale(s * (dist / prev)));
     }
   };
   const onPointerUp = (e: React.PointerEvent) => {
@@ -1266,7 +1496,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   // Fixed overlays must escape the row's content-visibility paint containment
   // and arrival transform, just like MessageActions does.
   return createPortal(
-    <motion.div
+    <m.div
       ref={trapRef}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -1275,8 +1505,10 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       onPointerDown={(e) => { e.stopPropagation(); onClose(); }}
       role="dialog"
       aria-modal="true"
-      aria-label={`Viewing ${name}`}
+      aria-label={t('viewer.title', { name })}
+      aria-describedby={keyboardHelpId}
     >
+      <span id={keyboardHelpId} className="sr-only">{t('viewer.keyboardHint')}</span>
       <div
         className="max-w-full max-h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
         onPointerDown={(e) => { e.stopPropagation(); onPointerDown(e); }}
@@ -1305,10 +1537,10 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
         <span className="truncate max-w-[220px]">{name}</span>
         <span className="w-px h-3.5 bg-white/25" />
         <span className="flex items-center gap-1 whitespace-nowrap">
-          <ZoomIn className="w-3.5 h-3.5" /> {Math.round(scale * 100)}% · scroll or pinch to zoom
+          <ZoomIn className="w-3.5 h-3.5" /> {Math.round(scale * 100)}% · {t('viewer.zoomHint')}
         </span>
       </div>
-    </motion.div>,
+    </m.div>,
     document.body,
   );
 }
@@ -1320,6 +1552,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
  *  recognize at a glance. When it isn't, it stays the honest plain chip:
  *  host + full URL. The href came from sanitizeUrl — http(s) only. */
 function LinkCard({ url, onBlue }: { url: string; onBlue: boolean }) {
+  const innerTab = useRowInnerTabIndex();
   let host = url;
   try { host = new URL(url).host; } catch { /* unreachable — sanitizeUrl validated */ }
   const [preview, setPreview] = useState<LinkPreviewData | null>(null);
@@ -1351,6 +1584,7 @@ function LinkCard({ url, onBlue }: { url: string; onBlue: boolean }) {
       target="_blank"
       rel="noopener noreferrer"
       dir="ltr"
+      tabIndex={innerTab}
       onClick={(e) => e.stopPropagation()} // never toggle selection underneath
       // No second surface: the bubble around this IS the card. A bordered,
       // shadowed tile inside a bordered, shadowed bubble was two containers

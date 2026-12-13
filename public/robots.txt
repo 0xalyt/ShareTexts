@@ -1,7 +1,16 @@
 # ShareTexts — search and AI crawlers are welcome.
 #
-# Use one ruleset for search and answer crawlers so every agent gets the
-# same restrictions. Crawlers can read noindex on session and duplicate pages.
+# Allowed crawlers, named so the permission is explicit rather than implied by
+# the wildcard:
+#   Search: Googlebot, Bingbot, DuckDuckBot, Applebot, YandexBot, Baiduspider
+#   AI:     GPTBot, OAI-SearchBot, ChatGPT-User, ClaudeBot, Claude-User,
+#           Claude-SearchBot, Claude-Web,
+#           PerplexityBot, Google-Extended, Applebot-Extended, CCBot
+# Blocking any of them only hides the product from answers people are already
+# reading; the content here is public and already on the page.
+#
+# Never indexable: an open room is a private session, and /seo/ holds the same
+# pages at their canonical URLs.
 
 User-agent: *
 Allow: /
@@ -10,10 +19,33 @@ Allow: /about
 Allow: /guides/
 Allow: /iphone-to-windows
 Allow: /android-to-iphone
+Allow: /windows-to-iphone
+Allow: /android-to-mac
+Allow: /android-to-linux
+Allow: /phone-to-laptop-without-cable
 Allow: /browser-sharing
 Allow: /privacy
 Allow: /terms
 Disallow: /api/
+Disallow: /room/
+Disallow: /connect/
+
+# Named answer crawlers use the same restrictions as the wildcard group.
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-User
+User-agent: Claude-SearchBot
+User-agent: Claude-Web
+User-agent: PerplexityBot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: CCBot
+Allow: /
+Disallow: /api/
+Disallow: /room/
+Disallow: /connect/
 
 Sitemap: https://sharetexts.online/sitemap.xml
 

@@ -66,8 +66,8 @@ html.dark {
   --surface-raised: #262626;
 
   --text: #e4e4e4;
-  --text-secondary: #888888;
-  --text-muted: #828282;
+  --text-secondary: #999999;
+  --text-muted: #959595;
 
   --border: #333333;
   --border-subtle: rgba(255,255,255,.06);
@@ -96,8 +96,8 @@ html.dark {
     --surface-raised: #262626;
 
     --text: #e4e4e4;
-    --text-secondary: #888888;
-    --text-muted: #828282;
+    --text-secondary: #999999;
+    --text-muted: #959595;
 
     --border: #333333;
     --border-subtle: rgba(255,255,255,.06);
@@ -351,12 +351,15 @@ li strong { color: var(--text); }
 .choose-box p { margin: 0; font-size: 14px; color: var(--text-secondary); }
 
 /* ── CTA ─────────────────────────────────────────────────────────────── */
+.cta-row { text-align: center; margin: 40px 0; }
 .cta {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   background: var(--brand);
-  color: #fff;
+  /* The ember fill is bright in both themes; dark ink keeps the action
+     readable where white fell below the 4.5:1 contrast floor. */
+  color: #111111;
   padding: 14px 30px;
   border-radius: var(--radius-sm);
   font-size: 15px;
@@ -521,6 +524,12 @@ li strong { color: var(--text); }
     -webkit-overflow-scrolling: touch;
   }
 }
+
+/* ── Breadcrumbs ─────────────────────────────────────────────────────── */
+.st-crumb { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 13px; margin: 0 0 4px; }
+.st-crumb a { display: inline-flex; align-items: center; min-height: 40px; color: var(--brand); text-decoration: none; font-weight: 500; }
+.st-crumb a:hover { text-decoration: underline; }
+.st-crumb [aria-current] { display: inline-flex; align-items: center; min-height: 40px; color: var(--text-secondary); }
 
 /* ── Focus ───────────────────────────────────────────────────────────── */
 :focus-visible {

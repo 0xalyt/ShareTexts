@@ -109,11 +109,12 @@ export default defineConfig(() => {
         output: {
           manualChunks: {
             'vendor-react': ['react', 'react-dom'],
-            'vendor-motion': ['motion/react'],
-            'vendor-icons': ['lucide-react'],
-            // Statically preloaded: room startup keeps its immediate paint,
-            // while the shared transfer protocol stays out of the shell chunk.
-            'room-transport': ['./src/lib/webrtc.ts'],
+            // Motion deliberately has no manual vendor chunk: LazyMotion loads
+            // its feature bundle after first render, and an object-form manual
+            // chunk would make those features eager again.
+            // The wire protocol is lazy through import() in the session
+            // factory; deliberately no manual webrtc chunk — object-form manual
+            // chunks become eager entries and silently defeat that split.
             // The signaling client only matters once a room opens, but it is
             // a static import of src/lib/socket.ts — so at least keep it in
             // its own long-lived chunk: an app release must not re-download
@@ -124,6 +125,9 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Reserved .test hostname used only by the browser gate that emulates a
+      // public production origin for Chrome's Local Network Access permission.
+      allowedHosts: ['sharetexts-lna.test'],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

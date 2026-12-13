@@ -1,8 +1,11 @@
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
 
+// Composition only. Callers conditionalize classes; they never pass two
+// conflicting values for one CSS property and rely on the later one winning.
+// tailwind-merge cost 16.5 KB gzip in the first-load entry to enforce a rule
+// the core browser probes never needed (they logged zero rewrites).
 export function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
+  return clsx(inputs);
 }
 
 export function formatBytes(bytes: number, decimals = 1) {
