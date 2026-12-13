@@ -208,7 +208,7 @@ export class CloudflareSocket implements SignalingSocket {
       void this.sendStayConnected(event === 'stay_connected_enable', cb);
     } else if (event === 'presence_announce' || event === 'presence_withdraw' ||
                event === 'presence_update' || event === 'presence_invite' ||
-               event === 'presence_invite_result') {
+               event === 'presence_invite_cancel' || event === 'presence_invite_result') {
       // Lobby (nearby discovery) events ride their own dedicated WebSocket —
       // this transport keeps the room socket and the lobby socket separate,
       // exactly like the socket.io server keeps the 'presence' room separate.

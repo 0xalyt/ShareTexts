@@ -129,6 +129,47 @@ try {
   check('decline answer is acknowledged', declineAck.success === true, declineAck);
   check('decline relayed', (await ackD)?.accepted === false);
 
+  /* ============ CANCELLATION ============= */
+  // Closing the sender's waiting UI is not merely local state: while the
+  // offer is still unanswered, cancellation must consume it atomically and
+  // tell the invitee to close the request. Once an answer consumed the offer
+  // first, the answer wins — the race is linearizable instead of stranding
+  // one side in a room.
+  const invCancel = waitEvent(D, 'presence_invitation');
+  const cancelOffer = await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotCancel = await invCancel;
+  check('cancellation fixture invitation delivered', cancelOffer.success === true && gotCancel?.nonce === cancelOffer.nonce, gotCancel);
+  const cancelAtInviter = waitEvent(A, 'presence_invite_cancelled');
+  const cancelAtInvitee = waitEvent(D, 'presence_invite_cancelled');
+  const cancelAck = await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: gotCancel?.nonce });
+  check('pending invitation cancellation is acknowledged', cancelAck.success === true, cancelAck);
+  check('cancellation reaches the inviter with its nonce', (await cancelAtInviter)?.nonce === gotCancel?.nonce);
+  check('cancellation reaches the invitee with its nonce', (await cancelAtInvitee)?.nonce === gotCancel?.nonce);
+  check('a cancelled invitation cannot be accepted later',
+    (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotCancel?.nonce })).success === false);
+  check('a cancellation cannot be replayed',
+    (await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: gotCancel?.nonce })).success === false);
+
+  const invWrongNonce = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotWrongNonce = await invWrongNonce;
+  check('a wrong nonce cannot cancel the live invitation',
+    (await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: uuid().replace(/-/g, '') })).success === false);
+  const wrongNonceAnswer = waitEvent(A, 'presence_invite_result');
+  check('the invitation survives a wrong-nonce cancellation',
+    (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotWrongNonce?.nonce })).success === true);
+  check('the surviving answer is relayed after wrong-nonce cancellation', (await wrongNonceAnswer)?.accepted === false);
+
+  const invRace = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotRace = await invRace;
+  const raceResult = waitEvent(A, 'presence_invite_result');
+  check('answer-before-cancel consumes the invitation',
+    (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotRace?.nonce })).success === true);
+  check('cancellation after consumption loses the race',
+    (await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: gotRace?.nonce })).success === false);
+  check('the consumed answer still reaches the inviter', (await raceResult)?.accepted === false);
+
   /* ============ FORGERY / REPLAY REGRESSION ============ */
   // The red-team heatmap high finding: results used to be accepted from any
   // present device with only shape validation. Every one of these must fail.

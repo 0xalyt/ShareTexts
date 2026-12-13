@@ -33,6 +33,7 @@
         "scripts/verify-quickshare-client.mjs",
         "scripts/verify-quickshare-package.mjs",
         "scripts/verify-nearby-expiry.mjs",
+        "scripts/verify-nearby-cancel.mjs",
         "scripts/verify-nearby-visibility-harness.ts"
       ],
       "project": [

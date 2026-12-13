@@ -362,6 +362,7 @@ Client → server (JSON payloads, existing socket):
 | `presence_update` | `{ name }` | — | Rename while present. |
 | `presence_invite` | `{ deviceId: token }` | `{ success, nonce, expiresIn }` | Server records the outstanding invitation (inviter+invitee bound, crypto nonce as the invitation id, creation time, 30s expiry), resolves the token to the target's CURRENT socket and relays `{ from: token, name, nonce, expiresIn }`. Withdrawal, disconnect or expiry of either side burns the record; the sweep also removes expired records. Rate limited to 10/min per inviter. |
 | `presence_invite_result` | `{ to, accepted, nonce, roomId?, secret? }` | `{ success }` | The nonce MUST match the outstanding invitation's: the worker consumes the record atomically (single-use) inside a transaction and rejects forged, replayed, cross-device, wrong-nonce or expired answers with `INVITE_INVALID`. Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. `success: true` means the invitation was consumed and the answer accepted for relay to the inviter; any failure acknowledgement means it was not relayed. |
+| `presence_invite_cancel` | `{ deviceId: token, nonce }` | `{ success }` | The inviter withdraws its own still-pending offer. Cancellation consumes the same outstanding invitation record an answer would, with the same inviter/invitee/nonce/expiry checks: cancellation-first burns the answer, answer-first wins the race. Wrong-party, wrong-nonce, replayed or malformed cancellation frames are ignored with a failure acknowledgement. |
 
 Server → client:
 
@@ -370,6 +371,7 @@ Server → client:
 | `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart). Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
 | `presence_invitation` | `{ from: token, name, nonce, expiresIn }` | To the invited device. Clients drop nonce-less frames without surfacing them; the overlay answers or disappears before `expiresIn` elapses. |
 | `presence_invite_result` | `{ accepted, nonce, roomId?, secret? }` | To the inviter. Clients accept only results whose nonce matches an invitation they actually have in flight and whose correlated target is still the invitation being awaited, consuming it on first match. |
+| `presence_invite_cancelled` | `{ from: token, to: token, nonce }` | To BOTH parties after cancellation wins. The inviter uses the echo — not local button state — to close its outgoing offer as `cancelled`; the invitee closes the matching incoming request. Foreign or malformed cancellation frames are dropped client-side. |
 
 Flow: select device → invite → invitee accepts → invitee's client runs the
 NORMAL `create_room` → answers with credentials → inviter runs the NORMAL

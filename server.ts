@@ -1845,6 +1845,37 @@ safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
   cb?.({ success: true, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
 });
 
+// The inviter can withdraw a still-pending offer. Cancellation and answering
+// consume the same record, so whichever reaches the server first wins the
+// race; the echo is what lets both browsers close the same exact request.
+safeOn('presence_invite_cancel', (payload: { deviceId?: unknown; nonce?: unknown }, cb) => {
+  const fromDeviceId = presenceBySocket.get(socket.id);
+  if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
+  if (typeof payload?.deviceId !== 'string' || !PRESENCE_NONCE_RE.test(payload.deviceId)) {
+    return cb?.({ success: false, error: 'Invalid deviceId' });
+  }
+  if (typeof payload?.nonce !== 'string' || !PRESENCE_NONCE_RE.test(payload.nonce)) {
+    return cb?.({ success: false, error: 'Invalid invitation nonce' });
+  }
+  const entry = presenceByDevice.get(fromDeviceId);
+  if (!entry) return cb?.({ success: false, error: 'Not present' });
+  const key = presenceInvitationKey(payload.deviceId, entry.token);
+  const invite = presenceInvitations.get(key);
+  const now = Date.now();
+  if (invite && invite.expiresAt <= now) presenceInvitations.delete(key);
+  if (!invite || invite.expiresAt <= now || invite.nonce !== payload.nonce || invite.inviterToken !== entry.token || invite.inviteeToken !== payload.deviceId) {
+    return cb?.({ success: false, error: 'Invitation expired or unknown.' });
+  }
+  presenceInvitations.delete(key);
+  const cancelled = { from: invite.inviterToken, to: invite.inviteeToken, nonce: invite.nonce };
+  const target = [...presenceByDevice.values()].find(e => e.token === invite.inviteeToken);
+  const targetSocket = target ? io.sockets.sockets.get(target.socketId) : null;
+  targetSocket?.emit('presence_invite_cancelled', cancelled);
+  socket.emit('presence_invite_cancelled', cancelled);
+  count('presence.cancelled');
+  cb?.({ success: true });
+});
+
 // The invitee's answer. For accept, the invitee's client ALSO created a room
 // and passes its fresh roomId+secret; the server relays those to the inviter
 // only (never broadcast). The inviter then runs the ordinary join_with_link.

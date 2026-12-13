@@ -245,6 +245,8 @@ export class Lobby extends DurableObject<Env> {
         return this.handleUpdate(cid, msg.id, msg.payload);
       case 'presence_invite':
         return this.handleInvite(cid, msg.id, msg.payload);
+      case 'presence_invite_cancel':
+        return this.handleInviteCancel(cid, msg.id, msg.payload);
       case 'presence_invite_result':
         return this.handleInviteResult(cid, msg.id, msg.payload);
       default:
@@ -400,6 +402,48 @@ export class Lobby extends DurableObject<Env> {
       return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');
     }
     this.ackOk(cid, id, { success: true, nonce, expiresIn: inviteTtl });
+  }
+
+  /** Cancellation consumes the same invitation record an answer would. The
+   *  transaction makes the race linearizable: cancel-first burns the answer,
+   *  answer-first makes the cancellation unknown. */
+  private async handleInviteCancel(cid: string, id: string | undefined, payload: any) {
+    const from = await this.entryForCid(cid);
+    if (!from) return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Not present');
+    const targetToken = payload?.deviceId;
+    if (typeof targetToken !== 'string' || !TOKEN_RE.test(targetToken)) {
+      return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid deviceId');
+    }
+    const nonce = payload?.nonce;
+    if (typeof nonce !== 'string' || !NONCE_RE.test(nonce)) {
+      return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid invitation nonce');
+    }
+    const invKey = 'inv:' + targetToken + ':' + from.entry.token;
+    let record: InvitationRecord | undefined;
+    let consumed = false;
+    const now = Date.now();
+    await this.ctx.storage.transaction(async (txn) => {
+      record = await txn.get<InvitationRecord>(invKey);
+      const matches = !!record &&
+        record.inviterToken === from.entry.token &&
+        record.inviteeToken === targetToken &&
+        record.nonce === nonce;
+      const usable = matches && !!record &&
+        typeof record.expiresAt === 'number' &&
+        record.expiresAt > now;
+      if (matches) await txn.delete(invKey);
+      consumed = usable;
+    });
+    if (!consumed || !record) {
+      return this.ackErr(cid, id, 'INVITE_INVALID', 'Invitation expired or unknown.');
+    }
+    const cancelled = { from: record.inviterToken, to: record.inviteeToken, nonce: record.nonce };
+    const inviteeToken = record.inviteeToken;
+    const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
+    const target = [...entries.values()].find(e => e.token === inviteeToken);
+    if (target) this.sendTo(target.cid, { type: 'event', event: 'presence_invite_cancelled', payload: cancelled });
+    this.sendTo(cid, { type: 'event', event: 'presence_invite_cancelled', payload: cancelled });
+    this.ackOk(cid, id, { success: true });
   }
 
   /**
