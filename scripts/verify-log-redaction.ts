@@ -207,20 +207,25 @@ assert.ok(workerOutput.includes(WORKER_REDACTED), 'worker logger should include 
 assert.ok(workerOutput.includes('/item/a1b2c3d4'), 'worker logger should keep safe route id');
 assert.ok(workerOutput.includes('502'), 'worker logger should keep safe numeric status');
 
-// 4. Bridge CLI redaction helper
+// 4. Bridge CLI redaction helper (control-mode helper log)
+const bridgeSharedText = 'synthetic-user-shared-note-must-not-persist-in-helper-log';
 const bridgeRedactedEvent = bridgeRedactEventValue({
-  type: 'session-error',
+  type: 'transfer-complete',
   sessionId: 'sess-a1b2c3d4',
   pinCode: FAKE_SECRETS[19],
   token: FAKE_SECRETS[0],
   email: FAKE_SECRETS[7],
   body: FAKE_SECRETS[15],
+  text: bridgeSharedText,
+  texts: [{ payloadId: '42', textType: 'text', text: bridgeSharedText, bytesReceived: 57 }],
   message: `Bearer ${FAKE_SECRETS[0]} password=${FAKE_SECRETS[2]}`,
 });
 const bridgeOutput = JSON.stringify(bridgeRedactedEvent) + '\n' + bridgeRedactText(syntheticSecretText);
 assertNoSecrets('bridge redactor', bridgeOutput);
+assert.equal(bridgeOutput.includes(bridgeSharedText), false, 'bridge control-mode redactor must not persist shared text');
 assert.ok(bridgeOutput.includes(REDACTED), 'bridge redactor should include [REDACTED]');
 assert.ok(bridgeOutput.includes('sess-a1b2c3d4'), 'bridge redactor should preserve sessionId');
+assert.ok(bridgeOutput.includes('"payloadId":"42"'), 'bridge redactor should preserve payloadId');
 
 // 5. Clean debug URL preservation
 assert.equal(

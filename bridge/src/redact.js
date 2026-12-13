@@ -7,7 +7,7 @@
 const REDACTED = '[REDACTED]';
 
 const SENSITIVE_KEY_RE =
-  /^(?:authorization|proxy-authorization|cookie|set-cookie|cookies|password|passwd|pwd|passphrase|secret|roomsecret|token|accesstoken|access_token|refreshtoken|refresh_token|idtoken|id_token|apikey|api_key|x-api-key|x-auth-token|x-manage-key|x-space-token|x-circle-signature|x-device-key|managekey|manage_key|privatekey|private_key|sessionid|session_id|sessiontoken|session_token|email|e-mail|body|rawbody|raw_body|requestbody|request_body|reqbody|payload|ciphertext|plaintext|p256dh|auth|headers|subscription|invitecode|invite_code|joincode|join_code|pincode|pin_code|vapid.*)$/i;
+  /^(?:authorization|proxy-authorization|cookie|set-cookie|cookies|password|passwd|pwd|passphrase|secret|roomsecret|token|accesstoken|access_token|refreshtoken|refresh_token|idtoken|id_token|apikey|api_key|x-api-key|x-auth-token|x-manage-key|x-space-token|x-circle-signature|x-device-key|managekey|manage_key|privatekey|private_key|sessionid|session_id|sessiontoken|session_token|email|e-mail|body|rawbody|raw_body|requestbody|request_body|reqbody|payload|ciphertext|plaintext|text|p256dh|auth|headers|subscription|invitecode|invite_code|joincode|join_code|pincode|pin_code|vapid.*)$/i;
 
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
