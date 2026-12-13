@@ -44,16 +44,16 @@ All live in `.claude/skills/<name>/SKILL.md`. Some ask before installing tools (
 
 | Task | Skills |
 |---|---|
-| Any UI change | `impeccable`, `make-interfaces-feel-better`, `web-design-guidelines`, `emil-design-eng`, `fix-layout-shift`, `taste`, `ink-taste` (keep Allo as sole typeface per `AGENTS.md`), `refactoring-ui`, `web-typography`, `top-design` |
+| Any UI change | `impeccable`, `make-interfaces-feel-better`, `web-design-guidelines`, `emil-design-eng`, `fix-layout-shift`, `taste`, `ink-taste` (keep Allo as sole typeface per `AGENTS.md`), `refactoring-ui`, `ux-heuristics`, `design-everyday-things`, `web-typography`, `top-design` |
 | New page or section | `frontend-design`, `hallmark`, `design-taste-frontend`, `landing-page-design`, `ui-ux-pro-max` |
-| Motion | `animation-vocabulary`, `animate`, `choreograph`, `gestures`, `animation-performance`, `review-animations`, `remove-animations`, `find-animation-opportunities`, `improve-animations`, `interrupt-ui` |
+| Motion | `animation-vocabulary`, `animate`, `choreograph`, `gestures`, `animation-performance`, `review-animations`, `remove-animations`, `find-animation-opportunities`, `improve-animations`, `interrupt-ui`, `microinteractions` |
 | Apple feel | `apple-design`, `ios-hig-design`, `steve-jobs-design-review` |
 | Learning a reference site | `learn-taste`, `reverse-engineer-anything`, `reanimate`, `scrapling-official`, `extract-taste` |
 | React code | `vercel-react-best-practices`, `vercel-composition-patterns`, `vercel-react-view-transitions` |
 | Less code | `ponytail`, `ponytail-review` |
 | Copy | `humanizer`, `writing-guidelines` |
 | Psychology, retention and growth | `marketing-psychology` |
-| Planning | `grill-with-docs`, `grilling`, `domain-modeling`, `research`, `to-spec`, `be-ambitious`, `be-delusional`, `move-37`, `be-superintelligent`, `software-craft-glossary` |
+| Planning | `grill-with-docs`, `grilling`, `domain-modeling`, `research`, `to-spec`, `be-ambitious`, `be-delusional`, `move-37`, `be-superintelligent`, `software-craft-glossary`, `jobs-to-be-done`, `lean-ux` |
 | Quality | `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `webapp-testing`, `code-review`, `find-bugs`, `security-review`, `break-ui`, `security-audit`, `pqc-audit`, `theory-of-mind` |
 | Films, demos, diagrams | `stageshow`, `dimensional-drawing`, `dimensional-drawing-motion`, `diagram-design` |
 | Search and AI answers | `openaeo` |
