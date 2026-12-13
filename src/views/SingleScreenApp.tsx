@@ -108,7 +108,6 @@ const IncomingFileOffer = lazy(() => import('../components/IncomingFileOffer').t
 const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
-import { noteInsightAction, noteInsightStage } from '../lib/insights';
 import { useI18n } from '../lib/i18n';
 import { rememberSendSegment } from '../lib/sendPreference';
 import { detectInApp } from '../lib/inAppBrowser';
@@ -265,7 +264,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [isCreating, setIsCreating] = useState(false);
   useEffect(() => {
     if (panelMode === 'sending' && session.secret) productEvent('product.code_shown');
-    noteInsightStage(panelMode);
+    void import('../lib/insights').then(m => m.noteInsightStage(panelMode)).catch(() => {});
   }, [panelMode, session.secret]);
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -389,16 +388,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const returnToCodeRef = useRef(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   useEffect(() => {
-    if (joinError) noteInsightAction('code_error');
+    if (joinError) void import('../lib/insights').then(m => m.noteInsightAction('code_error')).catch(() => {});
   }, [joinError]);
   useEffect(() => {
-    if (nearbySheet) noteInsightAction('nearby');
+    if (nearbySheet) void import('../lib/insights').then(m => m.noteInsightAction('nearby')).catch(() => {});
   }, [nearbySheet]);
   useEffect(() => {
-    if (spaceSheet) noteInsightAction('space');
+    if (spaceSheet) void import('../lib/insights').then(m => m.noteInsightAction('space')).catch(() => {});
   }, [spaceSheet]);
   useEffect(() => {
-    if (hopSheet) noteInsightAction('hop');
+    if (hopSheet) void import('../lib/insights').then(m => m.noteInsightAction('hop')).catch(() => {});
   }, [hopSheet]);
   const [isJoining, setIsJoining] = useState(false);
   // ACCEPTED BEAT: the server said yes — hold the code capsule green for a
