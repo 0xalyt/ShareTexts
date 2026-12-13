@@ -22,6 +22,7 @@ import { SessionState, ChatMessage } from '../../types';
 import { CHUNK_SIZE, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState } from '../transferShared';
 import type { PeerManager } from '../webrtc';
 import { diag } from '../diag';
+import { logError } from '../logRedaction';
 import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
 import { beginTransferRecord, finishTransferRecord } from '../transferMetrics';
 import { productEvent } from '../telemetry';
@@ -434,7 +435,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         // drop, never a durability failure.
         if (!stored && deps.getRoomId() === roomId && runtimeGeneration.current === generation && getMessages().some(m => m.id === message.id)) {
           diag('transfer.received_unpersisted', false, message.attachment!.id.slice(0, 8));
-          console.error('Could not persist received file bytes — a reload will need a re-send', message.attachment!.id);
+          logError('Could not persist received file bytes — a reload will need a re-send', message.attachment!.id);
         }
       }
       if (!ok && roomId) await deleteReceivedFile(roomId, message.attachment!.id);
@@ -584,7 +585,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           // Surface the failure in the same place a successful file would
           // have appeared: a message row carrying the failed attachment.
           diag('push.assembly_failed', false, `${buf.name} — ${String((e as Error)?.message ?? e).slice(0, 80)}`);
-          console.error('Push file assembly failed', e);
+          logError('Push file assembly failed', e);
           const msg: ChatMessage = {
             id,
             sender: 'partner',
@@ -1173,7 +1174,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         if (!ok && !resumeFloorLossLatched.current) {
           resumeFloorLossLatched.current = true;
           diag('transfer.floor_unpersisted', false, `receiver floor write failed at ${transferId.slice(0, 8)}`);
-          console.error('Could not persist the receive progress floor — resume diagnostics lose their backing');
+          logError('Could not persist the receive progress floor — resume diagnostics lose their backing');
         }
       });
       // Progress is non-urgent: rendering it must yield to socket reads,
@@ -1537,7 +1538,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // proceeds either way, but a refresh can only resume what persisted.
       if (!persisted) {
         diag('transfer.sendable_unpersisted', false, attachment.id.slice(0, 8));
-        console.error('Could not persist the file bytes — a refresh will lose resume for this send', attachment.id);
+        logError('Could not persist the file bytes — a refresh will lose resume for this send', attachment.id);
       }
       if (generation !== runtimeGeneration.current) return;
     }
@@ -2134,7 +2135,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         // That trade must be observable, never swallowed.
         if (!ok) {
           diag('transfer.sendable_unpersisted', false, attachment!.id.slice(0, 8));
-          console.error('Could not persist the file bytes — a refresh will lose resume for this send', attachment!.id);
+          logError('Could not persist the file bytes — a refresh will lose resume for this send', attachment!.id);
         }
       });
       void saveTransferState({ transferId: attachment!.id, status: 'sending', ackedChunks: 0, totalChunks: chunkCountForSize(file.size) }).then(ok => {

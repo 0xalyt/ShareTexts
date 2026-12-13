@@ -2,6 +2,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { json, utf8ByteLength, type Env } from './types';
 import { CIRCLE_LIMITS as L, readBodyCapped } from './limits';
 import { sendPush, type PushSub } from './vapid';
+import { workerError } from './logRedaction';
 
 /**
  * Circle — the mailbox Durable Object for linked devices.
@@ -233,7 +234,7 @@ export class Circle extends DurableObject<Env> {
         if (res?.ok) return;
       } catch { /* retry once below */ }
     }
-    console.error('[circle] owner budget release deferred');
+    workerError('[circle] owner budget release deferred');
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -355,7 +356,7 @@ export class Circle extends DurableObject<Env> {
       return json({ error: 'NOT_FOUND' }, 404);
     } catch (err) {
       // Never echo internals: a mailbox that explains itself helps an attacker.
-      console.error('[circle] failed', (err as Error)?.message ?? 'error');
+      workerError('[circle] failed', (err as Error)?.message ?? 'error');
       return json({ error: 'FAILED' }, 500);
     }
   }
@@ -1132,7 +1133,7 @@ export class Circle extends DurableObject<Env> {
   private wake(fromDevice: string): void {
     if (!this.env.VAPID_PUBLIC_KEY || !this.env.VAPID_PRIVATE_KEY || !this.env.VAPID_SUBJECT) return;
     const task = this.wakeDevices(fromDevice).catch(() => {
-      console.error('[circle] push wake failed');
+      workerError('[circle] push wake failed');
     });
     this.ctx.waitUntil(task);
   }
@@ -1153,7 +1154,7 @@ export class Circle extends DurableObject<Env> {
         if (/404|410/.test((err as Error)?.message ?? '')) {
           await this.ctx.storage.delete(`push:${member.deviceId}`);
         } else {
-          console.error('[circle] push send failed');
+          workerError('[circle] push send failed');
         }
       }
     }

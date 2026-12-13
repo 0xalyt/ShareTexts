@@ -1,6 +1,7 @@
 import { ChatMessage } from '../../types';
 import { pruneReceivedFiles } from '../transferStore';
 import { diag } from '../diag';
+import { logError } from '../logRedaction';
 
 /**
  * Persistence layer for session credentials, message snapshots and the
@@ -22,7 +23,7 @@ function warnDurabilityWrite(key: string, error: unknown) {
   if (durabilityWarned.has(key)) return;
   durabilityWarned.add(key);
   diag('session.persist_failed', false, `${key} — ${String((error as Error)?.message ?? error).slice(0, 80)}`);
-  console.error(`Could not persist session data (${key}) — a refresh may not restore this room`, error);
+  logError(`Could not persist session data (${key}) — a refresh may not restore this room`, error);
 }
 
 export const STORAGE_KEY = 'sharetext.session.v1';

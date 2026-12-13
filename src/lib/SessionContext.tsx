@@ -8,6 +8,7 @@ import { clearTransferState, getPartialInfo } from './transferShared';
 import { setDeviceNameOverride } from './deviceNameOverride';
 import { humanizeError, ConnectError, describeConnectFailure } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
+import { logError } from './logRedaction';
 import { mapToConnState } from './connectionState';
 import { startNetStats, stopNetStats } from './netStats';
 import { isNearbyPresenceActive } from './nearbyActivity';
@@ -1557,7 +1558,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch { /* storage unavailable — the in-memory override below keeps hellos consistent */ }
     if (!persisted) {
       diag('name.persist_failed', false, 'device name write did not stick');
-      console.error('Could not persist the device name — it will not survive a refresh');
+      logError('Could not persist the device name — it will not survive a refresh');
     }
     // When storage is unwritable the override keeps the announced name
     // identical to what this device's UI shows; when it is writable the

@@ -8,6 +8,8 @@
  * Read it:  window.__sharetextDiag.snapshot()
  * Hook it:  diag('transport.choose', true, mode + ' ' + url)
  */
+import { redactText } from './logRedaction';
+
 export interface DiagEvent {
   t: number;          // Date.now()
   stage: string;      // e.g. 'connect.room', 'webrtc.ice', 'transfer.interrupted'
@@ -19,10 +21,11 @@ const RING: DiagEvent[] = [];
 const MAX_EVENTS = 80;
 
 export function diag(stage: string, ok: boolean, detail?: string) {
-  RING.push({ t: Date.now(), stage, ok, detail });
+  const safeDetail = detail !== undefined ? redactText(detail) : undefined;
+  RING.push({ t: Date.now(), stage, ok, detail: safeDetail });
   if (RING.length > MAX_EVENTS) RING.splice(0, RING.length - MAX_EVENTS);
   // eslint-disable-next-line no-console
-  console.debug(`[ShareTexts] ${ok ? '✓' : '✗'} ${stage}${detail ? ' — ' + detail : ''}`);
+  console.debug(`[ShareTexts] ${ok ? '✓' : '✗'} ${stage}${safeDetail ? ' — ' + safeDetail : ''}`);
 }
 
 export function diagSnapshot(): DiagEvent[] {
@@ -90,7 +93,7 @@ export function roomCreateDiagEnd(
   entry.duration = entry.endTime - entry.startTime;
   entry.result = result;
   entry.category = category;
-  entry.detail = detail;
+  entry.detail = detail !== undefined ? redactText(detail) : undefined;
   diag('room.create', result === 'success',
       );
 }

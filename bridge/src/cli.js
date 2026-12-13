@@ -4,9 +4,14 @@ import readline from 'node:readline/promises';
 import { QuickShareBridgeRuntime } from './control/runtime.js';
 import { QuickShareReceiver } from './receiver.js';
 import { QuickShareLoopbackSender } from './sender.js';
+import { redactEventValue, redactText } from './redact.js';
 
 function jsonify(value) {
   return JSON.stringify(value, (_, item) => (typeof item === 'bigint' ? item.toString() : item));
+}
+
+function jsonifyRedacted(value) {
+  return jsonify(redactEventValue(value));
 }
 
 function parseArgs(argv) {
@@ -74,7 +79,7 @@ async function receiveControlCommand(args) {
       allowLocalhostOrigins: Boolean(args['dev-browser']),
     },
   });
-  runtime.on('event', (event) => console.log(jsonify(event)));
+  runtime.on('event', (event) => console.log(jsonifyRedacted(event)));
   await runtime.start();
   console.log(jsonify({
     type: 'control-ready',
@@ -111,8 +116,8 @@ async function receiveCommand(args) {
     console.error(`Quick Share bridge listening on TCP ${advertisement.port}; receiving into ${receiver.stagingDir}`);
     if (!autoAccept) console.error('Consent prompts are local-terminal only. Compare the four-digit PIN before accepting.');
   });
-  receiver.on('event', (event) => console.log(jsonify(event)));
-  receiver.on('error', (error) => console.error(`receiver error: ${error.message}`));
+  receiver.on('event', (event) => console.log(jsonifyRedacted(event)));
+  receiver.on('error', (error) => console.error(`receiver error: ${redactText(error.message)}`));
   await receiver.start();
   const shutdown = async () => {
     await receiver.stop();
@@ -143,6 +148,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  console.error(error.stack ?? error.message);
+  console.error(redactText(error.stack ?? error.message));
   process.exitCode = 1;
 });

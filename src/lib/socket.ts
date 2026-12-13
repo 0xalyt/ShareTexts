@@ -1,6 +1,7 @@
 import { DeferredSocket } from './deferredSocket';
 import { devLog } from './devlog';
 import { diag } from './diag';
+import { logError, logInfo, logWarn, redactUrl } from './logRedaction';
 import en from './messages/en';
 import { ciWorker } from './ciWorker';
 
@@ -121,8 +122,8 @@ async function selectBestCloudflareBase(): Promise<void> {
   bootStats = won ? { data: won, at: Date.now() } : null;
   if (idx > 0) {
     activeCfBase = candidates[idx];
-    console.warn('[ShareTexts] signaling worker redirect:', bakedBase, '→', activeCfBase);
-    diag('transport.redirect', true, `${bakedBase} -> ${activeCfBase}`);
+    logWarn('[ShareTexts] signaling worker redirect:', redactUrl(bakedBase), '→', redactUrl(activeCfBase));
+    diag('transport.redirect', true, `${redactUrl(bakedBase)} -> ${redactUrl(activeCfBase)}`);
     // The probe can lose the race against the first getSocket() call (the
     // lobby mounts on page load). If the singleton already exists — and it
     // is dialing the stale worker — retarget it NOW so the lobby re-dials
@@ -201,7 +202,7 @@ function resolveEndpoints(): { mode: 'cloudflare' | 'socketio'; url?: string } {
 
   if (cf) {
     if (isProd && /^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(cf)) {
-      console.error('[ShareTexts] VITE_SIGNALING_URL points at localhost in a production build — refusing. Deployed builds must use the real Cloudflare Worker (e.g. https://sharetext-signaling.<subdomain>.workers.dev).');
+      logError('[ShareTexts] VITE_SIGNALING_URL points at localhost in a production build — refusing. Deployed builds must use the real Cloudflare Worker (e.g. https://sharetext-signaling.<subdomain>.workers.dev).');
       return { mode: 'socketio', url: node };
     }
     // ONE WORKER (P4 STEP 1b). A hosting dashboard env var outlives the code
@@ -211,7 +212,7 @@ function resolveEndpoints(): { mode: 'cloudflare' | 'socketio'; url?: string } {
     // pairing still worked). The canonical host wins; anything else is logged
     // once and ignored.
     if (isProd && cf !== SIGNALING_WORKER) {
-      console.info(`[ShareTexts] Ignoring non-canonical VITE_SIGNALING_URL (${cf}); using ${SIGNALING_WORKER}.`);
+      logInfo(`[ShareTexts] Ignoring non-canonical VITE_SIGNALING_URL (${redactUrl(cf)}); using ${SIGNALING_WORKER}.`);
       return { mode: 'cloudflare', url: SIGNALING_WORKER };
     }
     return { mode: 'cloudflare', url: cf };
@@ -219,7 +220,7 @@ function resolveEndpoints(): { mode: 'cloudflare' | 'socketio'; url?: string } {
 
   if (node) {
     if (isProd && /^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/i.test(node)) {
-      console.error('[ShareTexts] VITE_SOCKET_URL points at localhost in a production build — refusing. Deployed builds must use a real signaling server.');
+      logError('[ShareTexts] VITE_SOCKET_URL points at localhost in a production build — refusing. Deployed builds must use a real signaling server.');
       return { mode: 'socketio' };
     }
     return { mode: 'socketio', url: node };

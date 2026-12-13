@@ -15,6 +15,7 @@ import { PageHeader } from './components/PageHeader';
 import { BrandLockup } from './components/BrandLockup';
 import { TactileButton } from './components/TactileButton';
 import { markAppUsed } from './lib/rating';
+import { logError } from './lib/logRedaction';
 import { InstallNudge } from './components/InstallNudge';
 import { Bar, SkeletonGate } from './components/SkeletonScreen';
 import { OfflineBanner } from './components/AnnouncementBar';
@@ -224,7 +225,7 @@ const ErrorBoundary = class extends (React.Component as any) {
   // Log every caught crash: a silent boundary turns "something broke" into an
   // undiscoverable bug (the UI offers no clue what failed).
   componentDidCatch(error: Error, info: unknown) {
-    console.error('[ShareTexts] render crash:', error, info);
+    logError('[ShareTexts] render crash:', error, info);
   }
   render() {
     if (this.state.error) {

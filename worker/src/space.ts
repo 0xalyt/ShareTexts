@@ -6,6 +6,7 @@ import { sendSpaceReminderPush } from './vapid';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
 import { Sha256Stream } from '../../src/lib/sha256';
 import { hexOf } from '../../src/lib/binaryUtils';
+import { workerLog } from './logRedaction';
 
 /**
  * Space — one Durable Object per Temporary Space: authoritative metadata,
@@ -337,7 +338,7 @@ const NONCE_WINDOW_MS = 5 * 60_000;
 const NONCE_CACHE_MAX = 64;
 
 function log(...parts: unknown[]) {
-  console.log('[ShareText-space]', ...parts);
+  workerLog('[ShareText-space]', ...parts);
 }
 
 export class Space extends DurableObject<Env> {
@@ -1636,7 +1637,7 @@ export class Space extends DurableObject<Env> {
         if (e instanceof DirectUploadError) {
           return json({ error: e.message }, e.kind === 'cap' || e.kind === 'quota' ? 413 : e.kind === 'conflict' ? 409 : e.kind === 'unavailable' ? 503 : e.kind === 'size' ? 400 : 502);
         }
-        log('DO direct upload failed', meta.name, e instanceof Error ? e.message : e);
+        log('DO direct upload failed', itemId, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
       }
     } else {
@@ -1676,7 +1677,7 @@ export class Space extends DurableObject<Env> {
         if (inputFailedBeforeCommit || objectProvenAbsent) await this.creditQuotaBytes(itemId, metered.chargedBytes());
         if (e instanceof DirectUploadError && e.kind === 'quota') return json({ error: e.message }, 413);
         if (e instanceof DirectUploadError && e.kind === 'unavailable') return json({ error: e.message }, 503);
-        log('direct upload failed', meta.name, e instanceof Error ? e.message : e);
+        log('direct upload failed', itemId, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
       }
       // Size is authoritative even when the client did not supply a hash:
