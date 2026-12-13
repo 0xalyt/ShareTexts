@@ -11,11 +11,14 @@ try {
   ]) {
     // These are independent devices/scenarios, not one person repeatedly
     // guessing codes. Keep real limits and proofs enabled in every case.
-    if (width !== 1440 && process.env.VITE_CI_LOCAL_WORKER === '1') {
+    if (process.env.VITE_CI_LOCAL_WORKER === '1') {
       const worker = new globalThis.URL(process.env.VITE_SIGNALING_URL);
       assert.ok(['localhost', '127.0.0.1'].includes(worker.hostname));
       const restarted = spawnSync(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], {
-        stdio: 'inherit', env: { ...process.env, CI_WORKER_PORT: worker.port },
+        stdio: 'inherit', env: {
+          ...process.env, CI_WORKER_PORT: worker.port,
+          CI_WORKER_PERSIST_TO: `${process.cwd()}/audit/tmp/pairing-${worker.port}-${width}-${Date.now()}`,
+        },
       });
       assert.equal(restarted.status, 0, 'fresh private Worker for the next independent viewport');
     }
@@ -26,7 +29,12 @@ try {
     const errors = [];
     const joins = [];
     const lookups = [];
-    receiver.on('response', response => { if (new globalThis.URL(response.url()).pathname === '/lookup') lookups.push(response.status()); });
+    const difficulties = [];
+    receiver.on('response', response => {
+      if (new globalThis.URL(response.url()).pathname !== '/lookup') return;
+      lookups.push(response.status());
+      if (response.status() === 428) response.json().then(data => difficulties.push(data.proofOfWork?.difficulty)).catch(() => {});
+    });
     receiver.on('console', message => { if (/room\.join/.test(message.text())) joins.push(message.text()); });
     for (const page of [sender, receiver]) page.on('pageerror', error => errors.push(error.message));
     await gotoPage(sender, URL, { waitUntil: 'domcontentloaded' });
@@ -47,7 +55,7 @@ try {
       input.dispatchEvent(event);
     }, wrong);
     try { await receiver.getByTestId('receive-field-error').waitFor(); }
-    catch (error) { console.error({ lookups, joins, errors, inputs: await inputs.evaluateAll(els => els.map(el => el.value)) }); throw error; }
+    catch (error) { console.error({ lookups, joins, difficulties, errors, inputs: await inputs.evaluateAll(els => els.map(el => el.value)) }); throw error; }
     assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), wrong, 'rejection preserves the code for comparison');
     // Focus is restored by an effect after the error has rendered.
     await receiver.waitForFunction(() => document.activeElement === document.querySelector('[data-testid="join-code-input"] input'), null, { timeout: 5000 });
@@ -71,7 +79,7 @@ try {
       await receiver.getByTestId('composer').first().waitFor({ timeout: 30000 });
       await sender.getByTestId('composer').first().waitFor({ timeout: 30000 });
     } catch (error) {
-      console.error({ lookups, joins, correctedCodeMatches: (await inputs.evaluateAll(els => els.map(el => el.value))).join('') === code });
+      console.error({ lookups, joins, difficulties, correctedCodeMatches: (await inputs.evaluateAll(els => els.map(el => el.value))).join('') === code });
       throw error;
     }
     assert.ok(lookups.includes(428), 'the actual Worker challenge was solved, not bypassed');
