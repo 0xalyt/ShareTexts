@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** Real local-Worker joins: retain a rejected code, retry, correct one digit. */
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { launchBrowser, gotoPage, readLiveCode, URL } from './lib.mjs';
 
 const browser = await launchBrowser();
@@ -8,6 +9,16 @@ try {
   for (const [width, colorScheme, reducedMotion] of [
     [1440, 'light', 'no-preference'], [390, 'dark', 'no-preference'], [320, 'light', 'reduce'],
   ]) {
+    // These are independent devices/scenarios, not one person repeatedly
+    // guessing codes. Keep real limits and proofs enabled in every case.
+    if (width !== 1440 && process.env.VITE_CI_LOCAL_WORKER === '1') {
+      const worker = new globalThis.URL(process.env.VITE_SIGNALING_URL);
+      assert.ok(['localhost', '127.0.0.1'].includes(worker.hostname));
+      const restarted = spawnSync(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], {
+        stdio: 'inherit', env: { ...process.env, CI_WORKER_PORT: worker.port },
+      });
+      assert.equal(restarted.status, 0, 'fresh private Worker for the next independent viewport');
+    }
     const senderContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
     const receiverContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
     const sender = await senderContext.newPage();

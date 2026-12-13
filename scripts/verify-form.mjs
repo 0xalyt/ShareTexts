@@ -143,7 +143,7 @@ out('server error: the typed code is kept, because the code was not the problem'
   server.filled === 6, `${server.filled}/6 digits kept`);
 
 out('server error: retry stays available',
-  server.button?.disabled === false && server.button?.text === 'Join',
+  server.button?.disabled === false && server.button?.text === 'Try again',
   `"${server.button?.text}" disabled=${server.button?.disabled}`);
 
 /* ── in flight ───────────────────────────────────────────────────────────── */
@@ -232,7 +232,7 @@ const back = await app.evaluate(() => {
   return { text: btn?.textContent?.trim() ?? '', busy: btn?.getAttribute('aria-busy') ?? null };
 });
 out('the action leaves the in-flight state once the answer arrives',
-  back.text === 'Join' && back.busy === null,
+  back.text === 'Try again' && back.busy === null,
   `"${back.text}" aria-busy=${back.busy}`);
 
 await appCtx.close();
