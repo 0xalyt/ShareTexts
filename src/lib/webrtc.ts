@@ -757,6 +757,58 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
    *  dedupe memory for the gapless relay (see the relay_message handler). */
   seenSeqs: new Set<number>(),
   seqOrder: [] as number[],
+  /** Bounded hold for relay/signal frames that arrive during the brief async
+   *  window after resume_room ack while createPeerManager() derives crypto
+   *  keys and registers the link. Without this, Worker gap-frame flushes on
+   *  reload/rejoin are dropped on the floor after the Worker already deleted
+   *  them from storage. */
+  earlyRelays: [] as Array<{ from: string; data: string | ArrayBuffer; s?: number; at: number }>,
+  earlySignals: [] as Array<{ from: string; signal: SignalData; at: number }>,
+  recordSeq(s?: number): boolean {
+    if (typeof s !== 'number') return true;
+    if (this.seenSeqs.has(s)) return false;
+    this.seenSeqs.add(s);
+    this.seqOrder.push(s);
+    if (this.seqOrder.length > 1024) {
+      const drop = this.seqOrder.splice(0, this.seqOrder.length - 1024);
+      for (const n of drop) this.seenSeqs.delete(n);
+    }
+    return true;
+  },
+  pruneEarly(now = Date.now()): void {
+    while (this.earlyRelays.length && now - this.earlyRelays[0].at > 15_000) this.earlyRelays.shift();
+    while (this.earlySignals.length && now - this.earlySignals[0].at > 10_000) this.earlySignals.shift();
+  },
+  drainEarlyFor(pm: PeerManager, peerId?: string): void {
+    if (pm.isDestroyed()) return;
+    this.pruneEarly();
+    if (this.earlySignals.length) {
+      const remaining: typeof this.earlySignals = [];
+      for (const entry of this.earlySignals) {
+        const matches = peerId ? entry.from === peerId : true;
+        if (matches && !pm.isDestroyed()) {
+          void pm.acceptSignal({ from: entry.from, signal: entry.signal });
+        } else {
+          remaining.push(entry);
+        }
+      }
+      this.earlySignals = remaining;
+    }
+    if (this.earlyRelays.length) {
+      const remaining: typeof this.earlyRelays = [];
+      for (const entry of this.earlyRelays) {
+        const matches = peerId
+          ? (entry.from === peerId || (!entry.from && entry.data instanceof ArrayBuffer && this.classicBinaryTarget() === pm))
+          : true;
+        if (matches && !pm.isDestroyed()) {
+          if (this.recordSeq(entry.s)) void pm.acceptRelay(entry.data);
+        } else {
+          remaining.push(entry);
+        }
+      }
+      this.earlyRelays = remaining;
+    }
+  },
   ensure(): void {
     if (this.installed) return;
     this.installed = true;
@@ -768,37 +820,40 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
       // answering link (which binds itself on accept) — NEVER to "whatever
       // single link happens to exist". That shortcut misrouted a third
       // device's answer into another pair's negotiation and silently hung
-      // the fan-out. When nothing matches, the frame is dropped: a real
-      // peer re-sends; a stale generation stays dead.
+      // the fan-out. When nothing matches, the frame is buffered briefly for
+      // a link that is still hydrating; a stale generation stays dead.
       return this.fallback ?? undefined;
     };
     socket.on('signal', (msg: LinkFrame) => {
       const from = typeof msg?.from === 'string' ? msg.from : '';
       const target = targetFor(from);
-      if (target && msg.signal) target.acceptSignal({ from, signal: msg.signal });
+      if (target && msg.signal) {
+        target.acceptSignal({ from, signal: msg.signal });
+      } else if (msg?.signal) {
+        this.pruneEarly();
+        this.earlySignals.push({ from, signal: msg.signal, at: Date.now() });
+        if (this.earlySignals.length > 64) this.earlySignals.shift();
+      }
     });
     socket.on('relay_message', (msg: LinkFrame) => {
       // Gapless-relay dedupe. A frame can legitimately arrive TWICE: it was
       // delivered live just as the socket dropped (the server then stored it
       // for the reconnect flush), or a resume flush raced a live re-send.
-      // The server's sequence number is the dedupe key; a small rolling
-      // window of recently seen numbers is enough, because duplicates only
-      // ever span the moments around one reconnection. Frames from a server
-      // that predates sequencing carry no `s` and flow exactly as before.
-      if (typeof msg?.s === 'number') {
-        if (this.seenSeqs.has(msg.s)) return;
-        this.seenSeqs.add(msg.s);
-        this.seqOrder.push(msg.s);
-        if (this.seqOrder.length > 1024) {
-          const drop = this.seqOrder.splice(0, this.seqOrder.length - 1024);
-          for (const n of drop) this.seenSeqs.delete(n);
-        }
-      }
+      // Only record the sequence number once a target actually receives it so
+      // an undelivered frame during link hydration is never poisoned.
+      if (typeof msg?.s === 'number' && this.seenSeqs.has(msg.s)) return;
       const from = typeof msg?.from === 'string' ? msg.from : '';
       const target = !from && msg.data instanceof ArrayBuffer
         ? this.classicBinaryTarget()
         : targetFor(from);
-      if (target && msg.data !== undefined) target.acceptRelay(msg.data);
+      if (target && msg.data !== undefined) {
+        if (!this.recordSeq(msg.s)) return;
+        target.acceptRelay(msg.data);
+      } else if (msg?.data !== undefined) {
+        this.pruneEarly();
+        this.earlyRelays.push({ from, data: msg.data, s: msg.s, at: Date.now() });
+        if (this.earlyRelays.length > 256) this.earlyRelays.shift();
+      }
     });
   },
   classicBinaryTarget(): PeerManager | undefined {
@@ -815,11 +870,15 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
     this.ensure();
     this.links.set(peerId, pm);
     if (this.fallback === pm) this.fallback = null;
+    queueMicrotask(() => this.drainEarlyFor(pm, peerId));
   },
   /** Park an unbound (answering) link as the unaddressed-frames target. */
   registerFallback(pm: PeerManager): void {
     this.ensure();
-    if (!this.fallback || this.fallback.isDestroyed()) this.fallback = pm;
+    if (!this.fallback || this.fallback.isDestroyed()) {
+      this.fallback = pm;
+      queueMicrotask(() => this.drainEarlyFor(pm));
+    }
   },
   unregister(peerId: string, pm: PeerManager): void {
     if (this.links.get(peerId) === pm) this.links.delete(peerId);
@@ -829,6 +888,8 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
   },
   clear(): void {
     this.links.clear();
+    this.earlyRelays.length = 0;
+    this.earlySignals.length = 0;
   },
 }; }
 
@@ -972,7 +1033,7 @@ export class PeerManager {
 
   /** @param precomputedKey Optional pre-derived crypto key to skip the
    *  PBKDF2 derivation (~100ms saved on reconnect/refresh). */
-  constructor(roomId: string, secret: string, isInitiator: boolean, precomputedKey?: CryptoKey, private readonly getTransport = getSocket) {
+  constructor(roomId: string, secret: string, private readonly isInitiator: boolean, precomputedKey?: CryptoKey, private readonly getTransport = getSocket) {
     this.roomId = roomId;
     this.secret = secret;
     let router = roomRouters.get(getTransport);
@@ -988,7 +1049,6 @@ export class PeerManager {
     } else {
       this.cryptoPromise = this.initCrypto();
     }
-    void isInitiator;
   }
 
   private async initCrypto(): Promise<CryptoKey> {
@@ -1214,6 +1274,15 @@ export class PeerManager {
           this.lastFailureCode = 'ICE_FAILED';
         }
         if (st !== 'closed') this.notifyDirectDisconnect();
+        // Route change recovery: if ICE failed while our signaling transport
+        // is still connected, re-offer a fresh PeerConnection without falsely
+        // declaring relay readiness. If the peer is still reachable on the new
+        // route it answers and recovers immediately; if it is truly gone the
+        // offers go unanswered and the grace window stays honest.
+        if (st === 'failed' && this.isInitiator && this.peerId && this.getTransport().connected && !this.retryTimer && !this.destroyed) {
+          this.teardownPeerConnection();
+          this.startOfferCycle();
+        }
       }
     };
 

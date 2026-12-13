@@ -330,7 +330,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // room manager refs), and useMessageEngine must not capture a TDZ binding.
     ensureLink: (pid: string) => ensureLinkRef.current(pid),
   });
-  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, setPcm, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
+  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
 
   // ---- Multi-device roster mirror -------------------------------------------
   // The authoritative roster lives in the framework-free RoomRoster store;
@@ -352,12 +352,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const socket = getSocket();
     const update = () => setRoomSignalingReady(socket.roomTransportReady?.() ?? socket.connected);
+    const onConnect = () => {
+      update();
+      if (sessionRef.current.roomId && (socket.roomTransportReady?.() ?? socket.connected)) {
+        flushPendingOutbox();
+      }
+    };
     update();
-    socket.on('connect', update);
+    socket.on('connect', onConnect);
     socket.on('disconnect', update);
     socket.on('reconnecting', update);
     return () => {
-      socket.off('connect', update);
+      socket.off('connect', onConnect);
       socket.off('disconnect', update);
       socket.off('reconnecting', update);
     };
@@ -943,7 +949,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       // Relay-transport drops ARE the connection — no WebRTC channel to
       // lose, so treat them as immediately disconnected.
-      if (session.connectionType === 'relay') {
+      if (sessionRef.current.connectionType === 'relay') {
         pm.onDisconnectImmediate?.();
         return;
       }
@@ -1611,6 +1617,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setRepairActive(true);
     const selected = activeDeviceRef.current;
     if (selected || roomRoster.size > 2) {
+      await new Promise<void>((resolve) => {
+        getSocket().emit('resume_room', { roomId, secret, pid: participantIdFor(roomId), reconnect: true }, () => resolve());
+      });
       const targets = selected ? [selected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
       await Promise.all(targets.map(async id => {
         try {
@@ -1668,7 +1677,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     try {
       await ensureSocketConnected(8000);
     } catch { return; }
-    if (!classicChannelHealthy() && sessionRef.current.connectionType !== 'disconnected') {
+    const hasLivePeer = roomRoster.otherEntries().some(e => e.link !== 'offline');
+    if (!classicChannelHealthy() && (why === 'online' || sessionRef.current.connectionType !== 'disconnected' || hasLivePeer)) {
       await requestReconnectRef.current();
       return;
     }
@@ -1705,6 +1715,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVis);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // Recover immediately when the device regains connectivity or switches routes.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOnline = () => {
+      if (!sessionRef.current.roomId) return;
+      void reseatQuietly('online');
+      flushPendingOutbox();
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flushPendingOutbox]);
   // Goodbye on real departure: pagehide fires for tab closes AND navigations
   // (unlike beforeunload) and does not block teardown. Backgrounding a tab is
   // NOT a goodbye — visibilitychange handles recovery for that case above.
