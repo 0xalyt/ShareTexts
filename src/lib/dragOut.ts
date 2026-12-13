@@ -53,7 +53,7 @@ function notifyDragReset(): void {
   }
 }
 
-export function ensureInternalDragTracking(): void {
+function ensureInternalDragTracking(): void {
   if (trackingInstalled || typeof window === 'undefined') return;
   trackingInstalled = true;
 
@@ -98,7 +98,7 @@ export function ensureInternalDragTracking(): void {
   });
 }
 
-export function markInternalDragStart(): void {
+function markInternalDragStart(): void {
   ensureInternalDragTracking();
   if (clearAfterDropTimer !== null && typeof window !== 'undefined') {
     window.clearTimeout(clearAfterDropTimer);
@@ -125,7 +125,7 @@ function extensionForMime(mime: string): string {
   return '';
 }
 
-export function sanitizeDragFileName(name: string, mimeType?: string): string {
+function sanitizeDragFileName(name: string, mimeType?: string): string {
   // Strip control characters and path separators; keep the human filename intact.
   const cleaned = (name || 'file')
     .replace(/[\x00-\x1f\x7f]/g, '')
@@ -136,7 +136,7 @@ export function sanitizeDragFileName(name: string, mimeType?: string): string {
   return ext ? `${cleaned}.${ext}` : cleaned;
 }
 
-export function formatDownloadUrlValue(mime: string, fileName: string, url: string): string {
+function formatDownloadUrlValue(mime: string, fileName: string, url: string): string {
   const safeMime = (mime || 'application/octet-stream').split(';')[0].trim() || 'application/octet-stream';
   // Chromium parses DownloadURL on the first two colons (`mime:filename:url`),
   // so colons inside the filename would split the URL prematurely.
