@@ -24,7 +24,9 @@ used for the emoji comparison and for the AES-GCM wrap
 (`v3.<kemCt>.<iv>.<ct>`). V3 requires a v3 wrap; changing the version or
 omitting the hybrid key material does not negotiate a fallback. The inviter
 can explicitly create a separate older-version link, which retains v1/v2
-wrapping. Roll out the additive Worker change before the frontend.
+wrapping. The client only issues a v3 invite when the Worker advertises it;
+an older Worker receives the existing invite format. The new Worker still
+accepts existing links.
 
 ## Why it matters
 

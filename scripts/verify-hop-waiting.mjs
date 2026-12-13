@@ -170,11 +170,18 @@ try {
   watch(C, 'C');
   watch(D, 'D');
 
+  await C.route('**/circle/capabilities', async (route) => {
+    const response = await route.fetch();
+    const { hopVersion, ...legacy } = await response.json();
+    await route.fulfill({ response, json: legacy });
+  });
   await openLanding(C);
   await openHop(C);
   await C.getByTestId('hop-show-code').click();
   await C.getByTestId('hop-qr').waitFor({ timeout: SLOW });
   const link2 = await C.getByTestId('hop-qr').getAttribute('data-hop-link');
+  ok(/#hop=[0-9a-f-]{36}\.[\w-]{43}\.[\w-]{80,130}$/.test(link2 ?? ''),
+    'a Worker without a Hop capability gets a legacy invite');
 
   await openLanding(D);
   await gotoPage(D, link2, { waitUntil: 'domcontentloaded', timeout: SLOW });

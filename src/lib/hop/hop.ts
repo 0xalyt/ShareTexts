@@ -277,8 +277,12 @@ async function readPairingKey(id: string): Promise<HybridDh | undefined> {
   }
 }
 
-async function savePairingKey(id: string, dh: HybridDh): Promise<void> {
-  await idbPut(PAIRING_DB, 1, PAIRING_STORE, pairingUpgrade, { id, ...dh });
+async function savePairingKey(id: string, dh: HybridDh, expiresAt: number): Promise<void> {
+  const keys = await idbAll<{ id: string; expiresAt: number }>(PAIRING_DB, 1, PAIRING_STORE, pairingUpgrade);
+  for (const key of keys) {
+    if (key.expiresAt <= Date.now()) forgetPairingKey(key.id);
+  }
+  await idbPut(PAIRING_DB, 1, PAIRING_STORE, pairingUpgrade, { id, ...dh, expiresAt });
 }
 
 function forgetPairingKey(id: string): void {
@@ -294,7 +298,7 @@ async function writeStoredInvite(invite: HopInvite): Promise<void> {
   clearStoredInvite();
   const { hybrid, ...record } = invite;
   try {
-    if (hybrid) await savePairingKey('invite:' + invite.inviteId, hybrid);
+    if (hybrid) await savePairingKey('invite:' + invite.inviteId, hybrid, invite.expiresAt);
     localStorage.setItem(STORED_INVITE_KEY, JSON.stringify(record));
   } catch { /* private mode: pairing stays memory-only */ }
 }
@@ -383,7 +387,7 @@ export function beginInvite(legacy = false): Promise<HopInvite> {
 function makeInvite(legacy: boolean): Promise<HopInvite> {
   return guarded(async () => {
     const { identity, client } = await ctx();
-    const dh = legacy || (await capabilities(true)).hopVersion !== 3 ? undefined : await newHybridDh().catch(error => {
+    const dh = legacy || !identity.kemPub || !identity.kemPriv || (await capabilities(true)).hopVersion !== 3 ? undefined : await newHybridDh().catch(error => {
       if (error instanceof DOMException && error.name === 'NotSupportedError') return undefined;
       throw error;
     });
@@ -663,7 +667,7 @@ export function joinLink(link: HopLink): Promise<HopJoin> {
     const deadline = Date.now() + 10 * 60 * 1000;
     clearStoredJoining();
     try {
-      if (hybrid) await savePairingKey('join:' + link.joinSecret, hybrid.dh);
+      if (hybrid) await savePairingKey('join:' + link.joinSecret, hybrid.dh, deadline);
       writeStoredJoining({ ...link, deadline });
     } catch { /* private mode: pairing stays memory-only */ }
     return joinMachine({ client, identity, link, inviterSpki, emoji, deadline, hybrid: hybrid ?? undefined });
