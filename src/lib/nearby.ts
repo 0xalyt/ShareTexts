@@ -3,6 +3,12 @@ import { devLog } from './devlog';
 import { diag } from './diag';
 import { currentDeviceKind } from './deviceKind';
 import { setNearbyPresenceActive } from './nearbyActivity';
+import {
+  PRESENCE_DEVICE_ID_KEY as DEVICE_ID_KEY,
+  isPresenceVisible,
+  stopVisible,
+  visibleUntil,
+} from './nearbyVisibility';
 
 /**
  * Nearby device presence — the client half of landing-page discovery.
@@ -22,82 +28,6 @@ import { setNearbyPresenceActive } from './nearbyActivity';
  *     selecting a device sends a server-relayed invitation which the other
  *     user must accept, and only then do the EXISTING create/join flows run.
  */
-
-/** Random, opaque, tab-scoped device id. Reused across reloads of this tab
- *  only as a presence dedupe key on the server; it is not a tracking
- *  identifier (no server-side persistence, rotating tokens on the wire). */
-const DEVICE_ID_KEY = 'sharetext.deviceId.v1';
-
-/**
- * Nearby visibility — AirDrop's "Everyone for 10 minutes", with the honest
- * default of OFF for strangers.
- *
- * The window is stored as an ABSOLUTE DEADLINE in sessionStorage, never as a
- * countdown: phone browsers freeze timers when the tab is backgrounded, so a
- * window kept in an interval would say "4 minutes left" hours later. The
- * deadline also survives a reload of that tab, which is what "for 10 minutes"
- * has to mean to be true.
- *
- * While Off this device never announces — it can still SEE others and invite
- * them, it just cannot be found.
- */
-const VISIBLE_UNTIL_KEY = 'sharetext.presenceVisibleUntil.v1';
-
-/** The visibility window. Ten minutes is the owner decision (OD-7). */
-export const NEARBY_VISIBLE_MS = 10 * 60_000;
-
-function readDeadline(): number {
-  try {
-    const raw = sessionStorage.getItem(VISIBLE_UNTIL_KEY);
-    const until = raw ? Number(raw) : 0;
-    return Number.isFinite(until) && until > 0 ? until : 0;
-  } catch { return 0; }
-}
-
-/** Epoch ms when visibility ends, or 0 when this device is Off. */
-export function visibleUntil(): number {
-  const until = readDeadline();
-  if (until && until <= Date.now()) {
-    // Expired while the tab was asleep: clean up so the UI cannot show a
-    // negative countdown after a reload.
-    try { sessionStorage.removeItem(VISIBLE_UNTIL_KEY); } catch { /* private mode */ }
-    return 0;
-  }
-  return until;
-}
-
-export function isPresenceVisible(): boolean {
-  return visibleUntil() > 0;
-}
-
-/** Turn visibility on for `ms` (default 10 minutes) and return the deadline. */
-export function startVisibleFor(ms: number = NEARBY_VISIBLE_MS): number {
-  const until = Date.now() + ms;
-  try { sessionStorage.setItem(VISIBLE_UNTIL_KEY, String(until)); } catch { /* private mode */ }
-  return until;
-}
-
-export function stopVisible(): void {
-  try {
-    sessionStorage.removeItem(VISIBLE_UNTIL_KEY);
-    // A new visibility session is a new presence participant: dropping the
-    // device id here is what rotates the token other devices see.
-    sessionStorage.removeItem(DEVICE_ID_KEY);
-  } catch { /* private mode */ }
-}
-
-/** Kept for the card's existing call sites; "hidden" is simply "not visible". */
-export function isPresenceHidden(): boolean {
-  return !isPresenceVisible();
-}
-
-export function setPresenceHidden(hidden: boolean): void {
-  if (hidden) stopVisible();
-  else startVisibleFor();
-  // The home control and Settings operate the same mounted discovery engine.
-  // A storage event does not fire in the tab that wrote the preference.
-  window.dispatchEvent(new Event('sharetext:nearby-visibility'));
-}
 
 export function getOrCreateDeviceId(): string {
   // sessionStorage, not localStorage: a device id identifies ONE presence
@@ -283,7 +213,7 @@ export class NearbyPresence {
       // socket+name as a strict remount, but it is a real transition. Replay
       // the control frame for the NEW state; an unchanged strict remount does
       // nothing and therefore cannot flap presence.
-      if (visibilityChanged) void this.announce();
+      if (visibilityChanged) void this.announce('visibility-effect');
       return;
     }
     if (this.pendingStop) this.finishPendingStop();
@@ -297,7 +227,7 @@ export class NearbyPresence {
     socket.on('presence_invite_result', this.handleResult);
     socket.on('disconnect', this.onDown);
     socket.on('connect', this.onUp);
-    if (socket.connected) void this.announce();
+    if (socket.connected) void this.announce('attach-connected');
     // Foreground re-announce: mobile OSes silently kill background sockets,
     // so a tab returned to the foreground may have a DEAD lobby socket while
     // this.device sits on the landing page looking "present" only to itself.
@@ -307,7 +237,7 @@ export class NearbyPresence {
       this.visHandler = () => {
         if (document.visibilityState !== 'visible') return;
         if (!this.socket || this.unsupported) return;
-        void this.announce();
+        void this.announce('foreground');
       };
       document.addEventListener('visibilitychange', this.visHandler);
     }
@@ -385,7 +315,7 @@ export class NearbyPresence {
         // ack. A fast tap in that window must wait for the ordered announce:
         // the server only knows this device once that frame has landed, so an
         // immediate invite would fail with a meaningless Not present.
-        if (!this.selfToken && isPresenceVisible()) await this.announce();
+        if (!this.selfToken && isPresenceVisible()) await this.announce('invite-gate');
         const socket = this.socket;
         if (!isPresenceVisible() || !socket || this.unsupported || !this.selfToken) return finish(false);
         timer = setTimeout(() => finish(false), ACK_TIMEOUT_MS);
@@ -493,6 +423,7 @@ export class NearbyPresence {
     this.socket = null;
     setNearbyPresenceActive(false);
     this.announcedOnce = false;
+    this.lastVisibleAnnounceAckAt = 0;
     this.controlVisibility = null;
     this.pendingList = null;
   }
@@ -574,7 +505,7 @@ export class NearbyPresence {
   };
 
   private onUp = (): void => {
-    if (!this.unsupported) void this.announce();
+    if (!this.unsupported) void this.announce('connect');
   };
 
   private clearTimer(): void {
@@ -616,20 +547,30 @@ export class NearbyPresence {
     this.announceRetries++;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (this.socket && !this.unsupported) void this.announce();
+      if (this.socket && !this.unsupported) void this.announce('retry');
     }, delay);
   }
 
   private scheduleKeepalive(): void {
     this.clearTimer();
-    this.timer = setInterval(() => { if (!this.unsupported) void this.announce(); }, ANNOUNCE_INTERVAL_MS);
+    this.timer = setInterval(() => { if (!this.unsupported) void this.announce('keepalive'); }, ANNOUNCE_INTERVAL_MS);
   }
 
   private announceInFlight: { visible: boolean; promise: Promise<void> } | null = null;
+  private lastVisibleAnnounceAckAt = 0;
 
-  private announce(): Promise<void> {
+  private announce(reason = 'unspecified'): Promise<void> {
     const visible = isPresenceVisible();
     if (this.announceInFlight?.visible === visible) return this.announceInFlight.promise;
+    // Presence is server state with a 90s TTL. Cloudflare's room socket can
+    // connect seconds after the lobby socket already acknowledged presence;
+    // treating that connect as a reason to announce again duplicates the same
+    // idempotent frame on every fresh page. A fresh ack is proof no recovery
+    // frame is needed yet. Disconnects clear selfToken, so real reconnects
+    // still announce immediately; stale/lossy paths retry after this short
+    // freshness window instead of being hidden forever.
+    if (visible && this.selfToken && Date.now() - this.lastVisibleAnnounceAckAt < 10_000) return Promise.resolve();
+    diag('presence.control', visible, reason);
     const promise = this.performAnnounce(visible);
     this.announceInFlight = { visible, promise };
     void promise.finally(() => {
@@ -644,8 +585,8 @@ export class NearbyPresence {
     const seq = ++this.controlSeq;
     const latest = () => seq === this.controlSeq;
     this.controlVisibility = visible;
-    // Visibility is OFF (the default) or the 10 minutes ran out: never
-    // announce. If a keepalive fires after the window closed, withdraw so the
+    // Visibility is OFF (explicit choice/expiry) or the 10 minutes ran out:
+    // never announce. If a keepalive fires after the window closed, withdraw so the
     // server's TTL drops us fast instead of leaving us listed.
     if (!visible) {
       this.selfToken = null;
@@ -711,6 +652,7 @@ export class NearbyPresence {
               devLog('presence announced');
             }
             this.announceRetries = 0;
+            this.lastVisibleAnnounceAckAt = Date.now();
             this.selfToken = res.token;
             // A list broadcast may have raced ahead of this ack. It was
             // already parsed when parked; filtering the array directly avoids
