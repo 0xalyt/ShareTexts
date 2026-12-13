@@ -359,14 +359,22 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     productEvent('product.method_nearby');
   }, [autoOn, presenceHidden, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice]);
 
-  // Discovery previews follow the list. Incoming requests follow their
-  // server-issued expiry: a coalesced list may not include the sender yet.
+  // An incoming request can precede its sender's first coalesced list.
+  const pendingInviteRef = useRef<(IncomingInvitation & { seen: boolean }) | null>(null);
+
+  // Once a sender has appeared, withdrawing must retire its request too.
   useEffect(() => {
-    if (!overlayTarget || overlayMode === 'incoming') return;
-    if (devices.some(d => d.id === overlayTarget.id)) return;
+    if (!overlayTarget) return;
+    const pending = pendingInviteRef.current;
+    if (devices.some(d => d.id === overlayTarget.id)) {
+      if (pending?.from === overlayTarget.id) pending.seen = true;
+      return;
+    }
+    if (pending?.from === overlayTarget.id && !pending.seen) return;
+    if (pending?.from === overlayTarget.id) pendingInviteRef.current = null;
     setOverlayTarget(null);
     setOverlayBusy(false);
-  }, [devices, overlayTarget, overlayMode]);
+  }, [devices, overlayTarget]);
 
   // The suggestion strip follows reality too: a device that withdrew leaves no
   // strip behind pointing at nothing.
@@ -383,10 +391,6 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     if (['idle', 'error'].includes(phase.kind) && !overlayTarget) return;
     setSuggest(null);
   }, [phase.kind, overlayTarget, suggest]);
-
-  // The invitation currently on the table (if any) — the overlay's Yes
-  // accepts it instead of sending a crossing invite of our own.
-  const pendingInviteRef = useRef<IncomingInvitation | null>(null);
 
   // A request is a server-owned, time-bound object. The overlay must die with
   // it: otherwise a frozen or ignored request can be accepted after the sender
@@ -457,7 +461,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
-    pendingInviteRef.current = inv;
+    pendingInviteRef.current = { ...inv, seen: false };
     if (overlayTarget && overlayTarget.id === inv.from) {
       setOverlayMode('incoming'); // same device — flip the popup in place
       setOverlayTarget(current => current?.id === inv.from ? { ...current, expiresAt: inv.expiresAt } : current);

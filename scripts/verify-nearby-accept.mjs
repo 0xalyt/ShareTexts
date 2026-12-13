@@ -81,6 +81,12 @@ try {
       await b.getByTestId('nearby-detect-decline').click();
       await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'declining must not join');
+      await a.getByTestId('nearby-fail-retry').click();
+      await incoming.waitFor({ state: 'visible' });
+      await a.getByTestId('nearby-visibility-toggle').click();
+      await incoming.waitFor({ state: 'hidden', timeout: 5000 });
+      assert.deepEqual(joins, [0, 0], 'withdrawing an invitation must not join a room');
+      await a.getByTestId('nearby-visibility-toggle').click();
       await delay(12_500);
       assert.equal(await a.getByTestId('nearby-fail-retry').isVisible(), true, 'recovery must not expire while the person reads it');
       // A declined target needs explicit Retry, but must not prevent the
