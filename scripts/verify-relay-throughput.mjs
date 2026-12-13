@@ -238,6 +238,9 @@ try {
   const senderProbe = await sender.evaluate(() => window.__relayProbe).then(summarizeProbe).catch(() => null);
   const receiverProbe = await receiver.evaluate(() => window.__relayProbe).then(summarizeProbe).catch(() => null);
   console.log(`relay throughput probe: sender=${JSON.stringify(senderProbe)} receiver=${JSON.stringify(receiverProbe)}`);
+  out('relay throughput: large-file chunk reads stay off the sender main thread',
+    !!senderProbe && senderProbe.blobReadCount === 0,
+    senderProbe ? `${senderProbe.blobReadCount} main-thread chunk reads` : 'sender probe missing');
 
   out('relay throughput: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 } catch (error) {

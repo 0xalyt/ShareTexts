@@ -117,7 +117,7 @@ export function RecipientStrip({
               {r.state === 'sending' && typeof r.progress === 'number' && (
                 <span aria-hidden className="absolute inset-x-2 -bottom-px h-[2px] rounded-full overflow-hidden bg-black/8 dark:bg-white/10">
                   <span
-                    className="block h-full w-full origin-left rounded-full bg-status-success"
+                    className="block h-full w-full origin-left rounded-full bg-status-success transition-transform duration-200 ease-linear motion-reduce:transition-none"
                     style={{ transform: `scaleX(${Math.max(0, Math.min(1, r.progress))})` }}
                   />
                 </span>

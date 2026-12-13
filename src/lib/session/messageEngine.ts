@@ -170,6 +170,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   // Last-published progress per transfer, for throttling onFileProgress.
   const progressRef = useRef<Map<string, number>>(new Map());
+  const progressPublishedAtRef = useRef<Map<string, number>>(new Map());
   /** Rolling speed readings per transfer, consumed by MessageCard rows. */
   const lastSpeedReadings = useRef<Map<string, { bytesPerSec: number; etaSec: number | null; progressAt: number }>>(new Map());
   /** Fixed chunk grid of the wire protocol (mirrors webrtc.ts CHUNK_SIZE). */
@@ -1143,11 +1144,15 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         // Track real bytes even when the UI's 1% render throttle skips them.
         previousSpeed.progressAt = now;
       }
-      // Throttle to ~1% steps: every chunk otherwise triggers a full React
-      // re-render + scrollIntoView, which drags large transfers to a crawl.
+      // Throttle to ~1% steps and at most five visible updates per second:
+      // every chunk otherwise triggers a full React re-render + scrollIntoView,
+      // which drags large transfers to a crawl. The final state always lands.
       const last = progressRef.current.get(transferId) ?? -1;
       if (pct - last < 0.01 && pct < 1) return;
+      const publishedAt = progressPublishedAtRef.current.get(transferId) ?? 0;
+      if (pct < 1 && now - publishedAt < 200) return;
       progressRef.current.set(transferId, pct);
+      progressPublishedAtRef.current.set(transferId, now);
       // Speed engine: rolling-window throughput + ETA. The peer reports
       // progress in CHUNKS (chunk grid is fixed), so bytes = chunks × chunk size.
       const totalBytes = total * CHUNK_BYTES;

@@ -1190,7 +1190,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 aria-valuetext={transferStatusText(a, isMe, t, peerName, msg.synced)}
                 aria-label={a.name}
               >
-                <span className="block h-full w-full origin-left rounded-full bg-current" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
+                <span className="block h-full w-full origin-left rounded-full bg-current transition-transform duration-200 ease-linear motion-reduce:transition-none" style={{ transform: `scaleX(${Math.max(0, Math.min(1, a.progress || 0))})` }} />
               </div>
               {liveTransfer && <LiveSpeed attachment={a} activeDeviceId={activeDeviceId} />}
             </div>

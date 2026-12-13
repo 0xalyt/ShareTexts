@@ -1,6 +1,7 @@
 import { getSocket, type SignalingSocket } from './socket';
-import { encryptText, decryptText, generateKey, encryptBinaryChunk, decryptBinaryChunk } from './crypto';
+import { encryptText, decryptText, generateKey, decryptBinaryChunk } from './crypto';
 import { uuidToBytes, bytesToUuid } from './binaryUtils';
+import { createTransferChunkEncryptor, type TransferChunkEncryptor } from './transferChunkCrypto';
 import { diag } from './diag';
 import { beginTransferRecord, finishTransferRecord, recordTransferProgress, setCurrentTransport } from './transferMetrics';
 import { productEvent } from './telemetry';
@@ -964,6 +965,10 @@ export class PeerManager {
   private pendingAcks = new Set<string>();
   private relayCapabilityWaiters = new Set<() => void>();
   private relayAssembly: RelayBinaryAssembler | null = null;
+  /** Invocation FIFO for relay-bound bulk packets. Only preparation and the
+   *  ordered handoff into the socket lane are chained; socket acceptance is
+   *  tracked separately so one frame's turnaround cannot idle the next one. */
+  private relayBinaryTail: Promise<void> = Promise.resolve();
   private retryTimer: ReturnType<typeof setInterval> | null = null;
   private relayFallbackTimer: ReturnType<typeof setTimeout> | null = null;
   /** Bandwidth samples (bytes/sec) for adaptive PIPELINE DEPTH pacing.
@@ -1773,26 +1778,44 @@ export class PeerManager {
   }
 
   private async sendRelayBinary(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
-    const { relayBinaryFrames, relayFrameDelay, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
-    const socket = this.getTransport();
-    const advertisedFrameLimit = await socket.relayBinaryFrameLimit?.();
-    const frameLimit = typeof advertisedFrameLimit === 'number' && advertisedFrameLimit > 0
-      ? advertisedFrameLimit
-      : RELAY_PACKET_LIMIT;
-    const exceedsWorkerFrame = packet.byteLength > frameLimit;
-    if (exceedsWorkerFrame && packet.byteLength > RELAY_PACKET_LIMIT && this.peerRelayFragments === null) {
-      void this.sendHello();
-      await waitForRelayCapability(this.relayCapabilityWaiters);
-    }
-    if (this.destroyed) throw new TransferInterruptedError();
-    const frames = exceedsWorkerFrame && this.peerRelayFragments ? relayBinaryFrames(packet) : [packet];
-    for (const data of frames) {
-      const delay = relayFrameDelay();
-      if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
-      if (this.destroyed) throw new TransferInterruptedError();
-      if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
-      await this.sendRelay(data, signal);
-    }
+    let resolveDone!: () => void;
+    let rejectDone!: (error: unknown) => void;
+    const done = new Promise<void>((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
+    const invoked = this.relayBinaryTail.then(async () => {
+      try {
+        const { relayBinaryFrames, relayFrameDelay, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
+        const socket = this.getTransport();
+        const advertisedFrameLimit = await socket.relayBinaryFrameLimit?.();
+        const frameLimit = typeof advertisedFrameLimit === 'number' && advertisedFrameLimit > 0
+          ? advertisedFrameLimit
+          : RELAY_PACKET_LIMIT;
+        const exceedsWorkerFrame = packet.byteLength > frameLimit;
+        if (exceedsWorkerFrame && packet.byteLength > RELAY_PACKET_LIMIT && this.peerRelayFragments === null) {
+          void this.sendHello();
+          await waitForRelayCapability(this.relayCapabilityWaiters);
+        }
+        if (this.destroyed) throw new TransferInterruptedError();
+        const frames = exceedsWorkerFrame && this.peerRelayFragments ? relayBinaryFrames(packet) : [packet];
+        const sends: Promise<void>[] = [];
+        for (const data of frames) {
+          const delay = relayFrameDelay();
+          if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+          if (this.destroyed) throw new TransferInterruptedError();
+          if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+          sends.push(this.sendRelay(data, signal));
+        }
+        // Frame order is fixed by the time each send enters the socket lane.
+        // Completion is allowed to trail invocation; the file loop bounds how
+        // far it trails, so backpressure still reaches the reader honestly.
+        Promise.all(sends).then(() => resolveDone(), rejectDone);
+      } catch (error) {
+        rejectDone(error);
+      }
+    });
+    // A failed or cancelled packet must not poison the invocation lane for
+    // later packets/retries; the caller still receives the original rejection.
+    this.relayBinaryTail = invoked.catch(() => {});
+    return done;
   }
 
   private setupSocketListeners() {
@@ -2752,6 +2775,7 @@ export class PeerManager {
     // Tell the peer this transfer left the queue and is starting, so their
     // bubble flips from 'Waiting…' to a live percentage at the same moment.
     void this.sendControl({ type: 'queued_start', transferId });
+    let chunkEncryptor: TransferChunkEncryptor | null = null;
     try {
       if (signal.aborted) throw cancellation();
 
@@ -2768,20 +2792,25 @@ export class PeerManager {
     const inflight: Promise<PipelineEntry | null>[] = [];
     let readIdx = start;
     let sendIdx = start;
+    // Relay progress is confirmed a few packets behind issue; the loop must
+    // count ISSUED chunks separately or it overruns the end of the grid.
+    let issuedIdx = start;
     // Track bandwidth for adaptive pacing: bytes sent per wall-clock second.
     let lastBandwidthCheck = Date.now();
     let bytesSentSinceCheck = 0;
 
+    chunkEncryptor = await createTransferChunkEncryptor(file, key, transferIdBytes, CHUNK_SIZE);
+    if (signal.aborted) {
+      chunkEncryptor.close();
+      throw cancellation();
+    }
+    diag('transfer.chunk_crypto', true, chunkEncryptor.workerBacked ? 'worker' : 'main');
     const readAndEncrypt = async (idx: number): Promise<PipelineEntry | null> => {
       const offset = idx * CHUNK_SIZE;
       if (offset >= file.size) return null;
-      const buf = await file.slice(offset, Math.min(offset + CHUNK_SIZE, file.size)).arrayBuffer();
       if (signal.aborted) return null;
-      const encrypted = await encryptBinaryChunk(buf, key);
-      const packet = new Uint8Array(20 + encrypted.byteLength);
-      packet.set(transferIdBytes, 0);
-      new DataView(packet.buffer).setUint32(16, idx, true);
-      packet.set(new Uint8Array(encrypted), 20);
+      const packet = await chunkEncryptor.encrypt(idx);
+      if (signal.aborted) return null;
       return { index: idx, packet };
     };
 
@@ -2790,7 +2819,24 @@ export class PeerManager {
       inflight.push(readAndEncrypt(readIdx));
     }
 
-      while (sendIdx < numChunks) {
+      type RelayPending = { entry: PipelineEntry; done: Promise<void> };
+      const relayPending: RelayPending[] = [];
+      const markSent = (sentEntry: PipelineEntry) => {
+        sendIdx++;
+        prog.sentUpTo = sendIdx;
+        prog.updatedAt = Date.now();
+        bytesSentSinceCheck += sentEntry.packet.byteLength;
+        if (sendIdx % 32 === 0) diag('transfer.sent', true, `${sendIdx}/${numChunks} (chunk=${CHUNK_SIZE}b)`);
+        if (this.onFileProgress) this.onFileProgress(transferId, sendIdx, numChunks);
+      };
+      const settleRelayHead = async () => {
+        const head = relayPending.shift();
+        if (!head) return;
+        await head.done;
+        markSent(head.entry);
+      };
+
+      while (issuedIdx < numChunks) {
         if (signal.aborted) throw cancellation();
         // Peer- or user-requested pause: idle WITHOUT exiting the loop, so
         // resume continues seamlessly and cancel still works while paused.
@@ -2838,17 +2884,21 @@ export class PeerManager {
           setCurrentTransport('relay');
           if (this.onConnectionTypeChange) this.onConnectionTypeChange('relay');
           if (this.onTransportReady) { this.onTransportReady(); this.onTransportReady = null; }
-          await this.sendRelayBinary(entry.packet.buffer as ArrayBuffer, signal);
+          const done = this.sendRelayBinary(entry.packet.buffer as ArrayBuffer, signal);
+          // Later relay packets can still be in flight when the loop leaves
+          // through an earlier failure or cancellation. Observe each rejection
+          // here; settling the head still rethrows it for the transfer itself.
+          done.catch(() => {});
+          relayPending.push({ entry, done });
+          // Four packets are roughly the socket's native high-water mark.
+          // Staying only that far ahead keeps memory and multi-recipient
+          // fairness bounded while removing the serialization bubble between
+          // one accepted frame and the next.
+          if (relayPending.length >= 4) await settleRelayHead();
+        } else {
+          markSent(entry);
         }
-
-        sendIdx++;
-        prog.sentUpTo = sendIdx;
-        prog.updatedAt = Date.now();
-        bytesSentSinceCheck += entry.packet.byteLength;
-        if (sendIdx % 32 === 0) diag('transfer.sent', true, `${sendIdx}/${numChunks} (chunk=${CHUNK_SIZE}b)`);
-        if (this.onFileProgress) {
-          this.onFileProgress(transferId, sendIdx, numChunks);
-        }
+        issuedIdx++;
 
         // Adaptive pacing: every second, measure throughput and adjust only
         // the pipeline depth. Fast channels deepen the pipeline (more in
@@ -2872,6 +2922,7 @@ export class PeerManager {
           }
         }
       }
+      while (relayPending.length) await settleRelayHead();
       if (await this.supportsFileAcks()) await this.queryFileProgress(transferId, signal, numChunks);
       if (signal.aborted) throw cancellation();
       diag('transfer.complete', true, file.name);
@@ -2879,6 +2930,7 @@ export class PeerManager {
       productEvent('product.transfer_completed');
       productEvent('product.activation');
     } finally {
+      chunkEncryptor?.close();
       globalSendSlots.release();
       fileSendSlots.release();
     }
