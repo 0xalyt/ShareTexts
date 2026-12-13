@@ -6,6 +6,29 @@ import type { ChatMessage } from '../types';
 const active = new Set(['waiting', 'preparing', 'sending', 'receiving', 'interrupted', 'resuming', 'paused', 'requesting']);
 export const isActiveTransfer = (message: ChatMessage) => !!message.attachment?.status && active.has(message.attachment.status);
 
+function sameTransferActivityEntry(a: ChatMessage, b: ChatMessage): boolean {
+  if (a === b) return true;
+  if (a.id !== b.id) return false;
+  const aa = a.attachment;
+  const ba = b.attachment;
+  if (aa === ba) return true;
+  if (!aa || !ba) return false;
+  if (
+    aa.status !== ba.status ||
+    aa.progress !== ba.progress ||
+    aa.size !== ba.size ||
+    aa.name !== ba.name ||
+    aa.note !== ba.note
+  ) return false;
+  const ar = aa.recipients;
+  const br = ba.recipients;
+  if (ar === br) return true;
+  if (!ar || !br || ar.length !== br.length) return false;
+  return ar.every((r, i) =>
+    r === br[i] || (r.recipientId === br[i].recipientId && r.state === br[i].state && r.progress === br[i].progress)
+  );
+}
+
 /** Keep one activity group through completion, without replaying restored history.
  * New work replaces a finished receipt; overlapping files finish as one group. */
 export function advanceTransferActivity(previous: ChatMessage[], messages: ChatMessage[], known: ReadonlySet<string>): ChatMessage[] {
@@ -15,7 +38,10 @@ export function advanceTransferActivity(previous: ChatMessage[], messages: ChatM
   ));
   if (additions.length && !previous.some(isActiveTransfer)) return additions;
   const ids = new Set([...tracked, ...additions.map(message => message.id)]);
-  return messages.filter(message => ids.has(message.id));
+  if (ids.size === 0 && previous.length === 0) return previous;
+  const next = messages.filter(message => ids.has(message.id));
+  if (next.length === previous.length && next.every((m, i) => sameTransferActivityEntry(m, previous[i]))) return previous;
+  return next;
 }
 
 /** Byte-weighted progress includes completed siblings, so finishing a small file

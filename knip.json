@@ -33,7 +33,8 @@
         "scripts/verify-quickshare-bridge.mjs",
         "scripts/verify-quickshare-client.mjs",
         "scripts/verify-quickshare-package.mjs",
-        "scripts/verify-nearby-expiry.mjs"
+        "scripts/verify-nearby-expiry.mjs",
+        "scripts/verify-nearby-visibility-harness.ts"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",
