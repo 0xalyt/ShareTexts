@@ -154,7 +154,6 @@ try {
   await sender.locator('input[multiple]:not([accept])').setInputFiles([bigPath]);
   await sender.getByText(big.name, { exact: true }).waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
-  await receiver.getByTestId('incoming-file-accept').click({ timeout: 15000 });
   const senderRow = sender.locator('[class~="group/msg"]').filter({ has: sender.getByText(big.name, { exact: true }) });
   await senderRow.getByTestId('pause-transfer').waitFor({ timeout: 20000 });
 
