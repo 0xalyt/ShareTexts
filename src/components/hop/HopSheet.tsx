@@ -459,25 +459,39 @@ export function HopSheet({
     return url;
   }, []);
 
-  useEffect(() => () => {
-    for (const url of Object.values(hopFileUrlsRef.current) as string[]) {
+  const clearHopFileUrls = useCallback(() => {
+    const current = hopFileUrlsRef.current;
+    if (Object.keys(current).length === 0) return;
+    for (const url of Object.values(current) as string[]) {
       revokeTrackedObjectUrl(url);
     }
     hopFileUrlsRef.current = {};
+    setHopFileUrls({});
   }, []);
 
+  useEffect(() => clearHopFileUrls, [clearHopFileUrls]);
+
   useEffect(() => {
-    if (!onHome) return;
-    let cancelled = false;
-    for (const entry of entries) {
-      if (entry.text !== undefined || !entry.key || hopFileUrlsRef.current[entry.key]) continue;
-      const key = entry.key;
-      void fileOf(key).then((blob) => {
-        if (!cancelled && blob) registerHopFileUrl(key, blob);
-      }).catch(() => {});
+    if (!open) {
+      clearHopFileUrls();
+      return;
     }
-    return () => { cancelled = true; };
-  }, [onHome, entries, registerHopFileUrl]);
+    const activeKeys = new Set(entries.map((entry) => entry.key).filter(Boolean));
+    let changed = false;
+    const next: Record<string, string> = {};
+    for (const [key, url] of Object.entries(hopFileUrlsRef.current) as [string, string][]) {
+      if (activeKeys.has(key)) {
+        next[key] = url;
+      } else {
+        revokeTrackedObjectUrl(url);
+        changed = true;
+      }
+    }
+    if (changed) {
+      hopFileUrlsRef.current = next;
+      setHopFileUrls(next);
+    }
+  }, [open, entries, clearHopFileUrls]);
 
   const save = useCallback(async (entry: HopEntry) => {
     const blob = entry.key ? await fileOf(entry.key) : null;
@@ -508,12 +522,13 @@ export function HopSheet({
     // ever throws, the person still said yes twice: what must never happen
     // is the sheet silently staying exactly where it was.
     void unlink().catch(() => {}).finally(() => {
+      clearHopFileUrls();
       setEntries([]);
       setDevices([]);
       setConfirmUnlink(false);
       setView('intro');
     });
-  }, []);
+  }, [clearHopFileUrls]);
 
   const alert = problem ? (
     <SystemAlert tone={problem === 'OFFLINE' ? 'warning' : 'danger'} icon={problem === 'OFFLINE' ? 'offline' : 'warning'} className="mt-4" compact>
