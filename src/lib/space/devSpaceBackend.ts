@@ -1195,7 +1195,18 @@ export class SpaceDev {
           const signed = member?.signPub && Number.isFinite(time) && Math.abs(now - time) <= SIGNATURE_SKEW_MS
             ? await verifySignedDigest(member.signPub, sig, 'GET', `/space/${db.space.spaceId}/ws`, EMPTY_SHA256_HEX, time, nonce)
             : false;
-          if (!signed || this.nonceReplayed(sid, deviceId, nonce, now)) {
+          const postNow = this.now();
+          const currentDb = this.spaces.get(sid);
+          const currentMember = currentDb?.space.members[deviceId];
+          if (
+            !signed
+            || !currentDb
+            || currentDb.space.state !== 'ACTIVE'
+            || postNow >= currentDb.space.expiresAt
+            || !currentMember
+            || currentMember.signPub !== member?.signPub
+            || this.nonceReplayed(sid, deviceId, nonce, postNow)
+          ) {
             socket.emit('space_event', { event: 'space_auth_failed', payload: {} });
             ack?.({ ok: false });
             return;
@@ -1203,7 +1214,7 @@ export class SpaceDev {
           authorized = true;
           spaceId = sid;
           this.socketMember.set(socket, deviceId);
-          this.registerMember(db, deviceId, sanitizeMemberName(payload.name), now);
+          this.registerMember(currentDb, deviceId, sanitizeMemberName(payload.name), postNow);
           if (!this.sockets.has(sid)) this.sockets.set(sid, new Set());
           this.sockets.get(sid)!.add(socket);
           socket.emit('space_event', {
