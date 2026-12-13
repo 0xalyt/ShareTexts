@@ -15,6 +15,13 @@
 
 .hop-body {
   max-width: 42ch;
+  text-wrap: pretty;
+}
+
+.hop-devices li + li::before {
+  content: '·';
+  margin-inline-end: 0.75rem;
+  opacity: 0.45;
 }
 
 /* Decorative, never an extra step before linking. Small and zoomed screens
@@ -51,6 +58,10 @@
   display: none;
 }
 
+.hop-privacy summary > .allo-symbol {
+  transition: transform var(--st-dur-micro, 150ms) var(--ease-out);
+}
+
 .hop-privacy[open] summary > .allo-symbol {
   transform: rotate(45deg);
 }
@@ -74,9 +85,17 @@
   animation: none;
 }
 
+.hop-surface[data-hop-quiet="true"] .hop-privacy summary > .allo-symbol {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hop-emoji > span {
     animation: none;
+  }
+
+  .hop-privacy summary > .allo-symbol {
+    transition: none;
   }
 }
 
