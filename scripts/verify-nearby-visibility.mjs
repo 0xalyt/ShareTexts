@@ -1,5 +1,5 @@
-// Nearby visibility gate — AirDrop's "Everyone for 10 minutes", with OFF as
-// the default for strangers.
+// Nearby visibility gate — AirDrop/PairDrop-style discovery while ShareTexts
+// is open, bounded to ten minutes per fresh visit unless the user turned it off.
 //
 // Runs the REAL src/lib/nearby.ts in Node against a fake sessionStorage, a fake
 // socket and a controllable clock, because the interesting behaviour is all in
@@ -23,8 +23,10 @@ const tmp = mkdtempSync(path.join(os.tmpdir(), 'sharetext-vis-'));
 // The two modules nearby.ts imports for logging are noise in a gate; socket is
 // a type-only import and disappears at build time.
 writeFileSync(path.join(tmp, 'stub.ts'), 'export const devLog = () => {};\nexport const diag = () => {};\n');
+// Exercise the production modules through one harness entry without making
+// nearby.ts re-export the lightweight visibility API for the app bundle.
 const out = await build({
-  entryPoints: { nearby: path.join(root, 'src', 'lib', 'nearby.ts') },
+  entryPoints: { nearby: path.join(root, 'scripts', 'verify-nearby-visibility-harness.ts') },
   bundle: true, format: 'esm', platform: 'neutral', outdir: tmp, write: false, logLevel: 'silent',
   plugins: [{
     name: 'stub-logging',
@@ -59,6 +61,7 @@ Object.defineProperty(globalThis, 'navigator', {
   value: { userAgent: 'Mozilla/5.0 (Windows NT 10.0) Chrome/120 Safari/537.36' },
   configurable: true,
 });
+globalThis.window = { dispatchEvent: () => true };
 
 const nearby = await import(pathToFileURL(path.join(tmp, 'nearby.js')).href + '?t=' + realNow());
 
@@ -136,23 +139,42 @@ function controlledSocket() {
 console.log('nearby visibility gate — 10-minute window');
 console.log('  target: src/lib/nearby.ts (real module, fake storage/socket/clock)\n');
 
-// ── 1. OFF by default ──────────────────────────────────────────────────────
-check('a fresh device is NOT visible', nearby.isPresenceVisible() === false);
+// ── 1. automatic visibility, bounded once per fresh visit ─────────────────
+check('a fresh device has not started visibility before the UI asks', nearby.isPresenceVisible() === false);
 check('the old "hidden" accessor agrees', nearby.isPresenceHidden() === true);
 check('the window is ten minutes', nearby.NEARBY_VISIBLE_MS === 600_000);
+check('the automatic visibility API exists', typeof nearby.ensureAutomaticVisibility === 'function');
+if (typeof nearby.ensureAutomaticVisibility === 'function') {
+  check('opening ShareTexts starts one ten-minute visibility window', nearby.ensureAutomaticVisibility() === true);
+  const automaticDeadline = nearby.visibleUntil();
+  check('the automatic window sets a deadline ten minutes out', automaticDeadline === fakeNow + 600_000);
+  check('the automatic window makes this device visible', nearby.isPresenceVisible() === true);
+  check('the automatic window is not restarted or extended by a second open effect',
+    nearby.ensureAutomaticVisibility() === false && nearby.visibleUntil() === automaticDeadline);
 
-const offSocket = fakeSocket();
-nearby.nearbyPresence.attach(offSocket, 'Garv’s laptop');
-await new Promise((r) => setTimeout(r, 20));
-const offAnnounces = offSocket.sent.filter((m) => m.event === 'presence_announce');
-check('while Off, nothing is announced', offAnnounces.length === 0,
-  offSocket.sent.map((m) => m.event).join(',') || 'no frames at all');
-check('while Off there is no presence token', nearby.nearbyPresence.getSelfToken() === null);
-nearby.nearbyPresence.stop(offSocket);
+  fakeNow = automaticDeadline + 1;
+  check('an expired automatic window closes', nearby.isPresenceVisible() === false);
+  check('an expired automatic window does not restart within the same tab session', nearby.ensureAutomaticVisibility() === false);
 
-// ── 2. turning it on ───────────────────────────────────────────────────────
+  // A fresh tab session may auto-start again; a durable opt-out may not.
+  store.clear();
+  legacyStore.clear();
+  check('a fresh tab session can start automatic visibility again', nearby.ensureAutomaticVisibility() === true);
+  nearby.setPresenceHidden(true);
+  check('turning Nearby off stores a durable opt-out', legacyStore.get('sharetext.presenceOptOut.v1') === '1');
+  check('a durable opt-out prevents automatic visibility', nearby.ensureAutomaticVisibility() === false && nearby.isPresenceVisible() === false);
+  nearby.setPresenceHidden(false);
+  check('turning Nearby back on clears the durable opt-out',
+    localStorage.getItem('sharetext.presenceOptOut.v1') === null && nearby.isPresenceVisible() === true,
+    `optOut=${localStorage.getItem('sharetext.presenceOptOut.v1')} visible=${nearby.isPresenceVisible()} until=${nearby.visibleUntil()} now=${fakeNow}`);
+  nearby.stopVisible();
+}
+
+// ── 2. explicit visibility ─────────────────────────────────────────────────
+store.clear();
+legacyStore.clear();
 const deadline = nearby.startVisibleFor();
-check('turning it on sets a deadline ten minutes out', deadline === fakeNow + 600_000);
+check('turning it on explicitly sets a deadline ten minutes out', deadline === fakeNow + 600_000);
 check('the deadline is what the UI reads', nearby.visibleUntil() === deadline);
 check('and the device is now visible', nearby.isPresenceVisible() === true);
 
@@ -243,6 +265,24 @@ check('a dropped presence connection retries the announce instead of dying silen
   dropSocket.sent.filter((m) => m.event === 'presence_announce').length > announcesBeforeDrop,
   `${dropSocket.sent.map((m) => m.event).join(',')}; listeners=${dropSocket.listenerCount('disconnect')}`);
 nearby.nearbyPresence.stop(dropSocket);
+
+// ── 5b. a redundant connect event must not duplicate a fresh announce ──────
+// Cloudflare presence uses a small lobby socket while room signaling connects
+// later. That later connect is not evidence that the server lost a presence
+// entry it acknowledged moments ago.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const duplicateConnectSocket = fakeSocket();
+nearby.nearbyPresence.attach(duplicateConnectSocket, 'Fresh laptop');
+await new Promise((r) => setTimeout(r, 20));
+const announcesBeforeDuplicateConnect = duplicateConnectSocket.sent.filter((m) => m.event === 'presence_announce').length;
+duplicateConnectSocket.fire('connect');
+await new Promise((r) => setTimeout(r, 20));
+check('a connect event immediately after a successful announce does not duplicate it',
+  duplicateConnectSocket.sent.filter((m) => m.event === 'presence_announce').length === announcesBeforeDuplicateConnect,
+  duplicateConnectSocket.sent.map((m) => m.event).join(','));
+nearby.nearbyPresence.stop(duplicateConnectSocket);
 
 // ── 6. a hidden observer still reconnects its presence socket ──────────────
 // Visibility Off must never announce, but it still needs the lobby socket for
@@ -487,6 +527,11 @@ check('four minutes later, six remain', nearby.visibleUntil() - fakeNow === 360_
 // ── 6. a tab that slept through the window ─────────────────────────────────
 fakeNow += 7 * 60_000; // total 11 minutes: window closed while asleep
 check('a tab that slept past the deadline reports Off', nearby.isPresenceVisible() === false);
+check('an expired visibility session drops its presence id', !store.has('sharetext.deviceId.v1'));
+nearby.startVisibleFor();
+const afterExpiryId = nearby.getOrCreateDeviceId();
+check('a window started after expiry is a new presence id', afterExpiryId !== secondId,
+  `${secondId.slice(0, 8)}… → ${afterExpiryId.slice(0, 8)}…`);
 
 Date.now = realNow;
 console.log(`\n${passed}/${passed + failed} checks passed`);

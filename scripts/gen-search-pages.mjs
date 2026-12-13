@@ -256,14 +256,14 @@ const PAGES = [
     native: [
       ['What changed around Snapdrop', `Snapdrop began as a browser page for local device-to-device sharing. Its official repository says the project was acquired by LimeWire and that the classic code remains available for self-hosting. The current Snapdrop and ShareDrop pages describe direct transfer and optional LimeWire links as separate paths.`],
       ['The closest Snapdrop-style alternative', `PairDrop is the clearest successor for people who want the familiar same-network radar, open-source code, self-hosting, temporary public rooms, or persistent device pairing. If those are your requirements, choose PairDrop rather than ShareTexts.`],
-      ['Where ShareTexts is different', `ShareTexts is not a clone of the classic radar page. It uses opt-in Nearby visibility, six-digit codes, QR codes, and room links for live transfers. It also covers text and links, server-backed Temporary Spaces for later access, and Hop for encrypted items waiting on your own linked devices.`],
+      ['Where ShareTexts is different', `ShareTexts is not a clone of the classic radar page. It uses time-bounded Nearby visibility, six-digit codes, QR codes, and room links for live transfers. It also covers text and links, server-backed Temporary Spaces for later access, and Hop for encrypted items waiting on your own linked devices.`],
       ['The honest network trade-off', `Snapdrop's current pages say a blocked direct transfer is not silently relayed. PairDrop documents direct WebRTC and TURN fallback in some network situations. ShareTexts chooses availability: when a direct connection is impossible, encrypted data can pass through its servers. The service has the room secret and could read routed data.`],
     ],
     compareTitle: 'Snapdrop, ShareDrop, PairDrop, and ShareTexts side by side',
     compareHeaders: ['Question', 'Snapdrop / ShareDrop', 'PairDrop', 'ShareTexts'],
     compare: [
       ['Browser use without an account', 'Yes, for direct transfer; optional links are provided through LimeWire', 'Yes, on the public instance or a self-hosted instance', 'Yes; open the site and pair with a code, QR code, link, or Nearby'],
-      ['Same-network discovery', 'Automatic discovery is central to the current product', 'Automatic local discovery is central', 'Nearby is opt-in for 10 minutes and same-network only; codes always remain available'],
+      ['Same-network discovery', 'Automatic discovery is central to the current product', 'Automatic local discovery is central', 'Nearby starts for 10 minutes when ShareTexts is open outside a room, unless turned off; it is same-network only and codes always remain available'],
       ['Across different networks', 'Current pages describe linked devices and optional stored links', 'Temporary public rooms and persistent pairing can cross networks', 'Room codes, QR codes, and links work across networks when both devices are online'],
       ['If direct connection fails', 'Current pages say the transfer is not silently relayed', 'The documentation describes TURN fallback for some paired/NAT situations', 'Encrypted data can use the relay; the service has the room secret and could read routed data'],
       ['Text and links', 'Primarily presented around files', 'Supports messages as well as files', 'Text, links, photos, videos, audio, and files share one composer'],
@@ -273,7 +273,7 @@ const PAGES = [
     steps: flow('the first device', 'the second device'),
     faq: [
       ['Is ShareTexts the closest replacement for classic Snapdrop?', 'No. PairDrop is closer when you want the same-network radar, open-source code, or self-hosting. ShareTexts is a better fit when text, cross-network rooms, Temporary Spaces, or linked-device delivery matter more.'],
-      ['Does ShareTexts discover every nearby device automatically?', 'No. Nearby is opt-in, same-network-only, and lasts 10 minutes unless turned on again. A six-digit code, QR scan, or room link is the dependable path.'],
+      ['Does ShareTexts discover every nearby device automatically?', 'No. It can discover devices that are open, visible, and appear to be on the same network. Opening ShareTexts outside a room starts visibility for up to 10 minutes unless it was turned off. A six-digit code, QR scan, or room link is the dependable path.'],
       ['Is ShareTexts direct-only?', privacy],
       ['Which tool should I self-host?', 'Choose PairDrop or classic Snapdrop when self-hosting is the main requirement. ShareTexts is the hosted browser product compared here.'],
     ],

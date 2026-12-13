@@ -8,7 +8,7 @@ import { useTheme } from '../lib/theme';
 import { useSession } from '../lib/SessionContext';
 import { readNoGlassPreference, setNoGlass } from '../lib/device';
 import { HAPTICS_IOS, HAPTICS_STORE, haptic } from '../lib/haptics';
-import { isPresenceHidden, setPresenceHidden } from '../lib/nearby';
+import { isPresenceHidden, setPresenceHidden } from '../lib/nearbyVisibility';
 import { copyText } from '../lib/clipboard';
 import { isAutoConnectEnabled, setAutoConnectEnabled } from './NearbyDevices';
 import { typingIndicatorEnabled, setTypingIndicatorEnabled } from '../lib/typing';
