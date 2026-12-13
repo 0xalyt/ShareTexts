@@ -23,11 +23,18 @@ import { OfflineBanner } from './components/AnnouncementBar';
 // round-trip before the hero is interactive. Docs/Legal stay lazy: they are
 // separate routes, streamed in only when visited.
 import { SingleScreenApp } from './views/SingleScreenApp';
-const Docs = lazy(() => import('./views/Docs').then(m => ({ default: m.Docs })));
+const loadDocs = () => import('./views/Docs');
+const loadChangelog = () => import('./views/Changelog');
+const Docs = lazy(() => loadDocs().then(m => ({ default: m.Docs })));
 const About = lazy(() => import('./views/About').then(m => ({ default: m.About })));
-const Changelog = lazy(() => import('./views/Changelog').then(m => ({ default: m.Changelog })));
+const Changelog = lazy(() => loadChangelog().then(m => ({ default: m.Changelog })));
 const Legal = lazy(() => import('./views/Legal').then(m => ({ default: m.Legal })));
 const SpaceView = lazy(() => import('./views/SpaceView').then(m => ({ default: m.SpaceView })));
+
+export function prepareReadingRoute(pathname: string) {
+  if (pathname === '/docs') return loadDocs();
+  if (pathname === '/changelog') return loadChangelog();
+}
 
 /**
  * DisconnectToast — the "that's it" moment, demoted from a full screen to a

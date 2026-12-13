@@ -16,6 +16,7 @@ Live transfers are encrypted in transit. ShareTexts sends directly when it can; 
 
 - [Start sharing](https://sharetexts.online/docs)
 - [Browse step-by-step guides](https://sharetexts.online/guides)
+- [Send a file without an account](https://sharetexts.online/guides/send-a-file-without-an-account.html)
 - [iPhone to Windows](https://sharetexts.online/iphone-to-windows)
 - [Windows to iPhone](https://sharetexts.online/windows-to-iphone)
 - [Phone to laptop without a cable](https://sharetexts.online/phone-to-laptop-without-cable)
