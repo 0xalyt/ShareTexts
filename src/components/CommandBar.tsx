@@ -3,6 +3,7 @@ import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useTheme } from '../lib/theme';
 import { LANGS, useI18n } from '../lib/i18n';
+import { navigateInApp } from '../lib/navigation';
 import { fmtTime, localeOf } from '../lib/format';
 import { NumberTicker } from './NumberTicker';
 import { cn, sanitizeFilename, shortCodeOf } from '../lib/utils';
@@ -381,12 +382,12 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       {
         id: 'docs', label: t('nav.docs'), group: t('command.group.settings'),
         icon: <FileText className="w-4 h-4" />, keywords: 'help about how it works',
-        run: () => { window.location.assign('/docs'); },
+        run: () => { navigateInApp('/docs'); },
       },
       {
         id: 'about', label: t('command.about'), group: t('command.group.settings'),
         icon: <Info className="w-4 h-4" />, keywords: 'what is sharetext story',
-        run: () => { window.location.assign('/about'); },
+        run: () => { navigateInApp('/about'); },
       },
       {
         id: 'stats', label: t('command.transferStats'), group: t('command.group.settings'),

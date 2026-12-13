@@ -190,6 +190,31 @@ try {
   out('disconnect: unfinished transfers get a specific warning', /Transfers are unfinished/.test(sheetText) && /stops them/.test(sheetText), sheetText);
   await sender.getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {});
 
+  // Off-room navigation continuity: visiting /docs during an unfinished
+  // transfer must stay inside the SPA, surface GlobalTransferPill and the
+  // tab title, and return straight to the live room without reloading.
+  await sender.evaluate(() => { window.__stAlive = true; });
+  await sender.evaluate(() => {
+    const a = document.createElement('a');
+    a.href = '/docs';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+  await sender.waitForURL('**/docs', { timeout: 5000 });
+  const stayedSpa = await sender.evaluate(() => window.__stAlive === true);
+  out('off-room continuity: in-app /docs link avoids page reload', stayedSpa);
+  const globalPill = sender.getByTestId('global-transfer-pill');
+  const pillVisible = await globalPill.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
+  out('off-room continuity: GlobalTransferPill is visible on /docs', pillVisible);
+  const docsTitle = await sender.title();
+  out('off-room continuity: tab title reflects transfer while on /docs', docsTitle === '⏸ Transfer paused · ShareTexts', docsTitle);
+  await sender.getByTestId('global-transfer-pill-return').click();
+  await sender.waitForURL(u => u.pathname === '/', { timeout: 5000 });
+  const returnedSpa = await sender.evaluate(() => window.__stAlive === true);
+  const resumeStillThere = await senderRow.getByTestId('resume-transfer').waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+  out('off-room continuity: pill returns to live room with transfer intact', returnedSpa && resumeStillThere);
+
   out('transfer status: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 } catch (error) {
   out('transfer status: flow completed without throwing', false, String(error.stack || error.message).split('\n').slice(0, 3).join(' | '));
