@@ -15,7 +15,8 @@ import * as engines from 'playwright';
 const fixture = `
 import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MotionConfig, AnimatePresence, motion } from 'motion/react';
+import { LazyMotion, MotionConfig, AnimatePresence, motion } from 'motion/react';
+import motionFeatures from '/src/lib/motionFeatures';
 import { MotionSurface } from '/src/components/ui/MotionSurface';
 import { DUR, SPRING } from '/src/lib/motion/tokens';
 import { I18nProvider } from '/src/lib/i18n';
@@ -64,7 +65,7 @@ function Fixture() {
         filename: 'motion-photo.png', mimeType: blob.type, size: blob.size, blob });
     },
   };
-  return <MotionConfig reducedMotion="user"><I18nProvider>
+  return <LazyMotion features={motionFeatures}><MotionConfig reducedMotion="user"><I18nProvider>
     <main style={{ padding: 16, width: 320 }}>
       <button id="surface-open" onClick={() => setSurface(true)}>Open surface</button>
       <div data-reaction-anchor style={{ marginTop: 160, height: 120, display: 'flex', alignItems: 'center' }}><EmojiReaction triggerLabel="React" onReact={() => setCalls(n => n + 1)} /></div>
@@ -96,7 +97,7 @@ function Fixture() {
         </div>
       </section>
     </main>
-  </I18nProvider></MotionConfig>;
+  </I18nProvider></MotionConfig></LazyMotion>;
 }
 createRoot(document.getElementById('root')).render(<Fixture />);
 `;
