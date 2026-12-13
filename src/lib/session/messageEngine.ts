@@ -19,7 +19,7 @@
 import { startTransition, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { SessionState, ChatMessage } from '../../types';
-import { CHUNK_SIZE, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, sendQueueDepth, clearTransferState, type TransferCancelReason } from '../transferShared';
+import { CHUNK_SIZE, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, clearTransferState, type TransferCancelReason } from '../transferShared';
 import type { PeerManager } from '../webrtc';
 import { diag } from '../diag';
 import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
@@ -182,8 +182,11 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // so they can't live on the message; this map is keyed by message id and
   // cleared when the session resets.
   const pendingFilesRef = useRef<Map<string, File>>(new Map());
-  // Control frames can overtake metadata on the separate channels.
-  const fileOfferStates = useRef(new Map<string, 'waiting' | 'receiving' | 'cancelled'>());
+  // Control frames can overtake metadata on the separate channels. Keep the
+  // whole user-visible truth, not just the coarse status: a late metadata
+  // merge must still say whose answer is awaited, why consent ended, or that
+  // the file in fact already completed.
+  const fileOfferStates = useRef(new Map<string, { status: 'waiting' | 'receiving' | 'cancelled' | 'complete'; waitingReason?: 'answer' | 'queue'; note?: 'offer-expired' | 'offer-declined'; blob?: Blob; completedAt?: number }>());
   const sourceFor = async (message: ChatMessage) => pendingFilesRef.current.get(message.id)
     ?? (message.attachment ? await getSendable(message.attachment.id) : null);
   // Bytes recovered from the verified-receive store are Blobs: the store
@@ -945,16 +948,25 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const wirePeerHandlers = (pm: PeerManager) => {
 
     const senderId = () => pm.boundId ?? (roomRoster.otherEntries().length === 1 ? roomRoster.otherEntries()[0].id : undefined);
-    const offerStatus = (transferId: string, status: 'waiting' | 'receiving' | 'cancelled', reason?: TransferCancelReason) => {
-      fileOfferStates.current.set(transferId, status);
+    const offerStatus = (transferId: string, status: 'waiting' | 'cancelled', reason?: TransferCancelReason, waitingReason?: 'answer' | 'queue') => {
       const outcome = status === 'cancelled'
         ? reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined
         : undefined;
+      const waiting = status === 'waiting' ? waitingReason : undefined;
+      fileOfferStates.current.set(transferId, { status, waitingReason: waiting, note: outcome });
       setSession(s => ({ ...s, messages: s.messages.map(m => {
         const recipientId = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
-        if (recipientId) return withRecipientState(m, recipientId, { state: status === 'receiving' ? 'sending' : status, waitingReason: status === 'waiting' ? 'answer' as const : undefined, error: outcome });
-        return m.attachment?.id === transferId ? { ...m, attachment: { ...m.attachment, status, waitingReason: status === 'waiting' ? 'answer' as const : undefined, ...(status === 'cancelled' ? { note: outcome } : {}) } } : m;
+        if (recipientId) return withRecipientState(m, recipientId, { state: status, waitingReason: waiting, error: outcome });
+        return m.attachment?.id === transferId ? { ...m, attachment: { ...m.attachment, status, waitingReason: waiting, ...(status === 'cancelled' ? { note: outcome } : {}) } } : m;
       }) }));
+    };
+    const noteFileMovement = (transferId: string) => {
+      // Byte movement is proof, not a consent guess. Remember it even when
+      // metadata has not arrived yet, but never resurrect a terminal cancel.
+      const prior = fileOfferStates.current.get(transferId);
+      if (prior?.status !== 'cancelled' && prior?.status !== 'complete') {
+        fileOfferStates.current.set(transferId, { status: 'receiving' });
+      }
     };
     pm.onFileOffer = (offer, respond) => {
       // A byte retrieval the user explicitly asked for carries its consent
@@ -968,25 +980,37 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         retrieveConsent.current.delete(offer.transferId);
         if (Date.now() <= consentExpiry) { respond(true); return; }
       }
-      offerStatus(offer.transferId, 'waiting');
+      offerStatus(offer.transferId, 'waiting', undefined, 'answer');
       addFileOffer({ ...offer, name: sanitizeFilename(offer.name), sender: sanitizeDeviceName(pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name || ''), respond });
     };
     pm.onFileOfferEnd = (transferId, accepted, reason) => {
       removeFileOffer(transferId);
-      offerStatus(transferId, accepted ? 'receiving' : 'cancelled', reason);
+      // Consent is settled, but acceptance is not byte movement. Stay in an
+      // honest generic wait until queue_wait/queued_start/first bytes prove
+      // which boundary comes next.
+      offerStatus(transferId, accepted ? 'waiting' : 'cancelled', reason);
     };
-    pm.onFileOfferWait = (transferId) => offerStatus(transferId, 'waiting');
+    pm.onFileOfferWait = (transferId) => offerStatus(transferId, 'waiting', undefined, 'answer');
     pm.onFileSendReady = (transferId) => {
       setSession(s => ({ ...s, messages: s.messages.map(m => {
         const recipientId = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
         if (recipientId) {
           const recipient = m.attachment?.recipients?.find(row => row.recipientId === recipientId);
-          return recipient?.state === 'waiting' ? withRecipientState(m, recipientId, { waitingReason: 'queue' }) : m;
+          return recipient && (recipient.state === 'waiting' || recipient.state === 'pending')
+            ? withRecipientState(m, recipientId, { state: 'waiting', waitingReason: 'queue' })
+            : m;
         }
-        return m.attachment?.id === transferId && m.attachment.status === 'waiting'
-          ? { ...m, attachment: { ...m.attachment, waitingReason: 'queue' as const } }
+        return m.attachment?.id === transferId && (m.attachment.status === 'waiting' || m.attachment.status === 'preparing')
+          ? { ...m, attachment: { ...m.attachment, status: 'waiting' as const, waitingReason: 'queue' as const } }
           : m;
       }) }));
+    };
+    pm.onFileQueueWait = (transferId) => {
+      const prior = fileOfferStates.current.get(transferId);
+      if (prior?.status === 'waiting') fileOfferStates.current.set(transferId, { ...prior, waitingReason: 'queue' });
+      setSession(s => ({ ...s, messages: s.messages.map(m => m.attachment?.id === transferId && m.attachment.status === 'waiting'
+        ? { ...m, attachment: { ...m.attachment, waitingReason: 'queue' as const } }
+        : m) }));
     };
     const previousHello = pm.onHello;
     pm.onHello = (name, platform) => {
@@ -1063,13 +1087,32 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           const isDuplicate = receivedIdsRef.current.has(parsed.id) || !!previous;
           receivedIdsRef.current.set(parsed.id, attempt);
           if (!isDuplicate) {
-            // A peer's 'sending' is our 'receiving'.
+            // Metadata itself is not byte movement: even an active sender-side
+            // label must arrive as a wait until consent/queued_start/first bytes.
             // Sanitize the sender-provided filename to prevent path traversal,
             // control characters, and other injection vectors.
             const incoming = parsed.attachment && ['sending', 'preparing', 'resuming'].includes(parsed.attachment.status)
-              ? { ...parsed, attachment: { ...parsed.attachment, attempt, status: 'receiving', name: sanitizeFilename(parsed.attachment.name || 'file') } }
+              ? { ...parsed, attachment: { ...parsed.attachment, attempt, status: 'waiting', name: sanitizeFilename(parsed.attachment.name || 'file') } }
               : parsed.attachment ? { ...parsed, attachment: { ...parsed.attachment, attempt, name: sanitizeFilename(parsed.attachment.name || 'file') } } : parsed;
-            if (incoming.attachment && fileOfferStates.current.has(incoming.attachment.id)) incoming.attachment.status = fileOfferStates.current.get(incoming.attachment.id);
+            const priorOfferState = incoming.attachment ? fileOfferStates.current.get(incoming.attachment.id) : undefined;
+            if (incoming.attachment && priorOfferState) {
+              // This bridge exists only until metadata catches up. Consume it so
+              // a later checksum retry or explicit resend starts from a clean slate.
+              fileOfferStates.current.delete(incoming.attachment.id);
+              incoming.attachment.status = priorOfferState.status;
+              if (priorOfferState.status === 'complete') {
+                const completedBlob = priorOfferState.blob;
+                const typedBlob = completedBlob && incoming.attachment.mimeType && completedBlob.type !== incoming.attachment.mimeType
+                  ? new Blob([completedBlob], { type: incoming.attachment.mimeType })
+                  : completedBlob;
+                incoming.attachment.url = typedBlob ? createTrackedObjectUrl(typedBlob) : undefined;
+                incoming.attachment.progress = 1;
+                incoming.attachment.completedAt = priorOfferState.completedAt;
+              } else {
+                incoming.attachment.waitingReason = priorOfferState.waitingReason;
+                incoming.attachment.note = priorOfferState.note;
+              }
+            }
             setSession(s => ({
               ...s,
               messages: [...s.messages, { ...incoming, sender: 'partner', senderParticipantId: senderId(), senderDeviceName: pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name }]
@@ -1080,7 +1123,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             // checksum arrives after the sender finished hashing). Merge the
             // new fields into the existing bubble — never duplicate it — and
             // keep our status intact for the SAME attempt. A new explicit
-            // retry must restore receiving controls, not keep Cancelled.
+            // retry must restore actionable controls, not keep Cancelled —
+            // but it still cannot claim byte movement before consent/bytes.
             // The merge runs INSIDE the updater against current state so a
             // stale snapshot can never clobber a newer one (e.g. completion).
             setSession(s => {
@@ -1102,7 +1146,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
                       ...m.attachment,
                       ...parsed.attachment,
                       ...(restarted ? { url: undefined, verified: undefined, note: undefined, completedAt: undefined } : {}),
-                      status: restarted ? 'receiving' : m.attachment.status,
+                      status: restarted ? 'waiting' : m.attachment.status,
                       progress: restarted ? parsed.attachment.progress ?? 0 : m.attachment.progress,
                       attempt,
                       name: sanitizeFilename(m.attachment.name || parsed.attachment.name || 'file')
@@ -1149,6 +1193,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     };
 
     pm.onFileProgress = (transferId, progress, total) => {
+      noteFileMovement(transferId);
       const pct = progress / total;
       const now = Date.now();
       const previousSpeed = lastSpeedReadings.current.get(transferId);
@@ -1215,7 +1260,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
                 // ahead of the metadata (data channel), leaving a 'waiting'
                 // bubble that never flips. The first chunk is proof the
                 // transfer is live — promote it here.
-                ...(m.attachment.status === 'waiting' ? { status: 'receiving' as const } : {}),
+                ...(m.attachment.status === 'waiting' ? { status: 'receiving' as const, waitingReason: undefined } : {}),
                 // First byte moving: start the honest clock (used by the
                 // "Received · size in time" summary). Kept from the first
                 // attempt if this is a resume — the story stays true.
@@ -1241,7 +1286,14 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         ?? getMessages().find(m => m.attachment?.id === transferId);
       const mime = srcMsg?.attachment?.mimeType;
       const finalBlob = mime && blob.type !== mime ? new Blob([blob], { type: mime }) : blob;
-      const url = createTrackedObjectUrl(finalBlob);
+      // Metadata normally wins the race and owns the object URL immediately.
+      // When completion wins it instead, defer URL creation until that metadata
+      // arrives so the late bubble still gets the corrected MIME type and no
+      // unreachable blob URL is leaked for a row that does not exist.
+      const url = srcMsg ? createTrackedObjectUrl(finalBlob) : undefined;
+      if (!srcMsg && fileOfferStates.current.get(transferId)?.status !== 'cancelled') {
+        fileOfferStates.current.set(transferId, { status: 'complete', blob: finalBlob, completedAt: Date.now() });
+      }
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => {
@@ -1337,13 +1389,19 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // The peer cancelled a transfer (or cancelled ours mid-send). Mark the
     // matching bubble cancelled on this side too.
     pm.onCancel = (transferId, reason) => {
+      const priorOfferState = fileOfferStates.current.get(transferId);
+      const outcome = reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined;
+      const priorOutcome = priorOfferState?.note === 'offer-expired' || priorOfferState?.note === 'offer-declined' ? priorOfferState.note : undefined;
+      fileOfferStates.current.set(transferId, { status: 'cancelled', note: priorOutcome ?? outcome });
       finishTransferRecord(transferId, 'received', 0, 'cancelled', { kind: 'file' });
       void deleteTransferState(transferId);
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => {
           if (m.attachment?.id === transferId) {
-            return { ...m, attachment: { ...m.attachment, status: 'cancelled', note: reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined } };
+            const outcome = reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined;
+            const existingOutcome = m.attachment.note === 'offer-expired' || m.attachment.note === 'offer-declined' ? m.attachment.note : undefined;
+            return { ...m, attachment: { ...m.attachment, status: 'cancelled', note: existingOutcome ?? outcome } };
           }
           return m;
         })
@@ -1388,6 +1446,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // Transfer queue: the peer's queue freed a slot for this transfer —
     // flip our bubble from 'Waiting…' to a live percentage.
     pm.onQueuedSendStart = (transferId) => {
+      noteFileMovement(transferId);
       setSession(s => ({
         ...s,
         messages: s.messages.map(m => m.attachment?.id === transferId && m.attachment.status === 'waiting'
@@ -1406,7 +1465,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         messages: s.messages.map(m => {
           const rid = Object.entries(m.attachment?.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
           if (rid) return withRecipientState(m, rid, { state: 'sending', waitingReason: undefined, startedAt: Date.now() });
-          return m.attachment?.id === transferId && m.attachment.status === 'waiting'
+          return m.attachment?.id === transferId && (m.attachment.status === 'waiting' || m.attachment.status === 'preparing')
             ? { ...m, attachment: { ...m.attachment, status: 'sending', waitingReason: undefined, startedAt: Date.now() } } : m;
         }),
       }));
@@ -1500,7 +1559,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         const partnerMsg: ChatMessage = {
           ...m,
           sender: 'partner',
-          attachment: { ...a, status: 'sending', progress: a.progress }
+          attachment: { ...a, status: 'waiting', progress: a.progress }
         };
         try {
           await pm.resumeTransfer(JSON.stringify(partnerMsg), file, a.id);
@@ -1648,7 +1707,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           }
           const wireId = transferIds[rid];
           const myAttachment = baseAttachment
-            ? { ...baseAttachment, id: wireId, checksum, url: undefined, status: file ? 'sending' as const : baseAttachment.status }
+            ? { ...baseAttachment, id: wireId, checksum, url: undefined, status: file ? 'waiting' as const : baseAttachment.status }
             : undefined;
           const payloadMsg: ChatMessage = { ...msg, id: msgId, sender: 'partner', attachment: myAttachment, textRecipients: undefined };
           try {
@@ -2174,9 +2233,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // Multi-file queue: files beyond the 3 concurrent slots start as
       // 'Waiting…' until their slot frees (onLocalQueueStart flips locally,
       // the queued_start control packet flips the peer's bubble). Batch
-      // position decides because the whole batch's sendMessage calls run
-      // before any transfer acquires a slot — the live depth is 0 for all.
-      attachment: attachment ? { ...attachment, status: file ? (batchIndex + sendQueueDepth() >= 3 ? 'waiting' : 'preparing') : 'complete' } : undefined
+      // position decides: 'preparing' is the truthful pre-boundary state for
+      // the rest, because consent/queue proof (onFileOfferWait, queue_wait)
+      // replaces it within microseconds of the transfer actually starting.
+      attachment: attachment ? { ...attachment, status: file ? (batchIndex >= 3 ? 'waiting' : 'preparing') : 'complete' } : undefined
     };
 
     if (file) {
@@ -2242,18 +2302,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         return undefined;
       });
 
-      // Queued files KEEP 'Waiting…' — their send loop is parked in the slot
-      // queue, and onLocalQueueStart flips the bubble the moment a slot
-      // frees. Only files that own a slot right now move to 'sending'.
-      if (msg.attachment?.status !== 'waiting') {
-        updateMessageAttachment(msg.id, { status: 'sending', startedAt: Date.now() });
-      }
-
-      // The peer's bubble must mirror ours: a queued file arrives as
-      // 'waiting' (so their card renders Waiting… too), and the queued_start
-      // control packet flips it to 'receiving' when the transfer actually
-      // leaves the queue.
-      const partnerMsg = { ...msg, sender: 'partner', attachment: { ...msg.attachment!, status: msg.attachment!.status === 'waiting' ? 'waiting' : 'sending', waitingReason: undefined } };
+      // File metadata is sent before consent and before any byte movement.
+      // It must therefore arrive as a wait, never as fake receiving; consent,
+      // queue_wait/queued_start, or the first byte supplies the next truth.
+      const partnerMsg = { ...msg, sender: 'partner', attachment: { ...msg.attachment!, status: 'waiting', waitingReason: undefined } };
       const payload = JSON.stringify(partnerMsg);
       try {
         await pm.send(payload);
@@ -2374,17 +2426,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       try { await pm.send(JSON.stringify({ kind: 'resend_unavailable', id: messageId })); } catch { /* channel gone */ }
       return;
     }
-    const update = (state: 'sending' | 'sent' | 'interrupted') => {
+    const update = (state: 'waiting' | 'sent' | 'interrupted') => {
+      const terminal = state === 'sent' || state === 'interrupted';
       if (msg.attachment?.recipients && rid) {
-        setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, rid, { state: state === 'interrupted' ? 'failed' : state, error: state === 'interrupted' ? 'interrupted' : undefined, retryable: state === 'interrupted', progress: state === 'sent' ? 1 : 0, completedAt: state === 'sending' ? undefined : Date.now() }) : m) }));
+        setSession(s => ({ ...s, messages: s.messages.map(m => m.id === messageId ? withRecipientState(m, rid, { state: state === 'interrupted' ? 'failed' : state, error: state === 'interrupted' ? 'interrupted' : undefined, retryable: state === 'interrupted', progress: state === 'sent' ? 1 : 0, completedAt: terminal ? Date.now() : undefined }) : m) }));
       } else if (state === 'interrupted') markTransferInterrupted(messageId);
       else updateMessageAttachment(messageId, { status: state === 'sent' ? 'complete' : state, progress: state === 'sent' ? 1 : 0, completedAt: state === 'sent' ? Date.now() : undefined });
     };
-    update('sending');
+    update('waiting');
     const partnerMsg: ChatMessage = {
       ...msg,
       sender: 'partner',
-      attachment: { ...msg.attachment, id: wireId, recipients: undefined, transferIds: undefined, status: 'sending', progress: 0 }
+      attachment: { ...msg.attachment, id: wireId, recipients: undefined, transferIds: undefined, status: 'waiting', progress: 0 }
     };
     try {
       try {
@@ -2459,7 +2512,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const partnerMsg: ChatMessage = {
       ...msg,
       sender: 'partner',
-      attachment: { ...msg.attachment, status: 'sending', progress, attempt }
+      attachment: { ...msg.attachment, status: 'waiting', progress, attempt }
     };
     try {
       await pm.resumeTransfer(JSON.stringify(partnerMsg), file, msg.attachment.id);
@@ -2486,7 +2539,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const pm = participantId ? getPeerForRecipient(participantId) : getPeer();
     if (!pm) return;
     const st = msg.attachment.status;
-    if (st !== 'sending' && st !== 'receiving' && st !== 'interrupted' && st !== 'resuming' && st !== 'waiting' && st !== 'paused') return;
+    if (st !== 'preparing' && st !== 'sending' && st !== 'receiving' && st !== 'interrupted' && st !== 'resuming' && st !== 'waiting' && st !== 'paused') return;
     finishTransferRecord(msg.attachment.id, 'sent', 0, 'cancelled', { name: msg.attachment.name, kind: 'file' });
     updateMessageAttachment(messageId, { status: 'cancelled', note: undefined, waitingReason: undefined });
     pm.cancelTransfer(msg.attachment.id);
@@ -2627,7 +2680,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           })
         }));
         const myAttachment = msg.attachment
-          ? { ...msg.attachment, id: wireId, url: undefined, recipients: undefined, transferIds: undefined, waitingReason: undefined, attempt, status: file ? 'sending' as const : msg.attachment.status }
+          ? { ...msg.attachment, id: wireId, url: undefined, recipients: undefined, transferIds: undefined, waitingReason: undefined, attempt, status: file ? 'waiting' as const : msg.attachment.status }
           : undefined;
         const payloadMsg: ChatMessage = { ...msg, sender: 'partner', attachment: myAttachment, textRecipients: undefined };
         try {

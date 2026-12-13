@@ -71,8 +71,10 @@ try {
   // Accept the whole batch. The relay path keeps the first three bulk lanes
   // occupied long enough that the fourth consent answer reaches the real
   // post-consent queue instead of a synthetic test hook.
+  const acceptedNames = [];
   for (let index = 0; index < files.length; index++) {
     const before = await B.getByTestId('incoming-file-name').textContent() || '';
+    acceptedNames.push(files.map(file => path.basename(file)).find(name => before.includes(name)) ?? before);
     await B.getByTestId('incoming-file-accept').click({ timeout: 10000 });
     if (index < files.length - 1) {
       await B.waitForFunction(previous => document.querySelector('[data-testid="incoming-file-name"]')?.textContent !== previous, before, { timeout: 10000 });
@@ -96,6 +98,18 @@ try {
   out('transfer waiting: queue copy no longer blames consent',
     Boolean(queued) && /Queued behind other transfers…/.test(queueRow) && !/to accept/.test(queueRow),
     JSON.stringify({ queued, queueRow }));
+
+  const lastAccepted = acceptedNames.at(-1);
+  const receiverQueuedVisible = lastAccepted ? await B.waitForFunction(name => {
+    return [...document.querySelectorAll('[data-transfer-message]')]
+      .some(row => row.textContent?.includes(name) && row.textContent.includes('Queued behind other transfers…'));
+  }, lastAccepted, { timeout: 10000 }).then(() => true).catch(() => false) : false;
+  const receiverQueueRow = lastAccepted
+    ? await B.locator('[data-transfer-message]', { hasText: lastAccepted }).first().textContent().catch(() => '') || ''
+    : '';
+  out('transfer waiting: the receiver sees its accepted file as queued, not already receiving',
+    receiverQueuedVisible && !/Receiving/.test(receiverQueueRow),
+    JSON.stringify({ lastAccepted, receiverQueueRow }));
 
   out('transfer waiting: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 } catch (error) {

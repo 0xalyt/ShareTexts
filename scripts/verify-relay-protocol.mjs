@@ -813,6 +813,250 @@ try {
     clearTransferState(id);
   }
   batchReceiver.destroy();
+  {
+    const reordered = new PeerManager('offer-reorder', 'secret', false, key);
+    reordered.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    const presented = [];
+    const ended = [];
+    reordered.onFileOffer = offer => presented.push(offer.transferId);
+    reordered.onFileOfferEnd = (id, accepted) => ended.push([id, accepted]);
+    const reorderedId = crypto.randomUUID();
+    reordered.routeControl({ type: 'cancel', transferId: reorderedId, offerNonce: 'stale-offer' });
+    reordered.routeControl({ type: 'file_offer', transferId: reorderedId, name: 'late.bin', size: 1, offerNonce: 'stale-offer' });
+    assert.deepEqual(presented, [], 'a cancel that overtakes its file offer must not present stale consent');
+    assert.deepEqual(ended, [[reorderedId, false]], 'the overtaken offer still closes its metadata bubble honestly');
+    reordered.routeControl({ type: 'file_offer', transferId: reorderedId, name: 'retry.bin', size: 1, offerNonce: 'fresh-offer' });
+    assert.deepEqual(presented, [reorderedId], 'a later retry of the same transfer uses a fresh offer and remains actionable');
+    reordered.destroy();
+  }
+  {
+    const retry = new PeerManager('offer-retry-overtake', 'secret', false, key);
+    retry.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    const presented = [];
+    const responders = [];
+    const ended = [];
+    const answers = [];
+    retry.sendControl = async payload => { answers.push(payload); return true; };
+    retry.onFileOffer = (offer, respond) => { presented.push(offer.name); responders.push(respond); };
+    retry.onFileOfferEnd = (id, accepted, reason) => ended.push([id, accepted, reason]);
+    const retryId = crypto.randomUUID();
+    retry.routeControl({ type: 'file_offer', transferId: retryId, name: 'old.bin', size: 1, offerNonce: 'old-attempt', offerAttempt: 1 });
+    retry.routeControl({ type: 'file_offer', transferId: retryId, name: 'fresh.bin', size: 1, offerNonce: 'fresh-attempt', offerAttempt: 2 });
+    assert.deepEqual(presented, ['old.bin', 'fresh.bin'], 'a fresh consent retry must replace the stale pending attempt even when it overtakes the cancel');
+    assert.deepEqual(ended, [[retryId, false, 'cancelled']], 'the replaced attempt closes honestly exactly once');
+    retry.routeControl({ type: 'file_offer', transferId: retryId, name: 'old.bin', size: 1, offerNonce: 'old-attempt', offerAttempt: 1 });
+    assert.equal(presented.filter(name => name === 'old.bin').length, 1, 'a lower-attempt offer cannot replace the fresh retry');
+    retry.routeControl({ type: 'cancel', transferId: retryId, offerNonce: 'old-attempt' });
+    assert.equal(ended.length, 1, 'the overtaken cancel must not close the fresh retry');
+    assert.equal(retry.incomingFileOffers.size, 1, 'the fresh retry remains actionable');
+    responders[1](true);
+    await new Promise(resolve => setImmediate(resolve));
+    const positive = answers.filter(payload => payload.type === 'file_offer_result' && payload.accepted).at(-1);
+    assert.equal(positive?.offerNonce, 'fresh-attempt', 'answering the retry names the fresh attempt, not the replaced one');
+    retry.destroy();
+  }
+  {
+    // A frozen tab can process a relayed cancel on the old link, replace that
+    // link while draining queued socket events, then process the matching
+    // offer on the replacement. Cancellation identity is transfer truth, not
+    // a property of one transport object.
+    const first = new PeerManager('offer-reorder-old', 'secret', false, key);
+    first.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    const replacement = new PeerManager('offer-reorder-new', 'secret', false, key);
+    replacement.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    const presented = [];
+    replacement.onFileOffer = offer => presented.push(offer.transferId);
+    const splitId = crypto.randomUUID();
+    first.routeControl({ type: 'cancel', transferId: splitId, offerNonce: 'split-offer' });
+    first.destroy();
+    replacement.routeControl({ type: 'file_offer', transferId: splitId, name: 'late.bin', size: 1, offerNonce: 'split-offer' });
+    assert.deepEqual(presented, [], 'a cancel must still suppress its exact offer when a frozen link is replaced between frames');
+    replacement.destroy();
+  }
+  {
+    const firstReceiver = new PeerManager('offer-attempt-old-link', 'secret', false, key);
+    firstReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    const firstAnswers = [];
+    firstReceiver.sendControl = async payload => { firstAnswers.push(payload); return true; };
+    let acceptFresh;
+    firstReceiver.onFileOffer = (_offer, respond) => { acceptFresh = respond; };
+    let staleCancels = 0;
+    firstReceiver.onCancel = () => { staleCancels++; };
+    const attemptId = crypto.randomUUID();
+    firstReceiver.routeControl({ type: 'file_offer', transferId: attemptId, name: 'fresh.bin', size: 1, offerNonce: 'fresh-link-attempt', offerAttempt: 2 });
+    acceptFresh(true);
+    firstReceiver.destroy();
+    const replacementReceiver = new PeerManager('offer-attempt-new-link', 'secret', false, key);
+    replacementReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    replacementReceiver.onCancel = () => { staleCancels++; };
+    replacementReceiver.routeControl({ type: 'cancel', transferId: attemptId, offerNonce: 'older-link-attempt' });
+    assert.equal(staleCancels, 0, 'an older-attempt cancel must not close a fresh consent attempt after link replacement');
+    replacementReceiver.destroy();
+  }
+  {
+    // A device may serve bytes it originally received under the same wire id.
+    // Direction-scoped consent ordering is therefore required: the outgoing
+    // serve's newer attempt must not make the original incoming cancel look stale.
+    const inbound = new PeerManager('offer-direction-inbound', 'secret', false, key);
+    inbound.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    let inboundCancels = 0;
+    inbound.onCancel = () => { inboundCancels++; };
+    inbound.onFileOffer = () => {};
+    const sharedWireId = crypto.randomUUID();
+    inbound.routeControl({ type: 'file_offer', transferId: sharedWireId, name: 'shared.bin', size: 1, offerNonce: 'incoming-shared-attempt', offerAttempt: 1 });
+    const serving = new PeerManager('offer-direction-serving', 'secret', false, key);
+    serving.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    serving.routeControl({ type: 'hello', features: ['file-offer-v1'] });
+    const servingControls = [];
+    serving.sendControl = async payload => { servingControls.push(payload); return true; };
+    const servingController = new AbortController();
+    const servingConsent = serving.requestFileAcceptance(new File(['x'], 'shared.bin'), sharedWireId, servingController.signal);
+    const servingDeadline = Date.now() + 3000;
+    while (!servingControls.some(payload => payload.type === 'file_offer') && Date.now() < servingDeadline) await new Promise(resolve => setTimeout(resolve, 5));
+    const servingOffer = servingControls.find(payload => payload.type === 'file_offer');
+    assert(servingOffer, 'the outgoing serve must really publish its consent offer before the collision is tested');
+    serving.routeControl({ type: 'file_offer_result', transferId: sharedWireId, accepted: true, offerNonce: servingOffer.offerNonce });
+    await servingConsent;
+    serving.destroy();
+    inbound.routeControl({ type: 'cancel', transferId: sharedWireId, offerNonce: 'incoming-shared-attempt' });
+    assert.equal(inboundCancels, 1, 'an outgoing serve of the same wire id must not shield the original incoming transfer from its own cancel');
+    inbound.destroy();
+  }
+  {
+    const wireSender = new PeerManager('offer-cancel-wire', 'secret', false, key);
+    wireSender.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    wireSender.routeControl({ type: 'hello', features: ['file-ack-v1', 'file-offer-v1'] });
+    const controls = [];
+    wireSender.sendControl = async payload => { controls.push(payload); return true; };
+    const wireId = crypto.randomUUID();
+    const send = wireSender.sendFile(new File(['x'], 'cancel.txt'), wireId).catch(error => error);
+    const deadline = Date.now() + 3000;
+    while (!controls.some(payload => payload.type === 'file_offer') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    wireSender.cancelTransfer(wireId);
+    await send;
+    const offer = controls.find(payload => payload.type === 'file_offer');
+    const cancel = controls.find(payload => payload.type === 'cancel');
+    assert.equal(typeof offer?.offerNonce, 'string', 'a consent offer carries a unique identity');
+    assert.equal(cancel?.offerNonce, offer?.offerNonce, 'cancelling a pending consent wait names the exact offer it cancels');
+    wireSender.destroy();
+  }
+  {
+    const clockFile = new File(['x'], 'clock.txt');
+    const clockId = crypto.randomUUID();
+    const requestOn = async manager => {
+      manager.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+      manager.routeControl({ type: 'hello', features: ['file-offer-v1'] });
+      const controls = [];
+      manager.sendControl = async payload => { controls.push(payload); return true; };
+      const controller = new AbortController();
+      const request = manager.requestFileAcceptance(clockFile, clockId, controller.signal);
+      const deadline = Date.now() + 3000;
+      while (!controls.some(payload => payload.type === 'file_offer') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+      const offer = controls.find(payload => payload.type === 'file_offer');
+      manager.routeControl({ type: 'file_offer_result', transferId: clockId, accepted: true, offerNonce: offer?.offerNonce });
+      await request;
+      return offer;
+    };
+    const firstClock = new PeerManager('offer-clock-old-link', 'secret', false, key);
+    const firstOffer = await requestOn(firstClock);
+    firstClock.destroy();
+    const replacementClock = new PeerManager('offer-clock-new-link', 'secret', false, key);
+    const replacementOffer = await requestOn(replacementClock);
+    assert((replacementOffer?.offerAttempt ?? 0) > (firstOffer?.offerAttempt ?? 0), 'link replacement must not reset the consent attempt order');
+    replacementClock.destroy();
+  }
+  {
+    const resultReceiver = new PeerManager('offer-result-echo', 'secret', false, key);
+    resultReceiver.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    const answers = [];
+    resultReceiver.sendControl = async payload => { answers.push(payload); return true; };
+    let answerOffer;
+    resultReceiver.onFileOffer = (_offer, respond) => { answerOffer = respond; };
+    const resultEchoId = crypto.randomUUID();
+    resultReceiver.routeControl({ type: 'file_offer', transferId: resultEchoId, name: 'answer.bin', size: 1, offerNonce: 'exact-offer' });
+    answerOffer(false);
+    const negative = answers.find(payload => payload.type === 'file_offer_result');
+    assert.equal(negative?.offerNonce, 'exact-offer', 'a consent answer names the exact offer it answers');
+    resultReceiver.destroy();
+  }
+  {
+    const resultSender = new PeerManager('offer-result-match', 'secret', false, key);
+    resultSender.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    resultSender.routeControl({ type: 'hello', features: ['file-ack-v1', 'file-offer-v1'] });
+    const resultControls = [];
+    resultSender.sendControl = async payload => { resultControls.push(payload); return true; };
+    const resultId = crypto.randomUUID();
+    const controller = new AbortController();
+    let settled = false;
+    let consentError;
+    const consent = resultSender.requestFileAcceptance(new File(['x'], 'retry.txt'), resultId, controller.signal)
+      .then(result => { settled = true; return result; }, error => { settled = true; consentError = error; });
+    const resultDeadline = Date.now() + 3000;
+    while (!resultControls.some(payload => payload.type === 'file_offer') && Date.now() < resultDeadline) await new Promise(resolve => setTimeout(resolve, 5));
+    const resultOffer = resultControls.find(payload => payload.type === 'file_offer');
+    resultSender.routeControl({ type: 'file_offer_result', transferId: resultId, accepted: false, offerNonce: 'stale-offer' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'an answer to an older offer must not settle a fresh retry');
+    resultSender.routeControl({ type: 'file_offer_result', transferId: resultId, accepted: true, offerNonce: resultOffer?.offerNonce });
+    await consent;
+    assert.equal(consentError, undefined, 'the matching answer must not become a cancellation');
+    assert.equal(settled, true, 'the matching answer settles its own offer');
+    const retryConsent = resultSender.requestFileAcceptance(new File(['x'], 'retry.txt'), resultId, controller.signal);
+    const retryDeadline = Date.now() + 3000;
+    while (resultControls.filter(payload => payload.type === 'file_offer').length < 2 && Date.now() < retryDeadline) await new Promise(resolve => setTimeout(resolve, 5));
+    const retryOffer = resultControls.filter(payload => payload.type === 'file_offer').at(-1);
+    assert((retryOffer?.offerAttempt ?? 0) > (resultOffer?.offerAttempt ?? 0), 'a consent retry must carry a strictly newer attempt number');
+    resultSender.routeControl({ type: 'file_offer_result', transferId: resultId, accepted: true, offerNonce: retryOffer?.offerNonce });
+    await retryConsent;
+    resultSender.destroy();
+  }
+  {
+    const abortSender = new PeerManager('offer-abort-capability', 'secret', false, key);
+    abortSender.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    let offerWaits = 0;
+    abortSender.onFileOfferWait = () => { offerWaits++; };
+    const abortController = new AbortController();
+    const abortId = crypto.randomUUID();
+    const abortedSend = abortSender.sendFile(new File(['x'], 'abort.txt'), abortId, 0, abortController).catch(error => error);
+    await new Promise(resolve => setImmediate(resolve));
+    abortController.abort();
+    abortSender.routeControl({ type: 'hello', features: ['file-offer-v1'] });
+    await abortedSend;
+    assert.equal(offerWaits, 0, 'a consent wait must not be published after its transfer was cancelled');
+    abortSender.destroy();
+  }
+  {
+    const queueSender = new PeerManager('queue-cancel-start', 'secret', false, key);
+    queueSender.dc = { readyState: 'open', bufferedAmount: 0, close() {}, send() {} };
+    queueSender.routeControl({ type: 'hello', features: [] });
+    const queueControls = [];
+    queueSender.sendControl = async payload => { queueControls.push(payload); return true; };
+    const queueStarts = [];
+    queueSender.onLocalQueueStart = transferId => { queueStarts.push(transferId); };
+    const occupantIds = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const occupants = occupantIds.map(id => {
+      const send = queueSender.sendFile(new File(['x'], `${id}.txt`), id).catch(error => error);
+      queueSender.pauseTransfer(id);
+      return send;
+    });
+    const occupiedDeadline = Date.now() + 3000;
+    while (!occupantIds.every(id => queueStarts.includes(id)) && Date.now() < occupiedDeadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert(occupantIds.every(id => queueStarts.includes(id)), 'the three bulk slots must really be occupied before queue cancellation is tested');
+    const queuedId = crypto.randomUUID();
+    const queuedSend = queueSender.sendFile(new File(['x'], 'queued-cancel.txt'), queuedId).catch(error => error);
+    const queueProofDeadline = Date.now() + 3000;
+    while (!queueControls.some(payload => payload.type === 'queue_wait' && payload.transferId === queuedId) && Date.now() < queueProofDeadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert(queueControls.some(payload => payload.type === 'queue_wait' && payload.transferId === queuedId), 'the cancelled transfer must really have been behind occupied bulk lanes');
+    queueSender.cancelTransfer(queuedId);
+    queueSender.resumeTransferById(occupantIds[0]);
+    await Promise.all([occupants[0], queuedSend]);
+    assert(!queueStarts.includes(queuedId), 'a cancelled queued transfer must not claim a bulk-lane start');
+    assert(!queueControls.some(payload => payload.type === 'queued_start' && payload.transferId === queuedId), 'a cancelled queued transfer must not tell the receiver it started');
+    queueSender.cancelTransfer(occupantIds[1]);
+    queueSender.cancelTransfer(occupantIds[2]);
+    await Promise.all(occupants.slice(1));
+    queueSender.destroy();
+  }
   const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   try {
     for (const remotelyCancelled of [false, true]) {

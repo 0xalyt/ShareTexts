@@ -94,6 +94,28 @@ try {
   const senderRow = rowFor(sender);
   await senderRow.waitFor({ timeout: 10000 });
   const senderSpeed = senderRow.getByTestId('transfer-speed');
+
+  // Both legs begin in consent waiting. Laptop stays there until its panel
+  // is open so its live speed cannot expire before the switch.
+  // Fan-out control is per recipient: pausing Tablet must not cancel or
+  // pause Laptop's independent leg, and the same control must resume exactly
+  // that recipient. This is the multi-device form of the single-transfer
+  // Pause/Resume state machine.
+  const consentRowsReady = await sender.waitForFunction(file => {
+    const message = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.attachment?.name === file);
+    const rows = message?.attachment?.recipients ?? [];
+    return rows.length === 2 && rows.every(row => row.state === 'waiting' && row.waitingReason === 'answer');
+  }, fileName, { timeout: 10000 }).then(() => true).catch(() => false);
+  if (!consentRowsReady) throw new Error('fan-out recipients did not reach consent waiting');
+  const deliverySummary = sender.getByTestId('delivery-summary');
+  await deliverySummary.click();
+  const waitingSummaryText = await deliverySummary.innerText({ timeout: 5000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
+  out('multi-device transfer: the fan-out summary does not claim sending before consent',
+    /Waiting for acceptance…/.test(waitingSummaryText) && !/Sending to/.test(waitingSummaryText), waitingSummaryText);
+  const laptopWaitingLeg = sender.getByRole('listitem').filter({ hasText: 'Laptop' });
+  const laptopWaitingText = await laptopWaitingLeg.innerText({ timeout: 5000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
+  out('multi-device transfer: a consent-waiting recipient says what it waits for',
+    /Waiting for acceptance…/.test(laptopWaitingText), laptopWaitingText);
   const tabletSpeed = acceptAndWatch('second receiver', receiverC);
   const senderSpeedText = await senderSpeed.filter({ visible: true }).innerText({ timeout: 15000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
   out('multi-device speed: the sender sees live throughput for a fan-out transfer', Boolean(senderSpeedText));
@@ -103,14 +125,6 @@ try {
   } else {
     out('multi-device speed: sender throughput names a rate and remaining time', false, 'sender speed readout missing');
   }
-
-  // Queue both legs from All devices, but leave Laptop waiting for consent
-  // until its panel is open so its live speed cannot expire before the switch.
-  // Fan-out control is per recipient: pausing Tablet must not cancel or
-  // pause Laptop's independent leg, and the same control must resume exactly
-  // that recipient. This is the multi-device form of the single-transfer
-  // Pause/Resume state machine.
-  await sender.getByTestId('delivery-summary').click();
   const tabletLeg = sender.getByRole('listitem').filter({ hasText: 'Tablet' });
   const tabletPause = tabletLeg.getByRole('button', { name: 'Pause', exact: true });
   const pauseVisible = await tabletPause.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);

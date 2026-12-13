@@ -85,25 +85,42 @@ progress. A transfer is complete only when all chunks arrive.
 Peers advertising `file-offer-v1` ask before bulk bytes move:
 
 ```json
-{ "type": "file_offer", "transferId": "<uuid>", "name": "photo.jpg", "size": 2400000, "mimeType": "image/jpeg", "preview": "data:image/jpeg;base64,…" }
-{ "type": "file_offer_result", "transferId": "<uuid>", "accepted": true }
+{ "type": "file_offer", "transferId": "<uuid>", "offerNonce": "<uuid>", "offerAttempt": 1765700000000, "name": "photo.jpg", "size": 2400000, "mimeType": "image/jpeg", "preview": "data:image/jpeg;base64,…" }
+{ "type": "file_offer_result", "transferId": "<uuid>", "accepted": true, "offerNonce": "<uuid>" }
 { "type": "file_offer_result", "transferId": "<uuid>", "accepted": false, "reason": "expired" }
 ```
 
-`reason` is additive and optional for backwards compatibility. Current negative
-values are `declined`, `expired`, and `cancelled`; unknown or missing reasons
-must degrade to an ordinary cancellation, never to a guessed human choice. The
+`reason`, `offerNonce`, and `offerAttempt` are additive and optional for
+backwards compatibility. Current negative reasons are `declined`, `expired`, and
+`cancelled`; unknown or missing reasons must degrade to an ordinary
+cancellation, never to a guessed human choice. While consent is pending, a
+cancel echoes the exact `offerNonce` it withdraws, and every answer to a
+nonced offer echoes that nonce. Because independently encrypted control frames
+can pass one another, a receiver must treat that nonce as already cancelled
+even if the cancel is processed before the offer. That cancelled-nonce memory
+is page transfer state, not one transport incarnation: a frozen receiver can
+replace its link while draining queued frames. `offerAttempt` increases
+monotonically for each new consent attempt of the same transfer; a lower
+attempt is stale and cannot replace newer consent, including across a
+transport replacement. A cancel naming an older nonce must not close newer
+consent. A sender must ignore an answer carrying a different nonce because it
+belongs to an older attempt. Missing nonces or attempts remain
+legacy-compatible. A later retry with a fresh nonce remains actionable. The
 receiver's visible-offer lease is two minutes. Only the presented consent
 sheet owns that lease; offers queued behind it have not yet been a human
-choice, so they do not silently expire. Time passing only on the sender
-is not an answer: a frozen receiver can still answer when it wakes, while an
+choice, so they do not silently expire. Time passing only on the sender is
+not an answer: a frozen receiver can still answer when it wakes, while an
 offer that was presented and ignored expires receiver-side. A negative consent
 answer is itself the terminal closeout, so the sender does not echo a lesser
 `cancel` back over it.
 
 Consent is metadata only. It does not allocate the receive byte sink, and it
-settles before the sender enters the bounded bulk-file queue. Older peers do
-not advertise the capability and keep the original implicit-consent flow.
+settles before the sender enters the bounded bulk-file queue. If those bulk
+lanes are occupied, the sender may send additive informational `queue_wait`;
+the receiver then knows the accepted file is queued rather than already
+moving. `queued_start` (or the first byte, if control is lost) remains the
+boundary into receiving. Older peers do not advertise the capability and keep
+the original implicit-consent flow.
 
 ## Reliable room text (v1)
 

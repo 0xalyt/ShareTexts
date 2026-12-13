@@ -60,7 +60,11 @@ export function RecipientStrip({
   const innerTab = useRowInnerTabIndex();
   const sent = recipients.filter(r => r.state === 'sent').length;
   const failed = recipients.filter(r => r.state === 'failed' || r.state === 'cancelled').length;
+  const waiting = recipients.filter(r => r.state === 'waiting');
   const active = recipients.filter(r => r.state === 'sending' || r.state === 'waiting').length;
+  const allActiveWaiting = active > 0 && waiting.length === active;
+  const waitingForAnswer = waiting.some(r => r.waitingReason === 'answer');
+  const allWaitingQueued = waiting.length > 0 && waiting.every(r => r.waitingReason === 'queue');
   const paused = recipients.some(r => r.state === 'paused') && active === 0;
   const allSent = sent === recipients.length;
   const noneSent = sent === 0 && active === 0 && !paused;
@@ -75,7 +79,11 @@ export function RecipientStrip({
       ? t('xfer.sentNone', { failed: String(failed), total: String(recipients.length) })
       : sent > 0
         ? t('xfer.sentSome', { sent: String(sent), total: String(recipients.length) })
-        : recipients.length === 1 ? t('xfer.sendingToDevice', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sendingTo', { count: String(recipients.length) });
+        : allActiveWaiting
+          ? waitingForAnswer
+            ? recipients.length === 1 ? t('status.waiting.answer.sender', { name: nameOf(recipients[0].recipientId) }) : t('status.waiting.answer.senderUnknown')
+            : allWaitingQueued ? t('status.waiting.queue') : t('status.waiting')
+          : recipients.length === 1 ? t('xfer.sendingToDevice', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sendingTo', { count: String(recipients.length) });
 
   return (
     <div className="mt-0.5 flex max-w-full flex-col items-end self-end">
@@ -113,8 +121,13 @@ export function RecipientStrip({
           {recipients.map((r) => (
             <li key={r.recipientId} className="relative flex items-center gap-2 rounded-lg px-2 py-1.5" role="listitem">
               <StateIcon state={r.state} />
-              <span className="min-w-0 flex-1 truncate text-xs text-neutral-700 dark:text-neutral-200">
-                {nameOf(r.recipientId)}
+              <span className="min-w-0 flex-1 text-xs text-neutral-700 dark:text-neutral-200">
+                <span className="block truncate">{nameOf(r.recipientId)}</span>
+                {r.state === 'waiting' && (
+                  <span className="block truncate text-[11px] leading-snug text-apple-ink-muted dark:text-white/55">
+                    {t(r.waitingReason === 'answer' ? 'status.waiting.answer.senderUnknown' : r.waitingReason === 'queue' ? 'status.waiting.queue' : 'status.waiting')}
+                  </span>
+                )}
               </span>
               {/* Progress as a hairline under the row: real bytes moving, legible
                   at a glance — the % number stays for precision. */}

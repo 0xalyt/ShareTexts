@@ -211,7 +211,11 @@ try {
     await cdpB.send('Debugger.resume');
     await sleep(1500);
     const staleOffers = await B.getByTestId('incoming-file-accept').count();
-    out('frozen file offer: sender cancellation leaves no actionable stale offer', staleOffers === 0, `${staleOffers}`);
+    const staleOfferTexts = staleOffers ? await B.getByTestId('incoming-file-offer').allTextContents().catch(() => []) : [];
+    const offerDiags = await Promise.all([A, B].map(page => page.evaluate(() =>
+      (window.__sharetextDiag?.snapshot?.() ?? []).filter(event => event.stage.startsWith('fileoffer.') || event.stage === 'control.send_failed')
+    ).catch(() => [])));
+    out('frozen file offer: sender cancellation leaves no actionable stale offer', staleOffers === 0, JSON.stringify({ staleOffers, staleOfferTexts, offerDiags }));
   } else {
     for (const name of [
       'frozen file offer: sender time passing does not cancel consent',

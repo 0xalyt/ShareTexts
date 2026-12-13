@@ -81,8 +81,141 @@ assert.equal(aggregate.bytesPerSec, 400, 'fan-out throughput must sum simultaneo
 assert.equal(aggregate.etaSec, 4, 'fan-out ETA must cover all unfinished byte copies');
 console.log('PASS fan-out speed legs stay scoped to their recipient wire ids');
 
+{
+  session.messages = [];
+  engine(true);
+  const bareMetadataId = crypto.randomUUID();
+  laptop.onMessage(JSON.stringify({ id: 'bare-metadata-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: bareMetadataId, type: 'file', name: 'bare.bin', size: 1, mimeType: 'application/octet-stream', status: 'sending', progress: 0,
+  } }));
+  assert.equal(session.messages[0].attachment.status, 'waiting', 'file metadata alone must not claim byte movement');
+}
+{
+  session.messages = [];
+  engine(true);
+  const earlyWaitingId = crypto.randomUUID();
+  laptop.onFileOffer({ transferId: earlyWaitingId, name: 'early.bin', size: 1, mimeType: 'application/octet-stream' }, () => {});
+  laptop.onMessage(JSON.stringify({ id: 'early-offer-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: earlyWaitingId, type: 'file', name: 'early.bin', size: 1, mimeType: 'application/octet-stream', status: 'sending', progress: 0,
+  } }));
+  assert.equal(session.messages[0].attachment.status, 'waiting', 'an offer that overtakes its metadata still makes the bubble wait');
+  assert.equal(session.messages[0].attachment.waitingReason, 'answer', 'an overtaken offer keeps the consent-wait reason when metadata arrives');
+}
+{
+  session.messages = [];
+  engine(true);
+  const earlyDeclineId = crypto.randomUUID();
+  laptop.onFileOffer({ transferId: earlyDeclineId, name: 'declined.bin', size: 1, mimeType: 'application/octet-stream' }, () => {});
+  laptop.onFileOfferEnd(earlyDeclineId, false, 'declined');
+  laptop.onMessage(JSON.stringify({ id: 'early-decline-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: earlyDeclineId, type: 'file', name: 'declined.bin', size: 1, mimeType: 'application/octet-stream', status: 'sending', progress: 0,
+  } }));
+  assert.equal(session.messages[0].attachment.status, 'cancelled', 'a decline that overtakes its metadata still cancels the bubble');
+  assert.equal(session.messages[0].attachment.note, 'offer-declined', 'an overtaken decline keeps its truthful terminal reason when metadata arrives');
+}
+{
+  session.messages = [];
+  engine(true);
+  const earlyQueueId = crypto.randomUUID();
+  laptop.onFileOffer({ transferId: earlyQueueId, name: 'queued.bin', size: 1, mimeType: 'application/octet-stream' }, () => {});
+  laptop.onFileOfferEnd(earlyQueueId, true);
+  laptop.onFileQueueWait(earlyQueueId);
+  laptop.onMessage(JSON.stringify({ id: 'early-queue-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: earlyQueueId, type: 'file', name: 'queued.bin', size: 1, mimeType: 'application/octet-stream', status: 'sending', progress: 0,
+  } }));
+  assert.equal(session.messages[0].attachment.status, 'waiting', 'an accepted queue wait that overtakes its metadata must not become fake receiving');
+  assert.equal(session.messages[0].attachment.waitingReason, 'queue', 'an overtaken queue wait keeps its queue reason when metadata arrives');
+}
+{
+  session.messages = [];
+  engine(true);
+  const earlyMovementId = crypto.randomUUID();
+  laptop.onFileOffer({ transferId: earlyMovementId, name: 'moving.bin', size: 1, mimeType: 'application/octet-stream' }, () => {});
+  laptop.onFileOfferEnd(earlyMovementId, true);
+  laptop.onFileQueueWait(earlyMovementId);
+  laptop.onQueuedSendStart(earlyMovementId);
+  laptop.onMessage(JSON.stringify({ id: 'early-movement-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: earlyMovementId, type: 'file', name: 'moving.bin', size: 1, mimeType: 'application/octet-stream', status: 'waiting', progress: 0,
+  } }));
+  assert.equal(session.messages[0].attachment.status, 'receiving', 'a queue start that overtakes its metadata must not be rewritten as queued');
+  assert.equal(session.messages[0].attachment.waitingReason, undefined, 'movement clears the queue-wait reason when metadata arrives');
+}
+{
+  session.messages = [];
+  engine(true);
+  const earlyCancelId = crypto.randomUUID();
+  laptop.onFileOffer({ transferId: earlyCancelId, name: 'cancelled.bin', size: 1, mimeType: 'application/octet-stream' }, () => {});
+  laptop.onFileOfferEnd(earlyCancelId, true);
+  laptop.onCancel(earlyCancelId, 'cancelled');
+  laptop.onMessage(JSON.stringify({ id: 'early-cancel-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: earlyCancelId, type: 'file', name: 'cancelled.bin', size: 1, mimeType: 'application/octet-stream', status: 'waiting', progress: 0,
+  } }));
+  assert.equal(session.messages[0].attachment.status, 'cancelled', 'a cancel that overtakes its metadata must not be rewritten as waiting');
+}
+{
+  session.messages = [];
+  engine(true);
+  const earlyCompleteId = crypto.randomUUID();
+  const previousWindow = globalThis.window;
+  globalThis.window = { dispatchEvent() {} };
+  try {
+    laptop.onFileComplete(earlyCompleteId, new Blob(['x'], { type: 'application/octet-stream' }));
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+  laptop.onMessage(JSON.stringify({ id: 'early-complete-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: earlyCompleteId, type: 'file', name: 'complete.bin', size: 1, mimeType: 'application/octet-stream', status: 'sending', progress: 0,
+  } }));
+  assert.equal(session.messages[0].attachment.status, 'complete', 'completion that overtakes its metadata must still complete the late bubble');
+  assert.equal(session.messages[0].attachment.progress, 1, 'an overtaken completion keeps full progress when metadata arrives');
+  assert.equal(typeof session.messages[0].attachment.url, 'string', 'an overtaken completion keeps its usable file URL when metadata arrives');
+}
+{
+  session.messages = [];
+  engine(true);
+  const declineRaceId = crypto.randomUUID();
+  laptop.onMessage(JSON.stringify({ id: 'decline-race-message', sender: 'me', text: '', timestamp: 1, attachment: {
+    id: declineRaceId, type: 'file', name: 'race.bin', size: 1, mimeType: 'application/octet-stream', status: 'sending', progress: 0,
+  } }));
+  laptop.onFileOffer({ transferId: declineRaceId, name: 'race.bin', size: 1, mimeType: 'application/octet-stream' }, () => {});
+  laptop.onFileOfferEnd(declineRaceId, false, 'declined');
+  assert.equal(session.messages[0].attachment.note, 'offer-declined');
+  laptop.onCancel(declineRaceId, 'cancelled');
+  assert.equal(session.messages[0].attachment.note, 'offer-declined', 'a simultaneous generic cancel must not erase the receiver’s active decline');
+}
+console.log('PASS out-of-order consent control preserves waiting and terminal truth when metadata arrives');
+
 const file = new File(['only for tablet'], 'private.txt', { type: 'text/plain' });
 const attachment = { id: crypto.randomUUID(), type: 'file', name: file.name, size: file.size, mimeType: file.type };
+{
+  session.messages = [];
+  const boundaryEngine = engine(true);
+  const consentBoundaryAttachment = { ...attachment, id: crypto.randomUUID() };
+  const originalSend = laptop.send;
+  let unblockMetadata;
+  let metadataSends = 0;
+  laptop.send = async function(frame) {
+    this.frames.push(JSON.parse(frame));
+    metadataSends++;
+    if (metadataSends === 1) await new Promise(resolve => { unblockMetadata = resolve; });
+  };
+  const bytesBeforeBoundary = laptop.bytes.length;
+  const consentBoundarySend = boundaryEngine.sendMessage('', consentBoundaryAttachment, file);
+  await new Promise(setImmediate);
+  assert.equal(session.messages[0].attachment.status, 'preparing', 'a file must not claim sending before its consent/queue boundary is known');
+  engine(true).cancelTransfer(session.messages[0].id);
+  assert.equal(session.messages[0].attachment.status, 'cancelled', 'cancel must work while the file is still preparing');
+  unblockMetadata();
+  laptop.send = originalSend;
+  const boundarySettled = await Promise.race([
+    consentBoundarySend.then(() => 'settled', error => `threw ${error?.constructor?.name}`),
+    new Promise(resolve => setTimeout(() => resolve('timeout'), 100)),
+  ]);
+  assert.equal(boundarySettled, 'settled', JSON.stringify({ status: session.messages[0].attachment.status, frames: laptop.frames.length, bytes: laptop.bytes.length }));
+  assert.equal(laptop.bytes.length, bytesBeforeBoundary, 'cancelling while preparing must prevent byte sends');
+}
+console.log('PASS sender state stays honest before consent or byte movement');
 let current = engine();
 // A cached rolling estimate is not evidence that bytes are still moving.
 const realNow = Date.now;
@@ -110,6 +243,8 @@ const initialSend = current.sendMessage('private', attachment, file, 0, () => { 
 assert.equal(queued, 1, 'the composer must get synchronous acceptance when its local message exists, not wait for the file transfer');
 await initialSend;
 const message = session.messages.at(-1);
+const initialMetadataFrame = tablet.frames.find(frame => frame.attachment?.id === message.attachment.transferIds?.tablet);
+assert.equal(initialMetadataFrame?.attachment?.status, 'waiting', 'file metadata must not claim receiving before consent or byte movement');
 current = engine();
 current.reactToMessage(message.id, 'x');
 assert.equal(laptop.reactions.length, 0, 'a targeted message ID must not be revealed in an unrelated peer reaction');
@@ -119,6 +254,26 @@ assert.equal(laptop.bytes.length, 0, 'an unaddressed room member must not retrie
 tablet.onMessage(JSON.stringify({ kind: 'resend_request', id: message.id }));
 await new Promise(setImmediate);
 assert.equal(tablet.bytes.length, 2, 'the original recipient can still recover the bytes');
+assert.equal(tablet.frames.at(-1)?.attachment?.status, 'waiting', 'resend-serve metadata must not claim movement before consent or bytes');
+
+const ordinaryResumeTransfer = tablet.resumeTransfer;
+let releaseResendServe, resendServeStarted;
+const resendServeSeen = new Promise(resolve => { resendServeStarted = resolve; });
+tablet.resumeTransfer = async function(frame, resendFile, resendWireId) {
+  this.frames.push(JSON.parse(frame));
+  resendServeStarted();
+  await new Promise(resolve => { releaseResendServe = resolve; });
+  this.bytes.push({ file: resendFile, id: resendWireId });
+};
+session.messages = [{ ...message, attachment: { ...message.attachment, status: 'complete', progress: 1,
+  recipients: [{ recipientId: 'tablet', state: 'sent', progress: 1 }] } }];
+current = engine();
+tablet.onMessage(JSON.stringify({ kind: 'resend_request', id: message.id }));
+await resendServeSeen;
+assert.equal(session.messages[0].attachment.recipients[0].state, 'waiting', 'a resend serve must not claim sending before consent or bytes');
+releaseResendServe();
+await new Promise(setImmediate);
+tablet.resumeTransfer = ordinaryResumeTransfer;
 console.log('PASS recipient-restricted reactions and retained-file recovery');
 
 const durableFile = globalThis.__sendables.get(attachment.id);
@@ -271,6 +426,7 @@ await current.retryTransfer(message.id);
 assert.equal(laptop.bytes.length, 1, 'explicit Retry must clear an old cancellation and resend the retained classic source');
 assert.equal(session.messages[0].attachment.status, 'complete');
 const classicRetryFrame = laptop.frames.at(-1);
+assert.equal(classicRetryFrame?.attachment?.status, 'waiting', 'classic retry metadata must not claim movement before consent or bytes');
 primaryPeer = laptop;
 console.log('PASS Cancel wins during classic source restoration, and a later explicit Retry can send again');
 
@@ -298,6 +454,7 @@ session.messages = [{ ...message, attachment: { ...message.attachment, status: '
 current = engine();
 await current.retryRecipient(message.id, 'tablet');
 const focusedRetryFrame = tablet.frames.at(-1);
+assert.equal(focusedRetryFrame?.attachment?.status, 'waiting', 'focused retry metadata must not claim movement before consent or bytes');
 
 for (const frame of [classicRetryFrame, focusedRetryFrame]) {
   const original = { ...frame, attachment: { ...frame.attachment, attempt: 0 } };
@@ -308,7 +465,7 @@ for (const frame of [classicRetryFrame, focusedRetryFrame]) {
   assert.equal(session.messages[0].attachment.status, 'cancelled');
   laptop.onMessage(JSON.stringify(frame));
   assert.equal(session.messages.length, 1, 'a retry updates its original receiver bubble');
-  assert.equal(session.messages[0].attachment.status, 'receiving', 'new retry metadata must restore receiver controls after cancellation');
+  assert.equal(session.messages[0].attachment.status, 'waiting', 'new retry metadata must restore receiver controls without claiming byte movement');
   current = engine();
   current.cancelTransfer(frame.id);
   assert.equal(session.messages[0].attachment.status, 'cancelled', 'the receiver must be able to cancel the retried transfer');
@@ -330,8 +487,9 @@ current = engine(true);
 assert.equal(session.messages[0].attachment.status, 'restoring');
 const resendMetadata = { ...restoredMessage, attachment: { ...restoredMessage.attachment, status: 'sending' } };
 laptop.onMessage(JSON.stringify(resendMetadata));
-assert.equal(session.messages[0].attachment.status, 'receiving', 'same-id resend metadata must distinguish live receipt from a local disk restore');
+assert.equal(session.messages[0].attachment.status, 'waiting', 'same-id resend metadata must not claim byte movement before the first byte');
 laptop.onFileProgress(attachment.id, 1, 4);
+assert.equal(session.messages[0].attachment.status, 'receiving', 'the first byte after resend metadata proves live receipt');
 assert.equal(session.messages[0].attachment.progress, .25);
 session.messages = [{ ...session.messages[0], attachment: { ...session.messages[0].attachment, status: 'complete', progress: 1 } }];
 laptop.onMessage(JSON.stringify(resendMetadata));
@@ -432,6 +590,7 @@ current = engine(true); // Fresh in-memory refs: recovery must use the saved sou
 await current.handleChannelOpen(metadataPeer);
 await new Promise(setImmediate);
 assert.equal(metadataPeer.bytes.length, 1, 'metadata interruption resumes its saved file when the peer reconnects');
+assert.equal(metadataPeer.frames.at(-1)?.attachment?.status, 'waiting', 'automatic resume metadata must not claim movement before consent or bytes');
 assert.equal(session.messages[0].attachment.status, 'complete');
 console.log('PASS classic metadata interruption preserves the source and resumes on a replacement link');
 
@@ -558,6 +717,7 @@ const fanout = independent.sendMessage('', { ...attachment, id: crypto.randomUUI
 for (let i = 0; i < 100 && audience[3].bytes.length === 0; i++) await new Promise(resolve => setTimeout(resolve, 5));
 assert.equal(audience[3].bytes.length, 1, 'a fourth recipient can finish while three others have not answered their file offers');
 assert(audience.slice(0, 3).every(recipient => recipient.bytes.length === 0));
+assert(audience.every(recipient => recipient.frames[0]?.attachment?.status === 'waiting'), 'fan-out metadata must not claim receiving before consent or byte movement');
 answerWaitingRecipients();
 await fanout;
 console.log('PASS unanswered file offers do not reserve bulk lanes ahead of other recipients');
