@@ -1613,17 +1613,17 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           key={activeDeviceId ?? 'all'}
           aria-labelledby={activeDeviceId ? `device-tabs-tab-${activeDeviceId}` : 'device-tabs-tab-all'}
         >
-        <div className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col min-h-full", selectMode && "pb-24")}>
+        <div className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col", messages.length === 0 ? "h-full" : "min-h-full", selectMode && "pb-24")}>
         <div
-          className="flex flex-1 flex-col"
+          className={cn("flex flex-1 flex-col", messages.length === 0 && "min-h-0")}
           role="log"
           aria-live="polite"
           aria-relevant="additions"
           aria-label={t('chat.threadAria')}
         >
           {messages.length === 0 ? (
-            <div data-testid="room-empty" className="flex-1 flex items-center justify-center px-6 py-10 text-center">
-              <div className="max-w-[340px]">
+            <div data-testid="room-empty" className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 text-center">
+              <div className="my-auto max-w-[340px] py-10">
                 <p className="text-[12px] font-medium tracking-[0.01em] text-apple-ink-muted/80 dark:text-white/50">
                   {replyName ? t('chat.empty.dest', { name: replyName }) : t('chat.empty.kinds')}
                 </p>

@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # A new push to a PR cancels that PR's older runs. Pushes to main get a unique
 # group (run_id), so main runs are never cancelled or queued behind each other.
@@ -18,13 +19,11 @@ jobs:
       VITE_CI_LOCAL_WORKER: '1'
       VITE_SIGNALING_URL: http://localhost:8787
       WRANGLER_SEND_METRICS: 'false'
-    # P6: the core flow has to hold in all three engines. Chromium is the fast
-    # path people actually use; WebKit is iPhone Safari; Firefox is the one
-    # engine with different flexbox, focus and backdrop-filter behaviour.
+    # Keep PRs fast; main and manual runs cover all three browser engines.
     strategy:
       fail-fast: false
       matrix:
-        browsers: [chromium, firefox, webkit]
+        browsers: ${{ fromJSON(github.event_name == 'pull_request' && '["chromium"]' || '["chromium", "firefox", "webkit"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -85,6 +84,12 @@ jobs:
       - name: Space live updates after idle
         if: matrix.browsers == 'chromium'
         run: node scripts/verify-space-idle.mjs
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.browsers }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install Playwright browsers
         # The composer geometry gate launches Chromium in every matrix job.
