@@ -125,7 +125,7 @@
           "image": "https://sharetexts.online/og/sharetext-og-icon-v6.jpg",
           "screenshot": "https://sharetexts.online/og/sharetext-og-icon-v6.jpg",
           "featureList": [
-            "Nearby device discovery that you turn on for 10 minutes",
+            "Nearby device discovery for 10 minutes at a time",
             "Six-digit live pairing code",
             "QR code pairing",
             "Shareable room links",
@@ -213,6 +213,19 @@
           resumeShell = !!(s && s.roomId && (s.partnerName || (s.messages && s.messages.length)));
           if (resumeShell) document.documentElement.classList.add('st-resume');
         } catch (e) { /* no stored room — the landing skeleton is right */ }
+        // Nearby's automatic first-visit state is part of the landing's real
+        // geometry. Read the same bounded visibility keys before first paint
+        // so the shell reserves the taller visible card only when React will
+        // actually render it. Missing storage means a fresh tab, which starts
+        // visibility; a consumed automatic window does not restart in that tab.
+        try {
+          var nearbyOff = localStorage.getItem('sharetext.presenceOptOut.v1') === '1';
+          var nearbyDeadline = Number(sessionStorage.getItem('sharetext.presenceVisibleUntil.v1') || 0);
+          var nearbyConsumed = sessionStorage.getItem('sharetext.presenceAutoStarted.v1') === '1';
+          if (nearbyOff || (nearbyConsumed && (!nearbyDeadline || nearbyDeadline <= Date.now()))) {
+            document.documentElement.classList.add('st-nearby-off');
+          }
+        } catch (e) { /* fresh-tab visible geometry is the safer default */ }
         // Run before React, after resolving the saved theme. Static media
         // preloads alone follow the OS and waste the opposite poster when a
         // visitor saved an override. Metadata comes from heroFilmAssets. The
@@ -311,7 +324,8 @@
           #loading-shell .st-sk--line { width: 90%; height: 12px; border-radius: 999px; }
           #loading-shell .st-sk--line:last-child { width: 58%; }
           #loading-shell .st-sk--btn { height: 56px; border-radius: 12px; }
-          #loading-shell .st-skel__nearby { width: 100%; max-width: 480px; height: 128px; margin-top: 24px; padding-top: 17px; align-self: center; }
+          #loading-shell .st-skel__nearby { width: 100%; max-width: 480px; height: 179px; margin-top: 24px; padding-top: 17px; align-self: center; }
+          html.st-nearby-off #loading-shell .st-skel__nearby { height: 128px; }
           #loading-shell .st-sk--nearby { width: 248px; max-width: 80%; height: 44px; margin-inline: auto; border-radius: 12px; }
           #loading-shell .st-sk--nearby-line { width: 90%; height: 12px; margin: 17px auto 0; border-radius: 999px; }
           #loading-shell .st-skel__btns { width: 100%; max-width: 480px; display: grid; gap: 12px; margin-top: 24px; grid-template-columns: 1fr 1fr; }
@@ -515,7 +529,7 @@
           <h2>How ShareTexts works</h2>
           <ol>
             <li><strong>Open</strong> sharetexts.online on both devices — in the browser. Nothing to install.</li>
-            <li><strong>Find your other device.</strong> On the device you want to send to, turn on Nearby for 10 minutes — it then appears on devices on the same network. Or connect with a six-digit code, a QR code, or a share link.</li>
+            <li><strong>Find your other device.</strong> Open ShareTexts outside a room on both devices. Nearby starts for 10 minutes unless it was turned off, and the device can appear on the same network. Or connect with a six-digit code, a QR code, or a share link.</li>
             <li><strong>Connect with one tap.</strong> The connection is encrypted in transit.</li>
             <li><strong>Send anything</strong> — text, links, photos, videos, audio, any file, arriving as the original bytes.</li>
             <li><strong>Receive it on the other device</strong> — then close the room. Copies you save remain on your device.</li>
@@ -540,9 +554,9 @@
           <h3>Is it private and safe?</h3>
           <p>Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details.</p>
           <h3>How do devices find each other?</h3>
-          <p>Four ways: Nearby (turn it on, on the device you want to send to, for 10 minutes — it then appears on devices on the same network), a six-digit code, a QR code, or a share link. The code, QR, and link work over any internet connection.</p>
+          <p>Four ways: Nearby (open ShareTexts outside a room on both devices; visibility lasts 10 minutes unless it was turned off), a six-digit code, a QR code, or a share link. The code, QR, and link work over any internet connection.</p>
           <h3>Is device discovery private?</h3>
-          <p>Yes. Your device appears only when you turn Nearby on, for 10 minutes at a time, and only to devices on the same network. Those devices see a coarse label like “iPhone · Safari” — never your IP, accounts, or any permanent identifier.</p>
+          <p>Nearby is time-limited and can be turned off. When visibility is on, devices that appear to be on the same network can see your chosen device name and a coarse label like “iPhone · Safari” — not your IP, accounts, or a permanent identifier. They cannot connect unless you accept.</p>
           <h3>What is a Temporary Space?</h3>
           <p>A Temporary Space is a shared shelf that lives for a set time — 6 hours up to 30 days. You create it, get an 8-character space code, and share that code instead of files. Anyone with the code can add text, links, and files while file storage is enabled, and everyone in the space sees them. When the time is up, the space closes, access ends, and server content enters deletion.</p>
           <h3>How do I join a Temporary Space with a code?</h3>

@@ -19,6 +19,7 @@ import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { canSystemShare, trySystemShare } from '../lib/systemShare';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
+import { expectsPresenceVisibleOnLanding } from '../lib/nearbyVisibility';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
 import { diag } from '../lib/diag';
@@ -301,6 +302,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
   const [nearbyHomeHost, setNearbyHomeHost] = useState<HTMLDivElement | null>(null);
+  // The portal host is empty for its first commit. Reserve the height the
+  // automatic/hidden Nearby card will occupy so the hero does not move when
+  // the portal arrives; once populated, the card itself owns the height.
+  const nearbyHomeInitiallyVisible = React.useMemo(() => expectsPresenceVisibleOnLanding(), []);
   const openNearbySheet = useCallback(() => setNearbySheet(true), []);
   const closeNearbySheet = useCallback(() => setNearbySheet(false), []);
   // Hop: a `#hop=` link (a scanned code) or text from the OS share sheet
@@ -1532,7 +1537,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <p className="landing-lede order-2">
                 {t('home.subtitle')}
               </p>
-              <div ref={setNearbyHomeHost} className="order-3 mt-6 min-h-32 w-full max-w-[480px] self-center" data-testid="home-nearby-host" />
+              <div ref={setNearbyHomeHost} className={cn('order-3 mt-6 w-full max-w-[480px] self-center', nearbyHomeInitiallyVisible ? 'empty:min-h-[179px]' : 'empty:min-h-32')} data-testid="home-nearby-host" />
               <div className="landing-actions order-4 grid w-full grid-cols-2 gap-3">
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain

@@ -143,6 +143,8 @@ export interface MessageEngine {
   transferSpeedFor(transferId: string): { bytesPerSec: number; etaSec: number | null } | null;
   /** Clear all per-session runtime maps (reset path). */
   clearRuntimeState(): void;
+  /** Flush durable text outbox lanes immediately after network or signaling recovery. */
+  flushPendingOutbox(): void;
   /** Bind the room's PeerConnectionManager (multi-device fan-out routing).
    *  Pass null on room teardown to restore pure classic routing. */
   setPcm(pcm: { get(participantId: string): PeerManager | null } | null): void;
@@ -1875,6 +1877,22 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     })();
   };
 
+  const flushPendingOutbox = useCallback(() => {
+    const roomId = deps.getRoomId();
+    if (!roomId) return;
+    void listMessageOutbox(roomId).then(rows => {
+      if (deps.getRoomId() !== roomId) return;
+      for (const recipientId of [...new Set(rows.map(row => row.recipientId))]) {
+        const pm = getPeerForRecipient(recipientId);
+        if (!pm || pm.isDestroyed()) continue;
+        const head = rows.find(row => row.recipientId === recipientId);
+        if (head) clearOutboxTimer(head.key);
+        void flushOutboxRecipient(recipientId, pm);
+      }
+    }).catch(() => { /* periodic reconcile retries */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   /** Expiry/capacity reconciliation is deliberately periodic as well as
    *  event-driven: a sender can reload while the peer is still gone, and no
    *  channel-open event exists in that state. */
@@ -2703,6 +2721,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     resumeTransferById,
     transferSpeedFor,
     clearRuntimeState,
+    flushPendingOutbox,
     setPcm,
     retryRecipient,
     cancelRecipient,
