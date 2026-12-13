@@ -178,7 +178,22 @@ try {
   // A copied link may target an already-open landing tab. That is a hash
   // navigation, not a new document; it must still start linking.
   await openLanding(B);
+  const previousContext = await browser.newContext({ locale: 'en' });
+  await previousContext.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
+  await previousContext.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+  const previousInviter = await previousContext.newPage();
+  await openLanding(previousInviter);
+  await previousInviter.getByTestId('home-nearby').click();
+  await previousInviter.getByTestId('picker-my-devices').click();
+  await previousInviter.getByTestId('hop-show-code').click();
+  const previousLink = await previousInviter.getByTestId('hop-qr').getAttribute('data-hop-link');
+  await gotoPage(B, previousLink, { waitUntil: 'domcontentloaded', timeout: SLOW });
+  await B.getByTestId('hop-emoji').waitFor({ timeout: SLOW });
+  const circleId = link.split('#hop=v3.')[1].split('.')[0];
+  const replacementPoll = B.waitForRequest(request => new URL(request.url()).pathname === `/circle/${circleId}/members`, { timeout: 15000 }).catch(() => null);
   await gotoPage(B, link, { waitUntil: 'domcontentloaded', timeout: SLOW });
+  ok(Boolean(await replacementPoll) && await view(B) === 'joining', 'a replacement Hop link keeps waiting while the previous wait is retired');
+  await previousContext.close();
   await B.getByTestId('hop-emoji').waitFor({ timeout: SLOW });
   ok(!(await B.evaluate(() => location.hash)), 'the secret is removed from the address bar once read');
   await A.getByTestId('hop-emoji').waitFor({ timeout: 30_000 });

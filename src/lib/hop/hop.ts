@@ -593,11 +593,11 @@ function joinMachine(parts: {
     clearStoredJoiningFor(parts.link);
     return fn();
   };
-  const done = approvalWait({
+  const done = Promise.resolve().then(() => approvalWait({
     client: parts.client, identity: parts.identity, link: parts.link,
     inviterSpki: parts.inviterSpki, hybrid: parts.hybrid, deadline: parts.deadline,
     isCancelled: () => cancelled || activeJoin?.join !== machine,
-  }).then(
+  })).then(
     (devices) => settle(() => devices),
     (err: unknown) => settle(() => { throw err; }),
   );
