@@ -91,9 +91,8 @@ export function TrustMarks() {
       <div className="landing-trust-head">
         <div className="landing-trust-heading-copy">
           <h2 id="landing-trust-heading">{t('home.trust.heading')}</h2>
-          <p>{t('home.trust.subhead')}</p>
         </div>
-        <a className="landing-trust-verify" href="/docs#privacy">{t('home.trust.verify')}</a>
+        <a className="landing-trust-verify" href="/privacy">{t('home.trust.verify')}</a>
       </div>
       <ol className="landing-trust-stack" role="list" reversed>
         {LAYERS.map(({ number, nameKey, jobKey }) => {
@@ -105,7 +104,10 @@ export function TrustMarks() {
                 <span className="landing-trust-layer-name">{t(nameKey)}</span>
               </div>
               <div className="landing-trust-layer-detail">
-                <p className="landing-trust-layer-job">{t(jobKey)}</p>
+                <p className="landing-trust-layer-job">
+                  {number === 2 ? <><span className="landing-network-wordmark" lang="en" dir="ltr">TCP/IP</span>{' '}</> : null}
+                  {t(jobKey)}
+                </p>
               </div>
               {security ? (
                 <ul className="landing-trust-proofs" role="list">

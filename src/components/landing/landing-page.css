@@ -526,3 +526,14 @@ html[st-theme-vt]:has(.landing-header) {
 .dark .landing-trust-modes span { color: rgb(255 255 255 / .66); }
 @media (max-width: 900px) { .landing-trust-modes ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 520px) { .landing-trust-modes ul { grid-template-columns: minmax(0, 1fr); gap: 13px; } }
+
+/* Original protocol-family type, not a certification or an all-TCP claim. */
+.landing-network-wordmark {
+  display: inline-block;
+  margin-inline-end: 8px;
+  color: var(--color-apple-ink);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -.035em;
+}
