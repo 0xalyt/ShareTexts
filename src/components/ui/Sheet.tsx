@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, m } from 'motion/react';
+import { AnimatePresence, m, MotionConfig, MotionConfigContext } from 'motion/react';
 import { animateWhenReady } from '../../lib/motionFeatureLoader';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { AlloSymbol } from '../AlloSymbol';
@@ -165,6 +165,7 @@ export function Sheet({
 }: SheetProps) {
   const { t } = useI18n();
   const reduced = useMotionPreference();
+  const { reducedMotion: inheritedReducedMotion } = useContext(MotionConfigContext);
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');
   const trapRef = useFocusTrap(open, dismissable ? onEscape ?? onClose : undefined, returnFocusTo);
 
@@ -661,19 +662,31 @@ export function Sheet({
     return createPortal(
       <div
         className="fixed inset-0 flex items-end justify-center sm:items-center sm:p-6"
-        style={{ zIndex: z, pointerEvents: open ? undefined : 'none' }}
+        // Quiet dismissal hides at the React commit, not Motion's next frame.
+        style={{ zIndex: z, pointerEvents: open ? undefined : 'none', display: !open && quiet ? 'none' : undefined }}
         aria-hidden={open ? undefined : true}
+        inert={!open ? true : undefined}
         data-held={open ? undefined : 'closed'}
       >
         {backdrop}
-        <m.div
-          className="w-full flex justify-center sm:block"
-          animate={{ y: open ? 0 : '100%', opacity: open ? 1 : 0.4, scale: 1 }}
-          transition={quiet ? { duration: 0 } : { type: 'spring', ...SPRING.sheet, opacity: { duration: DUR.state / 1000 } }}
-          style={{ visibility: open ? 'visible' : 'hidden', maxWidth }}
-        >
-          {panel(true)}
-        </m.div>
+        {/* Motion snapshots OS reduction at mount; this held node instead
+            follows the live `quiet` transition above. Children keep their
+            inherited preference, not this animation node's override. */}
+        <MotionConfig reducedMotion="never">
+          <m.div
+            className="w-full flex justify-center sm:block"
+            initial={{ y: '100%', opacity: 0, visibility: 'hidden' }}
+            animate={{
+              y: open ? 0 : '100%', opacity: open ? 1 : 0, scale: 1,
+              visibility: 'visible',
+              transitionEnd: { visibility: open ? 'visible' : 'hidden' },
+            }}
+            transition={quiet ? { duration: 0 } : { type: 'spring', ...SPRING.sheet, opacity: { duration: DUR.state / 1000 } }}
+            style={{ maxWidth }}
+          >
+            <MotionConfig reducedMotion={inheritedReducedMotion}>{panel(true)}</MotionConfig>
+          </m.div>
+        </MotionConfig>
       </div>,
       typeof document !== 'undefined' ? document.body : null,
     );

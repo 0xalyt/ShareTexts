@@ -18,6 +18,11 @@ try {
 
   await pa.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pa.waitForSelector('[data-testid]', { timeout: 20000 }).catch(() => {});
+  await pa.getByTestId('home-send').waitFor();
+  await pa.keyboard.press('Control+k');
+  await pa.locator('input[role="combobox"]').waitFor();
+  out('first Ctrl+K opens the lazy palette before any pointer entry', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
+  await pa.keyboard.press('Escape');
   await pa.getByTestId('home-send').click();
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'), null, { timeout: 20000 });
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
@@ -225,6 +230,15 @@ try {
     return { active: input?.getAttribute('aria-activedescendant'), focusOnInput: document.activeElement === input };
   });
   out('ArrowDown changes the active descendant', moved.active !== palette.active, `${palette.active} -> ${moved.active}`);
+  let selectionMatches = true;
+  for (let step = 0; step < palette.optionCount; step++) {
+    selectionMatches &&= await pb.evaluate(() => {
+      const active = document.querySelector('input[role="combobox"]')?.getAttribute('aria-activedescendant');
+      return active === document.querySelector('[role="option"][aria-selected="true"]')?.id;
+    });
+    await pb.keyboard.press('ArrowDown');
+  }
+  out('every grouped highlight matches the keyboard action and active descendant', selectionMatches);
   out('focus stays on the input while arrows move', moved.focusOnInput === true);
 
   // Tab must not escape into the covered page.

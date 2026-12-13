@@ -440,8 +440,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [dismissedNameNotice, setDismissedNameNotice] = useState(false);
-  // ⌘K command bar — shared open state between the global hotkey (inside
-  // CommandBar) and the header chip (here). Every entry point uses the same
+  // ⌘K command bar — shared open state between the global hotkey and header
+  // chip. Every entry point uses the same
   // layer replacement: the palette never becomes a second dialog stacked over
   // the sheet the user was already inside.
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -463,23 +463,31 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setConfirmDisconnect(false);
     setCmdOpen(true);
   }, []);
-  // The ⌘K/Ctrl+K listener must live HERE, not inside the palette: the
-  // palette mounts lazily on first open, so a hotkey listener inside it can
-  // never fire the first time — the shortcut was dead until someone opened
-  // the palette with the mouse, which is exactly backwards. Palettes capture
-  // the chord even while typing (GitHub/Slack grammar); it never conflicts
-  // with text entry.
+  // The lazy palette cannot register its own first keyboard opener.
   useEffect(() => {
-    const onHotkey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey) return;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        // Preserve Settings → palette replacement; other modal flows own
+        // their keyboard until dismissed.
+        if (!cmdOpen && hasOpenLayer() && !showSettings) return;
         e.preventDefault();
         if (cmdOpen) setCmdOpen(false);
         else openCommandBar();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === ',' && !hasOpenLayer()) {
+        e.preventDefault();
+        setSettingsEditName(false);
+        setShowSettings(true);
+      } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !cmdOpen && !hasOpenLayer()) {
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
+        e.preventDefault();
+        openCommandBar();
       }
     };
-    window.addEventListener('keydown', onHotkey);
-    return () => window.removeEventListener('keydown', onHotkey);
-  }, [cmdOpen, openCommandBar]);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [cmdOpen, openCommandBar, showSettings]);
   const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
@@ -2479,6 +2487,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
           onSettings={() => { setCmdOpen(false); setSettingsEditName(false); setShowSettings(true); }}
+          onDisconnect={() => setConfirmDisconnect(true)}
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
           onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
