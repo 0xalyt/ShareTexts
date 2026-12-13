@@ -1413,10 +1413,12 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
   const scaleRef = useRef(1);
+  const onCloseRef = useRef(onClose);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinchDist = useRef<number | null>(null);
   const lastTap = useRef(0);
   useEffect(() => { scaleRef.current = scale; }, [scale]);
+  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => {
     if (scale === 1) setPos(p => (p.x === 0 && p.y === 0 ? p : { x: 0, y: 0 }));
   }, [scale]);
@@ -1428,7 +1430,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       setPos(pp => ({ x: pp.x + dx, y: pp.y + dy }));
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetView(); return; }
       if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1.25); return; }
@@ -1450,7 +1452,9 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [onClose]);
+  // One listener for the viewer's lifetime. Rebinding it after every pan
+  // render opens a cleanup/setup gap that can swallow the next rapid key.
+  }, []);
   const onWheel = (e: React.WheelEvent) => {
     e.preventDefault();
     const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
