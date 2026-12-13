@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { launchBrowser } from './lib.mjs';
+import { blockProductionWorker, recordPageErrors } from './lib/browser-fixtures.mjs';
 
 const base = process.env.BASE_URL || 'http://localhost:3311';
 assert(['localhost', '127.0.0.1'].includes(new URL(base).hostname));
@@ -17,8 +18,7 @@ try {
       for (let index = 0; index < 2; index++) {
         const context = await browser.newContext({ reducedMotion });
         contexts.push(context);
-        await context.route(/workers\.dev/, route => route.abort());
-        await context.routeWebSocket(/workers\.dev/, route => route.close());
+        await blockProductionWorker(context);
         await context.addInitScript(({ index, run }) => {
           if (location.protocol !== 'http:') return;
           localStorage.setItem('sharetext.deviceName', `Accept ${index === 0 ? 'A' : 'B'} ${run}`);
@@ -27,7 +27,7 @@ try {
         }, { index, run });
         const page = await context.newPage();
         pages.push(page);
-        page.on('pageerror', e => errors.push(e.message));
+        recordPageErrors(page, errors);
         page.on('websocket', ws => {
           assert(['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname));
           ws.on('framesent', ({ payload }) => {
@@ -61,8 +61,7 @@ try {
       // auto-connect suggestion for a different device appearing later.
       const newcomer = await browser.newContext({ reducedMotion, serviceWorkers: 'block' });
       contexts.push(newcomer);
-      await newcomer.route(/workers\.dev/, route => route.abort());
-      await newcomer.routeWebSocket(/workers\.dev/, route => route.close());
+      await blockProductionWorker(newcomer);
       await newcomer.addInitScript(({ run }) => {
         localStorage.setItem('sharetext.deviceName', `New device ${run}`);
         sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
@@ -120,8 +119,7 @@ try {
       await contexts[1].close();
       const third = await browser.newContext({ reducedMotion });
       contexts.push(third);
-      await third.route(/workers\.dev/, route => route.abort());
-      await third.routeWebSocket(/workers\.dev/, route => route.close());
+      await blockProductionWorker(third);
       await third.addInitScript(({ run }) => {
         localStorage.setItem('sharetext.deviceName', `Accept C ${run}`);
         sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
@@ -134,7 +132,7 @@ try {
         };
       }, { run });
       const c = await third.newPage();
-      c.on('pageerror', e => errors.push(e.message));
+      recordPageErrors(c, errors);
       c.on('websocket', ws => assert(['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname)));
       await c.goto(base);
       await c.getByTestId('home-nearby').click();
