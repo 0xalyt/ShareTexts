@@ -1,5 +1,5 @@
 import React from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { History } from 'lucide-react';
 import type { HistorySyncState } from '../types';
 import { useI18n } from '../lib/i18n';
@@ -41,7 +41,7 @@ export const HistorySyncIndicator: React.FC<{ sync: HistorySyncState | undefined
       </div>
       <AnimatePresence initial={false}>
         {syncing && (
-          <motion.div
+          <m.div
             key="history-sync"
             data-testid="history-sync-indicator"
             initial={{ opacity: 0, y: reduced ? 0 : -4 }}
@@ -54,7 +54,7 @@ export const HistorySyncIndicator: React.FC<{ sync: HistorySyncState | undefined
               <History className="w-3.5 h-3.5" aria-hidden />
               <span aria-hidden>{label}</span>
             </span>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </>

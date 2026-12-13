@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { MotionSurface as PresenceLayer } from './ui/MotionSurface';
 import { Plus, Image as ImageIcon, File as FileIcon, Video as VideoIcon, Music, Type as TypeIcon, Folder as FolderIcon } from 'lucide-react';
 import { cn } from '../lib/utils';

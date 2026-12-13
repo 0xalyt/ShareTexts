@@ -1,7 +1,8 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import { MotionConfig } from 'motion/react';
+import { LazyMotion, MotionConfig } from 'motion/react';
 import App from './App.tsx';
+import { loadMotionFeatures } from './lib/motionFeatureLoader';
 import { installDiagGlobal, diag } from './lib/diag';
 import { prewarmSignaling, signalingHttpBaseForTelemetry } from './lib/socket';
 import { productEvent } from './lib/telemetry';
@@ -152,9 +153,11 @@ function mount() {
     <StrictMode>
       {/* Respect prefers-reduced-motion: JS-driven animations (hero demo,
           message cards, code digits) are disabled when the user asks for it. */}
-      <MotionConfig reducedMotion="user">
-        <App />
-      </MotionConfig>
+      <LazyMotion features={loadMotionFeatures} strict>
+        <MotionConfig reducedMotion="user">
+          <App />
+        </MotionConfig>
+      </LazyMotion>
     </StrictMode>,
   );
 

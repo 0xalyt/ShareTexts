@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, animate, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
+import { animateWhenReady } from '../../lib/motionFeatureLoader';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
@@ -494,7 +495,7 @@ export function Sheet({
         return;
       }
       settling.current?.stop();
-      settling.current = animate(fromY, toY, {
+      settling.current = animateWhenReady(fromY, toY, {
         type: 'spring', ...SPRING.sheet, velocity: velocity * 1000,
         onUpdate: value => { node.style.transform = `translate3d(0, ${value}px, 0)`; },
         onComplete: () => { settling.current = null; },
@@ -506,7 +507,7 @@ export function Sheet({
       settle(el, 0);
       if (bd) {
         if (reduced) bd.style.opacity = '1';
-        else animate(bd, { opacity: 1 }, { duration: DUR.short / 1000 });
+        else animateWhenReady(bd, { opacity: 1 }, { duration: DUR.short / 1000 });
       }
       physics.current.y = 0;
     };
@@ -542,7 +543,7 @@ export function Sheet({
   };
 
   const backdrop = (
-    <motion.div
+    <m.div
       ref={backdropRef}
       className="absolute inset-0 bg-black/36"
       initial={{ opacity: 0 }}
@@ -641,14 +642,14 @@ export function Sheet({
         data-held={open ? undefined : 'closed'}
       >
         {backdrop}
-        <motion.div
+        <m.div
           className="w-full flex justify-center sm:block"
           animate={{ y: open ? 0 : '100%', opacity: open ? 1 : 0.4, scale: 1 }}
           transition={quiet ? { duration: 0 } : { type: 'spring', ...SPRING.sheet, opacity: { duration: DUR.state / 1000 } }}
           style={{ visibility: open ? 'visible' : 'hidden', maxWidth }}
         >
           {panel(true)}
-        </motion.div>
+        </m.div>
       </div>,
       typeof document !== 'undefined' ? document.body : null,
     );

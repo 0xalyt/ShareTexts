@@ -7,7 +7,7 @@ import { MotionSurface } from '../components/ui/MotionSurface';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
 import { PullToRefresh } from '../components/PullToRefresh';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
 import { RoomRail } from '../components/RoomRail';
 import { currentDeviceKind } from '../lib/nearby';
@@ -1346,7 +1346,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           {/* Count reachable OTHER devices, never this device as a ready seat.
               Each device's name and individual status already live in its tab. */}
           <span className="flex flex-1 items-center gap-1.5 min-w-0">
-            <motion.span
+            <m.span
               key={session.partnerName || 'paired'}
               initial={session.partnerName ? { opacity: 0, y: 3 } : false}
               animate={{ opacity: 1, y: 0 }}
@@ -1359,7 +1359,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {showRoomCount
                 ? connectedLabel
                 : (others[0]?.name || session.partnerName || t('chat.pairedDevice'))}
-            </motion.span>
+            </m.span>
             <span
               aria-hidden
               className={cn(
@@ -1714,7 +1714,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           </div>
           <AnimatePresence>
             {showJump && (
-              <motion.button
+              <m.button
                 initial={{ opacity: 0, y: 8, scale: 0.9 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.9 }}
@@ -1724,7 +1724,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 className="self-center flex items-center gap-1.5 px-4 py-2 rounded-full bg-apple-ink dark:bg-white text-white dark:text-night-900 shadow-float text-[13px] font-medium active:scale-[0.97] transition-motion"
               >
                 <ChevronDown className="w-3.5 h-3.5" /> {t('chat.newMessage')}
-              </motion.button>
+              </m.button>
             )}
           </AnimatePresence>
           <div ref={messagesEndRef} />
@@ -1735,7 +1735,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             exit. Outside the scroller; the log reserves space beneath it. */}
         <AnimatePresence>
           {selectMode && (
-            <motion.div
+            <m.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 12 }}
@@ -1764,7 +1764,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               >
                 <X className="w-4 h-4" />
               </button>
-            </motion.div>
+            </m.div>
           )}
         </AnimatePresence>
         {dragOver && (
@@ -1803,7 +1803,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               />
               <AnimatePresence>
                 {pickerOpen && (
-                  <motion.div
+                  <m.div
                     initial={{ opacity: 0, y: -6 }}
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -6 }}
@@ -1818,18 +1818,18 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                       onClear={clearRecipients}
                       onClose={() => setPickerOpen(false)}
                     />
-                  </motion.div>
+                  </m.div>
                 )}
               </AnimatePresence>
             </div>
           )}
           <AnimatePresence>
             {errorMsg && (
-              <motion.div role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+              <m.div role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
                 <div data-testid="error-message" className="px-4 py-3 bg-status-danger/10 text-status-danger text-[16px] font-medium rounded-xl flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" /> {errorMsg}
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
           {/* Payload size readout — appears once the composer holds ≥1 KB so
@@ -1879,7 +1879,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 ~100ms to as much as 2000ms (measured, verify-quality). The
                 rim, specular and graded fill cost a single paint and read
                 the same at this size; the blur stays on static chrome. */}
-            <motion.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2 transition-shadow">
+            <m.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2 transition-shadow">
             <ShortcutHints />
 
             {/* Multi-attachment preview strip — up to 20 files, each with a
@@ -2098,7 +2098,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               sendTestId="send"
             />
 
-            </motion.div>
+            </m.div>
           {/* Anchored to this row (absolute, above the +) — mounts instantly
               with isOpen, immune to the open/close race. */}
           <AttachmentPanel

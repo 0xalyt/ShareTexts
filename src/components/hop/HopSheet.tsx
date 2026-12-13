@@ -11,7 +11,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { DeskComputer } from '../art/DeskComputer';
 import { ArrowLeft, Copy, Download, FileText, RotateCcw, Undo2 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Emoji } from '../Emoji';
 import { MessageComposer } from '../MessageComposer';
@@ -506,9 +506,9 @@ export function HopSheet({
   );
 
   const matchCheck = (
-    <motion.span layoutId="hop-match-check" layout="position" transition={{ duration: quiet ? 0 : DUR.short / 1000, ease: EASE.out }} className="inline-flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
+    <m.span layoutId="hop-match-check" layout="position" transition={{ duration: quiet ? 0 : DUR.short / 1000, ease: EASE.out }} className="inline-flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden>
       <AlloSymbol name="check" size={18} />
-    </motion.span>
+    </m.span>
   );
 
   return (

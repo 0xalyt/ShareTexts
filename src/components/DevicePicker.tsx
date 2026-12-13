@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence, useIsPresent } from 'motion/react';
+import { m, AnimatePresence, useIsPresent } from 'motion/react';
 import {
   Smartphone, Monitor, Tablet, Search, Check, Users, CircleDashed,
   CircleSlash, RefreshCw, X,
@@ -290,7 +290,7 @@ export function RecipientSummary({
       </button>
       <AnimatePresence initial={false}>
         {shown.map((id) => (
-          <motion.span
+          <m.span
             key={id}
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -306,7 +306,7 @@ export function RecipientSummary({
             >
               <X className="h-3 w-3" aria-hidden="true" />
             </button>
-          </motion.span>
+          </m.span>
         ))}
       </AnimatePresence>
       {rest > 0 && (

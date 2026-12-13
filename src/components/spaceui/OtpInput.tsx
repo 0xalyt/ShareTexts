@@ -27,7 +27,7 @@
 // ---------------------------------------------------------------------------
 
 import React, { useEffect, useRef, useState, type ComponentProps } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { cn } from '../../lib/utils';
 
@@ -331,7 +331,7 @@ export function OtpInput({
       className={cn('relative w-full flex justify-center', className)}
       {...props}
     >
-      <motion.div
+      <m.div
         /* EXPANSION BEAT: the control enters as a compact pill and widens
            into the six-cell capsule — the reference's "one key splits into
            cells". Width animates px → 100% (motion measures the element);
@@ -369,7 +369,7 @@ export function OtpInput({
         }}
       >
         {/* SHAKE LANE: the whole capsule answers a rejected code. */}
-        <motion.div
+        <m.div
           animate={{ x: status === 'error' && !reduceMotion ? SHAKE : 0 }}
           transition={{ duration: 0.32, ease: 'easeOut' }}
           data-slot="otp-input-shake"
@@ -441,7 +441,7 @@ export function OtpInput({
               <span className="pointer-events-none absolute inset-0 grid place-items-center overflow-hidden">
                 <AnimatePresence initial={false} custom={cleared}>
                   {slot && (
-                    <motion.span
+                    <m.span
                       key={`${index}-${slot}`}
                       custom={cleared}
                       variants={ROLL}
@@ -459,7 +459,7 @@ export function OtpInput({
                       )}
                     >
                       {mask ? '•' : slot}
-                    </motion.span>
+                    </m.span>
                   )}
                 </AnimatePresence>
                 {/* PER-CELL CARET: a blinking bar in the active empty cell —
@@ -469,7 +469,7 @@ export function OtpInput({
                   !slot &&
                   !disabled &&
                   focused === index && (
-                    <motion.span
+                    <m.span
                       aria-hidden
                       data-slot="otp-input-caret"
                       animate={reduceMotion ? { opacity: 1 } : { opacity: [1, 1, 0, 0] }}
@@ -483,8 +483,8 @@ export function OtpInput({
               </span>
             </div>
           ))}
-        </motion.div>
-      </motion.div>
+        </m.div>
+      </m.div>
     </div>
   );
 }

@@ -23,7 +23,7 @@ import { hasOpenLayer } from '../lib/layers';
 import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { DUR, SPRING } from '../lib/motion/tokens';
 import { ShareTextsLogo } from '../components/ShareTextsLogo';
@@ -1460,7 +1460,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const idleHeroNode = (
             // Deterministic first paint: the hero renders visible immediately;
             // only the swap-out fades. Never gate first paint on animation.
-            <motion.div key="idle" exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="landing-intro w-full max-w-[470px] lg:max-w-none mx-auto flex flex-col">
+            <m.div key="idle" exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="landing-intro w-full max-w-[470px] lg:max-w-none mx-auto flex flex-col">
               {deadLink && (
                 <div
                   data-testid="dead-link"
@@ -1582,7 +1582,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     }
                   }
                   return (
-                    <motion.div
+                    <m.div
                       key="stale-room-offer"
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -1637,7 +1637,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                           </TactileButton>
                         </div>
                       </div>
-                    </motion.div>
+                    </m.div>
                   );
                 })()}
               </AnimatePresence>
@@ -1654,7 +1654,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   // (a fresh room) beside a quiet dismissal.
                   if (stayGone) {
                     return (
-                      <motion.div
+                      <m.div
                         key="stay-gone"
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -1700,7 +1700,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             </TactileButton>
                           </div>
                         </div>
-                      </motion.div>
+                      </m.div>
                     );
                   }
                   if (!stay) return null;
@@ -1725,7 +1725,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       : fmtShortDate(lang, d));
                   }
                   return (
-                    <motion.div
+                    <m.div
                       key="stay-rejoin"
                       initial={{ opacity: 0, y: 8 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -1779,7 +1779,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             buttons rather than one thing you tap. */}
                         <ArrowRightLeft className="shrink-0 w-4 h-4 text-apple-ink-muted dark:text-white/65 group-hover:text-ember dark:group-hover:text-azure-400 transition-colors duration-200" aria-hidden />
                       </button>
-                    </motion.div>
+                    </m.div>
                   );
                 })()}
               </AnimatePresence>
@@ -1796,7 +1796,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   {createError.text}
                 </SystemAlert>
               )}
-            </motion.div>
+            </m.div>
   );
 
   /* The connect moment's success word says HOW the devices reached each
@@ -1832,7 +1832,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
           {/* ── SENDING: the code hand-over (§18, P3) ─────────────── */}
           {panelMode === 'sending' && (
-            <motion.div key="sending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
+            <m.div key="sending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
               <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
                 <SendScreen
                   secret={session.secret}
@@ -1848,12 +1848,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onShareLink={shareLink}
                 />
               </Suspense>
-            </motion.div>
+            </m.div>
           )}
 
           {/* ── RECEIVING: flat code entry (§18, P3) ─────────────── */}
           {panelMode === 'receiving' && (
-            <motion.div key="receiving" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
+            <m.div key="receiving" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
               <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
                 <ReceiveScreen
                   onComplete={handleCodeComplete}
@@ -1863,12 +1863,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
                 />
               </Suspense>
-            </motion.div>
+            </m.div>
           )}
 
           {/* ── CONNECTING: code accepted, channel opening ────────── */}
           {panelMode === 'connecting' && (
-            <motion.div key="connecting" data-testid="connecting-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="max-w-md mx-auto text-center">
+            <m.div key="connecting" data-testid="connecting-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="max-w-md mx-auto text-center">
               <div className="flex flex-col items-center py-6">
                 {/* The handshake IS the connecting screen — and the first
                     beat of it is watched here on the joiner side, including
@@ -1906,12 +1906,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   <AlloSymbol name="close" size={14} /> {t('cancel')}
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {/* ── CONNECTED: device pair + ready to transfer ───────── */}
           {panelMode === 'connected' && !celebrateConnected && (
-            <motion.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: EASE }} className="max-w-md 2xl:max-w-lg mx-auto w-full">
+            <m.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: EASE }} className="max-w-md 2xl:max-w-lg mx-auto w-full">
               {/* Desktop connected rail — decluttered. The room header already
                   carries identity (this ⇄ partner + live status) and the room
                   itself is the product; this rail keeps only what the header
@@ -2015,7 +2015,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               </div>
               {/* A quiet action; the confirmation sheet protects the room. */}
               <button type="button" onClick={() => setConfirmDisconnect(true)} data-testid="end-session" className="press mt-3 min-h-11 px-3 text-[13px] text-apple-ink-muted hover:text-status-danger dark:text-white/60">{t('common.disconnect')}</button>
-            </motion.div>
+            </m.div>
           )}
           {/* ── CONNECTED: the payoff beat — the handshake the user just
               watched completes, visibly, before the room takes over. Same
@@ -2023,7 +2023,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               workspace arrives. Reduced-motion users skip the wait (the
               beat is a reveal, not information). */}
           {panelMode === 'connected' && celebrateConnected && (
-            <motion.div
+            <m.div
               key="connected-celebrate"
               data-testid="connected-celebration"
               initial={{ opacity: 1 }}
@@ -2039,7 +2039,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   partnerName={session.partnerName}
                 />
               </div>
-            </motion.div>
+            </m.div>
           )}
     </AnimatePresence>
     </div>
@@ -2075,7 +2075,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const homeDropVeil = (
     <AnimatePresence>
       {homeDrop && panelMode === 'idle' && (
-        <motion.div
+        <m.div
           key="home-drop"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -2087,7 +2087,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           <div className="flex flex-col items-center gap-3 px-10 py-8 rounded-[24px] border-2 border-dashed border-ember/50 dark:border-azure-400/50">
             <p className="text-[17px] font-normal text-apple-ink dark:text-white">{t('drop.send')}</p>
           </div>
-        </motion.div>
+        </m.div>
       )}
     </AnimatePresence>
   );
@@ -2239,7 +2239,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           </Suspense>
         ) : (
           <AnimatePresence mode="wait">
-            <motion.div
+            <m.div
               key={panelMode}
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
@@ -2344,7 +2344,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </div>
                 </div>
               )}
-            </motion.div>
+            </m.div>
           </AnimatePresence>
         )}
       </div>
@@ -2553,8 +2553,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       {/* QR scan overlay (for receiving) */}
       <AnimatePresence>
         {showQRScan && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-4" onClick={() => setShowQRScan(false)}>
-            <motion.div ref={qrScanTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[360px] bg-white dark:bg-surface-dark rounded-[24px] p-6 shadow-2xl relative" role="dialog" aria-modal="true" aria-label={t('receive.scan')}>
+          <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-4" onClick={() => setShowQRScan(false)}>
+            <m.div ref={qrScanTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[360px] bg-white dark:bg-surface-dark rounded-[24px] p-6 shadow-2xl relative" role="dialog" aria-modal="true" aria-label={t('receive.scan')}>
               <button onClick={() => setShowQRScan(false)} className="absolute top-3 right-3 min-w-[44px] min-h-[44px] rounded-full bg-apple-parchment dark:bg-white/5 flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:hover:text-white transition-colors z-10" aria-label={t('common.close')}><AlloSymbol name="close" size={16} /></button>
               <kbd aria-hidden="true" className="hidden sm:inline absolute top-5 right-16 px-1.5 py-0.5 rounded-[8px] border border-apple-divider dark:border-white/10 bg-white/60 dark:bg-white/5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
               <h3 className="text-[16px] font-medium text-apple-ink dark:text-white mb-2">{t('qr.scan.title')}</h3>
@@ -2580,15 +2580,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               >
                 {t('qr.scan.typeCode')}
               </button>
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
       {/* QR display overlay (for sending) */}
       <AnimatePresence>
         {showQROverlay && session.roomId && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-6" onClick={() => setShowQROverlay(false)}>
-            <motion.div ref={qrDisplayTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[340px] bg-apple-canvas dark:bg-surface-dark rounded-[24px] p-6 pt-14 shadow-2xl text-center relative border border-apple-divider/50 dark:border-white/[0.08]" role="dialog" aria-modal="true" aria-label={t('qr.display.title')}>
+          <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] bg-black/50 dark:bg-black/70 flex items-center justify-center p-6" onClick={() => setShowQROverlay(false)}>
+            <m.div ref={qrDisplayTrapRef} initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', bounce: 0, duration: 0.35 }} onClick={e => e.stopPropagation()} className="w-full max-w-[340px] bg-apple-canvas dark:bg-surface-dark rounded-[24px] p-6 pt-14 shadow-2xl text-center relative border border-apple-divider/50 dark:border-white/[0.08]" role="dialog" aria-modal="true" aria-label={t('qr.display.title')}>
               {/* pt-14 reserves the top strip for the absolutely-positioned
                   close/Esc controls — instruction text can never run under
                   them again. */}
@@ -2626,8 +2626,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 /></Suspense>
               </div>
               <button onClick={() => setShowQROverlay(false)} className="w-full mt-2 py-2.5 min-h-[44px] rounded-full text-[13px] font-medium text-apple-ink-muted dark:text-white/65 hover:text-apple-ink dark:hover:text-white transition-colors">{t('qr.close')}</button>
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
       {/* Settings — theme, language, saved items, stay connected, reconnection. */}

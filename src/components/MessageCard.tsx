@@ -9,7 +9,7 @@
 import { EASE } from '../lib/motion/tokens';
 import React, { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useSession } from '../lib/SessionContext';
 import { formatSpeed, formatEta, transferSpeedLegs, combinedTransferSpeed } from '../lib/speedEngine';
@@ -130,7 +130,7 @@ async function toPngClipboardBlob(blob: Blob): Promise<Blob | null> {
  */
 function SelectionRing({ selected }: { selected: boolean }) {
   return (
-    <motion.span
+    <m.span
       aria-hidden="true"
       data-testid="message-selection-marker"
       initial={false}
@@ -144,15 +144,15 @@ function SelectionRing({ selected }: { selected: boolean }) {
       )}
     >
       {selected && (
-        <motion.span
+        <m.span
           initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ duration: 0.2, ease: EASE.out }}
         >
           <Check className="w-3 h-3 text-white" strokeWidth={3.2} />
-        </motion.span>
+        </m.span>
       )}
-    </motion.span>
+    </m.span>
   );
 }
 
@@ -197,7 +197,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
         : 'relative mt-1.5',
     )}>
       {entries.map(([emoji, r]) => (
-        <motion.button
+        <m.button
           key={emoji}
           type="button"
           initial={false}
@@ -225,7 +225,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
             <span className="text-[13px] leading-none"><Emoji char={emoji} size={20} /></span>
             {r.count > 0 && <span className="tnum">{r.count}</span>}
           </span>
-        </motion.button>
+        </m.button>
       ))}
       {/* The picker's trigger is a convenience, not part of the message: on a
           pointer device it fades in with the row instead of floating a pale
@@ -1018,7 +1018,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           {isVideo && !lost && (
             <div className="relative w-full aspect-video bg-black/90 flex items-center justify-center overflow-hidden">
               {complete ? (
-                <motion.video
+                <m.video
                   src={a.url}
                   controls
                   tabIndex={innerTab}
@@ -1386,7 +1386,7 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
         "hover:brightness-[1.02]"
       )}
     >
-      <motion.span
+      <m.span
         key={active ? 'check' : 'icon'}
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -1394,7 +1394,7 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
         className="shrink-0 [&>svg]:w-3.5 [&>svg]:h-3.5"
       >
         {active ? (activeIcon ?? <Check />) : icon}
-      </motion.span>
+      </m.span>
       <span className={compact ? 'sr-only sm:not-sr-only' : 'min-w-0 break-words'}>{label}</span>
     </button>
   );
@@ -1496,7 +1496,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   // Fixed overlays must escape the row's content-visibility paint containment
   // and arrival transform, just like MessageActions does.
   return createPortal(
-    <motion.div
+    <m.div
       ref={trapRef}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -1540,7 +1540,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
           <ZoomIn className="w-3.5 h-3.5" /> {Math.round(scale * 100)}% · {t('viewer.zoomHint')}
         </span>
       </div>
-    </motion.div>,
+    </m.div>,
     document.body,
   );
 }

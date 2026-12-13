@@ -14,7 +14,7 @@
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '../components/ui/task-surfaces.css';
 import { PullToRefresh } from '../components/PullToRefresh';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import {
   ArrowUp, ChevronDown, Clock, Copy, Download, File as FileIcon, FileText, MoreHorizontal,

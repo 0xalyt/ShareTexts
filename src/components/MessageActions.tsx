@@ -13,7 +13,7 @@
  */
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { m, useReducedMotion } from 'motion/react';
 import { Copy, Download, Share2, CheckSquare, Trash2 } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { REACTIONS } from '../lib/emoji';
@@ -153,7 +153,7 @@ export function MessageActions({
     >
       {/* Strip ABOVE the menu, both under the bubble: the bubble stays the
           subject, the strip is the fast path, the menu is the full list. */}
-      <motion.div
+      <m.div
         {...enter}
         transition={{ duration: reduced ? 0.12 : 0.18, ease: [0.22, 1, 0.36, 1] }}
         className="flex items-center gap-0.5 rounded-full border border-black/[0.08] bg-white/95 px-1.5 py-1 shadow-[0_10px_30px_-8px_rgba(0,0,0,0.28)] dark:border-white/12 dark:bg-apple-tile-2/95"
@@ -175,9 +175,9 @@ export function MessageActions({
             {emoji}
           </button>
         ))}
-      </motion.div>
+      </m.div>
 
-      <motion.div
+      <m.div
         {...enter}
         transition={{ duration: reduced ? 0.12 : 0.18, delay: reduced ? 0 : 0.04, ease: [0.22, 1, 0.36, 1] }}
         className="min-w-[188px] overflow-hidden rounded-2xl border border-black/[0.07] bg-white/97 py-1 shadow-[0_18px_44px_-12px_rgba(0,0,0,0.34)] dark:border-white/12 dark:bg-apple-tile-2/97"
@@ -211,7 +211,7 @@ export function MessageActions({
             {t('msg.deleteLocalHint')}
           </p>
         )}
-      </motion.div>
+      </m.div>
     </div>,
     document.body,
   );

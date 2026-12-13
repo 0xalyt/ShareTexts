@@ -21,7 +21,7 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '../../lib/i18n';
 import type { ComponentProps, KeyboardEvent } from 'react';
 import { Slot } from '@radix-ui/react-slot';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { X } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { hapticTick } from '../../lib/haptics';
@@ -366,7 +366,7 @@ export function EmojiReaction({
                 )}
               >
                 {emojis.map((name, i) => (
-                  <motion.button
+                  <m.button
                     key={`${name}-${i}`}
                     ref={(node) => {
                       itemRefs.current[i] = node;
@@ -398,7 +398,7 @@ export function EmojiReaction({
                     whileTap={reduced ? undefined : { scale: 0.97 }}
                   >
                     <Emoji id={name} size={s.emoji} className="max-w-none" />
-                  </motion.button>
+                  </m.button>
                 ))}
               </div>
 

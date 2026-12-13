@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { MotionSurface } from './ui/MotionSurface';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { DUR, SPRING } from '../lib/motion/tokens';

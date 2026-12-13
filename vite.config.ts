@@ -104,7 +104,9 @@ export default defineConfig(() => {
         output: {
           manualChunks: {
             'vendor-react': ['react', 'react-dom'],
-            'vendor-motion': ['motion/react'],
+            // Motion deliberately has no manual vendor chunk: LazyMotion loads
+            // its feature bundle after first render, and an object-form manual
+            // chunk would make those features eager again.
             // The wire protocol is lazy through import() in the session
             // factory; deliberately no manual webrtc chunk — object-form manual
             // chunks become eager entries and silently defeat that split.

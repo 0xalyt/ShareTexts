@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { animate, motion, useMotionValue } from 'motion/react';
+import { m, useMotionValue } from 'motion/react';
+import { animateWhenReady } from '../lib/motionFeatureLoader';
 import { Check } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { useMotionPreference } from '../lib/useMotionPreference';
@@ -85,7 +86,7 @@ export function StandardSwitch({
   useEffect(() => {
     if (draggingRef.current) return;
     if (reducedMotion) { x.set(checked ? X_ON : 0); return; }
-    const controls = animate(x, checked ? X_ON : 0, SPRING);
+    const controls = animateWhenReady(x, checked ? X_ON : 0, SPRING);
     return () => controls.stop();
   }, [checked, x, reducedMotion]);
 
@@ -113,7 +114,7 @@ export function StandardSwitch({
     const target = x.get() > X_ON / 2;
     if (target !== checked) onChange(target);
     else if (reducedMotion) x.set(checked ? X_ON : 0);
-    else animate(x, checked ? X_ON : 0, SPRING);
+    else animateWhenReady(x, checked ? X_ON : 0, SPRING);
   };
 
   const toggle = () => { if (!disabled) onChange(!checked); };
@@ -157,7 +158,7 @@ export function StandardSwitch({
       }}
       onBlur={(e) => { e.currentTarget.style.boxShadow = 'none'; }}
     >
-      <motion.div
+      <m.div
         aria-hidden
         style={{
           position: 'relative',
@@ -175,7 +176,7 @@ export function StandardSwitch({
           boxShadow: !checked && isDark ? 'inset 0 0 0 1px rgba(255,255,255,0.12)' : undefined,
         }}
       >
-        <motion.div
+        <m.div
           style={{
             position: 'absolute',
             top: INSET,
@@ -198,8 +199,8 @@ export function StandardSwitch({
           initial={false}
         >
           {checked && <Check size={13} strokeWidth={2} style={{ color: GREEN_ON }} />}
-        </motion.div>
-      </motion.div>
+        </m.div>
+      </m.div>
     </div>
   );
 }

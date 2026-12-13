@@ -4,8 +4,9 @@
 //   node scripts/verify-bundle.mjs --budget 200   # experiment, not for CI
 //
 // Fails when:
-//   1. the entry chunk is over the budget (DESIGN.md §21: 180 KB gzip in P7,
-//      §13 target 110 KB),
+//   1. the JavaScript the document loads before first paint is over the
+//      critical budget (DESIGN.md §13 target 110 KB; the ratchet tightens as
+//      real bytes move out),
 //   2. a non-English dictionary is reachable statically from the entry,
 //   3. status.generated.ts is stale against the dictionaries,
 //   4. any chunk carries a `?v=`-less or missing asset the page preloads,
@@ -26,7 +27,7 @@ const arg = (flag, def) => {
   const i = process.argv.indexOf(flag);
   return i > -1 && process.argv[i + 1] ? process.argv[i + 1] : def;
 };
-const BUDGET = Number(arg('--budget', '180'));
+const CRITICAL_BUDGET = Number(arg('--budget', '195'));
 
 let failures = 0;
 const out = (ok, label, detail = '') => {
@@ -73,16 +74,27 @@ for (const r of rows) {
 }
 console.log(`  ${kb(total).padStart(9)}          all JS\n`);
 
-// ── 2. the entry ───────────────────────────────────────────────────────────
+// ── 2. the critical first-load graph ──────────────────────────────────────
+// Chunk names are a build detail; the user pays for the whole set the HTML
+// modulepreloads, not for whichever piece happens to be called index.js.
 const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
 const entryKey = Object.keys(manifest).find((k) => k === 'index.html');
 const entryFile = entryKey ? manifest[entryKey].file.split('/').pop() : null;
 const entry = rows.find((r) => r.file === entryFile) ?? rows.find((r) => /^index-/.test(r.file));
-if (!entry) {
-  out(false, 'entry chunk found');
+const html = readFileSync(join(ROOT, 'dist/index.html'), 'utf8');
+const criticalHrefs = [
+  ...[...html.matchAll(/<script[^>]+type="module"[^>]+src="([^"]+)"/g)].map((m) => m[1]),
+  ...[...html.matchAll(/<link[^>]+rel="modulepreload"[^>]+href="([^"]+)"/g)].map((m) => m[1]),
+];
+const criticalNames = new Set(criticalHrefs.map((href) => href.split('/').pop()));
+const criticalRows = rows.filter((row) => criticalNames.has(row.file));
+const criticalGzip = criticalRows.reduce((sum, row) => sum + row.gzip, 0);
+if (!entry || criticalRows.length === 0) {
+  out(false, 'critical entry graph found');
 } else {
-  out(entry.gzip <= BUDGET * 1024, `entry chunk ≤ ${BUDGET} KB gzip`,
-    `${entry.file} is ${kb(entry.gzip)} (${entry.gzip > BUDGET * 1024 ? `${kb(entry.gzip - BUDGET * 1024)} over` : `${kb(BUDGET * 1024 - entry.gzip)} under`})`);
+  const breakdown = criticalRows.map((row) => `${row.file} ${kb(row.gzip)}`).join(' + ');
+  out(criticalGzip <= CRITICAL_BUDGET * 1024, `critical first-load JavaScript ≤ ${CRITICAL_BUDGET} KB gzip`,
+    `${kb(criticalGzip)} across ${criticalRows.length} file(s): ${breakdown}`);
 }
 
 // ── 3. dictionaries stay out ───────────────────────────────────────────────
