@@ -136,38 +136,33 @@ try {
   if (process.env.RELAY_BUSY === '1') await sender.evaluate(() => window.__relayBusyStart?.());
   await receiver.getByTestId('incoming-file-accept').click({ timeout: 20000 });
 
-  const enoughSamples = await sender.waitForFunction(() => {
-    const samples = window.__sharetextDiag?.snapshot().filter(event => event.stage === 'transfer.sent') ?? [];
-    return samples.length >= 2;
-  }, null, { timeout: 15000 }).then(() => true).catch(() => false);
-  const samples = enoughSamples ? await sender.evaluate(() => window.__sharetextDiag.snapshot()
+  const completed = await receiver.getByTestId('transfer-download').waitFor({ timeout: 30000 }).then(() => true).catch(() => false);
+  const finalSamples = completed ? await sender.evaluate(() => window.__sharetextDiag.snapshot()
     .filter(event => event.stage === 'transfer.sent')
     .map(event => ({ t: event.t, sent: Number((event.detail || '').split('/')[0]) }))
     .filter(event => Number.isFinite(event.sent) && event.sent > 0)) : [];
-  if (samples.length) console.log(`relay throughput samples: ${samples.map(row => `${row.sent}@${Math.round(row.t)}`).join(' ')}`);
-
-  let steadyBytesPerSecond = 0;
-  if (samples.length >= 2) {
-    const first = samples[0];
-    const second = samples[1];
-    steadyBytesPerSecond = ((second.sent - first.sent) * CHUNK) / ((second.t - first.t) / 1000);
-  }
-  out('relay throughput: steady forced-relay transfer moves at least 4 MB/s',
-    Number.isFinite(steadyBytesPerSecond) && steadyBytesPerSecond >= MIN_STEADY_BYTES_PER_SECOND,
-    Number.isFinite(steadyBytesPerSecond) ? `${formatRate(steadyBytesPerSecond)} measured from transfer.sent samples` : 'not enough transfer.sent samples');
-
-  const completed = await receiver.getByTestId('transfer-download').waitFor({ timeout: 30000 }).then(() => true).catch(() => false);
-  if (completed) {
-    const finalSamples = await sender.evaluate(() => window.__sharetextDiag.snapshot()
-      .filter(event => event.stage === 'transfer.sent')
-      .map(event => ({ t: event.t, sent: Number((event.detail || '').split('/')[0]) }))
-      .filter(event => Number.isFinite(event.sent) && event.sent > 0));
+  if (finalSamples.length) {
     const intervals = finalSamples.slice(1).map((row, index) => {
       const previous = finalSamples[index];
       return ((row.sent - previous.sent) * CHUNK / ((row.t - previous.t) / 1000) / 1024 / 1024).toFixed(1);
     });
     console.log(`relay throughput final samples: ${finalSamples.map(row => `${row.sent}@${Math.round(row.t)}`).join(' ')} intervalsMBps=${intervals.join(',')}`);
   }
+
+  // The first diagnostic interval still contains pipeline fill after consent:
+  // the first 32 chunks are already in flight before the second sample can be
+  // emitted, so it is a ramp measurement rather than the steady state this
+  // gate names. Measure the sustained rate after that warm-up interval while
+  // keeping the same 4 MB/s floor.
+  let steadyBytesPerSecond = 0;
+  if (finalSamples.length >= 3) {
+    const warm = finalSamples[1];
+    const last = finalSamples[finalSamples.length - 1];
+    steadyBytesPerSecond = ((last.sent - warm.sent) * CHUNK) / ((last.t - warm.t) / 1000);
+  }
+  out('relay throughput: steady forced-relay transfer moves at least 4 MB/s',
+    Number.isFinite(steadyBytesPerSecond) && steadyBytesPerSecond >= MIN_STEADY_BYTES_PER_SECOND,
+    Number.isFinite(steadyBytesPerSecond) ? `${formatRate(steadyBytesPerSecond)} measured after the first transfer.sent warm-up interval` : 'not enough transfer.sent samples');
   const profiles = [];
   for (const [label, cdp] of [['sender', senderCdp], ['receiver', receiverCdp]].filter(([, cdp]) => cdp)) {
     try {
