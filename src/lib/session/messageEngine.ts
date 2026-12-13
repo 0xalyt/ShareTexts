@@ -440,7 +440,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       if (!ok && roomId) await deleteReceivedFile(roomId, message.attachment!.id);
       if (deps.getRoomId() !== roomId || runtimeGeneration.current !== generation) return;
       diag('transfer.checksum', ok, ok ? 'verified' : `mismatch expected ${expected.slice(0, 12)}… got ${actual.slice(0, 12)}…`);
-      if (!ok) finishTransferRecord(message.attachment!.id, 'received', 0, 'checksum-mismatch', { kind: 'file', verified: false });
+      if (!ok) finishTransferRecord(message.attachment!.id, 'received', 0, 'checksum-mismatch', { name: message.attachment?.name, kind: 'file', verified: false });
       updateMessageAttachment(message.id, ok
         ? { verified: true }
         : { status: 'failed', note: 'checksum-mismatch', progress: 1, verified: false });
@@ -578,12 +578,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             },
           };
           setSession(s => ({ ...s, messages: [...s.messages, msg] }));
-        } catch {
+        } catch (e) {
           // Undecodable chunk data. The push was ACCEPTED and its chunks
           // consumed — dropping it silently reads as nothing-ever-arrived.
           // Surface the failure in the same place a successful file would
           // have appeared: a message row carrying the failed attachment.
-          diag('push.assembly_failed', false);
+          diag('push.assembly_failed', false, `${buf.name} — ${String((e as Error)?.message ?? e).slice(0, 80)}`);
+          console.error('Push file assembly failed', e);
           const msg: ChatMessage = {
             id,
             sender: 'partner',
@@ -1106,6 +1107,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
               transferId: parsed.attachment.id,
               kind: 'file',
               direction: 'received',
+              name: parsed.attachment.name,
               bytes: parsed.attachment.size,
             });
           } else {
@@ -1249,7 +1251,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       recordTransferBytes(blob.size);
       // Metrics: bytes on disk, duration done. Outcome upgrades to
       // 'checksum-mismatch' later if verification fails.
-      finishTransferRecord(transferId, 'received', blob.size, 'ok', { kind: 'file' });
+      finishTransferRecord(transferId, 'received', blob.size, 'ok', { name: srcMsg?.attachment?.name, kind: 'file' });
       productEvent('product.transfer_completed');
       productEvent('product.activation');
       noteCompletedItem(srcMsg?.id ?? transferId, true, deps.getRoomId());
@@ -2214,10 +2216,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           markTransferInterrupted(msg.id);
         } else if (!(e instanceof TransferCancelledError)) {
           updateMessageAttachment(msg.id, { status: 'failed' });
-          finishTransferRecord(attachment.id, 'sent', 0, 'failed', { kind: 'file' });
+          finishTransferRecord(attachment.id, 'sent', 0, 'failed', { name: file.name, kind: 'file' });
           productEvent('product.transfer_failed');
         } else {
-          finishTransferRecord(attachment.id, 'sent', 0, 'cancelled', { kind: 'file' });
+          finishTransferRecord(attachment.id, 'sent', 0, 'cancelled', { name: file.name, kind: 'file' });
           // Cancelled is final — drop the durable copies too.
           void deleteSendable(attachment.id);
           void deleteTransferState(attachment.id);
@@ -2368,7 +2370,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       if (pendingRetrieves.current.has(messageId)) return; // one tap = one attempt; the timer owns the wait
       if (msg.attachment.note === 'checksum-mismatch') {
         clearTransferState(msg.attachment.id);
-        diag('transfer.restart', true);
+        diag('transfer.restart', true, msg.attachment.name);
       }
       // The tap is consent to receive exactly these bytes: the serve's
       // offer would ask the same question a second time, so it is answered
@@ -2424,7 +2426,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     if (!pm) return;
     const st = msg.attachment.status;
     if (st !== 'sending' && st !== 'receiving' && st !== 'interrupted' && st !== 'resuming' && st !== 'waiting' && st !== 'paused') return;
-    finishTransferRecord(msg.attachment.id, 'sent', 0, 'cancelled', { kind: 'file' });
+    finishTransferRecord(msg.attachment.id, 'sent', 0, 'cancelled', { name: msg.attachment.name, kind: 'file' });
     updateMessageAttachment(messageId, { status: 'cancelled' });
     pm.cancelTransfer(msg.attachment.id);
   };

@@ -2659,8 +2659,8 @@ export class PeerManager {
     prog.total = numChunks;
     prog.updatedAt = Date.now();
     sendProgress.set(transferId, prog);
-    diag('transfer.start', true, `${file.size}b, chunks=${numChunks}, from ${start}/${numChunks}`);
-    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', bytes: file.size });
+    diag('transfer.start', true, `${file.name} (${file.size}b, chunks=${numChunks}) from ${start}/${numChunks}`);
+    beginTransferRecord({ transferId, kind: 'file', direction: 'sent', name: file.name, bytes: file.size });
     // If the channel's flow control wedges (bufferedAmount stuck), fall back
     // to the relay for the rest of this transfer instead of hanging forever.
     let wedged = false;
@@ -2825,7 +2825,7 @@ export class PeerManager {
       while (relayPending.length) await settleRelayHead();
       if (await this.supportsFileAcks()) await this.queryFileProgress(transferId, signal, numChunks);
       if (signal.aborted) throw cancellation();
-      diag('transfer.complete', true);
+      diag('transfer.complete', true, file.name);
       finishTransferRecord(transferId, 'sent', file.size);
       productEvent('product.transfer_completed');
       productEvent('product.activation');

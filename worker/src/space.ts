@@ -1636,7 +1636,7 @@ export class Space extends DurableObject<Env> {
         if (e instanceof DirectUploadError) {
           return json({ error: e.message }, e.kind === 'cap' || e.kind === 'quota' ? 413 : e.kind === 'conflict' ? 409 : e.kind === 'unavailable' ? 503 : e.kind === 'size' ? 400 : 502);
         }
-        log('DO direct upload failed', meta.size);
+        log('DO direct upload failed', meta.name, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
       }
     } else {
@@ -1676,7 +1676,7 @@ export class Space extends DurableObject<Env> {
         if (inputFailedBeforeCommit || objectProvenAbsent) await this.creditQuotaBytes(itemId, metered.chargedBytes());
         if (e instanceof DirectUploadError && e.kind === 'quota') return json({ error: e.message }, 413);
         if (e instanceof DirectUploadError && e.kind === 'unavailable') return json({ error: e.message }, 503);
-        log('direct upload failed', meta.size);
+        log('direct upload failed', meta.name, e instanceof Error ? e.message : e);
         return json({ error: "Couldn't store that file. Try again." }, 502);
       }
       // Size is authoritative even when the client did not supply a hash:

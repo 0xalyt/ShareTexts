@@ -166,12 +166,7 @@ try {
   form.append('files', new File(['a note'], 'note.txt', { type: 'text/plain' }));
   const arrival = await share(form);
   assert.equal(arrival.status, 303);
-  const shareParams = response => {
-    const url = new URL(response.headers.get('location'));
-    assert.equal(url.search, '', 'handoff data never appears in the network URL');
-    return new URLSearchParams(url.hash.slice(1));
-  };
-  const id = shareParams(arrival).get('share_id');
+  const id = new URL(arrival.headers.get('location')).searchParams.get('share_id');
   assert(id, 'successful share redirects with an opaque local handoff id');
   const first = product.takeSharedItems(id);
   assert.equal(product.takeSharedItems(id), first, 'StrictMode reads share a single promise');
@@ -186,7 +181,7 @@ try {
   await assert.rejects(product.takeSharedItems('../bad-id'));
 
   const canceled = await share(form);
-  const canceledId = shareParams(canceled).get('share_id');
+  const canceledId = new URL(canceled.headers.get('location')).searchParams.get('share_id');
   assert.equal(await product.stageSharedItems(canceledId, () => false), false);
   assert.equal(window.__stHomeDropFiles, undefined, 'a canceled cache read cannot restage files');
   assert.equal(window.__stPendingIntentText, undefined, 'a canceled cache read cannot restage text');
@@ -199,11 +194,11 @@ try {
   assert.equal((await inbox.keys()).length, 0);
   const excess = new FormData();
   for (let i = 0; i < 21; i++) excess.append('files', new File(['x'], `${i}.txt`));
-  assert(shareParams(await share(excess)).has('share_error'));
-  assert(shareParams(await share(new FormData())).has('share_error'));
+  assert(new URL((await share(excess)).headers.get('location')).searchParams.has('share_error'));
+  assert(new URL((await share(new FormData())).headers.get('location')).searchParams.has('share_error'));
   const emptyFile = new FormData();
   emptyFile.append('files', new File([], 'empty.txt', { type: 'text/plain' }));
-  assert(shareParams(await share(emptyFile)).has('share_error'), 'empty files must not enter a transfer that cannot complete');
+  assert(new URL((await share(emptyFile)).headers.get('location')).searchParams.has('share_error'), 'empty files must not enter a transfer that cannot complete');
   assert.equal((await inbox.keys()).length, 0, 'rejected shares leave no files behind');
   const originalPut = inbox.put.bind(inbox);
   inbox.put = async (key, response) => {
@@ -211,7 +206,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 10));
     return originalPut(key, response);
   };
-  assert(shareParams(await share(form)).has('share_error'));
+  assert(new URL((await share(form)).headers.get('location')).searchParams.has('share_error'));
   assert.equal((await inbox.keys()).length, 0, 'quota failure waits for pending writes before cleanup');
   inbox.put = originalPut;
   console.log('PASS share target: POST, byte fidelity, MIME/name, text, empty files, consume-once cache, expiry, limits and failure cleanup');

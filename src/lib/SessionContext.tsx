@@ -902,7 +902,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         if (candidate !== mine && !taken.has(candidate)) { suggested = candidate; break; }
       }
       if (!suggested) return;
-      diag('name.auto_disambiguate', true);
+      diag('name.auto_disambiguate', true, `${mine} → ${suggested}`);
       setDeviceName(suggested); // clears the auto marker inside — re-mark below
       markDeviceNameAuto();
       setSession(s => ({ ...s, nameAutoAdjusted: true, autoAdjustedName: suggested }));
@@ -983,7 +983,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           messages: s.messages.map(m => {
             const st = m.attachment?.status;
             if (m.attachment && (st === 'sending' || st === 'receiving')) {
-              diag('transfer.interrupted', true);
+              diag('transfer.interrupted', true, m.attachment.name);
               return { ...m, attachment: { ...m.attachment, status: 'interrupted' } };
             }
             return m;
@@ -1012,7 +1012,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         messages: s.messages.map(m => {
           const st = m.attachment?.status;
           if (m.attachment && (st === 'sending' || st === 'receiving')) {
-            diag('transfer.interrupted', true);
+            diag('transfer.interrupted', true, m.attachment.name);
             return { ...m, attachment: { ...m.attachment, status: 'interrupted' } };
           }
           return m;

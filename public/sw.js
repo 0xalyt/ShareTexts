@@ -40,12 +40,12 @@ async function receiveShare(request) {
     const writes = await Promise.allSettled(files.map((f, i) => cache.put(base + i, new Response(f))));
     if (writes.some(result => result.status === 'rejected')) throw new Error('Share storage unavailable');
     await cache.put(base + 'meta', new Response(JSON.stringify({ at: Date.now(), text, files: files.map(f => ({ name: f.name, type: f.type })) }), { headers: { 'content-type': 'application/json' } }));
-    return Response.redirect(self.location.origin + '/#share_id=' + id, 303);
+    return Response.redirect(self.location.origin + '/?share_id=' + id, 303);
   } catch {
     try {
       if (cache) await Promise.all((await cache.keys()).filter(r => r.url.startsWith(base)).map(r => cache.delete(r)));
     } catch { /* Storage failure must still reach the recovery message. */ }
-    return Response.redirect(self.location.origin + '/#share_error=1', 303);
+    return Response.redirect(self.location.origin + '/?share_error=1', 303);
   }
 }
 const SHELL = [
@@ -149,7 +149,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (request.method === 'POST' && url.pathname === '/share-target') {
-    event.respondWith(receiveShare(request).catch(() => Response.redirect(self.location.origin + '/#share_error=1', 303)));
+    event.respondWith(receiveShare(request).catch(() => Response.redirect(self.location.origin + '/?share_error=1', 303)));
     return;
   }
   if (request.method !== 'GET' || request.headers.has('authorization')) return;
