@@ -802,20 +802,25 @@ function sanitizePresenceModel(raw: unknown): string {
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/** Push the current device list to every connected socket. Coalesced: at most
- *  one broadcast per PRESENCE_BROADCAST_MIN_MS, always the latest state. */
+/** Push the current device list to visible devices only. Hidden sockets stay
+ *  connected for control frames, but reciprocal discovery means they neither
+ *  appear nor receive the list. Coalesced: at most one broadcast per
+ *  PRESENCE_BROADCAST_MIN_MS, always the latest state. */
 let presenceBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
 function broadcastPresenceList(): void {
   if (presenceBroadcastTimer) return;
   presenceBroadcastTimer = setTimeout(() => {
     presenceBroadcastTimer = null;
-    const devices = [...presenceByDevice.values()]
+    const entries = [...presenceByDevice.values()]
       // Never advertise a device whose socket is gone: every entry here is a
       // thing somebody can tap, and a dead row is a tap that does nothing.
       .filter(e => io.sockets.sockets.has(e.socketId))
-      .sort((a, b) => a.announcedAt - b.announcedAt)
+      .sort((a, b) => a.announcedAt - b.announcedAt);
+    const devices = entries
       .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model }));
-    io.emit('presence_list', { devices });
+    for (const entry of entries) {
+      io.sockets.sockets.get(entry.socketId)?.emit('presence_list', { devices });
+    }
   }, PRESENCE_BROADCAST_MIN_MS);
 }
 

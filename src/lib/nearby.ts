@@ -543,6 +543,17 @@ export class NearbyPresence {
 
   private onList = (payload: unknown): void => {
     const devices = parsePresenceList(payload);
+    // Reciprocal discovery is enforced server-side, but a coalesced list can
+    // still land just after this tab turned Nearby off. Hidden means neither
+    // seen nor seeing, so stale rows must never linger locally either.
+    if (!isPresenceVisible()) {
+      this.pendingList = null;
+      if (this.devices.length) {
+        this.devices = [];
+        this.emit();
+      }
+      return;
+    }
     // Prune our own token out of the visible list — a device never pairs with
     // itself, and the hint line stays honest while we're in the pool.
     if (!this.selfToken) {
@@ -660,10 +671,9 @@ export class NearbyPresence {
       this.selfToken = null;
       this.clearTimer();
       this.clearPendingInvites(true); // withdrawal burns their server records too
-      // Visibility Off is still an observer: this idempotent withdraw is what
-      // opens Cloudflare's lobby socket so presence_list broadcasts can arrive.
-      // Treat it like a tiny control request, because a failed dial otherwise
-      // left hidden discovery empty until reload.
+      // Visibility Off still uses this idempotent withdraw as a closeout:
+      // an announce acknowledgement may have been lost after the server wrote
+      // presence, and this is what guarantees the stale row dies quickly.
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           if (latest()) this.scheduleAnnounceRetry();

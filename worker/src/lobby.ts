@@ -185,7 +185,9 @@ export class Lobby extends DurableObject<Env> {
     this.sendTo(cid, { type: 'ack', id, ok: false, code, message });
   }
 
-  /** Push the current device list to every live lobby socket. Coalesced. */
+  /** Push the current device list to visible devices only. Hidden sockets
+   *  stay connected for control frames, but reciprocal discovery means they
+   *  neither appear nor receive the list. Coalesced. */
   private scheduleBroadcast() {
     if (this.broadcastTimer) return;
     this.broadcastTimer = setTimeout(() => {
@@ -195,21 +197,18 @@ export class Lobby extends DurableObject<Env> {
   }
 
   private async broadcastNow() {
-    const list = await this.deviceList();
-    const frame = JSON.stringify({ type: 'event', event: 'presence_list', payload: { devices: list } });
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState === 1) {
-        try { ws.send(frame); } catch { /* noop */ }
-      }
-    }
-  }
-
-  private async deviceList(): Promise<Array<{ id: string; name: string }>> {
     const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
-    return [...entries.values()]
+    const list = [...entries.values()]
       .sort((a, b) => a.announcedAt - b.announcedAt)
       .slice(0, PRESENCE_MAX_DEVICES)
       .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model }));
+    const frame = JSON.stringify({ type: 'event', event: 'presence_list', payload: { devices: list } });
+    for (const entry of entries.values()) {
+      const ws = this.ctx.getWebSockets(entry.cid)[0];
+      if (ws?.readyState === 1) {
+        try { ws.send(frame); } catch { /* noop */ }
+      }
+    }
   }
 
   private async ensureAlarm() {

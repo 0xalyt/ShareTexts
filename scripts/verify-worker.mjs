@@ -2773,7 +2773,8 @@ async function runLobbyWithdrawal() {
   check('Lobby withdrawal is ACKed', (await peer.send('presence_withdraw')).success);
   check('Lobby withdrawal removes membership but retains socket identity',
     !await ctx.storage.get('dev:' + deviceId) && (await ctx.storage.get('conn:' + peer.cid))?.deviceId === null);
-  check('Lobby withdrawal broadcasts an empty list', !!await peer.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 0));
+  check('Lobby withdrawal stops presence-list delivery to the hidden socket',
+    (await peer.waitFor(frame => frame.event === 'presence_list', 350)) === null);
   check('Lobby repeated withdrawal is ACKed', (await peer.send('presence_withdraw')).success);
   const wake = new Lobby(ctx, {});
   peer.inbox.length = 0;
@@ -2876,8 +2877,11 @@ async function runLobbyDiscovery() {
     await peer.send('presence_withdraw');
   }
   const deviceA = uuid(), deviceB = uuid();
+  b.inbox.length = 0;
   check('Lobby hidden A first opt-in is ACKed', (await a.send('presence_announce', { deviceId: deviceA, name: 'First visible' })).success);
   await a.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 1);
+  check('Lobby hidden B receives no presence list while A is visible',
+    (await b.waitFor(frame => frame.event === 'presence_list', 350)) === null);
   a.inbox.length = 0;
   b.inbox.length = 0;
   check('Lobby later B opt-in is ACKed', (await b.send('presence_announce', { deviceId: deviceB, name: 'Later visible' })).success);

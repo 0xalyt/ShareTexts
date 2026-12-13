@@ -669,7 +669,7 @@ const fr: Dict = {
   'nearby.visibleFor': 'Visible pendant {time}',
   'nearby.visibleForHint': 'Les autres appareils de votre réseau peuvent le trouver jusqu’à la fin',
   "nearby.hiddenTitle": "Nearby est désactivé",
-  "nearby.hiddenHint": "Les autres appareils de votre réseau ne peuvent pas trouver celui-ci lorsque Nearby est désactivé.",
+  "nearby.hiddenHint": "Activez Nearby pour voir les appareils de votre réseau et être visible pour eux.",
   'nearby.searching': 'Recherche des appareils à proximité…',
   "nearby.searchingHint": "Vérifiez Nearby sur l’autre appareil, ou utilisez un code",
 

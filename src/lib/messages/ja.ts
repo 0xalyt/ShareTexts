@@ -668,7 +668,7 @@ const ja: Dict = {
   'nearby.visibleFor': '{time} のあいだ表示',
   'nearby.visibleForHint': '終わるまで、同じネットワークの他の端末から見つかります',
   "nearby.hiddenTitle": "Nearbyはオフです",
-  "nearby.hiddenHint": "Nearbyがオフの間、同じネットワークのデバイスはこのデバイスを見つけられません。",
+  "nearby.hiddenHint": "Nearbyをオンにすると、同じネットワークのデバイスを見つけ、こちらも見つけてもらえます。",
   'nearby.searching': '付近のデバイスを探しています…',
   "nearby.searchingHint": "もう一方のデバイスで Nearby を確認するか、コードを使ってください",
 

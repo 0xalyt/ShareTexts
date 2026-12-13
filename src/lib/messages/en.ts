@@ -763,7 +763,7 @@ const en = {
   'nearby.visibleFor': 'Visible for {time}',
   'nearby.visibleForHint': 'Other devices on your network can find this one until it ends',
   "nearby.hiddenTitle": "Nearby is off",
-  "nearby.hiddenHint": "Other devices on your network can’t find this one while Nearby is off.",
+  "nearby.hiddenHint": "Turn Nearby on to see and be seen by devices on your network.",
   'nearby.searching': 'Looking for nearby devices…',
   "nearby.searchingHint": "Check Nearby on the other device, or use a code",
   'nearby.waitingOther': "Waiting for another device…",

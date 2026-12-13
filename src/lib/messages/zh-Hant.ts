@@ -180,7 +180,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'nearby.inviteExpires': '要求將於 {time} 後關閉',
   "nearby.autoHint": "自動重新連線已配對的裝置。新裝置需要你同意。",
   "nearby.hiddenTitle": "Nearby 已關閉",
-  "nearby.hiddenHint": "Nearby 關閉時，網路中的其他裝置找不到這台裝置。",
+  "nearby.hiddenHint": "開啟 Nearby 後，可以查看網路中的裝置，並讓這台裝置對它們可見。",
   "space.showQr": "顯示 QR 碼",
   "space.hideQr": "隱藏 QR 碼",
   'space.title': '空間',

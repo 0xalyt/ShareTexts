@@ -368,7 +368,7 @@ Server → client:
 
 | Event | Payload | Notes |
 |---|---|---|
-| `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart). Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
+| `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart) delivered only to currently visible devices. Hidden observer sockets receive no rows: Nearby is reciprocal — a device that cannot be seen cannot see. Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
 | `presence_invitation` | `{ from: token, name, nonce, expiresIn }` | To the invited device. Clients drop nonce-less frames without surfacing them; the overlay answers or disappears before `expiresIn` elapses. |
 | `presence_invite_result` | `{ accepted, nonce, roomId?, secret? }` | To the inviter. Clients accept only results whose nonce matches an invitation they actually have in flight and whose correlated target is still the invitation being awaited, consuming it on first match. |
 | `presence_invite_cancelled` | `{ from: token, to: token, nonce }` | To BOTH parties after cancellation wins. The inviter uses the echo — not local button state — to close its outgoing offer as `cancelled`; the invitee closes the matching incoming request. Foreign or malformed cancellation frames are dropped client-side. |
@@ -381,7 +381,7 @@ WebRTC, same transfer checks. Decline/gone → nothing is shared.
 Privacy posture: opening ShareTexts roomless starts one 10-minute visibility
 window per fresh tab session unless the person turned Nearby off; turning it
 off is remembered in that browser, expiry does not restart in the same tab,
-and a seated device is invisible. Presence uses no IPs or persistent ids on
+and a seated device is invisible. Hidden devices neither appear nor receive presence rows. Presence uses no IPs or persistent ids on
 the wire (rotating tokens), is ephemeral (90s TTL, 30s sweep), and is bounded
 (24 devices in the socket.io pool; the Cloudflare transport groups network
 shards of at most 64). Cloudflare derives that shard from the public IP

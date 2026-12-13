@@ -187,7 +187,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "nearby.why2": "Volte a ativar a visibilidade do Nearby no outro dispositivo.",
   "nearby.autoHint": "Volta a ligar dispositivos já emparelhados. Os novos precisam da sua aprovação.",
   "nearby.hiddenTitle": "O Nearby está desligado",
-  "nearby.hiddenHint": "Os outros dispositivos na sua rede não conseguem encontrar este enquanto o Nearby estiver desligado.",
+  "nearby.hiddenHint": "Ative o Nearby para ver os dispositivos da sua rede e ficar visível para eles.",
   "space.showQr": "Mostrar código QR",
   "space.hideQr": "Ocultar código QR",
   'space.createSub': 'Um espaço partilhado para este dispositivo e os que convidar. Fecha-se automaticamente.',

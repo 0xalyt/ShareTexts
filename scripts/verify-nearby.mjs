@@ -87,6 +87,18 @@ try {
   // could never pass against the shipped server.
   check('list entries carry the rich-presence fields', (list1?.devices || []).every(d => Object.keys(d).sort().join(',') === 'browser,id,kind,model,name'), Object.keys(list1?.devices?.[0] || {}).sort().join(','));
 
+  // Reciprocal discovery: a hidden observer must not receive the presence
+  // list. Visibility is the consent boundary in both directions.
+  const hidden = await connect();
+  const hiddenLists = [];
+  hidden.on('presence_list', payload => hiddenLists.push(payload));
+  check('hidden observer withdrawal is acknowledged', (await emitAck(hidden, 'presence_withdraw')).success === true);
+  hiddenLists.length = 0;
+  const probe = await connect();
+  await emitAck(probe, 'presence_announce', { deviceId: uuid(), name: 'Reciprocal probe' });
+  await waitMs(1200);
+  check('hidden observer receives no presence list', hiddenLists.length === 0, hiddenLists.length);
+
   // Names render as plain text: control chars and angle brackets must be
   // stripped server-side before they ever reach another browser.
   const C = await connect();
@@ -258,7 +270,7 @@ try {
   const listF = await waitEvent(A, 'presence_list', 3000);
   check('live entries survive a sweep cycle', (listF?.devices || []).some(d => d.name === 'Windows PC'));
 
-  A.disconnect(); B.disconnect(); C.disconnect(); D.disconnect(); E2.disconnect(); creator.disconnect(); joiner.disconnect(); G.disconnect();
+  A.disconnect(); B.disconnect(); C.disconnect(); D.disconnect(); E2.disconnect(); creator.disconnect(); joiner.disconnect(); G.disconnect(); hidden.disconnect(); probe.disconnect();
 } catch (e) {
   failed++;
   console.error('TEST ERROR:', e);
