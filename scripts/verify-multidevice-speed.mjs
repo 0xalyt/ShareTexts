@@ -76,14 +76,25 @@ try {
   // speed window has a chance to appear; a small fixture made this gate
   // time out only because the transfer had already completed.
   writeFileSync(filePath, Buffer.alloc(48 * 1024 * 1024, 9));
-  await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
   await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
 
-  await receiverB.getByTestId('incoming-file-accept').click({ timeout: 20000 });
-  await receiverC.getByTestId('incoming-file-accept').click({ timeout: 20000 });
-
   const rowFor = (page) => page.locator('[class~="group/msg"]').filter({ has: page.getByText(fileName, { exact: true }) });
+  // Watch each receiver as soon as it accepts, rather than waiting for one
+  // device's assertion to finish while another device's live reading expires.
+  const receiverSpeeds = [['first receiver', receiverB], ['second receiver', receiverC]].map(async ([name, page]) => {
+    try {
+      await page.getByTestId('incoming-file-accept').click({ timeout: 20000 });
+    } catch (error) {
+      out(`multi-device speed: the ${name} sees live throughput`, false, error.message);
+      return;
+    }
+    const receiverRow = rowFor(page);
+    const visible = await receiverRow.getByTestId('transfer-speed').waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+    const rowText = visible ? '' : await receiverRow.innerText({ timeout: 1000 }).then(text => text.replace(/\s+/g, ' ').slice(0, 180)).catch(() => 'row unreadable');
+    out(`multi-device speed: the ${name} sees live throughput`, visible, rowText);
+  });
   const senderRow = rowFor(sender);
   await senderRow.waitFor({ timeout: 10000 });
   const senderSpeed = senderRow.getByTestId('transfer-speed');
@@ -97,17 +108,11 @@ try {
     out('multi-device speed: sender throughput names a rate and remaining time', false, 'sender speed readout missing');
   }
 
-  for (const [name, page] of [['first receiver', receiverB], ['second receiver', receiverC]]) {
-    const receiverRow = rowFor(page);
-    await receiverRow.waitFor({ timeout: 10000 });
-    const visible = await receiverRow.getByTestId('transfer-speed').waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-    const rowText = visible ? '' : await receiverRow.innerText().then(text => text.replace(/\s+/g, ' ').slice(0, 180)).catch(() => 'row unreadable');
-    out(`multi-device speed: the ${name} sees live throughput`, visible, rowText);
-  }
-
   await sender.getByRole('tab', { name: /^Laptop, / }).click();
-  const focusedVisible = await senderSpeed.waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+  const focusedSpeed = sender.getByRole('tabpanel', { name: /^Laptop, / }).locator(senderSpeed);
+  const focusedVisible = await focusedSpeed.waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
   out('multi-device speed: a focused device tab keeps that recipient’s throughput visible', focusedVisible);
+  await Promise.all(receiverSpeeds);
 
   out('multi-device speed: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 } catch (error) {
