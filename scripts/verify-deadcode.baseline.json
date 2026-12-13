@@ -15,7 +15,7 @@
   ],
   "counts": {
     "files": 176,
-    "exports": 310,
+    "exports": 309,
     "types": 55,
     "duplicates": 36
   },
@@ -289,8 +289,7 @@
         "TAP_TARGET_MIN"
       ],
       "scripts/lib/flow.mjs": [
-        "createRoom",
-        "IDS"
+        "createRoom"
       ],
       "scripts/lib/two-devices.mjs": [
         "inboxSnapshot"
