@@ -238,7 +238,7 @@ function recordVisitExit(): void {
 }
 
 /** Flush buffered insight counters in a single batched POST /api/event. */
-export function flushInsights(final = false): boolean {
+function flushInsights(final = false): boolean {
   if (final) recordVisitExit();
   const payload = buffer;
   buffer = {};

@@ -107,7 +107,7 @@ const ALLOWED: ReadonlySet<string> = new Set<string>([
   'product.space_item_uploaded',
 ]);
 
-export const ALLOWED_INSIGHTS: ReadonlySet<string> = new Set<string>([
+const ALLOWED_INSIGHTS: ReadonlySet<string> = new Set<string>([
   'insight.tap_send',
   'insight.tap_receive',
   'insight.tap_nearby',
@@ -149,7 +149,7 @@ const ONCE_PER_INSTALL = new Set<string>(['product.activation', 'product.first_i
 const ONCE_PER_LOAD = new Set<string>(['product.page_view', 'product.code_shown', 'product.connected', 'product.first_item_received']);
 const sentThisLoad = new Set<string>();
 const DEDUP_KEY = 'sharetext.telemetry.once.v1';
-export const INSIGHTS_OPTOUT_KEY = 'sharetext.insights.optout.v1';
+const INSIGHTS_OPTOUT_KEY = 'sharetext.insights.optout.v1';
 
 let batchUnsupported = false;
 let productEventListener: ((name: ProductEvent) => void) | null = null;
@@ -171,13 +171,6 @@ export function isTelemetryOptedOut(): boolean {
     }
   } catch { /* storage unavailable — fall through */ }
   return false;
-}
-
-export function setInsightsOptOut(optOut: boolean): void {
-  try {
-    if (optOut) localStorage.setItem(INSIGHTS_OPTOUT_KEY, '1');
-    else localStorage.removeItem(INSIGHTS_OPTOUT_KEY);
-  } catch { /* private mode */ }
 }
 
 function onceGuard(name: string): boolean {

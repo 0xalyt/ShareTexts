@@ -91,7 +91,7 @@ try {
   product.noteInsightStage('sending');
   product.noteInsightStage('idle'); // quick back -> drop_send_waiting + friction_quick_back
   product.noteInsightAction('code_error');
-  assert.equal(product.flushInsights(true), true, 'batched insights flush in one request');
+  window.dispatchEvent(new Event('pagehide'));
   const insightReqs = requests.slice(beforeInsights);
   assert.equal(insightReqs.length, 1, 'multiple insight counters coalesce into a single POST /api/event');
   const batchPayload = JSON.parse(insightReqs[0].body);
@@ -101,9 +101,9 @@ try {
   assert.equal(batchPayload.counts['insight.visit_engaged_action'], 1);
   assert.equal(product.sendEventBatch({ 'insight.unknown_pii': 1 }), false, 'non-allowlisted insight keys are dropped');
   stopInsights();
-  product.setInsightsOptOut(true);
+  localStorage.setItem('sharetext.insights.optout.v1', '1');
   assert.equal(product.sendEventBatch({ 'insight.tap_send': 1 }), false, 'local opt-out suppresses insight batches');
-  product.setInsightsOptOut(false);
+  localStorage.removeItem('sharetext.insights.optout.v1');
   navigator.doNotTrack = '1';
   assert.equal(product.sendEventBatch({ 'insight.tap_send': 1 }), false, 'DNT=1 suppresses insight batches');
   delete navigator.doNotTrack;

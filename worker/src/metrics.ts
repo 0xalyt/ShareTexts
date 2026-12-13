@@ -121,7 +121,7 @@ function pct(num: number, den: number): number | null {
 
 /** Derived product-health summary from aggregate counters (CTR, bounce,
  *  scroll depth, tap map, funnel drop-offs, friction). Purely aggregate. */
-export function summarizeInsights(totals: Record<string, number>) {
+function summarizeInsights(totals: Record<string, number>) {
   const n = (k: string) => totals[k] ?? 0;
   const views = n('product.page_view');
   const bounce = n('insight.visit_bounce');
