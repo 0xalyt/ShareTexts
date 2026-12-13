@@ -66,6 +66,7 @@ const GATES = [
   ['transfer-status', 'verify-transfer-status.mjs'],
   ['multi-device-speed', 'verify-multidevice-speed.mjs'],
   ['relay-throughput', 'verify-relay-throughput.mjs'],
+  ['background-speed', 'verify-background-speed.mjs'],
   ['hash-offload', 'verify-hash-offload.mjs'],
   ['reload-resume', 'verify-reload-resume.mjs'],
   ['typing', 'verify-typing.mjs'],

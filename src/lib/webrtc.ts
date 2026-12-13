@@ -1886,6 +1886,11 @@ export class PeerManager {
    *  once destroyed. */
   public acceptRelay = async (data: string | ArrayBuffer) => {
     if (this.destroyed) return;
+    // Incoming relay traffic is the one wake source a backgrounded tab never
+    // throttles — every arriving frame re-checks the send budget early, so a
+    // clamped timer can never cap the lane below the rate acknowledgements
+    // and peer traffic already sustain.
+    void loadRelayCodec().then(({ notifyRelayActivity }) => notifyRelayActivity()).catch(() => {});
     if (data instanceof ArrayBuffer) {
       if (!this.relayAssembly) {
         const { RelayBinaryAssembler } = await loadRelayCodec();
@@ -1917,7 +1922,7 @@ export class PeerManager {
     const done = new Promise<void>((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
     const invoked = this.relayBinaryTail.then(async () => {
       try {
-        const { relayBinaryFrames, relayFrameDelay, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
+        const { relayBinaryFrames, relayFrameDelay, waitRelayBudget, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
         const socket = this.getTransport();
         const advertisedFrameLimit = await socket.relayBinaryFrameLimit?.();
         const frameLimit = typeof advertisedFrameLimit === 'number' && advertisedFrameLimit > 0
@@ -1932,8 +1937,18 @@ export class PeerManager {
         const frames = exceedsWorkerFrame && this.peerRelayFragments ? relayBinaryFrames(packet) : [packet];
         const sends: Promise<void>[] = [];
         for (const data of frames) {
-          const delay = relayFrameDelay();
-          if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+          // Every frame that enters the lane must consume exactly one token.
+          // A deficit sleep only waits for a refill — it does not pay — so
+          // re-check after waking: concurrent senders that wake together
+          // cannot double-spend the same token, and the shared-lane budget
+          // stays exact under any number of concurrent recipients.
+          let delay = relayFrameDelay();
+          while (delay > 0) {
+            if (this.destroyed) throw new TransferInterruptedError();
+            if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+            await waitRelayBudget(delay);
+            delay = relayFrameDelay();
+          }
           if (this.destroyed) throw new TransferInterruptedError();
           if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
           sends.push(this.sendRelay(data, signal));
@@ -3005,6 +3020,7 @@ export class PeerManager {
 
       type RelayPending = { entry: PipelineEntry; done: Promise<void> };
       const relayPending: RelayPending[] = [];
+      let relayPendingBytes = 0;
       const markSent = (sentEntry: PipelineEntry) => {
         sendIdx++;
         prog.sentUpTo = sendIdx;
@@ -3017,6 +3033,7 @@ export class PeerManager {
         const head = relayPending.shift();
         if (!head) return;
         await head.done;
+        relayPendingBytes -= head.entry.packet.byteLength;
         markSent(head.entry);
       };
 
@@ -3095,11 +3112,18 @@ export class PeerManager {
           // here; settling the head still rethrows it for the transfer itself.
           done.catch(() => {});
           relayPending.push({ entry, done });
-          // Four packets are roughly the socket's native high-water mark.
-          // Staying only that far ahead keeps memory and multi-recipient
-          // fairness bounded while removing the serialization bubble between
-          // one accepted frame and the next.
-          if (relayPending.length >= 4) await settleRelayHead();
+          relayPendingBytes += entry.packet.byteLength;
+          // In-flight bytes ARE the throughput floor when the tab is
+          // backgrounded: a clamped timer wakes once a second, so the lane
+          // must hold roughly a second of drain or the clamp — not the
+          // network — becomes the cap. In a foreground tab the lane settles
+          // in milliseconds and the queue rarely exceeds a few packets, so
+          // the byte budget only ever fills when the lane is genuinely slow,
+          // which is exactly when those bytes are doing the work. 3 MiB is
+          // ~24 chunks of headroom, bounded per lane for memory and
+          // multi-recipient fairness, while removing the serialization
+          // bubble between one accepted frame and the next.
+          if (relayPendingBytes >= 3 * 1024 * 1024) await settleRelayHead();
         } else {
           transferTransport ??= this.linkTransport ?? 'direct';
           markSent(entry);

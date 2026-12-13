@@ -37,15 +37,35 @@ try {
   console.log('PASS hex encoding: all byte values, subviews and UUID framing');
   const { relayBinaryFrames, RelayBinaryAssembler, createRelayPacer } = await load('relayBinary');
   assert.equal(typeof createRelayPacer, 'function', 'relay pacing exposes a testable shared-lane scheduler');
+  // Token-budget lane pacing: the first frames go immediately, sustained
+  // pacing keeps the same 100 fps long-run lane as the old metronome, and a
+  // sleeper — the hidden tab Chrome clamps to one wake a second — bursts the
+  // budget that accumulated while it was away instead of collapsing to one
+  // frame per wake.
   const paced = createRelayPacer();
   assert.equal(paced(0), 0, 'the first relay frame starts immediately');
-  assert.equal(paced(1), 9, 'ordinary relay frames keep a 10 ms lane');
-  assert.equal(paced(11), 9, 'a 1 ms timer overrun must not permanently tax every later frame');
+  assert.equal(paced(1), 0, 'the small initial credit keeps the opening burst free');
+  assert.equal(paced(2), 0, 'the initial credit is three frames');
+  assert.ok(paced(3) > 0, 'beyond the credit the 100 fps lane rate applies');
+  const steady = createRelayPacer();
+  assert.equal(steady(0), 0);
+  assert.equal(steady(1), 0);
+  assert.equal(steady(2), 0);
+  const fourthDelay = steady(3);
+  assert.ok(fourthDelay > 0 && fourthDelay <= 10, `the lane rate-limits inside one 10 ms frame slot (got ${fourthDelay})`);
   const stalledPacer = createRelayPacer();
-  assert.equal(stalledPacer(0), 0);
-  assert.equal(stalledPacer(0), 10);
-  const caughtUp = [stalledPacer(100), stalledPacer(100), stalledPacer(100), stalledPacer(100), stalledPacer(100)];
-  assert.deepEqual(caughtUp, [0, 0, 0, 0, 10], 'a long event-loop stall recovers only a bounded three-frame credit');
+  stalledPacer(0); stalledPacer(0); stalledPacer(0);
+  stalledPacer(10); stalledPacer(20); stalledPacer(30); stalledPacer(40);
+  // One clamped second passes with no frames sent. The budget that
+  // accumulated over it — one hundred tokens at the lane rate — must come
+  // back as immediate frames, or a backgrounded tab's throughput collapses.
+  let burst = 0;
+  while (stalledPacer(1030) === 0) burst++;
+  assert.ok(burst >= 90 && burst <= 130, `a clamped second returns as a burst inside the Worker budget (got ${burst})`);
+  assert.ok(stalledPacer(1030) > 0, 'the burst is bounded — the lane rate resumes once budget is spent');
+  const neverNegative = createRelayPacer();
+  neverNegative(500);
+  assert.ok(neverNegative(100) >= 0, 'a rewound clock can never erode the budget');
   const transport = new CloudflareSocket('http://localhost:8787');
   const received = [];
   transport.on('relay_message', frame => received.push(frame));
