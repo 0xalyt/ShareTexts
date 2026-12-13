@@ -38,6 +38,9 @@ const CASES = [
   ['nearby-while-open', 'Visible while ShareTexts is open', true],
   ['nearby-while-open', 'Devices on the same network can see this one until it ends', false],
   ['nearby-while-open', 'Turn on Nearby for 10 minutes on your other device and it appears here.', false],
+  ['nearby-opt-in', 'Nearby is opt-in for 10 minutes.', true],
+  ['nearby-opt-in', 'ShareTexts uses opt-in Nearby visibility.', true],
+  ['nearby-opt-in', 'Nearby turns itself off after 10 minutes.', false],
 ];
 
 let fail = 0;

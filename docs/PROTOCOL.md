@@ -11,6 +11,20 @@ possesses the secret either way and could derive keys for relayed traffic —
 "end-to-end" is not claimed; see `docs/claims.md` for the ledger and the open
 issue draft.
 
+## Reference model (TCP/IP, RFC 1122)
+
+ShareTexts runs inside web browsers and builds directly on the **TCP/IP
+Reference Model (RFC 1122)** rather than ISO/OSI (which is a conceptual
+taxonomy with no browser-accessible L1/L2 plane):
+
+| TCP/IP Layer | ShareTexts Implementation |
+|---|---|
+| Internet | IPv4 / IPv6 (OS + browser) |
+| Transport | Direct: WebRTC DataChannel (**SCTP over DTLS over ICE/UDP**, RFC 8831/8445). Signaling & relay fallback: **WSS over TLS/TCP**. Spaces & Circle mailbox: **HTTPS over TLS**. |
+| Application | Three internal sub-layers: **Session** (`hello` capability mask, 6-digit TOTP pairing, consent, receipts), **Presentation / Crypto** (AES-256-GCM chunk AEAD; Circle adds hybrid P-256 + ML-KEM-768 FIPS 203; SHA-256 FIPS 180-4 integrity), and **Transfer** (128 KiB fixed chunk grid, `STFRAG01` framing, flow control, adaptive pipeline pacing, OPFS/IDB resume). |
+
+See `docs/research/networking-models.md` for the full OSI vs. TCP/IP analysis.
+
 ## Channels
 
 One `RTCPeerConnection`, two SCTP streams:
@@ -61,6 +75,15 @@ a transfer; byte `offset = sequence * CHUNK_SIZE`. The receiver writes
 exactly there (OPFS `position` writes) and dedupes by sequence bitmap.
 Because offsets can never move, the adaptive pacer below is free to change
 *how fast* chunks go without any risk of *what* arrives being wrong.
+
+**SCTP maxMessageSize awareness (RFC 8831 §6.6):** Before calling `dc.send()`
+on a binary chunk (~128 KiB + 48 B header/IV/tag = 131,120 B), the sender
+checks `pc.sctp?.maxMessageSize`. If a peer negotiates a smaller SCTP message
+ceiling (e.g. 64 KiB or 16 KiB) and advertises `dc-fragments-v1` in `hello`,
+the sender slices the packet into `STFRAG01` frames that fit within
+`maxMessageSize` and reassembles them on the direct DataChannel instead of
+throwing and downgrading the transfer to the signaling relay. Older peers
+without `dc-fragments-v1` fall back to the relay cleanly.
 
 ## Flow control (backpressure)
 
