@@ -1162,7 +1162,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               as the file row, never a broken or inline preview. */}
           {fileRowVisible && (
             <div className="p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20">
-              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
+              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming' || a.status === 'preparing'} progress={a.progress} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
                 {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
