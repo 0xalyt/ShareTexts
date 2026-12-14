@@ -45,7 +45,7 @@ export function Bar(props: { className?: string; style?: React.CSSProperties; ke
   );
 }
 
-export type SkeletonVariant = 'room' | 'space';
+export type SkeletonVariant = 'room' | 'space' | 'pairing';
 
 /**
  * The 300 ms rule. Children are the skeleton; `min` is the box the region will
@@ -95,6 +95,26 @@ function Rows({ count = 3, wide = false }: { count?: number; wide?: boolean }) {
 
 export function SkeletonScreen({ variant = 'room' }: { variant?: SkeletonVariant }) {
   const { t } = useI18n();
+
+  // The pairing screens (Send's code hand-over, Receive's code entry): one
+  // intro line, the large central card, then the action rows. Both screens
+  // share that geometry, so one variant serves both — and it is what stands
+  // in while the lazy chunk crosses a slow network, the gap that used to be
+  // an empty 320px void.
+  if (variant === 'pairing') {
+    return (
+      <div role="status" aria-live="polite" aria-label={t('skeleton.pairing')} className="w-full select-none">
+        <div className="flex flex-col items-center gap-4 px-3 pt-2">
+          <Bar className="h-3.5 w-[58%]" />
+          <Bar className="h-32 w-full !rounded-[24px]" />
+          <div className="flex w-full flex-col gap-2.5">
+            <Bar className="h-12 w-full !rounded-[16px]" />
+            <Bar className="h-12 w-full !rounded-[16px]" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // The transfer room: device bar, the message column, the composer pill.
   // FULL-BLEED — the real room fills its pane edge to edge, so the skeleton

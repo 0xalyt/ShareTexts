@@ -115,7 +115,7 @@ import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggl
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
 const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
-import { SkeletonScreen } from '../components/SkeletonScreen';
+import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
 import { useI18n } from '../lib/i18n';
 import { rememberSendSegment } from '../lib/sendPreference';
@@ -1917,7 +1917,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {/* ── SENDING: the code hand-over (§18, P3) ─────────────── */}
           {panelMode === 'sending' && (
             <m.div key="sending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
+              <Suspense fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
                 <SendScreen
                   secret={session.secret}
                   createdAt={session.createdAt}
@@ -1938,7 +1938,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {/* ── RECEIVING: flat code entry (§18, P3) ─────────────── */}
           {panelMode === 'receiving' && (
             <m.div key="receiving" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <Suspense fallback={<div className="min-h-[320px]" aria-hidden />}>
+              <Suspense fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
                 <ReceiveScreen
                   onComplete={handleCodeComplete}
                   isJoining={isJoining}

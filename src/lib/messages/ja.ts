@@ -168,6 +168,11 @@ const ja: Dict = {
 
   'skeleton.room': 'Opening your room',
 
+
+
+
+  'skeleton.pairing': '',
+
   'diag.noTransitions': 'No transitions yet.',
   'picker.title': 'このルームのデバイス',
   'picker.oneDevice': 'このルームに 1 台のデバイス',

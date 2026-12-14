@@ -168,6 +168,11 @@ const hi: Dict = {
 
   'skeleton.room': 'Opening your room',
 
+
+
+
+  'skeleton.pairing': 'तैयार हो रहा है',
+
   'diag.noTransitions': 'No transitions yet.',
   'picker.title': 'इस रूम में डिवाइस',
   'picker.oneDevice': 'इस रूम में 1 डिवाइस',
