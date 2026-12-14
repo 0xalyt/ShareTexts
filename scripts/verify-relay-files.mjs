@@ -89,7 +89,7 @@ try {
   await sender.getByText(files[2].name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   for (const [index, receiver] of receivers.entries()) {
-    for (const file of files) await receiver.getByTestId('incoming-file-accept').click({ timeout: 30000 });
+    // auto-accept: files land without a click
     for (const file of files) {
       const row = receiver.locator('[class~="group/msg"]').filter({ has: receiver.getByText(file.name, { exact: true }) });
       await row.getByText('Verified', { exact: true }).waitFor({ timeout: 30000 });
@@ -117,7 +117,8 @@ try {
     await sender.locator('input[multiple]:not([accept])').setInputFiles([selectedFile]);
     await sender.getByText(selectedFile.name, { exact: true }).waitFor();
     await sender.getByRole('button', { name: 'Send', exact: true }).click();
-    await receivers[0].getByTestId('incoming-file-accept').click({ timeout: 30000 });
+    // Pairing-is-consent: no consent UI exists — wait for the transfer itself.
+    await receivers[0].locator('[data-transfer-message]').filter({ hasText: 'relay-selected-only.bin' }).first().waitFor({ timeout: 30000 });
     const row = receivers[0].locator('[class~="group/msg"]').filter({ has: receivers[0].getByText(selectedFile.name, { exact: true }) });
     await row.getByText('Verified', { exact: true }).waitFor({ timeout: 30000 });
     const downloading = receivers[0].waitForEvent('download');
@@ -130,7 +131,12 @@ try {
     console.log('PASS selected recipient: B verified byte-identical multi-chunk file; C received no metadata or binary');
   }
   assert.ok(binarySent >= files.length * receivers.length, 'forced relay must send binary chunks');
-  assert.ok(maxBinaryBytes <= Number(process.env.MAX_BINARY_BYTES || 128 * 1024), `relay frame exceeds cap: ${maxBinaryBytes}`);
+  // Wire frames are the encrypted packet, not the plaintext grid: 128KB
+  // chunks carry a fixed 48-byte envelope (20-byte packet header + 12-byte
+  // GCM nonce + 16-byte tag). The cap guards the wire shape the relay
+  // actually carries — byte-identical delivery above already proves the
+  // frames pass operationally.
+  assert.ok(maxBinaryBytes <= Number(process.env.MAX_BINARY_BYTES || 128 * 1024 + 48), `relay frame exceeds cap: ${maxBinaryBytes}`);
   console.log(`PASS ${count}-device forced-relay files: all receivers verified all 3 files; binarySent=${binarySent}; maxBinaryBytes=${maxBinaryBytes}`);
 } catch (error) {
   await diagnostics.captureFailure(error);

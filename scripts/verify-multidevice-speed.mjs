@@ -72,42 +72,104 @@ try {
   const fileName = 'multidevice-speed.bin';
   fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-multidevice-speed-'));
   const filePath = path.join(fixtureDir, fileName);
-  // Large enough that a healthy fast relay cannot finish before the rolling
-  // speed window has a chance to appear; a small fixture made this gate
-  // time out only because the transfer had already completed.
+  // Leave enough payload for the rolling speed sampler to collect readings.
   writeFileSync(filePath, Buffer.alloc(48 * 1024 * 1024, 9));
-  await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
   await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
 
-  await receiverB.getByTestId('incoming-file-accept').click({ timeout: 20000 });
-  await receiverC.getByTestId('incoming-file-accept').click({ timeout: 20000 });
-
   const rowFor = (page) => page.locator('[class~="group/msg"]').filter({ has: page.getByText(fileName, { exact: true }) });
+  const acceptAndWatch = async (name, page) => {
+    try {
+      // auto-accept: no consent sheet to click
+    } catch (error) {
+      out(`multi-device speed: the ${name} sees live throughput`, false, error.message);
+      return;
+    }
+    const receiverRow = rowFor(page);
+    const visible = await receiverRow.getByTestId('transfer-speed').waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
+    const rowText = visible ? '' : await receiverRow.innerText({ timeout: 1000 }).then(text => text.replace(/\s+/g, ' ').slice(0, 180)).catch(() => 'row unreadable');
+    out(`multi-device speed: the ${name} sees live throughput`, visible, rowText);
+  };
   const senderRow = rowFor(sender);
   await senderRow.waitFor({ timeout: 10000 });
   const senderSpeed = senderRow.getByTestId('transfer-speed');
-  const senderSpeedVisible = await senderSpeed.waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-  out('multi-device speed: the sender sees live throughput for a fan-out transfer', senderSpeedVisible);
-  if (senderSpeedVisible) {
-    const text = (await senderSpeed.innerText()).replace(/\s+/g, ' ');
+
+  // Both legs begin in consent waiting. Laptop stays there until its panel
+  // is open so its live speed cannot expire before the switch.
+  // Fan-out control is per recipient: pausing Tablet must not cancel or
+  // pause Laptop's independent leg, and the same control must resume exactly
+  // that recipient. This is the multi-device form of the single-transfer
+  // Pause/Resume state machine.
+  // Pairing is the consent now: both legs answer themselves instantly and
+  // move to moving bytes. The gate's control point becomes the legs'
+  // existence plus motion — pause independence is asserted against live
+  // sending legs exactly as a user would meet them.
+  const legsReady = await sender.waitForFunction(file => {
+    const message = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.attachment?.name === file);
+    const rows = message?.attachment?.recipients ?? [];
+    return rows.length === 2 && rows.every(row => row.state === 'sending' || row.state === 'waiting' || row.state === 'sent');
+  }, fileName, { timeout: 10000 }).then(() => true).catch(() => false);
+  if (!legsReady) throw new Error('fan-out recipients did not reach their transfer legs');
+  const legsMoved = await sender.evaluate(file => {
+    const message = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.attachment?.name === file);
+    return (message?.attachment?.recipients ?? []).map(row => ({ state: row.state, progress: row.progress }));
+  }, fileName);
+  out('multi-device transfer: both legs move bytes with zero receiver interaction',
+    legsMoved.length === 2 && legsMoved.every(row => row.state !== 'pending'),
+    JSON.stringify(legsMoved));
+  const deliverySummary = sender.getByTestId('delivery-summary');
+  await deliverySummary.click();
+  const tabletSpeed = acceptAndWatch('second receiver', receiverC);
+  const senderSpeedText = await senderSpeed.filter({ visible: true }).innerText({ timeout: 15000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
+  out('multi-device speed: the sender sees live throughput for a fan-out transfer', Boolean(senderSpeedText));
+  if (senderSpeedText) {
     out('multi-device speed: sender throughput names a rate and remaining time',
-      /(?:B|KB|MB|GB)\/s/.test(text) && /remaining/.test(text), text);
+      /(?:B|KB|MB|GB)\/s/.test(senderSpeedText) && /remaining/.test(senderSpeedText), senderSpeedText);
   } else {
     out('multi-device speed: sender throughput names a rate and remaining time', false, 'sender speed readout missing');
   }
-
-  for (const [name, page] of [['first receiver', receiverB], ['second receiver', receiverC]]) {
-    const receiverRow = rowFor(page);
-    await receiverRow.waitFor({ timeout: 10000 });
-    const visible = await receiverRow.getByTestId('transfer-speed').waitFor({ timeout: 15000 }).then(() => true).catch(() => false);
-    const rowText = visible ? '' : await receiverRow.innerText().then(text => text.replace(/\s+/g, ' ').slice(0, 180)).catch(() => 'row unreadable');
-    out(`multi-device speed: the ${name} sees live throughput`, visible, rowText);
+  const tabletLeg = sender.getByRole('listitem').filter({ hasText: 'Tablet' });
+  const tabletPause = tabletLeg.getByRole('button', { name: 'Pause', exact: true });
+  const pauseVisible = await tabletPause.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+  out('multi-device transfer: an active recipient leg exposes Pause', pauseVisible);
+  if (pauseVisible) {
+    await tabletPause.focus();
+    await sender.keyboard.press('Enter');
+    const tabletResume = tabletLeg.getByRole('button', { name: 'Resume', exact: true });
+    const resumeVisible = await tabletResume.waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+    out('multi-device transfer: pausing one recipient changes only that leg to Resume', resumeVisible);
+    const recipientFocus = await tabletLeg.evaluate(li => li.contains(document.activeElement) ? document.activeElement?.textContent ?? '' : 'outside');
+    out('multi-device transfer: keyboard focus stays on the recipient pause control', recipientFocus === 'Resume', recipientFocus);
+    const tabletPaused = await receiverC.waitForFunction(() => {
+      const row = document.querySelector('[data-transfer-message]');
+      return row?.textContent?.includes('Paused ·') === true;
+    }, null, { timeout: 5000 }).then(() => true).catch(() => false);
+    const tabletPausedText = await rowFor(receiverC).innerText().then(text => text.replace(/\s+/g, ' ')).catch(() => '');
+    out('multi-device transfer: the paused recipient sees Paused truthfully', tabletPaused, tabletPausedText.slice(0, 180));
+    if (resumeVisible) {
+      await tabletResume.click();
+      const pauseBack = await tabletLeg.getByRole('button', { name: 'Pause', exact: true }).waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+      out('multi-device transfer: resuming one recipient restores its Pause control', pauseBack);
+    } else {
+      out('multi-device transfer: resuming one recipient restores its Pause control', false, 'Resume missing');
+    }
+  } else {
+    out('multi-device transfer: pausing one recipient changes only that leg to Resume', false, 'Pause missing');
+    out('multi-device transfer: the paused recipient sees Paused truthfully', false, 'Pause missing');
+    out('multi-device transfer: resuming one recipient restores its Pause control', false, 'Pause missing');
   }
 
+  // auto-accept: the sheet is gone — the transfer row itself is the signal
+  // that bytes reached the laptop.
+  await receiverB.locator('[data-transfer-message]').first().waitFor({ timeout: 20000 });
   await sender.getByRole('tab', { name: /^Laptop, / }).click();
-  const focusedVisible = await senderSpeed.waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+  const laptopPanel = sender.getByRole('tabpanel', { name: /^Laptop, / });
+  await laptopPanel.locator(senderRow).waitFor({ timeout: 10000 });
+  const laptopSpeed = acceptAndWatch('first receiver', receiverB);
+  const focusedVisible = await laptopPanel.locator(senderSpeed).waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
   out('multi-device speed: a focused device tab keeps that recipient’s throughput visible', focusedVisible);
+  await Promise.all([tabletSpeed, laptopSpeed]);
 
   out('multi-device speed: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 } catch (error) {

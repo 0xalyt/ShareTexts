@@ -1225,25 +1225,40 @@ html[st-theme-vt] {
   .room-scroll::-webkit-scrollbar { display: block; }
 }
 
-/* Respect reduced transparency */
+/* The solid equivalent of the lens; canvas chrome keeps its canvas fill. */
+.st-lens { --st-solid-fill: var(--st-tone-raised); }
+
+/* Settings and the OS preference must cover the same material recipes.
+   Keep prefixed resets first: the production minifier can otherwise drop
+   the standard backdrop-filter reset and leave Chromium's blur active. */
+html.no-glass :is(.glass, .glass-capsule, .st-lens, [class*="backdrop-blur"]),
+html.no-glass [style*="backdrop-filter"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+html.no-glass :is(.glass, .glass-capsule, .st-lens, [class*="backdrop-blur"]) {
+  background: var(--st-solid-fill, var(--color-apple-canvas)) !important;
+}
+
 @media (prefers-reduced-transparency: reduce) {
-  .backdrop-blur-sm, .backdrop-blur, .backdrop-blur-md, .backdrop-blur-lg, .backdrop-blur-xl,
-  .st-lens,
+  :is(.glass, .glass-capsule, .st-lens, [class*="backdrop-blur"]),
   [style*="backdrop-filter"] {
-    backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
-  /* Without the blur there is nothing for the alpha to sit on, so the
-     material falls back to the solid tone it was standing in for. */
-  .st-lens { background: var(--st-tone-raised) !important; }
-  html.dark .st-lens { background: #262628 !important; }
+  :is(.glass, .glass-capsule, .st-lens, [class*="backdrop-blur"]) {
+    background: var(--st-solid-fill, var(--color-apple-canvas)) !important;
+  }
 }
 
 /* Forced colours: a lens is a background image, not a surface the OS can
    theme, so it hands the pane back to the system and keeps only the border. */
 @media (forced-colors: active) {
-  .st-lens {
+  html.no-glass :is(.glass, .glass-capsule, .st-lens, [class*="backdrop-blur"]),
+  :is(.glass, .glass-capsule, .st-lens, [class*="backdrop-blur"]) {
     background: Canvas !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
     box-shadow: none;
   }
 }

@@ -58,13 +58,16 @@ process.env.CI_WORKER_PORT = localWorkerPort;
 const PORT = process.env.VERIFY_BROWSER_PORT || String(await freePort());
 const BASE = `http://localhost:${PORT}`;
 const GATES = [
+  ['transparency', 'verify-theme-transparency.mjs'],
   ['overlay-focus', 'verify-overlay-focus.mjs'],
+  ['overlay-machine', 'verify-overlay-machine.mjs'],
   ['keyboard', 'verify-a11y-thread.mjs'],
   ['handoff', 'verify-handoff.mjs'],
   ['first-transfer', 'verify-first-transfer.mjs'],
   ['transfer-status', 'verify-transfer-status.mjs'],
   ['multi-device-speed', 'verify-multidevice-speed.mjs'],
   ['relay-throughput', 'verify-relay-throughput.mjs'],
+  ['background-speed', 'verify-background-speed.mjs'],
   ['hash-offload', 'verify-hash-offload.mjs'],
   ['reload-resume', 'verify-reload-resume.mjs'],
   ['typing', 'verify-typing.mjs'],
@@ -72,6 +75,19 @@ const GATES = [
   ['desktop', 'verify-desktop.mjs'],
   ['room-feed', 'verify-room-feed.mjs'],
   ['connection-lifecycle', 'verify-connection-lifecycle.mjs'],
+  ['frozen-recovery', 'verify-frozen-recovery.mjs'],
+  ['frozen-file-offer', 'verify-frozen-file-offer.mjs'],
+  ['transfer-waiting', 'verify-transfer-waiting.mjs'],
+  ['transfer-notify', 'verify-transfer-notify.mjs'],
+  ['long-text', 'verify-long-text.mjs'],
+  ['message-edit', 'verify-message-edit.mjs'],
+  ['code-bubbles', 'verify-code-bubbles.mjs'],
+  ['reply', 'verify-reply.mjs'],
+  ['drag-out', 'verify-drag-out.mjs'],
+  ['multi-items', 'verify-multi-items.mjs'],
+  ['polish-audit', 'verify-polish-audit.mjs'],
+  ['transfer-honesty', 'verify-transfer-honesty.mjs'],
+  ['transport-strip', 'verify-transport-strip.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],
@@ -89,6 +105,8 @@ const GATES = [
   ['nearby-optin', 'verify-nearby-optin.mjs'],
   ['nearby-accept', 'verify-nearby-accept.mjs'],
   ['nearby-expiry', 'verify-nearby-expiry.mjs'],
+  ['nearby-cancel', 'verify-nearby-cancel.mjs'],
+  ['nearby-trust', 'verify-nearby-trust.mjs'],
 ];
 
 const only = (() => {

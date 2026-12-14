@@ -46,6 +46,65 @@ const MEMBERS_SOFT_CAP = 200;
 const SUBS_MAX = 20;
 const CLEANUP_DELAY_MS = 5_000;
 const SWEEP_INTERVAL_MS = 2_000;
+const SPACE_CREDENTIAL_V2 = 2;
+const SIGNATURE_SKEW_MS = 5 * 60_000;
+const NONCE_WINDOW_MS = 10 * 60_000;
+const NONCE_CACHE_MAX = 512;
+const EMPTY_SHA256_HEX = crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex');
+
+function bytesFromBase64url(s: string): Buffer {
+  const pad = s.length % 4 === 0 ? '' : '='.repeat(4 - (s.length % 4));
+  return Buffer.from(s.replace(/-/g, '+').replace(/_/g, '/') + pad, 'base64');
+}
+
+async function validSignPub(signPub: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{80,180}$/.test(signPub)) return false;
+  try {
+    await crypto.webcrypto.subtle.importKey(
+      'spki',
+      bytesFromBase64url(signPub),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function deviceIdFromSignPub(signPub: string): string {
+  return 'd_' + sha256Hex(signPub).slice(0, 24);
+}
+
+async function verifySignedDigest(
+  signPubB64: string,
+  sigB64: string,
+  method: string,
+  pathname: string,
+  digestHex: string,
+  time: number,
+  nonce: string,
+): Promise<boolean> {
+  try {
+    const key = await crypto.webcrypto.subtle.importKey(
+      'spki',
+      bytesFromBase64url(signPubB64),
+      { name: 'ECDSA', namedCurve: 'P-256' },
+      false,
+      ['verify'],
+    );
+    const canonical = `${method.toUpperCase()}\n${pathname}\n${digestHex}\n${time}\n${nonce}`;
+    return await crypto.webcrypto.subtle.verify(
+      { name: 'ECDSA', hash: 'SHA-256' },
+      key,
+      bytesFromBase64url(sigB64),
+      Buffer.from(canonical, 'utf8'),
+    );
+  } catch {
+    return false;
+  }
+}
 
 function log(...parts: unknown[]) {
   console.log('[ShareText-space-dev]', ...parts);
@@ -99,12 +158,14 @@ interface SpaceState {
   name: string;
   tokenHash: string;
   manageHash: string;
+  credentialV?: 2;
+  inviteHash?: string;
   createdAt: number;
   expiresAt: number;
   durationMs: number;
   state: 'ACTIVE' | 'EXPIRED' | 'CLEANING_UP';
   creatorId: string;
-  members: Record<string, { name: string; joinedAt: number; lastSeen: number }>;
+  members: Record<string, { name: string; joinedAt: number; lastSeen: number; signPub?: string }>;
   itemSeq: number;
   reminderAt: number;
   reminderSent: boolean;
@@ -152,7 +213,9 @@ interface SpaceDb {
 
 export class SpaceDev {
   private dbs = new Map<string, SpaceDb>();
-  private sockets = new Map<string, Set<Socket>>(); // spaceId → sockets
+  private sockets = new Map<string, Set<Socket>>();
+  private socketMember = new WeakMap<Socket, string>();
+  private nonces = new Map<string, Map<string, number>>(); // spaceId → sockets
   private cleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private root: string;
   /** Space-code registry: sha256(normalizedCode) → spaceId. The plaintext
@@ -367,6 +430,17 @@ export class SpaceDev {
         // Unknown, expired, or closed — indistinguishable from outside.
         return res.status(404).json({ error: 'No space with that code is open right now.' });
       }
+      if (db.space.credentialV === SPACE_CREDENTIAL_V2) {
+        const signPub = typeof body?.signPub === 'string' ? body.signPub : '';
+        if (!(await validSignPub(signPub))) {
+          return res.status(404).json({ error: 'No space with that code is open right now.' });
+        }
+        const participantId = deviceIdFromSignPub(signPub);
+        if (!this.registerMember(db, participantId, deviceNameOf(req), this.now(req), signPub)) {
+          return res.status(429).json({ error: 'This space has too many members right now.' });
+        }
+        return jsonOut(res, this.snapshotOf(db, participantId, false));
+      }
       // Hand the device its credential, then complete the join through the
       // exact same path a link-join takes (Bearer auth inside route()).
       const token = this.tokenForSpace(spaceId);
@@ -396,6 +470,10 @@ export class SpaceDev {
 
     app.post('/space/:id/create', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleCreate(db, ctx)); });
     app.post('/space/:id/join', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleJoin(db, ctx)); });
+    app.post('/space/:id/v2/join', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleV2Join(db, ctx)); });
+    app.post('/space/:id/v2/invite/rotate', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleV2InviteRotate(db, ctx)); });
+    app.post('/space/:id/v2/code/rotate', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleV2CodeRotate(db, ctx)); });
+    app.post('/space/:id/v2/members/remove', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleV2MemberRemove(db, ctx)); });
     app.get('/space/:id/items', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleList(db, ctx)); });
     app.post('/space/:id/items/text', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleAddText(db, ctx)); });
     app.post('/space/:id/items/file/init', async (req, res) => { await this.route(req, res, (db, ctx) => this.handleFileInit(db, ctx)); });
@@ -428,24 +506,51 @@ export class SpaceDev {
       // avoid an existence oracle — dev keeps the same 401 for /join).
       const cred = bearerOf(req);
       let auth: { participantId: string; isCreator: boolean } | null = null;
-      if (db && cred) {
+      if (db && db.space.credentialV === SPACE_CREDENTIAL_V2) {
+        const deviceId = String(req.headers['x-st-device'] || '').toLowerCase();
+        const sig = String(req.headers['x-st-sig'] || '');
+        if (deviceId || sig) {
+          const time = Number(req.headers['x-st-time'] || '0');
+          const nonce = String(req.headers['x-st-nonce'] || '');
+          const member = db.space.members[deviceId];
+          if (/^d_[0-9a-f]{24}$/.test(deviceId) && sig && /^[A-Za-z0-9_-]{8,128}$/.test(nonce) && member?.signPub) {
+            if (!Number.isFinite(time) || Math.abs(now - time) > SIGNATURE_SKEW_MS) {
+              res.status(401).json({ error: 'STALE', now });
+              return;
+            }
+            const pathname = req.originalUrl.split('?')[0];
+            const streaming = req.method === 'PUT' && /\/items\/file\/(direct|part)$/.test(pathname);
+            let digestHex = EMPTY_SHA256_HEX;
+            if (!streaming && req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE') {
+              const raw = (req as express.Request & { rawBody?: Buffer }).rawBody;
+              const canonicalEmpty = req.method === 'POST' && /\/(join|close|heartbeat)$/.test(pathname);
+              const bytes = canonicalEmpty ? Buffer.from('{}', 'utf8') : (raw ?? Buffer.from(JSON.stringify(req.body ?? {}), 'utf8'));
+              digestHex = crypto.createHash('sha256').update(bytes).digest('hex');
+            }
+            const ok = await verifySignedDigest(member.signPub, sig, req.method, pathname, digestHex, time, nonce);
+            if (ok) {
+              if (this.nonceReplayed(spaceId, deviceId, nonce, now)) {
+                res.status(409).json({ error: 'REPLAY' });
+                return;
+              }
+              if (db.space.state !== 'ACTIVE' || now >= db.space.expiresAt) {
+                res.status(410).json({ error: 'Gone', closed: true });
+                return;
+              }
+              this.registerMember(db, deviceId, deviceNameOf(req), now);
+              auth = { participantId: deviceId, isCreator: deviceId === db.space.creatorId };
+            }
+          }
+        }
+      } else if (db && cred) {
         const hash = sha256Hex(cred);
         const isMember = timingSafeEqual(hash, db.space.tokenHash);
         const isManager = timingSafeEqual(hash, db.space.manageHash);
         if (isMember || isManager) {
-          // A VALID credential on a closed/expired space gets the honest
-          // 410 {closed:true} — not a generic 401 (§6: authorization is
-          // invalidated at the boundary, and clients can show why).
           if (db.space.state !== 'ACTIVE' || now >= db.space.expiresAt) {
             res.status(410).json({ error: 'Gone', closed: true });
             return;
           }
-          // Device-scoped id: token hash (secret) + the device's stable local
-          // seed (NOT a secret) — two devices sharing one access token become
-          // two members; one device rejoining keeps its identity (§38).
-          // The MANAGE key authorizes but never registers a member row: the
-          // creator's day-to-day identity is their token identity, so the
-          // creator counts once, not twice.
           const participantId = pidFor(hash, deviceKeyOf(req));
           if (isMember) {
             const ok = this.registerMember(db, participantId, deviceNameOf(req), now);
@@ -464,17 +569,57 @@ export class SpaceDev {
     }
   }
 
-  private registerMember(db: SpaceDb, participantId: string, name: string | null, now: number): boolean {
+  private nonceReplayed(spaceId: string, deviceId: string, nonce: string, now: number): boolean {
+    const key = `${spaceId}:${deviceId}`;
+    let cache = this.nonces.get(key);
+    if (!cache) {
+      cache = new Map();
+      this.nonces.set(key, cache);
+    }
+    for (const [seen, seenAt] of cache) {
+      if (now - seenAt >= NONCE_WINDOW_MS) cache.delete(seen);
+    }
+    const prev = cache.get(nonce);
+    if (prev !== undefined && now - prev < NONCE_WINDOW_MS) return true;
+    while (cache.size >= NONCE_CACHE_MAX) {
+      const oldest = cache.keys().next().value;
+      if (oldest === undefined) break;
+      cache.delete(oldest);
+    }
+    cache.set(nonce, now);
+    return false;
+  }
+
+  private registerMember(db: SpaceDb, participantId: string, name: string | null, now: number, signPub?: string): boolean {
     const s = db.space;
     const existing = s.members[participantId];
     if (existing) {
       existing.lastSeen = now;
+      if (name) existing.name = name;
+      if (signPub && !existing.signPub) existing.signPub = signPub;
       return true;
     }
     if (Object.keys(s.members).length >= MEMBERS_SOFT_CAP) return false;
-    s.members[participantId] = { name: name || 'A device', joinedAt: now, lastSeen: now };
+    s.members[participantId] = { name: name || 'A device', joinedAt: now, lastSeen: now, ...(signPub ? { signPub } : {}) };
     this.broadcastTo(s.spaceId, 'members_changed', { memberCount: Object.keys(s.members).length, members: rosterOf(s.members) });
     return true;
+  }
+
+  private snapshotOf(db: SpaceDb, participantId: string, isCreator: boolean) {
+    const code = this.codeBySpace.get(db.space.spaceId.toLowerCase());
+    return {
+      spaceId: db.space.spaceId,
+      name: db.space.name,
+      createdAt: db.space.createdAt,
+      expiresAt: db.space.expiresAt,
+      durationMs: db.space.durationMs,
+      memberCount: Object.keys(db.space.members).length,
+      members: rosterOf(db.space.members),
+      isCreator,
+      participantId,
+      items: this.listItems(db, 0),
+      ...(code ? { code } : {}),
+    };
   }
 
   // ── handlers (contract mirrors worker/src/space.ts) ───────────────────
@@ -485,6 +630,14 @@ export class SpaceDev {
     const durationMs = Number(body?.durationMs);
     if (!SPACE_DURATIONS.includes(durationMs)) {
       return jsonOut(ctx.res, { error: 'Choose how long the space should stay open.' }, 400);
+    }
+    const credentialV2 = body?.v === SPACE_CREDENTIAL_V2;
+    const signPub = typeof body?.signPub === 'string' ? body.signPub : '';
+    const inviteHash = typeof body?.inviteHash === 'string' ? body.inviteHash.toLowerCase() : '';
+    if (credentialV2) {
+      if (!/^[0-9a-f]{64}$/.test(inviteHash) || !(await validSignPub(signPub))) {
+        return jsonOut(ctx.res, { error: 'Bad request' }, 400);
+      }
     }
     // Optional human code (F21). The client has already shown availability,
     // but the server re-validates: normalized shape first, then collision —
@@ -501,18 +654,19 @@ export class SpaceDev {
       }
       code = rawCode;
     }
-    const token = randomToken();
-    const manage = randomToken();
-    const tokenHash = sha256Hex(token);
-    const manageHash = sha256Hex(manage);
+    const token = credentialV2 ? '' : randomToken();
+    const manage = credentialV2 ? '' : randomToken();
+    const tokenHash = credentialV2 ? '' : sha256Hex(token);
+    const manageHash = credentialV2 ? '' : sha256Hex(manage);
     const spaceId = String(ctx.req.params.id).toLowerCase();
     const reminderAt = ctx.now + Math.max(60_000, durationMs - reminderOffsetFor(durationMs));
-    const creatorId = pidFor(tokenHash, deviceKeyOf(ctx.req));
+    const creatorId = credentialV2 ? deviceIdFromSignPub(signPub) : pidFor(tokenHash, deviceKeyOf(ctx.req));
     const state: SpaceState = {
       spaceId,
       name: sanitizeSpaceName(body?.name),
       tokenHash,
       manageHash,
+      ...(credentialV2 ? { credentialV: SPACE_CREDENTIAL_V2, inviteHash } : {}),
       createdAt: ctx.now,
       expiresAt: ctx.now + durationMs,
       durationMs,
@@ -525,10 +679,7 @@ export class SpaceDev {
     };
     const ndb: SpaceDb = { space: state, items: new Map(), uploads: new Map(), subs: new Map() };
     this.dbs.set(spaceId, ndb);
-    // The access token must be recoverable for join-by-code (the code is
-    // discovery; the token is what the joining device keeps). Kept only in
-    // the dev process, exactly as long as the space itself.
-    this.tokenIndex.set(spaceId, token);
+    if (!credentialV2) this.tokenIndex.set(spaceId, token);
     if (!code) {
       // Generated codes are minted lazily: register one now so the create
       // response can show it immediately.
@@ -539,17 +690,22 @@ export class SpaceDev {
     }
     try { fs.mkdirSync(path.join(this.root, spaceId), { recursive: true }); } catch { /* text-only */ }
     if (code) this.codeBySpace.set(spaceId, code);
-    this.registerMember(ndb, state.creatorId, deviceNameOf(ctx.req), ctx.now);
+    this.registerMember(ndb, state.creatorId, deviceNameOf(ctx.req), ctx.now, credentialV2 ? signPub : undefined);
     log('space created', spaceId.slice(0, 8), 'code', code, 'closes', new Date(state.expiresAt).toISOString());
     jsonOut(ctx.res, {
-      spaceId, token, manageKey: manage, name: state.name, code,
+      spaceId, name: state.name, code,
       createdAt: state.createdAt, expiresAt: state.expiresAt, reminderAt,
       isCreator: true, participantId: state.creatorId,
+      ...(credentialV2 ? { credentialVersion: SPACE_CREDENTIAL_V2 } : { token, manageKey: manage }),
     });
   }
 
   private async handleJoin(db: SpaceDb | null, ctx: RouteCtx) {
     if (!db) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+    if (db.space.credentialV === SPACE_CREDENTIAL_V2) {
+      if (!ctx.auth) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+      return jsonOut(ctx.res, this.snapshotOf(db, ctx.auth.participantId, ctx.auth.isCreator));
+    }
     const cred = bearerOf(ctx.req);
     if (!cred) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
     const hash = sha256Hex(cred);
@@ -563,22 +719,88 @@ export class SpaceDev {
     if (isMember && !this.registerMember(db, participantId, deviceNameOf(ctx.req), ctx.now)) {
       return jsonOut(ctx.res, { error: 'This space has too many members right now.' }, 429);
     }
-    jsonOut(ctx.res, {
-      spaceId: db.space.spaceId, name: db.space.name,
-      createdAt: db.space.createdAt, expiresAt: db.space.expiresAt, durationMs: db.space.durationMs,
-      memberCount: Object.keys(db.space.members).length,
-      members: rosterOf(db.space.members),
-      isCreator: isManager,
-      participantId,
-      items: this.listItems(db, 0),
-      // Same parity as the Worker's DO: every member already holds the access
-      // the code resolves to, so the join answer hands them the typeable
-      // shape of it — the share sheet's "tell the code" instruction depends
-      // on nobody less than the link-joiner, who never saw it before.
-      ...(this.codeBySpace.get(db.space.spaceId.toLowerCase())
-        ? { code: this.codeBySpace.get(db.space.spaceId.toLowerCase()) }
-        : {}),
-    });
+    jsonOut(ctx.res, this.snapshotOf(db, participantId, isManager));
+  }
+
+  private async handleV2Join(db: SpaceDb | null, ctx: RouteCtx) {
+    if (!db || db.space.credentialV !== SPACE_CREDENTIAL_V2) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+    if (db.space.state !== 'ACTIVE' || ctx.now >= db.space.expiresAt) {
+      return jsonOut(ctx.res, { error: 'Gone', closed: true }, 410);
+    }
+    const body = readJson(ctx.req);
+    const inviteSecret = typeof body?.inviteSecret === 'string' ? body.inviteSecret : '';
+    const signPub = typeof body?.signPub === 'string' ? body.signPub : '';
+    if (!inviteSecret || !(await validSignPub(signPub))) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+    const presentedHash = sha256Hex(inviteSecret);
+    if (!db.space.inviteHash || !timingSafeEqual(presentedHash, db.space.inviteHash)) {
+      return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+    }
+    const participantId = deviceIdFromSignPub(signPub);
+    if (!this.registerMember(db, participantId, deviceNameOf(ctx.req), ctx.now, signPub)) {
+      return jsonOut(ctx.res, { error: 'This space has too many members right now.' }, 429);
+    }
+    jsonOut(ctx.res, this.snapshotOf(db, participantId, participantId === db.space.creatorId));
+  }
+
+  private handleV2InviteRotate(db: SpaceDb | null, ctx: RouteCtx) {
+    if (!db || db.space.credentialV !== SPACE_CREDENTIAL_V2 || !ctx.auth) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+    if (!ctx.auth.isCreator) return jsonOut(ctx.res, { error: 'Only the space creator can do that.' }, 403);
+    const body = readJson(ctx.req);
+    const inviteHash = typeof body?.inviteHash === 'string' ? body.inviteHash.toLowerCase() : '';
+    if (!/^[0-9a-f]{64}$/.test(inviteHash)) return jsonOut(ctx.res, { error: 'Bad request' }, 400);
+    db.space.inviteHash = inviteHash;
+    jsonOut(ctx.res, { ok: true });
+  }
+
+  private handleV2CodeRotate(db: SpaceDb | null, ctx: RouteCtx) {
+    if (!db || db.space.credentialV !== SPACE_CREDENTIAL_V2 || !ctx.auth) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+    if (!ctx.auth.isCreator) return jsonOut(ctx.res, { error: 'Only the space creator can do that.' }, 403);
+    const body = readJson(ctx.req);
+    const requested = typeof body?.code === 'string' ? normalizeSpaceCode(body.code) : '';
+    if (requested && !isValidSpaceCode(requested)) {
+      return jsonOut(ctx.res, { error: 'Codes use 8 letters/numbers — no 0, O, 1, I, L, 5, S or B.' }, 400);
+    }
+    const sid = db.space.spaceId.toLowerCase();
+    const oldCode = this.codeBySpace.get(sid);
+    let nextCode = '';
+    if (requested) {
+      if (!this.registerCode(requested, sid)) {
+        return jsonOut(ctx.res, { error: 'This code is already in use. Try another one.', codeTaken: true, suggestion: generateSpaceCode() }, 409);
+      }
+      nextCode = requested;
+    } else {
+      for (let attempt = 0; attempt < 10 && !nextCode; attempt++) {
+        const candidate = generateSpaceCode();
+        if (this.registerCode(candidate, sid)) nextCode = candidate;
+      }
+    }
+    if (!nextCode) return jsonOut(ctx.res, { error: 'Could not rotate the code right now. Try again.' }, 503);
+    this.codeBySpace.set(sid, nextCode);
+    if (oldCode && oldCode !== nextCode) this.codeIndex.delete(this.codeHash(oldCode));
+    jsonOut(ctx.res, { ok: true, code: nextCode });
+  }
+
+  private handleV2MemberRemove(db: SpaceDb | null, ctx: RouteCtx) {
+    if (!db || db.space.credentialV !== SPACE_CREDENTIAL_V2 || !ctx.auth) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
+    if (!ctx.auth.isCreator) return jsonOut(ctx.res, { error: 'Only the space creator can do that.' }, 403);
+    const body = readJson(ctx.req);
+    const deviceId = typeof body?.deviceId === 'string' ? body.deviceId.toLowerCase() : '';
+    if (!/^d_[0-9a-f]{24}$/.test(deviceId)) return jsonOut(ctx.res, { error: 'Bad request' }, 400);
+    if (deviceId === db.space.creatorId) return jsonOut(ctx.res, { error: 'The creator cannot remove their own creator device.' }, 400);
+    if (!db.space.members[deviceId]) return jsonOut(ctx.res, { ok: true });
+    delete db.space.members[deviceId];
+    const set = this.sockets.get(db.space.spaceId);
+    if (set) {
+      for (const s of [...set]) {
+        if (this.socketMember.get(s) === deviceId) {
+          s.emit('space_event', { event: 'space_auth_failed', payload: {} });
+          s.disconnect(true);
+          set.delete(s);
+        }
+      }
+    }
+    this.broadcastTo(db.space.spaceId, 'members_changed', { memberCount: Object.keys(db.space.members).length, members: rosterOf(db.space.members) });
+    jsonOut(ctx.res, { ok: true });
   }
 
   private listItems(db: SpaceDb, sinceSeq: number): ItemMeta[] {
@@ -870,8 +1092,9 @@ export class SpaceDev {
     if (!db || !ctx.auth) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
     const item = db.items.get(itemId);
     if (!item) return jsonOut(ctx.res, { error: 'Not found' }, 404);
-    const hash = sha256Hex(bearerOf(ctx.req));
-    const isCreator = timingSafeEqual(hash, db.space.manageHash);
+    const isCreator = db.space.credentialV === SPACE_CREDENTIAL_V2
+      ? ctx.auth.isCreator
+      : timingSafeEqual(sha256Hex(bearerOf(ctx.req)), db.space.manageHash);
     if (item.addedBy !== ctx.auth.participantId && !isCreator) {
       return jsonOut(ctx.res, { error: "Only the device that added this — or the space's creator — can remove it." }, 403);
     }
@@ -920,10 +1143,10 @@ export class SpaceDev {
 
   private async handleClose(db: SpaceDb | null, ctx: RouteCtx) {
     if (!db || !ctx.auth) return jsonOut(ctx.res, { error: 'Unauthorized' }, 401);
-    const hash = sha256Hex(bearerOf(ctx.req));
-    // The manage key alone is the creator credential — exactly one exists,
-    // minted at create time.
-    if (!timingSafeEqual(hash, db.space.manageHash)) {
+    const isCreator = db.space.credentialV === SPACE_CREDENTIAL_V2
+      ? ctx.auth.isCreator
+      : timingSafeEqual(sha256Hex(bearerOf(ctx.req)), db.space.manageHash);
+    if (!isCreator) {
       return jsonOut(ctx.res, { error: 'Only the space creator can close it early.' }, 403);
     }
     if (ctx.now >= db.space.expiresAt) return jsonOut(ctx.res, { ok: true });
@@ -954,11 +1177,61 @@ export class SpaceDev {
       let authorized = false;
       let spaceId: string | null = null;
 
-      socket.on('join_space', (payload: { spaceId?: string; token?: string; name?: string; deviceKey?: string } = {}, ack?: (r: unknown) => void) => {
+      socket.on('join_space', async (payload: { spaceId?: string; token?: string; name?: string; deviceKey?: string; deviceId?: string; time?: number; nonce?: string; sig?: string } = {}, ack?: (r: unknown) => void) => {
         const sid = typeof payload.spaceId === 'string' ? payload.spaceId.toLowerCase() : '';
-        const token = typeof payload.token === 'string' ? payload.token : '';
         const db = sid ? this.dbs.get(sid) : undefined;
-        if (!db || !token || db.space.state !== 'ACTIVE' || Date.now() >= db.space.expiresAt) {
+        const now = Date.now();
+        if (!db || db.space.state !== 'ACTIVE' || now >= db.space.expiresAt) {
+          socket.emit('space_event', { event: 'space_auth_failed', payload: {} });
+          ack?.({ ok: false });
+          return;
+        }
+        if (db.space.credentialV === SPACE_CREDENTIAL_V2) {
+          const deviceId = typeof payload.deviceId === 'string' ? payload.deviceId.toLowerCase() : '';
+          const time = Number(payload.time || 0);
+          const nonce = typeof payload.nonce === 'string' ? payload.nonce : '';
+          const sig = typeof payload.sig === 'string' ? payload.sig : '';
+          const member = db.space.members[deviceId];
+          const signed = member?.signPub && Number.isFinite(time) && Math.abs(now - time) <= SIGNATURE_SKEW_MS
+            ? await verifySignedDigest(member.signPub, sig, 'GET', `/space/${db.space.spaceId}/ws`, EMPTY_SHA256_HEX, time, nonce)
+            : false;
+          const postNow = Date.now();
+          const currentDb = this.dbs.get(sid);
+          const currentMember = currentDb?.space.members[deviceId];
+          if (
+            !signed
+            || !currentDb
+            || currentDb.space.state !== 'ACTIVE'
+            || postNow >= currentDb.space.expiresAt
+            || !currentMember
+            || currentMember.signPub !== member?.signPub
+            || this.nonceReplayed(sid, deviceId, nonce, postNow)
+          ) {
+            socket.emit('space_event', { event: 'space_auth_failed', payload: {} });
+            ack?.({ ok: false });
+            return;
+          }
+          authorized = true;
+          spaceId = sid;
+          this.socketMember.set(socket, deviceId);
+          this.registerMember(currentDb, deviceId, sanitizeMemberName(payload.name), postNow);
+          if (!this.sockets.has(sid)) this.sockets.set(sid, new Set());
+          this.sockets.get(sid)!.add(socket);
+          socket.emit('space_event', {
+            event: 'space_sync', payload: {
+              name: db.space.name, expiresAt: db.space.expiresAt, seq: db.space.itemSeq,
+              memberCount: Object.keys(db.space.members).length,
+              members: rosterOf(db.space.members),
+              isCreator: deviceId === db.space.creatorId,
+              items: this.listItems(db, 0),
+            },
+          });
+          this.broadcastTo(sid, 'members_changed', { memberCount: Object.keys(db.space.members).length, members: rosterOf(db.space.members) });
+          ack?.({ ok: true });
+          return;
+        }
+        const token = typeof payload.token === 'string' ? payload.token : '';
+        if (!token) {
           socket.emit('space_event', { event: 'space_auth_failed', payload: {} });
           ack?.({ ok: false });
           return;
@@ -973,8 +1246,9 @@ export class SpaceDev {
         spaceId = sid;
         const isMemberHash = timingSafeEqual(hash, db.space.tokenHash);
         const participantId = pidFor(hash, sanitizeMemberName(payload.deviceKey));
+        this.socketMember.set(socket, participantId);
         if (isMemberHash) {
-          this.registerMember(db, participantId, sanitizeMemberName(payload.name), Date.now());
+          this.registerMember(db, participantId, sanitizeMemberName(payload.name), now);
         }
         if (!this.sockets.has(sid)) this.sockets.set(sid, new Set());
         this.sockets.get(sid)!.add(socket);

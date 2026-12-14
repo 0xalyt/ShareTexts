@@ -86,7 +86,7 @@ try {
   await sender.locator('input[multiple]:not([accept])').setInputFiles([png]);
   await sender.getByTestId('staged-attachment').waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
-  await receiver.getByTestId('incoming-file-accept').click({ timeout: 15000 });
+  // auto-accept: pairing is the consent — nothing to click
   // Image cards deliberately show the picture rather than a filename row;
   // with only this transfer in the room, the transfer group itself is the
   // stable row. Completion is the Download action, while byte integrity stays
@@ -154,9 +154,23 @@ try {
   await sender.locator('input[multiple]:not([accept])').setInputFiles([bigPath]);
   await sender.getByText(big.name, { exact: true }).waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
-  await receiver.getByTestId('incoming-file-accept').click({ timeout: 15000 });
+  // auto-accept: pairing is the consent — nothing to click
   const senderRow = sender.locator('[class~="group/msg"]').filter({ has: sender.getByText(big.name, { exact: true }) });
   await senderRow.getByTestId('pause-transfer').waitFor({ timeout: 20000 });
+
+  // Press feedback is immediate, but commitment follows release inside the
+  // control. A finger or pointer that slides away must be able to cancel the
+  // press — especially important beside a real Cancel action.
+  await senderRow.getByTestId('pause-transfer').scrollIntoViewIfNeeded();
+  const pauseBox = await senderRow.getByTestId('pause-transfer').boundingBox();
+  if (pauseBox) {
+    await sender.mouse.move(pauseBox.x + pauseBox.width / 2, pauseBox.y + pauseBox.height / 2);
+    await sender.mouse.down();
+    await sender.mouse.move(pauseBox.x + pauseBox.width / 2, pauseBox.y - 48, { steps: 4 });
+    await sender.mouse.up();
+    await sender.waitForTimeout(250);
+  }
+  out('transfer control: sliding off a press does not commit Pause', !!pauseBox && await senderRow.getByTestId('resume-transfer').count() === 0 && await senderRow.getByTestId('pause-transfer').isVisible());
 
   const speed = senderRow.getByTestId('transfer-speed');
   const speedVisible = await speed.waitFor({ timeout: 12000 }).then(() => true).catch(() => false);
@@ -173,8 +187,12 @@ try {
   const movingText = (await senderRow.innerText()).replace(/\s+/g, ' ');
   out('transfer progress: byte progress uses exact localized slash copy', /\d(?:[.,]\d)?\s(?:Bytes|KB|MB|GB) \/ \d/.test(movingText), movingText.slice(0, 240));
 
-  await senderRow.getByTestId('pause-transfer').click();
+  const receiverRow = receiver.locator('[class~="group/msg"]').filter({ has: receiver.getByText(big.name, { exact: true }) });
+  await senderRow.getByTestId('pause-transfer').focus();
+  await sender.keyboard.press('Enter');
   await senderRow.getByTestId('resume-transfer').waitFor({ timeout: 10000 });
+  const pauseFocus = await sender.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? 'none');
+  out('paused transfer: keyboard focus stays on the pause/resume control', pauseFocus === 'resume-transfer', pauseFocus);
   const pausedBar = senderRow.locator('[role="progressbar"]').first();
   const pausedBarCount = await pausedBar.count();
   out('paused transfer: progress context remains visible', pausedBarCount === 1);
@@ -184,11 +202,58 @@ try {
   } else {
     out('paused transfer: assistive technology hears exact progress', false, 'progressbar missing');
   }
+  const receiverPaused = await receiver.waitForFunction(name => {
+    const row = [...document.querySelectorAll('[data-transfer-message]')].find(el => el.textContent?.includes(name));
+    return row?.textContent?.includes('Paused ·') === true;
+  }, big.name, { timeout: 5000 }).then(() => true).catch(() => false);
+  const receiverPausedText = await receiverRow.innerText().then(text => text.replace(/\s+/g, ' ')).catch(() => '');
+  out('paused transfer: receiver sees Paused instead of a false Receiving state', receiverPaused, receiverPausedText.slice(0, 180));
+  out('paused transfer: receiver cannot override the sender’s pause', await receiverRow.getByTestId('resume-transfer').count() === 0);
+  await senderRow.getByTestId('resume-transfer').click();
+  await senderRow.getByTestId('pause-transfer').waitFor({ timeout: 10000 });
+  const receiverResumed = await receiver.waitForFunction(name => {
+    const row = [...document.querySelectorAll('[data-transfer-message]')].find(el => el.textContent?.includes(name));
+    return row?.textContent?.includes('Receiving') === true;
+  }, big.name, { timeout: 8000 }).then(() => true).catch(() => false);
+  out('paused transfer: receiver returns to Receiving when the sender resumes', receiverResumed);
+  await senderRow.getByTestId('pause-transfer').click();
+  await senderRow.getByTestId('resume-transfer').waitFor({ timeout: 10000 });
 
   await sender.getByTestId('end-session').click();
   const sheetText = ((await sender.getByTestId('confirm-sheet').innerText().catch(() => '')) || '').replace(/\s+/g, ' ');
   out('disconnect: unfinished transfers get a specific warning', /Transfers are unfinished/.test(sheetText) && /stops them/.test(sheetText), sheetText);
   await sender.getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {});
+
+  // In-room exclusivity: the global pill exists ONLY for rooms that are not
+  // on screen. While the transfer's own room is the view, the room pill and
+  // the card carry the truth — a second fixed pill is duplicate chrome.
+  const inRoomGlobalPill = await sender.getByTestId('global-transfer-pill').count();
+  out('in-room exclusivity: no global transfer pill while the transfer room is on screen', inRoomGlobalPill === 0, `count=${inRoomGlobalPill}`);
+
+  // Off-room navigation continuity: visiting /docs during an unfinished
+  // transfer must stay inside the SPA, surface GlobalTransferPill and the
+  // tab title, and return straight to the live room without reloading.
+  await sender.evaluate(() => { window.__stAlive = true; });
+  await sender.evaluate(() => {
+    const a = document.createElement('a');
+    a.href = '/docs';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  });
+  await sender.waitForURL('**/docs', { timeout: 5000 });
+  const stayedSpa = await sender.evaluate(() => window.__stAlive === true);
+  out('off-room continuity: in-app /docs link avoids page reload', stayedSpa);
+  const globalPill = sender.getByTestId('global-transfer-pill');
+  const pillVisible = await globalPill.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
+  out('off-room continuity: GlobalTransferPill is visible on /docs', pillVisible);
+  const docsTitle = await sender.title();
+  out('off-room continuity: tab title reflects transfer while on /docs', docsTitle === '⏸ Transfer paused · ShareTexts', docsTitle);
+  await sender.getByTestId('global-transfer-pill-return').click();
+  await sender.waitForURL(u => u.pathname === '/', { timeout: 5000 });
+  const returnedSpa = await sender.evaluate(() => window.__stAlive === true);
+  const resumeStillThere = await senderRow.getByTestId('resume-transfer').waitFor({ timeout: 5000 }).then(() => true).catch(() => false);
+  out('off-room continuity: pill returns to live room with transfer intact', returnedSpa && resumeStillThere);
 
   out('transfer status: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
 } catch (error) {
