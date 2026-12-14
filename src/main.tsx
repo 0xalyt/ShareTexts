@@ -56,11 +56,44 @@ function reloadForFreshChunks(): boolean {
   return true;
 }
 
+// A network drop is not a stale deploy. The reload cure is correct only when
+// the server genuinely answers with a NEW asset map — but a dropped connection
+// produces the exact same import rejection, and reloading then navigates into
+// the browser's offline error page, taking the open room and every in-flight
+// transfer with it (the reliability probe's chrome-error crash). Confirm the
+// shell is reachable before treating a chunk failure as staleness; when the
+// network is the problem, the import rejection falls to each feature's own
+// fallback path (integrity re-hashes on another path, screens show their
+// retry state) and the room survives.
+async function confirmStaleBuild(): Promise<boolean> {
+  if (!navigator.onLine) return false;
+  try {
+    // The cache-busting query defeats the service worker's cache fallback:
+    // network-first revalidation of the plain shell URL could answer from
+    // cache while the network is down and disguise a drop as staleness. An
+    // unseen URL has no cache entry, so the probe tells the truth.
+    const probe = await fetch(`/index.html?chunkprobe=${Date.now()}`, { method: 'HEAD', cache: 'no-store' });
+    return probe.ok;
+  } catch {
+    return false;
+  }
+}
+
+function recoverFromChunkFailure(message: string): void {
+  void confirmStaleBuild().then((stale) => {
+    if (!stale) {
+      diag('ui.chunk_network_drop', false, message.slice(0, 200));
+      return;
+    }
+    diag('ui.stale_chunk', false, 'reloading for a fresh asset map');
+    reloadForFreshChunks();
+  });
+}
+
 // Vite's own event: fires exactly when a preloaded/imported chunk 404s.
 window.addEventListener('vite:preloadError', (e) => {
   (e as Event & { preventDefault(): void }).preventDefault();
-  diag('ui.stale_chunk', false, 'reloading for a fresh asset map');
-  reloadForFreshChunks();
+  recoverFromChunkFailure('vite preload error');
 });
 
 // Toughness net: unhandled promise rejections and window errors are logged
@@ -74,11 +107,9 @@ window.addEventListener('unhandledrejection', (e) => {
   const reason = e.reason as { message?: string } | string | undefined;
   const message = typeof reason === 'string' ? reason : reason?.message ?? '';
   if (CHUNK_ERROR.test(message)) {
-    diag('ui.stale_chunk', false, message.slice(0, 200));
-    if (reloadForFreshChunks()) {
-      e.preventDefault();
-      return;
-    }
+    e.preventDefault();
+    recoverFromChunkFailure(message);
+    return;
   }
   diag('ui.unhandled_rejection', false, String(e.reason).slice(0, 300));
 });
