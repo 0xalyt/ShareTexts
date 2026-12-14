@@ -467,6 +467,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setConfirmDisconnect(false);
     setCmdOpen(true);
   }, []);
+  // The ⌘K/Ctrl+K listener must live HERE, not inside the palette: the
+  // palette mounts lazily on first open, so a hotkey listener inside it can
+  // never fire the first time — the shortcut was dead until someone opened
+  // the palette with the mouse, which is exactly backwards. Palettes capture
+  // the chord even while typing (GitHub/Slack grammar); it never conflicts
+  // with text entry.
+  useEffect(() => {
+    const onHotkey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (cmdOpen) setCmdOpen(false);
+        else openCommandBar();
+      }
+    };
+    window.addEventListener('keydown', onHotkey);
+    return () => window.removeEventListener('keydown', onHotkey);
+  }, [cmdOpen, openCommandBar]);
   const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.

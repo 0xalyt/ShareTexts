@@ -150,6 +150,10 @@ try {
       check(`${locale}/${width}: the intact film has one accessible inset control and no extra bar or backdrop`, facts.framing && facts.bare && facts.inset && !facts.clipped && !facts.overflow);
       const proof = page.locator('.landing-proof');
       await proof.scrollIntoViewIfNeeded();
+      // The illustrations lazy-load behind a Suspense boundary whose fallback is
+      // an empty svg — measuring before the chunk resolves reads the fallback,
+      // not the art. Wait for the settled state a reader actually sees.
+      await proof.locator('svg[data-illustration]').nth(2).waitFor({ timeout: 10000 });
       check(`${locale}/${width}: three original, non-interactive illustrations explain the linear handoff`,
         await proof.locator('li').count() === 3 && await proof.locator('button').count() === 0 &&
         await proof.locator('h3').count() === 3 && await proof.locator('svg[data-illustration][aria-hidden="true"]').count() === 3 &&
