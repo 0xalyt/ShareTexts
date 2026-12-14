@@ -75,6 +75,12 @@ const SPACE_CHUNK_BYTES = 1024 * 1024;        // matches Circle's sealed-chunk s
  *  item-count limit below, 500 maximum-size text items nearly fill it. R2
  *  object bytes are not DO isolate/storage pressure and stay governed by R2. */
 const SPACE_CONTENT_BYTES_MAX = 256 * 1024 * 1024;
+// Upload leases are borrowed slots, not permanent residents. A lease with no
+// upload activity for a day is abandoned by any honest measure — real direct
+// uploads begin seconds after init, and multipart part writes refresh the
+// timestamp — so the sweeper can reclaim it. Without this, 500 zero-byte
+// inits bricked a space for its entire lifetime at near-zero attacker cost.
+const SPACE_UPLOAD_LEASE_TTL_MS = 24 * 60 * 60 * 1000;
 /** Logical item rows, including unfinished uploads. Product batches are
  *  commonly ~20 files; 500 leaves weeks of ordinary notes/photos in a 30-day
  *  space while bounding per-row metadata that a byte counter cannot see. */
@@ -1167,6 +1173,7 @@ export class Space extends DurableObject<Env> {
   }
 
   private async handleFileInit(request: Request, participantId: string, now: number): Promise<Response> {
+    await this.sweepUploadLeases(now);
     const parsed = await readJsonCapped<{ name?: unknown; mime?: unknown; size?: unknown; sha256?: unknown }>(request, 8192);
     if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
     const body = parsed.value;
@@ -1297,6 +1304,46 @@ export class Space extends DurableObject<Env> {
    *  sweep but before the lease disappears. Keeping the lease write, chunk
    *  deletion, byte reversal, and item-count release in one transaction makes
    *  abort a single serialization point instead. */
+  /** Reclaim upload leases that have been silent past SPACE_UPLOAD_LEASE_TTL_MS.
+   *  Runs lazily on every file-init (the abuse vector cleans itself) and in the
+   *  space alarm, so an idle space still sheds dead leases. For R2 multipart
+   *  rows the remote session is aborted first — same proof-of-cleanup contract
+   *  as the user-driven abort path; when the abort cannot prove cleanup the
+   *  lease survives for the next pass instead of leaking billable parts. */
+  private async sweepUploadLeases(now: number): Promise<void> {
+    const expired: string[] = [];
+    for (const prefix of ['pending:', 'upload:'] as const) {
+      let cursor: string | undefined;
+      for (;;) {
+        const rows = await this.ctx.storage.list<{ createdAt?: number }>({ prefix, limit: 64, startAfter: cursor });
+        if (rows.size === 0) break;
+        for (const [key, row] of rows) {
+          cursor = key;
+          if (row && typeof row.createdAt === 'number' && now - row.createdAt > SPACE_UPLOAD_LEASE_TTL_MS) {
+            expired.push(key.slice(prefix.length));
+          }
+        }
+        if (rows.size < 64) break;
+      }
+    }
+    for (const itemId of new Set(expired)) {
+      const state = await this.ctx.storage.get<MultipartState>('upload:' + itemId);
+      if (state && this.env.SPACE_BUCKET) {
+        try {
+          const key = `spaces/${this.space!.spaceId}/${itemId}/object`;
+          await this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId).abort();
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          if (!/nosuchupload|not found|does not exist|no such upload/i.test(message)) {
+            log('sweeper: multipart abort failed; lease retained', itemId, message);
+            continue;
+          }
+        }
+      }
+      await this.closeUploadLease(itemId);
+    }
+  }
+
   private async closeUploadLease(itemId: string): Promise<{ hadLease: boolean; nextBytes: number | null; holdQuota: boolean }> {
     await this.ensureAccounting();
     const outcome = await this.ctx.storage.transaction(async () => {
@@ -1788,6 +1835,10 @@ export class Space extends DurableObject<Env> {
         current.parts[partNumber] = part.etag;
         if (!current.partBytes) current.partBytes = {};
         current.partBytes[partNumber] = newPartBytes;
+        // Lease liveness: a part landing is upload activity, so the lease's
+        // timestamp moves with it. The sweeper only reclaims leases that
+        // have been silent — an upload making progress is never swept.
+        current.createdAt = this.nowMs();
         await this.ctx.storage.put('upload:' + itemId, current);
         return { leased: true, priorPartBytes, uploadedParts: Object.keys(current.parts).length };
       });
@@ -2303,6 +2354,11 @@ export class Space extends DurableObject<Env> {
         await this.sendReminder();
         s.reminderSent = true;
         await this.saveSpace();
+      }
+      try {
+        await this.sweepUploadLeases(now);
+      } catch (e) {
+        log('lease sweep failed; next alarm retries', e instanceof Error ? e.message : e);
       }
       await this.ctx.storage.setAlarm(s.reminderSent ? s.expiresAt : Math.min(s.reminderAt, s.expiresAt));
       return;

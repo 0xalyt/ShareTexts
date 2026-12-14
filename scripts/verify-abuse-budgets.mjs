@@ -1471,6 +1471,60 @@ try {
     check('unauthenticated Circle creation has a separate tight edge rate limit',
       index.includes("rateLimited(env, 'circle-create'") && registrySource.includes("'circle-create'"));
   }
+  // ── Abandoned upload leases expire instead of bricking the space ──────────
+  // Before the lease-expiry sweeper, a member could open 500 zero-byte leases
+  // and crowd out every item slot for the space's whole 30-day lifetime.
+  {
+    const ctx = new FakeCtx();
+    const space = new Space(ctx, env);
+    const spaceId = crypto.randomUUID();
+    const call = async (method, tail, { token, body, headers = {}, raw } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (raw !== undefined) init.body = raw;
+      else if (body !== undefined) {
+        init.body = typeof body === 'string' ? body : JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created = await call('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token = created.body?.token;
+
+    // A lease abandoned for 25 hours dies the next time anyone inits a file.
+    const stale = await call('POST', '/items/file/init', { token, body: { name: 'stale.bin', size: 1024 } });
+    check('stale lease stages for the sweep test', stale.status === 200);
+    const staleId = stale.body?.itemId;
+    check('lease row exists after init', ctx.storage.map.has('pending:' + staleId));
+    const staleRow = ctx.storage.map.get('pending:' + staleId);
+    ctx.storage.map.set('pending:' + staleId, { ...staleRow, createdAt: Date.now() - 25 * 60 * 60 * 1000 });
+    const next = await call('POST', '/items/file/init', { token, body: { name: 'next.bin', size: 1024 } });
+    check('a later init succeeds while triggering the sweep', next.status === 200);
+    check('the abandoned lease is swept instead of bricking the space for weeks',
+      !ctx.storage.map.has('pending:' + staleId));
+
+    // A fresh lease survives the sweep — real uploads in progress are never
+    // reclaimed out from under their uploader.
+    const freshId = next.body?.itemId;
+    const third = await call('POST', '/items/file/init', { token, body: { name: 'third.bin', size: 1024 } });
+    check('a fresh lease survives another init-triggered sweep',
+      third.status === 200 && ctx.storage.map.has('pending:' + freshId));
+
+    // Boundary: a lease younger than the TTL is never swept even when close.
+    const nearRow = ctx.storage.map.get('pending:' + freshId);
+    ctx.storage.map.set('pending:' + freshId, { ...nearRow, createdAt: Date.now() - 23 * 60 * 60 * 1000 });
+    await call('POST', '/items/file/init', { token, body: { name: 'fourth.bin', size: 1024 } });
+    check('a lease inside the TTL survives the sweep', ctx.storage.map.has('pending:' + freshId));
+
+    // Multipart liveness: every landed part refreshes the lease timestamp, so
+    // an upload making progress is silent-proof against the sweeper.
+    const spaceSrc = readFileSync(path.join(root, 'worker', 'src', 'space.ts'), 'utf8');
+    check('part writes refresh lease activity before persisting',
+      /current\.partBytes\[partNumber\] = newPartBytes;[\s\S]{0,400}current\.createdAt = this\.nowMs\(\);[\s\S]{0,200}put\('upload:'/.test(spaceSrc));
+    check('the sweeper reclaims leases only past the TTL constant',
+      spaceSrc.includes('SPACE_UPLOAD_LEASE_TTL_MS') && /now - row\.createdAt > SPACE_UPLOAD_LEASE_TTL_MS/.test(spaceSrc));
+  }
+
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
