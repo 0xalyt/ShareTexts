@@ -84,7 +84,11 @@ export function MessageComposer({ inputRef, input, onSend, sendDisabled, sendLab
           className={
             codeMode
               ? `relative flex-1 min-w-0 min-h-[44px] max-h-[30vh] w-full resize-none bg-transparent py-[9px] pl-2 pr-0.5 text-transparent caret-[#d4d4d4] placeholder:text-white/30 focus:outline-none ${codeType} whitespace-pre-wrap [overflow-wrap:anywhere] selection:bg-white/20`
-              : "flex-1 min-w-0 min-h-[44px] max-h-[30vh] resize-none bg-transparent py-[9px] pl-2 pr-0.5 text-apple-ink dark:text-white placeholder:text-apple-ink-muted/70 dark:placeholder:text-white/35 focus:outline-none text-[16px] leading-[26px] st-verbatim placeholder-shown:whitespace-nowrap placeholder-shown:text-ellipsis placeholder-shown:overflow-hidden"
+              // w-full is load-bearing, not cosmetic: without it the textarea
+              // keeps its intrinsic cols width while the flex parent (min-w-0)
+              // shrinks past it on a narrow phone — the field then overflows
+              // the row and paints over the send button, swallowing its clicks.
+              : "w-full flex-1 min-w-0 min-h-[44px] max-h-[30vh] resize-none bg-transparent py-[9px] pl-2 pr-0.5 text-apple-ink dark:text-white placeholder:text-apple-ink-muted/70 dark:placeholder:text-white/35 focus:outline-none text-[16px] leading-[26px] st-verbatim placeholder-shown:whitespace-nowrap placeholder-shown:text-ellipsis placeholder-shown:overflow-hidden"
           }
         />
       </div>
