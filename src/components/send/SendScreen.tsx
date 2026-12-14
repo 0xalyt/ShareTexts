@@ -179,8 +179,11 @@ export function SendScreen({
     // Wide layouts lead with the QR and never mount the copy card — focus the
     // first real control the painted layout offers instead of dropping to
     // <body> (the audit's K1 gap at ≥1024px).
+    // The QR panel itself carries no buttons — the Code/QR/Link tabs and the
+    // QR actions live outside the tabpanel. Scope to the whole Send screen,
+    // not the panel (the audit's K1-wide gap: focus still hit <body>).
     const target = copyButtonRef.current
-      ?? panelRef.current?.querySelector<HTMLElement>('button:not([disabled])');
+      ?? document.querySelector<HTMLElement>('[data-testid="send-screen"] button:not([disabled])');
     target?.focus({ preventScroll: true });
   }, [code, expired]);
 

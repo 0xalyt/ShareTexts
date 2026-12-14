@@ -1916,8 +1916,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
           {/* ── SENDING: the code hand-over (§18, P3) ─────────────── */}
           {panelMode === 'sending' && (
-            <m.div key="sending" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <Suspense fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
+            <Suspense key="sending" fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
+            <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
                 <SendScreen
                   secret={session.secret}
                   createdAt={session.createdAt}
@@ -1931,14 +1931,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   shareUrl={shareUrl}
                   onShareLink={shareLink}
                 />
-              </Suspense>
             </m.div>
+            </Suspense>
           )}
 
           {/* ── RECEIVING: flat code entry (§18, P3) ─────────────── */}
           {panelMode === 'receiving' && (
-            <m.div key="receiving" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-              <Suspense fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
+            <Suspense key="receiving" fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
+            <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
                 <ReceiveScreen
                   onComplete={handleCodeComplete}
                   isJoining={isJoining}
@@ -1946,8 +1946,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   accepted={codeAccepted}
                   onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
                 />
-              </Suspense>
             </m.div>
+            </Suspense>
           )}
 
           {/* ── CONNECTING: code accepted, channel opening ────────── */}

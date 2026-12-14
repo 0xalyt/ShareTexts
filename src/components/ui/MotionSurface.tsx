@@ -1,6 +1,6 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { m, useIsPresent, type DOMKeyframesDefinition } from 'motion/react';
-import { animateWhenReady } from '../../lib/motionFeatureLoader';
+import { animateWhenReady, motionFeaturesReadySync } from '../../lib/motionFeatureLoader';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { usePointerMotionIntent } from '../../lib/motionIntent';
 
@@ -12,6 +12,10 @@ export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentPro
     const reduced = useMotionPreference();
     const pointerIntent = usePointerMotionIntent();
     const [pointerEntry] = useState(() => pointerIntent);
+    // Features not ready at mount means any hidden initial state would be a
+    // static prison — the animation that clears it cannot start. Degrade to
+    // visible; the entrance animation is a luxury of the warm path.
+    const [featuresReadyAtMount] = useState(() => motionFeaturesReadySync());
     const quiet = reduced || !pointerEntry || !pointerIntent;
     const element = useRef<HTMLDivElement>(null);
     const wasQuiet = useRef(quiet);
@@ -30,7 +34,7 @@ export const MotionSurface = React.forwardRef<HTMLDivElement, React.ComponentPro
         {...props}
         ref={element}
         data-motion-entry={pointerEntry ? 'pointer' : 'quiet'}
-        initial={quiet ? false : initial}
+        initial={quiet || !featuresReadyAtMount ? false : initial}
         exit={exit === undefined ? undefined : quiet ? { opacity: 0, transition: { duration: 0 } } : exit}
         transition={quiet ? { duration: 0 } : transition}
         inert={!present || props.inert}
