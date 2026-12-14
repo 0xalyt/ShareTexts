@@ -241,7 +241,12 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
               picker; touch keeps the long-press menu (a hold already reacts
               there), and keyboard reaches it as a stop of the active row,
               exactly like the picker it sits next to. Same surface grammar
-              as the EmojiReaction trigger it accompanies. */}
+              as the EmojiReaction trigger it accompanies. Below 520px the
+              gutter cannot honestly hold two 44px controls beside a bubble —
+              the second one pushed the reaction trigger off the viewport edge
+              — and narrow screens already carry reply in the long-press and
+              right-click menus, so the zero-dive button yields there instead
+              of overflowing. */}
           <button
             type="button"
             tabIndex={innerTab}
@@ -254,7 +259,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
                 detail: { id: msg.id, preview: (msg.text || msg.attachment?.name || '').replace(/\s+/g, ' ').trim().slice(0, 140) },
               }));
             }}
-            className="grid size-11 place-items-center rounded-full bg-apple-parchment text-apple-ink-muted transition-colors hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/60 dark:bg-apple-tile-2 dark:text-white/65 dark:hover:text-white/85"
+            className="hidden min-[520px]:grid size-11 place-items-center rounded-full bg-apple-parchment text-apple-ink-muted transition-colors hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/60 dark:bg-apple-tile-2 dark:text-white/65 dark:hover:text-white/85"
           >
             <Reply className="size-5" aria-hidden />
           </button>
