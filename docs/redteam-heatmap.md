@@ -237,6 +237,8 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 ---
 ### Medium — Abandoned upload leases are invisible, creator-undeletable, and can consume all 500 item slots without uploading a byte
 
+**Status: partially fixed (2026-12-14, dec9961b).** Leases now expire: the lease timestamp is liveness (every landed multipart part refreshes it), and a sweeper reclaims any lease silent for 24 hours — lazily inside file-init and in the space alarm, with the same R2-abort proof-of-cleanup contract as user-driven aborts. Regression: verify-abuse-budgets 82/82. **Remaining:** a fresh-lease flood can still crowd slots for up to 24h (bounded count/bytes cap not yet added), and the creator list/abort override is still unimplemented.
+
 **Confidence:** confirmed  
 **Area:** Temporary Spaces lifecycle / availability
 
