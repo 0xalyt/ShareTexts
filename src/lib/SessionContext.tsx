@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types';
 import { makeInvitation, waitForInvitation } from './invitation';
-import { devLog, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
+import { devLog, noteRoomCreated, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
 import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
 import type { PeerManager } from './webrtc';
 import { clearTransferState, getPartialInfo } from './transferShared';
@@ -1293,6 +1293,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           if (generation !== creationGeneration.current) { reject(new ConnectError('UNKNOWN')); return; }
           diag('room.create', !!res.success, res.success ? res.roomId : (res.error || 'unknown'));
           if (res.success && res.roomId && res.secret) {
+            noteRoomCreated();
             // Persist THIS device's participant id for the new room so a
             // refresh reclaims the same roster seat.
             selfPidRef.current = res.myParticipantId || participantIdFor(res.roomId);

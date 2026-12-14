@@ -89,14 +89,29 @@ async function probeWorker(base: string, timeoutMs = 3500): Promise<{ users?: nu
 let activeCfBase: string | null = null;
 let redirectPromise: Promise<void> | null = null;
 let bootStats: { data: { users?: number; roomsCreated?: number }; at: number } | null = null;
+let localRoomsCreated = 0;
+const roomCreatedListeners = new Set<(count: number) => void>();
 
-/** The /stats body the boot probe just read from the selected worker, once
- *  and only while fresh — the live tracker's first poll reuses it instead of
- *  fetching /stats a second time on every page load. */
+/** The /stats body the boot probe just read from the selected worker, once —
+ *  reused by LandingActivity instead of fetching /stats a second time on page
+ *  load, even when the below-the-fold chunk mounts later. */
 export function takeBootStats(): { users?: number; roomsCreated?: number } | null {
   const s = bootStats;
   bootStats = null;
-  return s && Date.now() - s.at < 5_000 ? s.data : null;
+  return s ? s.data : null;
+}
+
+/** Record one server-acknowledged room creation in this tab so LandingActivity
+ *  reflects rooms created here without extra /stats traffic. */
+export function noteRoomCreated(): void {
+  localRoomsCreated += 1;
+  for (const listener of roomCreatedListeners) listener(localRoomsCreated);
+}
+
+export function onLocalRoomCreated(listener: (count: number) => void): () => void {
+  roomCreatedListeners.add(listener);
+  listener(localRoomsCreated);
+  return () => { roomCreatedListeners.delete(listener); };
 }
 
 async function selectBestCloudflareBase(): Promise<void> {

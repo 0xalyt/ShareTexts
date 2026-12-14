@@ -3,10 +3,12 @@ import { json, type Env } from './types';
 
 const BUCKET_MS = 60 * 60 * 1000; // hourly buckets
 const KEEP_BUCKETS = 48;          // 48 hours of history
-/** Durable storage key holding the LIFETIME rooms-created counter. Buckets
- *  roll off after 48h; the landing page's "rooms made" tracker must never
- *  shrink, so the count lives on its own storage key instead. */
+/** Durable storage key holding the legacy lifetime paired-rooms counter. */
 const LIFETIME_ROOMS_KEY = 'lifetime:rooms.created';
+/** Durable storage key holding the lifetime confirmed-rooms-created counter.
+ *  Kept distinct from LIFETIME_ROOMS_KEY so historical paired totals are
+ *  never converted into room-creation counts. */
+const LIFETIME_CONFIRMED_ROOMS_KEY = 'lifetime:rooms.confirmed_created';
 
 
 /**
@@ -60,16 +62,20 @@ export class Metrics extends DurableObject<Env> {
     for (const [name, n] of incoming) counts[name] = (counts[name] ?? 0) + n;
     await this.ctx.storage.put(key, counts);
     const roomsCreated = incoming.find(([name]) => name === 'rooms.created')?.[1] ?? 0;
+    const roomsConfirmedCreated = incoming.find(([name]) => name === 'rooms.confirmed_created')?.[1] ?? 0;
 
     // Lifetime counters for metrics that must never roll off with the 48h
-    // buckets (currently: total rooms ever created). Guarded to the known
-    // name so nothing unbounded can grow here.
+    // buckets. Guarded to the known names so nothing unbounded can grow here.
     if (roomsCreated > 0) {
       // Counted, not floored. An invented minimum is a number we cannot
       // prove, and a public counter that starts at a fiction is the one
       // thing this product cannot afford to be caught doing.
       const lifetime = (await this.ctx.storage.get<number>(LIFETIME_ROOMS_KEY)) ?? 0;
       await this.ctx.storage.put(LIFETIME_ROOMS_KEY, lifetime + roomsCreated);
+    }
+    if (roomsConfirmedCreated > 0) {
+      const lifetime = (await this.ctx.storage.get<number>(LIFETIME_CONFIRMED_ROOMS_KEY)) ?? 0;
+      await this.ctx.storage.put(LIFETIME_CONFIRMED_ROOMS_KEY, lifetime + roomsConfirmedCreated);
     }
 
     // Opportunistic trim: drop buckets older than the retention window.
@@ -98,10 +104,15 @@ export class Metrics extends DurableObject<Env> {
     }
     const windowTotals = { ...totals };
     // Lifetime counters ride alongside the rolling-window totals; /stats
-    // reads roomsCreated from here. It only ever grows while storage survives
-    // — and if storage is wiped it reports the truth (small), not a floor.
+    // reads confirmed room creations from lifetime_rooms_confirmed_created.
+    // Legacy lifetime_rooms_created (paired rooms) stays separate and is never
+    // converted into created counts.
     const lifetimeRooms = (await this.ctx.storage.get<number>(LIFETIME_ROOMS_KEY)) ?? 0;
     if (lifetimeRooms > (totals['rooms.created'] ?? 0)) totals['rooms.created'] = lifetimeRooms;
+    const lifetimeConfirmedRooms = (await this.ctx.storage.get<number>(LIFETIME_CONFIRMED_ROOMS_KEY)) ?? 0;
+    if (lifetimeConfirmedRooms > (totals['rooms.confirmed_created'] ?? 0)) {
+      totals['rooms.confirmed_created'] = lifetimeConfirmedRooms;
+    }
     return json({
       service: 'sharetext-signaling-cf',
       generated_at: new Date().toISOString(),
@@ -109,6 +120,7 @@ export class Metrics extends DurableObject<Env> {
       totals,
       insights: summarizeInsights(windowTotals),
       lifetime_rooms_created: lifetimeRooms,
+      lifetime_rooms_confirmed_created: lifetimeConfirmedRooms,
       by_hour: byHour,
     });
   }
