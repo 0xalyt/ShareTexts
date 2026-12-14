@@ -1161,6 +1161,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   transition={{ duration: 0.25, ease: 'easeOut' }}
                   className="w-full h-full object-contain bg-black"
                 />
+              ) : isMe && a.url ? (
+                /* Sender-side, same grammar as the image: the object itself —
+                   the video's first frame — with the journey quiet at its
+                   foot. The receiver keeps the honest placeholder. */
+                <div className="absolute inset-0" data-testid="video-inflight-preview">
+                  <video src={a.url} muted playsInline preload="auto" className="w-full h-full object-contain" />
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-3 pb-2.5 pt-8 bg-gradient-to-t from-black/55 to-transparent pointer-events-none">
+                    <span className="text-[12px] font-medium text-white/90">{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>
+                  </div>
+                </div>
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
                   <Play className="w-10 h-10 mb-3 opacity-50" />
