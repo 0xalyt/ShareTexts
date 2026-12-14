@@ -69,6 +69,8 @@ export async function sendMessage(page, text) {
  *  live message state — this function only proves the offer became a visible
  *  in-flight transfer rather than dying on the wire. */
 export async function acceptIncomingFile(page, name) {
+  // Pairing-is-consent: the receiver auto-accepts, no consent UI exists to
+  // click. The harness only waits for the transfer message to arrive.
   await page.locator('[data-transfer-message]').filter({ hasText: name }).first().waitFor({ timeout: 15000 });
 }
 
