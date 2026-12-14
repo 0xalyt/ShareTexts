@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AnimatePresence, m } from 'motion/react';
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronRight, CircleAlert, Pause, X } from 'lucide-react';
 import type { ChatMessage } from '../types';
@@ -23,6 +23,16 @@ export const RoomTransferPill: React.FC<{ activity: ChatMessage[]; onDismiss: ()
   const Icon = summary.complete ? Check : summary.problem ? status === 'paused' ? Pause : CircleAlert
     : activity.length > 1 ? ArrowUpDown : lead?.sender === 'me' ? ArrowUp : ArrowDown;
   const transition = { duration: reduced ? 0 : DUR.short / 1000, ease: EASE.out };
+  // Completion is a beat, not a permanent state: the pill announces it, holds
+  // long enough to be noticed, then yields — the card already carries the
+  // durable truth, so a lingering pill is duplicate chrome. Problems and
+  // in-flight work stay until resolved or dismissed; only completion fades.
+  const complete = summary.complete;
+  useEffect(() => {
+    if (!complete) return;
+    const timer = setTimeout(onDismiss, 4000);
+    return () => clearTimeout(timer);
+  }, [complete, onDismiss]);
   return <>
     <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">{lead ? label : ''}</div>
     <AnimatePresence initial={false}>

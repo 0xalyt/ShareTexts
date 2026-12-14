@@ -288,6 +288,11 @@ try {
   await composer.pressSequentially('Keep the revealed file in view');
   for (let i = 0; i < 4; i++) await acceptIncomingFile(B, `scroll-${i}.bin`);
   await A.waitForFunction(() => document.querySelector('[data-testid="room-transfer-pill"]')?.dataset.state === 'complete', null, { timeout: 30000 });
+  // Completion is a beat, not a permanent state: the pill announces it, holds
+  // briefly, then yields — the card already carries the durable truth
+  // ("Received … Verified"). A lingering pill is duplicate chrome.
+  const pillDismissed = await A.waitForFunction(() => !document.querySelector('[data-testid="room-transfer-pill"]'), null, { timeout: 8000 }).then(() => true, () => false);
+  out(pillDismissed, 'completion pill yields after the completion beat');
   const revealedRow = A.locator('[data-transfer-message]').filter({ hasText: revealedName });
   out(await revealedRow.evaluate(row => {
     const el = row.closest('.room-scroll'), r = row.getBoundingClientRect(), c = el.getBoundingClientRect();
