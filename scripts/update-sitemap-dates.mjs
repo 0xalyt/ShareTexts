@@ -35,6 +35,7 @@ const ROUTES = [
   ['/guides/compare-cloud.html', guide('compare-cloud.html'), 'monthly', '0.7'],
   ['/guides/compare-whatsapp.html', guide('compare-whatsapp.html'), 'monthly', '0.7'],
   ['/guides/how-to-transfer-files-between-devices.html', guide('how-to-transfer-files-between-devices.html'), 'monthly', '0.9'],
+  ['/guides/send-a-file-without-an-account.html', guide('send-a-file-without-an-account.html'), 'monthly', '0.8'],
   ['/guides/how-to-transfer-files-from-phone-to-computer.html', guide('how-to-transfer-files-from-phone-to-computer.html'), 'monthly', '0.8'],
   ['/guides/how-to-transfer-files-from-computer-to-phone.html', guide('how-to-transfer-files-from-computer-to-phone.html'), 'monthly', '0.8'],
   ['/guides/send-text-between-devices.html', guide('send-text-between-devices.html'), 'monthly', '0.7'],

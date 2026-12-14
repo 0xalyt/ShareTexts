@@ -189,6 +189,8 @@ const RATE_LIMITS: Record<string, { limit: number; windowMs: number }> = {
   stats: { limit: 240, windowMs: 60_000 },
   // Public rating votes: 5 a UTC day per IP on the normal day shard.
   rating: { limit: 5, windowMs: 86_400_000 },
+  // Product telemetry + batched usage insights: 1-3 requests per visit.
+  event: { limit: 60, windowMs: 60_000 },
 };
 
 /** A Worker isolate leases up to this share of an IP's per-window budget in
@@ -260,6 +262,15 @@ export class Registry extends DurableObject<Env> {
     if (url.pathname === '/circle-owner/release' && request.method === 'POST') {
       return this.circleOwnerRelease(request);
     }
+    // Internal per-IP circle byte ledger — observation only. Circles charge
+    // gross accepted bytes here; nothing is ever refused on this ledger yet.
+    // The Sybil design sizes its enforcement from what these rows measure.
+    if (url.pathname === '/circle-ip/charge' && request.method === 'POST') {
+      return this.circleIpCharge(request);
+    }
+    if (url.pathname === '/circle-ip/read' && request.method === 'POST') {
+      return this.circleIpRead(request);
+    }
     // Internal cross-space aggregate quota ledger. The edge never routes these;
     // Space objects use the dedicated idFromName('space-quotas') singleton.
     if (url.pathname === '/space-quota/open' && request.method === 'POST') {
@@ -275,6 +286,48 @@ export class Registry extends DurableObject<Env> {
       return this.spaceQuotaRelease(request);
     }
     return json({ error: 'not found' }, 404);
+  }
+
+  /** Gross accepted circle bytes per IP-hash per day bucket. The key never
+   *  holds a raw IP — the edge hashes with a deployment key before the DO
+   *  chain sees anything, so this ledger cannot become a browsing history.
+   *  Rows live in day buckets; the rolling window reads today and yesterday,
+   *  and older buckets are swept lazily as charges arrive. */
+  private async circleIpCharge(request: Request): Promise<Response> {
+    const body = await this.jsonBody<{ ipHash?: string; bytes?: number; day?: number }>(request);
+    if (!body || typeof body.ipHash !== 'string' || !/^[0-9a-f]{64}$/i.test(body.ipHash)) {
+      return json({ error: 'bad request' }, 400);
+    }
+    if (!Number.isFinite(body.bytes) || (body.bytes as number) <= 0) return json({ error: 'bad request' }, 400);
+    const day = Number.isInteger(body.day) ? body.day as number : Math.floor(Date.now() / 86400000);
+    const key = `ipbyte:${day}:${body.ipHash.toLowerCase()}`;
+    await this.ctx.storage.transaction(async () => {
+      const current = (await this.ctx.storage.get<number>(key)) ?? 0;
+      await this.ctx.storage.put(key, current + Math.floor(body.bytes as number));
+    });
+    // Lazy sweep: rarely, and never on the hot path's critical latency —
+    // rows older than the rolling window are worthless to measurement.
+    if (Math.random() < 0.05) {
+      const cutoff = day - 2;
+      const rows = await this.ctx.storage.list<number>({ prefix: 'ipbyte:' });
+      const stale = [...rows.keys()].filter(k => Number(k.split(':')[1]) < cutoff);
+      if (stale.length) await this.ctx.storage.delete(stale);
+    }
+    return json({ ok: true });
+  }
+
+  private async circleIpRead(request: Request): Promise<Response> {
+    const body = await this.jsonBody<{ ipHash?: string; day?: number }>(request);
+    if (!body || typeof body.ipHash !== 'string' || !/^[0-9a-f]{64}$/i.test(body.ipHash)) {
+      return json({ error: 'bad request' }, 400);
+    }
+    const day = Number.isInteger(body.day) ? body.day as number : Math.floor(Date.now() / 86400000);
+    const hash = body.ipHash.toLowerCase();
+    let bytes = 0;
+    for (const d of [day, day - 1]) {
+      bytes += (await this.ctx.storage.get<number>(`ipbyte:${d}:${hash}`)) ?? 0;
+    }
+    return json({ bytes });
   }
 
   private async jsonBody<T>(request: Request, maxBytes = 2048): Promise<T | null> {

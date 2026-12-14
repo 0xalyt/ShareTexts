@@ -1,0 +1,8 @@
+/* Ink path: the named values path.tsx uses, so no class carries an arbitrary value.
+   Needs Tailwind CSS v4. Skip any token your project already defines with the same value. */
+@theme {
+  --radius-ctl-10: 10px;
+  --text-ctl-sm: 0.8125rem;
+  --text-ctl: 0.84375rem;
+  --tracking-ctl: -0.01em;
+}

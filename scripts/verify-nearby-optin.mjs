@@ -5,6 +5,7 @@ import { launchBrowser } from './lib.mjs';
 const base = process.env.BASE_URL || 'http://localhost:3311';
 assert(['localhost', '127.0.0.1'].includes(new URL(base).hostname), 'Nearby regression must use a local app');
 const deadlineKey = 'sharetext.presenceVisibleUntil.v1';
+const optOutKey = 'sharetext.presenceOptOut.v1';
 const browser = await launchBrowser();
 const errors = [];
 const sent = [[], []];
@@ -18,6 +19,28 @@ async function until(check, message, timeout = 10_000) {
 }
 const count = (index, event) => sent[index].filter(e => e === event).length;
 try {
+  {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    await context.route(/workers\.dev/, route => route.abort());
+    await context.routeWebSocket(/workers\.dev/, route => route.close());
+    await context.addInitScript(key => {
+      if (location.protocol !== 'http:') return;
+      localStorage.setItem('sharetext.deviceName', 'Optin Hidden');
+      localStorage.setItem(key, '1');
+    }, optOutKey);
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto(base);
+    await page.getByTestId('home-nearby-visibility').waitFor({ state: 'visible' });
+    await page.clock.fastForward(13_000);
+    await page.getByTestId('home-nearby-visibility').click();
+    await until(async () => await page.getByTestId('home-nearby-visibility').getAttribute('aria-checked') === 'true', 'the hidden-device switch must turn Nearby on');
+    const homeDiscovery = page.getByTestId('home-discovery');
+    await homeDiscovery.getByText('Open ShareTexts on your other device.').waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal(await homeDiscovery.getByText("Can't see your device?").count(), 0, 'turning Nearby on must restart the search grace');
+    await context.close();
+    console.log('PASS Nearby search grace: time spent hidden does not consume the first visible search');
+  }
   for (let index = 0; index < 2; index++) {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     contexts.push(context);
@@ -49,22 +72,27 @@ try {
     });
     await page.goto(base);
     await page.getByTestId('home-nearby-visibility').waitFor({ state: 'visible' });
+    if (index === 0) {
+      const homeDiscovery = page.getByTestId('home-discovery');
+      await homeDiscovery.getByText('Open ShareTexts on your other device.').waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await homeDiscovery.getByText("Can't see your device?").count(), 0, 'the network fallback must wait for the search grace');
+      await page.getByTestId('home-nearby').click();
+      await page.getByTestId('nearby-why-toggle').click();
+      assert.match((await page.getByTestId('nearby-sheet').textContent()) || '', /VPN/, 'the network help must name VPNs as a discovery constraint');
+      await page.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 5000 });
+    }
     // The desktop QR invitation opens a separate room socket and legitimately
     // emits connect. Settle it before counting Nearby-only announce events.
     await page.getByTestId('landing-room-qr').scrollIntoViewIfNeeded();
     await page.locator('[data-testid="landing-room-qr"][data-registered="true"]').waitFor();
   }
   const [a, b] = pages;
-  assert.equal(count(0, 'presence_announce'), 0, 'fresh A starts hidden');
-  assert.equal(count(1, 'presence_announce'), 0, 'fresh B starts hidden');
-  assert.equal(await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).count(), 0);
-  assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
-  await a.getByTestId('home-nearby-visibility').click();
-  await b.getByTestId('home-nearby-visibility').click();
-  await until(() => count(0, 'presence_announce') === 1, 'A opting in must announce');
+  await until(() => count(0, 'presence_announce') === 1, 'fresh A must announce once automatically');
+  await until(() => count(1, 'presence_announce') === 1, 'fresh B must announce once automatically');
   const deadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);
-  assert(Math.abs(deadline - Date.now() - 600_000) < 5000, 'opt-in keeps the ten-minute absolute deadline');
-  await until(() => count(1, 'presence_announce') === 1, 'B opting in must send presence_announce without reload');
+  assert(Math.abs(deadline - Date.now() - 600_000) < 5000, 'automatic visibility keeps the ten-minute absolute deadline');
+  assert.equal(await b.evaluate(key => localStorage.getItem(key), optOutKey), null, 'automatic visibility is not a durable opt-out');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   await b.getByTestId('nearby-device-row').filter({ hasText: 'Optin A' }).waitFor({ state: 'visible', timeout: 10_000 });
   assert.equal(await a.getByTestId('nearby-sheet').isVisible(), false, 'peers appear on home without opening a sheet');
@@ -72,7 +100,7 @@ try {
   // Home and the expanded view share one discovery engine and deadline.
   await a.getByTestId('home-nearby').click();
   await b.getByTestId('home-nearby').click();
-  console.log('PASS Nearby ordering: both start hidden, A opts in before B, both list each other');
+  console.log('PASS Nearby ordering: both fresh devices announce once and list each other without a click');
   await a.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 2000 });
   await b.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 2000 });
   console.log('PASS Nearby controls: both visibility switches remain available with a discovered peer');
@@ -93,10 +121,19 @@ try {
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'hidden', timeout: 10_000 });
   assert.equal(await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).count(), 0);
   console.log('PASS Nearby opt-out: immediate withdrawal and deadline removed');
+  assert.equal(await b.evaluate(key => localStorage.getItem(key), optOutKey), '1', 'turning Nearby off is remembered durably');
+  const announcesBeforeHiddenReload = count(1, 'presence_announce');
+  await b.reload();
+  await b.getByTestId('home-nearby-visibility').waitFor({ state: 'visible' });
+  await b.getByTestId('home-nearby').click();
+  await delay(1500);
+  assert.equal(count(1, 'presence_announce'), announcesBeforeHiddenReload, 'a remembered opt-out must not auto-announce after reload');
+  assert.equal(await b.getByTestId('nearby-visibility-toggle').getAttribute('aria-checked'), 'false', 'the reloaded switch remembers Nearby off');
+  console.log('PASS Nearby remembered opt-out: reload stays silent and hidden');
   await b.getByTestId('nearby-visibility-toggle').click();
-  await until(() => count(1, 'presence_announce') === 3, 'opting back in must announce');
+  await until(() => count(1, 'presence_announce') === 3, 'turning Nearby back on must announce');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
-  console.log('PASS Nearby re-opt-in: same open socket announces again and B reappears on A');
+  console.log('PASS Nearby re-enable: same open socket announces again and B reappears on A');
   const visibility = b.getByTestId('nearby-visibility-toggle');
   await b.clock.pauseAt(Date.now() + 100);
   const tap = () => visibility.click();

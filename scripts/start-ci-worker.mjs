@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 
 mkdirSync('audit', { recursive: true });
@@ -31,10 +31,46 @@ if (process.argv.includes('--restart')) {
   }
   for (let i = 0; i < 30 && await health(); i++) await delay(1000);
   if (await health()) throw new Error('Previous CI Worker did not stop');
+  // Health dying is not the process dying: a SIGTERMed worker goes on
+  // flushing sqlite WAL for seconds after it stops answering. Spawning the
+  // next worker — or wiping the persist directory — while the old one still
+  // holds the database files locks both with SQLITE_BUSY. Wait for the pid
+  // itself to be gone before touching anything it owned.
+  if (pid) {
+    const alive = () => {
+      try { process.kill(pid, 0); return true; }
+      catch { return false; }
+    };
+    for (let i = 0; i < 30 && alive(); i++) await delay(500);
+    if (alive()) throw new Error('Previous CI Worker process did not exit');
+  }
 }
+// Durable Object storage is sqlite files on disk, keyed by the persist
+// directory — and wrangler's default is one shared tree for every worker on
+// this checkout, so concurrent shards fight over the same database file and
+// die with SQLITE_BUSY. Keying by port is not enough either: a SIGTERMed
+// worker goes on flushing WAL after it stops answering, and its replacement
+// would open the same files while the old process still holds them.
+// A generation-unique directory makes sharing impossible by construction —
+// the dying worker keeps its own files until it closes them (unlinking open
+// files is safe on Linux), the new one never touches them. Older generations
+// are swept best-effort; every start is the fresh volatile state the gates
+// are documented to get.
+const persistDir = `audit/persist-${PORT}-${process.pid}-${Date.now()}`;
+mkdirSync(persistDir, { recursive: true });
+try {
+  for (const entry of readdirSync('audit')) {
+    if (entry.startsWith(`persist-${PORT}-`) && entry !== persistDir.slice('audit/'.length)) {
+      rmSync(`audit/${entry}`, { recursive: true, force: true });
+    }
+  }
+  // Generations of OTHER ports are fair game too once they are days old —
+  // but a same-run shard may still be using them, so only same-port sweep above.
+} catch { /* audit unreadable — the fresh dir still stands */ }
 const log = openSync('audit/worker.log', 'a');
 const child = spawn(process.execPath, [
   'node_modules/wrangler/bin/wrangler.js', 'dev', '--config', 'worker/wrangler.toml', '--local', '--ip', '127.0.0.1', '--port', PORT,
+  '--persist-to', persistDir,
   '--var', 'ALLOWED_ORIGINS:http://localhost:3311',
   // Browser gates exercise the real grace-expiry eviction path, but a 60s
   // wait per run is not a gate anyone can afford. Production wrangler.toml
@@ -44,7 +80,10 @@ const child = spawn(process.execPath, [
 ], { detached: true, windowsHide: true, stdio: ['ignore', log, log], env: { ...process.env, WRANGLER_SEND_METRICS: 'false' } });
 writeFileSync(pidPath, String(child.pid));
 child.unref();
-for (let i = 0; i < 60; i++) {
+// Cold miniflare under parallel shard load can take over a minute to answer
+// the first health probe — every shard boots its own worker at the same
+// moment and they compile the workerd bundle concurrently.
+for (let i = 0; i < 150; i++) {
   if (await health()) {
     console.log(`PASS local signaling Worker ready on http://localhost:${PORT}`);
     process.exit(0);

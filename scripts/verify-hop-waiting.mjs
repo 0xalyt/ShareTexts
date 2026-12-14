@@ -17,6 +17,7 @@
  *   BASE_URL=http://localhost:3010 node scripts/verify-hop-waiting.mjs
  */
 import { launchBrowser, resolveEngine, gotoPage } from './lib.mjs';
+import { DESKTOP_PROFILE, PHONE_PROFILE, blockProductionWorker } from './lib/browser-fixtures.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const SLOW = 240_000;
@@ -67,15 +68,14 @@ async function countdownSeconds(page) {
 const browser = await launchBrowser();
 try {
   const mkCtx = (mobile = false) => browser.newContext(mobile
-    ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en' }
-    : { viewport: { width: 1280, height: 860 }, locale: 'en' });
+    ? PHONE_PROFILE
+    : DESKTOP_PROFILE);
   const ctxA = await mkCtx();
   const ctxB = await mkCtx(true);
   for (const c of [ctxA, ctxB]) {
     c.setDefaultTimeout(60_000);
     c.setDefaultNavigationTimeout(SLOW);
-    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+    await blockProductionWorker(c, { hostOnly: true });
   }
 
   /* ── 1. the wait is honest about time, and the way out is visible ─────── */
@@ -162,8 +162,7 @@ try {
   for (const c of [ctxC, ctxD]) {
     c.setDefaultTimeout(60_000);
     c.setDefaultNavigationTimeout(SLOW);
-    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+    await blockProductionWorker(c, { hostOnly: true });
   }
   const C = await ctxC.newPage();
   const D = await ctxD.newPage();

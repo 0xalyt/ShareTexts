@@ -72,9 +72,11 @@ try {
   const B = await connect(); // invitee
   const devA = uuid(), devB = uuid();
 
-  const annA = await emitAck(A, 'presence_announce', { deviceId: devA, name: 'Windows PC' });
+  const trustAnnounceA = { salt: '1'.repeat(32), tag: 'a'.repeat(43) };
+  const trustAnnounceB = { salt: '2'.repeat(32), tag: 'b'.repeat(43) };
+  const annA = await emitAck(A, 'presence_announce', { deviceId: devA, name: 'Windows PC', trust: trustAnnounceA });
   check('announce A ok', annA.success === true && /^[0-9a-f]{32}$/.test(annA.token || ''));
-  const annB = await emitAck(B, 'presence_announce', { deviceId: devB, name: 'iPhone' });
+  const annB = await emitAck(B, 'presence_announce', { deviceId: devB, name: 'iPhone', trust: trustAnnounceB });
   check('announce B ok', annB.success === true && annB.token !== annA.token);
 
   const list1 = await waitEvent(A, 'presence_list');
@@ -85,7 +87,24 @@ try {
   // model) — the fields the client's DeviceArt and "Windows PC · Chrome"
   // rows render. The old id+name-only expectation predated rich presence and
   // could never pass against the shipped server.
-  check('list entries carry the rich-presence fields', (list1?.devices || []).every(d => Object.keys(d).sort().join(',') === 'browser,id,kind,model,name'), Object.keys(list1?.devices?.[0] || {}).sort().join(','));
+  check('list entries carry the rich-presence fields', (list1?.devices || []).every(d => Object.keys(d).sort().join(',') === 'browser,id,kind,model,name,trust'), Object.keys(list1?.devices?.[0] || {}).sort().join(','));
+  const listedA = (list1?.devices || []).find(d => d.name === 'Windows PC');
+  const listedB = (list1?.devices || []).find(d => d.name === 'iPhone');
+  check('list forwards exact rotating trust recognition tags',
+    JSON.stringify(listedA?.trust) === JSON.stringify(trustAnnounceA) && JSON.stringify(listedB?.trust) === JSON.stringify(trustAnnounceB),
+    (list1?.devices || []).map(d => d.trust || null));
+
+  // Reciprocal discovery: a hidden observer must not receive the presence
+  // list. Visibility is the consent boundary in both directions.
+  const hidden = await connect();
+  const hiddenLists = [];
+  hidden.on('presence_list', payload => hiddenLists.push(payload));
+  check('hidden observer withdrawal is acknowledged', (await emitAck(hidden, 'presence_withdraw')).success === true);
+  hiddenLists.length = 0;
+  const probe = await connect();
+  await emitAck(probe, 'presence_announce', { deviceId: uuid(), name: 'Reciprocal probe' });
+  await waitMs(1200);
+  check('hidden observer receives no presence list', hiddenLists.length === 0, hiddenLists.length);
 
   // Names render as plain text: control chars and angle brackets must be
   // stripped server-side before they ever reach another browser.
@@ -100,21 +119,25 @@ try {
   console.log('\n— invite / accept / decline —');
   const tokenA = annA.token, tokenB = annB.token;
   const invB = waitEvent(B, 'presence_invitation');
-  const invRes = await emitAck(A, 'presence_invite', { deviceId: tokenB });
+  const trustInvite = { key: 'k'.repeat(88), challenge: '3'.repeat(32), peerTag: 'p'.repeat(43), proof: 's'.repeat(88), automatic: true };
+  const invRes = await emitAck(A, 'presence_invite', { deviceId: tokenB, trust: trustInvite });
   check('invite delivered with server nonce', invRes.success === true && typeof invRes.nonce === 'string' && /^[0-9a-f]{32}$/.test(invRes.nonce));
   check('invite acknowledgement carries the bounded answer window', invRes.expiresIn === 30_000, invRes.expiresIn);
   const gotB = await invB;
   check('invitee receives invitation with sanitized name', gotB?.from === tokenA && gotB?.name === 'Windows PC', gotB);
   check('invitation carries the same server nonce', gotB?.nonce === invRes.nonce);
   check('invitation carries the bounded answer window', gotB?.expiresIn === 30_000, gotB?.expiresIn);
+  check('invitation forwards exact inviter trust material', JSON.stringify(gotB?.trust) === JSON.stringify(trustInvite), gotB?.trust || null);
 
   // Invitee creates a room, answers accept with credentials.
   const acceptedRoom = await emitBare(B, 'create_room');
   const ackA = waitEvent(A, 'presence_invite_result');
-  const ans = await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, nonce: gotB.nonce, roomId: acceptedRoom.roomId, secret: acceptedRoom.secret });
+  const trustResult = { key: 'r'.repeat(88), proof: 'v'.repeat(88) };
+  const ans = await emitAck(B, 'presence_invite_result', { to: tokenA, accepted: true, nonce: gotB.nonce, roomId: acceptedRoom.roomId, secret: acceptedRoom.secret, trust: trustResult });
   check('invite_result accepted ok', ans.success === true);
   const gotA = await ackA;
   check('inviter receives accept + room credentials', gotA?.accepted === true && gotA?.roomId === acceptedRoom.roomId && gotA?.secret === acceptedRoom.secret, gotA);
+  check('answer forwards exact invitee trust material', JSON.stringify(gotA?.trust) === JSON.stringify(trustResult), gotA?.trust || null);
   check('credentials are a REAL room (join_with_link works)', (await emitAck(A, 'join_with_link', { roomId: acceptedRoom.roomId, secret: gotA.secret })).success === true);
 
   // Decline path.
@@ -125,9 +148,53 @@ try {
   await emitAck(A, 'presence_invite', { deviceId: annD.token });
   const gotD = await invD;
   const ackD = waitEvent(A, 'presence_invite_result');
-  const declineAck = await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD?.nonce });
+  const declineTrust = { key: 'd'.repeat(88), proof: 'u'.repeat(88), untrusted: true };
+  const declineAck = await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD?.nonce, trust: declineTrust });
   check('decline answer is acknowledged', declineAck.success === true, declineAck);
-  check('decline relayed', (await ackD)?.accepted === false);
+  const gotDecline = await ackD;
+  check('decline relayed', gotDecline?.accepted === false);
+  check('decline forwards exact untrusted recovery marker', JSON.stringify(gotDecline?.trust) === JSON.stringify(declineTrust), gotDecline?.trust || null);
+
+  /* ============ CANCELLATION ============= */
+  // Closing the sender's waiting UI is not merely local state: while the
+  // offer is still unanswered, cancellation must consume it atomically and
+  // tell the invitee to close the request. Once an answer consumed the offer
+  // first, the answer wins — the race is linearizable instead of stranding
+  // one side in a room.
+  const invCancel = waitEvent(D, 'presence_invitation');
+  const cancelOffer = await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotCancel = await invCancel;
+  check('cancellation fixture invitation delivered', cancelOffer.success === true && gotCancel?.nonce === cancelOffer.nonce, gotCancel);
+  const cancelAtInviter = waitEvent(A, 'presence_invite_cancelled');
+  const cancelAtInvitee = waitEvent(D, 'presence_invite_cancelled');
+  const cancelAck = await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: gotCancel?.nonce });
+  check('pending invitation cancellation is acknowledged', cancelAck.success === true, cancelAck);
+  check('cancellation reaches the inviter with its nonce', (await cancelAtInviter)?.nonce === gotCancel?.nonce);
+  check('cancellation reaches the invitee with its nonce', (await cancelAtInvitee)?.nonce === gotCancel?.nonce);
+  check('a cancelled invitation cannot be accepted later',
+    (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotCancel?.nonce })).success === false);
+  check('a cancellation cannot be replayed',
+    (await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: gotCancel?.nonce })).success === false);
+
+  const invWrongNonce = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotWrongNonce = await invWrongNonce;
+  check('a wrong nonce cannot cancel the live invitation',
+    (await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: uuid().replace(/-/g, '') })).success === false);
+  const wrongNonceAnswer = waitEvent(A, 'presence_invite_result');
+  check('the invitation survives a wrong-nonce cancellation',
+    (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotWrongNonce?.nonce })).success === true);
+  check('the surviving answer is relayed after wrong-nonce cancellation', (await wrongNonceAnswer)?.accepted === false);
+
+  const invRace = waitEvent(D, 'presence_invitation');
+  await emitAck(A, 'presence_invite', { deviceId: annD.token });
+  const gotRace = await invRace;
+  const raceResult = waitEvent(A, 'presence_invite_result');
+  check('answer-before-cancel consumes the invitation',
+    (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotRace?.nonce })).success === true);
+  check('cancellation after consumption loses the race',
+    (await emitAck(A, 'presence_invite_cancel', { deviceId: annD.token, nonce: gotRace?.nonce })).success === false);
+  check('the consumed answer still reaches the inviter', (await raceResult)?.accepted === false);
 
   /* ============ FORGERY / REPLAY REGRESSION ============ */
   // The red-team heatmap high finding: results used to be accepted from any
@@ -153,10 +220,31 @@ try {
   const invD3 = waitEvent(D, 'presence_invitation');
   await emitAck(A, 'presence_invite', { deviceId: annD.token });
   const gotD3 = await invD3;
+  const withdrawnAnswer = waitEvent(A, 'presence_invite_result');
   D.emit('presence_withdraw');
+  const gotWithdrawnAnswer = await withdrawnAnswer;
+  check('invitee withdrawal notifies the inviter with the exact nonce',
+    gotWithdrawnAnswer?.accepted === false && gotWithdrawnAnswer?.nonce === gotD3?.nonce,
+    gotWithdrawnAnswer);
   await waitMs(100);
   await emitAck(D, 'presence_announce', { deviceId: devD, name: 'MacBook' });
   check('withdrawal invalidates outstanding invitation', (await emitAck(D, 'presence_invite_result', { to: tokenA, accepted: false, nonce: gotD3?.nonce })).success === false);
+
+  const I = await connect();
+  await emitAck(I, 'presence_announce', { deviceId: uuid(), name: 'Leaving inviter' });
+  const invD4 = waitEvent(D, 'presence_invitation');
+  const leavingInvite = await emitAck(I, 'presence_invite', { deviceId: annD.token });
+  const gotD4 = await invD4;
+  check('inviter-withdrawal fixture invitation delivered', leavingInvite.success === true && gotD4?.nonce === leavingInvite.nonce, gotD4);
+  const withdrawnCancel = waitEvent(D, 'presence_invite_cancelled');
+  I.emit('presence_withdraw');
+  const gotWithdrawnCancel = await withdrawnCancel;
+  check('inviter withdrawal closes the invitee request with the exact nonce',
+    gotWithdrawnCancel?.from === gotD4?.from && gotWithdrawnCancel?.to === annD.token && gotWithdrawnCancel?.nonce === gotD4?.nonce,
+    gotWithdrawnCancel);
+  check('inviter withdrawal invalidates the outstanding invitation',
+    (await emitAck(D, 'presence_invite_result', { to: gotD4?.from, accepted: false, nonce: gotD4?.nonce })).success === false);
+  I.disconnect();
 
   /* ================= VALIDATION ================= */
   console.log('\n— payload validation —');
@@ -217,7 +305,7 @@ try {
   const listF = await waitEvent(A, 'presence_list', 3000);
   check('live entries survive a sweep cycle', (listF?.devices || []).some(d => d.name === 'Windows PC'));
 
-  A.disconnect(); B.disconnect(); C.disconnect(); D.disconnect(); E2.disconnect(); creator.disconnect(); joiner.disconnect(); G.disconnect();
+  A.disconnect(); B.disconnect(); C.disconnect(); D.disconnect(); E2.disconnect(); creator.disconnect(); joiner.disconnect(); G.disconnect(); hidden.disconnect(); probe.disconnect();
 } catch (e) {
   failed++;
   console.error('TEST ERROR:', e);

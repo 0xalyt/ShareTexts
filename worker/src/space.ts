@@ -75,6 +75,20 @@ const SPACE_CHUNK_BYTES = 1024 * 1024;        // matches Circle's sealed-chunk s
  *  item-count limit below, 500 maximum-size text items nearly fill it. R2
  *  object bytes are not DO isolate/storage pressure and stay governed by R2. */
 const SPACE_CONTENT_BYTES_MAX = 256 * 1024 * 1024;
+// Upload leases are borrowed slots, not permanent residents. A lease with no
+// upload activity for a day is abandoned by any honest measure — real direct
+// uploads begin seconds after init, and multipart part writes refresh the
+// timestamp — so the sweeper can reclaim it. Without this, 500 zero-byte
+// inits bricked a space for its entire lifetime at near-zero attacker cost.
+const SPACE_UPLOAD_LEASE_TTL_MS = 24 * 60 * 60 * 1000;
+/** The sweeper bounds how long a squat lasts; these bound how much damage a
+ *  fresh flood can do inside that window. 64 concurrent leases is far above
+ *  any honest batch (uploads complete one by one) yet caps crowd-out at an
+ *  eighth of the item budget; the byte lane makes big-file floods
+ *  self-limiting even when every lease is fresh. Counted by scanning the
+ *  lease rows inside the init transaction — no counters that can drift. */
+const SPACE_MAX_CONCURRENT_LEASES = 64;
+const SPACE_MAX_LEASE_BYTES = 512 * 1024 * 1024;
 /** Logical item rows, including unfinished uploads. Product batches are
  *  commonly ~20 files; 500 leaves weeks of ordinary notes/photos in a 30-day
  *  space while bounding per-row metadata that a byte counter cannot see. */
@@ -404,6 +418,7 @@ export class Space extends DurableObject<Env> {
       if (path === '/items/file/part' && method === 'PUT') return await this.handlePartUpload(authorizedRequest, participantId);
       if (path === '/items/file/complete' && method === 'POST') return await this.handleFileComplete(authorizedRequest, participantId, now);
       if (path === '/items/file/abort' && method === 'POST') return await this.handleFileAbort(authorizedRequest, participantId);
+      if (path === '/leases' && method === 'GET') return await this.handleListLeases(authorizedRequest, participantId);
       if (path === '/items/file/status' && method === 'GET') return await this.handleFileStatus(url, participantId);
       if (/^\/items\/[0-9a-f-]+\/download$/.test(path) && method === 'GET') return await this.handleDownload(path, now);
       if (/^\/items\/[0-9a-f-]+$/.test(path) && method === 'DELETE') return await this.handleDelete(path, authorizedRequest, participantId);
@@ -1167,6 +1182,7 @@ export class Space extends DurableObject<Env> {
   }
 
   private async handleFileInit(request: Request, participantId: string, now: number): Promise<Response> {
+    await this.sweepUploadLeases(now);
     const parsed = await readJsonCapped<{ name?: unknown; mime?: unknown; size?: unknown; sha256?: unknown }>(request, 8192);
     if (!parsed.ok) return json({ error: parsed.reason === 'too_large' ? 'That request is too large.' : 'Bad request' }, parsed.reason === 'too_large' ? 413 : 400);
     const body = parsed.value;
@@ -1206,6 +1222,12 @@ export class Space extends DurableObject<Env> {
           const textbytes = (await this.ctx.storage.get<number>('acct:textbytes')) ?? 0;
           if (filebytes + textbytes + size > SPACE_CONTENT_BYTES_MAX) return 'bytes' as const;
         }
+        const pressure = await this.leasePressure();
+        if (pressure.count >= SPACE_MAX_CONCURRENT_LEASES) return 'leases' as const;
+        // The byte lane bounds the backlog, never the individual upload: a
+        // single honest large file must always be able to start, so the cap
+        // refuses new leases only once the pile already in flight is huge.
+        if (pressure.bytes >= SPACE_MAX_LEASE_BYTES) return 'leasebytes' as const;
         await this.ctx.storage.put('pending:' + itemId, meta);
         await this.ctx.storage.put('acct:items', count + 1);
         return 'ok' as const;
@@ -1215,6 +1237,9 @@ export class Space extends DurableObject<Env> {
         return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
       }
       if (staged === 'bytes') return json({ error: this.contentFullError() }, 413);
+      if (staged === 'leases' || staged === 'leasebytes') {
+        return json({ error: 'Too many uploads are still in progress in this space. Wait for one to finish, then try again.' }, 429);
+      }
       return json({ itemId, mode: 'direct' as const, item: meta });
     }
     if (!this.env.SPACE_BUCKET) {
@@ -1242,6 +1267,11 @@ export class Space extends DurableObject<Env> {
     const staged = await this.ctx.storage.transaction(async () => {
       const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
       if (count >= SPACE_ITEMS_MAX) return 'items' as const;
+      const pressure = await this.leasePressure();
+      if (pressure.count >= SPACE_MAX_CONCURRENT_LEASES) return 'leases' as const;
+      // Same backlog-only rule as the direct path: one honest large file
+      // always starts; the cap bites when the in-flight pile is already huge.
+      if (pressure.bytes >= SPACE_MAX_LEASE_BYTES) return 'leasebytes' as const;
       await this.ctx.storage.put('upload:' + itemId, state);
       await this.ctx.storage.put('acct:items', count + 1);
       return 'ok' as const;
@@ -1249,6 +1279,9 @@ export class Space extends DurableObject<Env> {
     if (staged !== 'ok') {
       try { await mpu.abort(); } catch { /* never started usefully */ }
       await this.releaseQuotaLease(space.spaceId, itemId);
+      if (staged === 'leases' || staged === 'leasebytes') {
+        return json({ error: 'Too many uploads are still in progress in this space. Wait for one to finish, then try again.' }, 429);
+      }
       return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
     }
     const partCount = Math.ceil(size / partSize);
@@ -1297,6 +1330,70 @@ export class Space extends DurableObject<Env> {
    *  sweep but before the lease disappears. Keeping the lease write, chunk
    *  deletion, byte reversal, and item-count release in one transaction makes
    *  abort a single serialization point instead. */
+  /** Count and weigh every unfinished upload lease by scanning the rows
+   *  themselves. A scan can never drift the way a maintained counter can —
+   *  the worst a bug can do is cost one extra read pass per init, never
+   *  permanently lost capacity. Lease rows are few (capped below), so the
+   *  scan stays cheap. */
+  private async leasePressure(): Promise<{ count: number; bytes: number }> {
+    let count = 0;
+    let bytes = 0;
+    for (const prefix of ['pending:', 'upload:'] as const) {
+      let cursor: string | undefined;
+      for (;;) {
+        const rows = await this.ctx.storage.list<{ size?: number }>({ prefix, limit: 100, startAfter: cursor });
+        if (rows.size === 0) break;
+        for (const [key, row] of rows) {
+          cursor = key;
+          count++;
+          bytes += Number(row?.size) || 0;
+        }
+        if (rows.size < 100) break;
+      }
+    }
+    return { count, bytes };
+  }
+
+  /** Reclaim upload leases that have been silent past SPACE_UPLOAD_LEASE_TTL_MS.
+   *  Runs lazily on every file-init (the abuse vector cleans itself) and in the
+   *  space alarm, so an idle space still sheds dead leases. For R2 multipart
+   *  rows the remote session is aborted first — same proof-of-cleanup contract
+   *  as the user-driven abort path; when the abort cannot prove cleanup the
+   *  lease survives for the next pass instead of leaking billable parts. */
+  private async sweepUploadLeases(now: number): Promise<void> {
+    const expired: string[] = [];
+    for (const prefix of ['pending:', 'upload:'] as const) {
+      let cursor: string | undefined;
+      for (;;) {
+        const rows = await this.ctx.storage.list<{ createdAt?: number }>({ prefix, limit: 64, startAfter: cursor });
+        if (rows.size === 0) break;
+        for (const [key, row] of rows) {
+          cursor = key;
+          if (row && typeof row.createdAt === 'number' && now - row.createdAt > SPACE_UPLOAD_LEASE_TTL_MS) {
+            expired.push(key.slice(prefix.length));
+          }
+        }
+        if (rows.size < 64) break;
+      }
+    }
+    for (const itemId of new Set(expired)) {
+      const state = await this.ctx.storage.get<MultipartState>('upload:' + itemId);
+      if (state && this.env.SPACE_BUCKET) {
+        try {
+          const key = `spaces/${this.space!.spaceId}/${itemId}/object`;
+          await this.env.SPACE_BUCKET.resumeMultipartUpload(key, state.uploadId).abort();
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          if (!/nosuchupload|not found|does not exist|no such upload/i.test(message)) {
+            log('sweeper: multipart abort failed; lease retained', itemId, message);
+            continue;
+          }
+        }
+      }
+      await this.closeUploadLease(itemId);
+    }
+  }
+
   private async closeUploadLease(itemId: string): Promise<{ hadLease: boolean; nextBytes: number | null; holdQuota: boolean }> {
     await this.ensureAccounting();
     const outcome = await this.ctx.storage.transaction(async () => {
@@ -1788,6 +1885,10 @@ export class Space extends DurableObject<Env> {
         current.parts[partNumber] = part.etag;
         if (!current.partBytes) current.partBytes = {};
         current.partBytes[partNumber] = newPartBytes;
+        // Lease liveness: a part landing is upload activity, so the lease's
+        // timestamp moves with it. The sweeper only reclaims leases that
+        // have been silent — an upload making progress is never swept.
+        current.createdAt = this.nowMs();
         await this.ctx.storage.put('upload:' + itemId, current);
         return { leased: true, priorPartBytes, uploadedParts: Object.keys(current.parts).length };
       });
@@ -1902,12 +2003,55 @@ export class Space extends DurableObject<Env> {
     }
   }
 
+  /** The creator acts through the manage key in v1 spaces and through their
+   *  device identity in v2 — either way this is the one override that lets
+   *  them reclaim slots from leases they do not own. */
+  private async isCreatorRequest(request: Request, participantId: string): Promise<boolean> {
+    if (!this.space) return false;
+    if (this.space.credentialV === SPACE_CREDENTIAL_V2) return participantId === this.space.creatorId;
+    return this.isManageCred(await sha256Hex(bearerOf(request)));
+  }
+
+  /** In-flight leases are invisible in the item list by design — they are
+   *  not content yet. But invisibility must not mean ungovernable: the
+   *  creator can always see what is squatting in their space, metadata only. */
+  private async handleListLeases(request: Request, participantId: string): Promise<Response> {
+    if (!(await this.isCreatorRequest(request, participantId))) {
+      return json({ error: 'Only the space creator can list unfinished uploads.' }, 403);
+    }
+    const leases: { itemId: string; name: string; size: number; addedByName: string; createdAt: number; kind: 'direct' | 'multipart' }[] = [];
+    for (const prefix of ['pending:', 'upload:'] as const) {
+      let cursor: string | undefined;
+      for (;;) {
+        const rows = await this.ctx.storage.list<{ size?: number; name?: string; addedByName?: string; createdAt?: number }>({ prefix, limit: 100, startAfter: cursor });
+        if (rows.size === 0) break;
+        for (const [key, row] of rows) {
+          cursor = key;
+          if (!row) continue;
+          leases.push({
+            itemId: key.slice(prefix.length),
+            name: typeof row.name === 'string' ? row.name : 'file',
+            size: Number(row.size) || 0,
+            addedByName: typeof row.addedByName === 'string' ? row.addedByName : 'A device',
+            createdAt: Number(row.createdAt) || 0,
+            kind: prefix === 'upload:' ? 'multipart' : 'direct',
+          });
+        }
+        if (rows.size < 100) break;
+      }
+    }
+    leases.sort((a, b) => a.createdAt - b.createdAt);
+    return json({ leases });
+  }
+
   private async handleFileAbort(request: Request, participantId: string): Promise<Response> {
     const itemId = new URL(request.url).searchParams.get('itemId') || '';
     const state = await this.ctx.storage.get<MultipartState>('upload:' + itemId);
     const pending = await this.ctx.storage.get<ItemMeta>('pending:' + itemId);
     const owner = state?.addedBy ?? pending?.addedBy;
-    if (!owner || owner !== participantId) return json({ error: 'Unknown upload.' }, 404);
+    if (!owner || (owner !== participantId && !(await this.isCreatorRequest(request, participantId)))) {
+      return json({ error: 'Unknown upload.' }, 404);
+    }
     if (state && this.env.SPACE_BUCKET) {
       try {
         const key = `spaces/${(await this.loadSpace())!.spaceId}/${itemId}/object`;
@@ -2303,6 +2447,11 @@ export class Space extends DurableObject<Env> {
         await this.sendReminder();
         s.reminderSent = true;
         await this.saveSpace();
+      }
+      try {
+        await this.sweepUploadLeases(now);
+      } catch (e) {
+        log('lease sweep failed; next alarm retries', e instanceof Error ? e.message : e);
       }
       await this.ctx.storage.setAlarm(s.reminderSent ? s.expiresAt : Math.min(s.reminderAt, s.expiresAt));
       return;

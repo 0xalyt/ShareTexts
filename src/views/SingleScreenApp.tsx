@@ -18,6 +18,7 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy,
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
+import { expectsPresenceVisibleOnLanding } from '../lib/nearbyVisibility';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
 import { diag } from '../lib/diag';
@@ -88,6 +89,7 @@ import { storedRoomWasLinked, storedRoomIsStale, wasRoomCelebrated, markRoomCele
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/errors';
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
+const TransportStrip = lazy(() => import('../components/TransportStrip').then(m => ({ default: m.TransportStrip })));
 // Reassurance copy, shortcuts and the grouped footer are below the first
 // screen; they load one frame after the usable hero instead of sharing its
 // critical parse/evaluation budget.
@@ -104,7 +106,6 @@ const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').t
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
-const IncomingFileOffer = lazy(() => import('../components/IncomingFileOffer').then(m => ({ default: m.IncomingFileOffer })));
 const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
@@ -136,7 +137,7 @@ const HopSheet = lazy(() => import('../components/hop/HopSheet').then(m => ({ de
 // the sheets statically dragged the WHOLE view (10.7 KB gzip) into the entry.
 const SpaceCreateSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceCreateSheet })));
 const SpaceJoinSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceJoinSheet })));
-import { recentSpaces } from '../lib/space/api';
+import { recentSpaces } from '../lib/space/recent';
 import { Bar } from '../components/SkeletonScreen';
 import { remainingShort as remainingShortOf } from '../lib/space/time';
 import { generateTOTP } from '../lib/totp';
@@ -227,7 +228,7 @@ function useIsDesktopLayout() {
 /* ------------------------------------------------------------------ */
 export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initialSpaceSheet?: 'create' | 'join'; initialSpaceCode?: string } = {}) {
   const { loadStoredSession } = useRoomRuntime();
-  const { hasMultiple } = useRoomList();
+  const { rooms: workspaceRooms, hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
   const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
@@ -245,6 +246,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // for the few pairing effects below; it is never a second derivation.
   const partnerLinkHealthy = roomConnection.state === 'live';
   const [panelMode, setPanelMode] = useState<PanelMode>(() => {
+    // In-app SPA return: if this room's SessionProvider is already live
+    // (because RoomWorkspaceProvider stayed mounted across /docs, /about,
+    // /space, etc.), paint the room on frame 1 with zero landing flash.
+    if (partnerLinkHealthy || (session.roomId && session.messages.length > 0)) return 'connected';
     // REFRESH HONESTY: the stored session is the truth about where this
     // device was. Deriving the first panel from it (instead of always
     // starting on 'idle' and letting the sync effect cascade
@@ -264,6 +269,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [isCreating, setIsCreating] = useState(false);
   useEffect(() => {
     if (panelMode === 'sending' && session.secret) productEvent('product.code_shown');
+    void import('../lib/insights').then(m => m.noteInsightStage(panelMode)).catch(() => {});
   }, [panelMode, session.secret]);
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
@@ -300,6 +306,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
   const [nearbyHomeHost, setNearbyHomeHost] = useState<HTMLDivElement | null>(null);
+  const [nearbySuggestHost, setNearbySuggestHost] = useState<HTMLDivElement | null>(null);
+  // The portal host is empty for its first commit. Reserve the height the
+  // automatic/hidden Nearby card will occupy so the hero does not move when
+  // the portal arrives; once populated, the card itself owns the height.
+  const nearbyHomeInitiallyVisible = React.useMemo(() => expectsPresenceVisibleOnLanding(), []);
   const openNearbySheet = useCallback(() => setNearbySheet(true), []);
   const closeNearbySheet = useCallback(() => setNearbySheet(false), []);
   // Hop: a `#hop=` link (a scanned code) or text from the OS share sheet
@@ -386,6 +397,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [showQRScan, setShowQRScan] = useState(false);
   const returnToCodeRef = useRef(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  useEffect(() => {
+    if (joinError) void import('../lib/insights').then(m => m.noteInsightAction('code_error')).catch(() => {});
+  }, [joinError]);
+  useEffect(() => {
+    if (nearbySheet) void import('../lib/insights').then(m => m.noteInsightAction('nearby')).catch(() => {});
+  }, [nearbySheet]);
+  useEffect(() => {
+    if (spaceSheet) void import('../lib/insights').then(m => m.noteInsightAction('space')).catch(() => {});
+  }, [spaceSheet]);
+  useEffect(() => {
+    if (hopSheet) void import('../lib/insights').then(m => m.noteInsightAction('hop')).catch(() => {});
+  }, [hopSheet]);
   const [isJoining, setIsJoining] = useState(false);
   // ACCEPTED BEAT: the server said yes — hold the code capsule green for a
   // moment before the connecting panel takes over. The delay is the
@@ -430,7 +453,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const settingsMounted = useMountedAfterFirstOpen(showSettings);
   const savedMounted = useMountedAfterFirstOpen(showSaved);
   const spaceFlowMounted = useMountedAfterFirstOpen(spaceSheet !== null);
-  const incomingOfferMounted = useMountedAfterFirstOpen(panelMode !== 'idle' || Boolean(session.roomId));
   const quickShareIncomingMounted = useMountedAfterDelay(1200);
   const openCommandBar = useCallback(() => {
     setSpaceSheet(null);
@@ -445,6 +467,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setConfirmDisconnect(false);
     setCmdOpen(true);
   }, []);
+  // The ⌘K/Ctrl+K listener must live HERE, not inside the palette: the
+  // palette mounts lazily on first open, so a hotkey listener inside it can
+  // never fire the first time — the shortcut was dead until someone opened
+  // the palette with the mouse, which is exactly backwards. Palettes capture
+  // the chord even while typing (GitHub/Slack grammar); it never conflicts
+  // with text entry.
+  useEffect(() => {
+    const onHotkey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (cmdOpen) setCmdOpen(false);
+        else openCommandBar();
+      }
+    };
+    window.addEventListener('keydown', onHotkey);
+    return () => window.removeEventListener('keydown', onHotkey);
+  }, [cmdOpen, openCommandBar]);
   const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
@@ -665,13 +704,29 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
   }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
 
-  /* --- tab status light (pill favicon + live title, room UI only) ---
+  /* --- tab status light (pill favicon + live title, room UI + active transfers) ---
      `connected` panel = the room UI is on screen. Landing, pairing and
-     connecting screens keep the pristine tab identity. */
+     connecting screens keep the pristine tab identity unless a workspace
+     transfer is actively running. */
   const roomViewMounted = panelMode === 'connected';
+  const activeWorkspaceTransfer = workspaceRooms.find(r => r.active && r.transfer)?.transfer
+    ?? workspaceRooms.find(r => (r.transfer?.pending ?? 0) > 0)?.transfer
+    ?? null;
+  const activeTransferRef = useRef(activeWorkspaceTransfer);
+  activeTransferRef.current = activeWorkspaceTransfer;
   useEffect(() => {
     setRoomBadgeActive(roomViewMounted);
-    return () => setRoomBadgeActive(false); // unmount → exact landing restore
+    return () => {
+      setRoomBadgeActive(false);
+      updateRoomBadge({
+        inRoomView: false,
+        connected: false,
+        connecting: false,
+        partnerName: null,
+        unread: 0,
+        transfer: activeTransferRef.current,
+      });
+    };
   }, [roomViewMounted]);
   useEffect(() => {
     updateRoomBadge({
@@ -682,8 +737,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       connecting: session.roomId !== null && roomConnection.state !== 'live' && roomConnection.state !== 'offline-terminal' && roomConnection.state !== 'idle',
       partnerName: session.partnerName,
       unread: 0, // future: unread count when the tab is hidden
+      transfer: activeWorkspaceTransfer,
     });
-  }, [roomViewMounted, partnerLinkHealthy, roomConnection.state, session.partnerName, session.roomId]);
+  }, [roomViewMounted, partnerLinkHealthy, roomConnection.state, session.partnerName, session.roomId, activeWorkspaceTransfer]);
 
   // The QR overlay is a pairing tool — the moment the partner is actually
   // connected it has done its job. Close it automatically so the user never
@@ -1521,7 +1577,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <p className="landing-lede order-2">
                 {t('home.subtitle')}
               </p>
-              <div ref={setNearbyHomeHost} className="order-3 mt-6 min-h-32 w-full max-w-[480px] self-center" data-testid="home-nearby-host" />
+              <div ref={setNearbySuggestHost} className="order-3 mt-4 w-full max-w-[480px] self-center empty:hidden" data-testid="nearby-suggest-slot" />
+              <div ref={setNearbyHomeHost} className={cn('order-3 mt-6 w-full max-w-[480px] self-center', nearbyHomeInitiallyVisible ? 'empty:min-h-[179px]' : 'empty:min-h-32')} data-testid="home-nearby-host" />
               <div className="landing-actions order-4 grid w-full grid-cols-2 gap-3">
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain
@@ -1556,6 +1613,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <div className="landing-hero-film st-hide-landscape order-7 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
+              {/* Credibility in the wordmark manner: the real transport
+                  stack as quiet marks, after the film, never competing with
+                  the actions. It links to the docs where every mark is
+                  spelled out with its RFC. */}
+              <Suspense fallback={<div className="st-hide-landscape order-8 min-h-[44px] w-full max-w-[480px] self-center" aria-hidden />}>
+                <TransportStrip className="st-hide-landscape order-8 w-full max-w-[480px] self-center" />
+              </Suspense>
               {/* Stale re-entry: a disconnected room from hours ago is NOT
                   this visit's room — the user chooses. "Resume handoff"
                   re-enters with its history; "Start new" is right beside it,
@@ -2012,6 +2076,19 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </span>
                 </button>
                 <div className="h-px bg-apple-divider/50 dark:bg-white/[0.07]" aria-hidden />
+                {/* The trust sentence, in plain language, where the desktop
+                    room can actually read it: the embedded room has no
+                    details sheet, so the rail carries the same words the
+                    sheet carries on mobile. Same row template as the actions
+                    above, but quiet — information, not a control. */}
+                <div className="w-full flex items-center gap-3 px-1 py-3" data-testid="rail-trust-note">
+                  <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-black/[0.055] text-apple-ink-muted dark:bg-white/[0.07] dark:text-white/65">
+                    <ShieldCheck className="w-4 h-4" aria-hidden />
+                  </span>
+                  <span className="flex flex-col min-w-0 flex-1">
+                    <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 leading-snug">{t('details.encryptedNote')}</span>
+                  </span>
+                </div>
               </div>
               {/* A quiet action; the confirmation sheet protects the room. */}
               <button type="button" onClick={() => setConfirmDisconnect(true)} data-testid="end-session" className="press mt-3 min-h-11 px-3 text-[13px] text-apple-ink-muted hover:text-status-danger dark:text-white/60">{t('common.disconnect')}</button>
@@ -2631,7 +2708,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         )}
       </AnimatePresence>
       {/* Settings — theme, language, saved items, stay connected, reconnection. */}
-      {incomingOfferMounted && <Suspense fallback={null}><IncomingFileOffer /></Suspense>}
       {quickShareIncomingMounted && <Suspense fallback={null}><QuickShareIncoming /></Suspense>}
       {settingsMounted && (
       <Suspense fallback={null}>
@@ -2709,7 +2785,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
             <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />

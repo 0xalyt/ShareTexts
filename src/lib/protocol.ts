@@ -11,8 +11,11 @@
  *                   rooms live for hours and expire server-side
  *   - identity    — the room secret issued by the server after a successful
  *                   join is the ONLY credential; device names are cosmetic
- *   - encryption  — E2E: both peers derive an AES-GCM key from the room
- *                   secret (WebCrypto), so the relay never sees plaintext
+ *   - encryption  — encrypted in transit: both peers derive an AES-256-GCM key
+ *                   from the room secret (WebCrypto). Direct WebRTC legs never
+ *                   expose bytes to the server; the signaling server holds the
+ *                   room secret so rooms are not claimed as end-to-end encrypted
+ *                   (see docs/PROTOCOL.md and docs/claims.md)
  *   - transfer    — a chunked envelope over the data channel, ordered and
  *                   reassembled by transferId; binary files use a compact
  *                   binary variant of the same envelope
