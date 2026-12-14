@@ -1180,6 +1180,9 @@ const ar: Dict = {
   "quickshare.copyText": "نسخ النص",
   "quickshare.senderUnknown": "جهاز قريب",
 
+  "notify.sentTitle": "تم إرسال الملف",
+  "notify.receivedTitle": "تم استلام الملف",
+  "notify.failedTitle": "توقف النقل",
 };
 
 export default ar;

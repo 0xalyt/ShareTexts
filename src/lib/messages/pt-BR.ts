@@ -1181,6 +1181,9 @@ const pt: Dict = {
   "quickshare.copyText": "Copiar texto",
   "quickshare.senderUnknown": "Um dispositivo próximo",
 
+  "notify.sentTitle": "Arquivo enviado",
+  "notify.receivedTitle": "Arquivo recebido",
+  "notify.failedTitle": "Transferência interrompida",
 };
 
 export default pt;

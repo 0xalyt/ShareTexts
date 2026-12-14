@@ -486,6 +486,9 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'viewer.keyboardHint': '鍵盤：加號放大，減號縮小，方向鍵移動影像，R 鍵重置。',
   'msg.noPreview': '檔案已保留 — 沒有可用預覽',
 
+  "notify.sentTitle": "檔案已傳送",
+  "notify.receivedTitle": "檔案已接收",
+  "notify.failedTitle": "傳輸已中斷",
 };
 
 export default zhHant;

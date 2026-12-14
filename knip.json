@@ -20,6 +20,7 @@
         "worker/test/measure-entry.ts",
         "scripts/verify-entry-graph.mjs",
                 "scripts/verify-background-speed.mjs",
+                "scripts/verify-transfer-notify.mjs",
         "scripts/verify-first-transfer.mjs",
         "scripts/verify-frozen-recovery.mjs",
         "scripts/verify-frozen-file-offer.mjs",

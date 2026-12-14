@@ -1180,6 +1180,9 @@ const zh: Dict = {
   "quickshare.copyText": "复制文本",
   "quickshare.senderUnknown": "附近的设备",
 
+  "notify.sentTitle": "文件已发送",
+  "notify.receivedTitle": "文件已接收",
+  "notify.failedTitle": "传输已中断",
 };
 
 export default zh;

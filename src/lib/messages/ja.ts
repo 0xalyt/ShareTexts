@@ -1180,6 +1180,9 @@ const ja: Dict = {
   "quickshare.copyText": "テキストをコピー",
   "quickshare.senderUnknown": "近くのデバイス",
 
+  "notify.sentTitle": "ファイルを送信しました",
+  "notify.receivedTitle": "ファイルを受信しました",
+  "notify.failedTitle": "転送が中断されました",
 };
 
 export default ja;

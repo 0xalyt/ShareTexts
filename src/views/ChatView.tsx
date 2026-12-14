@@ -159,6 +159,20 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     if (clean) setDeviceName(clean);
     setEditingName(false);
   };
+  // Completion notifications: the listener is lazy and module-singleton; the
+  // latest `t` wins so a language switch rewrites future notifications. The
+  // receiver-side wire never learns file names, so the listener resolves them
+  // here — through a render-time ref, never a stale closure.
+  const notifyMessagesRef = useRef(session.messages);
+  notifyMessagesRef.current = session.messages;
+  useEffect(() => {
+    const resolveName = (transferId: string | undefined) => transferId
+      ? notifyMessagesRef.current.find(message => message.attachment?.id === transferId)?.attachment?.name
+      : undefined;
+    void import('../lib/transferNotify')
+      .then(({ initTransferNotifications }) => initTransferNotifications(t, resolveName))
+      .catch(() => undefined);
+  }, [t]);
   useEffect(() => {
     const pasteShortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'v' || hasOpenLayer()) return;

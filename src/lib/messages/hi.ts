@@ -1180,6 +1180,9 @@ const hi: Dict = {
   "quickshare.copyText": "टेक्स्ट कॉपी करें",
   "quickshare.senderUnknown": "पास का एक डिवाइस",
 
+  "notify.sentTitle": "फ़ाइल भेजी गई",
+  "notify.receivedTitle": "फ़ाइल मिली",
+  "notify.failedTitle": "ट्रांसफ़र रुक गया",
 };
 
 export default hi;

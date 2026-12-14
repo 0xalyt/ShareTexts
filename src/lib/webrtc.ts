@@ -24,6 +24,7 @@ import {
   type TransferCancelReason,
 } from './transferShared';
 import { fileSendSlots, globalSendSlots } from './transferSlots';
+import { emitTransferNotice, maybeRequestNotificationPermission } from './transferNotify';
 import { getDeviceNameOverride } from './deviceNameOverride';
 
 export {
@@ -2184,6 +2185,7 @@ export class PeerManager {
         transfer.updatedAt = Date.now();
         scheduleOpfsSweep(opfs);
         diag('transfer.received_complete', true, transferId.slice(0, 8));
+        emitTransferNotice('received', undefined, transferId);
         this.onFileComplete?.(transferId, file);
       } catch (e) {
         // Leave every bitmap bit intact. A duplicate/retransmitted final chunk
@@ -2424,6 +2426,7 @@ export class PeerManager {
             const blob = new Blob(transfer.chunks);
             rememberCompletedReceive(transferId, transfer.total);
             partialReceives.delete(transferId);
+            emitTransferNotice('received', undefined, transferId);
             if (this.onFileComplete) {
               this.onFileComplete(transferId, blob);
             }
@@ -2922,6 +2925,9 @@ export class PeerManager {
     const signal = controller.signal;
     const cancellation = () => signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
     try {
+    // The first send is the moment the permission's purpose is obvious — ask
+    // inside the gesture's activation window, once ever, never as a nag.
+    maybeRequestNotificationPermission();
     const key = await this.waitForCrypto();
     if (signal.aborted) throw cancellation();
     if (this.destroyed) throw new TransferInterruptedError();
@@ -3156,6 +3162,7 @@ export class PeerManager {
       if (await this.supportsFileAcks()) await this.queryFileProgress(transferId, signal, numChunks);
       if (signal.aborted) throw cancellation();
       diag('transfer.complete', true, file.name);
+      emitTransferNotice('sent', file.name);
       finishTransferRecord(transferId, 'sent', file.size, 'ok', {
         transport: transferTransport,
         finalDepth: pipelineDepth,

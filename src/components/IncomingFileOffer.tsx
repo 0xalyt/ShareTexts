@@ -95,7 +95,7 @@ export function IncomingFileOffer() {
         </div>
         <div className="flex shrink-0 gap-3 pt-4">
           <button ref={decline} type="button" data-testid="incoming-file-decline" onClick={() => offer.respond(false)} className="min-h-12 flex-1 rounded-full bg-apple-parchment px-4 text-[14px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dark:bg-white/[0.08] dark:text-white">{t('nearby.decline')}</button>
-          <button type="button" data-testid="incoming-file-accept" onClick={() => offer.respond(true)} className="min-h-12 flex-1 rounded-full bg-apple-ink px-4 text-[14px] font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dark:bg-white dark:text-night-900">{t('offer.accept')}</button>
+          <button type="button" data-testid="incoming-file-accept" onClick={() => { void import('../lib/transferNotify').then(({ maybeRequestNotificationPermission }) => maybeRequestNotificationPermission()).catch(() => undefined); offer.respond(true); }} className="min-h-12 flex-1 rounded-full bg-apple-ink px-4 text-[14px] font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dark:bg-white dark:text-night-900">{t('offer.accept')}</button>
         </div>
       </div>}
     </Sheet>

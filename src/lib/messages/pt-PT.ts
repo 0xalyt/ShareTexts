@@ -400,6 +400,9 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'viewer.keyboardHint': 'Teclado: o sinal de mais aproxima, o de menos afasta, as teclas de seta movem a imagem e a tecla R repõe a vista.',
   'msg.noPreview': 'Ficheiro guardado — sem pré-visualização disponível',
 
+  "notify.sentTitle": "Ficheiro enviado",
+  "notify.receivedTitle": "Ficheiro recebido",
+  "notify.failedTitle": "Transferência interrompida",
 };
 
 export default ptPT;

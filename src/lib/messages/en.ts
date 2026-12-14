@@ -1216,6 +1216,9 @@ const en = {
   "quickshare.failed": "This Quick Share transfer did not complete.",
   "quickshare.copyText": "Copy text",
   "quickshare.senderUnknown": "A nearby device",
+  "notify.sentTitle": "File sent",
+  "notify.receivedTitle": "File received",
+  "notify.failedTitle": "Transfer interrupted",
 };
 
 export default en;
