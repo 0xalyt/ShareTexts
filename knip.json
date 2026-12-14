@@ -55,7 +55,20 @@
         "scripts/verify-polish-audit.mjs",
         "scripts/verify-transfer-honesty.mjs",
         "scripts/verify-value-copy.mjs",
-        "scripts/verify-overlay-machine.mjs"
+        "scripts/verify-gates-parallel.mjs",
+        "scripts/verify-abuse-budgets.mjs",
+        "scripts/verify-deferred-socket.mjs",
+        "scripts/verify-device-recovery.mjs",
+        "scripts/verify-device-tabs.mjs",
+        "scripts/verify-invitation.mjs",
+        "scripts/verify-network-reconnect.mjs",
+        "scripts/verify-overlay-machine.mjs",
+        "scripts/verify-relay-protocol.mjs",
+        "scripts/verify-room-groups.mjs",
+        "scripts/verify-room-workspace-state.mjs",
+        "scripts/verify-server-presence.mjs",
+        "scripts/verify-space-v2-client.mjs",
+        "scripts/verify-worker.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",
