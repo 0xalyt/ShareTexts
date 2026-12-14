@@ -1,15 +1,15 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
  * DraggableImage — a received image you can DRAG OUT of the browser.
  *
- * Uses the DataTransferItem-based native file drag (Chromium + Safari):
- * on dragstart we stash the File in dataTransfer.items at position 0 and
- * remove the fallback text/data entries, so the drop target receives a real
- * file with its original name — drop it into a file manager, chat app, or
- * Photoshop. The ref carries the blob across the dragstart event's async
- * boundary (dataTransfer.items is unreadable after the handler returns,
- * but the item's own Promise callback can still access it).
+ * Uses the DataTransferItem-based native file drag (Chromium + Safari).
+ * The drag data store is writable ONLY while the dragstart handler itself
+ * runs — anything added after it returns (inside a fetch .then, however
+ * fast) silently never reaches the drop target. So the File is prepared
+ * the moment the image arrives, before any drag can begin, and dragstart
+ * only stashes what is already in hand. Until preparation finishes the
+ * drag still carries the name/URL string fallbacks.
  */
 export function DraggableImage({
   src,
@@ -27,36 +27,40 @@ export function DraggableImage({
   onError?: () => void;
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null);
+  const fileRef = useRef<File | null>(null);
   const [dragState, setDragState] = useState<'idle' | 'dragging'>('idle');
+
+  // Prepare the draggable File as soon as the bytes exist — before any
+  // drag can start. The drag store's read/write window is the dragstart
+  // dispatch alone, so this fetch can never live inside the handler.
+  useEffect(() => {
+    let dead = false;
+    fileRef.current = null;
+    fetch(src)
+      .then((res) => res.blob())
+      .then((blob) => {
+        if (dead) return;
+        const file = blob.type ? blob : new Blob([blob], { type: 'application/octet-stream' });
+        const ext = (blob.type.split('/')[1] || 'bin').split('+')[0];
+        const fileName = /\.[a-z0-9]{2,5}$/i.test(name) ? name : `${name}.${ext}`;
+        fileRef.current = 'name' in file ? (file as File) : new File([file], fileName, { type: file.type || 'application/octet-stream' });
+      })
+      .catch(() => { /* offline/dead blob — the string fallbacks still drag */ });
+    return () => { dead = true; };
+  }, [src, name]);
 
   const onDragStart = useCallback((e: React.DragEvent<HTMLImageElement>) => {
     const dt = e.dataTransfer;
     if (!dt) return;
-    const img = imgRef.current;
-    if (img) {
-      // Normal fetch path: we already hold the decoded bytes.
-      img.crossOrigin = 'anonymous';
-      fetch(img.src)
-        .then((res) => res.blob())
-        .then((blob) => {
-          const file = blob.type ? blob : new Blob([blob], { type: 'application/octet-stream' });
-          const ext = (blob.type.split('/')[1] || 'bin').split('+')[0];
-          const fileName = /\.[a-z0-9]{2,5}$/i.test(name) ? name : `${name}.${ext}`;
-          const f = 'name' in file ? (file as File) : new File([file], fileName, { type: file.type || 'application/octet-stream' });
-          try {
-            dt.items.add(f);
-            // Remove the auto-added text/plain / text/uri-list entries so
-            // drop targets see exactly ONE file payload.
-            for (let i = dt.items.length - 1; i >= 1; i--) {
-              if (dt.items[i].kind === 'string') dt.items.remove(i);
-            }
-          } catch { /* Firefox: items.add during dragstart throws — falls back to text drag */ }
-          dt.effectAllowed = 'copy';
-        })
-        .catch(() => { /* offline/dead blob — nothing to drag */ });
+    const ready = fileRef.current;
+    if (ready) {
+      try {
+        dt.items.add(ready);
+        // The file sits at position 0 and the string fallbacks ride after
+        // it — drop targets that take files take the file, the rest still
+        // get something meaningful.
+      } catch { /* Firefox: items.add during dragstart throws — falls back to text drag */ }
     }
-    // Keep the URL-string payload too: drop targets that don't support file
-    // drags (or Firefox) still get something meaningful.
     dt.setData('text/plain', name);
     dt.setData('text/uri-list', src);
     dt.effectAllowed = 'copy';
