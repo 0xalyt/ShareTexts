@@ -82,6 +82,33 @@ try {
   const stripAfter = await pb.locator('[data-testid="composer-reply-strip"]').count();
   out('reply strip clears after sending', stripAfter === 0);
 
+  // Zero-dive reply: hovering a bubble on a pointer device reveals the
+  // quick-reply button in the gutter — no menu dive — and clicking it arms
+  // the same composer strip the menu path does.
+  const quickTarget = pb.locator('[class~="group/msg"]').first();
+  await quickTarget.hover();
+  const quick = pb.locator('[data-testid="quick-reply"]').first();
+  // opacity is the honest visibility signal here: the gutter trigger is
+  // opacity-0 + pointer-events-none until the row hover reveals it, and
+  // Playwright's own visible check does not read opacity.
+  let quickVisible = false;
+  try {
+    await pb.waitForFunction(() => {
+      const el = document.querySelector('[data-testid="quick-reply"]');
+      return el && Number(getComputedStyle(el.closest('.message-reaction-trigger') ?? el).opacity) > 0.9;
+    }, null, { timeout: 4000 });
+    quickVisible = true;
+  } catch { /* below */ }
+  out('hover reveals zero-dive quick-reply', quickVisible);
+  if (quickVisible) {
+    await quick.click();
+    let quickStrip = false;
+    try { await pb.locator('[data-testid="composer-reply-strip"]').waitFor({ timeout: 5000 }); quickStrip = true; } catch { /* below */ }
+    out('quick-reply arms the composer strip', quickStrip);
+    await pb.getByTestId('composer-reply-cancel').click().catch(() => {});
+    await pb.waitForTimeout(300);
+  }
+
   // ArrowUp in an empty composer opens the newest own message's editor.
   await pb.getByTestId('composer').click();
   await pb.keyboard.press('ArrowUp');
