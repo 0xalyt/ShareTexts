@@ -197,10 +197,19 @@ export function SettingsOverlay({
     return () => cancelAnimationFrame(raf);
   }, [languageOpen, open]);
 
-  const commitName = useCallback(() => {
+  const commitName = useCallback((viaKeyboard = false) => {
     const next = draftName.trim().slice(0, 40);
     if (next && next !== session.deviceName) setDeviceName(next);
     setEditingName(false);
+    // Committing with Enter unmounts the input mid-trap: focus would drop to
+    // <body> while the sheet stays open. Hand it to the row the input stood
+    // in for — the same back-path rule the language column follows. Blur
+    // commits leave focus wherever the user sent it.
+    if (viaKeyboard) {
+      requestAnimationFrame(() => {
+        columnRef.current?.querySelector<HTMLElement>('[data-testid="settings-device-name"]')?.focus();
+      });
+    }
   }, [draftName, session.deviceName, setDeviceName]);
 
   const languageLabel = auto ? t('settings.languageAutomatic') : LANGS.find((l) => l.code === lang)?.native ?? 'English';
@@ -298,7 +307,7 @@ export function SettingsOverlay({
                           onChange={(e) => setDraftName(e.target.value)}
                           onBlur={commitName}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitName();
+                            if (e.key === 'Enter') commitName(true);
                             if (e.key === 'Escape') setEditingName(false);
                           }}
                           maxLength={40}

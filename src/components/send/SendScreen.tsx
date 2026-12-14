@@ -70,6 +70,7 @@ export function SendScreen({
 
   const [justCopied, setJustCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyButtonRef = useRef<HTMLButtonElement>(null);
   const handleCopy = useCallback(() => {
     onCopyCode();
     setJustCopied(true);
@@ -166,6 +167,17 @@ export function SendScreen({
   }, [remaining]);
 
   /* Screen readers hear the digits separately, in two groups of three. */
+  // Receive lands the keyboard user on digit 1; Send used to strand them on
+  // <body> — the first Tab restarted at the top of the document, outside the
+  // screen they just opened. Once the code exists (the button undoes its own
+  // disabled state), move focus to the copy action — unless the user already
+  // took focus somewhere themselves.
+  useEffect(() => {
+    if (!code || expired) return;
+    if (document.activeElement !== document.body) return;
+    copyButtonRef.current?.focus({ preventScroll: true });
+  }, [code, expired]);
+
   const spokenCode = code ? `${code.slice(0, 3).split('').join(' ')}, ${code.slice(3).split('').join(' ')}` : '';
 
   const body = (
@@ -175,12 +187,13 @@ export function SendScreen({
       id={`send-panel-${segment}`}
       aria-labelledby={`send-segments-tab-${segment}`}
       tabIndex={0}
-      className="animate-[st-fade-in_180ms_var(--st-ease-move)_both] focus-visible:outline-none"
+      className="animate-[st-fade-in_180ms_var(--st-ease-move)_both] rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--st-ink)]/25"
     >
       {/* ── Code ─────────────────────────────────────────────────────── */}
       {segment === 'code' && (
         <div>
           <button
+            ref={copyButtonRef}
             type="button"
             onClick={handleCopy}
             disabled={!code || expired}
