@@ -81,6 +81,14 @@ const SPACE_CONTENT_BYTES_MAX = 256 * 1024 * 1024;
 // timestamp — so the sweeper can reclaim it. Without this, 500 zero-byte
 // inits bricked a space for its entire lifetime at near-zero attacker cost.
 const SPACE_UPLOAD_LEASE_TTL_MS = 24 * 60 * 60 * 1000;
+/** The sweeper bounds how long a squat lasts; these bound how much damage a
+ *  fresh flood can do inside that window. 64 concurrent leases is far above
+ *  any honest batch (uploads complete one by one) yet caps crowd-out at an
+ *  eighth of the item budget; the byte lane makes big-file floods
+ *  self-limiting even when every lease is fresh. Counted by scanning the
+ *  lease rows inside the init transaction — no counters that can drift. */
+const SPACE_MAX_CONCURRENT_LEASES = 64;
+const SPACE_MAX_LEASE_BYTES = 512 * 1024 * 1024;
 /** Logical item rows, including unfinished uploads. Product batches are
  *  commonly ~20 files; 500 leaves weeks of ordinary notes/photos in a 30-day
  *  space while bounding per-row metadata that a byte counter cannot see. */
@@ -1213,6 +1221,12 @@ export class Space extends DurableObject<Env> {
           const textbytes = (await this.ctx.storage.get<number>('acct:textbytes')) ?? 0;
           if (filebytes + textbytes + size > SPACE_CONTENT_BYTES_MAX) return 'bytes' as const;
         }
+        const pressure = await this.leasePressure();
+        if (pressure.count >= SPACE_MAX_CONCURRENT_LEASES) return 'leases' as const;
+        // The byte lane bounds the backlog, never the individual upload: a
+        // single honest large file must always be able to start, so the cap
+        // refuses new leases only once the pile already in flight is huge.
+        if (pressure.bytes >= SPACE_MAX_LEASE_BYTES) return 'leasebytes' as const;
         await this.ctx.storage.put('pending:' + itemId, meta);
         await this.ctx.storage.put('acct:items', count + 1);
         return 'ok' as const;
@@ -1222,6 +1236,9 @@ export class Space extends DurableObject<Env> {
         return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
       }
       if (staged === 'bytes') return json({ error: this.contentFullError() }, 413);
+      if (staged === 'leases' || staged === 'leasebytes') {
+        return json({ error: 'Too many uploads are still in progress in this space. Wait for one to finish, then try again.' }, 429);
+      }
       return json({ itemId, mode: 'direct' as const, item: meta });
     }
     if (!this.env.SPACE_BUCKET) {
@@ -1249,6 +1266,11 @@ export class Space extends DurableObject<Env> {
     const staged = await this.ctx.storage.transaction(async () => {
       const count = (await this.ctx.storage.get<number>('acct:items')) ?? 0;
       if (count >= SPACE_ITEMS_MAX) return 'items' as const;
+      const pressure = await this.leasePressure();
+      if (pressure.count >= SPACE_MAX_CONCURRENT_LEASES) return 'leases' as const;
+      // Same backlog-only rule as the direct path: one honest large file
+      // always starts; the cap bites when the in-flight pile is already huge.
+      if (pressure.bytes >= SPACE_MAX_LEASE_BYTES) return 'leasebytes' as const;
       await this.ctx.storage.put('upload:' + itemId, state);
       await this.ctx.storage.put('acct:items', count + 1);
       return 'ok' as const;
@@ -1256,6 +1278,9 @@ export class Space extends DurableObject<Env> {
     if (staged !== 'ok') {
       try { await mpu.abort(); } catch { /* never started usefully */ }
       await this.releaseQuotaLease(space.spaceId, itemId);
+      if (staged === 'leases' || staged === 'leasebytes') {
+        return json({ error: 'Too many uploads are still in progress in this space. Wait for one to finish, then try again.' }, 429);
+      }
       return json({ error: `This space already has ${SPACE_ITEMS_MAX} items. Remove something, then try again.` }, 409);
     }
     const partCount = Math.ceil(size / partSize);
@@ -1304,6 +1329,30 @@ export class Space extends DurableObject<Env> {
    *  sweep but before the lease disappears. Keeping the lease write, chunk
    *  deletion, byte reversal, and item-count release in one transaction makes
    *  abort a single serialization point instead. */
+  /** Count and weigh every unfinished upload lease by scanning the rows
+   *  themselves. A scan can never drift the way a maintained counter can —
+   *  the worst a bug can do is cost one extra read pass per init, never
+   *  permanently lost capacity. Lease rows are few (capped below), so the
+   *  scan stays cheap. */
+  private async leasePressure(): Promise<{ count: number; bytes: number }> {
+    let count = 0;
+    let bytes = 0;
+    for (const prefix of ['pending:', 'upload:'] as const) {
+      let cursor: string | undefined;
+      for (;;) {
+        const rows = await this.ctx.storage.list<{ size?: number }>({ prefix, limit: 100, startAfter: cursor });
+        if (rows.size === 0) break;
+        for (const [key, row] of rows) {
+          cursor = key;
+          count++;
+          bytes += Number(row?.size) || 0;
+        }
+        if (rows.size < 100) break;
+      }
+    }
+    return { count, bytes };
+  }
+
   /** Reclaim upload leases that have been silent past SPACE_UPLOAD_LEASE_TTL_MS.
    *  Runs lazily on every file-init (the abuse vector cleans itself) and in the
    *  space alarm, so an idle space still sheds dead leases. For R2 multipart

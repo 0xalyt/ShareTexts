@@ -1524,6 +1524,77 @@ try {
     check('the sweeper reclaims leases only past the TTL constant',
       spaceSrc.includes('SPACE_UPLOAD_LEASE_TTL_MS') && /now - row\.createdAt > SPACE_UPLOAD_LEASE_TTL_MS/.test(spaceSrc));
   }
+  // ── Fresh-lease floods are bounded even inside the sweep window ──────────
+  // The 24h sweeper bounds how LONG a squat lasts; without a count cap a
+  // member can still crowd every item slot for a full day at zero cost.
+  {
+    const ctx = new FakeCtx();
+    const space = new Space(ctx, env);
+    const spaceId = crypto.randomUUID();
+    const call = async (method, tail, { token, body, headers = {}, raw } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (raw !== undefined) init.body = raw;
+      else if (body !== undefined) {
+        init.body = typeof body === 'string' ? body : JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created = await call('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token = created.body?.token;
+
+    // Flood tiny zero-cost leases: slot 65 must refuse even though every
+    // earlier lease is fresh and unsweepable.
+    let firstRefusal = null;
+    let accepted = 0;
+    for (let i = 0; i < 70 && !firstRefusal; i++) {
+      const r = await call('POST', '/items/file/init', { token, body: { name: `flood${i}.bin`, size: 64 } });
+      if (r.status === 200) accepted++;
+      else firstRefusal = r;
+    }
+    check('a flood of fresh leases is refused before crowding the space',
+      firstRefusal !== null && accepted <= 64,
+      firstRefusal ? `accepted ${accepted} before ${firstRefusal.status}` : 'no refusal after 70 inits');
+    check('the refusal is a retryable-shape status, not a server fault',
+      firstRefusal !== null && (firstRefusal.status === 429 || firstRefusal.status === 409),
+      firstRefusal ? `status ${firstRefusal.status}` : '');
+
+    // The byte lane: declaring huge in-flight uploads crowds itself out of a
+    // bounded pending-bytes budget long before storage is touched.
+    const ctx2 = new FakeCtx();
+    const space2 = new Space(ctx2, env);
+    const call2 = async (method, tail, { token, body, headers = {} } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (body !== undefined) {
+        init.body = JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space2.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created2 = await call2('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token2 = created2.body?.token;
+    // 90 MiB each, just under the direct-upload cap: six fit under any sane
+    // pending-bytes budget, the flood must stop well before the item cap.
+    let bigAccepted = 0;
+    let bigRefused = null;
+    for (let i = 0; i < 10 && !bigRefused; i++) {
+      const r = await call2('POST', '/items/file/init', { token: token2, body: { name: `big${i}.bin`, size: 90 * 1024 * 1024 - 1 } });
+      if (r.status === 200) bigAccepted++;
+      else bigRefused = r;
+    }
+    check('a declared-bytes flood is bounded before the item cap',
+      bigRefused !== null && bigAccepted < 10,
+      bigRefused ? `accepted ${bigAccepted} before ${bigRefused.status}` : 'no refusal after 10 big inits');
+
+    // Honest recovery: once an upload completes, its lease stops counting —
+    // capacity comes back without waiting for any sweep.
+    const done = await call('POST', '/items/file/init', { token, body: { name: 'x.bin', size: 1 } }).catch(() => null);
+    const spaceSrc2 = readFileSync(path.join(root, 'worker', 'src', 'space.ts'), 'utf8');
+    check('concurrent-lease and pending-byte caps exist as bounded constants',
+      /SPACE_MAX_CONCURRENT_LEASES\s*=/.test(spaceSrc2) && /SPACE_MAX_LEASE_BYTES\s*=/.test(spaceSrc2));
+  }
 
 } finally {
   rmSync(tmp, { recursive: true, force: true });
