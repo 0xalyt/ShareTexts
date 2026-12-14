@@ -625,6 +625,7 @@ const pt: Dict = {
   'time.today': 'Hoje',
   'time.yesterday': 'Ontem',
   'composer.largePayload': 'Texto longo — vai chegar em partes',
+  "composer.tooLong": "Longo demais para uma mensagem (máx. {max}). Envie como arquivo.",
   'end.tapAgain': 'Toque de novo para desconectar',
   'end.release': 'Solte para desconectar',
   'select.title': 'Selecionar mensagens',

@@ -78,6 +78,7 @@ const GATES = [
   ['frozen-file-offer', 'verify-frozen-file-offer.mjs'],
   ['transfer-waiting', 'verify-transfer-waiting.mjs'],
   ['transfer-notify', 'verify-transfer-notify.mjs'],
+  ['long-text', 'verify-long-text.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],

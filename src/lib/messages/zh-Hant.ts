@@ -489,6 +489,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "notify.sentTitle": "檔案已傳送",
   "notify.receivedTitle": "檔案已接收",
   "notify.failedTitle": "傳輸已中斷",
+  "composer.tooLong": "超過一則訊息上限（最多 {max}）。請改用檔案傳送。",
 };
 
 export default zhHant;

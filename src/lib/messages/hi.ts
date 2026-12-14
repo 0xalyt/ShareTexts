@@ -1183,6 +1183,7 @@ const hi: Dict = {
   "notify.sentTitle": "फ़ाइल भेजी गई",
   "notify.receivedTitle": "फ़ाइल मिली",
   "notify.failedTitle": "ट्रांसफ़र रुक गया",
+  "composer.tooLong": "एक संदेश के लिए बहुत लंबा (अधिकतम {max})। इसे फ़ाइल की तरह भेजें।",
 };
 
 export default hi;

@@ -625,6 +625,7 @@ const de: Dict = {
   'time.today': 'Heute',
   'time.yesterday': 'Gestern',
   'composer.largePayload': 'Langer Text — kommt in mehreren Teilen an',
+  "composer.tooLong": "Zu lang für eine Nachricht (max. {max}). Als Datei senden.",
   'end.tapAgain': 'Zum Trennen erneut tippen',
   'end.release': 'Zum Trennen loslassen',
   'select.title': 'Nachrichten auswählen',

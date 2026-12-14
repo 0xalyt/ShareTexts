@@ -8,6 +8,18 @@
  *  life of a transfer; pacing adapts pipeline depth, never this grid. */
 export const CHUNK_SIZE = 128 * 1024;
 
+/** One text message, one budget, everywhere. The composer measures input
+ *  against this, the live lane and history sync validate against exactly the
+ *  same number — a text that is sendable is receivable is syncable, so no
+ *  message can ever vanish because it traveled a different path. 3 MiB of
+ *  UTF-8 is several novels in one bubble and still clears the outbox payload
+ *  cap with its envelope; anything larger is honestly a file's job. */
+export const MAX_TEXT_BYTES = 3 * 1024 * 1024;
+
+/** Exact UTF-8 byte length. The encoder is native and fast even for
+ *  multi-megabyte text; correctness beats cleverness at validation time. */
+
+
 export function chunkCountForSize(size: number): number {
   return Math.ceil(size / CHUNK_SIZE);
 }

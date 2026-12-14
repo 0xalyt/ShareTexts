@@ -19,7 +19,7 @@
 import { startTransition, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { SessionState, ChatMessage } from '../../types';
-import { CHUNK_SIZE, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, clearTransferState, type TransferCancelReason } from '../transferShared';
+import { CHUNK_SIZE, MAX_TEXT_BYTES, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, clearTransferState, type TransferCancelReason } from '../transferShared';
 import type { PeerManager } from '../webrtc';
 import { diag } from '../diag';
 import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
@@ -28,6 +28,9 @@ import { productEvent } from '../telemetry';
 import { noteCompletedItem } from '../completedItems';
 import { saveSendable, getSendable, deleteSendable, saveTransferState, deleteTransferState, saveReceivedFile, getReceivedFile, deleteReceivedFile, enqueueMessageOutbox, listMessageOutbox, writeMessageOutboxState, deleteMessageOutbox, sweepExpiredMessageOutbox, deleteMessageOutboxRoom, advanceMessageOutboxBase, rememberMessageInbox, getMessageInboxCursor, advanceMessageInboxCursor, sweepExpiredMessageInbox, deleteMessageInboxRoom } from '../transferStore';
 import { sanitizeFilename, sanitizeDeviceName } from '../utils';
+
+const persistBytesLostMsg = 'Could not persist the file bytes — a refresh will lose resume for this send';
+
 import { recordTransferBytes } from '../pairing';
 import { normalizePastedText } from '../textFidelity';
 import { sha256Hex } from './fileIntegrity';
@@ -788,7 +791,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     if (!raw || typeof raw !== 'object') return null;
     const r = raw as Record<string, unknown>;
     if (typeof r.id !== 'string' || !r.id || r.id.length > 80) return null;
-    if (typeof r.text !== 'string' || r.text.length > 200_000) return null;
+    if (typeof r.text !== 'string' || new Blob([r.text]).size > MAX_TEXT_BYTES) return null;
     if (typeof r.timestamp !== 'number' || !Number.isFinite(r.timestamp) || r.timestamp <= 0 || r.timestamp > Date.now() + 5 * 60_000) return null;
     const authorPid = typeof r.authorPid === 'string' && r.authorPid.length > 0 && r.authorPid.length <= 80 ? r.authorPid : undefined;
     const mine = !!authorPid && !!selfPid && authorPid === selfPid;
@@ -1641,7 +1644,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // proceeds either way, but a refresh can only resume what persisted.
       if (!persisted) {
         diag('transfer.sendable_unpersisted', false, attachment.id.slice(0, 8));
-        console.error('Could not persist the file bytes — a refresh will lose resume for this send', attachment.id);
+        console.error(persistBytesLostMsg, attachment.id);
       }
       if (generation !== runtimeGeneration.current) return;
     }
@@ -2255,7 +2258,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         // That trade must be observable, never swallowed.
         if (!ok) {
           diag('transfer.sendable_unpersisted', false, attachment!.id.slice(0, 8));
-          console.error('Could not persist the file bytes — a refresh will lose resume for this send', attachment!.id);
+          console.error(persistBytesLostMsg, attachment!.id);
         }
       });
       void saveTransferState({ transferId: attachment!.id, status: 'sending', ackedChunks: 0, totalChunks: chunkCountForSize(file.size) }).then(ok => {

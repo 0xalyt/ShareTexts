@@ -1183,6 +1183,7 @@ const zh: Dict = {
   "notify.sentTitle": "文件已发送",
   "notify.receivedTitle": "文件已接收",
   "notify.failedTitle": "传输已中断",
+  "composer.tooLong": "一条消息放不下（最多 {max}）。请改为发送文件。",
 };
 
 export default zh;

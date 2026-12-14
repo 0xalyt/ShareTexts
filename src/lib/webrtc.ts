@@ -2645,6 +2645,33 @@ export class PeerManager {
     try {
       const key = await this.waitForCrypto();
       const encrypted = await encryptText(JSON.stringify(payload), key);
+      // Oversized control payloads — a history-sync batch can carry one long
+      // text of up to MAX_TEXT_BYTES — fragment into the SAME chunk
+      // envelope the bulk lane uses. Reassembly is generic on every peer
+      // (one-chunk control has always routed through it), so this is a
+      // sender-side change only: the wire shape is unchanged, ordering and
+      // completion semantics are preserved at the reassembled message.
+      const numChunks = Math.ceil(encrypted.length / CHUNK_SIZE);
+      if (numChunks > 1) {
+        const bigId = crypto.randomUUID();
+        for (let seq = 0; seq < numChunks; seq++) {
+          const piece: TransferPayload = {
+            version: 1,
+            type: 'chunk',
+            transferId: bigId,
+            sequence: seq,
+            total: numChunks,
+            payload: encrypted.slice(seq * CHUNK_SIZE, (seq + 1) * CHUNK_SIZE),
+          };
+          const frame = JSON.stringify(piece);
+          let sent = false;
+          if (this.dc && this.dc.readyState === 'open') {
+            try { this.dc.send(frame); sent = true; } catch { /* relay below */ }
+          }
+          if (!sent) await this.sendRelay(frame);
+        }
+        return true;
+      }
       // Legacy/interop path: wrap in a one-chunk envelope on the bulk
       // channel (or relay) — peers on the previous build understand this.
       const packet: TransferPayload = {

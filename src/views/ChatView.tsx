@@ -11,6 +11,7 @@ import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
 import { RoomRail } from '../components/RoomRail';
 import { currentDeviceKind } from '../lib/deviceKind';
+import { MAX_TEXT_BYTES } from '../lib/transferShared';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
 import { OfflineBanner } from '../components/AnnouncementBar';
@@ -1179,6 +1180,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     e?.preventDefault();
     if (sendingRef.current || !draftReady) return;
     if (!inputText.trim() && attachments.length === 0) return;
+    if (inputOverTextBudget) {
+      // One message, one budget, everywhere. The wire, the outbox and history
+      // sync all enforce this same ceiling, so the honest thing is to say it
+      // here — a send that cannot arrive whole must never pretend it left.
+      setErrorMsg(t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) }));
+      return;
+    }
     if (!destinationExists) {
       // Nobody has ever joined this room — a send here could never belong
       // to anyone. Keep the draft silently; the composer's empty-room copy
@@ -1225,6 +1233,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   };
   const inputBytes = useMemo(() => new TextEncoder().encode(inputText).length, [inputText]);
   const isLargeInput = inputBytes > 50000;
+  const inputOverTextBudget = inputBytes > MAX_TEXT_BYTES;
   // Pre-send recognition: when the composer holds exactly one URL (trimmed),
   // the user sees the link chip BEFORE sending — "this will arrive as a
   // tappable link, not a text bubble" is answered while typing, in the same
@@ -1882,7 +1891,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {isLargeInput && (
                 <span className="text-apple-ink dark:text-white font-medium">{t('composer.largePayload')}</span>
               )}
-              <span className={cn('tnum', isLargeInput && 'font-medium')}>{formatBytes(inputBytes)}</span>
+              {inputOverTextBudget ? (
+                <span className="text-status-danger-ink dark:text-status-danger-ink-dark font-medium">{t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) })}</span>
+              ) : null}
+              <span className={cn('tnum', isLargeInput && 'font-medium', inputOverTextBudget && 'text-status-danger-ink dark:text-status-danger-ink-dark')}>{formatBytes(inputBytes)}</span>
             </div>
           )}
           <div className="relative">
@@ -2136,7 +2148,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 title: t('composer.title'),
               }}
               onSend={handleSend}
-              sendDisabled={!draftReady || !destinationExists || (!inputText.trim() && attachments.length === 0)}
+              sendDisabled={!draftReady || !destinationExists || inputOverTextBudget || (!inputText.trim() && attachments.length === 0)}
               sendLabel={t('composer.send')}
               sendTestId="send"
             />
