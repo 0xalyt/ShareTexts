@@ -605,8 +605,13 @@ allowedOrigins.add(`http://localhost:${PORT}`);
 allowedOrigins.add(`http://127.0.0.1:${PORT}`);
 
 // Rooms are deliberately long-lived so a session can be rejoined for hours.
-const ROOM_TTL = 12 * 60 * 60 * 1000;     // rooms idle-expire after 12 hours
-const ROOM_EMPTY_TTL = 4 * 60 * 60 * 1000; // rooms stay rejoinable 4h after both peers leave
+// These mirror the worker's canonical values (worker/src/room.ts) exactly:
+// the dev server exists to reproduce production behavior, and the two had
+// silently diverged (12h/4h here vs 5h/5h in production). If the worker
+// values change, these must change with them — the duplication is the cost
+// documented in the architect review until the backends unify.
+const ROOM_TTL = 5 * 60 * 60 * 1000;      // rooms idle-expire after 5 hours
+const ROOM_EMPTY_TTL = 5 * 60 * 60 * 1000; // rejoinable while within the idle window
 const RECONNECT_GRACE = 5 * 60 * 1000;    // must match connectionStateRecovery window
 
 function log(...parts: unknown[]) {
