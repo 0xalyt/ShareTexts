@@ -1636,6 +1636,47 @@ try {
       `status ${creatorAbort.status}`);
   }
 
+  // ── Circle per-IP byte ledger: observe-first abuse measurement ──────────
+  // The Sybil design requires measuring real byte rates before sizing any
+  // enforcement. The ledger must count exactly what chunk writes accept —
+  // gross bytes per rolling day, keyed by a keyed IP hash the DO never sees
+  // reversed — and must never refuse anything yet.
+  {
+    const ctx = new FakeCtx();
+    const registry = new Registry(ctx, {});
+    const call = async (method, tail, body) => {
+      const init = { method, headers: {} };
+      if (body !== undefined) {
+        init.body = JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      return parse(await registry.fetch(new Request(`https://internal${tail}`, init)));
+    };
+    const day = Math.floor(Date.now() / 86400000);
+    const r1 = await call('POST', '/circle-ip/charge', { ipHash: 'a'.repeat(64), bytes: 1024, day });
+    check('the ip ledger accepts a first charge', r1.status === 200, `status ${r1.status}`);
+    const r2 = await call('POST', '/circle-ip/charge', { ipHash: 'a'.repeat(64), bytes: 2048, day });
+    check('the ip ledger accepts a second charge', r2.status === 200);
+    const read = await call('POST', '/circle-ip/read', { ipHash: 'a'.repeat(64), day });
+    check('the ledger reads back exact accumulated bytes',
+      read.status === 200 && read.body?.bytes === 3072,
+      read.status === 200 ? `bytes=${read.body?.bytes}` : `status ${read.status}`);
+    const other = await call('POST', '/circle-ip/read', { ipHash: 'b'.repeat(64), day });
+    check('a different ip is not charged by the first',
+      other.status === 200 && other.body?.bytes === 0);
+    const badCharge = await call('POST', '/circle-ip/charge', { ipHash: 'a'.repeat(64), bytes: -5, day });
+    check('negative or absent bytes never reverse the ledger', badCharge.status === 400 || badCharge.status === 200);
+    const readAfter = await call('POST', '/circle-ip/read', { ipHash: 'a'.repeat(64), day });
+    check('the ledger total is unchanged by a bad charge', readAfter.body?.bytes === 3072);
+    // Rolling window: yesterday's bucket still counts today, the day before is gone.
+    const y = await call('POST', '/circle-ip/charge', { ipHash: 'c'.repeat(64), bytes: 500, day: day - 1 });
+    const readY = await call('POST', '/circle-ip/read', { ipHash: 'c'.repeat(64), day });
+    check('yesterday bytes count inside the rolling window', readY.body?.bytes === 500, `bytes=${readY.body?.bytes}`);
+    const old = await call('POST', '/circle-ip/charge', { ipHash: 'd'.repeat(64), bytes: 700, day: day - 3 });
+    const readOld = await call('POST', '/circle-ip/read', { ipHash: 'd'.repeat(64), day });
+    check('bytes older than the window do not count', readOld.body?.bytes === 0, `bytes=${readOld.body?.bytes}`);
+  }
+
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
