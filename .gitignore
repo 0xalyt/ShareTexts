@@ -14,6 +14,10 @@ coverage/
 agent/
 .claude/skills/
 skills-lock.json
+# Local coding-agent tool-pruning settings (e.g. Microsoft TokenEconomizer)
+.claude/settings.local.json
+.codex/config.toml
+.github/copilot/settings.local.json
 
 shots/
 
@@ -31,6 +35,7 @@ worker/.wrangler/
 
 # lifetime rooms counter (runtime state)
 .rooms-total.json
+.rooms-confirmed-total.json
 
 # stay-connected durability registry (runtime state)
 .stay-rooms.json

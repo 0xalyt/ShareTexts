@@ -12,7 +12,7 @@ ShareTexts (https://sharetexts.online/) sends text, links, images, video and fil
 5. `docs/craft-rules.md` and `docs/redesign/motion-policy.md`: existing house rules.
 
 ## Skills
-Free skills are installed in `.claude/skills/` (licences and sources in `.claude/skills/SOURCES.md`). Load the ones REFERENCES.md lists for your task and follow them.
+Free skills are installed in `.claude/skills/` (licences and sources in `.claude/skills/SOURCES.md`). Load the ones REFERENCES.md lists for your task and follow them. Use `.claude/skills/tokeneconomizer/SKILL.md` for ShareTexts' seeded micro-skills, tool/context pruning, and failure-loop discipline.
 
 ## Hard rules
 - Fix basics before adding anything: one primary action per screen, one radius scale with concentric nesting, aligned edges, 4px spacing steps, Allo only.

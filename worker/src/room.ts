@@ -171,10 +171,6 @@ interface RoomState {
   grace?: Record<string, number>;
   codeFails: number;
   codeFailReset: number;
-  /** Set once the room has EVER held two live peers — the honest "rooms
-   *  made" increment fired exactly then (see recomputeState). Persisted so
-   *  hibernation/redeploy can never re-increment the same pairing. */
-  countedConnected?: boolean;
   /** Stay Connected (server.ts parity): when either device opts in, the idle
    *  TTL no longer expires the room and the echo below keeps both badges
    *  honest. The promise is the USER's, so it survives their disconnect —
@@ -750,7 +746,6 @@ export class Room extends DurableObject<Env> {
     const r = this.room;
     if (!r) return;
     const live = await this.livePeers();
-    const wasConnected = r.state === 'CONNECTED';
     // A room with a REMEMBERED roster but no live sockets keeps the
     // rejoinable WAITING phase (empty-room tombstone); DISCONNECTED is only
     // reached once the roster itself has been emptied (grace evictions ran).
@@ -760,11 +755,6 @@ export class Room extends DurableObject<Env> {
     // deadline rather than inheriting the one this rejoin interrupted.
     if ((live.length > 0 || r.participants.length > 0) && r.stayExpiresAt) delete r.stayExpiresAt;
     await this.ctx.storage.put('room', r);
-    if (r.state === 'CONNECTED' && !wasConnected && !r.countedConnected) {
-      r.countedConnected = true;
-      await this.ctx.storage.put('room', r);
-      await this.metric('rooms.created');
-    }
   }
 
   /**
@@ -1192,9 +1182,10 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(this.room.expiresAt);
     await this.registerInRegistry(this.room);
     log('room created', roomId.slice(0, 8), 'WAITING');
-    // NOTE: rooms.created is NOT fired here. The tracker counts real
-    // multi-device connections — recomputeState fires it when the room first
-    // holds two live participants.
+    // Count each confirmed room creation once under its own lifetime metric
+    // (retries of a lost ack hit handleResume above; duplicate creates return
+    // ROOM_EXISTS; never mixed with legacy paired-room counts).
+    await this.metric('rooms.confirmed_created');
     await reportPresence(this.env, roomId, (await this.livePeers()).length);
     // createdAt anchors the pairing-code window (90s from room creation).
     this.ackOk(cid, id, {

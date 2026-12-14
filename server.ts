@@ -170,20 +170,20 @@ app.get('/health', (_req, res) => {
 });
 
 // Anonymous aggregate counters. `metrics` is in-memory and resets on
-// restart; `roomsCreatedTotal` is persisted to a tiny JSON file next to the
-// server so the landing page's "rooms made till now" tracker SURVIVES
-// restarts (the number only ever grows — it is a lifetime total).
+// restart; `roomsConfirmedCreatedTotal` is persisted to its own JSON file so
+// confirmed room creations survive restarts without converting legacy paired
+// totals from `.rooms-total.json`.
 const metrics: Record<string, number> = {};
-const ROOMS_TOTAL_FILE = path.join(process.cwd(), '.rooms-total.json');
-let roomsCreatedTotal = 0;
+const ROOMS_CONFIRMED_TOTAL_FILE = path.join(process.cwd(), '.rooms-confirmed-total.json');
+let roomsConfirmedCreatedTotal = 0;
 try {
-  roomsCreatedTotal = JSON.parse(readFileSync(ROOMS_TOTAL_FILE, 'utf8')).count || 0;
+  roomsConfirmedCreatedTotal = JSON.parse(readFileSync(ROOMS_CONFIRMED_TOTAL_FILE, 'utf8')).count || 0;
 } catch { /* first run — starts at 0 and grows from here */ }
 function count(name: string, delta = 1) {
   metrics[name] = (metrics[name] ?? 0) + delta;
-  if (name === 'rooms.created') {
-    roomsCreatedTotal += delta;
-    try { writeFileSync(ROOMS_TOTAL_FILE, JSON.stringify({ count: roomsCreatedTotal })); } catch { /* read-only fs — counter stays in memory */ }
+  if (name === 'rooms.confirmed_created') {
+    roomsConfirmedCreatedTotal += delta;
+    try { writeFileSync(ROOMS_CONFIRMED_TOTAL_FILE, JSON.stringify({ count: roomsConfirmedCreatedTotal })); } catch { /* read-only fs — counter stays in memory */ }
   }
 }
 
@@ -318,10 +318,9 @@ app.get('/stats', (_req, res) => {
     service: 'sharetext-signaling',
     generated_at: new Date().toISOString(),
     users: seated.size,
-    // Lifetime total, persisted across restarts — never resets to 0. The
-    // floor of 113 covers rooms created before lifetime tracking existed;
-    // every NEW room still increments past the floor.
-    roomsCreated: Math.max(roomsCreatedTotal, metrics['rooms.created'] ?? 0),
+    // Lifetime total of confirmed room creations, persisted across restarts.
+    // No floor, no seed, and never converted from legacy paired-room totals.
+    roomsCreated: Math.max(roomsConfirmedCreatedTotal, metrics['rooms.confirmed_created'] ?? 0),
     note: 'approximate live count of seated devices + total rooms ever created (lifetime, persisted)',
   });
 });
@@ -715,11 +714,6 @@ interface Room {
    *  explicitly closes it. Exempts the room from every TTL sweep — it only
    *  dies when a seated device emits close_room. */
   stayConnected?: boolean;
-  /** Set once the room has EVER held two live peers — the honest "rooms
-   *  made" increment fires exactly then (see countConnectedIfFirst), never
-   *  at room creation. Creator-alone rooms, refreshes, and abandoned
-   *  pairings must not inflate the public tracker. */
-  countedConnected?: boolean;
 }
 
 /** Internal abuse guard on room size — a resource policy, NOT a product cap:
@@ -819,22 +813,13 @@ function removeParticipant(room: Room, participantId: string): boolean {
   return true;
 }
 
-/** Fire the lifetime "rooms made" increment exactly when THIS room first
- *  holds two LIVE participants — a real multi-device connection. A seat held
- *  only by disconnect grace (its socket is gone) doesn't count: the devices
- *  must actually be connected at the same moment. Idempotent per room via
- *  countedConnected; reseat/recovery paths that re-add a participant to an
- *  already-counted room never re-increment. */
-function countConnectedIfFirst(room: Room) {
-  if (room.countedConnected) return;
-  const live = liveParticipants(room);
-  if (live.length < 2) return;
-  room.countedConnected = true;
-  count('rooms.created');
-  log('rooms-made incremented', room.id.slice(0, 8), `${live.length} live participants seated`);
-}
-
 const rooms = new Map<string, Room>();
+// Short-lived idempotency table for lost create_room ack retries: maps a
+// client invitation's opaque roomId to the server-minted room it created,
+// gated by sha256(clientSecret). Server-minted room IDs are never chosen by
+// the client, so closed /s/<code> short links cannot be reclaimed.
+const CREATE_RETRY_TTL_MS = 60 * 1000;
+const createRetryRooms = new Map<string, { roomId: string; secretHash: string; at: number }>();
 
 // --- Stay Connected durability ---------------------------------------------
 // A Stay Connected promise must survive a server restart/redeploy. The
@@ -1589,11 +1574,43 @@ io.on('connection', (socket) => {
     });
   };
 
-  safeOn('create_room', (payload: { pid?: unknown } | undefined, cb?: (...args: any[]) => void) => {
+  safeOn('create_room', (payload: { pid?: unknown; roomId?: unknown; secret?: unknown } | undefined, cb?: (...args: any[]) => void) => {
     const cbFn = typeof payload === 'function' ? payload : cb;
     if (typeof cbFn !== 'function') return;
     if (limited(ip, createAttempts, 20, 60 * 1000)) {
       return cbFn({ success: false, error: 'Too many sessions. Try again shortly.' });
+    }
+
+    const req = typeof payload === 'object' && payload !== null ? payload : undefined;
+    const reqRoomId = typeof req?.roomId === 'string' && /^[0-9a-f-]{36}$/i.test(req.roomId) ? req.roomId : null;
+    const reqSecret = typeof req?.secret === 'string' && /^[A-Z2-7]{16,64}$/i.test(req.secret) ? req.secret : null;
+    const pidRaw = req?.pid;
+    const selfId = typeof pidRaw === 'string' && /^[0-9a-f-]{36}$/i.test(pidRaw)
+      ? pidRaw
+      : crypto.randomUUID();
+
+    if (reqRoomId && reqSecret) {
+      const now = Date.now();
+      for (const [key, entry] of createRetryRooms) {
+        if (now - entry.at > CREATE_RETRY_TTL_MS || !rooms.has(entry.roomId)) createRetryRooms.delete(key);
+      }
+      const entry = createRetryRooms.get(reqRoomId);
+      if (entry && secretMatches(entry.secretHash, secretHash(reqSecret))) {
+        const existing = rooms.get(entry.roomId);
+        if (existing) {
+          // Idempotent retry of a lost create_room ack — re-seat via
+          // seatParticipant so any pending disconnect grace timer on the old
+          // socket is canceled, without double-counting rooms.confirmed_created.
+          const seatResult = seatParticipant(existing, socket.id, { id: selfId, name: 'Creator', platform: platformLabel });
+          if (seatResult === 'full') {
+            return cbFn({ success: false, error: 'This room is at its internal capacity. Please start a new session.' });
+          }
+          existing.lastActive = now;
+          socketRoomsById.set(existing.id, selfId);
+          socket.join(existing.id);
+          return cbFn({ success: true, roomId: existing.id, secret: existing.secret, createdAt: existing.codeAnchor, stayConnected: false, participantId: selfId, myParticipantId: selfId, roster: { participants: rosterList(existing), seq: existing.rosterSeq } });
+        }
+      }
     }
 
     const roomId = crypto.randomUUID();
@@ -1609,20 +1626,16 @@ io.on('connection', (socket) => {
       participants: new Map(),
       rosterSeq: 1,
     };
-    const pidRaw = (payload as { pid?: unknown })?.pid;
-    const selfId = typeof pidRaw === 'string' && /^[0-9a-f-]{36}$/i.test(pidRaw)
-      ? pidRaw
-      : crypto.randomUUID();
     room.participants.set(selfId, { id: selfId, socketId: socket.id, name: 'Creator', platform: platformLabel, joinedAt: room.createdAt });
     socketRoomsById.set(roomId, selfId);
     rooms.set(roomId, room);
+    if (reqRoomId && reqSecret) {
+      createRetryRooms.set(reqRoomId, { roomId, secretHash: secretHash(reqSecret), at: room.createdAt });
+    }
 
     socket.join(roomId);
     log('room created', roomId.slice(0, 8), 'by participant', selfId.slice(0, 8));
-    // NOTE: rooms.created is NOT fired here. The tracker counts real
-    // multi-device connections — countConnectedIfFirst fires it when a second
-    // live participant lands.
-    countConnectedIfFirst(room);
+    count('rooms.confirmed_created');
     // codeAnchor anchors the pairing-code window (90s from room creation,
     // re-anchored on refresh_code when the creator lands on the connect screen).
     cbFn({ success: true, roomId, secret, createdAt: room.codeAnchor, stayConnected: false, participantId: selfId, myParticipantId: selfId, roster: { participants: rosterList(room), seq: room.rosterSeq } });
@@ -1677,7 +1690,6 @@ io.on('connection', (socket) => {
       }
       matchedRoom.lastActive = Date.now();
       socket.join(matchedRoom.id);
-      countConnectedIfFirst(matchedRoom);
       socketRoomsById.set(matchedRoom.id, selfId);
 
       log('peer joined room', matchedRoom.id.slice(0, 8));
@@ -1723,7 +1735,6 @@ io.on('connection', (socket) => {
     }
     room.lastActive = Date.now();
     socket.join(roomId);
-    countConnectedIfFirst(room);
     socketRoomsById.set(roomId, selfId);
 
     // Existing members learn the new/returning member via a delta that also
@@ -1813,7 +1824,6 @@ io.on('connection', (socket) => {
     }
     room.lastActive = Date.now();
     socket.join(roomId);
-    countConnectedIfFirst(room);
     socketRoomsById.set(roomId, selfId);
 
     // Tell the other (live) members to re-establish WebRTC with us. A
@@ -2212,7 +2222,6 @@ io.on('connection', (socket) => {
           const seat = seatParticipant(room, socket.id, { id: pid || crypto.randomUUID(), name: 'Device', platform: 'desktop' });
           if (seat === 'full') continue;
           room.lastActive = Date.now();
-          countConnectedIfFirst(room);
           room.rosterSeq++;
           io.to(roomId).emit('peer_recovered', { peerId: pid || socket.id, roster: { participants: rosterList(room), seq: room.rosterSeq } });
         }

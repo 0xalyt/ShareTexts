@@ -60,26 +60,25 @@ export class Stats extends DurableObject<Env> {
     return json({ error: 'not found' }, 404);
   }
 
-  /** Lifetime rooms created, read from the Metrics DO at most once per
-   *  ROOMS_CREATED_TTL_MS. Prefers the durable lifetime counter (never rolls
-   *  off with the 48h metric buckets); falls back to the window total. The
-   *  cached copy lives in storage because an idle object is evicted between
-   *  polls. */
+  /** Lifetime confirmed rooms created, read from the Metrics DO at most once
+   *  per ROOMS_CREATED_TTL_MS. Uses a dedicated cache key and reads only the
+   *  confirmed-creations counter so legacy paired-room totals are never
+   *  converted or served as created counts. */
   private async roomsCreatedCount(): Promise<number> {
     const now = Date.now();
-    const cached = await this.ctx.storage.get<{ value: number; at: number }>('roomsCreated');
+    const cached = await this.ctx.storage.get<{ value: number; at: number }>('roomsConfirmedCreated');
     if (cached && now - cached.at < ROOMS_CREATED_TTL_MS) return cached.value;
     let value = cached?.value ?? 0;
     try {
       if (this.env.METRICS) {
         const res = await this.env.METRICS.get(this.env.METRICS.idFromName('metrics')).fetch(new Request('https://internal/metrics'));
         if (res.ok) {
-          const data = await res.json() as { totals?: Record<string, number>; lifetime_rooms_created?: number };
-          value = Math.max(data.lifetime_rooms_created ?? 0, data.totals?.['rooms.created'] ?? 0);
+          const data = await res.json() as { totals?: Record<string, number>; lifetime_rooms_confirmed_created?: number };
+          value = Math.max(data.lifetime_rooms_confirmed_created ?? 0, data.totals?.['rooms.confirmed_created'] ?? 0);
         }
       }
     } catch { /* keep the last known value */ }
-    await this.ctx.storage.put('roomsCreated', { value, at: now });
+    await this.ctx.storage.put('roomsConfirmedCreated', { value, at: now });
     return value;
   }
 
