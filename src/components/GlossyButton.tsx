@@ -39,6 +39,9 @@ interface GlossyButtonProps {
   className?: string;
   disabled?: boolean;
   onClick?: React.MouseEventHandler<HTMLButtonElement>;
+  onPointerEnter?: React.PointerEventHandler<HTMLButtonElement>;
+  onPointerDown?: React.PointerEventHandler<HTMLButtonElement>;
+  onFocus?: React.FocusEventHandler<HTMLButtonElement>;
   type?: 'button' | 'submit' | 'reset';
   'data-testid'?: string;
   'aria-label'?: string;
@@ -56,6 +59,9 @@ export function GlossyButton({
   className,
   disabled,
   onClick,
+  onPointerEnter,
+  onPointerDown,
+  onFocus,
   type = 'button',
   ...props
 }: GlossyButtonProps) {
@@ -64,7 +70,9 @@ export function GlossyButton({
       type={type}
       disabled={disabled}
       onClick={onClick}
-      onPointerDown={disabled ? undefined : hapticTap}
+      onPointerEnter={onPointerEnter}
+      onFocus={onFocus}
+      onPointerDown={disabled ? undefined : (e) => { hapticTap(); onPointerDown?.(e); }}
       data-testid={props['data-testid']}
       aria-label={props['aria-label']}
       className={cn('glossy-btn', SIZE_CLASS[size], className)}
