@@ -179,12 +179,108 @@ let roomsConfirmedCreatedTotal = 0;
 try {
   roomsConfirmedCreatedTotal = JSON.parse(readFileSync(ROOMS_CONFIRMED_TOTAL_FILE, 'utf8')).count || 0;
 } catch { /* first run — starts at 0 and grows from here */ }
-function count(name: string) {
-  metrics[name] = (metrics[name] ?? 0) + 1;
+function count(name: string, delta = 1) {
+  metrics[name] = (metrics[name] ?? 0) + delta;
   if (name === 'rooms.confirmed_created') {
-    roomsConfirmedCreatedTotal++;
+    roomsConfirmedCreatedTotal += delta;
     try { writeFileSync(ROOMS_CONFIRMED_TOTAL_FILE, JSON.stringify({ count: roomsConfirmedCreatedTotal })); } catch { /* read-only fs — counter stays in memory */ }
   }
+}
+
+function pctMetric(num: number, den: number): number | null {
+  if (!den) return null;
+  return Math.round((num / den) * 1000) / 10;
+}
+
+function summarizeInsights(totals: Record<string, number>) {
+  const n = (k: string) => totals[k] ?? 0;
+  const views = n('product.page_view');
+  const bounce = n('insight.visit_bounce');
+  const engagedBrowse = n('insight.visit_engaged_browse');
+  const engagedAction = n('insight.visit_engaged_action');
+  const visits = bounce + engagedBrowse + engagedAction;
+  const taps = {
+    send: n('insight.tap_send'),
+    receive: n('insight.tap_receive'),
+    nearby: n('insight.tap_nearby'),
+    space: n('insight.tap_space'),
+    hop: n('insight.tap_hop'),
+    saved: n('insight.tap_saved'),
+    settings: n('insight.tap_settings'),
+    docs: n('insight.tap_docs'),
+    privacy: n('insight.tap_privacy'),
+    faq: n('insight.tap_faq'),
+    rating: n('insight.tap_rating'),
+    install: n('insight.tap_install'),
+    hero_film: n('insight.tap_hero_film'),
+    qr_copy: n('insight.tap_qr_copy'),
+  };
+  const coreClicks = taps.send + taps.receive + taps.nearby + taps.space + taps.hop;
+  const roomsCreated = n('rooms.created');
+  const joinsSucceeded = n('joins.succeeded');
+  const codeShown = n('product.code_shown');
+  const connected = n('product.connected');
+  const firstItemReceived = n('product.first_item_received');
+  const transferCompleted = n('product.transfer_completed');
+  const pairedSessions = joinsSucceeded || Math.floor(connected / 2) || connected;
+  return {
+    views,
+    visits: {
+      total: visits,
+      bounce,
+      engaged_browse: engagedBrowse,
+      engaged_action: engagedAction,
+      bounce_rate_pct: pctMetric(bounce, visits),
+      action_rate_pct: pctMetric(engagedAction, visits),
+    },
+    ctr_pct: {
+      send: pctMetric(taps.send, views),
+      receive: pctMetric(taps.receive, views),
+      nearby: pctMetric(taps.nearby, views),
+      space: pctMetric(taps.space, views),
+      hop: pctMetric(taps.hop, views),
+      docs: pctMetric(taps.docs, views),
+      install: pctMetric(taps.install, views),
+      core_actions: pctMetric(coreClicks, views),
+    },
+    taps,
+    heatmap_zones: {
+      hero: n('insight.zone_hero'),
+      upper: n('insight.zone_upper'),
+      lower: n('insight.zone_lower'),
+      footer: n('insight.zone_footer'),
+    },
+    scroll_depth: {
+      p25: n('insight.scroll_25'),
+      p50: n('insight.scroll_50'),
+      p75: n('insight.scroll_75'),
+      p100: n('insight.scroll_100'),
+    },
+    funnel: {
+      rooms_created: roomsCreated,
+      joins_succeeded: joinsSucceeded,
+      code_shown: codeShown,
+      connected,
+      first_item_received: firstItemReceived,
+      transfer_completed: transferCompleted,
+      transfer_failed: n('product.transfer_failed'),
+      drop_send_waiting: n('insight.drop_send_waiting'),
+      drop_receive_code: n('insight.drop_receive_code'),
+      drop_connected_idle: n('insight.drop_connected_idle'),
+      connect_rate_pct: roomsCreated ? pctMetric(Math.min(joinsSucceeded, roomsCreated), roomsCreated) : pctMetric(Math.min(connected, codeShown), codeShown),
+      transfer_rate_pct: pctMetric(Math.min(firstItemReceived, pairedSessions), pairedSessions),
+    },
+    friction: {
+      dead_tap: n('insight.friction_dead_tap'),
+      rage_tap: n('insight.friction_rage_tap'),
+      code_error: n('insight.friction_code_error'),
+      quick_back: n('insight.friction_quick_back'),
+    },
+    viewport: {
+      mobile: n('insight.vp_mobile'),
+      desktop: n('insight.vp_desktop'),
+    },
+  };
 }
 
 // Counters, not a public page. The only caller is an operator or a monitor
@@ -203,6 +299,7 @@ app.get('/metrics', (req, res) => {
     uptime_s: Math.round(process.uptime()),
     note: 'in-memory aggregate counters, reset on restart',
     totals: metrics,
+    insights: summarizeInsights(metrics),
   });
 });
 
@@ -406,17 +503,77 @@ const CLIENT_EVENTS: ReadonlySet<string> = new Set([
   'product.space_created',
   'product.space_joined',
   'product.space_item_uploaded',
+  'insight.tap_send',
+  'insight.tap_receive',
+  'insight.tap_nearby',
+  'insight.tap_space',
+  'insight.tap_hop',
+  'insight.tap_saved',
+  'insight.tap_settings',
+  'insight.tap_docs',
+  'insight.tap_privacy',
+  'insight.tap_faq',
+  'insight.tap_rating',
+  'insight.tap_install',
+  'insight.tap_hero_film',
+  'insight.tap_qr_copy',
+  'insight.zone_hero',
+  'insight.zone_upper',
+  'insight.zone_lower',
+  'insight.zone_footer',
+  'insight.scroll_25',
+  'insight.scroll_50',
+  'insight.scroll_75',
+  'insight.scroll_100',
+  'insight.visit_bounce',
+  'insight.visit_engaged_browse',
+  'insight.visit_engaged_action',
+  'insight.drop_send_waiting',
+  'insight.drop_receive_code',
+  'insight.drop_connected_idle',
+  'insight.friction_dead_tap',
+  'insight.friction_rage_tap',
+  'insight.friction_code_error',
+  'insight.friction_quick_back',
+  'insight.vp_mobile',
+  'insight.vp_desktop',
 ]);
-app.post('/api/event', express.text({ type: () => true, limit: '256b' }), (req, res) => {
+const EVENT_BATCH_MAX_KEYS = 32;
+const EVENT_BATCH_MAX_COUNT = 50;
+
+function parseClientEventBody(raw: string): Record<string, number> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('{')) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(trimmed); } catch { return null; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const countsObj = (parsed as { counts?: unknown }).counts;
+    if (!countsObj || typeof countsObj !== 'object' || Array.isArray(countsObj)) return null;
+    const entries = Object.entries(countsObj as Record<string, unknown>);
+    if (!entries.length || entries.length > EVENT_BATCH_MAX_KEYS) return null;
+    const out: Record<string, number> = {};
+    for (const [name, value] of entries) {
+      if (!name.startsWith('insight.') || !CLIENT_EVENTS.has(name)) return null;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > EVENT_BATCH_MAX_COUNT) return null;
+      out[name] = value;
+    }
+    return out;
+  }
+  if (!CLIENT_EVENTS.has(trimmed)) return null;
+  return { [trimmed]: 1 };
+}
+
+app.post('/api/event', express.text({ type: () => true, limit: '2kb' }), (req, res) => {
   // The comment above always said "rate limited"; the code never was, so one
   // script could inflate every counter the metrics endpoint reports. 120/min
   // per IP is far above any real client (the app sends a handful per session).
   if (limited(clientIpFrom(req), eventAttempts, 120, 60 * 1000)) {
     return res.status(429).json({ error: 'Too many events. Try again shortly.' });
   }
-  const name = typeof req.body === 'string' ? req.body.trim() : '';
-  if (!CLIENT_EVENTS.has(name)) return res.status(400).json({ error: 'Bad request' });
-  count(name);
+  const counts = parseClientEventBody(typeof req.body === 'string' ? req.body : '');
+  if (!counts) return res.status(400).json({ error: 'Bad request' });
+  for (const [name, delta] of Object.entries(counts)) count(name, delta);
   res.status(204).end();
 });
 
@@ -447,8 +604,13 @@ allowedOrigins.add(`http://localhost:${PORT}`);
 allowedOrigins.add(`http://127.0.0.1:${PORT}`);
 
 // Rooms are deliberately long-lived so a session can be rejoined for hours.
-const ROOM_TTL = 12 * 60 * 60 * 1000;     // rooms idle-expire after 12 hours
-const ROOM_EMPTY_TTL = 4 * 60 * 60 * 1000; // rooms stay rejoinable 4h after both peers leave
+// These mirror the worker's canonical values (worker/src/room.ts) exactly:
+// the dev server exists to reproduce production behavior, and the two had
+// silently diverged (12h/4h here vs 5h/5h in production). If the worker
+// values change, these must change with them — the duplication is the cost
+// documented in the architect review until the backends unify.
+const ROOM_TTL = 5 * 60 * 60 * 1000;      // rooms idle-expire after 5 hours
+const ROOM_EMPTY_TTL = 5 * 60 * 60 * 1000; // rejoinable while within the idle window
 const RECONNECT_GRACE = 5 * 60 * 1000;    // must match connectionStateRecovery window
 
 function log(...parts: unknown[]) {
@@ -729,11 +891,17 @@ const PRESENCE_NAME_MAX = 32;
 const PRESENCE_INVITE_TTL_MS = 30_000;      // an unanswered invitation dies after 30s
 const PRESENCE_INVITE_RATE_PER_MIN = 10;    // per inviter — pairing is rare by nature
 const PRESENCE_NONCE_RE = /^[0-9a-f]{32}$/; // crypto-random hex, binds invitation to result
+const PRESENCE_TAG_RE = /^[A-Za-z0-9_-]{43}$/;
+const PRESENCE_KEY_RE = /^[A-Za-z0-9_-]{80,160}$/;
+const PRESENCE_SIGNATURE_RE = /^[A-Za-z0-9_-]{80,100}$/;
 
 // Rotating-token salt: a random per-process value. Tokens are thus only
 // meaningful within one server lifetime — another ephemeral layer.
 const presenceSalt = crypto.randomBytes(16).toString('hex');
-interface PresenceEntry { socketId: string; name: string; token: string; announcedAt: number; kind: string; browser: string; model: string; }
+interface PresenceTrustAnnouncement { salt: string; tag: string }
+interface PresenceTrustInvite { key: string; challenge: string; peerTag?: string; proof?: string; automatic?: boolean }
+interface PresenceTrustResult { key: string; proof?: string; untrusted?: boolean }
+interface PresenceEntry { socketId: string; name: string; token: string; announcedAt: number; kind: string; browser: string; model: string; trust?: PresenceTrustAnnouncement }
 interface PresenceInvitation { nonce: string; inviterToken: string; inviteeToken: string; createdAt: number; expiresAt: number; }
 const presenceByDevice = new Map<string, PresenceEntry>();
 const presenceBySocket = new Map<string, string>(); // socketId → deviceId
@@ -747,9 +915,30 @@ function presenceInvitationKey(inviteeToken: string, inviterToken: string): stri
   return inviteeToken + ':' + inviterToken;
 }
 
+function presenceSocketForToken(token: string) {
+  for (const entry of presenceByDevice.values()) {
+    if (entry.token !== token) continue;
+    const socket = io.sockets.sockets.get(entry.socketId);
+    if (socket) return socket;
+  }
+  return null;
+}
+
 function dropPresenceInvitationsForToken(token: string): void {
   for (const [key, invite] of presenceInvitations) {
-    if (invite.inviterToken === token || invite.inviteeToken === token) presenceInvitations.delete(key);
+    if (invite.inviterToken !== token && invite.inviteeToken !== token) continue;
+    presenceInvitations.delete(key);
+    // A disappearing invitee is a definite negative answer for the inviter;
+    // a disappearing inviter closes the request card on the invitee. The
+    // server owns this closeout because an abrupt disconnect cannot decline
+    // or cancel for itself. Answering and cancellation still win if they
+    // consumed the record first — this loop only sees the survivor.
+    if (invite.inviteeToken === token) {
+      presenceSocketForToken(invite.inviterToken)?.emit('presence_invite_result', { accepted: false, nonce: invite.nonce });
+    }
+    if (invite.inviterToken === token) {
+      presenceSocketForToken(invite.inviteeToken)?.emit('presence_invite_cancelled', { from: invite.inviterToken, to: invite.inviteeToken, nonce: invite.nonce });
+    }
   }
 }
 
@@ -760,7 +949,8 @@ function presenceToken(deviceId: string): string {
 function sanitizePresenceName(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   const clean = s
-    .replace(/[\x00-\x1F\x7F]/g, '') // control chars (incl. newlines — names render as text)
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '')
     .replace(/[<>]/g, '')            // angle brackets: names must never read as markup
     .trim()
     .replace(/\s+/g, ' ')
@@ -785,22 +975,52 @@ function sanitizePresenceModel(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   return s.replace(/[\x00-\x1F\x7F<>]/g, '').trim().slice(0, PRESENCE_MODEL_MAX);
 }
+
+/** Presence trust metadata is opaque to the server, but forwarding only the
+ *  exact validated shapes keeps malformed/oversized blobs out of browsers. */
+function sanitizePresenceTrustAnnouncement(raw: unknown): PresenceTrustAnnouncement | undefined {
+  const p = raw as PresenceTrustAnnouncement | null;
+  if (!p || typeof p.salt !== 'string' || !PRESENCE_NONCE_RE.test(p.salt) ||
+      typeof p.tag !== 'string' || !PRESENCE_TAG_RE.test(p.tag)) return undefined;
+  return { salt: p.salt, tag: p.tag };
+}
+function sanitizePresenceTrustInvite(raw: unknown): PresenceTrustInvite | undefined {
+  const p = raw as PresenceTrustInvite | null;
+  if (!p || typeof p.key !== 'string' || !PRESENCE_KEY_RE.test(p.key) ||
+      typeof p.challenge !== 'string' || !PRESENCE_NONCE_RE.test(p.challenge)) return undefined;
+  if (p.peerTag !== undefined && (typeof p.peerTag !== 'string' || !PRESENCE_TAG_RE.test(p.peerTag))) return undefined;
+  if (p.proof !== undefined && (typeof p.proof !== 'string' || !PRESENCE_SIGNATURE_RE.test(p.proof))) return undefined;
+  if (p.automatic !== undefined && typeof p.automatic !== 'boolean') return undefined;
+  return { key: p.key, challenge: p.challenge, ...(p.peerTag ? { peerTag: p.peerTag } : {}), ...(p.proof ? { proof: p.proof } : {}), ...(p.automatic !== undefined ? { automatic: p.automatic } : {}) };
+}
+function sanitizePresenceTrustResult(raw: unknown): PresenceTrustResult | undefined {
+  const p = raw as PresenceTrustResult | null;
+  if (!p || typeof p.key !== 'string' || !PRESENCE_KEY_RE.test(p.key)) return undefined;
+  if (p.proof !== undefined && (typeof p.proof !== 'string' || !PRESENCE_SIGNATURE_RE.test(p.proof))) return undefined;
+  if (p.untrusted !== undefined && typeof p.untrusted !== 'boolean') return undefined;
+  return { key: p.key, ...(p.proof ? { proof: p.proof } : {}), ...(p.untrusted !== undefined ? { untrusted: p.untrusted } : {}) };
+}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-/** Push the current device list to every connected socket. Coalesced: at most
- *  one broadcast per PRESENCE_BROADCAST_MIN_MS, always the latest state. */
+/** Push the current device list to visible devices only. Hidden sockets stay
+ *  connected for control frames, but reciprocal discovery means they neither
+ *  appear nor receive the list. Coalesced: at most one broadcast per
+ *  PRESENCE_BROADCAST_MIN_MS, always the latest state. */
 let presenceBroadcastTimer: ReturnType<typeof setTimeout> | null = null;
 function broadcastPresenceList(): void {
   if (presenceBroadcastTimer) return;
   presenceBroadcastTimer = setTimeout(() => {
     presenceBroadcastTimer = null;
-    const devices = [...presenceByDevice.values()]
+    const entries = [...presenceByDevice.values()]
       // Never advertise a device whose socket is gone: every entry here is a
       // thing somebody can tap, and a dead row is a tap that does nothing.
       .filter(e => io.sockets.sockets.has(e.socketId))
-      .sort((a, b) => a.announcedAt - b.announcedAt)
-      .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model }));
-    io.emit('presence_list', { devices });
+      .sort((a, b) => a.announcedAt - b.announcedAt);
+    const devices = entries
+      .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model, ...(e.trust ? { trust: e.trust } : {}) }));
+    for (const entry of entries) {
+      io.sockets.sockets.get(entry.socketId)?.emit('presence_list', { devices });
+    }
   }, PRESENCE_BROADCAST_MIN_MS);
 }
 
@@ -1166,9 +1386,15 @@ const spaceDev = new SpaceDev(io);
 spaceDev.attachSocketNamespace();
 spaceDev.start();
 (function mountSpaces() {
-  const j = express.json({ limit: '1mb' });
+  const j = express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+    },
+  });
   const jsonPaths = new Set([
-    '/create', '/join', '/items/text', '/items/file/init',
+    '/create', '/join', '/v2/join', '/v2/invite/rotate', '/v2/code/rotate', '/v2/members/remove',
+    '/items/text', '/items/file/init',
     '/items/file/complete', '/items/file/abort',
     '/subscribe', '/unsubscribe', '/heartbeat', '/close',
   ]);
@@ -1736,7 +1962,7 @@ io.on('connection', (socket) => {
     cb?.({ success: true, enabled: false });
   });
 
-safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind?: unknown; browser?: unknown; model?: unknown }, cb) => {
+safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind?: unknown; browser?: unknown; model?: unknown; trust?: unknown }, cb) => {
   // Roomless devices only: a seated device already has a partner and must not
   // appear in the landing-page lobby.
   const seated = [...rooms.values()].some(r => r.activePeers.has(socket.id));
@@ -1771,6 +1997,7 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
     kind: sanitizePresenceKind(payload.kind),
     browser: sanitizePresenceBrowser(payload.browser),
     model: sanitizePresenceModel(payload.model),
+    trust: sanitizePresenceTrustAnnouncement(payload.trust),
   });
   presenceBySocket.set(socket.id, payload.deviceId);
   socket.join('presence'); // lobby room: invites target the pool without scanning every socket
@@ -1781,10 +2008,10 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
 
 safeOn('presence_withdraw', (payload, cb) => {
   withdrawPresence(socket.id);
-  // Hidden devices use this idempotent frame as their observer attach on the
-  // Cloudflare path. Acknowledging it lets the client distinguish a live lobby
-  // from a failed dial and retry instead of silently losing discovery. The
-  // socket.io client may send either (callback) or (undefined, callback).
+  // Hidden devices use this idempotent frame as their closeout.
+  // Acknowledging it lets the client distinguish a written withdrawal from a
+  // failed dial and retry instead of leaving a stale row. The socket.io
+  // client may send either (callback) or (undefined, callback).
   const ack = typeof payload === 'function' ? payload : cb;
   ack?.({ success: true });
 });
@@ -1806,9 +2033,10 @@ safeOn('presence_update', (payload: { name?: unknown }) => {
 // accepts, THEIR client calls create_room and hands the inviter the fresh
 // roomId+secret — the inviter joins via the normal link path, so the secret
 // originates from the accepting device's own room creation.
-safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
+safeOn('presence_invite', (payload: { deviceId?: unknown; trust?: unknown }, cb) => {
   const fromDeviceId = presenceBySocket.get(socket.id);
   if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
+  const deviceId = payload?.deviceId;
   if (typeof deviceId !== 'string' || deviceId.length !== 32 || !/^[0-9a-f]{32}$/.test(deviceId)) {
     return cb?.({ success: false, error: 'Invalid deviceId' });
   }
@@ -1850,15 +2078,47 @@ safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
     createdAt: now,
     expiresAt: now + PRESENCE_INVITE_TTL_MS,
   });
-  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
+  const trust = sanitizePresenceTrustInvite(payload?.trust);
+  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce, expiresIn: PRESENCE_INVITE_TTL_MS, ...(trust ? { trust } : {}) });
   count('presence.invited');
   cb?.({ success: true, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
+});
+
+// The inviter can withdraw a still-pending offer. Cancellation and answering
+// consume the same record, so whichever reaches the server first wins the
+// race; the echo is what lets both browsers close the same exact request.
+safeOn('presence_invite_cancel', (payload: { deviceId?: unknown; nonce?: unknown }, cb) => {
+  const fromDeviceId = presenceBySocket.get(socket.id);
+  if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
+  if (typeof payload?.deviceId !== 'string' || !PRESENCE_NONCE_RE.test(payload.deviceId)) {
+    return cb?.({ success: false, error: 'Invalid deviceId' });
+  }
+  if (typeof payload?.nonce !== 'string' || !PRESENCE_NONCE_RE.test(payload.nonce)) {
+    return cb?.({ success: false, error: 'Invalid invitation nonce' });
+  }
+  const entry = presenceByDevice.get(fromDeviceId);
+  if (!entry) return cb?.({ success: false, error: 'Not present' });
+  const key = presenceInvitationKey(payload.deviceId, entry.token);
+  const invite = presenceInvitations.get(key);
+  const now = Date.now();
+  if (invite && invite.expiresAt <= now) presenceInvitations.delete(key);
+  if (!invite || invite.expiresAt <= now || invite.nonce !== payload.nonce || invite.inviterToken !== entry.token || invite.inviteeToken !== payload.deviceId) {
+    return cb?.({ success: false, error: 'Invitation expired or unknown.' });
+  }
+  presenceInvitations.delete(key);
+  const cancelled = { from: invite.inviterToken, to: invite.inviteeToken, nonce: invite.nonce };
+  const target = [...presenceByDevice.values()].find(e => e.token === invite.inviteeToken);
+  const targetSocket = target ? io.sockets.sockets.get(target.socketId) : null;
+  targetSocket?.emit('presence_invite_cancelled', cancelled);
+  socket.emit('presence_invite_cancelled', cancelled);
+  count('presence.cancelled');
+  cb?.({ success: true });
 });
 
 // The invitee's answer. For accept, the invitee's client ALSO created a room
 // and passes its fresh roomId+secret; the server relays those to the inviter
 // only (never broadcast). The inviter then runs the ordinary join_with_link.
-safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; nonce?: unknown; roomId?: unknown; secret?: unknown }, cb) => {
+safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; nonce?: unknown; roomId?: unknown; secret?: unknown; trust?: unknown }, cb) => {
   const fromDeviceId = presenceBySocket.get(socket.id);
   if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
   const entry = presenceByDevice.get(fromDeviceId);
@@ -1871,7 +2131,7 @@ safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; n
     return cb?.({ success: false, error: 'Invalid invitation nonce' });
   }
   const accepted = payload.accepted === true;
-  let fwd: { accepted: boolean; nonce: string; roomId?: string; secret?: string } = { accepted, nonce };
+  let fwd: { accepted: boolean; nonce: string; roomId?: string; secret?: string; trust?: PresenceTrustResult } = { accepted, nonce };
   if (accepted) {
     if (typeof payload.roomId !== 'string' || !UUID_RE.test(payload.roomId) ||
         typeof payload.secret !== 'string' || payload.secret.length < 16 || payload.secret.length > 64) {
@@ -1893,6 +2153,8 @@ safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; n
   // One invitation, one answer. The map is process-local and this handler is
   // synchronous, so deleting here is the socket.io transport's single-use burn.
   presenceInvitations.delete(key);
+  const trust = sanitizePresenceTrustResult(payload.trust);
+  if (trust) fwd.trust = trust;
   targetSocket.emit('presence_invite_result', fwd);
   count(accepted ? 'presence.accepted' : 'presence.declined');
   cb?.({ success: true });

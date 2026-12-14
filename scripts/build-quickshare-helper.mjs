@@ -162,6 +162,16 @@ if [ -f "$PID_FILE" ]; then
   PID=$(cat "$PID_FILE")
   if ps -p "$PID" -o command= 2>/dev/null | grep -F 'bridge/src/cli.js' >/dev/null 2>&1; then
     kill "$PID" 2>/dev/null || true
+    # A double-click stopper must not report success while the old helper can
+    # still answer the browser for another moment. Wait for the process to
+    # disappear; there is no child wait because the starter deliberately
+    # daemonized it with nohup.
+    I=0
+    while [ "$I" -lt 50 ]; do
+      if ! ps -p "$PID" -o command= 2>/dev/null | grep -F 'bridge/src/cli.js' >/dev/null 2>&1; then break; fi
+      I=$((I + 1))
+      sleep 0.1
+    done
   fi
   rm -f "$PID_FILE"
 fi

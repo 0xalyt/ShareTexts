@@ -77,6 +77,7 @@ export function LandingFaq() {
   const items: QA[] = [
     { q: t('home.faq.q7'), a: t('home.faq.a7') },
     { q: t('home.faq.q2'), a: t('home.faq.a2') },
+    { q: t('home.faq.q8'), a: t('home.faq.a8') },
     { q: t('home.faq.q3'), a: t('home.faq.a3') },
     { q: t('home.faq.q4'), a: t('home.faq.a4') },
     { q: t('home.faq.q6'), a: t('home.faq.a6') },

@@ -11,6 +11,8 @@ const errors = [];
 const contexts = [];
 async function device(name, width = 1280) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: width === 320 ? 'dark' : 'light' });
+  await context.route('**/*.workers.dev/**', route => route.abort());
+  await context.routeWebSocket('**/*.workers.dev/**', socket => socket.close());
   contexts.push(context);
   await context.addInitScript(name => localStorage.setItem('sharetext.deviceName', name), name);
   if (name === 'Laptop' || name === 'Studio') await context.addInitScript(() => {
@@ -131,14 +133,17 @@ try {
     await laptop.waitForFunction(() => document.querySelector('[data-testid="stay-connected-toggle"]')?.getAttribute('aria-checked') === 'true');
     await studio.getByTestId('end-session').click();
     await laptop.getByTestId('rail-room').nth(1).click();
+    // The click can return while the previous room's enabled editor is still mounted.
+    await laptop.locator('[data-testid="rail-room"][aria-current="true"]').and(laptop.getByTestId('rail-room').nth(1)).waitFor();
     await laptop.getByTestId('composer').fill('Fresh foreground edit while another room ends');
     await studio.getByTestId('confirm-sheet').getByRole('button', { name: 'Disconnect', exact: true }).click();
     await laptop.waitForFunction(() => localStorage.getItem('sharetext.session.v1') === null);
     if (process.env.CASE !== 'expired-link') {
       await laptop.getByTestId('rail-room').first().click();
       await laptop.waitForFunction(() => document.querySelector('[data-testid="rail-room"]')?.getAttribute('aria-current') === 'true', null, { timeout: 5000 });
-      await laptop.getByTestId('rail-room').first().getByTitle('Disconnected', { exact: true }).waitFor();
+      await laptop.getByTestId('rail-room').first().getByTitle('No room', { exact: true }).waitFor();
       await laptop.getByTestId('rail-room').nth(1).click();
+      await laptop.locator('[data-testid="rail-room"][aria-current="true"]').and(laptop.getByTestId('rail-room').nth(1)).waitFor();
       // A painted editor is still disabled while its saved draft is loading.
       // Assert immediately at readiness, not against that interim blank.
       await laptop.locator('[data-testid="composer"]:enabled').waitFor({ timeout: 10000 });

@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict';
 import { launchBrowser, URL, gotoPage, readLiveCode, showPairingCode } from './lib.mjs';
+import { blockProductionWorker, recordPageErrors } from './lib/browser-fixtures.mjs';
 
 assert.match(URL, /^http:\/\/(localhost|127\.0\.0\.1):\d+/);
 const browser = await launchBrowser();
 try {
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  await context.route(/workers\.dev/, route => route.abort());
-  await context.routeWebSocket(/workers\.dev/, route => route.close());
+  await blockProductionWorker(context);
   const page = await context.newPage();
   await page.clock.install();
   const errors = [];
-  page.on('pageerror', error => errors.push(error.message));
+  recordPageErrors(page, errors);
   let requestId;
   let refreshed;
   let resolveRefresh;
@@ -61,8 +61,7 @@ try {
   await page.clock.resume();
   const code = await readLiveCode(page);
   const receiverContext = await browser.newContext({ serviceWorkers: 'block' });
-  await receiverContext.route(/workers\.dev/, route => route.abort());
-  await receiverContext.routeWebSocket(/workers\.dev/, route => route.close());
+  await blockProductionWorker(receiverContext);
   const receiver = await receiverContext.newPage();
   await gotoPage(receiver, URL, { waitUntil: 'domcontentloaded' });
   await receiver.getByTestId('home-receive').click();

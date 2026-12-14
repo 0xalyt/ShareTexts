@@ -54,6 +54,7 @@ export interface FolderArchiveBuildOptions {
   chunkBytes?: number;
   signal?: AbortSignal;
   onProgress?: (doneBytes: number, totalBytes: number) => void;
+  onStorage?: (id: string) => void;
 }
 
 export type FolderArchiveState = 'picked' | 'reviewed' | 'building' | 'built' | 'aborted' | 'failed';

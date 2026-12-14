@@ -7,13 +7,31 @@ Rows marked `measured earlier` were measured by `scripts/verify-chaos.mjs`
 on 2026-11-14 (`be53dd0`) and have not changed since. `NOT VERIFIED` means the
 condition could not be produced here — it is a gap, not a pass.
 
-2026-12-13 update: S6, S7 and S8 are now hard browser gates in
-`scripts/verify-reload-resume.mjs`, run through `scripts/verify-browser.mjs`.
-The gate uses the forced-relay path, 20 MiB deterministic files, byte-for-byte
-download comparison, sender-sendable cleanup assertions, OPFS witness/bitmap
-inspection, and proof that a resumed receiver does not retransmit chunks below
-the honest floor. It also covers OPFS backing-file loss and abandoned partial
-receive cleanup.
+2026-12-13 update: S5, S6, S7 and S8 are now hard browser gates run through
+`scripts/verify-browser.mjs`. `scripts/verify-frozen-recovery.mjs` suspends
+the receiver renderer with the Chrome debugger so timers and WebSocket tasks
+cannot run, then proves that the sender keeps the message in a truthful
+waiting/sending state, no receipt is claimed, exactly one copy appears on
+wake, and the receipt arrives only after wake. `scripts/verify-frozen-file-offer.mjs`
+extends the same suspension proof to file consent: sender time passing is not
+a human answer, the offer is actionable exactly once after wake, acceptance
+completes, an ignored visible offer still expires on the receiver, and a
+sender cancellation cannot leave a stale consent sheet behind. Expiry is
+called out visibly and to assistive technology as no answer/offer expired
+rather than a false cancellation, while consent waiting is verbally distinct
+from bulk queue waiting. `scripts/verify-transfer-waiting.mjs` forces the relay path,
+accepts a four-file batch, and proves the fourth accepted file says it is queued
+behind other transfers instead of blaming the receiver for silence. The frozen
+offer gate also proves hidden consent sheets do not expire before becoming visible
+and that an active decline is called declined on both devices, never cancelled.
+(Headless Chrome accepts
+`Page.setWebLifecycleState` without reliably stopping those tasks, so the
+legacy S5 measurement was not a valid freeze.) `scripts/verify-reload-resume.mjs`
+uses the forced-relay path, 20 MiB deterministic files, byte-for-byte download
+comparison, sender-sendable cleanup assertions, OPFS witness/bitmap inspection,
+and proof that a resumed receiver does not retransmit chunks below the honest
+floor. It also covers OPFS backing-file loss and abandoned partial receive
+cleanup.
 
 | id | scenario | result | evidence |
 | --- | --- | --- | --- |
@@ -21,7 +39,9 @@ receive cleanup.
 | S2 | server unreachable shows a recoverable state | PASS | {"blank":false,"retry":true,"honest":true,"phantomCode":false} — measured 2026-11-14 in `verify-chaos.mjs` (`be53dd0`), not re-run here |
 | S3 | repeated wrong codes hit a rate limit | PASS | 12 attempts, last: "Too many attempts. Try again later." — measured 2026-11-14 in `verify-chaos.mjs` (`be53dd0`), not re-run here |
 | S4 | A sends while B is closed: honest waiting, delivered once on return | PASS | send enabled while away=false, A claimed sent=false, honest=true, delivered after return=1 |
-| S5 | A sends while B is frozen: honest waiting, delivered once on wake | PASS | send enabled=true, A claimed sent=false, honest=false, woke and got=1 |
+| S5 | A sends while B is frozen: honest waiting, delivered once on wake | PASS | hard gate: receiver renderer is verifiably suspended; sender stays waiting/sending with no receipt; exactly one copy arrives on wake; receipt follows wake |
+| S5b | A offers a file while B is frozen: consent waits for wake, not sender time | PASS | hard gate: sender stays waiting after accelerated time, exactly one actionable offer appears on wake, acceptance completes byte transfer, ignored visible offers expire receiver-side, sender cancellation leaves no actionable stale offer; nonce/attempt regression covers a cancel overtaking its exact offer, even when the frozen link is replaced between frames, without poisoning or being overtaken by a fresh retry |
+| S5c | consent waiting and bulk queue waiting are distinct user states | PASS | hard gate: receiver bubble asks for its own answer, sender names the consent wait, accepted post-consent bulk wait is internally `queue` and visibly says it is queued behind other transfers; hidden offers get their own visible lease; decline and expiry are named truthfully; fan-out summaries and recipient rows cannot claim sending while consent is unanswered; accepted bulk waits are queued on sender and receiver, never fake receiving; consent control that overtakes metadata preserves answer/queue/decline truth, and a simultaneous generic cancel cannot erase an active decline; sender state and every file metadata emission (initial, retry, requested resend, automatic resume) cannot claim movement before the consent/queue boundary; cancellation during capability negotiation cannot resurrect a consent wait, and cancellation while bulk-queued cannot claim a lane start |
 | S6 | 20 MB file, B reloads at 40%: resumes, checksum OK | PASS | hard gate: OPFS witness survives reload, first resumed wire chunk is the honest floor, no pre-floor retransmission, bytes arrive byte-identical |
 | S6b | receiver OPFS backing file is lost while the witness remains | PASS | hard gate: witness is invalidated, transfer restarts from chunk zero, bytes arrive byte-identical, completed witness is retired |
 | S7 | A reloads at 40%: resumes from the IndexedDB sendable | PASS | hard gate: byte-identical after sender reload; durable sendable is cleaned after completion |
