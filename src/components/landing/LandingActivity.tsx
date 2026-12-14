@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../lib/i18n';
-import { endpointSelectionSettled, takeBootStats } from '../../lib/socket';
+import { endpointSelectionSettled, onLocalRoomCreated, takeBootStats } from '../../lib/socket';
 
 // The transport already reads /stats to select its endpoint. Reuse that
 // response: this section must add no requests, polling or DO traffic. Keep
@@ -15,16 +15,19 @@ function roomCount() {
 
 export function LandingActivity() {
   const { t, lang } = useI18n();
-  const [count, setCount] = useState<number | null>(null);
+  const [baseCount, setBaseCount] = useState<number | null>(null);
+  const [localCreated, setLocalCreated] = useState(0);
   useEffect(() => {
     let active = true;
-    void roomCount().then(value => { if (active) setCount(value); });
+    void roomCount().then(value => { if (active) setBaseCount(value); });
     return () => { active = false; };
   }, []);
+  useEffect(() => onLocalRoomCreated(setLocalCreated), []);
 
   // No invented floor, optimistic connection bump, or cached-as-live badge.
   // A missing/invalid total is absent, while a real zero is still a total.
-  if (count === null) return null;
+  if (baseCount === null) return null;
+  const count = baseCount + localCreated;
   return (
     <section className="landing-activity" aria-label={t('home.activity.title')} data-testid="landing-activity">
       <p><strong><bdi>{new Intl.NumberFormat(lang).format(count)}</bdi></strong><span>{t('home.roomsMade')}</span></p>
