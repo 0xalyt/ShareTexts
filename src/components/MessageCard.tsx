@@ -1141,7 +1141,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 </div>
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
-                  <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
+                  <InflightRing progress={a.progress}><ImageIcon className="w-8 h-8 opacity-50" /></InflightRing>
                   <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
@@ -1173,7 +1173,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 </div>
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
-                  <Play className="w-10 h-10 mb-3 opacity-50" />
+                  <InflightRing progress={a.progress}><Play className="w-10 h-10 opacity-50" /></InflightRing>
                   <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
@@ -1356,6 +1356,22 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     </MessageRowTabContext.Provider>
   );
 };
+
+/** The same conic ring grammar the TransferStamp wears, scaled for the
+ *  receiver's media placeholder: the bytes genuinely are not here yet, but
+ *  the journey is real — the ring carries it on the object-to-be instead of
+ *  leaving a dead gray expanse. Static information, no animation of its own. */
+function InflightRing({ progress, children }: { progress?: number; children: React.ReactNode }) {
+  const pct = typeof progress === 'number' && Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+  const ringMask = 'radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px))';
+  return (
+    <span className="relative inline-flex mb-3" data-testid="placeholder-ring">
+      <span className="absolute rounded-full pointer-events-none" style={{ inset: -6, border: '2px solid currentColor', opacity: 0.18 }} />
+      <span className="absolute rounded-full pointer-events-none" style={{ inset: -6, opacity: 0.55, background: `conic-gradient(currentColor ${pct * 360}deg, transparent 0)`, WebkitMask: ringMask, mask: ringMask }} />
+      {children}
+    </span>
+  );
+}
 
 /** Placeholder status shown in the media area while an image/video arrives. */
 function ProgressState({ attachment: a, isMe, peerName, synced }: { attachment: Attachment; isMe: boolean; peerName?: string; synced?: boolean }) {
