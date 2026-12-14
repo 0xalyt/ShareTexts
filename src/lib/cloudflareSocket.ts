@@ -30,12 +30,16 @@ const LEGACY_RELAY_BINARY_FRAME_LIMIT = 126 * 1024;
 // so that capability is also a safe legacy fallback for the frame budget.
 const TARGETING_RELAY_BINARY_FRAME_LIMIT = 132 * 1024;
 // Bound native memory without serializing every relay frame behind a
-// drain-to-zero timer. Four whole encrypted chunks are already slightly above
-// 512 KiB, so a 1 MiB watermark lets a bounded catch-up burst drain as one
-// burst instead of stalling every fourth frame behind a timer poll. The
-// renderer queue and EOF-confirmation lag remain capped at about 1 MiB plus
-// one frame — under 100 ms at the relay lane's nominal capacity.
-const RELAY_BUFFER_HIGH_WATER = 1024 * 1024;
+// drain-to-zero timer. The watermark is the bandwidth-delay product of the
+// measured drain rate and one second — because a backgrounded tab can only
+// re-check the buffer when a clamped timer fires (once a second) or incoming
+// traffic wakes it, so the in-flight budget must cover a full second of
+// drain or the clamp, not the network, becomes the cap. The same one-second
+// construction bounds EOF-confirmation lag to about a second on every
+// network instead of growing with the watermark: fast drains earn a large
+// budget, slow drains shrink back toward the floor.
+const RELAY_BUFFER_MIN_WATER = 1024 * 1024;
+const RELAY_BUFFER_MAX_WATER = 12 * 1024 * 1024;
 
 function uuid(): string {
   return crypto.randomUUID();
@@ -46,7 +50,7 @@ export class CloudflareSocket implements SignalingSocket {
   readonly connectsOnDemand: boolean = true;
 
   private listeners = new Map<string, Set<Handler>>();
-  private pending = new Map<string, (res: any) => void>();
+  private pending = new Map<string, { resolve: (res: any) => void; ws: WebSocket }>();
   private reqSeq = 0;
   private binaryFrom: string | undefined;
   private binaryTargets = false;
@@ -101,9 +105,25 @@ export class CloudflareSocket implements SignalingSocket {
       };
       document.addEventListener('visibilitychange', this._onVisibility);
     }
+    if (typeof window !== 'undefined') {
+      this._onOnline = () => {
+        if (!this.canRecoverRoom()) return;
+        this.reconnectAttempts = 0;
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+          devLog('CloudflareSocket: browser online — reconnecting immediately');
+          void this.openRoom(this.currentRoom!).catch(() => this.scheduleReconnect());
+        }
+      };
+      window.addEventListener('online', this._onOnline);
+    }
   }
 
   private _onVisibility: (() => void) | null = null;
+  private _onOnline: (() => void) | null = null;
 
   /**
    * Point the transport at a different signaling worker — the boot probe's
@@ -192,7 +212,7 @@ export class CloudflareSocket implements SignalingSocket {
       void this.sendStayConnected(event === 'stay_connected_enable', cb);
     } else if (event === 'presence_announce' || event === 'presence_withdraw' ||
                event === 'presence_update' || event === 'presence_invite' ||
-               event === 'presence_invite_result') {
+               event === 'presence_invite_cancel' || event === 'presence_invite_result') {
       // Lobby (nearby discovery) events ride their own dedicated WebSocket —
       // this transport keeps the room socket and the lobby socket separate,
       // exactly like the socket.io server keeps the 'presence' room separate.
@@ -203,10 +223,11 @@ export class CloudflareSocket implements SignalingSocket {
 
   // ---- room socket management --------------------------------------------
 
-  private openRoom(roomId: string): Promise<WebSocket> {
+  private openRoom(roomId: string, forClose = false): Promise<WebSocket> {
     if (this.ws?.readyState === WebSocket.OPEN && this.currentRoom === roomId) return Promise.resolve(this.ws);
-    if (this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
-    const promise = this.connectRoom(roomId);
+    if (!forClose && this.openingRoom?.roomId === roomId) return this.openingRoom.promise;
+    const promise = this.connectRoom(roomId, forClose);
+    if (forClose) return promise;
     const attempt = { roomId, promise };
     this.openingRoom = attempt;
     const release = () => { if (this.openingRoom === attempt) this.openingRoom = null; };
@@ -218,7 +239,7 @@ export class CloudflareSocket implements SignalingSocket {
     return promise;
   }
 
-  private async connectRoom(roomId: string): Promise<WebSocket> {
+  private async connectRoom(roomId: string, forClose = false): Promise<WebSocket> {
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.currentRoom === roomId) {
       return this.ws;
     }
@@ -269,19 +290,40 @@ export class CloudflareSocket implements SignalingSocket {
 
       ws.onopen = () => {
         clearTimeout(timer);
+        if ((!forClose && this.stopped) || this.currentRoom !== roomId) {
+          try { ws.close(1000, 'stopped'); } catch { /* noop */ }
+          reject(new Error('Room closed before connect'));
+          return;
+        }
         opened = true;
         this.ws = ws;
+        if (forClose) {
+          resolve(ws);
+          return;
+        }
         this.connected = true;
         this.reconnectAttempts = 0;
         this.emitLocal('connect');
-        // Transport-level recovery: re-seat the session so the peer re-offers.
-        if (this.lastSecret && this.currentRoom) {
+        // Transport-level recovery: re-seat an already-confirmed room so the
+        // peer re-offers. Initial create/join/resume commands send their own
+        // tracked request right after openRoom() resolves; firing an untracked
+        // resume_room before that ack flushes Worker gap frames before the app
+        // has even created its PeerManager.
+        if (this.confirmedRoom === this.currentRoom && this.lastSecret && this.currentRoom) {
           this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId, reconnect: true });
         }
         resolve(ws);
       };
-      ws.onmessage = (ev) => { if (this.ws === ws) this.handleMessage(ev.data); };
+      ws.onmessage = (ev) => {
+        if (this.ws !== ws) return;
+        // The one wake source a backgrounded tab never throttles: every
+        // arriving frame re-checks the send buffer early instead of waiting
+        // out a clamped timer.
+        this.wakeDrainCheck();
+        this.handleMessage(ev.data);
+      };
       ws.onclose = () => {
+        this.failPendingForSocket(ws);
         if (opened && this.ws !== ws) return;
         if (this.ws === ws) this.binaryFrom = undefined;
         if (this.ws === ws) this.ws = null;
@@ -349,6 +391,14 @@ export class CloudflareSocket implements SignalingSocket {
     }, delay);
   }
 
+  private failPendingForSocket(ws: WebSocket) {
+    for (const [id, entry] of [...this.pending]) {
+      if (entry.ws !== ws) continue;
+      this.pending.delete(id);
+      entry.resolve({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
+    }
+  }
+
   private closeWs() {
     this.binaryFrom = undefined;
     this.binaryTargets = false;
@@ -358,6 +408,7 @@ export class CloudflareSocket implements SignalingSocket {
     if (this.ws) {
       const old = this.ws;
       this.ws = null;
+      this.failPendingForSocket(old);
       try { old.close(1000, 'replaced'); } catch { /* noop */ }
     }
   }
@@ -378,12 +429,16 @@ export class CloudflareSocket implements SignalingSocket {
         this.pending.delete(id);
         resolve({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
       }, WS_OPEN_TIMEOUT + 4000);
-      this.pending.set(id, (res) => {
+      const settle = (res: any) => {
         clearTimeout(timer);
-        if (membership && this.currentRoom === roomId) this.confirmedRoom = res.success ? roomId : null;
         resolve(res);
-      });
-      ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      };
+      this.pending.set(id, { resolve: settle, ws });
+      try {
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      } catch {
+        if (this.pending.delete(id)) settle({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
+      }
     });
   }
 
@@ -396,10 +451,10 @@ export class CloudflareSocket implements SignalingSocket {
         return;
       }
       if (msg?.type === 'ack') {
-        const resolver = this.pending.get(msg.id);
-        if (resolver) {
+        const entry = this.pending.get(msg.id);
+        if (entry) {
           this.pending.delete(msg.id);
-          resolver(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
+          entry.resolve(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
         }
       } else if (msg?.type === 'error') {
         this.emitLocal('error', { code: msg.code, message: msg.message });
@@ -457,10 +512,11 @@ export class CloudflareSocket implements SignalingSocket {
       await this.settleProbe();
       const roomId = payload?.roomId || uuid();
       const res = await this.request(roomId, 'create_room', payload);
-      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      if (res.success) { this.confirmedRoom = roomId; this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      else if (this.confirmedRoom === roomId) { this.confirmedRoom = null; }
       cb?.(res);
     } catch {
-      cb?.({ success: false, error: "Couldn't reach ShareTexts." });
+      cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
     }
   }
 
@@ -480,7 +536,8 @@ export class CloudflareSocket implements SignalingSocket {
       const found = (await res.json()) as { roomId?: string };
       if (!found.roomId) return cb?.({ success: false, error: 'Invalid or expired code' });
       const joined = await this.request(found.roomId, 'join_with_code', { code, pid: payload?.pid });
-      if (joined.success) { this.lastSecret = joined.secret; this.lastParticipantId = joined.myParticipantId ?? payload?.pid ?? null; }
+      if (joined.success) { this.confirmedRoom = found.roomId; this.lastSecret = joined.secret; this.lastParticipantId = joined.myParticipantId ?? payload?.pid ?? null; }
+      else if (this.confirmedRoom === found.roomId) { this.confirmedRoom = null; }
       cb?.(joined);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -494,7 +551,8 @@ export class CloudflareSocket implements SignalingSocket {
       const secret = payload?.secret;
       if (!roomId || !secret) return cb?.({ success: false, error: 'Invalid session' });
       const res = await this.request(roomId, 'join_with_link', { roomId, secret, pid: payload?.pid });
-      if (res.success) { this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      if (res.success) { this.confirmedRoom = roomId; this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
+      else if (this.confirmedRoom === roomId) { this.confirmedRoom = null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -510,6 +568,8 @@ export class CloudflareSocket implements SignalingSocket {
       this.lastSecret = secret;
       this.lastParticipantId = payload?.pid ?? (roomId === this.currentRoom ? this.lastParticipantId : null);
       const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(this.lastParticipantId ? { pid: this.lastParticipantId } : {}), ...(payload?.reconnect === true ? { reconnect: true } : {}) });
+      if (res.success) { this.confirmedRoom = roomId; }
+      else if (this.confirmedRoom === roomId && res.code !== 'UNREACHABLE') { this.confirmedRoom = null; }
       cb?.(res);
     } catch {
       cb?.({ success: false, error: "Couldn't reach ShareTexts." });
@@ -538,6 +598,40 @@ export class CloudflareSocket implements SignalingSocket {
     } catch {
       /* signaling is best-effort */
     }
+  }
+
+  private drainWaiters = new Set<() => void>();
+  // Measured socket drain rate in bytes/second; zero until a full-buffer
+  // episode provides a valid sample. Only ever read while the buffer IS
+  // backed up, so a stale estimate can never starve a fast lane.
+  private relayDrainBps = 0;
+  // EMA of the drain loop's actual wake interval. This is the number that
+  // decides how much in-flight budget the lane needs: a foreground tab wakes
+  // in milliseconds and a small buffer is plenty; a backgrounded tab wakes
+  // once a second and the same small buffer becomes the throughput cap.
+  // Sizing the watermark by the OBSERVED interval keeps foreground memory
+  // exactly as lean as it always was while a clamped tab automatically
+  // carries the second of drain it is physically unable to re-check inside.
+  private relayWakeMs = 10;
+
+  private drainWater(): number {
+    const rate = this.relayDrainBps > 0 ? this.relayDrainBps : 8 * 1024 * 1024;
+    return Math.min(RELAY_BUFFER_MAX_WATER, Math.max(RELAY_BUFFER_MIN_WATER, rate * (this.relayWakeMs / 1000)));
+  }
+
+  private wakeDrainCheck(): void {
+    for (const wake of [...this.drainWaiters]) wake();
+  }
+
+  // The drain check re-reads the wall-clock buffer level either way, so an
+  // early wake only stops a clamped timer from idling a lane whose backlog
+  // already drained — it never inflates the rate.
+  private waitDrainCheck(): Promise<void> {
+    return new Promise(resolve => {
+      const wake = () => { clearTimeout(timer); this.drainWaiters.delete(wake); resolve(); };
+      const timer = setTimeout(wake, 10);
+      this.drainWaiters.add(wake);
+    });
   }
 
   relayBinaryFrameLimit(): number {
@@ -583,11 +677,34 @@ export class CloudflareSocket implements SignalingSocket {
       // Keep target hint + binary atomic.
       let buffered = ws.bufferedAmount;
       let progressedAt = performance.now();
-      while (ws.bufferedAmount > RELAY_BUFFER_HIGH_WATER) {
+      while (ws.bufferedAmount > this.drainWater()) {
         if (ws.readyState !== 1 || this.ws !== ws) throw new Error('Relay disconnected');
+        const before = performance.now();
+        await this.waitDrainCheck();
         const now = performance.now();
-        if (ws.bufferedAmount < buffered) progressedAt = now;
-        else if (now - progressedAt >= 30000) {
+        // A single long wake is proof of a clamped scheduler, never noise —
+        // snap up immediately instead of converging through seconds of
+        // starvation. Decay back down gradually, since short wakes can be
+        // either a fast foreground tab or just a lucky early event.
+        this.relayWakeMs = now - before > this.relayWakeMs * 2
+          ? now - before
+          : this.relayWakeMs * 0.7 + (now - before) * 0.3;
+        const drained = buffered - ws.bufferedAmount;
+        // A rate sample is only valid when the buffer was still non-empty at
+        // the end of the interval: otherwise the network went idle waiting
+        // for supply, and drained-per-time measures the supply, not the
+        // drain. Discarding supply-limited samples is what lets a lane that
+        // starts small grow its budget toward the true rate instead of
+        // locking itself into the vicious circle of a tiny watermark.
+        if (drained > 0 && now - before >= 5 && ws.bufferedAmount > 0) {
+          const rate = drained / ((now - before) / 1000);
+          this.relayDrainBps = this.relayDrainBps > 0
+            ? this.relayDrainBps * 0.6 + rate * 0.4
+            : rate;
+          progressedAt = now;
+        } else if (drained > 0) {
+          progressedAt = now;
+        } else if (now - progressedAt >= 30000) {
           this.closeWs();
           this.connected = false;
           this.emitLocal('disconnect', 'relay stalled');
@@ -595,7 +712,6 @@ export class CloudflareSocket implements SignalingSocket {
           throw new Error('Relay stalled');
         }
         buffered = ws.bufferedAmount;
-        await new Promise(resolve => setTimeout(resolve, 10));
       }
     });
     this.relayTail = queued.catch(() => {});
@@ -620,7 +736,7 @@ export class CloudflareSocket implements SignalingSocket {
       this.reconnectTimer = null;
     }
     try {
-      const ws = await this.openRoom(roomId);
+      const ws = await this.openRoom(roomId, true);
       if (this.stopped && this.currentRoom === roomId) this.sendJson(ws, 'close_room', undefined);
     } catch {
       /* nothing to close */
@@ -653,10 +769,16 @@ export class CloudflareSocket implements SignalingSocket {
   /** For tests / hard teardown. */
   destroy() {
     this.stopped = true;
+    this.currentRoom = null;
+    this.confirmedRoom = null;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (this._onVisibility && typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this._onVisibility);
       this._onVisibility = null;
+    }
+    if (this._onOnline && typeof window !== 'undefined') {
+      window.removeEventListener('online', this._onOnline);
+      this._onOnline = null;
     }
     this.closeLobby();
     this.closeWs();
@@ -681,11 +803,16 @@ export class CloudflareSocket implements SignalingSocket {
         this.pending.delete(id);
         cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
       }, WS_OPEN_TIMEOUT + 4000);
-      this.pending.set(id, (res) => {
+      const settle = (res: any) => {
         clearTimeout(timer);
         cb?.(res);
-      });
-      ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      };
+      this.pending.set(id, { resolve: settle, ws });
+      try {
+        ws.send(JSON.stringify({ v: PROTOCOL_VERSION, id, event, payload }));
+      } catch {
+        if (this.pending.delete(id)) settle({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
+      }
     } catch {
       cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
     }
@@ -721,6 +848,7 @@ export class CloudflareSocket implements SignalingSocket {
       };
       ws.onclose = () => {
         if (timer) { clearTimeout(timer); timer = null; }
+        this.failPendingForSocket(ws);
         if (this.lobbyWs === ws) this.lobbyWs = null;
         if (!settled) {
           settled = true;
@@ -756,10 +884,10 @@ export class CloudflareSocket implements SignalingSocket {
     let msg: any;
     try { msg = JSON.parse(data); } catch { return; }
     if (msg?.type === 'ack') {
-      const resolver = this.pending.get(msg.id);
-      if (resolver) {
+      const entry = this.pending.get(msg.id);
+      if (entry) {
         this.pending.delete(msg.id);
-        resolver(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
+        entry.resolve(msg.ok ? { success: true, ...msg } : { success: false, code: msg.code, error: msg.message || 'Something went wrong' });
       }
     } else if (msg?.type === 'event') {
       this.emitLocal(msg.event, msg.payload);
@@ -770,6 +898,7 @@ export class CloudflareSocket implements SignalingSocket {
     if (this.lobbyWs) {
       const old = this.lobbyWs;
       this.lobbyWs = null;
+      this.failPendingForSocket(old);
       try { old.close(1000, 'gone'); } catch { /* noop */ }
     }
   }

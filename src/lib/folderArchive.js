@@ -203,7 +203,7 @@ export function planFolderArchive(entries, options = {}) {
   };
 }
 
-async function pushBlobIntoZip(blob, zipEntry, bytesTotal, signal, chunkBytes, onProgress, progressState) {
+async function pushBlobIntoZip(blob, zipEntry, bytesTotal, signal, chunkBytes, onProgress, progressState, flush) {
   if (bytesTotal === 0) {
     zipEntry.push(new Uint8Array(0), true);
     return;
@@ -217,6 +217,7 @@ async function pushBlobIntoZip(blob, zipEntry, bytesTotal, signal, chunkBytes, o
     throwIfAborted(signal);
     const final = end >= bytesTotal;
     zipEntry.push(new Uint8Array(buffer), final);
+    if (flush) await flush();
     offset = end;
     progressState.done += amount;
     onProgress?.(progressState.done, progressState.total);
@@ -230,6 +231,11 @@ async function buildPlannedArchive(plan, options = {}) {
   const chunks = [];
   let zipError = null;
   let finalSeen = false;
+  let backing;
+  let writer;
+  const flush = async () => {
+    for (const chunk of chunks.splice(0)) await writer.write(chunk);
+  };
 
   const zip = new Zip((error, chunk, final) => {
     if (error) {
@@ -242,6 +248,13 @@ async function buildPlannedArchive(plan, options = {}) {
 
   const progressState = { done: 0, total: plan.includedBytes, lastFileEnd: 0 };
   try {
+    if (options.onStorage) {
+      const { createArchiveBacking, MAX_BLOB_BYTES } = await import('./fileArchive');
+      if (plan.estimatedArchiveBytes > MAX_BLOB_BYTES) {
+        backing = await createArchiveBacking();
+        writer = await backing.handle.createWritable();
+      }
+    }
     for (const entry of plan.included) {
       throwIfAborted(signal);
       if (!entry.blob) throw archiveError('MISSING_FILE', `Missing bytes for ${entry.path}`);
@@ -257,15 +270,27 @@ async function buildPlannedArchive(plan, options = {}) {
         chunkBytes,
         options.onProgress,
         progressState,
+        writer ? flush : undefined,
       );
+      if (writer) await flush();
       if (zipError) throw zipError;
     }
     throwIfAborted(signal);
     zip.end();
     if (zipError) throw zipError;
     if (!finalSeen) throw archiveError('ZIP_INCOMPLETE', 'The zip did not finish cleanly.');
+    if (writer) {
+      await flush();
+      await writer.close();
+      const blob = await backing.handle.getFile();
+      const file = new File([blob], options.archiveName || 'folder.zip', { type: 'application/zip' });
+      options.onStorage(backing.id);
+      return file;
+    }
   } catch (error) {
     try { zip.terminate(); } catch { /* already closed */ }
+    await writer?.abort().catch(() => {});
+    await backing?.discard();
     throw error;
   }
 

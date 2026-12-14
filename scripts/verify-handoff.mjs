@@ -150,6 +150,10 @@ try {
       check(`${locale}/${width}: the intact film has one accessible inset control and no extra bar or backdrop`, facts.framing && facts.bare && facts.inset && !facts.clipped && !facts.overflow);
       const proof = page.locator('.landing-proof');
       await proof.scrollIntoViewIfNeeded();
+      // The illustrations lazy-load behind a Suspense boundary whose fallback is
+      // an empty svg — measuring before the chunk resolves reads the fallback,
+      // not the art. Wait for the settled state a reader actually sees.
+      await proof.locator('svg[data-illustration]').nth(2).waitFor({ timeout: 10000 });
       check(`${locale}/${width}: three original, non-interactive illustrations explain the linear handoff`,
         await proof.locator('li').count() === 3 && await proof.locator('button').count() === 0 &&
         await proof.locator('h3').count() === 3 && await proof.locator('svg[data-illustration][aria-hidden="true"]').count() === 3 &&
@@ -544,18 +548,26 @@ try {
   const duration = page.getByTestId('space-create-duration');
   await duration.waitFor();
   check('expiry is visible without optional settings', await duration.isVisible() && !(await page.getByTestId('space-create-optional').getAttribute('open')));
-  const expiry = duration.getByRole('combobox');
-  check('default expiry is selected', await expiry.inputValue() === '86400000');
+  // The lifetime control is a snapped range slider (direct manipulation —
+  // the whole scale is visible at once), not a dropdown: the assertions
+  // below verify the same product truths through the control that exists —
+  // the default is one day, the keyboard drives it natively, every lifetime
+  // stays available, and the closing time follows the selection.
+  const expiry = duration.getByTestId('space-duration-slider');
+  const selectedText = duration.locator('output');
+  check('default expiry is one day', (await selectedText.innerText()) === '1 day');
   await expiry.focus();
   await page.keyboard.press('Home');
-  await page.keyboard.press('Enter');
-  check('expiry uses native keyboard selection', await expiry.inputValue() === '21600000');
-  const firstClosingTime = await duration.locator('[aria-live="polite"]').innerText();
-  await expiry.selectOption('604800000');
+  check('expiry uses native keyboard selection', (await selectedText.innerText()) === '6 hours');
+  const closingLine = duration.locator('p').first();
+  const firstClosingTime = await closingLine.innerText();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowLeft');
+  const max = Number(await expiry.getAttribute('max'));
   check('every lifetime remains available with its closing time',
-    await expiry.locator('option').count() === 7 &&
-    await expiry.inputValue() === '604800000' &&
-    await duration.locator('[aria-live="polite"]').innerText() !== firstClosingTime);
+    max + 1 === 10 &&
+    (await selectedText.innerText()) === '21 days' &&
+    (await closingLine.innerText()) !== firstClosingTime);
   await ctx.close();
 
   const phone = await diagnostics.newContext({ viewport: { width: 320, height: 720 }, reducedMotion: 'reduce' });

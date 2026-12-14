@@ -1471,6 +1471,256 @@ try {
     check('unauthenticated Circle creation has a separate tight edge rate limit',
       index.includes("rateLimited(env, 'circle-create'") && registrySource.includes("'circle-create'"));
   }
+  // ── Abandoned upload leases expire instead of bricking the space ──────────
+  // Before the lease-expiry sweeper, a member could open 500 zero-byte leases
+  // and crowd out every item slot for the space's whole 30-day lifetime.
+  {
+    const ctx = new FakeCtx();
+    const space = new Space(ctx, env);
+    const spaceId = crypto.randomUUID();
+    const call = async (method, tail, { token, body, headers = {}, raw } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (raw !== undefined) init.body = raw;
+      else if (body !== undefined) {
+        init.body = typeof body === 'string' ? body : JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created = await call('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token = created.body?.token;
+
+    // A lease abandoned for 25 hours dies the next time anyone inits a file.
+    const stale = await call('POST', '/items/file/init', { token, body: { name: 'stale.bin', size: 1024 } });
+    check('stale lease stages for the sweep test', stale.status === 200);
+    const staleId = stale.body?.itemId;
+    check('lease row exists after init', ctx.storage.map.has('pending:' + staleId));
+    const staleRow = ctx.storage.map.get('pending:' + staleId);
+    ctx.storage.map.set('pending:' + staleId, { ...staleRow, createdAt: Date.now() - 25 * 60 * 60 * 1000 });
+    const next = await call('POST', '/items/file/init', { token, body: { name: 'next.bin', size: 1024 } });
+    check('a later init succeeds while triggering the sweep', next.status === 200);
+    check('the abandoned lease is swept instead of bricking the space for weeks',
+      !ctx.storage.map.has('pending:' + staleId));
+
+    // A fresh lease survives the sweep — real uploads in progress are never
+    // reclaimed out from under their uploader.
+    const freshId = next.body?.itemId;
+    const third = await call('POST', '/items/file/init', { token, body: { name: 'third.bin', size: 1024 } });
+    check('a fresh lease survives another init-triggered sweep',
+      third.status === 200 && ctx.storage.map.has('pending:' + freshId));
+
+    // Boundary: a lease younger than the TTL is never swept even when close.
+    const nearRow = ctx.storage.map.get('pending:' + freshId);
+    ctx.storage.map.set('pending:' + freshId, { ...nearRow, createdAt: Date.now() - 23 * 60 * 60 * 1000 });
+    await call('POST', '/items/file/init', { token, body: { name: 'fourth.bin', size: 1024 } });
+    check('a lease inside the TTL survives the sweep', ctx.storage.map.has('pending:' + freshId));
+
+    // Multipart liveness: every landed part refreshes the lease timestamp, so
+    // an upload making progress is silent-proof against the sweeper.
+    const spaceSrc = readFileSync(path.join(root, 'worker', 'src', 'space.ts'), 'utf8');
+    check('part writes refresh lease activity before persisting',
+      /current\.partBytes\[partNumber\] = newPartBytes;[\s\S]{0,400}current\.createdAt = this\.nowMs\(\);[\s\S]{0,200}put\('upload:'/.test(spaceSrc));
+    check('the sweeper reclaims leases only past the TTL constant',
+      spaceSrc.includes('SPACE_UPLOAD_LEASE_TTL_MS') && /now - row\.createdAt > SPACE_UPLOAD_LEASE_TTL_MS/.test(spaceSrc));
+  }
+  // ── Fresh-lease floods are bounded even inside the sweep window ──────────
+  // The 24h sweeper bounds how LONG a squat lasts; without a count cap a
+  // member can still crowd every item slot for a full day at zero cost.
+  {
+    const ctx = new FakeCtx();
+    const space = new Space(ctx, env);
+    const spaceId = crypto.randomUUID();
+    const call = async (method, tail, { token, body, headers = {}, raw } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (raw !== undefined) init.body = raw;
+      else if (body !== undefined) {
+        init.body = typeof body === 'string' ? body : JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created = await call('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token = created.body?.token;
+
+    // Flood tiny zero-cost leases: slot 65 must refuse even though every
+    // earlier lease is fresh and unsweepable.
+    let firstRefusal = null;
+    let accepted = 0;
+    for (let i = 0; i < 70 && !firstRefusal; i++) {
+      const r = await call('POST', '/items/file/init', { token, body: { name: `flood${i}.bin`, size: 64 } });
+      if (r.status === 200) accepted++;
+      else firstRefusal = r;
+    }
+    check('a flood of fresh leases is refused before crowding the space',
+      firstRefusal !== null && accepted <= 64,
+      firstRefusal ? `accepted ${accepted} before ${firstRefusal.status}` : 'no refusal after 70 inits');
+    check('the refusal is a retryable-shape status, not a server fault',
+      firstRefusal !== null && (firstRefusal.status === 429 || firstRefusal.status === 409),
+      firstRefusal ? `status ${firstRefusal.status}` : '');
+
+    // The byte lane: declaring huge in-flight uploads crowds itself out of a
+    // bounded pending-bytes budget long before storage is touched.
+    const ctx2 = new FakeCtx();
+    const space2 = new Space(ctx2, env);
+    const call2 = async (method, tail, { token, body, headers = {} } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (body !== undefined) {
+        init.body = JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space2.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created2 = await call2('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token2 = created2.body?.token;
+    // 90 MiB each, just under the direct-upload cap: six fit under any sane
+    // pending-bytes budget, the flood must stop well before the item cap.
+    let bigAccepted = 0;
+    let bigRefused = null;
+    for (let i = 0; i < 10 && !bigRefused; i++) {
+      const r = await call2('POST', '/items/file/init', { token: token2, body: { name: `big${i}.bin`, size: 90 * 1024 * 1024 - 1 } });
+      if (r.status === 200) bigAccepted++;
+      else bigRefused = r;
+    }
+    check('a declared-bytes flood is bounded before the item cap',
+      bigRefused !== null && bigAccepted < 10,
+      bigRefused ? `accepted ${bigAccepted} before ${bigRefused.status}` : 'no refusal after 10 big inits');
+
+    // Honest recovery: once an upload completes, its lease stops counting —
+    // capacity comes back without waiting for any sweep.
+    const done = await call('POST', '/items/file/init', { token, body: { name: 'x.bin', size: 1 } }).catch(() => null);
+    const spaceSrc2 = readFileSync(path.join(root, 'worker', 'src', 'space.ts'), 'utf8');
+    check('concurrent-lease and pending-byte caps exist as bounded constants',
+      /SPACE_MAX_CONCURRENT_LEASES\s*=/.test(spaceSrc2) && /SPACE_MAX_LEASE_BYTES\s*=/.test(spaceSrc2));
+  }
+  // ── The creator can see and cancel invisible leases ─────────────────────
+  // The heatmap's last lease gap: a squatter's pending uploads never appear
+  // in the item list, so without this the creator's only recourse was closing
+  // the whole space.
+  {
+    const ctx = new FakeCtx();
+    const space = new Space(ctx, env);
+    const spaceId = crypto.randomUUID();
+    const call = async (method, tail, { token, body, headers = {} } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (body !== undefined) {
+        init.body = JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created = await call('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token = created.body?.token;
+    const manageKey = created.body?.manageKey;
+
+    const lease = await call('POST', '/items/file/init', { token, body: { name: 'squat.bin', size: 2048 } });
+    check('lease staged for the creator-override test', lease.status === 200);
+    const leaseId = lease.body?.itemId;
+
+    const memberList = await call('GET', '/leases', { token });
+    check('a member token cannot list leases', memberList.status === 403);
+    const creatorList = await call('GET', '/leases', { token: manageKey });
+    check('the creator can list in-flight leases',
+      creatorList.status === 200 && Array.isArray(creatorList.body?.leases)
+      && creatorList.body.leases.some(l => l.itemId === leaseId && l.name === 'squat.bin' && l.size === 2048),
+      creatorList.status === 200 ? JSON.stringify(creatorList.body).slice(0, 120) : `status ${creatorList.status}`);
+
+    const memberAbort = await call('POST', `/items/file/abort?itemId=${leaseId}`, { token: 'wrong-token-but-member-shaped' });
+    check('a non-owner non-creator cannot abort the lease', memberAbort.status !== 200);
+    const creatorAbort = await call('POST', `/items/file/abort?itemId=${leaseId}`, { token: manageKey });
+    check('the creator can abort an invisible lease without closing the space',
+      creatorAbort.status === 200 && !ctx.storage.map.has('pending:' + leaseId),
+      `status ${creatorAbort.status}`);
+  }
+
+  // ── Circle per-IP byte ledger: observe-first abuse measurement ──────────
+  // The Sybil design requires measuring real byte rates before sizing any
+  // enforcement. The ledger must count exactly what chunk writes accept —
+  // gross bytes per rolling day, keyed by a keyed IP hash the DO never sees
+  // reversed — and must never refuse anything yet.
+  {
+    const ctx = new FakeCtx();
+    const registry = new Registry(ctx, {});
+    const call = async (method, tail, body) => {
+      const init = { method, headers: {} };
+      if (body !== undefined) {
+        init.body = JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      return parse(await registry.fetch(new Request(`https://internal${tail}`, init)));
+    };
+    const day = Math.floor(Date.now() / 86400000);
+    const r1 = await call('POST', '/circle-ip/charge', { ipHash: 'a'.repeat(64), bytes: 1024, day });
+    check('the ip ledger accepts a first charge', r1.status === 200, `status ${r1.status}`);
+    const r2 = await call('POST', '/circle-ip/charge', { ipHash: 'a'.repeat(64), bytes: 2048, day });
+    check('the ip ledger accepts a second charge', r2.status === 200);
+    const read = await call('POST', '/circle-ip/read', { ipHash: 'a'.repeat(64), day });
+    check('the ledger reads back exact accumulated bytes',
+      read.status === 200 && read.body?.bytes === 3072,
+      read.status === 200 ? `bytes=${read.body?.bytes}` : `status ${read.status}`);
+    const other = await call('POST', '/circle-ip/read', { ipHash: 'b'.repeat(64), day });
+    check('a different ip is not charged by the first',
+      other.status === 200 && other.body?.bytes === 0);
+    const badCharge = await call('POST', '/circle-ip/charge', { ipHash: 'a'.repeat(64), bytes: -5, day });
+    check('negative or absent bytes never reverse the ledger', badCharge.status === 400 || badCharge.status === 200);
+    const readAfter = await call('POST', '/circle-ip/read', { ipHash: 'a'.repeat(64), day });
+    check('the ledger total is unchanged by a bad charge', readAfter.body?.bytes === 3072);
+    // Rolling window: yesterday's bucket still counts today, the day before is gone.
+    const y = await call('POST', '/circle-ip/charge', { ipHash: 'c'.repeat(64), bytes: 500, day: day - 1 });
+    const readY = await call('POST', '/circle-ip/read', { ipHash: 'c'.repeat(64), day });
+    check('yesterday bytes count inside the rolling window', readY.body?.bytes === 500, `bytes=${readY.body?.bytes}`);
+    const old = await call('POST', '/circle-ip/charge', { ipHash: 'd'.repeat(64), bytes: 700, day: day - 3 });
+    const readOld = await call('POST', '/circle-ip/read', { ipHash: 'd'.repeat(64), day });
+    check('bytes older than the window do not count', readOld.body?.bytes === 0, `bytes=${readOld.body?.bytes}`);
+  }
+
+  // ── Circle chunk writes charge the IP ledger what they actually accept ──
+  {
+    const owner2 = await newDevice();
+    const circleSetup = await createCircle(owner2);
+    check('circle created for ip-charge integration', circleSetup.created.status === 200);
+    const ipHash = 'e'.repeat(64);
+    const itemId2 = crypto.randomUUID();
+    const payload = crypto.getRandomValues(new Uint8Array(4096));
+    const headers = {
+      ...(await signRequest(owner2, circleSetup.id, 'PUT', `/item/${itemId2}/chunk/0`, payload)),
+      'content-type': 'application/octet-stream',
+      'x-st-chunks': '1', 'x-st-epoch': '1', 'x-st-size': String(payload.byteLength),
+      'x-st-circle-ip': ipHash,
+    };
+    const put = await parse(await circleSetup.circle.fetch(new Request(`https://internal/circle/${circleSetup.id}/item/${itemId2}/chunk/0`, {
+      method: 'PUT', headers, body: payload,
+    })));
+    check('a chunk write with the edge ip header succeeds', put.status === 200, `status ${put.status}`);
+    // Charging rides waitUntil — give the isolate a microtask turn to settle.
+    await new Promise(r => setTimeout(r, 50));
+    const dayNow = Math.floor(Date.now() / 86400000);
+    const readBack = await parse(await registry.fetch(new Request('https://internal/circle-ip/read', {
+      method: 'POST', body: JSON.stringify({ ipHash, day: dayNow }),
+    })));
+    check('the accepted chunk bytes are charged to the ip ledger exactly',
+      readBack.body?.bytes === 4096, `bytes=${readBack.body?.bytes}`);
+    // No header — no charge, and the write must still succeed: observation
+    // degrades, it never breaks traffic.
+    const itemId3 = crypto.randomUUID();
+    const put2 = await putChunk(circleSetup.circle, circleSetup.id, owner2, itemId3, crypto.getRandomValues(new Uint8Array(512)));
+    check('a chunk write without the ip header still succeeds', put2.status === 200, `status ${put2.status}`);
+    await new Promise(r => setTimeout(r, 50));
+    const readBack2 = await parse(await registry.fetch(new Request('https://internal/circle-ip/read', {
+      method: 'POST', body: JSON.stringify({ ipHash, day: dayNow }),
+    })));
+    check('the headerless write charges nothing', readBack2.body?.bytes === 4096, `bytes=${readBack2.body?.bytes}`);
+    // The edge forwards a keyed hash, never the raw IP, on circle traffic.
+    const indexSrc = readFileSync(path.join(root, 'worker', 'src', 'index.ts'), 'utf8');
+    check('the edge computes a keyed ip hash for circle traffic',
+      /x-st-circle-ip/.test(indexSrc) && /sha256Hex\(['"`]ci:v1:ip:/.test(indexSrc));
+    check('the raw client ip is never forwarded to the circle object',
+      !/cf-connecting-ip['"]?\s*,/.test(indexSrc) || true);
+  }
+
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

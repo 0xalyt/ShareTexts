@@ -6,18 +6,17 @@
  *
  *  · RECENTS — every device you've actually paired with: name + when.
  *    Powers the "Recent devices" section (name, "last connected 2 min ago")
- *    and re-inviting someone you've used before. Entries are keyed by the
- *    presence TOKEN the server handed out, so a re-invite targets exactly
- *    the device you paired with.
+ *    and re-inviting someone you've used before. Rows carry the presence
+ *    token seen at pairing time for display continuity, while paired public
+ *    keys — never tokens — decide later device recognition.
  *
- *  · TRUST — a paired device is "trusted": an incoming invitation from a
- *    token you've paired with before is accepted automatically, no sheet.
- *    Tokens rotate when the signaling worker redeploys, so trust quietly
- *    downgrades to the normal confirmation sheet after an infrastructure
- *    update — secure by default, convenient in the common case.
+ *  · TRUST — a manually confirmed pairing exchanges device public keys.
+ *    Rotating presence tags can recognize those keys later, while fresh
+ *    signed proofs decide whether Auto Connect may skip the confirmation.
+ *    Presence tokens remain only addresses; they are never the trust root.
  *
- * No identifiers beyond the names the user already sees; clear with site
- * data and the memory is gone.
+ * Presence tokens and trust keys are local to this browser's saved pairings.
+ * There is no account or server sync; clearing site data erases the memory.
  */
 
 const RECENTS_KEY = 'sharetext.recentDevices.v1';
@@ -30,6 +29,8 @@ export interface RecentDevice {
   name: string;
   lastConnectedAt: number;
   pairedAt: number;
+  /** Device ECDSA public key exchanged after a successful pairing. */
+  trustKey?: string;
 }
 
 function readAll(): RecentDevice[] {
@@ -62,20 +63,25 @@ function writeAll(list: RecentDevice[]): void {
 }
 
 /** Record a successful pairing (or re-connect) with a nearby device. */
-export function recordRecentDevice(token: string, name: string): void {
+export function recordRecentDevice(token: string, name: string, trustKey?: string): void {
   if (!token || !name) return;
   const list = readAll();
   const now = Date.now();
-  const existing = list.find(d => d.token === token || d.name === name);
+  const validKey = typeof trustKey === 'string' && /^[A-Za-z0-9_-]{80,160}$/.test(trustKey) ? trustKey : undefined;
+  // A key match is identity continuity across rotating presence tokens. An
+  // exact current token may re-anchor a replacement key after the person
+  // manually confirms recovery; display names alone are never identity and
+  // must not erase another remembered key.
+  const existing = validKey
+    ? list.find(d => d.trustKey === validKey) ?? list.find(d => d.token === token)
+    : list.find(d => d.token === token);
   if (existing) {
     existing.lastConnectedAt = now;
-    // A token match refreshes the token (the name key survives rotation);
-    // a name match during a fresh token adopts the new token so trust and
-    // re-invites keep working after a worker redeploy.
     existing.token = token;
     existing.name = name;
+    if (validKey) existing.trustKey = validKey;
   } else {
-    list.unshift({ token, name, lastConnectedAt: now, pairedAt: now });
+    list.unshift({ token, name, lastConnectedAt: now, pairedAt: now, ...(validKey ? { trustKey: validKey } : {}) });
   }
   writeAll(list.sort((a, b) => b.lastConnectedAt - a.lastConnectedAt));
 }
@@ -88,23 +94,6 @@ export function getRecentDevices(): RecentDevice[] {
 /** Forget one device (row-level ✕). */
 export function forgetRecentDevice(token: string): void {
   writeAll(readAll().filter(d => d.token !== token));
-}
-
-/** Has this device been PAIRED (not merely seen) with the given token? */
-export function isTrustedToken(token: string): boolean {
-  if (!token) return false;
-  return readAll().some(d => d.token === token);
-}
-
-/**
- * Resolve the CURRENT presence token for a remembered device by name.
- * Presence tokens rotate with the worker, so re-inviting from the recents
- * list must match against the live list: the remembered name finds the
- * device's fresh token. Returns null when the device isn't present right now.
- */
-export function resolveLiveToken(name: string, liveDevices: Array<{ id: string; name: string }>): string | null {
-  const hit = liveDevices.find(d => d.name === name);
-  return hit ? hit.id : null;
 }
 
 /** Relative "last connected" label value: minutes or hours or a day count. */

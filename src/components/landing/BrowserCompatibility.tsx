@@ -7,8 +7,9 @@ import { useI18n } from '../../lib/i18n';
 const WebsiteQr = lazy(() => import('../qr/QrArt').then(module => ({ default: module.QrArt })));
 
 const BROWSERS = [
-  'Chrome', 'Safari', 'Firefox', 'Edge', 'Brave', 'Samsung Internet',
-  'Opera', 'Vivaldi', 'Arc', 'Dia',
+  ['chrome', 'Chrome'], ['safari', 'Safari'], ['firefox', 'Firefox'],
+  ['edge', 'Edge'], ['brave', 'Brave'], ['samsung-internet', 'Samsung Internet'],
+  ['opera', 'Opera'], ['vivaldi', 'Vivaldi'],
 ] as const;
 
 const DEVICES: Array<{ name: string; Icon: LucideIcon }> = [
@@ -19,7 +20,7 @@ const DEVICES: Array<{ name: string; Icon: LucideIcon }> = [
   { name: 'Linux', Icon: Monitor },
 ];
 
-/** Browser names as quiet wordmarks, not endorsements or logo clipart. Repeated sets are visual only;
+/** Real browser marks, not endorsements. Repeated sets are visual only;
  * reduced motion keeps one manually scrollable line, never an animated grid. */
 export function BrowserCompatibility() {
   const { t } = useI18n();
@@ -48,10 +49,7 @@ export function BrowserCompatibility() {
   return (
     <section className="landing-browsers w-full" aria-labelledby="browsers-title">
       <div className="landing-browser-head">
-        <div className="landing-browser-heading-copy">
-          <h2 id="browsers-title">{t('home.browser.heading')}</h2>
-          <p>{t('home.browser.body')}</p>
-        </div>
+        <h2 id="browsers-title">{t('home.browser.heading')}</h2>
         <button type="button" className="landing-quiet-button landing-marquee-toggle" data-testid="browser-marquee-toggle"
           aria-label={t(paused ? 'action.resume' : 'action.pause')} title={t(paused ? 'action.resume' : 'action.pause')}
           aria-controls={trackId} onClick={() => setPaused(value => !value)}>
@@ -64,8 +62,8 @@ export function BrowserCompatibility() {
               two sets alone leave a gap when one set is narrower than it. */}
           {[0, 1, 2].map(copy => (
             <ul key={copy} className="landing-browser-list" aria-label={copy ? undefined : t('home.browsers')} aria-hidden={copy > 0 || undefined}>
-              {BROWSERS.map(name => <li key={name}>
-                <span className="landing-browser-name">{name}</span>
+              {BROWSERS.map(([slug, name]) => <li key={slug}>
+                <img src={`/browsers/${slug}.svg`} width="104" height="104" loading="lazy" decoding="async" alt={copy ? '' : name} />
               </li>)}
             </ul>
           ))}
@@ -134,7 +132,7 @@ export function WebsiteHandoff() {
     }
   };
   return (
-    <aside className="landing-browser-utility" aria-labelledby={titleId} onKeyDown={event => {
+    <aside className="landing-browser-utility" data-has-qr={!heroQr ? 'true' : 'false'} aria-labelledby={titleId} onKeyDown={event => {
       if (event.key === 'Escape' && qrOpen && !desktop) {
         event.stopPropagation();
         setQrOpen(false);

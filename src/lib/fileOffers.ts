@@ -7,33 +7,15 @@ export interface FileOffer {
   preview?: string;
 }
 
-export interface PendingFileOffer extends FileOffer {
-  sender: string;
-  respond(accepted: boolean): void;
-}
-
-let offers: PendingFileOffer[] = [];
 // Metadata only: accommodate several full 20-file batches without allowing
-// unbounded peer-supplied thumbnails to accumulate while a dialog is open.
+// unbounded peer-supplied thumbnails to accumulate.
 export const MAX_PENDING_FILE_OFFERS = 128;
-const listeners = new Set<() => void>();
-const notify = () => listeners.forEach(listener => listener());
-export const pendingFileOffers = () => offers;
-export const subscribeFileOffers = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 
-export function addFileOffer(offer: PendingFileOffer) {
-  if (offers.some(item => item.transferId === offer.transferId)) return;
-  if (offers.length >= MAX_PENDING_FILE_OFFERS) { offer.respond(false); return; }
-  offers = [...offers, offer];
-  notify();
-}
-
-export function removeFileOffer(transferId: string) {
-  const next = offers.filter(offer => offer.transferId !== transferId);
-  if (next.length === offers.length) return;
-  offers = next;
-  notify();
-}
+// The consent-sheet store that used to live here was removed in the
+// pairing-is-consent wave: room pairing is the deliberate act of trust, so
+// offers are answered at the protocol layer and never queue for a human.
+// The wire protocol (file_offer / respond) stays — frozen-receiver honesty
+// and cancel-as-refusal depend on it — but no UI surface ever collects them.
 
 /** Only a small raster data URL is ever displayed, never a peer's URL/SVG. */
 export function safeFilePreview(value: unknown): string | undefined {

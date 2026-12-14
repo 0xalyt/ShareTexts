@@ -79,16 +79,22 @@ async function run(engine) {
       const page = existingPage || await c.newPage();
       if (!existingPage) {
         await page.goto(base.href, { waitUntil: 'domcontentloaded' });
+      } else if (engine === 'webkit') {
+        await page.evaluate(() => {
+          window.installTestPreviousDocument = true;
+          setTimeout(() => location.reload(), 0);
+        });
+        await page.waitForFunction(() =>
+          !window.installTestPreviousDocument && performance.getEntriesByType('navigation')[0]?.type === 'reload',
+        null, { timeout: 15000 });
       } else {
         await page.evaluate(() => { window.installTestPreviousDocument = true; });
-        try {
+        if (engine === 'firefox') {
+          await page.evaluate(() => { setTimeout(() => location.reload(), 0); });
+        } else {
           await page.reload({ waitUntil: 'commit', timeout: 15000 });
-        } catch (error) {
-          // Firefox Juggler can report an abort during a COOP navigation.
-          // Require a new document below; a failed reload is not a pass.
-          if (engine !== 'firefox' || !/NS_BINDING_ABORTED/.test(String(error))) throw error;
         }
-        await page.waitForFunction(() => !window.installTestPreviousDocument, null, { timeout: 15000 });
+        await page.waitForFunction(href => location.href === href && !window.installTestPreviousDocument, base.href, { timeout: 15000 });
       }
       await page.getByTestId('home-send').first().waitFor({ timeout: 15000 });
       return page;

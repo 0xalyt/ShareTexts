@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
-import { loadDraft, saveDraft, type ComposerDraft } from './draftStore';
+import { discardDraftArchives, loadDraft, saveDraft, type ComposerDraft } from './draftStore';
 import { composerIntentGeneration } from './composerIntent';
 
 type Fields = Pick<ComposerDraft, 'text' | 'attachments'> & { pendingShares: NonNullable<ComposerDraft['pendingShares']> };
@@ -26,8 +26,9 @@ export function useRoomDraft(key: string | null) {
     return () => {
       cancelled = true;
       const current = latest.current;
-      if (key && current.key === key && current.ready && generation === composerIntentGeneration()) {
-        void saveDraft(key, { ...current.fields, updatedAt: Date.now() });
+      if (key && current.key === key && current.ready) {
+        if (generation === composerIntentGeneration()) void saveDraft(key, { ...current.fields, updatedAt: Date.now() });
+        else discardDraftArchives(current.fields.attachments);
       }
     };
   }, [key]);

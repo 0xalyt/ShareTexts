@@ -136,14 +136,14 @@ function PairingSection() {
 function NearbySection() {
   return <Chapter title="Find a device with Nearby" intro="Nearby lets you pick a device without typing a code. Start with both devices on the same network.">
     <Steps items={[
-      { title: 'Make the receiving device visible', text: 'Open ShareTexts on the device you want to send to. Turn Nearby on for 10 minutes. Opening the website alone does not make a device visible.' },
+      { title: 'Open the receiving device', text: 'Open ShareTexts on the device you want to send to. Outside a room, Nearby visibility starts for 10 minutes unless it was turned off on that browser.' },
       { title: 'Select it on the sending device', text: 'Open ShareTexts on the other device, on the same network. Look for the receiving device in Nearby and select it.' },
       { title: 'Accept on the receiving device', text: 'Check the invitation and accept only if you recognize the sender. Then use the room to share.' },
     ]} />
     <h3>If the device does not appear</h3>
-    <p>Check that Nearby is still on and neither device is already in a room. Some guest networks, VPNs, or hosting configurations prevent discovery. Use a <a href="#pairing">code, QR scan, or room link</a> instead; these do not depend on Nearby.</p>
+    <p>Open ShareTexts on the receiving device and check that Nearby is still on; it turns itself off after 10 minutes. Neither device can already be in a room. Some guest networks, VPNs, or hosting configurations prevent discovery. Use a <a href="#pairing">code, QR scan, or room link</a> instead; these do not depend on Nearby.</p>
     <h3>What other devices can see</h3>
-    <p>Nearby shows a temporary device label while visibility is on. It is not a list of everyone using ShareTexts, and it does not use Bluetooth or request location permission. Turn Nearby off when you no longer need it.</p>
+    <p>While visibility is on, devices that appear to be on the same network can see the device name, rough device type, browser, and a rotating temporary token. They cannot connect or receive anything until you accept. Nearby does not use Bluetooth or request location permission. Visibility closes after 10 minutes; turning it off is remembered in that browser.</p>
   </Chapter>;
 }
 
@@ -182,7 +182,7 @@ function TroubleshootingSection() {
     {[
       ['The room will not open', 'Check that both devices can load other websites. If room creation still fails, the service may be unavailable. Wait and try again rather than repeatedly creating rooms.'],
       ['The code is not accepted', 'Use the current six digits on the sending device. An eight-character code belongs on the Temporary Space join page. Use separate devices or browser profiles, not two tabs in the same profile.'],
-      ['Nearby is empty', 'Turn Nearby on on the receiving device for 10 minutes and check the network. If nothing appears, connect with a code or room link instead.'],
+      ['Nearby is empty', 'Open ShareTexts on the receiving device and check that Nearby is on; it closes after 10 minutes. If nothing appears, connect with a code or room link instead.'],
       ['The transfer stops progressing', 'Bring both tabs to the foreground, keep the devices awake, and check the connection. If a transfer reports failure, use Retry. Try a small file to separate connection trouble from file size or storage limits.'],
       ['A received file is not in Downloads', 'Receiving is not the same as saving. Use the file download control, then check your browser downloads or Files app. Allow downloads if the browser asks.'],
       ['A space code no longer works', 'Check that it is the eight-character code and ask the creator whether the space has closed. Closed or expired spaces cannot be reopened with an old invitation.'],
@@ -230,33 +230,41 @@ function FAQSection() {
 }
 
 function AgentSection() {
+  const { t } = useI18n();
   return <Chapter title="Send from a trusted script" intro="The push API can send into an active live room. It is a developer integration, not a separate account or a way to retrieve room history.">
     <h3>Use the room's credentials carefully</h3>
     <p>Requests need the room ID and its secret as a bearer credential. This is the room secret, not a separate, revocable agent token. Do not put it in a public repository, logs, screenshots, or a shared chat. Close the room if its credentials are exposed.</p>
     <h3>Use the active connection service</h3>
     <p>Send the request to the signaling service that owns the room. On a self-hosted setup, use that deployment's base URL. The public website and the connection service are not necessarily the same origin.</p>
-    <p>Keep a receiving device connected. A successful API response means the service accepted the send, not that someone downloaded or read it.</p>
+    <p>Keep a receiving device connected. {t('docs.pushAccepted')}</p>
     <a className="reading-text-link" href="#api">Request formats and limits <ArrowRight size={16} aria-hidden /></a>
   </Chapter>;
 }
 
 function APISection() {
+  const { t } = useI18n();
   return <Chapter title="Push API reference" intro="POST /api/push sends text or a small file into an active room. Replace the placeholders below with the connection-service URL and credentials for that room.">
+    <p>{t('docs.pushSetup')}</p>
+    <CodeBlock code={`SIGNALING_URL='https://your-signaling-service.example'
+ROOM_ID='your-room-id'
+read -rs -p 'Room secret: ' ROOM_SECRET; printf '\\n'`} />
     <h3>Send text</h3>
-    <CodeBlock code={`curl "$SIGNALING_URL/api/push" \\
-  -H "Authorization: Bearer $ROOM_SECRET" \\
+    <CodeBlock code={`printf 'Authorization: Bearer %s\\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push" -H @- \\
   -H "Content-Type: application/json" \\
   --data "{\\"roomId\\":\\"$ROOM_ID\\",\\"text\\":\\"Hello from my script\\"}"`} />
     <h3>Send a binary file</h3>
-    <CodeBlock code={`curl "$SIGNALING_URL/api/push?roomId=$ROOM_ID" \\
-  -H "Authorization: Bearer $ROOM_SECRET" \\
+    <CodeBlock code={`printf '%s\\n' 'Hello from my script' > sharetexts-example.txt
+printf 'Authorization: Bearer %s\\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" -H @- \\
   -H "Content-Type: application/octet-stream" \\
-  -H "X-File-Name: notes.txt" \\
+  -H "X-File-Name: sharetexts-example.txt" \\
   -H "X-File-Mime: text/plain" \\
-  --data-binary @notes.txt`} />
+  --data-binary @sharetexts-example.txt`} />
     <p>The API truncates text after 262,144 JavaScript string code units and accepts files up to 8 MiB. These are push API limits, not live browser-transfer limits. Wait before retrying a 429 response.</p>
     <h3>Read the response</h3>
     <CodeBlock language="json" code={'{ "ok": true, "messageId": "example-message-id" }'} />
+    <p>{t('docs.pushAccepted')}</p>
     <p>A 401 response means the credential is missing or wrong; 404 means the room is unavailable. A 400 response can mean the request is malformed or the file is outside the size limit. Do not retry an unauthorized request in a loop.</p>
     <p>Requests pass through the service. Do not treat the push API as a channel that hides content from the server.</p>
   </Chapter>;

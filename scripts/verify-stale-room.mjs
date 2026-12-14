@@ -19,6 +19,7 @@
  */
 import { launchBrowser, gotoPage } from './lib.mjs';
 import { pairDevices, sendMessage, waitForText } from './lib/flow.mjs';
+import { DESKTOP_PROFILE, PHONE_PROFILE, blockProductionWorker } from './lib/browser-fixtures.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const SLOW = 240_000;
@@ -58,13 +59,12 @@ const BACKDATE = () => {
 
 try {
   const browser = await launchBrowser();
-  const ctxC = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'en' });
-  const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en' });
+  const ctxC = await browser.newContext(DESKTOP_PROFILE);
+  const ctxD = await browser.newContext(PHONE_PROFILE);
   for (const c of [ctxC, ctxD]) {
     c.setDefaultTimeout(60_000);
     c.setDefaultNavigationTimeout(SLOW);
-    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+    await blockProductionWorker(c, { hostOnly: true });
   }
   const C = await ctxC.newPage();
   const D = await ctxD.newPage();

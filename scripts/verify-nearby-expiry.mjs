@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { launchBrowser } from './lib.mjs';
+import { blockProductionWorker, recordPageErrors } from './lib/browser-fixtures.mjs';
 
 const base = process.env.BASE_URL || 'http://localhost:3311';
 assert(['localhost', '127.0.0.1'].includes(new URL(base).hostname));
@@ -13,15 +14,14 @@ try {
   const makeContext = async (label) => {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     contexts.push(context);
-    await context.route(/workers\.dev/, route => route.abort());
-    await context.routeWebSocket(/workers\.dev/, route => route.close());
+    await blockProductionWorker(context);
     await context.addInitScript(({ label, run }) => {
       if (location.protocol !== 'http:') return;
       localStorage.setItem('sharetext.deviceName', `${label} ${run}`);
       sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
     }, { label, run });
     const page = await context.newPage();
-    page.on('pageerror', error => errors.push(error.message));
+    recordPageErrors(page, errors);
     return { context, page };
   };
 
