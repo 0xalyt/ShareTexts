@@ -1,8 +1,21 @@
 # Circle Sybil quota resistance — scoped design (not yet implemented)
 
-Status: scoped 2026-12-14. Implements the fix direction from
+Status: observe-first half live 2026-12-14 (33f730f6, 1a3a974f). The per-IP
+byte ledger exists in the registry, the edge forwards keyed IP hashes on
+circle traffic, and every accepted chunk charges its exact durable delta —
+proven end-to-end in verify-abuse-budgets 106/106. NOTHING is enforced yet,
+by design: the free slice below must be sized from what production rows
+measure, not guessed. Remaining before enforcement: an operator read path
+for aggregate rates, the measurement window itself, then the PoW escalation
+chain exactly as scoped. One documented deviation: per-write charging instead
+of 1 MiB batching while observe-only — exactness now, batching with
+enforcement.
+
+Original design follows.
+
+~~Status: scoped 2026-12-14. Implements the fix direction from
 `docs/redteam-heatmap.md` ("Circle owner quotas are Sybil-bypassable").
-Implementation is its own wave; nothing here is live yet.
+Implementation is its own wave; nothing here is live yet.~~
 
 ## Problem in one line
 
