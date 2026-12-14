@@ -101,7 +101,7 @@ try {
   ]);
   await sender.getByTestId('send').first().click();
   for (let i = 0; i < 2; i += 1) {
-    const incoming = receiver.getByTestId('incoming-file-accept');
+    const incoming = receiver.locator('[data-transfer-message]').first(); // auto-accept: the row, not a sheet
     await incoming.waitFor({ timeout: 15000 });
     await incoming.click();
   }

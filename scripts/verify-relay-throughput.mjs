@@ -134,7 +134,7 @@ try {
   const startedAt = Date.now();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   if (process.env.RELAY_BUSY === '1') await sender.evaluate(() => window.__relayBusyStart?.());
-  await receiver.getByTestId('incoming-file-accept').click({ timeout: 20000 });
+  // auto-accept: pairing is the consent — nothing to click
 
   const completed = await receiver.getByTestId('transfer-download').waitFor({ timeout: 30000 }).then(() => true).catch(() => false);
   const finalSamples = completed ? await sender.evaluate(() => window.__sharetextDiag.snapshot()

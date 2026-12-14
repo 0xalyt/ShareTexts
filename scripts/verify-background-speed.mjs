@@ -159,7 +159,7 @@ try {
     await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
     await sender.getByText(fileName, { exact: true }).first().waitFor({ timeout: 10000 });
     await sender.getByRole('button', { name: 'Send', exact: true }).click();
-    await receiver.getByTestId('incoming-file-accept').click({ timeout: 20000 });
+    // auto-accept: pairing is the consent — nothing to click
   };
 
   // Phase 1 — foreground reference on the shaped network.

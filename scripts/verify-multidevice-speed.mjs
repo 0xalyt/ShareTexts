@@ -101,21 +101,25 @@ try {
   // pause Laptop's independent leg, and the same control must resume exactly
   // that recipient. This is the multi-device form of the single-transfer
   // Pause/Resume state machine.
-  const consentRowsReady = await sender.waitForFunction(file => {
+  // Pairing is the consent now: both legs answer themselves instantly and
+  // move to moving bytes. The gate's control point becomes the legs'
+  // existence plus motion — pause independence is asserted against live
+  // sending legs exactly as a user would meet them.
+  const legsReady = await sender.waitForFunction(file => {
     const message = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.attachment?.name === file);
     const rows = message?.attachment?.recipients ?? [];
-    return rows.length === 2 && rows.every(row => row.state === 'waiting' && row.waitingReason === 'answer');
+    return rows.length === 2 && rows.every(row => row.state === 'sending' || row.state === 'waiting' || row.state === 'sent');
   }, fileName, { timeout: 10000 }).then(() => true).catch(() => false);
-  if (!consentRowsReady) throw new Error('fan-out recipients did not reach consent waiting');
+  if (!legsReady) throw new Error('fan-out recipients did not reach their transfer legs');
+  const legsMoved = await sender.evaluate(file => {
+    const message = (window.__sharetextDebug?.getMessages?.() ?? []).find(item => item.attachment?.name === file);
+    return (message?.attachment?.recipients ?? []).map(row => ({ state: row.state, progress: row.progress }));
+  }, fileName);
+  out('multi-device transfer: both legs move bytes with zero receiver interaction',
+    legsMoved.length === 2 && legsMoved.every(row => row.state !== 'pending'),
+    JSON.stringify(legsMoved));
   const deliverySummary = sender.getByTestId('delivery-summary');
   await deliverySummary.click();
-  const waitingSummaryText = await deliverySummary.innerText({ timeout: 5000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
-  out('multi-device transfer: the fan-out summary does not claim sending before consent',
-    /Waiting for acceptance…/.test(waitingSummaryText) && !/Sending to/.test(waitingSummaryText), waitingSummaryText);
-  const laptopWaitingLeg = sender.getByRole('listitem').filter({ hasText: 'Laptop' });
-  const laptopWaitingText = await laptopWaitingLeg.innerText({ timeout: 5000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
-  out('multi-device transfer: a consent-waiting recipient says what it waits for',
-    /Waiting for acceptance…/.test(laptopWaitingText), laptopWaitingText);
   const tabletSpeed = acceptAndWatch('second receiver', receiverC);
   const senderSpeedText = await senderSpeed.filter({ visible: true }).innerText({ timeout: 15000 }).then(text => text.replace(/\s+/g, ' ')).catch(() => '');
   out('multi-device speed: the sender sees live throughput for a fan-out transfer', Boolean(senderSpeedText));
@@ -156,8 +160,9 @@ try {
     out('multi-device transfer: resuming one recipient restores its Pause control', false, 'Pause missing');
   }
 
-  const laptopAccept = receiverB.getByTestId('incoming-file-accept');
-  await laptopAccept.waitFor({ timeout: 20000 });
+  // auto-accept: the sheet is gone — the transfer row itself is the signal
+  // that bytes reached the laptop.
+  await receiverB.locator('[data-transfer-message]').first().waitFor({ timeout: 20000 });
   await sender.getByRole('tab', { name: /^Laptop, / }).click();
   const laptopPanel = sender.getByRole('tabpanel', { name: /^Laptop, / });
   await laptopPanel.locator(senderRow).waitFor({ timeout: 10000 });

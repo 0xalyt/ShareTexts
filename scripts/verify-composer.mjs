@@ -376,7 +376,7 @@ try {
     fixtureFile(gateName, Buffer.alloc(48 * 1024 * 1024, 1)),
   );
   await C.getByTestId('send').first().click();
-  await D.getByTestId('incoming-file-accept').waitFor({ timeout: 15000 });
+  // auto-accept: no sheet — wait for the transfer row instead  await D.locator('[data-transfer-message]').first().waitFor({ timeout: 15000 });
   out(await recipientComposer.getAttribute('placeholder') === ordinaryPlaceholder,
     'an incoming file offer does not count as a completed receive');
   // auto-accept: no consent sheet to click
