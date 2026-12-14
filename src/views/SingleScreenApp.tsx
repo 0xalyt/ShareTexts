@@ -89,6 +89,7 @@ import { storedRoomWasLinked, storedRoomIsStale, wasRoomCelebrated, markRoomCele
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { ConnectError, describeConnectFailure, errCodeToKey } from '../lib/errors';
 import { HeroLaunchFilm, type HeroFilmPlayback } from '../components/HeroLaunchFilm';
+const TransportStrip = lazy(() => import('../components/TransportStrip').then(m => ({ default: m.TransportStrip })));
 // Reassurance copy, shortcuts and the grouped footer are below the first
 // screen; they load one frame after the usable hero instead of sharing its
 // critical parse/evaluation budget.
@@ -1597,6 +1598,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <div className="landing-hero-film st-hide-landscape order-7 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
+              {/* Credibility in the wordmark manner: the real transport
+                  stack as quiet marks, after the film, never competing with
+                  the actions. It links to the docs where every mark is
+                  spelled out with its RFC. */}
+              <Suspense fallback={<div className="st-hide-landscape order-8 min-h-[44px] w-full max-w-[480px] self-center" aria-hidden />}>
+                <TransportStrip className="st-hide-landscape order-8 w-full max-w-[480px] self-center" />
+              </Suspense>
               {/* Stale re-entry: a disconnected room from hours ago is NOT
                   this visit's room — the user chooses. "Resume handoff"
                   re-enters with its history; "Start new" is right beside it,
