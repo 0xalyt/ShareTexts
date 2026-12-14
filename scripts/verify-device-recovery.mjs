@@ -99,7 +99,11 @@ console.log('PASS fan-out speed legs stay scoped to their recipient wire ids');
     id: earlyWaitingId, type: 'file', name: 'early.bin', size: 1, mimeType: 'application/octet-stream', status: 'sending', progress: 0,
   } }));
   assert.equal(session.messages[0].attachment.status, 'waiting', 'an offer that overtakes its metadata still makes the bubble wait');
-  assert.equal(session.messages[0].attachment.waitingReason, 'answer', 'an overtaken offer keeps the consent-wait reason when metadata arrives');
+  // Pairing is the consent: the receiver's answer is immediate, so the
+  // bubble must NOT carry a consent-era answer wait — it rests in the
+  // honest generic wait until queue or byte proof arrives. 'answer' as a
+  // waiting reason survives only on the sender side of the wire.
+  assert.equal(session.messages[0].attachment.waitingReason, undefined, 'an overtaken offer waits generically — consent is instant, not a pending question');
 }
 {
   session.messages = [];
