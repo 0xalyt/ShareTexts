@@ -53,7 +53,8 @@
         "scripts/verify-space-sharing.mjs",
         "scripts/verify-stale-room.mjs",
         "scripts/verify-polish-audit.mjs",
-        "scripts/verify-transfer-honesty.mjs"
+        "scripts/verify-transfer-honesty.mjs",
+        "scripts/verify-value-copy.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",

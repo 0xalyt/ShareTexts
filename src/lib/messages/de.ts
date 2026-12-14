@@ -985,6 +985,8 @@ const de: Dict = {
   "home.faq.a6": "Live-Räume sind bei der Übertragung verschlüsselt. ShareTexts stellt die Raumschlüssel bereit. Spaces speichern Texte, Links und Dateien auf dem Server, bis sie geschlossen werden oder ablaufen. Gespeicherte Elemente bleiben in deinem Browser. Mehr dazu in der Datenschutzerklärung.",
   "home.faq.q7": "Was kann ich senden?",
   "home.faq.a7": "Texte, Links und alle Dateitypen, etwa Fotos, Videos, PDFs und Archive. Dateien behalten ihre Originalqualität.",
+  "home.faq.q8": "Kann ich während des Sendens die App wechseln?",
+  "home.faq.a8": "Ja. Übertragungen laufen weiter, während du andere Apps nutzt, und der Browser kann dir Bescheid geben, wenn eine fertig ist. Lass den Tab geöffnet — ihn zu schließen beendet den Raum.",
   'footer.trust': 'Kostenlos. Kein Konto. Im Browser.',
   'footer.language': 'Sprache',
   "settings.feedback": "Feedback",

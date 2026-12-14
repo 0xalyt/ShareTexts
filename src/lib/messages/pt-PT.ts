@@ -173,6 +173,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.faq.q2": "Os dois dispositivos têm de estar online?",
   "home.faq.a2": "Para Enviar e Receber, mantenha o ShareTexts aberto nos dois dispositivos. Para deixar conteúdo para mais tarde, use um Espaço.",
   "home.faq.a7": "Texto, ligações e qualquer tipo de ficheiro, incluindo fotografias, vídeos, PDF e arquivos comprimidos. Os ficheiros mantêm a qualidade original.",
+  "home.faq.q8": "Posso mudar de aplicação durante o envio?",
+  "home.faq.a8": "Sim. As transferências continuam enquanto usa outras aplicações, e o navegador pode avisar quando uma terminar. Mantenha o separador aberto — fechá-lo termina a sala.",
   "receive.note": "O código muda a cada 90 segundos. Se deixar de funcionar, use o código atual do outro dispositivo.",
   "qr.scan.typeCode": "Introduzir código",
   "chat.empty.dest": "Enviar para {name}",

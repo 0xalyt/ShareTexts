@@ -985,6 +985,8 @@ const pt: Dict = {
   "home.faq.a6": "As salas ao vivo são criptografadas durante o envio. O ShareTexts fornece as chaves da sala. Os Espaços guardam textos, links e arquivos no servidor até serem fechados ou expirarem. Os itens salvos ficam no seu navegador. Veja a política de privacidade.",
   "home.faq.q7": "O que posso enviar?",
   "home.faq.a7": "Texto, links e qualquer tipo de arquivo, incluindo fotos, vídeos, PDFs e compactados. Os arquivos mantêm a qualidade original.",
+  "home.faq.q8": "Posso trocar de aplicativo enquanto envia?",
+  "home.faq.a8": "Sim. As transferências continuam enquanto você usa outros apps, e o navegador pode avisar quando uma terminar. Mantenha a aba aberta — fechá-la encerra a sala.",
   'footer.trust': 'Grátis. Sem conta. No seu navegador.',
   'footer.language': 'Idioma',
   "settings.feedback": "Feedback",

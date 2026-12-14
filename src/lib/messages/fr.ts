@@ -985,6 +985,8 @@ const fr: Dict = {
   "home.faq.a6": "Les salons en direct sont chiffrés pendant le transfert. ShareTexts fournit les clés du salon. Les Espaces stockent textes, liens et fichiers sur le serveur jusqu’à leur fermeture ou expiration. Les éléments enregistrés restent dans votre navigateur. Consultez la politique de confidentialité.",
   "home.faq.q7": "Que puis-je envoyer ?",
   "home.faq.a7": "Du texte, des liens et tout type de fichier : photos, vidéos, PDF ou archives. Les fichiers conservent leur qualité d’origine.",
+  "home.faq.q8": "Puis-je changer d'application pendant l'envoi ?",
+  "home.faq.a8": "Oui. Les transferts continuent pendant que vous utilisez d'autres applications, et le navigateur peut vous prévenir quand l'un d'eux se termine. Gardez l'onglet ouvert — le fermer met fin au salon.",
   'footer.trust': 'Gratuit. Sans compte. Dans votre navigateur.',
   'footer.language': 'Langue',
   "settings.feedback": "Remarques",

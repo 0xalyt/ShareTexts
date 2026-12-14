@@ -164,6 +164,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.faq.q2": "兩台裝置都需要上線嗎？",
   "home.faq.a2": "使用「傳送」和「接收」時，請在兩台裝置上保持 ShareTexts 開啟。如需留下內容稍後再取，請使用空間。",
   "home.faq.a7": "文字、連結和任何類型的檔案，包括照片、影片、PDF 和壓縮檔。檔案保持原始品質。",
+  "home.faq.q8": "傳送時可以切換到其他應用程式嗎？",
+  "home.faq.a8": "可以。使用其他應用程式時傳輸仍會繼續，完成後瀏覽器可以通知你。請保持分頁開啟——關閉它會結束房間。",
   "receive.note": "代碼每 90 秒更換一次。如果目前的代碼失效，請使用另一台裝置上顯示的最新代碼。",
   "qr.scan.typeCode": "輸入代碼",
   "chat.empty.dest": "傳送到 {name}",

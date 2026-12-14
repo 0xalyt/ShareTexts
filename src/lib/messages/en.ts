@@ -320,6 +320,8 @@ const en = {
   "home.faq.a6": "Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details.",
   'home.faq.q7': 'What can I send?',
   "home.faq.a7": "Text, links and any file type, including photos, videos, PDFs and archives. Files keep their original quality.",
+  "home.faq.q8": "Can I switch apps while it sends?",
+  "home.faq.a8": "Yes. Transfers keep going while you use other apps, and the browser can tell you when one finishes. Keep the tab open — closing it ends the room.",
   'footer.trust': 'Free. No account. Works in your browser.',
   'footer.language': 'Language',
   'footer.noApp': 'No app',

@@ -985,6 +985,8 @@ const es: Dict = {
   "home.faq.a6": "Las salas en directo se cifran durante el envío. ShareTexts proporciona las claves de la sala. Los Espacios guardan texto, enlaces y archivos en el servidor hasta que se cierran o caducan. Los elementos guardados se quedan en tu navegador. Consulta la política de privacidad.",
   "home.faq.q7": "¿Qué puedo enviar?",
   "home.faq.a7": "Texto, enlaces y cualquier tipo de archivo, incluidas fotos, vídeos, PDF y comprimidos. Los archivos conservan su calidad original.",
+  "home.faq.q8": "¿Puedo cambiar de aplicación mientras se envía?",
+  "home.faq.a8": "Sí. Las transferencias continúan mientras usas otras aplicaciones, y el navegador puede avisarte cuando una termina. Mantén la pestaña abierta: cerrarla termina la sala.",
   'footer.trust': 'Gratis. Sin cuenta. En tu navegador.',
   'footer.language': 'Idioma',
   "settings.feedback": "Comentarios",
