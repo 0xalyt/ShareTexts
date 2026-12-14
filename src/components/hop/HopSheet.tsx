@@ -28,6 +28,8 @@ import { useMotionPreference } from '../../lib/useMotionPreference';
 import { DUR, EASE } from '../../lib/motion/tokens';
 import './HopSheet.css';
 import { HOP_EVENT, parseHopLink, readHopCache, sendHopOverRoom, type HopDevice, type HopLink } from '../../lib/hop/flag';
+import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../../lib/objectUrlBlobs';
+import { isInteractiveDragTarget, startFileDragOut, startTextDragOut } from '../../lib/dragOut';
 import {
   HOP_MAX_BYTES, HopError, approve, autoCopiedId, autoCopy, beginInvite, clearStoredInvite, fileOf, findJoiner, joinLink, liveStoredInvite, markAllSeen,
   readStoredInvite, readStoredJoining, resumeJoin, retry, sendFile, sendText, setAutoCopy, startHop, subscribe, syncNow, timeline, unlink, withdraw,
@@ -113,6 +115,8 @@ export function HopSheet({
   const [justLinked, setJustLinked] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [entries, setEntries] = useState<HopEntry[]>([]);
+  const [hopFileUrls, setHopFileUrls] = useState<Record<string, string>>({});
+  const hopFileUrlsRef = useRef<Record<string, string>>({});
   const [draft, setDraft] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -446,18 +450,61 @@ export function HopSheet({
     }
   }, []);
 
+  const registerHopFileUrl = useCallback((entryKey: string, blob: Blob): string => {
+    const existing = hopFileUrlsRef.current[entryKey];
+    if (existing) return existing;
+    const url = createTrackedObjectUrl(blob);
+    hopFileUrlsRef.current = { ...hopFileUrlsRef.current, [entryKey]: url };
+    setHopFileUrls(hopFileUrlsRef.current);
+    return url;
+  }, []);
+
+  const clearHopFileUrls = useCallback(() => {
+    const current = hopFileUrlsRef.current;
+    if (Object.keys(current).length === 0) return;
+    for (const url of Object.values(current) as string[]) {
+      revokeTrackedObjectUrl(url);
+    }
+    hopFileUrlsRef.current = {};
+    setHopFileUrls({});
+  }, []);
+
+  useEffect(() => clearHopFileUrls, [clearHopFileUrls]);
+
+  useEffect(() => {
+    if (!open) {
+      clearHopFileUrls();
+      return;
+    }
+    const activeKeys = new Set(entries.map((entry) => entry.key).filter(Boolean));
+    let changed = false;
+    const next: Record<string, string> = {};
+    for (const [key, url] of Object.entries(hopFileUrlsRef.current) as [string, string][]) {
+      if (activeKeys.has(key)) {
+        next[key] = url;
+      } else {
+        revokeTrackedObjectUrl(url);
+        changed = true;
+      }
+    }
+    if (changed) {
+      hopFileUrlsRef.current = next;
+      setHopFileUrls(next);
+    }
+  }, [open, entries, clearHopFileUrls]);
+
   const save = useCallback(async (entry: HopEntry) => {
     const blob = entry.key ? await fileOf(entry.key) : null;
     if (!blob) { setProblem('UNKNOWN'); return; }
-    const url = URL.createObjectURL(blob);
+    const url = entry.key ? registerHopFileUrl(entry.key, blob) : createTrackedObjectUrl(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = (entry.name || 'file').replace(/[\\/:*?"<>|]+/g, '_');
     document.body.appendChild(a);
     a.click();
     a.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  }, []);
+    if (!entry.key) window.setTimeout(() => revokeTrackedObjectUrl(url), 30_000);
+  }, [registerHopFileUrl]);
 
   const copyLink = useCallback(async () => {
     if (!invite) return;
@@ -475,12 +522,13 @@ export function HopSheet({
     // ever throws, the person still said yes twice: what must never happen
     // is the sheet silently staying exactly where it was.
     void unlink().catch(() => {}).finally(() => {
+      clearHopFileUrls();
       setEntries([]);
       setDevices([]);
       setConfirmUnlink(false);
       setView('intro');
     });
-  }, []);
+  }, [clearHopFileUrls]);
 
   const alert = problem ? (
     <SystemAlert tone={problem === 'OFFLINE' ? 'warning' : 'danger'} icon={problem === 'OFFLINE' ? 'offline' : 'warning'} className="mt-4" compact>
@@ -674,12 +722,27 @@ export function HopSheet({
                     const failed = e.state === 'failed' || e.state === 'paused' || e.state === 'expired';
                     const isText = e.text !== undefined;
                     const safeLink = e.kind === 'link' && typeof e.text === 'string' ? sanitizeUrl(e.text) : null;
+                    const fileUrl = !isText && e.key ? hopFileUrls[e.key] : undefined;
+                    const canDragFile = !isText && Boolean(fileUrl);
+                    const canDrag = isText ? Boolean(e.text) : canDragFile;
                     return (
                       <li key={`${e.dir}:${e.id}`} className={cn('flex flex-col', mine ? 'items-end' : 'items-start')} data-testid={mine ? 'hop-out' : 'hop-in'} data-state={e.state}>
-                        <div className={cn(
-                          'hop-message min-w-0 max-w-[88%] rounded-[16px] px-4 py-3 text-[15px] leading-relaxed text-apple-ink dark:text-white',
-                          mine ? 'bg-message-sent' : 'border border-apple-divider/70 bg-white dark:border-white/10 dark:bg-white/[0.06]',
-                        )}>
+                        <div
+                          draggable={canDragFile}
+                          onDragStart={(ev) => {
+                            if (!canDrag || isInteractiveDragTarget(ev.target)) return;
+                            if (isText) {
+                              startTextDragOut(ev, { text: e.text || '', url: safeLink });
+                            } else if (fileUrl) {
+                              startFileDragOut(ev, { url: fileUrl, name: e.name || 'file', mimeType: e.mime });
+                            }
+                          }}
+                          className={cn(
+                            'hop-message min-w-0 max-w-[88%] rounded-[16px] px-4 py-3 text-[15px] leading-relaxed text-apple-ink dark:text-white',
+                            !isText && fileUrl && 'cursor-grab active:cursor-grabbing',
+                            mine ? 'bg-message-sent' : 'border border-apple-divider/70 bg-white dark:border-white/10 dark:bg-white/[0.06]',
+                          )}
+                        >
                           {isText ? (
                             safeLink
                               ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>

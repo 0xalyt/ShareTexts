@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import { ClipboardPaste } from 'lucide-react';
 import { FileTypeIcon } from '../components/FileTypeIcon';
-import { DraggableImage } from '../components/DraggableImage';
+import { isInternalDragActive, onDragSessionReset } from '../lib/dragOut';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { DisconnectGlyph } from '../components/TransferIcons';
 import { IconButton3D } from '../components/IconButton3D';
@@ -1051,27 +1051,20 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Drag & drop: classify the first dropped file and stage it like the menu.
   // Text drags count too: dragging a selected snippet, a link, or a whole
   // browser tab is "drop anything" — the composer takes it like a paste.
+  // Same-window drags (dragging a shared item OUT of ShareTexts to another app
+  // or window) are ignored so the room never hijacks its own drag or leaves
+  // the drop veil stuck open.
+  useEffect(() => onDragSessionReset(() => {
+    dragDepth.current = 0;
+    setDragOver(false);
+  }), []);
   const dragHasText = (e: React.DragEvent) => {
     const types = e.dataTransfer?.types;
     if (!types) return false;
     return types.includes('text/plain') || types.includes('text/uri-list');
   };
-  const handleDragEnter = (e: React.DragEvent) => {
-    if (!e.dataTransfer?.types.includes('Files') && !dragHasText(e)) return;
-    e.preventDefault();
-    dragDepth.current++;
-    setDragOver(true);
-  };
-  const handleDragOver = (e: React.DragEvent) => {
-    // preventDefault on the dragover is what ALLOWS the drop — without it
-    // the browser navigates to the dropped content instead.
-    if (e.dataTransfer?.types.includes('Files') || dragHasText(e)) e.preventDefault();
-  };
-  const handleDragLeave = () => {
-    dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (dragDepth.current === 0) setDragOver(false);
-  };
   const handleDrop = (e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
     e.preventDefault();
     dragDepth.current = 0;
     setDragOver(false);
@@ -1106,23 +1099,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       try { textareaRef.current?.setSelectionRange(next.length, next.length); } catch { /* detached */ }
     });
   };
-  // Root-layer handlers: the WHOLE room accepts drops (header, banner,
-  // composer — anywhere the inner list's handlers don't cover). They reuse
-  // the same depth ref: an enter/leave pair crossing both layers stays
-  // balanced, and a drop anywhere calls the identical handleDrop once.
+  // Single root-layer drop surface: covers header, thread, and composer
+  // without double-counting nested enter/leave pairs.
   const handleRootDragEnter = (e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
     if (!e.dataTransfer?.types.includes('Files') && !dragHasText(e)) return;
     e.preventDefault();
-    dragDepth.current++;
+    dragDepth.current += 1;
     setDragOver(true);
   };
   const handleRootDragOver = (e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
     if (e.dataTransfer?.types.includes('Files') || dragHasText(e)) e.preventDefault();
   };
   const handleRootDragLeave = (e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
     if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-    dragDepth.current = Math.max(0, dragDepth.current - 1);
-    if (dragDepth.current === 0) setDragOver(false);
+    dragDepth.current = 0;
+    setDragOver(false);
   };
   const handleRootDrop = (e: React.DragEvent) => {
     handleDrop(e);
@@ -1655,10 +1649,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) scrollingToEndRef.current = false;
         }}
         className="room-scroll h-full overflow-y-auto p-4 sm:p-6 relative"
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
       >
         {/* New things land here while you are reading, so the room is one of
             the two places where pulling down means something: it re-opens the
@@ -1987,7 +1977,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                             </div>
                           ) : a.type === 'image' && a.file && previewUrls.has(a.id) ? (
                             <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] overflow-hidden bg-apple-canvas dark:bg-black border border-apple-divider dark:border-apple-tile-3 shadow-sm">
-                              <DraggableImage src={previewUrls.get(a.id)!} name={a.name} className="w-full h-full object-cover" />
+                              <img src={previewUrls.get(a.id)!} alt={a.name} draggable={false} className="w-full h-full object-cover" />
                             </div>
                           ) : (
                             <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] bg-apple-parchment dark:bg-surface-dark-2 border border-apple-divider dark:border-apple-tile-3 flex flex-col items-center justify-center gap-0.5 p-1.5">

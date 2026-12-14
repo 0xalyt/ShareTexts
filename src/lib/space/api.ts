@@ -14,6 +14,7 @@ import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
 import { hexOf } from '../binaryUtils';
 import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
+import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../objectUrlBlobs';
 import type { CreateResult, FileInitResult, SpaceCreds, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
 
 type SpaceKeysModule = typeof import('./keys');
@@ -597,7 +598,7 @@ export async function fetchItemBlobUrl(spaceId: string, item: SpaceItem): Promis
   const res = await spaceFetch(spaceId, `/items/${item.id}/download`);
   if (!res.ok) await readError(res);
   const blob = await res.blob();
-  return URL.createObjectURL(blob);
+  return createTrackedObjectUrl(blob);
 }
 
 /** Download with per-request auth: fetch → blob → object URL → click. */
@@ -613,7 +614,8 @@ export async function downloadItem(spaceId: string, item: SpaceItem): Promise<st
       a.remove();
     } catch { /* preview-only use (SSR/tests) — keep the URL alive */ }
   }
-  setTimeout(() => URL.revokeObjectURL(url), 120_000);
+  // Give the browser a beat to start the download before revoking.
+  setTimeout(() => revokeTrackedObjectUrl(url), 120_000);
   return url;
 }
 

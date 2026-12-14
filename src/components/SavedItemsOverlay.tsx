@@ -33,9 +33,12 @@ import { StatePanel, StateSkeletonRow } from './ui/StatePanel';
 import { FileBox } from './art/FileBox';
 import { cn, formatBytes } from '../lib/utils';
 import { FileTypeIcon } from './FileTypeIcon';
+import { DraggableImage } from './DraggableImage';
 import { ConfirmSheet } from './ConfirmSheet';
 import { FitWidth, Expandable } from './Expandable';
 import { useSavedSnapshot } from '../lib/savedItems';
+import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../lib/objectUrlBlobs';
+import { isInteractiveDragTarget, startFileDragOut, startTextDragOut } from '../lib/dragOut';
 import {
   removeItem, clearSavedItems, reloadSavedItems,
   type SavedItem, type SavedErrorCode,
@@ -63,9 +66,9 @@ function useBlobUrl(blob: Blob | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (!blob) { setUrl(null); return; }
-    const u = URL.createObjectURL(blob);
+    const u = createTrackedObjectUrl(blob);
     setUrl(u);
-    return () => { URL.revokeObjectURL(u); };
+    return () => { revokeTrackedObjectUrl(u); };
   }, [blob]);
   return url;
 }
@@ -119,15 +122,12 @@ function SavedImageViewer({ item, onClose, focusRef }: {
       onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       {url && (
-        <img
+        <DraggableImage
           src={url}
-          alt={item.filename || item.text || ''}
-          className="max-h-[78vh] max-w-full rounded-[12px] object-contain shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)]"
-          // A blob URL outlives nothing: the browser can drop it between the
-          // list painting and the tap (storage pressure, a reload), and the
-          // default broken-image glyph on a black lightbox looks like a crash.
-          // Fall back to the same file glyph the thumbnail uses.
-          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+          name={item.filename || item.text || 'image'}
+          mimeType={item.mimeType || item.blob?.type}
+          blob={item.blob}
+          className="max-h-[78vh] max-w-full rounded-[12px] object-contain shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)] cursor-grab active:cursor-grabbing"
         />
       )}
       <div className="mt-3 flex items-center gap-3 max-w-full">
@@ -155,6 +155,7 @@ function KindThumb({ item }: { item: SavedItem }) {
         <img
           src={url}
           alt=""
+          draggable={false}
           className="w-full h-full object-cover st-img-edge"
           onError={(e) => {
             const box = e.currentTarget.parentElement as HTMLElement | null;
@@ -287,12 +288,35 @@ function SavedRow({
   };
 
   const longText = item.kind === 'text' && (item.text?.length ?? 0) > 240;
+  const blobUrl = useBlobUrl(item.blob);
+  const canDragFile = item.kind !== 'text' && item.kind !== 'link' && Boolean(item.blob);
+  const canDrag = item.kind === 'text'
+    ? Boolean(item.text)
+    : item.kind === 'link'
+      ? Boolean(safeUrl || item.url)
+      : canDragFile;
 
   return (
     <li
       className="st-card rounded-[16px] p-3 grid grid-cols-[48px_minmax(0,1fr)] gap-3"
       data-testid="saved-row"
       data-kind={item.kind}
+      draggable={canDragFile}
+      onDragStart={(e) => {
+        if (!canDrag || isInteractiveDragTarget(e.target)) return;
+        if (item.kind === 'text') {
+          startTextDragOut(e, { text: item.text || '' });
+        } else if (item.kind === 'link') {
+          startTextDragOut(e, { text: safeUrl || item.url || '', url: safeUrl });
+        } else if (item.blob) {
+          startFileDragOut(e, {
+            url: blobUrl ?? undefined,
+            name: item.filename || 'saved-file',
+            mimeType: item.mimeType || item.blob.type,
+            blob: item.blob,
+          });
+        }
+      }}
     >
       <KindThumb item={item} />
       <div className="flex-1 min-w-0 flex flex-col gap-1.5">

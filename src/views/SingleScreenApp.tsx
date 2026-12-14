@@ -24,6 +24,7 @@ import { hasOpenLayer } from '../lib/layers';
 import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
+import { isInternalDragActive, onDragSessionReset } from '../lib/dragOut';
 import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { DUR, SPRING } from '../lib/motion/tokens';
@@ -946,23 +947,32 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Drop-to-send handlers live after handleSend so the dep array can reference
   // it. The drop parks the FileList on window, then creates the room; the
   // parked bytes are picked up on mount by ChatView (see __stHomeDropFiles).
+  useEffect(() => onDragSessionReset(() => {
+    homeDropDepth.current = 0;
+    setHomeDrop(false);
+  }), []);
   const homeDropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onHomeDragEnter = useCallback((e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
     if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     homeDropDepth.current += 1;
     setHomeDrop(true);
   }, []);
   const onHomeDragOver = useCallback((e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
     if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
   }, []);
-  const onHomeDragLeave = useCallback(() => {
-    homeDropDepth.current = Math.max(0, homeDropDepth.current - 1);
-    if (homeDropDepth.current === 0) setHomeDrop(false);
+  const onHomeDragLeave = useCallback((e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
+    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+    homeDropDepth.current = 0;
+    setHomeDrop(false);
   }, []);
   const onHomeDrop = useCallback((e: React.DragEvent) => {
+    if (isInternalDragActive()) return;
     if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
     e.preventDefault();
     homeDropDepth.current = 0;

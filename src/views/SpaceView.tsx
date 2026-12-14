@@ -36,6 +36,9 @@ import { OverlaySheet } from '../components/OverlaySheet';
 import { TriLineGlyph } from '../components/TriLineGlyph';
 import { ShareMenu } from '../components/ShareMenu';
 import { ConfirmSheet } from '../components/ConfirmSheet';
+import { DraggableImage } from '../components/DraggableImage';
+import { isInternalDragActive, onDragSessionReset, startFileDragOut, startTextDragOut } from '../lib/dragOut';
+import { revokeTrackedObjectUrl } from '../lib/objectUrlBlobs';
 import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
 import type { CSSProperties } from 'react';
 import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
@@ -180,6 +183,14 @@ function ItemCard({
   // all (§21 — a failed preview is NOT an error, the file row still works).
   const [preview, setPreview] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [src, setSrc] = useState<string | null>(null);
+  const [downloadedSrc, setDownloadedSrc] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const suppressImageClickRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   // Previews load lazily and only for safe image types, via the same
   // authorized fetch downloads use — the blob URL never touches our origin
@@ -191,16 +202,51 @@ function ItemCard({
     import('../lib/space/api')
       .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
       .then((blobUrl) => {
-        if (dead) { URL.revokeObjectURL(blobUrl); return; }
+        if (dead) { revokeTrackedObjectUrl(blobUrl); return; }
         url = blobUrl;
         setSrc(blobUrl);
         setPreview('ready');
       })
       .catch(() => { if (!dead) setPreview('failed'); });
-    return () => { dead = true; if (url) URL.revokeObjectURL(url); };
+    return () => { dead = true; if (url) revokeTrackedObjectUrl(url); };
     // item.id/mime/size are stable per item; re-fetch only on those.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isImage, spaceId, item.id]);
+
+  useEffect(() => () => {
+    if (downloadedSrc) revokeTrackedObjectUrl(downloadedSrc);
+  }, [downloadedSrc]);
+
+  const fileDragUrl = src || downloadedSrc;
+  const triggerLocalDownload = (url: string) => {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = item.name || 'file';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+  const handleDownloadClick = () => {
+    if (fileDragUrl) {
+      triggerLocalDownload(fileDragUrl);
+      return;
+    }
+    if (item.kind === 'file' && !isImage) {
+      import('../lib/space/api')
+        .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
+        .then((blobUrl) => {
+          triggerLocalDownload(blobUrl);
+          if (!mountedRef.current) {
+            window.setTimeout(() => revokeTrackedObjectUrl(blobUrl), 120_000);
+            return;
+          }
+          setDownloadedSrc((prev) => { if (prev) revokeTrackedObjectUrl(prev); return blobUrl; });
+        })
+        .catch(() => { onDownload(item); });
+      return;
+    }
+    onDownload(item);
+  };
 
   return (
     <div
@@ -216,17 +262,18 @@ function ItemCard({
         <button
           type="button"
           className="block w-full cursor-zoom-in bg-apple-parchment/60 dark:bg-white/[0.04]"
-          onClick={() => { if (src) window.open(src, '_blank', 'noopener'); }}
+          onClick={() => { if (src && !suppressImageClickRef.current) window.open(src, '_blank', 'noopener'); }}
           aria-label={item.name || t('space.download')}
           disabled={!src}
         >
           {preview === 'ready' && src ? (
-            <img
+            <DraggableImage
               src={src}
-              alt={item.name || ''}
-              draggable={false}
-              className="w-full max-h-72 object-cover st-img-edge"
-              loading="lazy"
+              name={item.name || 'image'}
+              mimeType={item.mime}
+              className="w-full max-h-72 object-cover st-img-edge cursor-grab active:cursor-grabbing"
+              onDragStart={() => { suppressImageClickRef.current = true; }}
+              onDragEnd={() => { window.setTimeout(() => { suppressImageClickRef.current = false; }, 0); }}
             />
           ) : (
             <span className="relative flex items-center justify-center h-44 overflow-hidden">
@@ -238,13 +285,18 @@ function ItemCard({
       )}
       <div className="p-3.5">
         {item.kind === 'text' && (
-          <p className="st-body text-apple-ink dark:text-white/90 whitespace-pre-wrap break-words max-h-56 overflow-y-auto">{item.text}</p>
+          <p
+            onDragStart={(e) => { startTextDragOut(e, { text: item.text }); }}
+            className="st-body text-apple-ink dark:text-white/90 whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
+          >{item.text}</p>
         )}
         {item.kind === 'link' && (
           <a
             href={item.text}
             target="_blank"
             rel="noreferrer noopener"
+            draggable
+            onDragStart={(e) => { startTextDragOut(e, { text: item.text, url: item.text }); }}
             className="flex items-center gap-2 text-[16px] font-medium text-azure-600 dark:text-azure-400 hover:underline break-all"
           >
             <Link2 className="w-4 h-4 shrink-0" />
@@ -252,7 +304,14 @@ function ItemCard({
           </a>
         )}
         {item.kind === 'file' && (
-          <div className="flex items-center gap-3">
+          <div
+            draggable={Boolean(fileDragUrl)}
+            onDragStart={(e) => {
+              if (!fileDragUrl) return;
+              startFileDragOut(e, { url: fileDragUrl, name: item.name || 'file', mimeType: item.mime });
+            }}
+            className={fileDragUrl ? 'flex items-center gap-3 cursor-grab active:cursor-grabbing' : 'flex items-center gap-3'}
+          >
             <span className="st-glyph shrink-0 w-10 h-10">
               {isImage && preview !== 'failed'
                 ? <ImageIcon className="w-5 h-5" />
@@ -282,7 +341,7 @@ function ItemCard({
           {item.kind === 'file' && (
             <button
               className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 min-h-[44px] min-w-[44px] font-medium hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
-              onClick={() => onDownload(item)}
+              onClick={handleDownloadClick}
             >
               <Download className="w-3.5 h-3.5" />
               {t('space.download')}
@@ -943,6 +1002,7 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   const [closeConfirm, setCloseConfirm] = useState(false);
   const [removeId, setRemoveId] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  useEffect(() => onDragSessionReset(() => setDragOver(false)), []);
   const [composer, setComposer] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1101,12 +1161,30 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   return (
     <div
       className="st-space min-h-dvh bg-apple-canvas dark:bg-night-900 font-sans flex flex-col"
-      onDragOver={e => { e.preventDefault(); if (e.dataTransfer.types.includes('Files')) setDragOver(true); }}
-      onDragLeave={e => { if (e.currentTarget === e.target) setDragOver(false); }}
+      onDragEnter={e => {
+        if (isInternalDragActive()) return;
+        if (canUploadFiles && e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setDragOver(true);
+        }
+      }}
+      onDragOver={e => {
+        if (isInternalDragActive()) return;
+        if (canUploadFiles && e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setDragOver(true);
+        }
+      }}
+      onDragLeave={e => {
+        if (isInternalDragActive()) return;
+        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
+        setDragOver(false);
+      }}
       onDrop={e => {
+        if (isInternalDragActive()) return;
+        if (!canUploadFiles || !e.dataTransfer.types.includes('Files')) return;
         e.preventDefault();
         setDragOver(false);
-        if (!canUploadFiles) return;
         for (const f of e.dataTransfer.files) client.startUpload(f);
       }}
     >

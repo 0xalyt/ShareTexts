@@ -14,6 +14,7 @@
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
+
     "files": 172,
     "exports": 301,
     "types": 53,
@@ -285,8 +286,7 @@
         "TAP_TARGET_MIN"
       ],
       "scripts/lib/flow.mjs": [
-        "createRoom",
-        "IDS"
+        "createRoom"
       ],
       "scripts/lib/two-devices.mjs": [
         "inboxSnapshot"
