@@ -74,6 +74,7 @@
     }
   },
   "entry": [
-    "scripts/verify-polish-audit.mjs"
+    "scripts/verify-polish-audit.mjs",
+    "scripts/verify-transfer-honesty.mjs"
   ]
 }

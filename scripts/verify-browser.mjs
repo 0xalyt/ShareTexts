@@ -85,6 +85,7 @@ const GATES = [
   ['drag-out', 'verify-drag-out.mjs'],
   ['multi-items', 'verify-multi-items.mjs'],
   ['polish-audit', 'verify-polish-audit.mjs'],
+  ['transfer-honesty', 'verify-transfer-honesty.mjs'],
   ['transport-strip', 'verify-transport-strip.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],

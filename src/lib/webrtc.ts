@@ -1620,7 +1620,13 @@ export class PeerManager {
         if (typeof inner.transferId === 'string' && typeof inner.received === 'number' && Number.isSafeInteger(inner.received) && inner.received >= 0) {
           const p = sendProgress.get(inner.transferId);
           if (p && inner.received > p.total) return;
-          if (p) p.acked = Math.max(p.acked, inner.received);
+          if (p) {
+            p.acked = Math.max(p.acked, inner.received);
+            // Confirmed progress is the progress that matters — emit here as
+            // well as at write time, because a fast sender finishes writing
+            // long before the final acks arrive.
+            if (this.onFileProgress) this.onFileProgress(inner.transferId, Math.min(p.acked, p.total), p.total);
+          }
           const waiter = ackWaiters.get(inner.transferId);
           waiter?.(inner.received, typeof inner.requestId === 'string' ? inner.requestId : undefined, inner.complete === true);
         }
@@ -2411,12 +2417,15 @@ export class PeerManager {
             this.onFileProgress(transferId, transfer.received, transfer.total);
           }
 
-          // Confirm progress to the sender every 32 chunks (~2 MB) so a
-          // reconnect resumes from where the peer actually has data. The ack
-          // is the contiguous prefix (first missing index) — a count can
-          // overstate the safe resume position when chunks arrived out of
-          // order, leaving a permanent hole.
-          if (transfer.received % 32 === 0) {
+          // Confirm progress to the sender every 4 chunks (~512 KB) so a
+          // reconnect resumes from where the peer actually has data — and so
+          // the sender's progress bar, which now moves ONLY with these
+          // confirmations, reads as live motion rather than long freezes.
+          // The ack is the contiguous prefix (first missing index) — a count
+          // can overstate the safe resume position when chunks arrived out of
+          // order, leaving a permanent hole. Acks are tiny control frames;
+          // even a multi-GB transfer costs less than a percent overhead.
+          if (transfer.received % 4 === 0) {
             void this.sendControl({ type: 'ack', transferId, received: firstMissing(transfer.chunks) });
           }
 
@@ -3077,8 +3086,16 @@ export class PeerManager {
         prog.sentUpTo = sendIdx;
         prog.updatedAt = Date.now();
         bytesSentSinceCheck += sentEntry.packet.byteLength;
-        if (sendIdx % 32 === 0) diag('transfer.sent', true, `${sendIdx}/${numChunks} (chunk=${CHUNK_SIZE}b)`);
-        if (this.onFileProgress) this.onFileProgress(transferId, sendIdx, numChunks);
+        if (sendIdx % 32 === 0) diag('transfer.sent', true, `${sendIdx}/${numChunks} acked=${prog.acked} acksupport=${this.peerFileAcks} (chunk=${CHUNK_SIZE}b)`);
+        // Progress the user can trust: chunks the receiver has CONFIRMED, not
+        // chunks written into the transport. A dead transport keeps accepting
+        // writes — the audit watched a killed receiver's sender march to
+        // 128/128 MB while nobody was receiving. When the peer supports acks
+        // the bar moves with the ack stream; when acks stop, the bar stops,
+        // which is the truth. Legacy peers without ack support keep the
+        // write-driven approximation — it is the best available there.
+        const confirmed = this.peerFileAcks === true ? Math.min(prog.acked, numChunks) : sendIdx;
+        if (this.onFileProgress) this.onFileProgress(transferId, confirmed, numChunks);
       };
       const settleRelayHead = async () => {
         const head = relayPending.shift();
