@@ -9,6 +9,7 @@ export interface FileOffer {
   preview?: string;
 }
 
+/** @public — consumed by the relay-protocol test harness via dynamic module load. */
 export interface PendingFileOffer extends FileOffer {
   sender: string;
   respond(accepted: boolean, reason?: TransferCancelReason): void;
@@ -48,6 +49,7 @@ function armVisibleLease() {
   }, FILE_OFFER_VISIBLE_MS);
 }
 
+/** @public — consumed by the relay-protocol test harness via dynamic module load. */
 export function addFileOffer(offer: PendingFileOffer) {
   if (offers.some(item => item.transferId === offer.transferId)) return;
   if (offers.length >= MAX_PENDING_FILE_OFFERS) { offer.respond(false); return; }
