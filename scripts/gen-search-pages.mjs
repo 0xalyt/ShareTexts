@@ -59,6 +59,25 @@ const flow = (sendDevice, receiveDevice) => [
 
 const PAGES = [
   {
+    slug: 'send-a-file-without-an-account', path: '/guides/send-a-file-without-an-account.html',
+    title: 'How to send a file without creating an account',
+    description: 'Send a file between two browsers without an account or an app. Connect with a six-digit code or QR code and download the file on the other device.',
+    h1: 'How to send a file without creating an account',
+    lead: 'Open ShareTexts in the browser on each device. Choose Send on the device with the file, then join from the other device with the QR code or six-digit code. Attach the file and download it on the receiving device after it arrives. Neither person needs an account.',
+    native: [
+      ['Send to someone without asking them to sign up', 'Share the room code or link privately with the intended recipient. They can join in their browser without giving an email address. For a live transfer, both devices must be online at the same time; they can be on different networks.'],
+    ],
+    steps: [
+      ...flow('the device with the file', 'the receiving device').slice(0, 3),
+      ['Attach the file and download it', 'Use the attachment control to choose the file. Keep both tabs open until the transfer finishes, then download the file on the receiving device.'],
+    ],
+    faq: [
+      ['Does the person receiving the file need an account?', 'No. They open ShareTexts in their browser and join with the QR code, six-digit code, or room link.'],
+      ['Is the room link a public download link?', 'No. The link invites someone into the live room. Share it only with the intended recipient.'],
+    ],
+    related: [['/guides/how-to-transfer-files-from-phone-to-computer.html', 'Send a file from phone to computer'], ['/iphone-to-windows', 'iPhone to Windows'], ['/android-to-mac', 'Android to Mac']],
+  },
+  {
     slug: 'iphone-to-windows', path: '/iphone-to-windows',
     title: 'How to send files from iPhone to Windows in a browser',
     description: 'Send photos, videos, links, and files from an iPhone to a Windows PC with a browser, QR code, or six-digit code. No app, cable, account, or iTunes.',

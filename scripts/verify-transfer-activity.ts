@@ -3,8 +3,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '../src/lib/i18n';
 import { RoomTransferPill } from '../src/components/RoomTransferPill';
+import { GlobalTransferPill } from '../src/components/GlobalTransferPill';
 import type { Attachment, ChatMessage } from '../src/types';
-import { advanceTransferActivity as next, transferActivitySummary as summary } from '../src/lib/roomTransferActivity';
+import { advanceTransferActivity as next, summarizeActiveTransfers, transferActivitySummary as summary } from '../src/lib/roomTransferActivity';
+import { formatTransferTitle } from '../src/lib/roomBadge';
+import { isInAppRoute } from '../src/lib/navigation';
 
 const file = (id: string, status: Attachment['status'], progress = 0, size = 100): ChatMessage => ({
   id, sender: 'me', text: '', timestamp: 0,
@@ -59,4 +62,35 @@ assert.match(mixedMarkup, /Needs attention/, 'Partial cancellation must not labe
 assert.match(mixedMarkup, /role="progressbar"/, 'Cancelling a sibling must not hide continuing progress');
 assert.match(mixedMarkup, /aria-valuenow="45"/, 'Continuing progress remains accessible during partial failure');
 assert.doesNotMatch(renderPill([a, finishedB]), /1 transfers in progress/, 'One remaining transfer must not use a plural label');
-console.log('PASS transfer activity: lifecycle, batches, fan-out, interruptions, invalid progress, restored history');
+
+// Workspace-level transfer summary, GlobalTransferPill, tab title, and in-app navigation routes
+assert.equal(summarizeActiveTransfers([old]), null, 'Completed history produces no active workspace transfer');
+const upSummary = summarizeActiveTransfers([old, file('u1', 'sending', 0.42, 1000)]);
+assert.ok(upSummary && upSummary.direction === 'up' && upSummary.percent === 42 && upSummary.pending === 1 && !upSummary.problem);
+const downMsg: ChatMessage = { ...file('d1', 'receiving', 0.65, 1000), sender: 'partner' };
+const bothSummary = summarizeActiveTransfers([file('u1', 'sending', 0.35, 1000), downMsg]);
+assert.ok(bothSummary && bothSummary.direction === 'both' && bothSummary.percent === 50 && bothSummary.pending === 2);
+const pausedSummary = summarizeActiveTransfers([file('p1', 'paused', 0.5, 1000)]);
+assert.ok(pausedSummary && pausedSummary.problem && pausedSummary.status === 'paused');
+
+assert.equal(formatTransferTitle(upSummary!), '↑ 42% · ShareTexts');
+assert.equal(formatTransferTitle(bothSummary!), '⇅ 50% · ShareTexts');
+assert.equal(formatTransferTitle(pausedSummary!), '⏸ Transfer paused · ShareTexts');
+assert.equal(formatTransferTitle({ pending: 1, percent: 20, direction: 'down', problem: true, status: 'interrupted' }), '! Needs attention · ShareTexts');
+
+const globalMarkup = renderToStaticMarkup(createElement(I18nProvider, {
+  children: createElement(GlobalTransferPill, { transfer: upSummary!, roomLabel: 'MacBook', onReturn: () => {} }),
+}));
+assert.match(globalMarkup, /data-testid="global-transfer-pill"/);
+assert.match(globalMarkup, /data-state="active"/);
+assert.match(globalMarkup, /aria-valuenow="42"/);
+assert.match(globalMarkup, /u1\.bin/);
+
+for (const route of ['/', '/docs', '/about', '/privacy', '/terms', '/changelog', '/space/create', '/space/join', '/space/12345678-1234-1234-1234-1234567890ab']) {
+  assert.equal(isInAppRoute(route), true, `Expected ${route} to stay in-app`);
+}
+for (const externalRoute of ['/guides', '/guides/iphone-to-windows', '/s/abcdef12', '/not-a-route']) {
+  assert.equal(isInAppRoute(externalRoute), false, `Expected ${externalRoute} to use normal navigation`);
+}
+
+console.log('PASS transfer activity: lifecycle, batches, fan-out, interruptions, invalid progress, restored history, off-room continuity');

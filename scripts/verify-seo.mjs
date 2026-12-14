@@ -150,6 +150,106 @@ async function faqHonestyCheck() {
   ok(`every docs FAQ JSON-LD answer is visible verbatim (${matched}/${faq.mainEntity.length})`, matched === faq.mainEntity.length);
 }
 
+async function guideLinkContrast(browser) {
+  for (const colorScheme of ['light', 'dark']) {
+    const page = await browser.newPage({ colorScheme, javaScriptEnabled: false });
+    try {
+      for (const guide of ['send-a-file-without-an-account', 'compare-quick-share']) {
+        await page.goto(`${BASE}/guides/${guide}.html`);
+        const ratios = await page.locator('article p a, article li a, article td a').evaluateAll(links => {
+          const rgb = value => value.match(/[\d.]+/g).map(Number);
+          const luminance = values => values.slice(0, 3).reduce((sum, value, i) => {
+            const x = value / 255;
+            return sum + [0.2126, 0.7152, 0.0722][i] * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+          }, 0);
+          return links.map(link => {
+            let background = [255, 255, 255];
+            const layers = [];
+            for (let el = link; el; el = el.parentElement) layers.unshift(rgb(getComputedStyle(el).backgroundColor));
+            for (const [r, g, b, alpha = 1] of layers) {
+              background = [r, g, b].map((value, i) => value * alpha + background[i] * (1 - alpha));
+            }
+            const a = luminance(rgb(getComputedStyle(link).color));
+            const b = luminance(background);
+            return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+          });
+        });
+        const min = Math.min(...ratios);
+        const result = ratios.length ? `${min.toFixed(2)}:1 minimum` : 'no prose links found';
+        ok(`${guide}: inline links meet WCAG AA in ${colorScheme} mode (${result})`, ratios.length > 0 && min >= 4.5);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+async function readingFontStability(browser) {
+  for (const path of ['/docs', '/changelog', '/iphone-to-windows']) {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    let releaseFont;
+    const fontGate = new Promise(resolve => { releaseFont = resolve; });
+    try {
+      await page.route('**/*', async route => {
+        if (route.request().resourceType() === 'script') return route.abort();
+        if (/^\/fonts\/allo-crisp(?:-core)?\.woff2$/.test(new URL(route.request().url()).pathname)) await fontGate;
+        return route.continue();
+      });
+      await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+      const geometry = () => page.locator('main :is(h1,h2,p,li)').evaluateAll(elements =>
+        elements.map(el => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const { y, height } = range.getBoundingClientRect();
+          return [y, height];
+        }));
+      await page.waitForFunction(() => document.fonts.status === 'loading');
+      await page.waitForTimeout(200);
+      const before = await geometry();
+      releaseFont();
+      await page.evaluate(() => document.fonts.ready.then(() => {}));
+      const after = await geometry();
+      ok(`${path}: a late font does not reflow readable content`, before.length > 0 && JSON.stringify(before) === JSON.stringify(after));
+    } finally {
+      releaseFont();
+      await page.close();
+    }
+  }
+}
+
+async function readingShellContinuity(browser) {
+  for (const [path, chunk, content] of [
+    ['/docs', 'Docs', '#docs-content'],
+    ['/changelog', 'Changelog', '#changelog-content'],
+  ]) {
+    const page = await browser.newPage({ serviceWorkers: 'block' });
+    let releaseChunk;
+    let markRequested;
+    const gate = new Promise(resolve => { releaseChunk = resolve; });
+    const requested = new Promise(resolve => { markRequested = resolve; });
+    try {
+      await page.route(new RegExp(`/assets/${chunk}-[^/]+\\.js$`), async route => {
+        markRequested();
+        await gate;
+        await route.continue();
+      });
+      await page.goto(BASE + path, { waitUntil: 'domcontentloaded' });
+      let timer;
+      await Promise.race([requested, new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`No ${chunk} chunk requested`)), 5000);
+      })]).finally(() => clearTimeout(timer));
+      await page.waitForTimeout(450);
+      const shellVisible = await page.locator('.st-seo h1').isVisible();
+      releaseChunk();
+      await page.locator(content).waitFor({ timeout: 5000 });
+      ok(`${path}: readable HTML stays visible until the route is ready`, shellVisible);
+    } finally {
+      releaseChunk();
+      await page.close();
+    }
+  }
+}
+
 // --- Browser pass: the same URLs must still work for real users --------------
 async function browserChecks() {
   console.log('\n[BROWSER] JS-on hydration & rendering');
@@ -220,6 +320,9 @@ async function browserChecks() {
   }
   ok('no page errors on home or reading pages', errors.length === 0, errors.slice(0, 2).join(' | '));
 
+  await guideLinkContrast(browser);
+  await readingFontStability(browser);
+  await readingShellContinuity(browser);
   await browser.close();
 }
 
@@ -233,6 +336,7 @@ const WEDGE_GUIDES = [
   '/phone-to-laptop-without-cable',
   '/snapdrop-alternative',
   '/browser-sharing',
+  '/guides/send-a-file-without-an-account.html',
 ];
 
 function visibleFaqMatches(html, faq) {
@@ -336,10 +440,18 @@ async function sitemapAndRobots() {
   ok('sitemap has core routes', ['/','/docs','/about','/privacy','/terms'].every(p => locs.includes(ORIGIN + p)), locs.join(','));
   ok('sitemap URLs absolute', locs.every(u => u.startsWith('https://')));
   ok('no session routes in sitemap', locs.every(u => !/\/(s|space|room|connect)\//.test(u)));
+  const noAccount = '/guides/send-a-file-without-an-account.html';
+  for (const route of ['/', '/guides', '/guides/compare-quick-share.html']) {
+    const { html } = await get(route);
+    ok(`${route} links to the no-account guide`, html.includes(`href="${noAccount}"`));
+    ok(`${route} does not link to the duplicate comparison`, !html.includes('/guides/quick-share-alternative.html'));
+  }
+  ok('llms.txt links to the canonical no-account guide', (await get('/llms.txt')).html.includes(ORIGIN + noAccount));
+  ok('sitemap lists only the existing Quick Share comparison', locs.includes(ORIGIN + '/guides/compare-quick-share.html') && !locs.includes(ORIGIN + '/guides/quick-share-alternative.html'));
   const rb = await get('/robots.txt');
   ok('robots.txt 200', rb.status === 200);
   ok('robots allows /docs and /about', rb.html.includes('Allow: /docs') && rb.html.includes('Allow: /about'));
-  const sessionBlocks = ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/', 'Disallow: /connect/'];
+  const sessionBlocks = ['Disallow: /s/', 'Disallow: /space/', 'Disallow: /room/', 'Disallow: /connect/', 'Disallow: /seo/'];
   const wildcardRules = robotsRulesFor(rb.html, 'ExampleSearchBot');
   ok('robots wildcard group blocks session routes', sessionBlocks.every(rule => wildcardRules.includes(rule)), wildcardRules.join(' | '));
   const answerAgents = ['GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User', 'Claude-SearchBot', 'Claude-Web', 'PerplexityBot', 'Google-Extended', 'Applebot-Extended', 'CCBot'];

@@ -123,6 +123,18 @@ export default defineConfig(() => {
       // Reserved .test hostname used only by the browser gate that emulates a
       // public production origin for Chrome's Local Network Access permission.
       allowedHosts: ['sharetexts-lna.test'],
+      // The link-preview unfurler lives on the signaling server, not on vite.
+      // The client probes same-origin first (correct for server.ts deploys),
+      // so every dev/gate run without this proxy logs a console 404 before
+      // falling back — noise the browser gates rightly treat as an error.
+      // The proxy makes dev match production shape; the worker's graceful
+      // fallback answer keeps previews honestly unavailable when unimplemented.
+      proxy: process.env.VITE_SIGNALING_URL ? {
+        '/api/preview': {
+          target: process.env.VITE_SIGNALING_URL,
+          changeOrigin: true,
+        },
+      } : undefined,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

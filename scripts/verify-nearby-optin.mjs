@@ -19,6 +19,28 @@ async function until(check, message, timeout = 10_000) {
 }
 const count = (index, event) => sent[index].filter(e => e === event).length;
 try {
+  {
+    const context = await browser.newContext({ serviceWorkers: 'block' });
+    await context.route(/workers\.dev/, route => route.abort());
+    await context.routeWebSocket(/workers\.dev/, route => route.close());
+    await context.addInitScript(key => {
+      if (location.protocol !== 'http:') return;
+      localStorage.setItem('sharetext.deviceName', 'Optin Hidden');
+      localStorage.setItem(key, '1');
+    }, optOutKey);
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto(base);
+    await page.getByTestId('home-nearby-visibility').waitFor({ state: 'visible' });
+    await page.clock.fastForward(13_000);
+    await page.getByTestId('home-nearby-visibility').click();
+    await until(async () => await page.getByTestId('home-nearby-visibility').getAttribute('aria-checked') === 'true', 'the hidden-device switch must turn Nearby on');
+    const homeDiscovery = page.getByTestId('home-discovery');
+    await homeDiscovery.getByText('Open ShareTexts on your other device.').waitFor({ state: 'visible', timeout: 5000 });
+    assert.equal(await homeDiscovery.getByText("Can't see your device?").count(), 0, 'turning Nearby on must restart the search grace');
+    await context.close();
+    console.log('PASS Nearby search grace: time spent hidden does not consume the first visible search');
+  }
   for (let index = 0; index < 2; index++) {
     const context = await browser.newContext({ serviceWorkers: 'block' });
     contexts.push(context);
@@ -50,6 +72,16 @@ try {
     });
     await page.goto(base);
     await page.getByTestId('home-nearby-visibility').waitFor({ state: 'visible' });
+    if (index === 0) {
+      const homeDiscovery = page.getByTestId('home-discovery');
+      await homeDiscovery.getByText('Open ShareTexts on your other device.').waitFor({ state: 'visible', timeout: 5000 });
+      assert.equal(await homeDiscovery.getByText("Can't see your device?").count(), 0, 'the network fallback must wait for the search grace');
+      await page.getByTestId('home-nearby').click();
+      await page.getByTestId('nearby-why-toggle').click();
+      assert.match((await page.getByTestId('nearby-sheet').textContent()) || '', /VPN/, 'the network help must name VPNs as a discovery constraint');
+      await page.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+      await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 5000 });
+    }
     // The desktop QR invitation opens a separate room socket and legitimately
     // emits connect. Settle it before counting Nearby-only announce events.
     await page.getByTestId('landing-room-qr').scrollIntoViewIfNeeded();

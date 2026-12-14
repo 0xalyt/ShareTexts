@@ -8,13 +8,27 @@
  *  life of a transfer; pacing adapts pipeline depth, never this grid. */
 export const CHUNK_SIZE = 128 * 1024;
 
+/** One text message, one budget, everywhere. The composer measures input
+ *  against this, the live lane and history sync validate against exactly the
+ *  same number — a text that is sendable is receivable is syncable, so no
+ *  message can ever vanish because it traveled a different path. 3 MiB of
+ *  UTF-8 is several novels in one bubble and still clears the outbox payload
+ *  cap with its envelope; anything larger is honestly a file's job. */
+export const MAX_TEXT_BYTES = 3 * 1024 * 1024;
+
+/** Exact UTF-8 byte length. The encoder is native and fast even for
+ *  multi-megabyte text; correctness beats cleverness at validation time. */
+
+
 export function chunkCountForSize(size: number): number {
   return Math.ceil(size / CHUNK_SIZE);
 }
 
+export type TransferCancelReason = 'declined' | 'expired' | 'cancelled';
+
 /** Thrown by a send loop that was cancelled (distinct from a network failure). */
 export class TransferCancelledError extends Error {
-  constructor() {
+  constructor(public readonly reason?: TransferCancelReason) {
     super('Transfer cancelled');
     this.name = 'TransferCancelledError';
   }
@@ -49,54 +63,9 @@ export function getAckedPosition(transferId: string): number {
   return sendProgress.get(transferId)?.acked ?? 0;
 }
 
-/** Bounded concurrency for file sends on one PeerManager. */
-class TransferSlots {
-  private active = 0;
-  private queue: Array<() => void> = [];
-  constructor(private readonly max: number) {}
-  depth(): number { return this.queue.length; }
-  activeCount(): number { return this.active; }
-  acquire(): Promise<void> {
-    if (this.active < this.max) {
-      this.active++;
-      return Promise.resolve();
-    }
-    return new Promise(resolve => this.queue.push(resolve));
-  }
-  release(): void {
-    const next = this.queue.shift();
-    if (next) next();
-    else this.active--;
-  }
-}
-
-/** Page-wide send pipelines. Multi-device fan-out must not open one deep
- *  encryption pipeline per recipient at the same instant. */
-class GlobalSendSlots {
-  private active = 0;
-  private queue: Array<() => void> = [];
-  constructor(private readonly max: number) {}
-  acquire(): Promise<void> {
-    if (this.active < this.max) {
-      this.active++;
-      return Promise.resolve();
-    }
-    return new Promise((resolve) => this.queue.push(resolve));
-  }
-  release(): void {
-    const next = this.queue.shift();
-    if (next) next();
-    else this.active--;
-  }
-}
-
-export const fileSendSlots = new TransferSlots(3);
-export const globalSendSlots = new GlobalSendSlots(3);
-
-/** Synchronous queue-full probe for sendMessage. */
-export function sendQueueDepth(): number {
-  return fileSendSlots.activeCount();
-}
+// The send-side concurrency lanes live in `transferSlots.ts`: only the lazy
+// wire protocol and session engine use them, and keeping them here would pull
+// the classes into first-load JavaScript through the entry's use of this file.
 
 interface TransferStateHooks {
   clearTransferState(transferId: string): void;

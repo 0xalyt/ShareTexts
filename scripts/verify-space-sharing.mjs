@@ -16,6 +16,7 @@
  *   BASE_URL=http://localhost:3010 node scripts/verify-space-sharing.mjs
  */
 import { launchBrowser, gotoPage } from './lib.mjs';
+import { DESKTOP_PROFILE, blockProductionWorker, recordPageErrors } from './lib/browser-fixtures.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const SLOW = 240_000;
@@ -38,13 +39,9 @@ async function until(fn, timeoutMs = 30_000, every = 400) {
 }
 
 const errors = [];
-const watch = (page, name) => {
-  page.on('pageerror', (e) => errors.push(`[${name}] pageerror: ${e.message}`));
-};
-
 const browser = await launchBrowser();
 try {
-  const mkCtx = () => browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'en' });
+  const mkCtx = () => browser.newContext(DESKTOP_PROFILE);
   const ctxA = await mkCtx();
   const ctxB = await mkCtx();
   const ctxC = await mkCtx();
@@ -52,13 +49,12 @@ try {
   for (const c of [ctxA, ctxB, ctxC, ctxD]) {
     c.setDefaultTimeout(60_000);
     c.setDefaultNavigationTimeout(SLOW);
-    await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+    await blockProductionWorker(c, { hostOnly: true });
   }
 
   /* ── 1. the link-joiner can see and re-share the code ─────────────────── */
   const A = await ctxA.newPage();
-  watch(A, 'A');
+  recordPageErrors(A, errors, 'A');
   await gotoPage(A, BASE, { waitUntil: 'domcontentloaded', timeout: SLOW });
   await A.getByTestId('home-nearby').waitFor({ timeout: SLOW });
   await A.getByTestId('home-tools-toggle').click();
@@ -81,7 +77,7 @@ try {
   // B opens the link cold — a second browser profile, exactly what a person
   // receiving the link carries: no stored credential, no typed code.
   const B = await ctxB.newPage();
-  watch(B, 'B');
+  recordPageErrors(B, errors, 'B');
   await gotoPage(B, shareLink, { waitUntil: 'domcontentloaded', timeout: SLOW });
   ok(await until(async () => (await B.getByTestId('space-composer').count()) > 0, 60_000), 'the link-joiner lands in the space');
   await B.getByTestId('space-share-btn').click();
@@ -95,7 +91,7 @@ try {
   /* ── 2. a link without its key says so ────────────────────────────────── */
   const spaceId = shareLink.match(/\/space\/([0-9a-f-]{36})/)?.[1] ?? '00000000-0000-4000-8000-000000000000';
   const C = await ctxC.newPage();
-  watch(C, 'C');
+  recordPageErrors(C, errors, 'C');
   await gotoPage(C, `${BASE}/space/${spaceId}`, { waitUntil: 'domcontentloaded', timeout: SLOW });
   ok(await until(async () => (await C.locator('body').textContent()).includes('missing its key'), 30_000), 'a keyless link is answered with the missing-key story');
   ok(await until(async () => (await C.locator('body').textContent()).match(/whole link|space code/i), 5_000), 'and the way forward is named');
@@ -103,7 +99,7 @@ try {
 
   /* ── 3. a refused key tells a different story ─────────────────────────── */
   const D = await ctxD.newPage();
-  watch(D, 'D');
+  recordPageErrors(D, errors, 'D');
   const wrongToken = 'AAAAAAAAAAAAAAAAAAAAAAwrongwrongwrongwrong00';
   await gotoPage(D, `${BASE}/space/${spaceId}#k=${wrongToken}`, { waitUntil: 'domcontentloaded', timeout: SLOW });
   ok(await until(async () => (await D.locator('body').textContent()).includes('No space opens with this key'), 30_000), 'a refused key is answered with the wrong-key story');

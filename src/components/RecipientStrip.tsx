@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, X, RotateCw, ChevronDown, CircleSlash, Pause } from 'lucide-react';
+import { Check, X, RotateCw, ChevronDown, CircleSlash, Pause, Play } from 'lucide-react';
 import { SpinLoader } from './SpinLoader';
 import { useI18n } from '../lib/i18n';
 import { cn } from '../lib/utils';
@@ -40,6 +40,8 @@ export function RecipientStrip({
   nameOf,
   onRetry,
   onCancel,
+  onPause,
+  onResume,
   focusedDeviceId,
 }: {
   message: ChatMessage;
@@ -47,6 +49,8 @@ export function RecipientStrip({
   nameOf: (id: string) => string;
   onRetry: (messageId: string, recipientId: string) => void;
   onCancel: (messageId: string, recipientId: string) => void;
+  onPause: (messageId: string, recipientId: string) => void;
+  onResume: (messageId: string, recipientId: string) => void;
   focusedDeviceId?: string | null;
 }) {
   const { t } = useI18n();
@@ -56,7 +60,11 @@ export function RecipientStrip({
   const innerTab = useRowInnerTabIndex();
   const sent = recipients.filter(r => r.state === 'sent').length;
   const failed = recipients.filter(r => r.state === 'failed' || r.state === 'cancelled').length;
+  const waiting = recipients.filter(r => r.state === 'waiting');
   const active = recipients.filter(r => r.state === 'sending' || r.state === 'waiting').length;
+  const allActiveWaiting = active > 0 && waiting.length === active;
+  const waitingForAnswer = waiting.some(r => r.waitingReason === 'answer');
+  const allWaitingQueued = waiting.length > 0 && waiting.every(r => r.waitingReason === 'queue');
   const paused = recipients.some(r => r.state === 'paused') && active === 0;
   const allSent = sent === recipients.length;
   const noneSent = sent === 0 && active === 0 && !paused;
@@ -71,7 +79,11 @@ export function RecipientStrip({
       ? t('xfer.sentNone', { failed: String(failed), total: String(recipients.length) })
       : sent > 0
         ? t('xfer.sentSome', { sent: String(sent), total: String(recipients.length) })
-        : recipients.length === 1 ? t('xfer.sendingToDevice', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sendingTo', { count: String(recipients.length) });
+        : allActiveWaiting
+          ? waitingForAnswer
+            ? recipients.length === 1 ? t('status.waiting.answer.sender', { name: nameOf(recipients[0].recipientId) }) : t('status.waiting.answer.senderUnknown')
+            : allWaitingQueued ? t('status.waiting.queue') : t('status.waiting')
+          : recipients.length === 1 ? t('xfer.sendingToDevice', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sendingTo', { count: String(recipients.length) });
 
   return (
     <div className="mt-0.5 flex max-w-full flex-col items-end self-end">
@@ -109,8 +121,13 @@ export function RecipientStrip({
           {recipients.map((r) => (
             <li key={r.recipientId} className="relative flex items-center gap-2 rounded-lg px-2 py-1.5" role="listitem">
               <StateIcon state={r.state} />
-              <span className="min-w-0 flex-1 truncate text-xs text-neutral-700 dark:text-neutral-200">
-                {nameOf(r.recipientId)}
+              <span className="min-w-0 flex-1 text-xs text-neutral-700 dark:text-neutral-200">
+                <span className="block truncate">{nameOf(r.recipientId)}</span>
+                {r.state === 'waiting' && (
+                  <span className="block truncate text-[11px] leading-snug text-apple-ink-muted dark:text-white/55">
+                    {t(r.waitingReason === 'answer' ? 'status.waiting.answer.senderUnknown' : r.waitingReason === 'queue' ? 'status.waiting.queue' : 'status.waiting')}
+                  </span>
+                )}
               </span>
               {/* Progress as a hairline under the row: real bytes moving, legible
                   at a glance — the % number stays for precision. */}
@@ -137,6 +154,17 @@ export function RecipientStrip({
                 >
                   <RotateCw className="h-3 w-3" aria-hidden="true" />
                   {t('action.retry')}
+                </button>
+              )}
+              {(r.state === 'sending' || r.state === 'paused') && (
+                <button
+                  type="button"
+                  tabIndex={innerTab}
+                  onClick={() => { r.state === 'sending' ? onPause(message.id, r.recipientId) : onResume(message.id, r.recipientId); }}
+                  className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs text-apple-ink hover:bg-black/5 dark:text-white dark:hover:bg-white/10"
+                >
+                  {r.state === 'sending' ? <Pause className="h-3 w-3" aria-hidden="true" /> : <Play className="h-3 w-3" aria-hidden="true" />}
+                  {r.state === 'sending' ? t('action.pause') : t('action.resume')}
                 </button>
               )}
               {(r.state === 'sending' || r.state === 'waiting' || r.state === 'paused') && (

@@ -2094,6 +2094,55 @@ async function runMetrics() {
   check('a batch adds every count once', okBatch.status === 200 && snap.lifetime_rooms_created === 2 && snap.totals['relay.binary_messages'] === 5, JSON.stringify(snap.totals));
   const badBatch = await batch.fetch(new Request('http://x/event', { method: 'POST', body: JSON.stringify({ counts: { 'rooms.created': -3 } }) }));
   check('a batch with a bad count is rejected whole', badBatch.status === 400);
+
+  // Private usage insights: worker /api/event accepts both single text/plain
+  // and JSON { counts } batches, rejects unknown names/bad counts, and
+  // /metrics exposes the derived insights summary.
+  const insightsMetrics = new Metrics(new FakeCtx(), {});
+  const insightsReg = new Registry(new FakeCtx(), {});
+  const insightsEnv = {
+    METRICS: { idFromName: () => 'metrics', get: () => ({ fetch: (r) => insightsMetrics.fetch(r) }) },
+    REGISTRY: { idFromName: () => 'reg', get: () => ({ fetch: (r) => insightsReg.fetch(r) }) },
+    ALLOWED_ORIGINS: 'https://sharetexts.online',
+  };
+  const evHeaders = { origin: 'https://sharetexts.online', 'cf-connecting-ip': '203.0.113.42' };
+  const rSingle = await worker.fetch(new Request('https://w/api/event', { method: 'POST', headers: evHeaders, body: 'product.page_view' }), insightsEnv);
+  const rBatch = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'insight.tap_send': 1, 'insight.zone_hero': 1, 'insight.visit_engaged_action': 1, 'insight.vp_mobile': 1 } }),
+  }), insightsEnv);
+  const rBadName = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'insight.room_secret_leak': 1 } }),
+  }), insightsEnv);
+  const rBadCount = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'insight.tap_send': 99 } }),
+  }), insightsEnv);
+  const rProductBatch = await worker.fetch(new Request('https://w/api/event', {
+    method: 'POST',
+    headers: { ...evHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ counts: { 'product.activation': 50 } }),
+  }), insightsEnv);
+  const iSnap = await (await worker.fetch(new Request('https://w/metrics', { headers: evHeaders }), insightsEnv)).json();
+  check(
+    'worker /api/event accepts single + batched insights and rejects invalid payloads',
+    rSingle.status === 204 && rBatch.status === 204 && rBadName.status === 400 && rBadCount.status === 400 && rProductBatch.status === 400,
+    `statuses ${rSingle.status}/${rBatch.status}/${rBadName.status}/${rBadCount.status}/${rProductBatch.status}`,
+  );
+  check(
+    'worker /metrics derives insights CTR, visits, heatmap zones, and viewport',
+    iSnap.insights?.views === 1
+      && iSnap.insights?.taps?.send === 1
+      && iSnap.insights?.ctr_pct?.send === 100
+      && iSnap.insights?.visits?.engaged_action === 1
+      && iSnap.insights?.heatmap_zones?.hero === 1
+      && iSnap.insights?.viewport?.mobile === 1,
+    JSON.stringify(iSnap.insights),
+  );
 }
 
 // Room credential v2: pairing, content, link enrolment, and membership proof
@@ -2773,13 +2822,17 @@ async function runLobbyWithdrawal() {
   check('Lobby withdrawal is ACKed', (await peer.send('presence_withdraw')).success);
   check('Lobby withdrawal removes membership but retains socket identity',
     !await ctx.storage.get('dev:' + deviceId) && (await ctx.storage.get('conn:' + peer.cid))?.deviceId === null);
-  check('Lobby withdrawal broadcasts an empty list', !!await peer.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 0));
+  check('Lobby withdrawal stops presence-list delivery to the hidden socket',
+    (await peer.waitFor(frame => frame.event === 'presence_list', 350)) === null);
   check('Lobby repeated withdrawal is ACKed', (await peer.send('presence_withdraw')).success);
   const wake = new Lobby(ctx, {});
   peer.inbox.length = 0;
   await wake.webSocketMessage(peer.server, JSON.stringify({ v: 1, id: 'reannounce', event: 'presence_announce', payload: { deviceId, name: 'Nearby again' } }));
   check('Lobby same-socket re-announce after wake is ACKed', peer.inbox.some(frame => frame.id === 'reannounce' && frame.ok && frame.success));
   check('Lobby same-socket re-announce is listed', !!await peer.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.some(device => device.name === 'Nearby again')));
+  check('Lobby Unicode announce is ACKed', (await peer.send('presence_announce', { deviceId, name: ' Ｍｙ　＜ＰＣ＞\u202e\u0085 هاتف ' })).success);
+  check('Lobby normalizes lookalikes and strips controls while preserving RTL letters',
+    !!await peer.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.some(device => device.name === 'My PC هاتف')));
   peer.server.close();
   await wake.webSocketClose(peer.server);
   check('Lobby announced socket close removes membership and identity',
@@ -2876,8 +2929,11 @@ async function runLobbyDiscovery() {
     await peer.send('presence_withdraw');
   }
   const deviceA = uuid(), deviceB = uuid();
+  b.inbox.length = 0;
   check('Lobby hidden A first opt-in is ACKed', (await a.send('presence_announce', { deviceId: deviceA, name: 'First visible' })).success);
   await a.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 1);
+  check('Lobby hidden B receives no presence list while A is visible',
+    (await b.waitFor(frame => frame.event === 'presence_list', 350)) === null);
   a.inbox.length = 0;
   b.inbox.length = 0;
   check('Lobby later B opt-in is ACKed', (await b.send('presence_announce', { deviceId: deviceB, name: 'Later visible' })).success);
@@ -2907,13 +2963,20 @@ async function runLobbyInviteCorrelation() {
   const b = await connect(lobby, uuid());
   const c = await connect(lobby, uuid());
   const devA = uuid(), devB = uuid(), devC = uuid();
-  await a.send('presence_announce', { deviceId: devA, name: 'Inviter' });
-  await b.send('presence_announce', { deviceId: devB, name: 'Invitee' });
+  const trustAnnounceA = { salt: '1'.repeat(32), tag: 'a'.repeat(43) };
+  const trustAnnounceB = { salt: '2'.repeat(32), tag: 'b'.repeat(43) };
+  await a.send('presence_announce', { deviceId: devA, name: 'Inviter', trust: trustAnnounceA });
+  await b.send('presence_announce', { deviceId: devB, name: 'Invitee', trust: trustAnnounceB });
   await c.send('presence_announce', { deviceId: devC, name: 'Attacker' });
   const listFrame = await a.waitFor(frame => frame.event === 'presence_list' && frame.payload.devices.length === 3);
   const tokenOf = name => listFrame.devices.find(d => d.name === name)?.id;
   const tokA = tokenOf('Inviter'), tokB = tokenOf('Invitee'), tokC = tokenOf('Attacker');
   check('invite-correlation: all three tokens present', !!(tokA && tokB && tokC));
+  const listedA = listFrame.devices.find(d => d.name === 'Inviter');
+  const listedB = listFrame.devices.find(d => d.name === 'Invitee');
+  check('nearby-trust: presence list forwards exact rotating recognition tags',
+    JSON.stringify(listedA?.trust) === JSON.stringify(trustAnnounceA) && JSON.stringify(listedB?.trust) === JSON.stringify(trustAnnounceB),
+    JSON.stringify(listFrame.devices.map(d => d.trust || null)));
   const roomId = uuid();
   const secret = 'x'.repeat(32);
   const fakeNonce = () => crypto.randomUUID().replace(/-/g, '');
@@ -2926,20 +2989,24 @@ async function runLobbyInviteCorrelation() {
   check('invite-correlation: victim receives nothing forged', !a.inbox.some(f => f.event === 'presence_invite_result'));
 
   // 2. The honest flow still works end to end.
-  const inviteAck = await a.send('presence_invite', { deviceId: tokB });
+  const trustInvite = { key: 'k'.repeat(88), challenge: '3'.repeat(32), peerTag: 'p'.repeat(43), proof: 's'.repeat(88), automatic: true };
+  const inviteAck = await a.send('presence_invite', { deviceId: tokB, trust: trustInvite });
   check('invite-correlation: invite acked with nonce', inviteAck.success === true && typeof inviteAck.nonce === 'string');
   check('invite-correlation: invite ack carries the bounded answer window', inviteAck.expiresIn === 30_000, inviteAck.expiresIn);
   const invitation = await b.waitFor(frame => frame.event === 'presence_invitation');
   check('invite-correlation: invitation carries the same nonce', invitation?.nonce === inviteAck.nonce);
   check('invite-correlation: invitation carries the bounded answer window', invitation?.expiresIn === 30_000, invitation?.expiresIn);
+  check('nearby-trust: invitation forwards exact inviter key material', JSON.stringify(invitation?.trust) === JSON.stringify(trustInvite), JSON.stringify(invitation?.trust || null));
   const stored = ctx.storage.map.get('inv:' + tokB + ':' + tokA);
   check('invite-correlation: stored record binds both parties with created-at and expiry', stored?.inviterToken === tokA && stored?.inviteeToken === tokB && typeof stored?.createdAt === 'number' && stored?.expiresAt > stored?.createdAt, stored);
   check('invite-correlation: stored invitation expires inside the bounded answer window', stored?.expiresAt - stored?.createdAt === 30_000, stored?.expiresAt - stored?.createdAt);
   a.inbox.length = 0;
-  const answer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce });
+  const trustResult = { key: 'r'.repeat(88), proof: 'v'.repeat(88) };
+  const answer = await b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: inviteAck.nonce, trust: trustResult });
   check('invite-correlation: honest accept succeeds', answer.success === true, answer.error || '');
   const delivered = await a.waitFor(frame => frame.event === 'presence_invite_result', 400);
   check('invite-correlation: inviter receives room credentials', delivered?.roomId === roomId && delivered?.nonce === inviteAck.nonce);
+  check('nearby-trust: answer forwards exact invitee key material', JSON.stringify(delivered?.trust) === JSON.stringify(trustResult), JSON.stringify(delivered?.trust || null));
 
   // 2b. A socket write failure is not delivery. The inviter must be told the
   // invitation itself failed, and an answer write failure must be a definite
@@ -2970,8 +3037,12 @@ async function runLobbyInviteCorrelation() {
   const invite2 = await a.send('presence_invite', { deviceId: tokB });
   const wrong = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: fakeNonce() });
   check('invite-correlation: wrong nonce rejected', wrong.success === false, wrong.error || '');
-  const stillValid = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite2.nonce });
+  const declineTrust = { key: 'd'.repeat(88), proof: 'u'.repeat(88), untrusted: true };
+  a.inbox.length = 0;
+  const stillValid = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite2.nonce, trust: declineTrust });
   check('invite-correlation: real invitation survives wrong-nonce noise', stillValid.success === true, stillValid.error || '');
+  const declineDelivery = await a.waitFor(frame => frame.event === 'presence_invite_result' && frame.payload?.nonce === invite2.nonce, 400);
+  check('nearby-trust: decline forwards exact untrusted recovery marker', JSON.stringify(declineDelivery?.trust) === JSON.stringify(declineTrust), JSON.stringify(declineDelivery || null));
 
   // 5. Cross-device binding: the attacker cannot answer an invitation meant for B.
   const invite3 = await a.send('presence_invite', { deviceId: tokB });
@@ -2992,18 +3063,119 @@ async function runLobbyInviteCorrelation() {
   // this DO, so re-announcing would resurrect the old pairing without the
   // explicit invitation cleanup — these two answers must stay invalid.
   const invite5 = await a.send('presence_invite', { deviceId: tokB });
+  a.inbox.length = 0;
   await b.send('presence_withdraw');
+  const inviteeWithdrawnResult = await a.waitFor(frame => frame.event === 'presence_invite_result' && frame.payload?.nonce === invite5.nonce, 400);
+  check('invite-correlation: invitee withdrawal notifies the inviter with the exact nonce',
+    inviteeWithdrawnResult?.accepted === false && inviteeWithdrawnResult?.nonce === invite5.nonce,
+    JSON.stringify(inviteeWithdrawnResult || null));
   await b.send('presence_announce', { deviceId: devB, name: 'Invitee' });
   const afterInviteeReturn = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite5.nonce });
   check('invite-correlation: invitee withdrawal invalidates invitation', afterInviteeReturn.success === false, afterInviteeReturn.error || '');
 
   const invite6 = await a.send('presence_invite', { deviceId: tokB });
+  b.inbox.length = 0;
   await a.send('presence_withdraw');
+  const inviterWithdrawnCancel = await b.waitFor(frame => frame.event === 'presence_invite_cancelled' && frame.payload?.nonce === invite6.nonce, 400);
+  check('invite-correlation: inviter withdrawal closes the invitee request with the exact nonce',
+    inviterWithdrawnCancel?.from === tokA && inviterWithdrawnCancel?.to === tokB && inviterWithdrawnCancel?.nonce === invite6.nonce,
+    JSON.stringify(inviterWithdrawnCancel || null));
   await a.send('presence_announce', { deviceId: devA, name: 'Inviter' });
   const afterInviterReturn = await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: invite6.nonce });
   check('invite-correlation: inviter withdrawal invalidates invitation', afterInviterReturn.success === false, afterInviterReturn.error || '');
 
-  // 8. Rate limit: ten invites a minute per inviter, the eleventh is refused.
+  // 7b. Withdrawal cleanup is asynchronous in a Durable Object. Here the
+  // invitee answered before choosing Nearby off, but cleanup snapshots the
+  // invitation before that answer commits. If the overlapping answer is the
+  // acknowledged winner, cleanup must observe the consumed record inside a
+  // transaction rather than emit a contradictory synthetic decline from its
+  // stale list snapshot.
+  ctx.storage.map.delete('invrate:' + tokA);
+  const racedCloseoutInvite = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-closeout-race: fixture invitation created', racedCloseoutInvite.success === true, racedCloseoutInvite.error || '');
+  const realList = ctx.storage.list.bind(ctx.storage);
+  let releaseAnswerList;
+  let releaseWithdrawalList;
+  const answerListGate = new Promise((resolve) => { releaseAnswerList = resolve; });
+  const withdrawalListGate = new Promise((resolve) => { releaseWithdrawalList = resolve; });
+  let answerListHeld = false;
+  let withdrawalListHeld = false;
+  ctx.storage.list = (opts) => {
+    if (opts?.prefix === 'dev:' && !answerListHeld) {
+      answerListHeld = true;
+      return answerListGate.then(() => realList(opts));
+    }
+    if (opts?.prefix === 'dev:' && answerListHeld && !withdrawalListHeld) {
+      withdrawalListHeld = true;
+      return withdrawalListGate.then(() => realList(opts));
+    }
+    return realList(opts);
+  };
+  a.inbox.length = 0;
+  const answerPromise = b.send('presence_invite_result', { to: tokA, accepted: true, roomId, secret, nonce: racedCloseoutInvite.nonce });
+  for (let i = 0; i < 80 && !answerListHeld; i++) await sleep(10);
+  const withdrawalPromise = b.send('presence_withdraw');
+  for (let i = 0; i < 80 && !withdrawalListHeld; i++) await sleep(10);
+  check('invite-closeout-race: overlapping answer and withdrawal reached cleanup', answerListHeld && withdrawalListHeld,
+    JSON.stringify({ answerListHeld, withdrawalListHeld }));
+  releaseAnswerList();
+  const winningAnswer = await answerPromise;
+  releaseWithdrawalList();
+  const racedWithdrawal = await withdrawalPromise;
+  ctx.storage.list = realList;
+  const winningDelivery = await a.waitFor(frame => frame.event === 'presence_invite_result' && frame.payload?.nonce === racedCloseoutInvite.nonce && frame.payload?.accepted === true, 400);
+  const contradictoryCloseout = await a.waitFor(frame => frame.event === 'presence_invite_result' && frame.payload?.nonce === racedCloseoutInvite.nonce && frame.payload?.accepted === false, 200);
+  check('invite-closeout-race: answer-first is acknowledged and relayed', winningAnswer.success === true && winningDelivery?.roomId === roomId, JSON.stringify({ winningAnswer, winningDelivery }));
+  check('invite-closeout-race: answer-first prevents a contradictory withdrawal decline', racedWithdrawal.success === true && contradictoryCloseout === null, JSON.stringify({ racedWithdrawal, contradictoryCloseout }));
+  await b.send('presence_announce', { deviceId: devB, name: 'Invitee' });
+
+  // 8. Cancellation consumes a still-pending invitation atomically and tells
+  // both sides. A wrong nonce must not burn it; when an answer consumes the
+  // offer first, the answer wins the race. The earlier forgery matrix has
+  // already spent most of the inviter's minute budget; reset that independent
+  // abuse control so this state-machine test is not accidentally testing it.
+  ctx.storage.map.delete('invrate:' + tokA);
+  const cancelInvite = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-cancel: fixture invitation created', cancelInvite.success === true, cancelInvite.error || '');
+  a.inbox.length = 0;
+  b.inbox.length = 0;
+  const cancelAck = await a.send('presence_invite_cancel', { deviceId: tokB, nonce: cancelInvite.nonce });
+  check('invite-cancel: cancellation acknowledged', cancelAck.success === true, cancelAck.error || '');
+  const cancelAtInviter = await a.waitFor(frame => frame.event === 'presence_invite_cancelled', 400);
+  const cancelAtInvitee = await b.waitFor(frame => frame.event === 'presence_invite_cancelled', 400);
+  check('invite-cancel: both sides receive the exact cancelled nonce',
+    cancelAtInviter?.nonce === cancelInvite.nonce && cancelAtInvitee?.nonce === cancelInvite.nonce,
+    JSON.stringify({ cancelAtInviter, cancelAtInvitee }));
+  check('invite-cancel: cancelled invitation cannot be answered',
+    (await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: cancelInvite.nonce })).success === false);
+  check('invite-cancel: cancellation is single-use',
+    (await a.send('presence_invite_cancel', { deviceId: tokB, nonce: cancelInvite.nonce })).success === false);
+
+  const wrongCancelInvite = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-cancel: wrong nonce cannot cancel',
+    (await a.send('presence_invite_cancel', { deviceId: tokB, nonce: fakeNonce() })).success === false);
+  check('invite-cancel: invitation survives wrong-nonce cancellation',
+    (await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: wrongCancelInvite.nonce })).success === true);
+
+  const racedInvite = await a.send('presence_invite', { deviceId: tokB });
+  check('invite-cancel: answer-before-cancel consumes first',
+    (await b.send('presence_invite_result', { to: tokA, accepted: false, nonce: racedInvite.nonce })).success === true);
+  check('invite-cancel: cancellation loses after consumption',
+    (await a.send('presence_invite_cancel', { deviceId: tokB, nonce: racedInvite.nonce })).success === false);
+
+  // 8b. Malformed trust metadata is opaque to the worker but must not be
+  // forwarded as a blob: shape validation strips it before relay. Reset the
+  // independent abuse control so this shape test is not accidentally testing it.
+  ctx.storage.map.delete('invrate:' + tokA);
+  const malformedInvite = await a.send('presence_invite', { deviceId: tokC, trust: { key: 'not-a-key', challenge: '3'.repeat(32) } });
+  if (malformedInvite.success) {
+    const malformedDelivered = await c.waitFor(frame => frame.event === 'presence_invitation' && frame.payload?.nonce === malformedInvite.nonce, 400);
+    check('nearby-trust: malformed trust metadata is stripped before forwarding', !!malformedDelivered && !('trust' in malformedDelivered), JSON.stringify(malformedDelivered || null));
+  } else {
+    check('nearby-trust: malformed trust metadata is stripped before forwarding', false, malformedInvite.error || 'fixture invite failed');
+  }
+
+  // 9. Rate limit: ten invites a minute per inviter, the eleventh is refused.
   let rateLimited = false;
   for (let i = 0; i < 12; i++) {
     const r = await a.send('presence_invite', { deviceId: tokC });

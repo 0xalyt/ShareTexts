@@ -16,15 +16,18 @@ import { formatSpeed, formatEta, transferSpeedLegs, combinedTransferSpeed } from
 import { renderRichText } from '../lib/richText';
 import { messageState, isFailed, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
 import { MessageActions } from './MessageActions';
+import { MessageEditor } from './MessageEditor';
+import { CodeBubble } from './CodeBubble';
+import { detectCode } from '../lib/codeDetect';
 type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
 import {
-  X as X, Copy, Check, CheckCheck, Download,
+  X as X, Copy, Check, CheckCheck, Clock, Download,
   Image as ImageIcon, Play, Pause, RefreshCw,
   CircleAlert as AlertCircle, ChevronDown, ChevronUp,
   Share2, ShieldCheck, Terminal, ZoomIn, Ellipsis,
-  Link as Link2, Bookmark, ArrowUpRight,
+  Link as Link2, Bookmark, ArrowUpRight, Reply,
 } from 'lucide-react';
 import { hapticTick } from '../lib/haptics';
 import { EmojiReaction } from './spaceui/EmojiReaction';
@@ -194,7 +197,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
       // picker beside the bubble, in its adjacent gutter, rather than
       // reserving 46px below a trigger that is invisible until hover.
       entries.length === 0
-        ? cn('absolute top-0 h-11 w-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
+        ? cn('absolute top-0 h-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
         : 'relative mt-1.5',
     )}>
       {entries.map(([emoji, r]) => (
@@ -232,7 +235,35 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
           pointer device it fades in with the row instead of floating a pale
           circle under every bubble. Touch uses the bubble's long-press menu. */}
       {!disabled && (
-        <span className="message-reaction-trigger transition-opacity">
+        <span className="message-reaction-trigger transition-opacity flex items-center gap-1">
+          {/* Zero-dive reply, the Telegram lesson: the second most frequent
+              message action should not wait inside a menu. Pointer hover
+              reveals it beside the bubble in the same gutter as the reaction
+              picker; touch keeps the long-press menu (a hold already reacts
+              there), and keyboard reaches it as a stop of the active row,
+              exactly like the picker it sits next to. Same surface grammar
+              as the EmojiReaction trigger it accompanies. Below 520px the
+              gutter cannot honestly hold two 44px controls beside a bubble —
+              the second one pushed the reaction trigger off the viewport edge
+              — and narrow screens already carry reply in the long-press and
+              right-click menus, so the zero-dive button yields there instead
+              of overflowing. */}
+          <button
+            type="button"
+            tabIndex={innerTab}
+            aria-label={t('msg.reply')}
+            title={t('msg.reply')}
+            data-testid="quick-reply"
+            onClick={() => {
+              hapticTick();
+              window.dispatchEvent(new CustomEvent('sharetexts:reply-message', {
+                detail: { id: msg.id, preview: (msg.text || msg.attachment?.name || '').replace(/\s+/g, ' ').trim().slice(0, 140) },
+              }));
+            }}
+            className="hidden min-[520px]:grid size-11 place-items-center rounded-full bg-apple-parchment text-apple-ink-muted transition-colors hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/60 dark:bg-apple-tile-2 dark:text-white/65 dark:hover:text-white/85"
+          >
+            <Reply className="size-5" aria-hidden />
+          </button>
           <EmojiReaction
             size="md"
             align={isMeSide(msg) ? 'right' : 'left'}
@@ -350,13 +381,31 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
               ? t('status.failed.unreachable')
               : t('status.failed.generic');
     case 'preparing': return t('status.preparing');
-    case 'waiting': return t('status.waiting');
+    case 'waiting': {
+      const waitingRows = a.recipients?.filter(r => r.state === 'waiting') ?? [];
+      const recipientReason = waitingRows.some(r => r.waitingReason === 'answer') ? 'answer'
+        : waitingRows.length > 0 && waitingRows.every(r => r.waitingReason === 'queue') ? 'queue'
+          : undefined;
+      const reason = recipientReason ?? a.waitingReason;
+      if (reason === 'answer') {
+        return isMe
+          ? peerName ? t('status.waiting.answer.sender', { name: peerName }) : t('status.waiting.answer.senderUnknown')
+          : t('status.waiting.answer.receiver');
+      }
+      if (reason === 'queue') return t('status.waiting.queue');
+      return t('status.waiting');
+    }
     case 'requesting': return t('status.requesting');
     // A synced placeholder at rest is not "restoring" anything — nothing is
     // in flight until somebody asks. The calm truth is where the bytes are
     // not; the Retrieve action beside it says how they get here.
     case 'restoring': return synced && !a.progress ? t('status.notOnDevice') : t('status.restoring', { pct: a.progress ? ` ${Math.round(a.progress * 100)}%` : '' });
-    case 'cancelled': return t('status.cancelled');
+    case 'cancelled':
+      if (a.note === 'offer-expired' || a.recipients?.some(r => r.error === 'offer-expired')) {
+        return t(isMe ? 'status.offerExpired.sender' : 'status.offerExpired.receiver');
+      }
+      if (a.note === 'offer-declined' || a.recipients?.some(r => r.error === 'offer-declined')) return t('status.offerDeclined');
+      return t('status.cancelled');
     case 'paused': return `${t('status.paused')} · ${byteProgress(a, t)}`;
     case 'interrupted': return t('status.interrupted');
     case 'resuming': return t('status.resuming', { progress: byteProgress(a, t) });
@@ -415,10 +464,20 @@ function DeliveryTick({ state, onBlue }: { state: ItemState; onBlue: boolean }) 
       </span>
     );
   }
+  if (state === 'queued' || state === 'sending') {
+    return (
+      <span data-testid="msg-state" data-state={state} className="flex items-center gap-1 text-apple-ink-muted dark:text-white/65">
+        <span className="flex">
+          <Clock className="w-3.5 h-3.5" />
+        </span>
+        <span className="font-medium">{label}</span>
+      </span>
+    );
+  }
   return (
-    <span data-testid="msg-state" data-state="sent" className="flex items-center gap-1 text-apple-ink-muted dark:text-white/65">
+    <span data-testid="msg-state" data-state={state} className="flex items-center gap-1 text-apple-ink-muted dark:text-white/65">
       <span className="flex">
-        <Check className="w-3.5 h-3.5" />
+        {state === 'failed' || state === 'expired' ? <AlertCircle className="w-3.5 h-3.5" /> : state === 'paused' ? <Pause className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
       </span>
       <span className="font-medium">{label}</span>
     </span>
@@ -474,7 +533,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
+  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, editMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
   const showDelivery = isMe && (showStateWord || isFailed(messageState(msg, activeDeviceId)));
   const a = msg.attachment;
@@ -503,6 +562,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   //   - RTL gets a dir hint; CSS bidi (plaintext) handles alignment
   //   - the >8k-char preview cuts at a grapheme boundary, never mid-emoji
   const isStructured = useMemo(() => looksLikeStructuredText(msg.text), [msg.text]);
+  const codeDetection = useMemo(() => detectCode(msg.text), [msg.text]);
   const isWide = useMemo(() => maxLineLength(msg.text) > 80, [msg.text]);
   const isRtl = useMemo(() => hasStrongRtl(msg.text), [msg.text]);
   const isLargeText = msg.text.length > LARGE_TEXT_THRESHOLD;
@@ -532,7 +592,26 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // Copy on a received image puts the actual image bytes on the clipboard so
   // pasting into a chat or document works. If byte-copy isn't supported, fall
   // back to the filename — never the raw blob: URL, which is dead outside this page.
+  // A text-like file's most useful copy is its CONTENT — the shared notes,
+  // the config, the log — not its filename. Text-like means a text/* mime
+  // or one of the plain-text extensions, small enough that the clipboard
+  // is a reasonable place for it (same order as a large paste).
+  const TEXT_COPY_MAX_BYTES = 2 * 1024 * 1024;
+  const isTextLike = (a: Attachment) =>
+    a.type === 'file' && (a.size ?? 0) <= TEXT_COPY_MAX_BYTES
+    && (((a.mimeType ?? '').startsWith('text/')) || /\.(txt|md|markdown|csv|tsv|json|log|xml|yaml|yml|ini|cfg|sh|py|js|ts|jsx|tsx|html|css|sql|c|h|cpp|java|go|rs|rb|php|swift|kt)$/i.test(a.name ?? ''));
   const copyAttachment = async (a: Attachment) => {
+    if (isTextLike(a)) {
+      try {
+        const text = await (await fetch(a.url!)).text();
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+        return;
+      } catch {
+        // Unreadable bytes — fall through to the byte/name paths.
+      }
+    }
     try {
       const blob = await (await fetch(a.url!)).blob();
       // Chromium's ClipboardItem only accepts 'image/png' — hand it PNG
@@ -570,6 +649,17 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // menu; it no longer arms selection mode. Selection is one row inside the
   // menu now — a hold should react, not start a destructive multi-select.
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [editingText, setEditingText] = useState(false);
+  // ArrowUp in an empty composer asks the newest own message to open its
+  // editor — the chat pattern fingers already know. The event carries the
+  // message id; only the matching bubble answers.
+  useEffect(() => {
+    const onExternalEdit = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === msg.id) setEditingText(true);
+    };
+    window.addEventListener('sharetexts:edit-message', onExternalEdit);
+    return () => window.removeEventListener('sharetexts:edit-message', onExternalEdit);
+  }, [msg.id]);
   const [actionsAnchor, setActionsAnchor] = useState<{ x: number; y: number } | null>(null);
   const openActions = (e?: { clientX: number; clientY: number }) => {
     if (selectMode) return;
@@ -717,6 +807,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           anchor={actionsAnchor}
           onReact={(emoji) => reactToMessage(msg.id, emoji)}
           onCopy={() => { void handleCopy(msg.text); }}
+          onEdit={isMe && !a ? () => setEditingText(true) : undefined}
+          onReply={selectMode ? undefined : () => window.dispatchEvent(new CustomEvent('sharetexts:reply-message', {
+            detail: { id: msg.id, preview: (msg.text || a?.name || '').replace(/\s+/g, ' ').trim().slice(0, 140) },
+          }))}
           onSave={a?.url ? () => handleDownload(a.url as string, a.name) : undefined}
           onShare={typeof navigator !== 'undefined' && typeof navigator.share === 'function'
             ? () => { void navigator.share({ text: msg.text }).catch(() => {}); }
@@ -755,8 +849,48 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           isMe && !isGroupEnd && "rounded-br-[14px]",
           !isMe && !isGroupEnd && "rounded-bl-[14px]",
         )}>
-          {linkUrl ? (
+          {msg.replyToPreview && !editingText ? (
+        // The quote rides the wire with the reply, so it renders even when
+        // the original message isn't in this device's history. Plain text,
+        // clamped — it quotes, it never re-renders the whole original.
+        <div data-testid="reply-quote" className="mb-1.5 border-l-2 border-current opacity-60 pl-2">
+          <span className="block text-[12px] italic leading-snug line-clamp-2">{msg.replyToPreview}</span>
+        </div>
+      ) : null}
+      {editingText ? (
+            <MessageEditor
+              initialText={msg.text}
+              onSave={(text) => { editMessage(msg.id, text); setEditingText(false); }}
+              onCancel={() => setEditingText(false)}
+            />
+          ) : linkUrl ? (
             <LinkCard url={linkUrl} onBlue={isMe} />
+          ) : codeDetection.isCode ? (
+            /* Code is not text-with-a-font: it gets the dark surface, honest
+               colors and (when detection is sure) its language's real badge.
+               Long code previews collapsed through the same grapheme-safe
+               slice — expansion swaps the whole text in place. */
+            <div dir="ltr">
+              <CodeBubble text={preview} />
+              {isLargeText && !expanded && (
+                <button
+                  tabIndex={innerTab}
+                  onClick={() => setExpanded(true)}
+                  className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
+                >
+                  <ChevronDown className="w-4 h-4" /> {t('msg.showFull')}
+                </button>
+              )}
+              {isLargeText && expanded && (
+                <button
+                  tabIndex={innerTab}
+                  onClick={() => setExpanded(false)}
+                  className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
+                >
+                  <ChevronUp className="w-4 h-4" /> {t('msg.collapse')}
+                </button>
+              )}
+            </div>
           ) : (
           <div
             dir={isRtl ? 'rtl' : undefined}
@@ -849,6 +983,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   {showMeta && (
                     <span className="shrink-0 whitespace-nowrap">
                       {(!isMe || showDelivery) && ' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
+                      {msg.editedAt ? <> · <span data-testid="message-edited-marker" className="italic">{t('msg.edited')}</span></> : null}
                     </span>
                   )}
                 </span>
@@ -859,12 +994,26 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   aria-label={t('msg.copyMessage')}
                   title={t('msg.copy')}
                   className={cn(
-                    "st-message-utility flex shrink-0 items-center justify-center min-w-11 min-h-11 -my-[15px] -mr-[15px] rounded-full transition-motion active:scale-[0.97]",
+                    "st-message-utility relative flex shrink-0 items-center justify-center min-w-11 min-h-11 -my-[15px] -mr-[15px] rounded-full transition-motion active:scale-[0.97]",
                     copied
                       ? "text-status-success"
                       : "text-apple-ink-muted hover:text-apple-ink dark:hover:text-white hover:bg-apple-divider/60 dark:hover:bg-apple-tile-3"
                   )}
                 >
+                  {/* Same contract as the attachment Copy button: the word
+                      "Copied", not just an icon swap. The compact meta row has
+                      no room for a persistent label, so the confirmation
+                      floats above the button for its window — absolute, so
+                      nothing else in the row moves. */}
+                  <span
+                    data-testid="text-copy-confirm"
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute -top-7 right-0 whitespace-nowrap rounded-full bg-apple-ink px-2 py-0.5 text-[11px] font-medium text-white shadow-sm transition-motion dark:bg-white dark:text-apple-ink",
+                      copied ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1"
+                    )}
+                  >{t('action.copied')}</span>
+                  <span className="sr-only" role="status">{copied ? t('action.copied') : ''}</span>
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </>
@@ -1021,9 +1170,21 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     <ZoomIn className="w-3.5 h-3.5" /> View
                   </span>
                 </button>
+              ) : isMe && a.url ? (
+                /* The sender HAS the bytes — the object is already here, so
+                   the card shows it. AirDrop grammar: the thing itself, with
+                   the journey quiet at its foot — never a gray stand-in for
+                   something we can simply show. The receiver keeps the honest
+                   placeholder: their bytes genuinely have not arrived yet. */
+                <div className="relative" data-testid="image-inflight-preview">
+                  <img src={a.url} alt="" className="w-full h-auto object-contain max-h-[60vh] block" />
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-3 pb-2.5 pt-8 bg-gradient-to-t from-black/55 to-transparent pointer-events-none">
+                    <span className="text-[12px] font-medium text-white/90">{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>
+                  </div>
+                </div>
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
-                  <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
+                  <InflightRing progress={a.progress}><ImageIcon className="w-8 h-8 opacity-50" /></InflightRing>
                   <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
@@ -1050,9 +1211,19 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   transition={{ duration: 0.25, ease: 'easeOut' }}
                   className="w-full h-full object-contain bg-black"
                 />
+              ) : isMe && a.url ? (
+                /* Sender-side, same grammar as the image: the object itself —
+                   the video's first frame — with the journey quiet at its
+                   foot. The receiver keeps the honest placeholder. */
+                <div className="absolute inset-0" data-testid="video-inflight-preview">
+                  <video src={a.url} muted playsInline preload="auto" className="w-full h-full object-contain" />
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-3 pb-2.5 pt-8 bg-gradient-to-t from-black/55 to-transparent pointer-events-none">
+                    <span className="text-[12px] font-medium text-white/90">{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>
+                  </div>
+                </div>
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
-                  <Play className="w-10 h-10 mb-3 opacity-50" />
+                  <InflightRing progress={a.progress}><Play className="w-10 h-10 opacity-50" /></InflightRing>
                   <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
@@ -1073,7 +1244,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 complete && !selectMode && "cursor-grab active:cursor-grabbing",
               )}
             >
-              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
+              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming' || a.status === 'preparing'} progress={a.progress} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
                 {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
@@ -1182,22 +1353,29 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     testId="transfer-download"
                   />
                   <div className="st-file-utilities flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:gap-1.5">
-                    {a.type === 'image' && (
+                    {(a.type === 'image' || isTextLike(a)) && (
                       <ActionButton icon={copied ? <Check /> : <Copy />} label={copied ? t('action.copied') : t('action.copy')} active={copied} onClick={() => { void copyAttachment(a); }} compact onBlue={isMe} testId="transfer-copy" />
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
                     {fileSharePlan.shareable && (
                       <ActionButton icon={<Share2 />} label={shared ? t('action.shared') : t('action.share')} active={shared} onClick={() => { void handleShare(); }} compact onBlue={isMe} testId="transfer-share" />
                     )}
-                    <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} viaClick compact onBlue={isMe} testId="transfer-more" /></span>
+                    <span className="st-file-more"><ActionButton icon={<Ellipsis />} label={t('msg.actions')} onClick={() => openActions()} compact onBlue={isMe} testId="transfer-more" /></span>
                   </div>
                 </>
               )}
-              {(!a.recipients || a.recipients.length === 1) && (a.status === 'sending') && (
-                <ActionButton icon={<Pause />} label={t('action.pause')} onClick={() => pauseTransfer(msg.id)} onBlue={isMe} testId="pause-transfer" />
-              )}
-              {(a.status === 'paused') && (
-                <ActionButton icon={<Play />} label={t('action.resume')} onClick={() => resumeTransferById(msg.id)} onBlue={isMe} testId="resume-transfer" />
+              {/* Pause is the sender's throttle. The receiver sees the same
+                  Paused state, but must not silently override that choice.
+                  One stable control changes label/icon in place so keyboard
+                  focus is not dropped when the state flips. */}
+              {(!a.recipients || a.recipients.length === 1) && (a.status === 'sending' || (a.status === 'paused' && isMe)) && (
+                <ActionButton
+                  icon={a.status === 'sending' ? <Pause /> : <Play />}
+                  label={a.status === 'sending' ? t('action.pause') : t('action.resume')}
+                  onClick={() => { a.status === 'sending' ? pauseTransfer(msg.id) : resumeTransferById(msg.id); }}
+                  onBlue={isMe}
+                  testId={a.status === 'sending' ? 'pause-transfer' : 'resume-transfer'}
+                />
               )}
               {(!a.recipients || a.recipients.length === 1) && (a.status === 'preparing' || a.status === 'waiting' || a.status === 'sending' || a.status === 'receiving' || a.status === 'paused' || a.status === 'interrupted' || a.status === 'resuming') && (
                 <ActionButton icon={<X />} label={t('action.cancel')} onClick={() => { if (a.recipients?.length === 1) cancelRecipient(msg.id, a.recipients[0].recipientId); else void cancelTransfer(msg.id); }} onBlue={isMe} testId="cancel-transfer" />
@@ -1238,6 +1416,22 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     </MessageRowTabContext.Provider>
   );
 };
+
+/** The same conic ring grammar the TransferStamp wears, scaled for the
+ *  receiver's media placeholder: the bytes genuinely are not here yet, but
+ *  the journey is real — the ring carries it on the object-to-be instead of
+ *  leaving a dead gray expanse. Static information, no animation of its own. */
+function InflightRing({ progress, children }: { progress?: number; children: React.ReactNode }) {
+  const pct = typeof progress === 'number' && Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+  const ringMask = 'radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px))';
+  return (
+    <span className="relative inline-flex mb-3" data-testid="placeholder-ring">
+      <span className="absolute rounded-full pointer-events-none" style={{ inset: -6, border: '2px solid currentColor', opacity: 0.18 }} />
+      <span className="absolute rounded-full pointer-events-none" style={{ inset: -6, opacity: 0.55, background: `conic-gradient(currentColor ${pct * 360}deg, transparent 0)`, WebkitMask: ringMask, mask: ringMask }} />
+      {children}
+    </span>
+  );
+}
 
 /** Placeholder status shown in the media area while an image/video arrives. */
 function ProgressState({ attachment: a, isMe, peerName, synced }: { attachment: Attachment; isMe: boolean; peerName?: string; synced?: boolean }) {
@@ -1362,9 +1556,7 @@ function BookmarkButton({ msg }: { msg: ChatMessage }) {
 
 /** Pill form for the attachment action row — sits inside the `complete`
  *  branch next to Copy/Share/Save-file, so only byte-complete transfers are
- *  offered (there is nothing durable to copy otherwise). viaClick makes the
- *  control fire on click so keyboard Enter works, unlike the legacy
- *  pointerdown-only pills around it. */
+ *  offered (there is nothing durable to copy otherwise). */
 function BookmarkAction({ msg, onBlue }: { msg: ChatMessage; onBlue: boolean }) {
   const { t } = useI18n();
   const bm = useBookmarkToggle(msg);
@@ -1379,7 +1571,6 @@ function BookmarkAction({ msg, onBlue }: { msg: ChatMessage; onBlue: boolean }) 
         pressed={bm.saved}
         active={bm.saved && !bm.error}
         disabled={bm.busy}
-        viaClick
         compact
         onClick={() => { void bm.toggle(); }}
         onBlue={onBlue}
@@ -1390,7 +1581,7 @@ function BookmarkAction({ msg, onBlue }: { msg: ChatMessage; onBlue: boolean }) 
   );
 }
 
-function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, activeIcon, ariaLabel, pressed, disabled, viaClick, compact }: { icon: React.ReactNode, label: string, onClick: () => void, active?: boolean, primary?: boolean, onBlue?: boolean, testId?: string, activeIcon?: React.ReactNode, ariaLabel?: string, pressed?: boolean, disabled?: boolean, viaClick?: boolean, compact?: boolean }) {
+function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, activeIcon, ariaLabel, pressed, disabled, compact }: { icon: React.ReactNode, label: string, onClick: () => void, active?: boolean, primary?: boolean, onBlue?: boolean, testId?: string, activeIcon?: React.ReactNode, ariaLabel?: string, pressed?: boolean, disabled?: boolean, compact?: boolean }) {
   // OpenSourceUI CopyButton/DownloadButton keycap recipe (real sources,
   // spaceui registry notes): a raised key that SINKS on press — hairline
   // ring + downward drops + bottom shade at rest, inverts to a recess under
@@ -1400,8 +1591,11 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
     <button
       type="button"
       tabIndex={useRowInnerTabIndex()}
-      onClick={(e) => { if (!disabled && (viaClick || e.detail === 0)) onClick(); }}
-      onPointerDown={viaClick ? undefined : (e) => { e.preventDefault(); if (!disabled) onClick(); }}
+      // Standard click activation: the press can still be cancelled by
+      // sliding away, keyboard activation uses the same path, and the button
+      // keeps normal focus behavior. Visual press feedback remains instant
+      // through CSS; commitment happens only on release inside the control.
+      onClick={() => { if (!disabled) onClick(); }}
       aria-label={ariaLabel ?? label}
       title={ariaLabel ?? label}
       aria-pressed={pressed}

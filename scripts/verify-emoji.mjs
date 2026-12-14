@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { launchBrowser, gotoPage } from './lib.mjs';
+import { blockProductionWorker } from './lib/browser-fixtures.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3012';
 assert(['localhost', '127.0.0.1'].includes(new URL(BASE).hostname), 'Use a local app');
@@ -46,8 +47,7 @@ try {
   const b = await browser.newContext({ viewport: { width: 1463, height: 1011 } });
   // Backstop: even a misconfigured build must never spend production quota.
   for (const ctx of [a, b]) {
-    await ctx.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
-    await ctx.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
+    await blockProductionWorker(ctx, { hostOnly: true });
   }
   const pa = await a.newPage();
   const pb = await b.newPage();

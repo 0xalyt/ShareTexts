@@ -548,6 +548,15 @@ export function SavedItemsOverlay({ open, onClose, returnFocusTo }: {
         <div className="flex min-h-[240px] flex-col items-center justify-center gap-5 px-6 py-8 text-center text-apple-ink dark:text-white" data-testid="saved-empty">
           <FileBox />
           <p className="max-w-[28ch] break-words text-pretty text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('saved.emptyBody')}</p>
+          {/* Never leave an empty state empty: one clear way forward. Saving
+              happens from a message in the room, so the only honest action is
+              back to where messages are — the copy key already existed. */}
+          <button
+            type="button"
+            onClick={onClose}
+            data-testid="saved-empty-cta"
+            className="press min-h-11 rounded-full bg-interaction px-5 text-[14px] font-medium text-apple-ink dark:text-white border border-apple-divider"
+          >{t('saved.emptyCta')}</button>
         </div>
       );
     }

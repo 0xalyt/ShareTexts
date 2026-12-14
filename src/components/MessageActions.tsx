@@ -14,7 +14,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { m, useReducedMotion } from 'motion/react';
-import { Copy, Download, Share2, CheckSquare, Trash2 } from 'lucide-react';
+import { Copy, Download, Share2, CheckSquare, Trash2, Pencil, Reply } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { REACTIONS } from '../lib/emoji';
 import { cn } from '../lib/utils';
@@ -26,6 +26,9 @@ export interface MessageActionsProps {
   anchor: { x: number; y: number } | null;
   onReact: (emoji: string) => void;
   onCopy: () => void;
+  /** Present only for the author's own text messages — edit in place. */
+  onEdit?: () => void;
+  onReply?: () => void;
   onSave?: () => void;
   onShare?: () => void;
   onSelect: () => void;
@@ -44,6 +47,8 @@ export function MessageActions({
   anchor,
   onReact,
   onCopy,
+  onEdit,
+  onReply,
   onSave,
   onShare,
   onSelect,
@@ -124,6 +129,8 @@ export function MessageActions({
 
   const rows = [
     { key: 'copy', icon: <Copy className="w-4 h-4" />, label: t('msg.copy'), run: onCopy },
+    ...(onReply ? [{ key: 'reply', icon: <Reply className="w-4 h-4" />, label: t('msg.reply'), run: onReply }] : []),
+    ...(onEdit ? [{ key: 'edit', icon: <Pencil className="w-4 h-4" />, label: t('msg.edit'), run: onEdit }] : []),
     ...(onSave ? [{ key: 'save', icon: <Download className="w-4 h-4" />, label: t('action.download'), run: onSave }] : []),
     ...(onShare ? [{ key: 'share', icon: <Share2 className="w-4 h-4" />, label: t('msg.share'), run: onShare }] : []),
     { key: 'select', icon: <CheckSquare className="w-4 h-4" />, label: t('msg.select'), run: onSelect },

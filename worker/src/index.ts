@@ -21,13 +21,102 @@ let lobbySecretCache: string | null = null;
  *  scope:ip. `exhausted` caches a Registry "no" until the window resets. */
 const rateLeases = new Map<string, { tokens: number; used: number; resetAt: number; exhausted: boolean }>();
 const RATE_LEASES_MAX = 10_000;
-const EVENT_BODY_MAX = 2 * 1024; // product telemetry is one short event name
+const EVENT_BODY_MAX = 2 * 1024; // single event name or small JSON { counts } batch
+const EVENT_BATCH_MAX_KEYS = 32;
+const EVENT_BATCH_MAX_COUNT = 50;
+
+const CLIENT_EVENTS: ReadonlySet<string> = new Set([
+  'product.page_view',
+  'product.code_shown',
+  'product.connected',
+  'product.first_item_received',
+  'product.second_session',
+  'product.first_interaction',
+  'product.activation',
+  'product.transfer_completed',
+  'product.transfer_failed',
+  'product.method_nearby',
+  'product.method_code',
+  'product.method_qr',
+  'product.method_link',
+  'product.qr_opened',
+  'product.docs_opened',
+  'product.diagnostics_opened',
+  'product.space_created',
+  'product.space_joined',
+  'product.space_item_uploaded',
+  'insight.tap_send',
+  'insight.tap_receive',
+  'insight.tap_nearby',
+  'insight.tap_space',
+  'insight.tap_hop',
+  'insight.tap_saved',
+  'insight.tap_settings',
+  'insight.tap_docs',
+  'insight.tap_privacy',
+  'insight.tap_faq',
+  'insight.tap_rating',
+  'insight.tap_install',
+  'insight.tap_hero_film',
+  'insight.tap_qr_copy',
+  'insight.zone_hero',
+  'insight.zone_upper',
+  'insight.zone_lower',
+  'insight.zone_footer',
+  'insight.scroll_25',
+  'insight.scroll_50',
+  'insight.scroll_75',
+  'insight.scroll_100',
+  'insight.visit_bounce',
+  'insight.visit_engaged_browse',
+  'insight.visit_engaged_action',
+  'insight.drop_send_waiting',
+  'insight.drop_receive_code',
+  'insight.drop_connected_idle',
+  'insight.friction_dead_tap',
+  'insight.friction_rage_tap',
+  'insight.friction_code_error',
+  'insight.friction_quick_back',
+  'insight.vp_mobile',
+  'insight.vp_desktop',
+]);
+
+/** Parse either a single plain-text event name (legacy + single beacons) or a
+ *  JSON `{ counts: { name: n } }` batch. Rejects any unknown event name or
+ *  out-of-range count so only strict allowlisted aggregate counters pass. */
+function parseClientEventBody(raw: string): Record<string, number> | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('{')) {
+    let parsed: unknown;
+    try { parsed = JSON.parse(trimmed); } catch { return null; }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const countsObj = (parsed as { counts?: unknown }).counts;
+    if (!countsObj || typeof countsObj !== 'object' || Array.isArray(countsObj)) return null;
+    const entries = Object.entries(countsObj as Record<string, unknown>);
+    if (!entries.length || entries.length > EVENT_BATCH_MAX_KEYS) return null;
+    const out: Record<string, number> = {};
+    for (const [name, value] of entries) {
+      if (!name.startsWith('insight.') || !CLIENT_EVENTS.has(name)) return null;
+      if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > EVENT_BATCH_MAX_COUNT) return null;
+      out[name] = value;
+    }
+    return out;
+  }
+  if (!CLIENT_EVENTS.has(trimmed)) return null;
+  return { [trimmed]: 1 };
+}
 
 /** /stats is an approximate public counter polled by every open landing
  *  page; one Stats read is shared by every poll this isolate serves within
  *  this window. */
 const STATS_CACHE_MS = 5_000;
 let statsCache: { at: number; payload: Record<string, unknown> } | null = null;
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function lobbySecret(env: Env): Promise<string | null> {
   if (env.LOBBY_SALT) return env.LOBBY_SALT;
   if (lobbySecretCache) return lobbySecretCache;
@@ -364,7 +453,7 @@ const routes = {
       // wrangler dev loopback proxy error after the response is sent (real
       // Cloudflare discards unread bodies; only the local proxy trips on it).
       let internal: Request;
-      if (request.method === 'POST' && /\/(join|close|heartbeat)$/.test(path)) {
+      if (request.method === 'POST' && (tail === '/join' || tail === '/close' || tail === '/heartbeat')) {
         await request.body?.cancel();
         const headers = new Headers(request.headers);
         headers.delete('content-length');
@@ -438,7 +527,17 @@ const routes = {
           return json({ error: 'TOO_LARGE' }, 413, cors);
         }
       }
+      // Forward a keyed hash of the client IP — never the raw address — so the
+      // Circle object can charge gross accepted bytes to the per-IP ledger.
+      // The ledger is how abuse gets measured before any enforcement is sized;
+      // when no secret is available the header is simply absent and the circle
+      // charges nothing. Observation degrades, traffic never does.
       const internal = new Request('https://internal' + path + url.search, request);
+      const circleSecret = await lobbySecret(env);
+      if (circleSecret) {
+        const ip = clientIp(request);
+        if (ip) internal.headers.set('x-st-circle-ip', await sha256Hex('ci:v1:ip:' + circleSecret + ':' + ip));
+      }
       const id = env.CIRCLES.idFromName(m[1].toLowerCase());
       if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
         // WebSocket handshakes follow the same origin policy as /ws, and a 101
@@ -475,22 +574,21 @@ const routes = {
     }
 
     if (path === '/api/event' && request.method === 'POST') {
-      // Product telemetry — one whitelisted event name as the entire body.
-      // Same anonymity contract as the internal metrics pipeline; rate
-      // limited per IP like every other public endpoint.
-      if (!(await rateLimited(env, 'push', clientIp(request)))) {
+      // Product telemetry & private usage insights — single whitelisted event
+      // name (text/plain) or a small JSON { counts } batch. Same anonymity
+      // contract as the internal metrics pipeline; rate limited per IP.
+      if (!(await rateLimited(env, 'event', clientIp(request)))) {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
-      const CLIENT_EVENTS = /^product\.(page_view|code_shown|connected|first_item_received|second_session|first_interaction|activation|transfer_completed|transfer_failed|method_nearby|method_code|method_qr|method_link|qr_opened|docs_opened|diagnostics_opened|space_created|space_joined|space_item_uploaded)$/;
       const body = await readBodyCapped(request, EVENT_BODY_MAX);
       if (!body.ok && body.reason === 'too_large') return json({ error: 'Too large' }, 413, cors);
-      // keep empty when the body cannot be accepted; validation rejects it below
-      const name = body.ok ? new TextDecoder().decode(body.bytes).trim() : '';
-      if (!CLIENT_EVENTS.test(name)) return json({ error: 'Bad request' }, 400, cors);
+      const raw = body.ok ? new TextDecoder().decode(body.bytes) : '';
+      const counts = parseClientEventBody(raw);
+      if (!counts) return json({ error: 'Bad request' }, 400, cors);
       const stub = env.METRICS.get(env.METRICS.idFromName('metrics'));
       await stub.fetch(new Request('https://internal/event', {
         method: 'POST',
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ counts }),
       }));
       return new Response(null, {
         status: 204,

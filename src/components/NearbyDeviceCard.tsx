@@ -9,7 +9,7 @@ import { cn } from '../lib/utils';
 /** One tap sends an invitation; the receiver must still approve it. Waiting
  * and recovery stay beside the same device, not below unrelated settings. */
 export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
-  available = true, onConnect, onUseCode,
+  available = true, onConnect, onUseCode, onCancel,
 }: {
   device: NearbyDevice;
   key?: React.Key;
@@ -20,6 +20,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
   available?: boolean;
   onConnect: () => void;
   onUseCode: () => void;
+  onCancel?: () => void;
 }) {
   const { t } = useI18n();
   const primary = 'flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-[#202123] px-4 text-sm font-medium text-white dark:bg-[#ededee] dark:text-[#202123] active:scale-[0.96] transition-transform duration-150 motion-reduce:transform-none disabled:cursor-default disabled:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:focus-visible:outline-white';
@@ -63,6 +64,10 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
             <div className="px-2 pb-2 pt-3">
               <div data-testid={error ? 'nearby-failure-card' : undefined}>
                   <FeedbackAction busy={busy} label={error || t('nearby.waiting')} />
+                  {busy && onCancel && <button type="button" data-testid="nearby-cancel-invite" onClick={onCancel}
+                    className="mt-2 min-h-11 w-full rounded-full px-3 text-sm font-medium text-apple-ink-muted hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:text-white/65 dark:hover:bg-white/[0.06] dark:focus-visible:outline-white">
+                    {t('nearby.overlay.cancel')}
+                  </button>}
                   {error && <p className="my-2 text-[13px] text-apple-ink-muted dark:text-white/65">{available ? t('nearby.retryHint') : t('nearby.gone')}</p>}
                   {error && available && <button type="button" data-testid="nearby-fail-retry" onClick={onConnect} disabled={disabled} className={primary}>{t('nearby.failRetry')}</button>}
                   {error && <button type="button" data-testid="nearby-fail-code" onClick={onUseCode} className={available

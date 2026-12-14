@@ -14,9 +14,10 @@
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
-    "files": 176,
-    "exports": 300,
-    "types": 54,
+
+    "files": 172,
+    "exports": 301,
+    "types": 53,
     "duplicates": 36
   },
   "issues": {
@@ -139,7 +140,6 @@
       "scripts/verify-dna.mjs",
       "scripts/verify-f18.mjs",
       "scripts/verify-guide-taps.mjs",
-      "scripts/verify-hop-waiting.mjs",
       "scripts/verify-input-zoom.mjs",
       "scripts/verify-integration-round.mjs",
       "scripts/verify-intent-entry.mjs",
@@ -158,7 +158,6 @@
       "scripts/verify-qr.mjs",
       "scripts/verify-quality.mjs",
       "scripts/verify-relay-burst.mjs",
-      "scripts/verify-return-honesty.mjs",
       "scripts/verify-room-flow.mjs",
       "scripts/verify-room-reveal.mjs",
       "scripts/verify-rtl.mjs",
@@ -170,10 +169,8 @@
       "scripts/verify-space-experience.mjs",
       "scripts/verify-space-files-do.mjs",
       "scripts/verify-space-reminders.mjs",
-      "scripts/verify-space-sharing.mjs",
       "scripts/verify-space-ui.mjs",
       "scripts/verify-space.mjs",
-      "scripts/verify-stale-room.mjs",
       "scripts/verify-toggle-desktop.mjs",
       "scripts/verify-visual-system.mjs",
       "scripts/verify-web-share-activation.mjs",
@@ -773,9 +770,6 @@
       "src/lib/diag.ts": [
         "DiagEvent"
       ],
-      "src/lib/draftStore.ts": [
-        "DraftAttachment"
-      ],
       "src/lib/emoji.ts": [
         "ReactionId"
       ],
@@ -819,7 +813,6 @@
         "SpaceCapabilities"
       ],
       "src/lib/space/types.ts": [
-        "SpaceCreds",
         "SpaceItemKind",
         "SpaceMember"
       ],

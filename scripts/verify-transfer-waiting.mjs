@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+/**
+ * Transfer waiting clarity — consent waiting and queue waiting are different
+ * human situations. While an offer is unanswered both sides need consent copy;
+ * after acceptance, a file that is still waiting for a bulk slot must say it
+ * is queued instead of pretending the other person has not answered.
+ *
+ * Run through scripts/verify-browser.mjs so the app uses a private local
+ * signaling Worker.
+ */
+import { mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { launchBrowser, URL, readLiveCode, waitForChat, gotoPage } from './lib.mjs';
+
+const results = [];
+const out = (name, ok, extra = '') => {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`);
+};
+
+const browser = await launchBrowser();
+const forceRelay = () => {
+  window.RTCPeerConnection = class {
+    constructor() { throw new DOMException('Forced relay regression', 'NotSupportedError'); }
+  };
+};
+const ctxA = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+const ctxB = await browser.newContext({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+await ctxA.addInitScript(forceRelay);
+await ctxB.addInitScript(forceRelay);
+const A = await ctxA.newPage();
+const B = await ctxB.newPage();
+const errors = [];
+for (const [tag, page] of [['A', A], ['B', B]]) page.on('pageerror', e => errors.push(`${tag}: ${e.message}`));
+
+let fixtureDir;
+try {
+  await gotoPage(A, URL, { waitUntil: 'domcontentloaded' });
+  await A.getByTestId('home-send').click();
+  await A.getByTestId('send-screen').waitFor({ timeout: 25000 });
+  const code = await readLiveCode(A);
+  await gotoPage(B, URL, { waitUntil: 'domcontentloaded' });
+  await B.getByTestId('home-receive').click();
+  await B.getByTestId('join-code-input').locator('input').first().fill(code);
+  await waitForChat(A, 'A');
+  await waitForChat(B, 'B');
+
+  const prefix = `waiting-${Date.now()}`;
+  fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-waiting-'));
+  const files = Array.from({ length: 4 }, (_, index) => {
+    const filePath = path.join(fixtureDir, `${prefix}-${index}.bin`);
+    writeFileSync(filePath, '');
+    truncateSync(filePath, 64 * 1024 * 1024);
+    return filePath;
+  });
+  await A.locator('input[multiple]:not([accept])').setInputFiles(files);
+  await A.getByTestId('staged-attachment').nth(3).waitFor({ timeout: 10000 });
+  await A.getByRole('button', { name: 'Send', exact: true }).click();
+
+  // Pairing is the consent now: every file is accepted the instant its
+  // offer arrives, so the receiver never chooses anything — and with four
+  // files against three bulk lanes, the fourth honestly queues. What this
+  // gate still proves: the queue is real, its copy never blames a consent
+  // that no longer exists, and both sides read it the same way.
+  await B.waitForTimeout(1500);
+
+  const foundQueue = await A.waitForFunction(filePrefix => {
+    return (window.__sharetextDebug?.getMessages?.() ?? []).some(item =>
+      item.sender === 'me' && item.attachment?.name?.startsWith(filePrefix)
+      && item.attachment?.status === 'waiting' && item.attachment?.waitingReason === 'queue');
+  }, prefix, { timeout: 10000 }).then(() => true).catch(() => false);
+  const states = await A.evaluate(filePrefix => (window.__sharetextDebug?.getMessages?.() ?? [])
+    .filter(item => item.sender === 'me' && item.attachment?.name?.startsWith(filePrefix))
+    .map(item => ({ name: item.attachment.name, status: item.attachment.status, waitingReason: item.attachment.waitingReason ?? null })), prefix);
+  out('transfer waiting: accepted bulk wait is internally marked as queued', foundQueue, JSON.stringify(states));
+
+  const queued = states.find(item => item.status === 'waiting' && item.waitingReason === 'queue');
+  const queueRow = queued
+    ? await A.locator('[data-transfer-message]', { hasText: queued.name }).first().textContent() || ''
+    : '';
+  out('transfer waiting: queue copy no longer blames consent',
+    Boolean(queued) && /Queued behind other transfers…/.test(queueRow) && !/to accept/.test(queueRow),
+    JSON.stringify({ queued, queueRow }));
+
+  const lastAccepted = files.map(file => path.basename(file)).at(-1);
+  const receiverQueuedVisible = lastAccepted ? await B.waitForFunction(name => {
+    return [...document.querySelectorAll('[data-transfer-message]')]
+      .some(row => row.textContent?.includes(name) && row.textContent.includes('Queued behind other transfers…'));
+  }, lastAccepted, { timeout: 10000 }).then(() => true).catch(() => false) : false;
+  const receiverQueueRow = lastAccepted
+    ? await B.locator('[data-transfer-message]', { hasText: lastAccepted }).first().textContent().catch(() => '') || ''
+    : '';
+  out('transfer waiting: the receiver sees its accepted file as queued, not already receiving',
+    receiverQueuedVisible && !/Receiving/.test(receiverQueueRow),
+    JSON.stringify({ lastAccepted, receiverQueueRow }));
+
+  out('transfer waiting: no page errors', errors.length === 0, errors.slice(0, 2).join(' | '));
+} catch (error) {
+  out('transfer waiting: flow completed without throwing', false, error.message.split('\n')[0]);
+} finally {
+  await browser.close();
+  if (fixtureDir) rmSync(fixtureDir, { recursive: true, force: true });
+}
+
+const passed = results.filter(r => r.ok).length;
+console.log(`\nverify-transfer-waiting: ${passed}/${results.length} passed`);
+process.exit(passed === results.length ? 0 : 1);

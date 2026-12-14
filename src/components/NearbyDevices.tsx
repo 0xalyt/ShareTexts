@@ -12,7 +12,7 @@ import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { nearbyPresence, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
 import { ensureAutomaticVisibility, isPresenceHidden, setPresenceHidden, visibleUntil } from '../lib/nearbyVisibility';
-import { getRecentDevices, recordRecentDevice, isTrustedToken, forgetRecentDevice, resolveLiveToken, lastSeenParts } from '../lib/pairing';
+import { getRecentDevices, recordRecentDevice, forgetRecentDevice, lastSeenParts } from '../lib/pairing';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
@@ -60,15 +60,12 @@ const pillGhost = cn(
  */
 
 /**
- * Auto-connect — the MUTUAL CONFIRMED flow. A device with autoConnect on
- * doesn't connect silently: when another device appears nearby, BOTH landing
- * pages pop the detection overlay (NearbyDetectOverlay) — glyph, name,
- * browser, "a nearby device detected" — and the connect only happens after
- * the two-step in-button confirmation ("Connect with this device?" → "Yes").
- * Incoming invitations from TRUSTED (previously paired) devices still skip
- * the overlay on the receiving side — the sender confirmed twice already —
- * and auto-connect ON auto-accepts incoming invites on the receiving side
- * for the same reason. OFF by default, remembered per device.
+ * Auto-connect — OFF by default and remembered per device. New devices still
+ * ask for a human decision. Devices whose public keys were paired before can
+ * reconnect with zero taps, but only after fresh cryptographic proofs in both
+ * directions and only when the receiving device also has Auto Connect ON.
+ * Rotating presence tokens, names and recognition tags are never permission
+ * by themselves.
  */
 const AUTO_KEY = 'sharetext.autoConnect.v1';
 export function isAutoConnectEnabled(): boolean {
@@ -137,8 +134,9 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
+export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
   homeHost?: HTMLElement | null;
+  suggestHost?: HTMLElement | null;
   expanded?: boolean;
   onOpen?: () => void;
   onStatus?: (s: string | null) => void;
@@ -165,6 +163,12 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      side, incoming mode on the receiving side). busy: the handshake is in
      flight — the overlay shows a spinner and swallows double taps. */
   const [overlayTarget, setOverlayTarget] = useState<OverlayTarget | null>(null);
+  const overlayTargetRef = useRef(overlayTarget);
+  overlayTargetRef.current = overlayTarget;
+  const autoOnRef = useRef(autoOn);
+  autoOnRef.current = autoOn;
+  const inRoomRef = useRef(inRoom);
+  inRoomRef.current = inRoom;
   const [overlayMode, setOverlayMode] = useState<'detected' | 'incoming'>('detected');
   const [overlayBusy, setOverlayBusy] = useState(false);
   /* A device that is simply VISIBLE, shown as a line in the page rather than
@@ -177,12 +181,10 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   const [suggest, setSuggest] = useState<NearbyDevice | null>(null);
   /* Where the strip is allowed to appear. The engine lives inside a
      keep-mounted sheet, so its own DOM position is off-screen when that sheet
-     is shut — which is almost always. The page publishes a slot
-     (#nearby-suggest-host) in the hero; the strip portals there and the
-     suggestion becomes a line on the landing page instead of a popup over it.
-     No slot (any surface without one) falls back to rendering in place. */
-  const [host, setHost] = useState<HTMLElement | null>(null);
-  useEffect(() => { setHost(document.getElementById('nearby-suggest-host')); }, []);
+     is shut — which is almost always. The landing page passes a live slot in
+     the hero; the strip portals there instead of becoming a popup. A ref-owned
+     slot (rather than a one-time id lookup) keeps working after the hero is
+     unmounted by a room and then restored. */
   // Visibility normally starts automatically for ten minutes; an explicit
   // Off choice is remembered and keeps this device hidden.
   const [presenceHidden, setPresenceHiddenState] = useState<boolean>(() => isPresenceHidden());
@@ -279,15 +281,19 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     setDevices(list.filter(d => d.id !== selfToken));
   }), []);
 
-  // The search grace: fallback copy appears only after we've genuinely
-  // waited — and the timer resets whenever the first devices arrive. The
-  // detection overlay PAUSES the grace (the user is looking at a popup,
-  // not at the search row) so "Can't see your device?" never fights it.
+  // The search grace belongs to an actual search. Time spent hidden or
+  // offline must not consume it: when visibility starts, the person gets a
+  // quiet grace first and the network fallback only after we genuinely wait.
+  // The detection overlay pauses the grace so "Can't see your device?"
+  // never fights it.
+  useLayoutEffect(() => {
+    if (presenceHidden || !online) setSearchExpired(false);
+  }, [presenceHidden, online]);
   useEffect(() => {
-    if (overlayTarget) return;
+    if (overlayTarget || presenceHidden || !online) return;
     const timer = setTimeout(() => setSearchExpired(true), SEARCH_GRACE_MS);
     return () => clearTimeout(timer);
-  }, [overlayTarget]);
+  }, [overlayTarget, presenceHidden, online]);
   useEffect(() => {
     if (devices.length > 0) setSearchExpired(true);
   }, [devices.length]);
@@ -311,64 +317,60 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     }
   }, [phase, onStatus, t]);
 
-  /* --- the MUTUAL CONFIRMED overlay ---------------------------------------
-     Auto-connect ON: when a nearby device appears, BOTH landing pages pop
-     the SAME detection overlay ("a nearby device detected" + glyph + name +
-     browser), each with the two-step confirm — "Connect with this device?"
-     arms, "Yes" commits. Whichever side commits first invites; the other
-     side's popup flips to its incoming form ("{name} wants to connect" + a
-     single Yes). Nothing connects silently, ever — the confirmations ARE
-     the flow. If both sides confirm into the crossing, the pending invite
-     wins and the crossed one times out harmlessly. */
+  /** Start one machine-initiated trusted recovery attempt. The phase is set
+   *  synchronously so an invitation arriving in the same tick can resolve the
+   *  crossing instead of starting a second independent invitation. */
+  const startAutomaticInvite = useCallback((trustedTarget: NearbyDevice): boolean => {
+    if (phaseRef.current.kind === 'inviting') return phaseRef.current.device.id === trustedTarget.id;
+    if (!['idle', 'error'].includes(phaseRef.current.kind)) return false;
+    phaseRef.current = { kind: 'inviting', device: trustedTarget };
+    setPhase(phaseRef.current);
+    setFailedDevice(null);
+    productEvent('product.method_nearby');
+    void nearbyPresence.invite(trustedTarget.id, undefined, { automatic: true }).then(delivered => {
+      if (delivered) return true; // receiver auto-accepts; the invite result finishes the join
+      phaseRef.current = { kind: 'error', text: t('nearby.failTitle', { name: trustedTarget.name }) };
+      setPhase(phaseRef.current);
+      setFailedDevice(trustedTarget);
+      return false;
+    });
+    return true;
+  }, [t]);
+  const startAutomaticInviteRef = useRef(startAutomaticInvite);
+  startAutomaticInviteRef.current = startAutomaticInvite;
+
+  /* --- automatic pairing ---------------------------------------------------
+     New or unproven devices never connect silently: they surface as an inline
+     suggestion and require a human decision. A previously paired device may
+     reconnect with zero taps only when both sides allow Auto Connect and the
+     invitation/answer carry fresh proofs for the remembered public keys. If
+     both sides act at once, the smaller presence token leads whenever it can
+     prove back; otherwise the valid incoming invitation yields exactly one
+     room. */
   // Per-device cooldown so a cancelled/failed target isn't instantly
   // re-popped (45s — long enough to breathe, short enough to retry).
   const autoCooldownRef = useRef<Map<string, number>>(new Map());
   const AUTO_COOLDOWN_MS = 45_000;
   useEffect(() => {
-    // Trigger: auto-connect ON — or this device still holds a Stay Connected
-    // room (a stay pair opening ShareTexts on both devices gets the SAME
-    // confirmed overlay, with the ∞ badge riding next to the name).
-    if ((!autoOn && !session.lastStayRoom) || !['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
+    // Discovery itself never depends on Auto Connect: that switch governs
+    // zero-tap trusted reconnection only. A visible device still gets the
+    // passive one-tap suggestion even when zero-tap recovery is off.
+    if (!['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
     // An unresolved decline belongs to that device, not to all discovery.
     // Other devices can still be offered; only explicit Retry may re-invite
     // this target, even after its normal auto-connect cooldown has elapsed.
     const candidates = devices.filter(d => phase.kind !== 'error' || d.id !== failedDevice?.id);
-    // TRUSTED devices connect with ZERO taps when auto-connect is ON — that
-    // is the entire product promise of the switch ("connect automatically").
-    // The receiver's side already auto-accepts an invitation from a trusted
-    // token (see the onInvitation trust ladder), so the sender popping a
-    // modal anyway forced a tap on BOTH devices and made "auto" connect feel
-    // permanently broken. A trusted pair is a device the user paired with
-    // before; the first pair still gets the full confirmed overlay.
+    // Paired devices may reconnect with zero taps when Auto Connect is ON:
+    // the receiver auto-accepts only a freshly proven paired key (see the
+    // onInvitation trust ladder). New or unproven devices still need a human
+    // decision, and manual recovery is the rekey path after browser-data loss.
     if (autoOn) {
       const now = Date.now();
-      const trustedTarget = candidates.find(d => isTrustedToken(d.id) && (autoCooldownRef.current.get(d.id) ?? 0) < now);
-      if (trustedTarget) {
-        const self = nearbyPresence.getSelfToken();
-        // Only the SMALLER presence token auto-invites. Two trusted devices
-        // with auto-connect ON would otherwise BOTH invite at the same
-        // instant, both auto-accept, and each join the other's room — two
-        // rooms, each with one lonely occupant staring at "waiting". The
-        // tiebreak makes exactly one side the inviter; the other side's
-        // trust ladder accepts the incoming invite. Same rule as the
-        // crossing resolver in onInvitation below.
-        if (!self || self < trustedTarget.id) {
-          setPhase({ kind: 'inviting', device: trustedTarget });
-          setFailedDevice(null);
-          productEvent('product.method_nearby');
-          void nearbyPresence.invite(trustedTarget.id).then(delivered => {
-            if (delivered) return true; // receiver auto-accepts; the invite result finishes the join
-            setPhase({ kind: 'error', text: t('nearby.failTitle', { name: trustedTarget.name }) });
-            setFailedDevice(trustedTarget);
-            return false;
-          });
-          return;
-        }
-        // This side holds the larger token: fall through to the detected
-        // overlay. The trusted peer (smaller token, auto ON) invites us and
-        // the trust ladder accepts — and if it never does (its auto is OFF),
-        // the user still gets the manual confirm here.
-      }
+      const trustedTarget = candidates.find(d => d.trusted && (autoCooldownRef.current.get(d.id) ?? 0) < now);
+      // Every side that recognizes a trusted peer may try. When both do,
+      // token ordering in onInvitation keeps exactly one invitation even if
+      // one side's invite arrives before the other side has started its own.
+      if (trustedTarget && startAutomaticInvite(trustedTarget)) return;
     }
     const now = Date.now();
     const target = candidates.find(d => (autoCooldownRef.current.get(d.id) ?? 0) < now);
@@ -377,7 +379,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // saves the person from having to work out which row to press.
     setSuggest((prev) => (prev?.id === target.id ? prev : target));
     productEvent('product.method_nearby');
-  }, [autoOn, session.lastStayRoom, phase.kind, overlayTarget, devices, failedDevice]);
+  }, [autoOn, phase.kind, overlayTarget, devices, failedDevice, startAutomaticInvite]);
 
   // The device the overlay is about went away (tab closed, withdrew): the
   // overlay follows reality instead of pointing at a ghost.
@@ -428,34 +430,26 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   }, [overlayMode, overlayTarget]);
 
   /* --- incoming invitation ------------------------------------------------ */
+  // Empty dependencies are deliberate: unsubscribing during a phase render
+  // can lose the one frame that resolves a crossing automatic invite. Latest
+  // state arrives through refs; the presence subscription itself stays put.
   useEffect(() => nearbyPresence.onInvitation((inv: IncomingInvitation) => {
     // A live session outranks everything: an invite that arrives after this
     // device already connected (the race when BOTH sides tap Yes at once, or
     // a redelivered invite from a churned socket) must NOT pop an overlay on
     // top of an active room — and must not be accepted.
-    if (inRoom) {
+    if (inRoomRef.current) {
       nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
     // Any auto-accept below decides the pairing — an overlay about THIS
     // device is now stale either way, so it never outlives the decision.
     const clearOverlayFor = () => {
-      if (overlayTarget?.id !== inv.from) return;
+      if (overlayTargetRef.current?.id !== inv.from) return;
       if (pendingInviteRef.current?.from === inv.from) pendingInviteRef.current = null;
       setOverlayTarget(null);
       setOverlayBusy(false);
     };
-    // Trust ladder: (1) a previously PAIRED device always skips the popup —
-    // auto-connect ON or OFF: the sender already confirmed twice.
-    // (2) Otherwise the overlay answers it — 'incoming' mode if the popup
-    // is already up, opened fresh if not. Never a silent accept.
-    // (Presence tokens rotate with the worker; after a rotation trust
-    // downgrades to the confirmed popup — the conservative outcome.)
-    if (isTrustedToken(inv.from)) {
-      clearOverlayFor();
-      const timer = setTimeout(() => { void answerInviteRef.current(true, inv); }, 0);
-      return () => clearTimeout(timer);
-    }
     // Mutual confirm: OUR invite to this same device is in flight — both
     // sides said "Yes" within the crossing window. That IS mutual consent:
     // accepting creates the room here and seats the inviter via the result.
@@ -464,7 +458,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // each with one lonely device. The tiebreak: the SMALLER presence token
     // is the designated inviter and declines the crossed invite; the larger
     // token yields and accepts. Exactly one room results, deterministically.
-    if (phase.kind === 'inviting' && phase.device.id === inv.from) {
+    if (phaseRef.current.kind === 'inviting' && phaseRef.current.device.id === inv.from) {
       const self = nearbyPresence.getSelfToken();
       if (self && self < inv.from) {
         nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce); // my invite wins; its result completes the join
@@ -474,12 +468,40 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       const timer = setTimeout(() => { void answerInviteRef.current(true, inv); }, 0);
       return () => clearTimeout(timer);
     }
-    if (!['idle', 'error'].includes(phaseRef.current.kind) || (overlayTarget && overlayTarget.id !== inv.from)) {
+    // Pairing is one decision at a time. A trusted proof can skip consent,
+    // not state arbitration: while another device is being invited/connected,
+    // this request must decline rather than create a second room.
+    if (!['idle', 'error'].includes(phaseRef.current.kind) || (overlayTargetRef.current && overlayTargetRef.current.id !== inv.from)) {
       nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
+    // Trust ladder: only a fresh proof from a remembered key may skip the
+    // popup, and only while this device's Auto Connect switch is ON. A
+    // rotating token or recognizable name is never authorization. Manual
+    // confirmation remains the path whenever proof, memory or consent is absent.
+    // Crossing invitations are resolved FIRST: without that tiebreak two
+    // trusted automatic devices could accept each other into two lonely rooms.
+    if (autoOnRef.current && inv.trust?.trusted) {
+      // The smaller token leads whenever it can make the reciprocal proof.
+      // Without this rule a fast invitation can be auto-accepted before the
+      // smaller side has even started its own automatic invite; both sides
+      // then accept each other into two lonely rooms. If the smaller side
+      // cannot prove back (asymmetric key recovery), yielding is correct.
+      const self = nearbyPresence.getSelfToken();
+      if (self && self < inv.from && nearbyPresence.hasTrustedMatch(inv.from)) {
+        const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
+        if (startAutomaticInviteRef.current(device)) {
+          nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
+          clearOverlayFor();
+          return;
+        }
+      }
+      clearOverlayFor();
+      const timer = setTimeout(() => { void answerInviteRef.current(true, inv); }, 0);
+      return () => clearTimeout(timer);
+    }
     pendingInviteRef.current = inv;
-    if (overlayTarget && overlayTarget.id === inv.from) {
+    if (overlayTargetRef.current && overlayTargetRef.current.id === inv.from) {
       setOverlayMode('incoming'); // same device — flip the popup in place
       setOverlayTarget(current => current?.id === inv.from ? { ...current, expiresAt: inv.expiresAt } : current);
       return;
@@ -487,7 +509,19 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     setOverlayMode('incoming');
     setOverlayTarget({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model, expiresAt: inv.expiresAt });
     productEvent('product.method_nearby');
-  }), [phase.kind, overlayTarget, inRoom]);
+  }), []);
+
+  /* Cancellation is server-owned too: the request closes only when the
+     cancellation echo wins the race. If acceptance already consumed the
+     offer, the normal acceptance result is still allowed to connect instead
+     of abandoning the invitee in a room. */
+  useEffect(() => nearbyPresence.onInvitationCancel((cancel) => {
+    const pending = pendingInviteRef.current;
+    if (!pending || pending.from !== cancel.from || pending.nonce !== cancel.nonce) return;
+    pendingInviteRef.current = null;
+    setOverlayTarget(current => current?.id === cancel.from ? null : current);
+    setOverlayBusy(false);
+  }), []);
 
   /* --- overlay actions ----------------------------------------------------- */
   /** "Yes" — the commit step. With a real invitation pending (the other
@@ -523,6 +557,11 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
 
   /** Cancel / ✕ / backdrop: close without deciding. A cooldown keeps the
    *  dismissed target from instantly re-popping the popup. */
+  const cancelOutgoingInvite = useCallback((device: NearbyDevice) => {
+    if (phaseRef.current.kind !== 'inviting' || phaseRef.current.device.id !== device.id) return;
+    nearbyPresence.cancelInvite(device.id);
+  }, []);
+
   /** The strip's primary action — the same invite the overlay would have
    *  sent, one tap, without the popup in the way. */
   const connectSuggestion = useCallback(() => {
@@ -541,12 +580,16 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
 
   const closeOverlay = useCallback(() => {
     if (overlayTarget) {
+      if (phaseRef.current.kind === 'inviting' && phaseRef.current.device.id === overlayTarget.id) {
+        cancelOutgoingInvite(overlayTarget);
+        return;
+      }
       if (pendingInviteRef.current?.from === overlayTarget.id) pendingInviteRef.current = null;
       autoCooldownRef.current.set(overlayTarget.id, Date.now() + AUTO_COOLDOWN_MS);
     }
     setOverlayTarget(null);
     setOverlayBusy(false);
-  }, [overlayTarget]);
+  }, [overlayTarget, cancelOutgoingInvite]);
 
   /** Incoming Decline — REFERENCE EVIDENCE (LocalSend's sender sees "The
    *  recipient has rejected the request." immediately; PairDrop's request
@@ -625,7 +668,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
       // Memory is earned by a pairing attempt the server accepted, never by
       // a rejected offer. Ambiguity still counts: the credentials may have
       // reached the inviter and the room stays open for that truth.
-      recordRecentDevice(inv.from, inv.name);
+      recordRecentDevice(inv.from, inv.name, inv.trust && (inv.trust.rememberKey || inv.trust.trusted) ? inv.trust.key : undefined);
       setPhase({ kind: 'connecting', device });
     } catch {
       void nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
@@ -643,16 +686,24 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     // sent; the token check pins it to the invitation the UI is still waiting
     // on, so a late answer from an earlier target can never steer this flow.
     if (prev.kind !== 'inviting' || prev.device.id !== result.deviceToken) return;
+    if (result.reason === 'cancelled') {
+      autoCooldownRef.current.set(result.deviceToken, Date.now() + AUTO_COOLDOWN_MS);
+      phaseRef.current = { kind: 'idle' };
+      setPhase(phaseRef.current);
+      setOverlayBusy(false);
+      setOverlayTarget(null);
+      return;
+    }
     const next: Phase = result.accepted && result.roomId && result.secret
       ? { kind: 'connecting', device: prev.device }
-      : { kind: 'error', text: t('nearby.declined') };
+      : { kind: 'error', text: result.reason === 'untrusted' ? t('nearby.trustUnavailable') : t('nearby.declined') };
     phaseRef.current = next;
     setPhase(next);
     setOverlayBusy(false);
     setOverlayTarget(null);
     if (next.kind === 'error') setFailedDevice(prev.device);
     if (next.kind === 'connecting' && result.roomId && result.secret) {
-      recordRecentDevice(prev.device.id, prev.device.name);
+      recordRecentDevice(prev.device.id, prev.device.name, result.trustKey);
       nearbyPresence.stop(getSocket());
       void joinWithLink(result.roomId, result.secret);
     }
@@ -677,14 +728,11 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
   }, [phase.kind, onRecovery]);
 
   /* --- derived ------------------------------------------------------------ */
-  // A remembered device is "nearby" when its remembered name matches a live
-  // presence row (presence tokens rotate with the worker; names are what
-  // people recognize). LIVE recents already render in the Nearby rows above
-  // (trusted, with a one-tap Send) — the Recent section lists only the ones
-  // NOT present right now, honestly marked "last seen …", never fake-live.
+  // Live recents already have a Nearby row. A matching display name is not
+  // proof of identity after a presence token changes; only the exact current
+  // token or a cryptographically remembered key may coalesce the rows.
   const recentRows = useMemo(() => recents
-    .map(r => ({ ...r, liveToken: resolveLiveToken(r.name, devices) }))
-    .filter(r => r.liveToken === null)
+    .filter(r => !devices.some(d => d.id === r.token || (!!r.trustKey && d.trustKey === r.trustKey)))
     .slice(0, 4), [recents, devices]);
   const busyId = phase.kind === 'inviting' ? phase.device.id : null;
   // A withdrawn device still needs a recovery surface. Retain its last
@@ -713,7 +761,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
      it can be ignored without being dismissed. */
   const suggestStrip = (
       <AnimatePresence initial={false}>
-        {suggest && (
+        {suggest && !expanded && (
           <MotionSurface
             key={suggest.id}
             data-testid="nearby-suggest"
@@ -746,7 +794,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
                  tap-target floor rather than inherit the label's line height. */
               className="press inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center rounded-full bg-ember-ink px-3.5 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(240,100,19,0.35)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/35 focus-visible:ring-offset-2 dark:bg-azure-400 dark:text-apple-ink"
             >
-              {t('nearby.accept')}
+              {t('nearby.connect')}
             </button>
             <button
               type="button"
@@ -766,11 +814,12 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     <section data-testid="nearby-devices" aria-label={t('nearby.sectionTitle')} className="w-full">
       <div className="flex flex-col gap-2 pb-2">
         {shownDevices.map(device => <NearbyDeviceCard key={device.id} device={device}
-          trusted={isTrustedToken(device.id)} busy={busyId === device.id}
+          trusted={device.trusted === true} busy={busyId === device.id}
           disabled={phase.kind !== 'idle' && phase.kind !== 'error'}
           error={phase.kind === 'error' && failedDevice?.id === device.id ? phase.text : undefined}
           available={devices.some(d => d.id === device.id)}
           onConnect={() => { void handleInvite(device); }}
+          onCancel={() => cancelOutgoingInvite(device)}
           onUseCode={() => {
             phaseRef.current = { kind: 'idle' }; setPhase(phaseRef.current); setFailedDevice(null); onUseCode();
           }} />)}
@@ -778,7 +827,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     </section>
   );
 
-  const homePanel = <div role="region" className="min-h-32 w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]" aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
+  const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">
       <button type="button" data-testid="home-nearby" onClick={onOpen}
         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[16px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">
@@ -793,13 +842,14 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
     </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}
     {!expanded && online && deviceGrid}
-    {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('nearby.searchingHint')}</p>}
-    {!expanded && waiting && !presenceHidden && <button type="button" onClick={onOpen} className="mt-1 min-h-11 text-[13px] font-medium text-apple-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">{t('nearby.nothingFound')}</button>}
+    {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] text-apple-ink-muted dark:text-white/65">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
+    {!expanded && waiting && !presenceHidden && searchExpired && <button type="button" onClick={onOpen} className="mt-1 min-h-11 text-[13px] font-medium text-apple-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">{t('nearby.nothingFound')}</button>}
   </div>;
 
   return (
     <div className="w-full">
-      {homeHost ? createPortal(homePanel, homeHost) : host ? createPortal(suggestStrip, host) : suggestStrip}
+      {homeHost && createPortal(homePanel, homeHost)}
+      {suggestHost ? createPortal(suggestStrip, suggestHost) : suggestStrip}
 
       {pickerHeader}
       <div className="mb-4 pr-9">
@@ -834,7 +884,7 @@ export function NearbyDevices({ homeHost, expanded = true, onOpen, onStatus, onP
                 /* UNAVAILABLE = sunk: the same block, dropped INTO the
                    page. Tone alone says “not here right now”. */
                 <div
-                  key={r.token + r.name}
+                  key={r.token}
                   className="group flex items-center gap-3 px-3.5 py-3 min-h-[52px] rounded-[16px] text-left st-tile opacity-90 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                 >
                   <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-apple-divider/40 dark:bg-white/[0.06] text-apple-ink-muted dark:text-white/65">
