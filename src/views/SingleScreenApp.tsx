@@ -44,6 +44,13 @@ const loadSendScreen = () => import('../components/send/SendScreen');
 const loadReceiveScreen = () => import('../components/receive/ReceiveScreen');
 const SendScreen = lazy(() => loadSendScreen().then(m => ({ default: m.SendScreen })));
 const ReceiveScreen = lazy(() => loadReceiveScreen().then(m => ({ default: m.ReceiveScreen })));
+// Intent prefetch: hovering or focusing Send/Receive warms the screen chunk
+// before the click lands. The 700ms post-paint warm covers most visits, but a
+// decisive first click on a cold cache used to blank the viewport for the
+// whole chunk fetch — intent signals buy the fetch its head start. The loader
+// functions memoize at module level, so repeat warm calls cost nothing.
+const warmSendScreen = () => { void loadSendScreen(); };
+const warmReceiveScreen = () => { void loadReceiveScreen(); };
 import type { ReceiveError } from '../components/receive/ReceiveScreen';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { DisconnectGlyph } from '../components/TransferIcons';
@@ -1593,9 +1600,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain
                     immediate press feedback and the same target geometry. */}
-                <GlossyButton onClick={handleSend} data-testid="home-send" className="w-full" icon={<AlloSymbol name="right" size={20} style={{ transform: 'rotate(-45deg)' }} />} disabled={isCreating}>{t('home.send')}</GlossyButton>
+                <GlossyButton onClick={handleSend} onPointerEnter={warmSendScreen} onFocus={warmSendScreen} onPointerDown={warmSendScreen} data-testid="home-send" className="w-full" icon={<AlloSymbol name="right" size={20} style={{ transform: 'rotate(-45deg)' }} />} disabled={isCreating}>{t('home.send')}</GlossyButton>
                 <GlossyButton
                   onClick={handleReceive}
+                  onPointerEnter={warmReceiveScreen}
+                  onFocus={warmReceiveScreen}
+                  onPointerDown={warmReceiveScreen}
                   data-testid="home-receive"
                   className="w-full"
                   icon={<AlloSymbol name="left" size={20} style={{ transform: 'rotate(-45deg)' }} />}
