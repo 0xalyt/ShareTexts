@@ -23,6 +23,7 @@
                 "scripts/verify-transfer-notify.mjs",
                 "scripts/verify-long-text.mjs",
     "scripts/verify-message-edit.mjs",
+    "scripts/verify-code-bubbles.mjs",
         "scripts/verify-first-transfer.mjs",
         "scripts/verify-frozen-recovery.mjs",
         "scripts/verify-frozen-file-offer.mjs",

@@ -17,6 +17,8 @@ import { renderRichText } from '../lib/richText';
 import { messageState, isFailed, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
 import { MessageActions } from './MessageActions';
 import { MessageEditor } from './MessageEditor';
+import { CodeBubble } from './CodeBubble';
+import { detectCode } from '../lib/codeDetect';
 type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
@@ -530,6 +532,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   //   - RTL gets a dir hint; CSS bidi (plaintext) handles alignment
   //   - the >8k-char preview cuts at a grapheme boundary, never mid-emoji
   const isStructured = useMemo(() => looksLikeStructuredText(msg.text), [msg.text]);
+  const codeDetection = useMemo(() => detectCode(msg.text), [msg.text]);
   const isWide = useMemo(() => maxLineLength(msg.text) > 80, [msg.text]);
   const isRtl = useMemo(() => hasStrongRtl(msg.text), [msg.text]);
   const isLargeText = msg.text.length > LARGE_TEXT_THRESHOLD;
@@ -787,6 +790,32 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             />
           ) : linkUrl ? (
             <LinkCard url={linkUrl} onBlue={isMe} />
+          ) : codeDetection.isCode ? (
+            /* Code is not text-with-a-font: it gets the dark surface, honest
+               colors and (when detection is sure) its language's real badge.
+               Long code previews collapsed through the same grapheme-safe
+               slice — expansion swaps the whole text in place. */
+            <div dir="ltr">
+              <CodeBubble text={preview} />
+              {isLargeText && !expanded && (
+                <button
+                  tabIndex={innerTab}
+                  onClick={() => setExpanded(true)}
+                  className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
+                >
+                  <ChevronDown className="w-4 h-4" /> {t('msg.showFull')}
+                </button>
+              )}
+              {isLargeText && expanded && (
+                <button
+                  tabIndex={innerTab}
+                  onClick={() => setExpanded(false)}
+                  className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
+                >
+                  <ChevronUp className="w-4 h-4" /> {t('msg.collapse')}
+                </button>
+              )}
+            </div>
           ) : (
           <div
             dir={isRtl ? 'rtl' : undefined}
