@@ -76,9 +76,8 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | ink-taste | https://github.com/keshav-exe/taste (`@kshv/taste@1.0.1`) + studio copy `https://taste.kshv.me/studio/ink?t=9ZrBQ0wM` | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
 | taste | https://github.com/keshav-exe/taste — `skills/taste` (companion required by `ink-taste`) | MIT | `dda0cfc71e13a942c06699473dd99e9ff831efdb` |
 | refactoring-ui, ios-hig-design, ux-heuristics, hooked-ux, improve-retention, web-typography, top-design, design-everyday-things, lean-ux, microinteractions, steve-jobs-design-review, cro-methodology, influence-psychology, high-perf-browser, jobs-to-be-done | https://github.com/wondelai/skills — UX, retention, psychology, growth & browser-networking subset | MIT | `436074a61568d7805e94607bdedec4a73784a6da` |
-| tokeneconomizer | https://github.com/microsoft/TokenEconomizer — limited project guidance adapting the upstream multi-agent hook plugin (not a standalone `SKILL.md`; no automatic hooks or global installs) with ShareTexts' micro-skills, tool/context pruning, and loop-guard practices | MIT | `7993da53b42288263e2837c96707a2fc30f90066` |
-||||||| parent of d2857fd1 (chore(skills): vendor wondelai messaging & positioning skills (part 5/5))
 | refactoring-ui, ios-hig-design, ux-heuristics, hooked-ux, improve-retention, web-typography, top-design, design-everyday-things, lean-ux, microinteractions, steve-jobs-design-review, cro-methodology, storybrand-messaging, contagious, influence-psychology, made-to-stick, obviously-awesome, high-perf-browser, jobs-to-be-done | https://github.com/wondelai/skills — 19 ShareTexts-relevant folders (all 11 `ux-design` plus messaging, psychology, growth, browser-networking and JTBD) | MIT | `436074a61568d7805e94607bdedec4a73784a6da` |
+| tokeneconomizer | https://github.com/microsoft/TokenEconomizer — limited project guidance adapting the upstream multi-agent hook plugin (not a standalone `SKILL.md`; no automatic hooks or global installs) with ShareTexts' micro-skills, tool/context pruning, and loop-guard practices | MIT | `7993da53b42288263e2837c96707a2fc30f90066` |
 
 ## Asset exclusions
 
