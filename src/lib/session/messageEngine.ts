@@ -45,7 +45,6 @@ import { roomRoster as defaultRoster, type RoomRoster } from '../roomRoster';
 import { withRecipientReceipt, withRecipientState } from '../recipientState';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
-import { removeFileOffer } from '../fileOffers';
 import { HOP_OFFER_EVENT, setRoomHopSender } from '../hop/flag';
 /** Partial patch shape for one recipient's state row. */
 type RecipientTransferPatch = RecipientTransfer;
@@ -994,7 +993,6 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       respond(true);
     };
     pm.onFileOfferEnd = (transferId, accepted, reason) => {
-      removeFileOffer(transferId);
       // Consent is settled, but acceptance is not byte movement. Stay in an
       // honest generic wait until queue_wait/queued_start/first bytes prove
       // which boundary comes next.

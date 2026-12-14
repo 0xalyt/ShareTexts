@@ -106,7 +106,6 @@ const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').t
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
-const IncomingFileOffer = lazy(() => import('../components/IncomingFileOffer').then(m => ({ default: m.IncomingFileOffer })));
 const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
 import { SkeletonScreen } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
@@ -454,7 +453,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const settingsMounted = useMountedAfterFirstOpen(showSettings);
   const savedMounted = useMountedAfterFirstOpen(showSaved);
   const spaceFlowMounted = useMountedAfterFirstOpen(spaceSheet !== null);
-  const incomingOfferMounted = useMountedAfterFirstOpen(panelMode !== 'idle' || Boolean(session.roomId));
   const quickShareIncomingMounted = useMountedAfterDelay(1200);
   const openCommandBar = useCallback(() => {
     setSpaceSheet(null);
@@ -2693,7 +2691,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         )}
       </AnimatePresence>
       {/* Settings — theme, language, saved items, stay connected, reconnection. */}
-      {incomingOfferMounted && <Suspense fallback={null}><IncomingFileOffer /></Suspense>}
       {quickShareIncomingMounted && <Suspense fallback={null}><QuickShareIncoming /></Suspense>}
       {settingsMounted && (
       <Suspense fallback={null}>

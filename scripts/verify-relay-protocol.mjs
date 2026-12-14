@@ -765,7 +765,13 @@ try {
   proofSender.destroy(); proofReceiver.destroy();
   console.log('PASS encrypted completion proof: a withheld chunk blocks Sent until the actual receiver assembles the file');
   {
-  const { safeFilePreview, addFileOffer, removeFileOffer, pendingFileOffers } = await load('fileOffers');
+  const { safeFilePreview } = await load('fileOffers');
+  // The app's consent store is gone (pairing is consent); the harness keeps
+  // a plain local queue purely to drive multi-offer protocol scenarios.
+  const offerQueue = [];
+  const addFileOffer = offer => { offerQueue.push(offer); };
+  const removeFileOffer = id => { const i = offerQueue.findIndex(o => o.transferId === id); if (i >= 0) offerQueue.splice(i, 1); };
+  const pendingFileOffers = () => offerQueue;
   assert.equal(safeFilePreview('https://example.com/photo.jpg'), undefined);
   assert.equal(safeFilePreview('data:image/svg+xml;base64,PHN2Zz4='), undefined);
   assert.equal(safeFilePreview('data:image/jpeg;base64,' + 'A'.repeat(32000)), undefined);

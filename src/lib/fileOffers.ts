@@ -1,5 +1,3 @@
-import type { TransferCancelReason } from './transferShared';
-
 /** Ephemeral file offers. No file bytes are kept here or persisted. */
 export interface FileOffer {
   transferId: string;
@@ -9,64 +7,15 @@ export interface FileOffer {
   preview?: string;
 }
 
-/** @public — consumed by the relay-protocol test harness via dynamic module load. */
-export interface PendingFileOffer extends FileOffer {
-  sender: string;
-  respond(accepted: boolean, reason?: TransferCancelReason): void;
-}
-
-let offers: PendingFileOffer[] = [];
 // Metadata only: accommodate several full 20-file batches without allowing
-// unbounded peer-supplied thumbnails to accumulate while a dialog is open.
+// unbounded peer-supplied thumbnails to accumulate.
 export const MAX_PENDING_FILE_OFFERS = 128;
-/** Time a receiver has to answer once the consent sheet is visible. */
-export const FILE_OFFER_VISIBLE_MS = 120_000;
-const listeners = new Set<() => void>();
-let visibleLease: ReturnType<typeof setTimeout> | undefined;
-const notify = () => listeners.forEach(listener => listener());
-export const pendingFileOffers = () => offers;
-export const subscribeFileOffers = (listener: () => void) => {
-  listeners.add(listener);
-  if (listeners.size === 1) armVisibleLease();
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0 && visibleLease) {
-      clearTimeout(visibleLease);
-      visibleLease = undefined;
-    }
-  };
-};
 
-function armVisibleLease() {
-  if (visibleLease) clearTimeout(visibleLease);
-  visibleLease = undefined;
-  const visible = offers[0];
-  if (!visible || listeners.size === 0) return;
-  // Only the presented sheet owns a lease. Offers queued behind it are not a
-  // human choice yet, so wall-clock expiry must not silently consume them.
-  visibleLease = setTimeout(() => {
-    if (offers[0]?.transferId === visible.transferId) visible.respond(false, 'expired');
-  }, FILE_OFFER_VISIBLE_MS);
-}
-
-/** @public — consumed by the relay-protocol test harness via dynamic module load. */
-export function addFileOffer(offer: PendingFileOffer) {
-  if (offers.some(item => item.transferId === offer.transferId)) return;
-  if (offers.length >= MAX_PENDING_FILE_OFFERS) { offer.respond(false); return; }
-  const wasEmpty = offers.length === 0;
-  offers = [...offers, offer];
-  if (wasEmpty) armVisibleLease();
-  notify();
-}
-
-export function removeFileOffer(transferId: string) {
-  const wasVisible = offers[0]?.transferId === transferId;
-  const next = offers.filter(offer => offer.transferId !== transferId);
-  if (next.length === offers.length) return;
-  offers = next;
-  if (wasVisible) armVisibleLease();
-  notify();
-}
+// The consent-sheet store that used to live here was removed in the
+// pairing-is-consent wave: room pairing is the deliberate act of trust, so
+// offers are answered at the protocol layer and never queue for a human.
+// The wire protocol (file_offer / respond) stays — frozen-receiver honesty
+// and cancel-as-refusal depend on it — but no UI surface ever collects them.
 
 /** Only a small raster data URL is ever displayed, never a peer's URL/SVG. */
 export function safeFilePreview(value: unknown): string | undefined {
