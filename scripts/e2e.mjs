@@ -191,7 +191,11 @@ async function main() {
     await row.scrollIntoViewIfNeeded();
     await row.getByRole('button', { name: 'Show full text', exact: true }).click();
     const expandedRow = B.locator('[class~="group/msg"]').filter({ has: B.getByRole('button', { name: 'Collapse', exact: true }) });
-    const fullText = await expandedRow.locator('.st-verbatim').evaluate(element => {
+    // The expanded full text lives on whichever surface the content
+    // classified into: prose keeps .st-verbatim, code-shaped content renders
+    // the CodeBubble's <pre>. The truth under test — exact bytes survive
+    // expansion — is identical either way.
+    const fullText = await expandedRow.locator('.st-verbatim, [data-testid="code-surface"] pre').first().evaluate(element => {
       const copy = element.cloneNode(true);
       copy.querySelectorAll('button').forEach(button => button.remove());
       return copy.textContent;

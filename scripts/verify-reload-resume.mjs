@@ -295,8 +295,9 @@ try {
     await A.getByRole('button', { name: 'Send', exact: true }).click();
   };
   const acceptOnB = async (file) => {
-    // The accept affordance appears when the metadata lands; click it once.
-    await B.getByTestId('incoming-file-accept').first().click({ timeout: 60000 });
+    // Pairing-is-consent: no consent UI exists — the harness waits for the
+    // transfer itself to arrive, which is what the click used to gate on.
+    await B.locator('[data-transfer-message]').filter({ hasText: file.name }).first().waitFor({ timeout: 60000 });
   };
   const rejoined = async (page, label) => {
     await page.getByTestId('composer').first().waitFor({ timeout: 45000 });
