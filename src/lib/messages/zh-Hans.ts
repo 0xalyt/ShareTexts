@@ -168,6 +168,11 @@ const zh: Dict = {
 
   'skeleton.room': 'Opening your room',
 
+
+
+
+  'skeleton.pairing': '',
+
   'diag.noTransitions': 'No transitions yet.',
   'picker.title': '此房间中的设备',
   'picker.oneDevice': '此房间中有 1 台设备',

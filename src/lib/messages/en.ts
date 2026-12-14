@@ -130,6 +130,11 @@ const en = {
 
   'skeleton.room': 'Opening your room',
 
+
+
+
+  'skeleton.pairing': 'Getting ready',
+
   'diag.noTransitions': 'No transitions yet.',
   // ── multi-device room: device picker / recipients (F13) ──────────
   'picker.title': 'Devices in this room',

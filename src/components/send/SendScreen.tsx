@@ -71,6 +71,7 @@ export function SendScreen({
   const [justCopied, setJustCopied] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyButtonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const handleCopy = useCallback(() => {
     onCopyCode();
     setJustCopied(true);
@@ -175,7 +176,12 @@ export function SendScreen({
   useEffect(() => {
     if (!code || expired) return;
     if (document.activeElement !== document.body) return;
-    copyButtonRef.current?.focus({ preventScroll: true });
+    // Wide layouts lead with the QR and never mount the copy card — focus the
+    // first real control the painted layout offers instead of dropping to
+    // <body> (the audit's K1 gap at ≥1024px).
+    const target = copyButtonRef.current
+      ?? panelRef.current?.querySelector<HTMLElement>('button:not([disabled])');
+    target?.focus({ preventScroll: true });
   }, [code, expired]);
 
   const spokenCode = code ? `${code.slice(0, 3).split('').join(' ')}, ${code.slice(3).split('').join(' ')}` : '';
@@ -183,6 +189,7 @@ export function SendScreen({
   const body = (
     <div
       key={segment}
+      ref={panelRef}
       role="tabpanel"
       id={`send-panel-${segment}`}
       aria-labelledby={`send-segments-tab-${segment}`}

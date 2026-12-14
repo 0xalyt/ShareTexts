@@ -168,6 +168,11 @@ const de: Dict = {
 
   'skeleton.room': 'Opening your room',
 
+
+
+
+  'skeleton.pairing': 'Wird vorbereitet',
+
   'diag.noTransitions': 'No transitions yet.',
   'picker.title': 'Geräte in diesem Raum',
   'picker.oneDevice': '1 Gerät in diesem Raum',
