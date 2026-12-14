@@ -601,6 +601,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // menu now — a hold should react, not start a destructive multi-select.
   const [actionsOpen, setActionsOpen] = useState(false);
   const [editingText, setEditingText] = useState(false);
+  // ArrowUp in an empty composer asks the newest own message to open its
+  // editor — the chat pattern fingers already know. The event carries the
+  // message id; only the matching bubble answers.
+  useEffect(() => {
+    const onExternalEdit = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === msg.id) setEditingText(true);
+    };
+    window.addEventListener('sharetexts:edit-message', onExternalEdit);
+    return () => window.removeEventListener('sharetexts:edit-message', onExternalEdit);
+  }, [msg.id]);
   const [actionsAnchor, setActionsAnchor] = useState<{ x: number; y: number } | null>(null);
   const openActions = (e?: { clientX: number; clientY: number }) => {
     if (selectMode) return;
@@ -749,6 +759,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           onReact={(emoji) => reactToMessage(msg.id, emoji)}
           onCopy={() => { void handleCopy(msg.text); }}
           onEdit={isMe && !a ? () => setEditingText(true) : undefined}
+          onReply={selectMode ? undefined : () => window.dispatchEvent(new CustomEvent('sharetexts:reply-message', {
+            detail: { id: msg.id, preview: (msg.text || a?.name || '').replace(/\s+/g, ' ').trim().slice(0, 140) },
+          }))}
           onSave={a?.url ? () => handleDownload(a.url as string, a.name) : undefined}
           onShare={typeof navigator !== 'undefined' && typeof navigator.share === 'function'
             ? () => { void navigator.share({ text: msg.text }).catch(() => {}); }
@@ -782,7 +795,15 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           isMe && !isGroupEnd && "rounded-br-[14px]",
           !isMe && !isGroupEnd && "rounded-bl-[14px]",
         )}>
-          {editingText ? (
+          {msg.replyToPreview && !editingText ? (
+        // The quote rides the wire with the reply, so it renders even when
+        // the original message isn't in this device's history. Plain text,
+        // clamped — it quotes, it never re-renders the whole original.
+        <div data-testid="reply-quote" className="mb-1.5 border-l-2 border-current opacity-60 pl-2">
+          <span className="block text-[12px] italic leading-snug line-clamp-2">{msg.replyToPreview}</span>
+        </div>
+      ) : null}
+      {editingText ? (
             <MessageEditor
               initialText={msg.text}
               onSave={(text) => { editMessage(msg.id, text); setEditingText(false); }}

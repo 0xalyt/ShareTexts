@@ -140,7 +140,7 @@ export interface MessageEngine {
   handleChannelOpen(pm: PeerManager): void;
   /** Agent push API ingestion (text + chunked file reassembly). */
   handlePushMessage(payload: unknown): void;
-  sendMessage(text: string, attachment?: ChatMessage['attachment'], file?: File, batchIndex?: number): Promise<void>;
+  sendMessage(text: string, attachment?: ChatMessage['attachment'], file?: File, batchIndex?: number, onQueued?: () => void, replyTo?: { id: string; preview: string }): Promise<void>;
   retryText(messageId: string): Promise<void>;
   retryTransfer(messageId: string): Promise<void>;
   cancelTransfer(messageId: string): void;
@@ -646,6 +646,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     if (m.seen) out.seen = true;
     if (m.reactions) out.reactions = m.reactions;
     if (m.editedAt) out.editedAt = m.editedAt;
+    if (m.replyToId && m.replyToPreview) { out.replyToId = m.replyToId; out.replyToPreview = m.replyToPreview; }
     const a = m.attachment;
     if (a) {
       out.attachment = {
@@ -821,6 +822,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       synced: true,
     };
     if (typeof r.editedAt === 'number' && Number.isSafeInteger(r.editedAt) && r.editedAt > 0) msg.editedAt = r.editedAt;
+    if (typeof r.replyToId === 'string' && typeof r.replyToPreview === 'string' && r.replyToPreview.length <= 200) {
+      msg.replyToId = r.replyToId; msg.replyToPreview = r.replyToPreview;
+    }
     if (r.reactions && typeof r.reactions === 'object') {
       // Reaction ownership ('mine') is per-device and meaningless across a
       // sync — fold every reaction into the remote count, honestly.
@@ -1619,6 +1623,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     file: File | undefined,
     recipientIds: string[],
     onQueued?: () => void,
+    replyTo?: { id: string; preview: string },
   ): Promise<void> => {
     const generation = runtimeGeneration.current;
     const msgId = crypto.randomUUID();
@@ -1643,6 +1648,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         ? { ...baseAttachment, recipients: [...perRecipient.values()], transferIds }
         : undefined,
       textRecipients: baseAttachment ? undefined : [...perRecipient.values()],
+      ...(replyTo ? { replyToId: replyTo.id, replyToPreview: replyTo.preview } : {}),
     };
 
     if (file && attachment) {
@@ -2212,7 +2218,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
   // A synchronous queue acknowledgement releases the draft, not the later
   // transfer promise. A missing destination never acknowledges a no-op.
-  const sendMessage = async (rawText: string, attachment?: ChatMessage['attachment'], file?: File, batchIndex = 0, onQueued?: () => void) => {
+  const sendMessage = async (rawText: string, attachment?: ChatMessage['attachment'], file?: File, batchIndex = 0, onQueued?: () => void, replyTo?: { id: string; preview: string }) => {
     const pm = getPeer();
     // Multi-recipient path: any targeted leg in a 3+ device room goes through
     // the fan-out scheduler (1 selected → targeted; none → every other live
@@ -2230,7 +2236,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }
     }
     if (rids.length >= 1) {
-      await sendToRecipients(normalizePastedText(rawText), attachment, file, rids, onQueued);
+      await sendToRecipients(normalizePastedText(rawText), attachment, file, rids, onQueued, replyTo);
       return;
     }
     if (!pm) return;
@@ -2257,7 +2263,8 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // position decides: 'preparing' is the truthful pre-boundary state for
       // the rest, because consent/queue proof (onFileOfferWait, queue_wait)
       // replaces it within microseconds of the transfer actually starting.
-      attachment: attachment ? { ...attachment, status: file ? (batchIndex >= 3 ? 'waiting' : 'preparing') : 'complete' } : undefined
+      attachment: attachment ? { ...attachment, status: file ? (batchIndex >= 3 ? 'waiting' : 'preparing') : 'complete' } : undefined,
+      ...(replyTo ? { replyToId: replyTo.id, replyToPreview: replyTo.preview } : {}),
     };
 
     if (file) {

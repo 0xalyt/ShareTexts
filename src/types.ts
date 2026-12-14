@@ -132,6 +132,11 @@ export interface ChatMessage {
   /** Set when the sender edited this message after sending — the honest
    *  "edited" marker. The timestamp never moves: order stays truthful. */
   editedAt?: number;
+  // Reply threading: the quoted message's id plus a short plain-text preview
+  // captured at send time. The preview rides the wire so the quote survives
+  // even when the original isn't in this device's history (late joins).
+  replyToId?: string;
+  replyToPreview?: string;
   /** Emoji reactions, keyed by emoji glyph. `count` = how many REMOTE
    *  devices reacted (own reaction is `mine`, kept separate so the two
    *  counters never fight over one number). Absent = no reactions. */

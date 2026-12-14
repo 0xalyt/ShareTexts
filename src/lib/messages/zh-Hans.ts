@@ -497,6 +497,7 @@ const zh: Dict = {
   'msg.collapse': '收起',
   'msg.edit': '编辑',
   'msg.edited': '已编辑',
+  'msg.reply': '回复',
   'msg.save': '保存',
   'msg.share': '分享',
   'msg.select': '选择',

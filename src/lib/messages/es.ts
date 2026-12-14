@@ -497,6 +497,7 @@ const es: Dict = {
   'msg.collapse': 'Contraer',
   'msg.edit': 'Editar',
   'msg.edited': 'editado',
+  'msg.reply': 'Responder',
   'msg.save': 'Guardar',
   'msg.share': 'Compartir',
   'msg.select': 'Seleccionar',

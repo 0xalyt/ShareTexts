@@ -81,6 +81,7 @@ const GATES = [
   ['long-text', 'verify-long-text.mjs'],
   ['message-edit', 'verify-message-edit.mjs'],
   ['code-bubbles', 'verify-code-bubbles.mjs'],
+  ['reply', 'verify-reply.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],

@@ -497,6 +497,7 @@ const ja: Dict = {
   'msg.collapse': '折りたたむ',
   'msg.edit': '編集',
   'msg.edited': '編集済み',
+  'msg.reply': '返信',
   'msg.save': '保存',
   'msg.share': '共有',
   'msg.select': '選択',

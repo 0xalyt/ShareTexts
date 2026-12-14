@@ -489,6 +489,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "composer.tooLong": "超過一則訊息上限（最多 {max}）。請改用檔案傳送。",
   'msg.edit': '編輯',
   'msg.edited': '已編輯',
+  'msg.reply': '回覆',
 };
 
 export default zhHant;

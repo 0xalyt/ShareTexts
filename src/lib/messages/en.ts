@@ -584,6 +584,7 @@ const en = {
   'msg.collapse': 'Collapse',
   'msg.edit': 'Edit',
   'msg.edited': 'edited',
+  'msg.reply': 'Reply',
   'msg.save': 'Save',
   'msg.share': 'Share',
   'msg.select': 'Select',

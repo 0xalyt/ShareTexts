@@ -296,6 +296,18 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Composer textarea — auto-grows as the user types (rows=1 + height sync),
   // capped at 30vh so long messages scroll instead of eating the screen.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [replyDraft, setReplyDraft] = useState<{ id: string; preview: string } | null>(null);
+  useEffect(() => {
+    const onReplyRequest = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; preview: string }>).detail;
+      if (d?.id) {
+        setReplyDraft(d);
+        textareaRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('sharetexts:reply-message', onReplyRequest);
+    return () => window.removeEventListener('sharetexts:reply-message', onReplyRequest);
+  }, []);
   const closeFormatting = useCallback(() => {
     setShowFormat(false);
     textareaRef.current?.focus({ preventScroll: true });
@@ -1207,14 +1219,15 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       // multi-blob message that would restart from zero on any hiccup.
       attachments.forEach((a, i) => {
         const { file, archiveStorageId: _archiveStorageId, ...attachmentMeta } = a;
-        void sendMessage(inputText, attachmentMeta, file, i, onQueued);
+        void sendMessage(inputText, attachmentMeta, file, i, onQueued, i === 0 ? replyDraft ?? undefined : undefined);
       });
     } else {
-      void sendMessage(inputText, undefined, undefined, 0, onQueued);
+      void sendMessage(inputText, undefined, undefined, 0, onQueued, replyDraft ?? undefined);
     }
     if (!queued) return;
     typingSender.current?.stop();
     setInputText('');
+    setReplyDraft(null);
     setAttachments([]);
     setShowFormat(false);
     // A device tab stays addressed until the user chooses another tab.
@@ -2100,6 +2113,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </span>
               )}
             </div>
+            {replyDraft ? (
+              // The reply context strip: what you're answering, one tap to
+              // drop it. It never steals the draft — cancelling keeps text.
+              <div data-testid="composer-reply-strip" className="mx-4 mb-1 flex items-center gap-2 rounded-xl bg-apple-gray-6/80 dark:bg-white/[0.07] px-3 py-2">
+                <div className="min-w-0 flex-1 border-l-2 border-apple-blue pl-2">
+                  <span className="block truncate text-[12px] italic text-apple-ink-muted dark:text-white/60">{replyDraft.preview}</span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="composer-reply-cancel"
+                  aria-label={t('cancel')}
+                  onClick={() => setReplyDraft(null)}
+                  className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-apple-ink-muted active:opacity-60 dark:text-white/60"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : null}
             <MessageComposer
               inputRef={textareaRef}
               input={{
@@ -2117,6 +2148,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 onBlur: () => typingSender.current?.stop(),
                 onPaste: (e) => { setComposerTouched(true); handlePaste(e); },
                 onKeyDown: (e) => {
+                  // ArrowUp in an empty composer edits your newest message —
+                  // the one keyboard shortcut every chat user already knows.
+                  if (e.key === 'ArrowUp' && !inputText) {
+                    const lastOwn = [...messages].reverse().find((m) => m.sender === 'me' && !m.attachment);
+                    if (lastOwn) {
+                      e.preventDefault();
+                      window.dispatchEvent(new CustomEvent('sharetexts:edit-message', { detail: lastOwn.id }));
+                      return;
+                    }
+                  }
                   // Formatting shortcuts, the ones every editor shares.
                   if ((e.metaKey || e.ctrlKey) && !e.altKey) {
                     const k = e.key.toLowerCase();

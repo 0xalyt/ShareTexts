@@ -497,6 +497,7 @@ const ar: Dict = {
   'msg.collapse': 'طي',
   'msg.edit': 'تحرير',
   'msg.edited': 'مُعدَّلة',
+  'msg.reply': 'رد',
   'msg.save': 'حفظ',
   'msg.share': 'مشاركة',
   'msg.select': 'تحديد',

@@ -497,6 +497,7 @@ const hi: Dict = {
   'msg.collapse': 'छोटा करें',
   'msg.edit': 'संपादित करें',
   'msg.edited': 'संपादित',
+  'msg.reply': 'जवाब दें',
   'msg.save': 'सेव करें',
   'msg.share': 'शेयर करें',
   'msg.select': 'चुनें',
