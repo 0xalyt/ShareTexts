@@ -83,6 +83,7 @@ const GATES = [
   ['code-bubbles', 'verify-code-bubbles.mjs'],
   ['reply', 'verify-reply.mjs'],
   ['drag-out', 'verify-drag-out.mjs'],
+  ['multi-items', 'verify-multi-items.mjs'],
   ['no-flash', 'verify-no-flash.mjs'],
   ['room-paint', 'verify-room-paint.mjs'],
   ['web-share', 'verify-web-share-activation.mjs'],

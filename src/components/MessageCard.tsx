@@ -562,7 +562,26 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // Copy on a received image puts the actual image bytes on the clipboard so
   // pasting into a chat or document works. If byte-copy isn't supported, fall
   // back to the filename — never the raw blob: URL, which is dead outside this page.
+  // A text-like file's most useful copy is its CONTENT — the shared notes,
+  // the config, the log — not its filename. Text-like means a text/* mime
+  // or one of the plain-text extensions, small enough that the clipboard
+  // is a reasonable place for it (same order as a large paste).
+  const TEXT_COPY_MAX_BYTES = 2 * 1024 * 1024;
+  const isTextLike = (a: Attachment) =>
+    a.type === 'file' && (a.size ?? 0) <= TEXT_COPY_MAX_BYTES
+    && (((a.mimeType ?? '').startsWith('text/')) || /\.(txt|md|markdown|csv|tsv|json|log|xml|yaml|yml|ini|cfg|sh|py|js|ts|jsx|tsx|html|css|sql|c|h|cpp|java|go|rs|rb|php|swift|kt)$/i.test(a.name ?? ''));
   const copyAttachment = async (a: Attachment) => {
+    if (isTextLike(a)) {
+      try {
+        const text = await (await fetch(a.url!)).text();
+        await navigator.clipboard.writeText(text);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+        return;
+      } catch {
+        // Unreadable bytes — fall through to the byte/name paths.
+      }
+    }
     try {
       const blob = await (await fetch(a.url!)).blob();
       // Chromium's ClipboardItem only accepts 'image/png' — hand it PNG
@@ -1238,7 +1257,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     testId="transfer-download"
                   />
                   <div className="st-file-utilities flex min-w-0 max-w-full flex-wrap items-center gap-1 sm:gap-1.5">
-                    {a.type === 'image' && (
+                    {(a.type === 'image' || isTextLike(a)) && (
                       <ActionButton icon={copied ? <Check /> : <Copy />} label={copied ? t('action.copied') : t('action.copy')} active={copied} onClick={() => { void copyAttachment(a); }} compact onBlue={isMe} testId="transfer-copy" />
                     )}
                     <BookmarkAction msg={msg} onBlue={isMe} />
