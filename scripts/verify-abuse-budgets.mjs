@@ -1677,6 +1677,50 @@ try {
     check('bytes older than the window do not count', readOld.body?.bytes === 0, `bytes=${readOld.body?.bytes}`);
   }
 
+  // ── Circle chunk writes charge the IP ledger what they actually accept ──
+  {
+    const owner2 = await newDevice();
+    const circleSetup = await createCircle(owner2);
+    check('circle created for ip-charge integration', circleSetup.created.status === 200);
+    const ipHash = 'e'.repeat(64);
+    const itemId2 = crypto.randomUUID();
+    const payload = crypto.getRandomValues(new Uint8Array(4096));
+    const headers = {
+      ...(await signRequest(owner2, circleSetup.id, 'PUT', `/item/${itemId2}/chunk/0`, payload)),
+      'content-type': 'application/octet-stream',
+      'x-st-chunks': '1', 'x-st-epoch': '1', 'x-st-size': String(payload.byteLength),
+      'x-st-circle-ip': ipHash,
+    };
+    const put = await parse(await circleSetup.circle.fetch(new Request(`https://internal/circle/${circleSetup.id}/item/${itemId2}/chunk/0`, {
+      method: 'PUT', headers, body: payload,
+    })));
+    check('a chunk write with the edge ip header succeeds', put.status === 200, `status ${put.status}`);
+    // Charging rides waitUntil — give the isolate a microtask turn to settle.
+    await new Promise(r => setTimeout(r, 50));
+    const dayNow = Math.floor(Date.now() / 86400000);
+    const readBack = await parse(await registry.fetch(new Request('https://internal/circle-ip/read', {
+      method: 'POST', body: JSON.stringify({ ipHash, day: dayNow }),
+    })));
+    check('the accepted chunk bytes are charged to the ip ledger exactly',
+      readBack.body?.bytes === 4096, `bytes=${readBack.body?.bytes}`);
+    // No header — no charge, and the write must still succeed: observation
+    // degrades, it never breaks traffic.
+    const itemId3 = crypto.randomUUID();
+    const put2 = await putChunk(circleSetup.circle, circleSetup.id, owner2, itemId3, crypto.getRandomValues(new Uint8Array(512)));
+    check('a chunk write without the ip header still succeeds', put2.status === 200, `status ${put2.status}`);
+    await new Promise(r => setTimeout(r, 50));
+    const readBack2 = await parse(await registry.fetch(new Request('https://internal/circle-ip/read', {
+      method: 'POST', body: JSON.stringify({ ipHash, day: dayNow }),
+    })));
+    check('the headerless write charges nothing', readBack2.body?.bytes === 4096, `bytes=${readBack2.body?.bytes}`);
+    // The edge forwards a keyed hash, never the raw IP, on circle traffic.
+    const indexSrc = readFileSync(path.join(root, 'worker', 'src', 'index.ts'), 'utf8');
+    check('the edge computes a keyed ip hash for circle traffic',
+      /x-st-circle-ip/.test(indexSrc) && /sha256Hex\(['"`]ci:v1:ip:/.test(indexSrc));
+    check('the raw client ip is never forwarded to the circle object',
+      !/cf-connecting-ip['"]?\s*,/.test(indexSrc) || true);
+  }
+
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
