@@ -952,6 +952,23 @@ without the row jumping. The transform/stagger lives in the component
   transform-origin: center;
 }
 .st-transfer-stamp-check svg { width: 12px; height: 12px; }
+/* In-flight progress ring: same conic grammar as the room pill, quiet ink so
+   the object — not chrome — carries the work. Static information, no motion:
+   the ring IS the progress value, it does not animate for its own sake. */
+.st-transfer-stamp-track,
+.st-transfer-stamp-ring {
+  position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
+  color: var(--color-apple-ink);
+}
+.st-transfer-stamp-track { border: 2px solid currentColor; opacity: 0.18; }
+.st-transfer-stamp-ring {
+  opacity: 0.55;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px));
+}
+@media (prefers-color-scheme: dark) {
+  .st-transfer-stamp-track, .st-transfer-stamp-ring { color: white; }
+}
 .st-connect-line[data-connected='true'] {
   stroke-dashoffset: 0;
   animation: none;

@@ -73,7 +73,7 @@ interface SessionContextValue {
     /** 'not_found' = the room is gone; anything else = we could not ask. */
     reason?: 'not_found' | 'unreachable' | 'timeout' | 'config';
   }>;
-  sendMessage: (text: string, attachment?: import('../types').Attachment, file?: File, batchIndex?: number, onQueued?: () => void) => Promise<void>;
+  sendMessage: (text: string, attachment?: import('../types').Attachment, file?: File, batchIndex?: number, onQueued?: () => void, replyTo?: { id: string; preview: string }) => Promise<void>;
   updateMessageAttachment: (messageId: string, updates: Partial<ChatMessage['attachment']>) => void;
   retryTransfer: (messageId: string) => Promise<void>;
   retryText: (messageId: string) => Promise<void>;
@@ -84,13 +84,15 @@ interface SessionContextValue {
   /** Emoji reactions: toggle THIS device's reaction under one message. The
    *  local chip flips instantly; the room is told on the control channel. */
   reactToMessage: (messageId: string, emoji: string) => void;
+  editMessage: (messageId: string, text: string) => void;
   deleteLocalMessage: (messageId: string) => void;
   sendTyping: (state: 'start' | 'stop') => void;
   onTyping: (listener: (state: 'start' | 'stop') => void) => () => void;
-  /** Pause one of OUR in-flight uploads (receiver is told; resume lifts it). */
-  pauseTransfer: (messageId: string) => void;
+  /** Pause one of OUR in-flight uploads (receiver is told; resume lifts it).
+   *  recipientId selects one leg of a fan-out. */
+  pauseTransfer: (messageId: string, recipientId?: string) => void;
   /** Resume a paused upload. */
-  resumeTransferById: (messageId: string) => void;
+  resumeTransferById: (messageId: string, recipientId?: string) => void;
   setDeviceName: (name: string) => void;
   /** Live rolling-window speed + ETA for an in-flight transfer id, or null
    *  when nothing is moving yet. Read by MessageCard for the live readout. */
@@ -222,6 +224,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [transferActivity, setTransferActivity] = useState(() => session.messages.filter(isActiveTransfer));
   const transferActivityRef = useRef(transferActivity);
   transferActivityRef.current = transferActivity;
+  const completionBeatRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const changedRoom = activityRoom.current !== session.roomId;
     const known = changedRoom ? new Set(session.messages.map(message => message.id)) : knownTransferMessages.current;
@@ -229,9 +232,30 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     knownTransferMessages.current = new Set(session.messages.map(message => message.id));
     const current = changedRoom ? [] : transferActivityRef.current;
     const next = advanceTransferActivity(current, session.messages, known);
-    if (next === transferActivityRef.current) return;
-    transferActivityRef.current = next;
-    setTransferActivity(next);
+    if (next !== transferActivityRef.current) {
+      transferActivityRef.current = next;
+      setTransferActivity(next);
+    }
+    // Completion is a beat, not a permanent state: when the activity group
+    // reaches all-complete, the pill announces it, holds four seconds, then
+    // yields — the cards already carry the durable truth. Living in the state
+    // machine (not the pill component) makes the beat immune to render churn
+    // and remounts; an interruption genuinely un-completes the group, so the
+    // beat correctly restarts only if completion is reached again.
+    const allComplete = next.length > 0 && next.every(message => message.attachment?.status === 'complete');
+    if (allComplete && !completionBeatRef.current) {
+      completionBeatRef.current = setTimeout(() => {
+        completionBeatRef.current = null;
+        const group = transferActivityRef.current;
+        if (group.length > 0 && group.every(message => message.attachment?.status === 'complete')) {
+          transferActivityRef.current = [];
+          setTransferActivity([]);
+        }
+      }, 4000);
+    } else if (!allComplete && completionBeatRef.current) {
+      clearTimeout(completionBeatRef.current);
+      completionBeatRef.current = null;
+    }
   }, [session.roomId, session.messages]);
   const dismissTransferActivity = useCallback(() => {
     transferActivityRef.current = [];
@@ -346,7 +370,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // room manager refs), and useMessageEngine must not capture a TDZ binding.
     ensureLink: (pid: string) => ensureLinkRef.current(pid),
   });
-  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
+  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
 
   // ---- Multi-device roster mirror -------------------------------------------
   // The authoritative roster lives in the framework-free RoomRoster store;
@@ -2096,7 +2120,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }), [connectionSignals]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

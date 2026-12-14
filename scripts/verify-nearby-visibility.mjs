@@ -207,6 +207,9 @@ check('the announce carries no GPU hint',
 check('the announce keeps the coarse display hints',
   !!announce && ['kind', 'browser', 'model'].every((k) => k in announce.payload));
 check('the server token is adopted', nearby.nearbyPresence.getSelfToken() === 'a'.repeat(32));
+check('the announce carries a rotating trusted-device recognition tag',
+  !!announce && /^[0-9a-f]{32}$/.test(announce.payload?.trust?.salt || '') && /^[A-Za-z0-9_-]{43}$/.test(announce.payload?.trust?.tag || ''),
+  announce ? JSON.stringify(announce.payload.trust || null) : 'no announce');
 
 // ── 3. the window closes by itself ─────────────────────────────────────────
 fakeNow = deadline + 1;
@@ -303,9 +306,9 @@ check('a connect event immediately after a successful announce does not duplicat
 nearby.nearbyPresence.stop(duplicateConnectSocket);
 
 // ── 6. a hidden observer still reconnects its presence socket ──────────────
-// Visibility Off must never announce, but it still needs the lobby socket for
-// the device list. `presence_withdraw` is the idempotent observer attach; if
-// that dial cannot answer, discovery must retry instead of staying empty.
+// Visibility Off must never announce. The only control closeout is the
+// idempotent withdraw: if that dial cannot answer, the client retries so a
+// possibly-written stale presence row dies instead of surviving to the TTL.
 store.clear();
 legacyStore.clear();
 const hiddenSocket = controlledSocket();
@@ -507,6 +510,40 @@ check('a successful answer acknowledgement resolves true', acceptedAck === true,
 nearby.nearbyPresence.stop(expirySocket);
 await new Promise((r) => setTimeout(r, 90));
 
+// Automatic pairing can deliver a request while the invitee's React tree is
+// still booting after reload. The frame is server-correlated and still open;
+// a later UI subscription must receive that pending request instead of the
+// inviter waiting for a timeout nobody can see.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const lateSocket = fakeSocket();
+nearby.nearbyPresence.attach(lateSocket, 'Late laptop');
+await new Promise((r) => setTimeout(r, 20));
+lateSocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Late phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: 'f'.repeat(32),
+  expiresIn: 30_000,
+});
+await new Promise((r) => setTimeout(r, 20));
+const replayedInvites = [];
+const unsubscribeReplayed = nearby.nearbyPresence.onInvitation((inv) => replayedInvites.push(inv));
+check('a still-open invitation is replayed to a listener that subscribes after boot',
+  replayedInvites.some((inv) => inv.from === otherToken && inv.nonce === 'f'.repeat(32)),
+  JSON.stringify(replayedInvites));
+unsubscribeReplayed();
+const lateAnswer = await nearby.nearbyPresence.answerInvite(otherToken, false, undefined, 'f'.repeat(32));
+const lateAnswerFrames = lateSocket.sent.filter((m) => m.event === 'presence_invite_result').length;
+const duplicateLateAnswer = await nearby.nearbyPresence.answerInvite(otherToken, false, undefined, 'f'.repeat(32));
+check('a consumed invitation cannot be answered twice locally',
+  lateAnswer === true && duplicateLateAnswer === false && lateSocket.sent.filter((m) => m.event === 'presence_invite_result').length === lateAnswerFrames,
+  JSON.stringify({ lateAnswer, duplicateLateAnswer, frames: lateSocket.sent.filter((m) => m.event === 'presence_invite_result').length }));
+nearby.nearbyPresence.stop(lateSocket);
+await new Promise((r) => setTimeout(r, 90));
+
 for (const [label, response, expected] of [
   ['server refusal', { success: false, error: 'Invitation expired or unknown.' }, false],
   ['transport unreachable', { success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." }, undefined],
@@ -514,6 +551,15 @@ for (const [label, response, expected] of [
   nearby.startVisibleFor();
   const answerSocket = replySocket(response);
   nearby.nearbyPresence.attach(answerSocket, 'Answer laptop');
+  await new Promise((r) => setTimeout(r, 20));
+  answerSocket.fire('presence_invitation', {
+    from: otherToken,
+    name: 'Answer phone',
+    kind: 'phone',
+    browser: 'Chrome',
+    nonce: 'c'.repeat(32),
+    expiresIn: 30_000,
+  });
   await new Promise((r) => setTimeout(r, 20));
   const ack = await nearby.nearbyPresence.answerInvite(otherToken, true, { roomId: '123e4567-e89b-42d3-a456-426614174000', secret: 'x'.repeat(32) }, 'c'.repeat(32));
   check(`an answer acknowledgement distinguishes ${label}`, ack === expected, String(ack));
@@ -603,6 +649,280 @@ unsubscribePreAckResults();
 nearby.nearbyPresence.stop(preAckSocket);
 await new Promise((r) => setTimeout(r, 90));
 
+// An automatic decline can beat the invitation acknowledgement on another
+// socket. The nonce is still exact server correlation: hold that early result
+// and apply it as soon as the acknowledgement reveals the nonce, never drop it.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const earlyResultSocket = inviteControlledSocket();
+nearby.nearbyPresence.attach(earlyResultSocket, 'Early result laptop');
+await new Promise((r) => setTimeout(r, 20));
+const earlyResultEvents = [];
+const unsubscribeEarlyResultEvents = nearby.nearbyPresence.onInviteResult((result) => earlyResultEvents.push(result));
+legacyStore.set('sharetext.recentDevices.v1', JSON.stringify([{ token: otherToken, name: 'Early phone', pairedAt: fakeNow, lastConnectedAt: fakeNow, trustKey: 'k'.repeat(88) }]));
+nearby.nearbyPresence.trustedMatches.set(otherToken, { key: 'k'.repeat(88), tag: 'x'.repeat(43) });
+const earlyResultInvite = nearby.nearbyPresence.invite(otherToken, 10_000, { automatic: true });
+await new Promise((r) => setTimeout(r, 20));
+earlyResultSocket.fire('presence_invite_result', {
+  accepted: false,
+  nonce: 'b'.repeat(32),
+  trust: { key: 'r'.repeat(88), proof: 'v'.repeat(88), untrusted: true },
+});
+earlyResultSocket.answerInvite({ success: true, nonce: 'b'.repeat(32), expiresIn: 30_000 });
+await earlyResultInvite;
+await new Promise((r) => setTimeout(r, 30));
+check('an answer that beats the invite acknowledgement still resolves the invitation',
+  earlyResultEvents.some((r) => r.deviceToken === otherToken && r.accepted === false),
+  JSON.stringify(earlyResultEvents));
+check('an early untrusted answer keeps its exact recovery reason',
+  earlyResultEvents.some((r) => r.deviceToken === otherToken && r.reason === 'untrusted'),
+  JSON.stringify(earlyResultEvents));
+unsubscribeEarlyResultEvents();
+nearby.nearbyPresence.stop(earlyResultSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// ── 13. hiding or dropping out closes an incoming request honestly ────────
+// Turning Nearby off is an answer, not a disappearing overlay: every request
+// already on the table is declined BEFORE the withdrawal, so the sender can
+// recover immediately instead of waiting for the server TTL. A transport drop
+// cannot send that answer, but it still closes local UI instead of leaving a
+// dead request accept-able until its local timer.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const hideInviteSocket = fakeSocket();
+nearby.nearbyPresence.attach(hideInviteSocket, 'Hidden invite laptop');
+await new Promise((r) => setTimeout(r, 20));
+hideInviteSocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Closing phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: 'c'.repeat(32),
+  expiresIn: 30_000,
+});
+const hiddenCloseouts = [];
+const unsubscribeHiddenCloseouts = nearby.nearbyPresence.onInvitationCancel((cancel) => hiddenCloseouts.push(cancel));
+nearby.stopVisible();
+nearby.nearbyPresence.stop(hideInviteSocket);
+nearby.nearbyPresence.attach(hideInviteSocket, 'Hidden invite laptop');
+await new Promise((r) => setTimeout(r, 30));
+const closeoutEvents = hideInviteSocket.sent.map((m) => m.event);
+const declineIndex = closeoutEvents.indexOf('presence_invite_result');
+const withdrawIndex = closeoutEvents.indexOf('presence_withdraw');
+const declineFrame = hideInviteSocket.sent[declineIndex];
+check('hiding declines an incoming invitation before withdrawing',
+  declineIndex !== -1 && withdrawIndex !== -1 && declineIndex < withdrawIndex &&
+  declineFrame?.payload?.to === otherToken && declineFrame?.payload?.accepted === false && declineFrame?.payload?.nonce === 'c'.repeat(32),
+  closeoutEvents.join(','));
+check('hiding closes the incoming invitation in local UI',
+  hiddenCloseouts.some((cancel) => cancel.from === otherToken && cancel.nonce === 'c'.repeat(32)),
+  JSON.stringify(hiddenCloseouts));
+unsubscribeHiddenCloseouts();
+nearby.nearbyPresence.stop(hideInviteSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// The server can still hold this device as present for a few milliseconds
+// after the person turns Nearby off. An invitation already in flight during
+// that closeout is a race, not consent: it must never surface or auto-accept.
+// The client answers it as a decline while the withdrawal catches up.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const hiddenRaceSocket = fakeSocket();
+nearby.nearbyPresence.attach(hiddenRaceSocket, 'Hidden race laptop');
+await new Promise((r) => setTimeout(r, 20));
+const hiddenRaceInvites = [];
+const unsubscribeHiddenRaceInvites = nearby.nearbyPresence.onInvitation((inv) => hiddenRaceInvites.push(inv));
+nearby.stopVisible();
+hiddenRaceSocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Racing phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: 'f'.repeat(32),
+  expiresIn: 30_000,
+});
+await new Promise((r) => setTimeout(r, 30));
+const hiddenRaceDecline = hiddenRaceSocket.sent.find((m) => m.event === 'presence_invite_result' && m.payload?.nonce === 'f'.repeat(32));
+check('an invitation racing the hidden closeout never reaches local UI',
+  hiddenRaceInvites.length === 0,
+  JSON.stringify(hiddenRaceInvites));
+check('an invitation racing the hidden closeout is declined with its exact nonce',
+  hiddenRaceDecline?.payload?.to === otherToken && hiddenRaceDecline?.payload?.accepted === false,
+  JSON.stringify({ sent: hiddenRaceSocket.sent.map((m) => `${m.event}:${m.payload?.nonce || ''}`), hiddenRaceDecline }));
+unsubscribeHiddenRaceInvites();
+nearby.nearbyPresence.stop(hiddenRaceSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// The first visible announce performs WebCrypto work before it is written.
+// Turning Nearby off in that same instant must not let the withdrawal jump
+// ahead on the ordered socket; if it did, the server would apply withdraw →
+// announce and leave the supposedly hidden device visible.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const orderSocket = controlledSocket();
+nearby.nearbyPresence.attach(orderSocket, 'Ordering laptop');
+nearby.stopVisible();
+nearby.nearbyPresence.stop(orderSocket);
+nearby.nearbyPresence.attach(orderSocket, 'Ordering laptop');
+await new Promise((r) => setTimeout(r, 20));
+orderSocket.answerAnnounce({ success: true, token: selfToken });
+await new Promise((r) => setTimeout(r, 40));
+const orderedEvents = orderSocket.sent.map((m) => m.event);
+check('a hidden closeout cannot overtake the announce it is closing',
+  orderedEvents.indexOf('presence_announce') !== -1 && orderedEvents.indexOf('presence_withdraw') !== -1 &&
+  orderedEvents.indexOf('presence_announce') < orderedEvents.indexOf('presence_withdraw'),
+  orderedEvents.join(','));
+nearby.nearbyPresence.stop(orderSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// Automatic expiry is the same privacy decision as the Off control. If a
+// request is still open when the ten-minute window ends, the invitee must
+// decline it before the withdrawal instead of leaving a dead overlay behind.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor(120);
+const expiryCloseoutSocket = fakeSocket();
+nearby.nearbyPresence.attach(expiryCloseoutSocket, 'Expiry closeout laptop');
+await new Promise((r) => setTimeout(r, 20));
+expiryCloseoutSocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Expiring phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: '0'.repeat(32),
+  expiresIn: 30_000,
+});
+const expiryCloseouts = [];
+const unsubscribeExpiryCloseouts = nearby.nearbyPresence.onInvitationCancel((cancel) => expiryCloseouts.push(cancel));
+await new Promise((r) => setTimeout(r, 500));
+const expiryEvents = expiryCloseoutSocket.sent.map((m) => m.event);
+const expiryDeclineIndex = expiryEvents.indexOf('presence_invite_result');
+const expiryWithdrawIndex = expiryEvents.indexOf('presence_withdraw');
+const expiryDecline = expiryCloseoutSocket.sent[expiryDeclineIndex];
+check('automatic expiry declines an open invitation before withdrawing',
+  expiryDeclineIndex !== -1 && expiryWithdrawIndex !== -1 && expiryDeclineIndex < expiryWithdrawIndex &&
+  expiryDecline?.payload?.to === otherToken && expiryDecline?.payload?.accepted === false && expiryDecline?.payload?.nonce === '0'.repeat(32),
+  expiryEvents.join(','));
+check('automatic expiry closes the incoming invitation in local UI',
+  expiryCloseouts.some((cancel) => cancel.from === otherToken && cancel.nonce === '0'.repeat(32)),
+  JSON.stringify(expiryCloseouts));
+unsubscribeExpiryCloseouts();
+nearby.nearbyPresence.stop(expiryCloseoutSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// Trust metadata makes decline construction asynchronous. Hiding must still
+// finish those exact answers before the withdraw frame: ordering, not hope,
+// is what makes the closeout intelligible to the sender.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const hideTrustedSocket = fakeSocket();
+nearby.nearbyPresence.attach(hideTrustedSocket, 'Trusted hiding laptop');
+await new Promise((r) => setTimeout(r, 20));
+hideTrustedSocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Trusted closing phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: 'e'.repeat(32),
+  expiresIn: 30_000,
+  trust: { key: 'k'.repeat(88), challenge: '4'.repeat(32) },
+});
+await new Promise((r) => setTimeout(r, 20));
+nearby.stopVisible();
+nearby.nearbyPresence.stop(hideTrustedSocket);
+nearby.nearbyPresence.attach(hideTrustedSocket, 'Trusted hiding laptop');
+await new Promise((r) => setTimeout(r, 40));
+const trustedCloseoutEvents = hideTrustedSocket.sent.map((m) => m.event);
+const trustedDeclineIndex = trustedCloseoutEvents.indexOf('presence_invite_result');
+const trustedWithdrawIndex = trustedCloseoutEvents.indexOf('presence_withdraw');
+const trustedDecline = hideTrustedSocket.sent[trustedDeclineIndex];
+check('hiding completes a trust-carrying decline before withdrawing',
+  trustedDeclineIndex !== -1 && trustedWithdrawIndex !== -1 && trustedDeclineIndex < trustedWithdrawIndex &&
+  trustedDecline?.payload?.nonce === 'e'.repeat(32) && typeof trustedDecline?.payload?.trust?.proof === 'string',
+  JSON.stringify({ events: trustedCloseoutEvents, decline: trustedDecline?.payload }));
+nearby.nearbyPresence.stop(hideTrustedSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+// Accepting is also asynchronous because the answer carries a fresh ECDSA
+// proof. A room transition withdraws presence 80ms later; that control frame
+// must wait for the already-initiated answer emission. Otherwise withdrawal
+// cleanup can burn the invitation first and strand the invitee in a room the
+// inviter was told had declined.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const acceptRaceSocket = fakeSocket();
+nearby.nearbyPresence.attach(acceptRaceSocket, 'Accept race laptop');
+await new Promise((r) => setTimeout(r, 20));
+acceptRaceSocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Accept race phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: 'a'.repeat(32),
+  expiresIn: 30_000,
+  trust: { key: 'k'.repeat(88), challenge: '5'.repeat(32) },
+});
+await new Promise((r) => setTimeout(r, 20));
+const realSign = crypto.subtle.sign.bind(crypto.subtle);
+let releaseSign = null;
+let gateOpen = false;
+crypto.subtle.sign = (...args) => new Promise((resolve, reject) => {
+  releaseSign = () => {
+    gateOpen = true;
+    realSign(...args).then(resolve, reject);
+  };
+});
+const answerPromise = nearby.nearbyPresence.answerInvite(otherToken, true, { roomId: 'accept-race', secret: 'accept-secret' }, 'a'.repeat(32));
+await new Promise((r) => setTimeout(r, 10));
+nearby.nearbyPresence.stop(acceptRaceSocket);
+await new Promise((r) => setTimeout(r, 130));
+const eventsBeforeSignRelease = acceptRaceSocket.sent.map((m) => m.event);
+check('a withdrawal waits for an answer whose signature is still being made',
+  !eventsBeforeSignRelease.includes('presence_withdraw'),
+  eventsBeforeSignRelease.join(','));
+if (releaseSign) releaseSign();
+crypto.subtle.sign = realSign;
+await answerPromise;
+await new Promise((r) => setTimeout(r, 30));
+const raceEvents = acceptRaceSocket.sent.map((m) => m.event);
+check('an accepted answer is emitted before the room-presence withdrawal',
+  raceEvents.indexOf('presence_invite_result') !== -1 && raceEvents.indexOf('presence_withdraw') !== -1 &&
+  raceEvents.indexOf('presence_invite_result') < raceEvents.indexOf('presence_withdraw') && gateOpen,
+  raceEvents.join(','));
+nearby.nearbyPresence.stop(acceptRaceSocket);
+await new Promise((r) => setTimeout(r, 90));
+
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const dropInviteSocket = fakeSocket();
+nearby.nearbyPresence.attach(dropInviteSocket, 'Dropped invite laptop');
+await new Promise((r) => setTimeout(r, 20));
+dropInviteSocket.fire('presence_invitation', {
+  from: otherToken,
+  name: 'Dropped phone',
+  kind: 'phone',
+  browser: 'Chrome',
+  nonce: 'd'.repeat(32),
+  expiresIn: 30_000,
+});
+const dropCloseouts = [];
+const unsubscribeDropCloseouts = nearby.nearbyPresence.onInvitationCancel((cancel) => dropCloseouts.push(cancel));
+dropInviteSocket.fire('disconnect', 'transport close');
+await new Promise((r) => setTimeout(r, 20));
+check('a dropped connection closes the incoming invitation in local UI',
+  dropCloseouts.some((cancel) => cancel.from === otherToken && cancel.nonce === 'd'.repeat(32)),
+  JSON.stringify(dropCloseouts));
+unsubscribeDropCloseouts();
+nearby.nearbyPresence.stop(dropInviteSocket);
+await new Promise((r) => setTimeout(r, 90));
+
 // ── 7. token rotation between sessions ─────────────────────────────────────
 store.clear();
 legacyStore.clear();
@@ -632,6 +952,180 @@ nearby.startVisibleFor();
 const afterExpiryId = nearby.getOrCreateDeviceId();
 check('a window started after expiry is a new presence id', afterExpiryId !== secondId,
   `${secondId.slice(0, 8)}… → ${afterExpiryId.slice(0, 8)}…`);
+
+// ── trusted-device cryptography: positive proof and negative controls ─────
+// The browser regression proves the product flow. These controls prove the
+// cryptographic boundary itself: copied recognition tags are ambiguous, a
+// proof bound to the wrong token is not trusted, and an answer proof is bound
+// to the exact server nonce.
+const identityA = await nearby.getNearbyIdentity();
+legacyStore.delete('sharetext.nearbyIdentity.v1');
+const nearbyB = await import(pathToFileURL(path.join(tmp, 'nearby.js')).href + '?trust-peer=' + realNow());
+const identityB = await nearbyB.getNearbyIdentity();
+check('trust regression fixture creates two distinct device keys',
+  !!identityA && !!identityB && identityA.publicKey !== identityB.publicKey);
+if (identityA && identityB) {
+  const tokenA2 = 'a'.repeat(32);
+  const tokenB2 = 'e'.repeat(32);
+  const salt = '1'.repeat(32);
+  const nonce = '2'.repeat(32);
+  const tagB = await nearbyB.trustTagForKey(identityB.publicKey, salt);
+  const matched = await nearbyB.matchTrustedAnnouncements(
+    [{ id: tokenB2, trust: { salt, tag: tagB } }],
+    [{ trustKey: identityB.publicKey }],
+  );
+  check('a remembered key recognizes exactly the rotating tag', matched.get(tokenB2)?.key === identityB.publicKey);
+  const duplicated = await nearbyB.matchTrustedAnnouncements(
+    [{ id: tokenB2, trust: { salt, tag: tagB } }, { id: 'f'.repeat(32), trust: { salt, tag: tagB } }],
+    [{ trustKey: identityB.publicKey }],
+  );
+  check('a copied duplicated tag is ambiguous and matches nothing', duplicated.size === 0);
+
+  const firstInvite = await nearby.createInviteTrust({
+    inviterToken: tokenA2,
+    inviteeToken: tokenB2,
+  });
+  check('a first manual invitation proves possession of its presented key', typeof firstInvite?.proof === 'string',
+    JSON.stringify(firstInvite));
+  const firstManualInvite = firstInvite && await nearbyB.validateInviteTrust({
+    wire: firstInvite,
+    inviterToken: tokenA2,
+    inviteeToken: tokenB2,
+    ownTag: tagB,
+    recents: [],
+  });
+  check('a valid first manual proof may be anchored after human approval',
+    firstManualInvite?.trusted === false && firstManualInvite?.rememberKey === true,
+    JSON.stringify(firstManualInvite));
+  const prooflessFirstInvite = firstInvite ? { ...firstInvite } : null;
+  if (prooflessFirstInvite) delete prooflessFirstInvite.proof;
+  const prooflessManualInvite = prooflessFirstInvite && await nearbyB.validateInviteTrust({
+    wire: prooflessFirstInvite,
+    inviterToken: tokenA2,
+    inviteeToken: tokenB2,
+    ownTag: tagB,
+    recents: [],
+  });
+  check('a proofless key never re-anchors remembered trust', prooflessManualInvite?.rememberKey === false,
+    JSON.stringify(prooflessManualInvite));
+
+  const invite = await nearby.createInviteTrust({
+    inviterToken: tokenA2,
+    inviteeToken: tokenB2,
+    inviteeKey: identityB.publicKey,
+    peerTag: tagB,
+  });
+  const validInvite = invite && await nearbyB.validateInviteTrust({
+    wire: invite,
+    inviterToken: tokenA2,
+    inviteeToken: tokenB2,
+    ownTag: tagB,
+    recents: [{ trustKey: identityA.publicKey }],
+  });
+  check('a valid inviter proof is trusted', validInvite?.trusted === true);
+  const wrongTokenInvite = invite && await nearbyB.validateInviteTrust({
+    wire: invite,
+    inviterToken: '9'.repeat(32),
+    inviteeToken: tokenB2,
+    ownTag: tagB,
+    recents: [{ trustKey: identityA.publicKey }],
+  });
+  check('the same proof is rejected for a different rotating token', wrongTokenInvite?.trusted === false);
+  check('a cryptographically invalid proof never re-anchors a remembered key', wrongTokenInvite?.rememberKey === false,
+    JSON.stringify(wrongTokenInvite));
+  const unknownManualInvite = invite && await nearbyB.validateInviteTrust({
+    wire: invite,
+    inviterToken: tokenA2,
+    inviteeToken: tokenB2,
+    ownTag: tagB,
+    recents: [],
+  });
+  check('a manual invitation may re-anchor an unverified replacement key',
+    unknownManualInvite?.trusted === false && unknownManualInvite?.rememberKey === true,
+    JSON.stringify(unknownManualInvite));
+
+  // An automatic recovery attempt is machine-to-machine only. If its proof
+  // cannot be verified, it must decline itself before any consent prompt or
+  // room exists; the inviter can then recover through an explicitly manual retry.
+  legacyStore.delete('sharetext.recentDevices.v1');
+  store.clear();
+  nearby.startVisibleFor();
+  const autoSocket = fakeSocket();
+  nearby.nearbyPresence.attach(autoSocket, 'Automatic recovery laptop');
+  await new Promise((r) => setTimeout(r, 20));
+  const automaticWire = await nearbyB.createInviteTrust({
+    inviterToken: otherToken,
+    inviteeToken: 'a'.repeat(32),
+    inviteeKey: identityA.publicKey,
+    peerTag: 'x'.repeat(43),
+  });
+  automaticWire.automatic = true;
+  const automaticIncoming = [];
+  const unsubscribeAutomaticIncoming = nearby.nearbyPresence.onInvitation((inv) => automaticIncoming.push(inv));
+  autoSocket.fire('presence_invitation', {
+    from: otherToken,
+    name: 'Recovered phone',
+    kind: 'phone',
+    browser: 'Chrome',
+    nonce: 'f'.repeat(32),
+    expiresIn: 30_000,
+    trust: automaticWire,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const automaticDecline = autoSocket.sent.find((m) => m.event === 'presence_invite_result' && m.payload?.nonce === 'f'.repeat(32));
+  check('an unverifiable automatic invitation never reaches the consent UI', automaticIncoming.length === 0, JSON.stringify(automaticIncoming));
+  check('an unverifiable automatic invitation declines itself before room creation',
+    automaticDecline?.payload?.accepted === false && automaticDecline?.payload?.trust?.untrusted === true,
+    JSON.stringify(automaticDecline));
+  unsubscribeAutomaticIncoming();
+  nearby.nearbyPresence.stop(autoSocket);
+  await new Promise((r) => setTimeout(r, 90));
+
+  const answer = invite && await nearbyB.createAnswerTrust({
+    invite,
+    nonce,
+    inviterToken: tokenA2,
+    inviteeToken: tokenB2,
+  });
+  check('a valid answer proof verifies for the inviter',
+    !!answer && await nearby.validateAnswerTrust({
+      invite,
+      result: answer,
+      nonce,
+      inviterToken: tokenA2,
+      inviteeToken: tokenB2,
+      expectedInviteeKey: identityB.publicKey,
+    }));
+  check('the same answer proof is rejected for a different server nonce',
+    !!answer && !(await nearby.validateAnswerTrust({
+      invite,
+      result: answer,
+      nonce: '3'.repeat(32),
+      inviterToken: tokenA2,
+      inviteeToken: tokenB2,
+      expectedInviteeKey: identityB.publicKey,
+    })));
+}
+
+// Forgetting a remembered device is an immediate revocation decision. Even
+// if its live row was recognized before the forget, a later automatic attempt
+// must re-read local memory instead of using the stale recognition hint.
+store.clear();
+legacyStore.clear();
+nearby.startVisibleFor();
+const forgottenSocket = fakeSocket();
+nearby.nearbyPresence.attach(forgottenSocket, 'Forgetting laptop');
+await new Promise((r) => setTimeout(r, 20));
+legacyStore.set('sharetext.recentDevices.v1', JSON.stringify([{ token: otherToken, name: 'Forgotten phone', pairedAt: fakeNow, lastConnectedAt: fakeNow, trustKey: 'k'.repeat(88) }]));
+nearby.nearbyPresence.trustedMatches.set(otherToken, { key: 'k'.repeat(88), tag: 'x'.repeat(43) });
+legacyStore.delete('sharetext.recentDevices.v1');
+const forgottenInvite = nearby.nearbyPresence.invite(otherToken, 10_000, { automatic: true });
+const forgottenDelivered = await forgottenInvite;
+check('a forgotten trusted key cannot authorize a later automatic invite',
+  forgottenDelivered === false && !forgottenSocket.sent.some((m) => m.event === 'presence_invite'),
+  JSON.stringify({ forgottenDelivered, sent: forgottenSocket.sent.map((m) => m.event) }));
+nearby.nearbyPresence.stop(forgottenSocket);
+await new Promise((r) => setTimeout(r, 90));
 
 Date.now = realNow;
 console.log(`\n${passed}/${passed + failed} checks passed`);

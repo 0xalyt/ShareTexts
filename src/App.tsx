@@ -5,8 +5,10 @@
 
 import React, { useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 import { useSession } from './lib/SessionContext';
-import { RoomWorkspaceProvider } from './lib/RoomWorkspace';
+import { RoomWorkspaceProvider, useRoomWorkspace } from './lib/RoomWorkspace';
 import { I18nProvider, useI18n } from './lib/i18n';
+import { navigateInApp, onInAppLinkClick } from './lib/navigation';
+import { updateRoomBadge } from './lib/roomBadge';
 // Gravity UI icons aliased onto the names this file already uses.
 import { X as X, ArrowLeft, SquareArrowOutUpRight as DoorOpen } from 'lucide-react';
 import { ShareTextsLogo } from './components/ShareTextsLogo';
@@ -30,6 +32,7 @@ const About = lazy(() => import('./views/About').then(m => ({ default: m.About }
 const Changelog = lazy(() => loadChangelog().then(m => ({ default: m.Changelog })));
 const Legal = lazy(() => import('./views/Legal').then(m => ({ default: m.Legal })));
 const SpaceView = lazy(() => import('./views/SpaceView').then(m => ({ default: m.SpaceView })));
+const GlobalTransferPill = lazy(() => import('./components/GlobalTransferPill').then(m => ({ default: m.GlobalTransferPill })));
 
 export function prepareReadingRoute(pathname: string) {
   if (pathname === '/docs') return loadDocs();
@@ -244,26 +247,65 @@ const ErrorBoundary = class extends (React.Component as any) {
 function AppContent() {
   const { t } = useI18n();
   const { session, leaveView } = useSession();
+  const { rooms, activeId, selectRoom } = useRoomWorkspace();
   // The routes below read window.location at render time, so the router only
   // knows the world changed when SOMETHING re-renders it. Two signals mean
   // "the URL moved": the browser's own back/forward (popstate — previously a
   // dead key in this app: the bar changed, nothing answered) and the app's
-  // own in-place handoffs ('st:navigate' — the space sheets push the deep
-  // link onto history and ask for a render instead of paying a full reload,
-  // which is what tore down the painted landing and blanked the screen for
-  // a second). In-place is only ever a render: the lazy chunks are already
-  // warm wherever the handoff starts, so the next surface paints in the
-  // same frame instead of after a fresh boot.
+  // own in-place handoffs ('st:navigate' — used by space sheets and same-origin
+  // in-app links so RoomWorkspaceProvider stays mounted and live transfers
+  // keep running while the user moves around the app).
   const [, setNavTick] = useState(0);
   useEffect(() => {
     const rerender = () => setNavTick(tick => tick + 1);
     window.addEventListener('popstate', rerender);
     window.addEventListener('st:navigate', rerender);
+    document.addEventListener('click', onInAppLinkClick);
     return () => {
       window.removeEventListener('popstate', rerender);
       window.removeEventListener('st:navigate', rerender);
+      document.removeEventListener('click', onInAppLinkClick);
     };
   }, []);
+
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const isRoomRoute = pathname === '/' || pathname.startsWith('/s/') || /^\/space\/(create|join)\/?$/i.test(pathname);
+  // WorkspaceRoom carries no `active` property: activeness is the activeId
+  // comparison. (A `.active` lookup here once read `undefined` on every room,
+  // so the on-screen room fed the off-screen pill and two pills truthfully
+  // reported the same transfer at once.)
+  const activeRoom = rooms.find(room => room.id === activeId);
+  const transferRoom = (activeRoom?.transfer ? activeRoom : null) ?? rooms.find(room => (room.transfer?.pending ?? 0) > 0) ?? null;
+  const offRoomTransferRoom = isRoomRoute
+    ? rooms.find(room => room.id !== activeId && (room.transfer?.pending ?? 0) > 0) ?? null
+    : transferRoom;
+
+  // Keep the browser tab title/favicon reflecting an active transfer even
+  // while SingleScreenApp is unmounted on /docs, /about, /space, etc.
+  useEffect(() => {
+    if (isRoomRoute) return;
+    updateRoomBadge({
+      inRoomView: false,
+      connected: transferRoom ? transferRoom.connectionState === 'live' : false,
+      connecting: transferRoom ? transferRoom.connectionState !== 'live' && transferRoom.connectionState !== 'offline-terminal' && transferRoom.connectionState !== 'idle' : false,
+      partnerName: null,
+      unread: 0,
+      transfer: transferRoom?.transfer ?? null,
+    });
+  }, [isRoomRoute, pathname, transferRoom]);
+
+  const floatingTransferPill = offRoomTransferRoom?.transfer ? (
+    <Suspense fallback={null}>
+      <GlobalTransferPill
+        transfer={offRoomTransferRoom.transfer}
+        roomLabel={offRoomTransferRoom.label || t('room.title')}
+        onReturn={() => {
+          selectRoom(offRoomTransferRoom.id);
+          if (!isRoomRoute || pathname !== '/') navigateInApp('/');
+        }}
+      />
+    </Suspense>
+  ) : null;
   // When a room ends (closed, expired, or the peer hung up), the user goes
   // STRAIGHT back to the landing page — no "session ended" screen. The
   // reason surfaces as a small toast instead. Captured in state first: the
@@ -280,57 +322,40 @@ function AppContent() {
     }
   }, [session.closedReason, leaveView]);
 
-  if (typeof window !== 'undefined' && window.location.pathname === '/docs') {
-    return <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton wide /></SkeletonGate>}><Docs /></Suspense>;
-  }
-
-  // Temporary Space entry points (F21): the code IS the invitation, so
-  // /space/create and /space/join must land somewhere real — the app with
-  // the matching sheet open (join pre-filled from ?code=, as QR scans are).
-  if (typeof window !== 'undefined') {
-    const sm = window.location.pathname.match(/^\/space\/(create|join)\/?$/i);
-    if (sm) {
-      const kind = sm[1].toLowerCase() as 'create' | 'join';
-      const code = new URLSearchParams(window.location.search).get('code') || undefined;
-      return <SingleScreenApp initialSpaceSheet={kind} initialSpaceCode={code} />;
-    }
-  }
-
-  // Temporary Space (F14): /space/<uuid>#k=<token> — the access token rides
-  // in the URL FRAGMENT so it never reaches server logs or Referer headers.
-  if (typeof window !== 'undefined') {
-    const m = window.location.pathname.match(/^\/space\/([0-9a-f-]{36})$/i);
-    if (m) {
-      const frag = window.location.hash.replace(/^#/, '');
-      const km = frag.match(/^k=([A-Za-z0-9_-]+)$/);
-      return (
-        <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}>
-          <SpaceView spaceId={m[1].toLowerCase()} token={km ? km[1] : ''} />
-        </Suspense>
-      );
-    }
-  }
-
-  if (typeof window !== 'undefined' && window.location.pathname === '/privacy') {
-    return <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><Legal page="privacy" /></Suspense>;
-  }
-
-  if (typeof window !== 'undefined' && window.location.pathname === '/terms') {
-    return <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><Legal page="terms" /></Suspense>;
-  }
-
-  if (typeof window !== 'undefined' && window.location.pathname === '/about') {
-    return <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><About /></Suspense>;
-  }
-
-  if (typeof window !== 'undefined' && window.location.pathname === '/changelog') {
-    return <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><Changelog /></Suspense>;
-  }
-
-  if (typeof window !== 'undefined' && window.location.pathname !== '/' && !window.location.pathname.startsWith('/s/')) {
+  let content: React.ReactNode;
+  if (typeof window !== 'undefined' && pathname === '/docs') {
+    content = <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton wide /></SkeletonGate>}><Docs /></Suspense>;
+  } else if (typeof window !== 'undefined' && /^\/space\/(create|join)\/?$/i.test(pathname)) {
+    // Temporary Space entry points (F21): the code IS the invitation, so
+    // /space/create and /space/join must land somewhere real — the app with
+    // the matching sheet open (join pre-filled from ?code=, as QR scans are).
+    const sm = pathname.match(/^\/space\/(create|join)\/?$/i)!;
+    const kind = sm[1].toLowerCase() as 'create' | 'join';
+    const code = new URLSearchParams(window.location.search).get('code') || undefined;
+    content = <SingleScreenApp initialSpaceSheet={kind} initialSpaceCode={code} />;
+  } else if (typeof window !== 'undefined' && /^\/space\/([0-9a-f-]{36})$/i.test(pathname)) {
+    // Temporary Space (F14): /space/<uuid>#k=<token> — the access token rides
+    // in the URL FRAGMENT so it never reaches server logs or Referer headers.
+    const m = pathname.match(/^\/space\/([0-9a-f-]{36})$/i)!;
+    const frag = window.location.hash.replace(/^#/, '');
+    const km = frag.match(/^k=([A-Za-z0-9_-]+)$/);
+    content = (
+      <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}>
+        <SpaceView spaceId={m[1].toLowerCase()} token={km ? km[1] : ''} />
+      </Suspense>
+    );
+  } else if (typeof window !== 'undefined' && pathname === '/privacy') {
+    content = <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><Legal page="privacy" /></Suspense>;
+  } else if (typeof window !== 'undefined' && pathname === '/terms') {
+    content = <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><Legal page="terms" /></Suspense>;
+  } else if (typeof window !== 'undefined' && pathname === '/about') {
+    content = <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><About /></Suspense>;
+  } else if (typeof window !== 'undefined' && pathname === '/changelog') {
+    content = <Suspense fallback={<SkeletonGate min="100dvh" delay={300}><RouteSkeleton /></SkeletonGate>}><Changelog /></Suspense>;
+  } else if (typeof window !== 'undefined' && pathname !== '/' && !pathname.startsWith('/s/')) {
     // The 404 is a DESIGNED screen, not a dead end: brand, honest state,
     // and both ways forward (home primary, docs secondary).
-    return (
+    content = (
       <div className="min-h-dvh flex flex-col bg-apple-canvas dark:bg-night-900">
         {/* The same header the rest of the non-room screens use, so a dead
             link still feels like the product. */}
@@ -351,7 +376,7 @@ function AppContent() {
           <h1 className="st-display text-[34px] text-apple-ink dark:text-white mb-2.5">{t('app.404.title')}</h1>
           <p className="text-[16px] text-apple-ink-muted dark:text-white/60 max-w-sm mb-8 leading-relaxed">{t('app.404.body')}</p>
           <div className="flex items-center gap-3 flex-wrap justify-center">
-            <TactileButton onClick={() => { window.location.href = '/'; }} variant="primary" size="lg">{t('app.404.cta')}</TactileButton>
+            <TactileButton onClick={() => navigateInApp('/')} variant="primary" size="lg">{t('app.404.cta')}</TactileButton>
             <TactileButton href="/docs" variant="secondary" size="lg">{t('nav.docs')}</TactileButton>
           </div>
         </main>
@@ -360,13 +385,20 @@ function AppContent() {
         </footer>
       </div>
     );
+  } else {
+    content = (
+      <>
+        <SingleScreenApp />
+        <InstallNudge />
+        {disconnectToast && <DisconnectToast reason={disconnectToast} onDone={() => setDisconnectToast(null)} />}
+      </>
+    );
   }
 
   return (
     <>
-      <SingleScreenApp />
-      <InstallNudge />
-      {disconnectToast && <DisconnectToast reason={disconnectToast} onDone={() => setDisconnectToast(null)} />}
+      {content}
+      {floatingTransferPill}
     </>
   );
 }

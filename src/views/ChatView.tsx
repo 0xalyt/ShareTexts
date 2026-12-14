@@ -11,6 +11,7 @@ import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
 import { RoomRail } from '../components/RoomRail';
 import { currentDeviceKind } from '../lib/deviceKind';
+import { MAX_TEXT_BYTES } from '../lib/transferShared';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
 import { OfflineBanner } from '../components/AnnouncementBar';
@@ -47,7 +48,8 @@ import { SettingsOverlay } from '../components/SettingsOverlay';
 import { OverlaySheet } from '../components/OverlaySheet';
 import { Settings as SettingsIcon } from 'lucide-react';
 import { generateTOTP, getTOTPRemainingSeconds } from '../lib/totp';
-import { clearDraft } from '../lib/draftStore';
+import { clearDraft, discardDraftArchives, type DraftAttachment } from '../lib/draftStore';
+import { discardDraftArchive } from '../lib/fileArchive';
 import { useRoomDraft } from '../lib/useRoomDraft';
 import { messageInDeviceTab, roomDraftKey } from '../lib/roomTabs';
 import { DeviceTabs } from '../components/DeviceTabs';
@@ -102,7 +104,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // lands later still speaks the CURRENT language.
   const tRef = useRef(t);
   tRef.current = t;
-  const { session, roomConnection, connectionForTargets, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
+  const { session, roomConnection, connectionForTargets, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, pauseTransfer, resumeTransferById, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
   // A receive is not complete when an attachment tile first appears: the
   // bytes still have to land. Text is complete on arrival; files count only
@@ -158,6 +160,20 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     if (clean) setDeviceName(clean);
     setEditingName(false);
   };
+  // Completion notifications: the listener is lazy and module-singleton; the
+  // latest `t` wins so a language switch rewrites future notifications. The
+  // receiver-side wire never learns file names, so the listener resolves them
+  // here — through a render-time ref, never a stale closure.
+  const notifyMessagesRef = useRef(session.messages);
+  notifyMessagesRef.current = session.messages;
+  useEffect(() => {
+    const resolveName = (transferId: string | undefined) => transferId
+      ? notifyMessagesRef.current.find(message => message.attachment?.id === transferId)?.attachment?.name
+      : undefined;
+    void import('../lib/transferNotify')
+      .then(({ initTransferNotifications }) => initTransferNotifications(t, resolveName))
+      .catch(() => undefined);
+  }, [t]);
   useEffect(() => {
     const pasteShortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'v' || hasOpenLayer()) return;
@@ -280,6 +296,18 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Composer textarea — auto-grows as the user types (rows=1 + height sync),
   // capped at 30vh so long messages scroll instead of eating the screen.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [replyDraft, setReplyDraft] = useState<{ id: string; preview: string } | null>(null);
+  useEffect(() => {
+    const onReplyRequest = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; preview: string }>).detail;
+      if (d?.id) {
+        setReplyDraft(d);
+        textareaRef.current?.focus({ preventScroll: true });
+      }
+    };
+    window.addEventListener('sharetexts:reply-message', onReplyRequest);
+    return () => window.removeEventListener('sharetexts:reply-message', onReplyRequest);
+  }, []);
   const closeFormatting = useCallback(() => {
     setShowFormat(false);
     textareaRef.current?.focus({ preventScroll: true });
@@ -615,7 +643,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               ? tr('xfer.sentAll', { count: targetIds.length })
               : tr('xfer.sentShort'));
         } else if (status === 'failed') arrivals.push(tr('chat.couldNotSend'));
-        else if (status === 'cancelled') arrivals.push(tr('chat.transferCancelled'));
+        else if (status === 'cancelled') {
+          const expired = message.attachment.note === 'offer-expired' || message.attachment.recipients?.some(recipient => recipient.error === 'offer-expired');
+          const declined = message.attachment.note === 'offer-declined' || message.attachment.recipients?.some(recipient => recipient.error === 'offer-declined');
+          arrivals.push(tr(expired ? 'status.offerExpired.sender' : declined ? 'status.offerDeclined' : 'chat.transferCancelled'));
+        }
         continue;
       }
       const name = message.senderDeviceName || session.partnerName;
@@ -624,7 +656,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         const item = file.type === 'image' ? tr('chat.photoReceived') : file.type === 'video' ? tr('chat.videoReceived') : file.type === 'audio' ? tr('chat.audioReceived') : tr('chat.fileReceived', { name: file.name });
         arrivals.push(name ? tr('chat.receivedFrom', { item, name }) : item);
       } else if (status === 'failed') arrivals.push(tr('chat.couldNotSend'));
-      else if (status === 'cancelled') arrivals.push(tr('chat.transferCancelled'));
+      else if (status === 'cancelled') arrivals.push(tr(message.attachment?.note === 'offer-expired' ? 'status.offerExpired.receiver' : message.attachment?.note === 'offer-declined' ? 'status.offerDeclined' : 'chat.transferCancelled'));
       else if (status === 'text') arrivals.push(name ? tr('chat.messageFrom', { name }) : tr('chat.messageReceived'));
     }
     if (arrivals.length) setAnnouncement(arrivals.join(' '));
@@ -750,7 +782,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Drop-to-send handoff: files dropped on the idle home screen were parked
   // here by SingleScreenApp right before the room was created. Consume once,
   // staged as attachments the moment the composer exists.
-  const addFiles = useCallback((files: FileList | File[], type: 'image' | 'file' | 'video' | 'audio') => {
+  const addFiles = useCallback((files: FileList | File[], type: 'image' | 'file' | 'video' | 'audio', archiveStorageId?: string) => {
     const list = Array.from(files);
     if (list.length === 0) return;
     setComposerTouched(true);
@@ -759,7 +791,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       setErrorMsg(t('attach.max', { max: MAX_ATTACHMENTS }));
       return;
     }
-    const accepted: (Attachment & { file: File })[] = [];
+    const accepted: DraftAttachment[] = [];
     let notice: string | null = null;
     for (const file of list) {
       if (accepted.length >= roomLeft) {
@@ -792,6 +824,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         size: file.size,
         mimeType: file.type,
         file,
+        ...(archiveStorageId && { archiveStorageId }),
         status: 'draft'
       });
     }
@@ -801,6 +834,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       setShowAttachmentMenu(false);
     }
   }, [attachments.length, t]);
+
+  const folderIntake = useRef({ addFiles, draftKey, slots: 0 });
+  folderIntake.current = { addFiles, draftKey, slots: draftReady ? MAX_ATTACHMENTS - attachments.length : 0 };
 
   /** The folder picker is only an intake. This function turns its file list
    *  into the pre-generation report; archive bytes are not read here. */
@@ -893,27 +929,44 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const confirmFolderArchive = useCallback(async () => {
     const job = folderJob;
     if (!job?.session || job.phase !== 'review' || folderBuildRunningRef.current) return;
+    if (folderIntake.current.slots <= 0) {
+      setErrorMsg(tRef.current('attach.max', { max: MAX_ATTACHMENTS }));
+      setFolderJob(null);
+      return;
+    }
     folderBuildRunningRef.current = true;
     const controller = new AbortController();
+    const buildDraftKey = folderIntake.current.draftKey;
+    let archiveStorageId: string | undefined;
     setFolderJob({ ...job, phase: 'building', controller, progress: { done: 0, total: job.plan?.includedBytes ?? 0 } });
     try {
       const archive = await job.session.build({
         signal: controller.signal,
+        onStorage(id) { archiveStorageId = id; },
         onProgress(done, total) {
           setFolderJob((current) => current?.session === job.session
             ? { ...current, progress: { done, total } }
             : current);
         },
       });
-      addFiles([archive], 'file');
+      const intake = folderIntake.current;
+      if (!controller.signal.aborted && intake.draftKey === buildDraftKey) {
+        if (intake.slots > 0) {
+          intake.addFiles([archive], 'file', archiveStorageId);
+          archiveStorageId = undefined;
+        } else {
+          setErrorMsg(tRef.current('attach.max', { max: MAX_ATTACHMENTS }));
+        }
+      }
       setFolderJob(null);
     } catch (error) {
       if ((error as Error | null)?.name !== 'AbortError') setErrorMsg(tRef.current('folder.failed'));
       setFolderJob(null);
     } finally {
+      if (archiveStorageId) void discardDraftArchive(archiveStorageId);
       folderBuildRunningRef.current = false;
     }
-  }, [folderJob, addFiles]);
+  }, [folderJob]);
 
   useEffect(() => {
     // Shares can arrive after the restored room mounted. Wait for its saved
@@ -1139,6 +1192,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     e?.preventDefault();
     if (sendingRef.current || !draftReady) return;
     if (!inputText.trim() && attachments.length === 0) return;
+    if (inputOverTextBudget) {
+      // One message, one budget, everywhere. The wire, the outbox and history
+      // sync all enforce this same ceiling, so the honest thing is to say it
+      // here — a send that cannot arrive whole must never pretend it left.
+      setErrorMsg(t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) }));
+      return;
+    }
     if (!destinationExists) {
       // Nobody has ever joined this room — a send here could never belong
       // to anyone. Keep the draft silently; the composer's empty-room copy
@@ -1158,15 +1218,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       // + resume), so 20 files become 20 reliable transfers — not one giant
       // multi-blob message that would restart from zero on any hiccup.
       attachments.forEach((a, i) => {
-        const { file, ...attachmentMeta } = a;
-        void sendMessage(inputText, attachmentMeta, file, i, onQueued);
+        const { file, archiveStorageId: _archiveStorageId, ...attachmentMeta } = a;
+        void sendMessage(inputText, attachmentMeta, file, i, onQueued, i === 0 ? replyDraft ?? undefined : undefined);
       });
     } else {
-      void sendMessage(inputText, undefined, undefined, 0, onQueued);
+      void sendMessage(inputText, undefined, undefined, 0, onQueued, replyDraft ?? undefined);
     }
     if (!queued) return;
     typingSender.current?.stop();
     setInputText('');
+    setReplyDraft(null);
     setAttachments([]);
     setShowFormat(false);
     // A device tab stays addressed until the user chooses another tab.
@@ -1185,6 +1246,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   };
   const inputBytes = useMemo(() => new TextEncoder().encode(inputText).length, [inputText]);
   const isLargeInput = inputBytes > 50000;
+  const inputOverTextBudget = inputBytes > MAX_TEXT_BYTES;
   // Pre-send recognition: when the composer holds exactly one URL (trimmed),
   // the user sees the link chip BEFORE sending — "this will arrive as a
   // tappable link, not a text bubble" is answered while typing, in the same
@@ -1693,6 +1755,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                           nameOf={(id) => peers.find(p => p.id === id)?.name ?? t('picker.unknownDevice')}
                           onRetry={(mid, rid) => { void retryRecipient(mid, rid); }}
                           onCancel={cancelRecipient}
+                          onPause={(mid, rid) => pauseTransfer(mid, rid)}
+                          onResume={(mid, rid) => resumeTransferById(mid, rid)}
                           focusedDeviceId={activeDeviceId}
                         />
                         ) : undefined}
@@ -1840,7 +1904,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {isLargeInput && (
                 <span className="text-apple-ink dark:text-white font-medium">{t('composer.largePayload')}</span>
               )}
-              <span className={cn('tnum', isLargeInput && 'font-medium')}>{formatBytes(inputBytes)}</span>
+              {inputOverTextBudget ? (
+                <span className="text-status-danger-ink dark:text-status-danger-ink-dark font-medium">{t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) })}</span>
+              ) : null}
+              <span className={cn('tnum', isLargeInput && 'font-medium', inputOverTextBudget && 'text-status-danger-ink dark:text-status-danger-ink-dark')}>{formatBytes(inputBytes)}</span>
             </div>
           )}
           <div className="relative">
@@ -1930,6 +1997,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                             </div>
                           )}
                           <RemoveAttachmentButton onClick={() => {
+                            discardDraftArchives([a]);
                             setAttachments(prev => prev.filter(x => x.id !== a.id));
                             if (!pointerIntent) plusButtonRef.current?.focus({ preventScroll: true });
                           }} />
@@ -2045,6 +2113,24 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </span>
               )}
             </div>
+            {replyDraft ? (
+              // The reply context strip: what you're answering, one tap to
+              // drop it. It never steals the draft — cancelling keeps text.
+              <div data-testid="composer-reply-strip" className="mx-4 mb-1 flex items-center gap-2 rounded-xl bg-apple-gray-6/80 dark:bg-white/[0.07] px-3 py-2">
+                <div className="min-w-0 flex-1 border-l-2 border-apple-blue pl-2">
+                  <span className="block truncate text-[12px] italic text-apple-ink-muted dark:text-white/60">{replyDraft.preview}</span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="composer-reply-cancel"
+                  aria-label={t('cancel')}
+                  onClick={() => setReplyDraft(null)}
+                  className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-apple-ink-muted active:opacity-60 dark:text-white/60"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : null}
             <MessageComposer
               inputRef={textareaRef}
               input={{
@@ -2062,6 +2148,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 onBlur: () => typingSender.current?.stop(),
                 onPaste: (e) => { setComposerTouched(true); handlePaste(e); },
                 onKeyDown: (e) => {
+                  // ArrowUp in an empty composer edits your newest message —
+                  // the one keyboard shortcut every chat user already knows.
+                  if (e.key === 'ArrowUp' && !inputText) {
+                    const lastOwn = [...messages].reverse().find((m) => m.sender === 'me' && !m.attachment);
+                    if (lastOwn) {
+                      e.preventDefault();
+                      window.dispatchEvent(new CustomEvent('sharetexts:edit-message', { detail: lastOwn.id }));
+                      return;
+                    }
+                  }
                   // Formatting shortcuts, the ones every editor shares.
                   if ((e.metaKey || e.ctrlKey) && !e.altKey) {
                     const k = e.key.toLowerCase();
@@ -2093,7 +2189,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 title: t('composer.title'),
               }}
               onSend={handleSend}
-              sendDisabled={!draftReady || !destinationExists || (!inputText.trim() && attachments.length === 0)}
+              sendDisabled={!draftReady || !destinationExists || inputOverTextBudget || (!inputText.trim() && attachments.length === 0)}
               sendLabel={t('composer.send')}
               sendTestId="send"
             />

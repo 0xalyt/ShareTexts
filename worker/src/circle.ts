@@ -223,6 +223,24 @@ export class Circle extends DurableObject<Env> {
    *  already gone, so a ledger failure can only overcount (safe for storage),
    *  never free budget for bytes that still exist. One retry absorbs ordinary
    *  isolate churn without making user deletion depend on the quota singleton. */
+  /** Observe-first Sybil accounting: charge gross accepted bytes to the
+   *  per-IP ledger. Best-effort by design — measurement must never break or
+   *  slow real traffic, and a lost charge only ever undercounts, which the
+   *  sizing pass treats as noise on a signal attackers make enormous.
+   *  Batching is the documented optimization for when enforcement lands;
+   *  while the ledger is observe-only, exactness beats efficiency. */
+  private chargeIpBytes(ipHash: string | null, bytes: number): void {
+    if (!ipHash || bytes <= 0 || !this.env.REGISTRY) return;
+    const id = this.env.REGISTRY.idFromName('circle-quotas');
+    const day = Math.floor(Date.now() / 86400000);
+    const promise = this.env.REGISTRY.get(id).fetch(new Request('https://internal/circle-ip/charge', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ipHash, bytes, day }),
+    })).catch(() => null);
+    try { this.ctx.waitUntil(promise); } catch { void promise; }
+  }
+
   private async releaseOwnerBytes(meta: CircleMeta | null, bytes: number): Promise<void> {
     if (!meta || bytes <= 0) return;
     const ownerKey = await this.ownerKeyFor(meta);
@@ -904,6 +922,7 @@ export class Circle extends DurableObject<Env> {
     if (unused > 0) await this.releaseOwnerBytes(mailboxMeta, unused);
     if (outcome.delta < 0) await this.releaseOwnerBytes(mailboxMeta, -outcome.delta);
 
+    if (outcome.delta > 0) this.chargeIpBytes(request.headers.get('x-st-circle-ip'), outcome.delta);
     const ready = !outcome.item.stored || outcome.item.stored.length >= outcome.item.chunks;
     if (!wasReady && ready) {
       this.announce({ t: 'item', id: itemId }, { except: fromDevice });

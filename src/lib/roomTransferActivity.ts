@@ -64,3 +64,33 @@ export function transferActivitySummary(messages: ChatMessage[]) {
   const complete = messages.length > 0 && messages.every(message => message.attachment?.status === 'complete');
   return { lead, pending: pending.length, problem: !!problem, complete, percent: complete ? 100 : Math.min(99, Math.floor(total ? moved / total * 100 : 0)) };
 }
+
+export interface WorkspaceTransferSummary {
+  pending: number;
+  percent: number;
+  problem: boolean;
+  direction: 'up' | 'down' | 'both';
+  fileName: string;
+  count: number;
+  status: string | undefined;
+}
+
+/** Compact live transfer projection for workspace-level surfaces (tab title,
+ *  RoomRail, and the off-room floating pill). Returns null when idle. */
+export function summarizeActiveTransfers(messages: ChatMessage[]): WorkspaceTransferSummary | null {
+  const activeMessages = messages.filter(isActiveTransfer);
+  if (activeMessages.length === 0) return null;
+  const summary = transferActivitySummary(activeMessages);
+  const hasUp = activeMessages.some(message => message.sender === 'me');
+  const hasDown = activeMessages.some(message => message.sender !== 'me');
+  const direction: WorkspaceTransferSummary['direction'] = hasUp && hasDown ? 'both' : hasUp ? 'up' : 'down';
+  return {
+    pending: summary.pending,
+    percent: summary.percent,
+    problem: summary.problem,
+    direction,
+    fileName: summary.lead?.attachment?.name ?? '',
+    count: activeMessages.length,
+    status: summary.lead?.attachment?.status,
+  };
+}

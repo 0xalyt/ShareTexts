@@ -605,8 +605,13 @@ allowedOrigins.add(`http://localhost:${PORT}`);
 allowedOrigins.add(`http://127.0.0.1:${PORT}`);
 
 // Rooms are deliberately long-lived so a session can be rejoined for hours.
-const ROOM_TTL = 12 * 60 * 60 * 1000;     // rooms idle-expire after 12 hours
-const ROOM_EMPTY_TTL = 4 * 60 * 60 * 1000; // rooms stay rejoinable 4h after both peers leave
+// These mirror the worker's canonical values (worker/src/room.ts) exactly:
+// the dev server exists to reproduce production behavior, and the two had
+// silently diverged (12h/4h here vs 5h/5h in production). If the worker
+// values change, these must change with them — the duplication is the cost
+// documented in the architect review until the backends unify.
+const ROOM_TTL = 5 * 60 * 60 * 1000;      // rooms idle-expire after 5 hours
+const ROOM_EMPTY_TTL = 5 * 60 * 60 * 1000; // rejoinable while within the idle window
 const RECONNECT_GRACE = 5 * 60 * 1000;    // must match connectionStateRecovery window
 
 function log(...parts: unknown[]) {
@@ -901,11 +906,17 @@ const PRESENCE_NAME_MAX = 32;
 const PRESENCE_INVITE_TTL_MS = 30_000;      // an unanswered invitation dies after 30s
 const PRESENCE_INVITE_RATE_PER_MIN = 10;    // per inviter — pairing is rare by nature
 const PRESENCE_NONCE_RE = /^[0-9a-f]{32}$/; // crypto-random hex, binds invitation to result
+const PRESENCE_TAG_RE = /^[A-Za-z0-9_-]{43}$/;
+const PRESENCE_KEY_RE = /^[A-Za-z0-9_-]{80,160}$/;
+const PRESENCE_SIGNATURE_RE = /^[A-Za-z0-9_-]{80,100}$/;
 
 // Rotating-token salt: a random per-process value. Tokens are thus only
 // meaningful within one server lifetime — another ephemeral layer.
 const presenceSalt = crypto.randomBytes(16).toString('hex');
-interface PresenceEntry { socketId: string; name: string; token: string; announcedAt: number; kind: string; browser: string; model: string; }
+interface PresenceTrustAnnouncement { salt: string; tag: string }
+interface PresenceTrustInvite { key: string; challenge: string; peerTag?: string; proof?: string; automatic?: boolean }
+interface PresenceTrustResult { key: string; proof?: string; untrusted?: boolean }
+interface PresenceEntry { socketId: string; name: string; token: string; announcedAt: number; kind: string; browser: string; model: string; trust?: PresenceTrustAnnouncement }
 interface PresenceInvitation { nonce: string; inviterToken: string; inviteeToken: string; createdAt: number; expiresAt: number; }
 const presenceByDevice = new Map<string, PresenceEntry>();
 const presenceBySocket = new Map<string, string>(); // socketId → deviceId
@@ -919,9 +930,30 @@ function presenceInvitationKey(inviteeToken: string, inviterToken: string): stri
   return inviteeToken + ':' + inviterToken;
 }
 
+function presenceSocketForToken(token: string) {
+  for (const entry of presenceByDevice.values()) {
+    if (entry.token !== token) continue;
+    const socket = io.sockets.sockets.get(entry.socketId);
+    if (socket) return socket;
+  }
+  return null;
+}
+
 function dropPresenceInvitationsForToken(token: string): void {
   for (const [key, invite] of presenceInvitations) {
-    if (invite.inviterToken === token || invite.inviteeToken === token) presenceInvitations.delete(key);
+    if (invite.inviterToken !== token && invite.inviteeToken !== token) continue;
+    presenceInvitations.delete(key);
+    // A disappearing invitee is a definite negative answer for the inviter;
+    // a disappearing inviter closes the request card on the invitee. The
+    // server owns this closeout because an abrupt disconnect cannot decline
+    // or cancel for itself. Answering and cancellation still win if they
+    // consumed the record first — this loop only sees the survivor.
+    if (invite.inviteeToken === token) {
+      presenceSocketForToken(invite.inviterToken)?.emit('presence_invite_result', { accepted: false, nonce: invite.nonce });
+    }
+    if (invite.inviterToken === token) {
+      presenceSocketForToken(invite.inviteeToken)?.emit('presence_invite_cancelled', { from: invite.inviterToken, to: invite.inviteeToken, nonce: invite.nonce });
+    }
   }
 }
 
@@ -932,7 +964,8 @@ function presenceToken(deviceId: string): string {
 function sanitizePresenceName(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   const clean = s
-    .replace(/[\x00-\x1F\x7F]/g, '') // control chars (incl. newlines — names render as text)
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '')
     .replace(/[<>]/g, '')            // angle brackets: names must never read as markup
     .trim()
     .replace(/\s+/g, ' ')
@@ -957,6 +990,31 @@ function sanitizePresenceModel(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   return s.replace(/[\x00-\x1F\x7F<>]/g, '').trim().slice(0, PRESENCE_MODEL_MAX);
 }
+
+/** Presence trust metadata is opaque to the server, but forwarding only the
+ *  exact validated shapes keeps malformed/oversized blobs out of browsers. */
+function sanitizePresenceTrustAnnouncement(raw: unknown): PresenceTrustAnnouncement | undefined {
+  const p = raw as PresenceTrustAnnouncement | null;
+  if (!p || typeof p.salt !== 'string' || !PRESENCE_NONCE_RE.test(p.salt) ||
+      typeof p.tag !== 'string' || !PRESENCE_TAG_RE.test(p.tag)) return undefined;
+  return { salt: p.salt, tag: p.tag };
+}
+function sanitizePresenceTrustInvite(raw: unknown): PresenceTrustInvite | undefined {
+  const p = raw as PresenceTrustInvite | null;
+  if (!p || typeof p.key !== 'string' || !PRESENCE_KEY_RE.test(p.key) ||
+      typeof p.challenge !== 'string' || !PRESENCE_NONCE_RE.test(p.challenge)) return undefined;
+  if (p.peerTag !== undefined && (typeof p.peerTag !== 'string' || !PRESENCE_TAG_RE.test(p.peerTag))) return undefined;
+  if (p.proof !== undefined && (typeof p.proof !== 'string' || !PRESENCE_SIGNATURE_RE.test(p.proof))) return undefined;
+  if (p.automatic !== undefined && typeof p.automatic !== 'boolean') return undefined;
+  return { key: p.key, challenge: p.challenge, ...(p.peerTag ? { peerTag: p.peerTag } : {}), ...(p.proof ? { proof: p.proof } : {}), ...(p.automatic !== undefined ? { automatic: p.automatic } : {}) };
+}
+function sanitizePresenceTrustResult(raw: unknown): PresenceTrustResult | undefined {
+  const p = raw as PresenceTrustResult | null;
+  if (!p || typeof p.key !== 'string' || !PRESENCE_KEY_RE.test(p.key)) return undefined;
+  if (p.proof !== undefined && (typeof p.proof !== 'string' || !PRESENCE_SIGNATURE_RE.test(p.proof))) return undefined;
+  if (p.untrusted !== undefined && typeof p.untrusted !== 'boolean') return undefined;
+  return { key: p.key, ...(p.proof ? { proof: p.proof } : {}), ...(p.untrusted !== undefined ? { untrusted: p.untrusted } : {}) };
+}
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Push the current device list to visible devices only. Hidden sockets stay
@@ -974,7 +1032,7 @@ function broadcastPresenceList(): void {
       .filter(e => io.sockets.sockets.has(e.socketId))
       .sort((a, b) => a.announcedAt - b.announcedAt);
     const devices = entries
-      .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model }));
+      .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model, ...(e.trust ? { trust: e.trust } : {}) }));
     for (const entry of entries) {
       io.sockets.sockets.get(entry.socketId)?.emit('presence_list', { devices });
     }
@@ -1894,7 +1952,7 @@ io.on('connection', (socket) => {
     cb?.({ success: true, enabled: false });
   });
 
-safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind?: unknown; browser?: unknown; model?: unknown }, cb) => {
+safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind?: unknown; browser?: unknown; model?: unknown; trust?: unknown }, cb) => {
   // Roomless devices only: a seated device already has a partner and must not
   // appear in the landing-page lobby.
   const seated = [...rooms.values()].some(r => r.activePeers.has(socket.id));
@@ -1929,6 +1987,7 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
     kind: sanitizePresenceKind(payload.kind),
     browser: sanitizePresenceBrowser(payload.browser),
     model: sanitizePresenceModel(payload.model),
+    trust: sanitizePresenceTrustAnnouncement(payload.trust),
   });
   presenceBySocket.set(socket.id, payload.deviceId);
   socket.join('presence'); // lobby room: invites target the pool without scanning every socket
@@ -1939,10 +1998,10 @@ safeOn('presence_announce', (payload: { deviceId?: unknown; name?: unknown; kind
 
 safeOn('presence_withdraw', (payload, cb) => {
   withdrawPresence(socket.id);
-  // Hidden devices use this idempotent frame as their observer attach on the
-  // Cloudflare path. Acknowledging it lets the client distinguish a live lobby
-  // from a failed dial and retry instead of silently losing discovery. The
-  // socket.io client may send either (callback) or (undefined, callback).
+  // Hidden devices use this idempotent frame as their closeout.
+  // Acknowledging it lets the client distinguish a written withdrawal from a
+  // failed dial and retry instead of leaving a stale row. The socket.io
+  // client may send either (callback) or (undefined, callback).
   const ack = typeof payload === 'function' ? payload : cb;
   ack?.({ success: true });
 });
@@ -1964,9 +2023,10 @@ safeOn('presence_update', (payload: { name?: unknown }) => {
 // accepts, THEIR client calls create_room and hands the inviter the fresh
 // roomId+secret — the inviter joins via the normal link path, so the secret
 // originates from the accepting device's own room creation.
-safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
+safeOn('presence_invite', (payload: { deviceId?: unknown; trust?: unknown }, cb) => {
   const fromDeviceId = presenceBySocket.get(socket.id);
   if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
+  const deviceId = payload?.deviceId;
   if (typeof deviceId !== 'string' || deviceId.length !== 32 || !/^[0-9a-f]{32}$/.test(deviceId)) {
     return cb?.({ success: false, error: 'Invalid deviceId' });
   }
@@ -2008,7 +2068,8 @@ safeOn('presence_invite', ({ deviceId }: { deviceId?: unknown }, cb) => {
     createdAt: now,
     expiresAt: now + PRESENCE_INVITE_TTL_MS,
   });
-  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
+  const trust = sanitizePresenceTrustInvite(payload?.trust);
+  targetSocket.emit('presence_invitation', { from: entry.token, name: entry.name, kind: entry.kind, browser: entry.browser, model: entry.model, nonce, expiresIn: PRESENCE_INVITE_TTL_MS, ...(trust ? { trust } : {}) });
   count('presence.invited');
   cb?.({ success: true, nonce, expiresIn: PRESENCE_INVITE_TTL_MS });
 });
@@ -2047,7 +2108,7 @@ safeOn('presence_invite_cancel', (payload: { deviceId?: unknown; nonce?: unknown
 // The invitee's answer. For accept, the invitee's client ALSO created a room
 // and passes its fresh roomId+secret; the server relays those to the inviter
 // only (never broadcast). The inviter then runs the ordinary join_with_link.
-safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; nonce?: unknown; roomId?: unknown; secret?: unknown }, cb) => {
+safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; nonce?: unknown; roomId?: unknown; secret?: unknown; trust?: unknown }, cb) => {
   const fromDeviceId = presenceBySocket.get(socket.id);
   if (!fromDeviceId) return cb?.({ success: false, error: 'Not present' });
   const entry = presenceByDevice.get(fromDeviceId);
@@ -2060,7 +2121,7 @@ safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; n
     return cb?.({ success: false, error: 'Invalid invitation nonce' });
   }
   const accepted = payload.accepted === true;
-  let fwd: { accepted: boolean; nonce: string; roomId?: string; secret?: string } = { accepted, nonce };
+  let fwd: { accepted: boolean; nonce: string; roomId?: string; secret?: string; trust?: PresenceTrustResult } = { accepted, nonce };
   if (accepted) {
     if (typeof payload.roomId !== 'string' || !UUID_RE.test(payload.roomId) ||
         typeof payload.secret !== 'string' || payload.secret.length < 16 || payload.secret.length > 64) {
@@ -2082,6 +2143,8 @@ safeOn('presence_invite_result', (payload: { to?: unknown; accepted?: unknown; n
   // One invitation, one answer. The map is process-local and this handler is
   // synchronous, so deleting here is the socket.io transport's single-use burn.
   presenceInvitations.delete(key);
+  const trust = sanitizePresenceTrustResult(payload.trust);
+  if (trust) fwd.trust = trust;
   targetSocket.emit('presence_invite_result', fwd);
   count(accepted ? 'presence.accepted' : 'presence.declined');
   cb?.({ success: true });

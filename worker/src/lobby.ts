@@ -42,9 +42,16 @@ function inviteTtlMs(env: Env): number {
 }
 const INVITE_RATE_PER_MIN = 10;     // per inviter — pairing is rare by nature
 const NONCE_RE = /^[0-9a-f]{32}$/;  // crypto-random hex, binds invitation to result
+const TAG_RE = /^[A-Za-z0-9_-]{43}$/;
+const KEY_RE = /^[A-Za-z0-9_-]{80,160}$/;
+const SIGNATURE_RE = /^[A-Za-z0-9_-]{80,100}$/;
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TOKEN_RE = /^[0-9a-f]{32}$/;
+
+interface TrustAnnouncement { salt: string; tag: string }
+interface TrustInvite { key: string; challenge: string; peerTag?: string; proof?: string; automatic?: boolean }
+interface TrustResult { key: string; proof?: string; untrusted?: boolean }
 
 interface LobbyEntry {
   cid: string;          // live lobby WebSocket tag
@@ -54,6 +61,7 @@ interface LobbyEntry {
   kind: string;         // display hint: phone | tablet | desktop
   browser: string;      // display hint: short browser label
   model: string;        // display hint: exact model where the web knows one
+  trust?: TrustAnnouncement;
 }
 
 interface LobbyConnMeta {
@@ -79,7 +87,8 @@ interface WireMsg {
 function sanitizeName(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   const clean = s
-    .replace(/[\x00-\x1F\x7F]/g, '')
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Bidi_Control}]/gu, '')
     .replace(/[<>]/g, '')
     .trim()
     .replace(/\s+/g, ' ')
@@ -102,6 +111,30 @@ function sanitizeBrowser(raw: unknown): string {
 function sanitizeModel(raw: unknown): string {
   const s = typeof raw === 'string' ? raw : '';
   return s.replace(/[\x00-\x1F\x7F<>]/g, '').trim().slice(0, PRESENCE_MODEL_MAX);
+}
+
+/** Trust metadata is opaque here, but only exact bounded shapes may cross. */
+function sanitizeTrustAnnouncement(raw: unknown): TrustAnnouncement | undefined {
+  const p = raw as TrustAnnouncement | null;
+  if (!p || typeof p.salt !== 'string' || !NONCE_RE.test(p.salt) ||
+      typeof p.tag !== 'string' || !TAG_RE.test(p.tag)) return undefined;
+  return { salt: p.salt, tag: p.tag };
+}
+function sanitizeTrustInvite(raw: unknown): TrustInvite | undefined {
+  const p = raw as TrustInvite | null;
+  if (!p || typeof p.key !== 'string' || !KEY_RE.test(p.key) ||
+      typeof p.challenge !== 'string' || !NONCE_RE.test(p.challenge)) return undefined;
+  if (p.peerTag !== undefined && (typeof p.peerTag !== 'string' || !TAG_RE.test(p.peerTag))) return undefined;
+  if (p.proof !== undefined && (typeof p.proof !== 'string' || !SIGNATURE_RE.test(p.proof))) return undefined;
+  if (p.automatic !== undefined && typeof p.automatic !== 'boolean') return undefined;
+  return { key: p.key, challenge: p.challenge, ...(p.peerTag ? { peerTag: p.peerTag } : {}), ...(p.proof ? { proof: p.proof } : {}), ...(p.automatic !== undefined ? { automatic: p.automatic } : {}) };
+}
+function sanitizeTrustResult(raw: unknown): TrustResult | undefined {
+  const p = raw as TrustResult | null;
+  if (!p || typeof p.key !== 'string' || !KEY_RE.test(p.key)) return undefined;
+  if (p.proof !== undefined && (typeof p.proof !== 'string' || !SIGNATURE_RE.test(p.proof))) return undefined;
+  if (p.untrusted !== undefined && typeof p.untrusted !== 'boolean') return undefined;
+  return { key: p.key, ...(p.proof ? { proof: p.proof } : {}), ...(p.untrusted !== undefined ? { untrusted: p.untrusted } : {}) };
 }
 
 export class Lobby extends DurableObject<Env> {
@@ -201,7 +234,7 @@ export class Lobby extends DurableObject<Env> {
     const list = [...entries.values()]
       .sort((a, b) => a.announcedAt - b.announcedAt)
       .slice(0, PRESENCE_MAX_DEVICES)
-      .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model }));
+      .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model, ...(e.trust ? { trust: e.trust } : {}) }));
     const frame = JSON.stringify({ type: 'event', event: 'presence_list', payload: { devices: list } });
     for (const entry of entries.values()) {
       const ws = this.ctx.getWebSockets(entry.cid)[0];
@@ -280,7 +313,7 @@ export class Lobby extends DurableObject<Env> {
     }
 
     const token = await this.tokenFor(deviceId);
-    await this.ctx.storage.put('dev:' + deviceId, { cid, name, token, announcedAt: now, kind: sanitizeKind(payload?.kind), browser: sanitizeBrowser(payload?.browser), model: sanitizeModel(payload?.model) } satisfies LobbyEntry);
+    await this.ctx.storage.put('dev:' + deviceId, { cid, name, token, announcedAt: now, kind: sanitizeKind(payload?.kind), browser: sanitizeBrowser(payload?.browser), model: sanitizeModel(payload?.model), trust: sanitizeTrustAnnouncement(payload?.trust) } satisfies LobbyEntry);
     conns.set(cid, { deviceId });
     await this.ctx.storage.put('conn:' + cid, { deviceId } satisfies LobbyConnMeta);
     await this.ensureAlarm();
@@ -299,13 +332,42 @@ export class Lobby extends DurableObject<Env> {
 
   private async dropInvitationsForToken(token: string, before: number) {
     const invites = await this.ctx.storage.list<InvitationRecord>({ prefix: 'inv:' });
+    const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
+    const liveByToken = new Map<string, LobbyEntry>();
+    for (const entry of entries.values()) liveByToken.set(entry.token, entry);
     for (const [key, invite] of invites) {
       // Only burn offers that already existed when the presence ended. A
       // device re-announcing during this async cleanup must not have a brand
       // new invitation swept away by the old one's finalizer.
       const existedBeforeRemoval = typeof invite.createdAt !== 'number' || invite.createdAt <= before;
-      if ((invite.inviterToken === token || invite.inviteeToken === token) && existedBeforeRemoval) {
-        await this.ctx.storage.delete(key);
+      if ((invite.inviterToken !== token && invite.inviteeToken !== token) || !existedBeforeRemoval) continue;
+      // The list above is only a scan for candidates. Burn the exact record
+      // inside a transaction so an overlapping answer/cancellation remains
+      // linearizable: whichever operation consumes the invitation first is
+      // the only one allowed to report that consumption. Without this atomic
+      // re-check, cleanup could act on a stale snapshot and tell the inviter
+      // "declined" after already relaying the invitee's acceptance.
+      let burned = false;
+      await this.ctx.storage.transaction(async (txn) => {
+        const current = await txn.get<InvitationRecord>(key);
+        if (!current || current.nonce !== invite.nonce ||
+            current.inviterToken !== invite.inviterToken || current.inviteeToken !== invite.inviteeToken) return;
+        await txn.delete(key);
+        burned = true;
+      });
+      if (!burned) continue;
+      // A disappearing invitee is a definite negative answer for the inviter;
+      // a disappearing inviter closes the request card on the invitee. The
+      // server owns the closeout because an abrupt disconnect cannot speak
+      // for itself. If an answer/cancel consumed the record first, it is
+      // already absent here and therefore still wins the race.
+      if (invite.inviteeToken === token) {
+        const inviter = liveByToken.get(invite.inviterToken);
+        if (inviter) this.sendTo(inviter.cid, { type: 'event', event: 'presence_invite_result', payload: { accepted: false, nonce: invite.nonce } });
+      }
+      if (invite.inviterToken === token) {
+        const invitee = liveByToken.get(invite.inviteeToken);
+        if (invitee) this.sendTo(invitee.cid, { type: 'event', event: 'presence_invite_cancelled', payload: { from: invite.inviterToken, to: invite.inviteeToken, nonce: invite.nonce } });
       }
     }
   }
@@ -395,7 +457,8 @@ export class Lobby extends DurableObject<Env> {
       createdAt: now,
       expiresAt: now + inviteTtl,
     } satisfies InvitationRecord);
-    const delivered = this.sendTo(target.cid, { type: 'event', event: 'presence_invitation', payload: { from: from.entry.token, name: from.entry.name, kind: from.entry.kind, browser: from.entry.browser, model: from.entry.model, nonce, expiresIn: inviteTtl } });
+    const trust = sanitizeTrustInvite(payload?.trust);
+    const delivered = this.sendTo(target.cid, { type: 'event', event: 'presence_invitation', payload: { from: from.entry.token, name: from.entry.name, kind: from.entry.kind, browser: from.entry.browser, model: from.entry.model, nonce, expiresIn: inviteTtl, ...(trust ? { trust } : {}) } });
     if (!delivered) {
       await this.ctx.storage.delete(invKey);
       return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');
@@ -463,7 +526,7 @@ export class Lobby extends DurableObject<Env> {
       return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid invitation nonce');
     }
     const accepted = payload?.accepted === true;
-    let fwd: { accepted: boolean; roomId?: string; secret?: string; nonce: string } = { accepted, nonce };
+    let fwd: { accepted: boolean; roomId?: string; secret?: string; nonce: string; trust?: TrustResult } = { accepted, nonce };
     if (accepted) {
       const roomId = payload?.roomId;
       const secret = payload?.secret;
@@ -507,6 +570,8 @@ export class Lobby extends DurableObject<Env> {
     if (!consumed || !record) {
       return this.ackErr(cid, id, 'INVITE_INVALID', 'Invitation expired or unknown.');
     }
+    const trust = sanitizeTrustResult(payload?.trust);
+    if (trust) fwd.trust = trust;
     const delivered = this.sendTo(target.cid, { type: 'event', event: 'presence_invite_result', payload: fwd });
     if (!delivered) {
       return this.ackErr(cid, id, 'DEVICE_GONE', 'Device no longer available');

@@ -112,6 +112,11 @@ function parseClientEventBody(raw: string): Record<string, number> | null {
  *  this window. */
 const STATS_CACHE_MS = 5_000;
 let statsCache: { at: number; payload: Record<string, unknown> } | null = null;
+async function sha256Hex(input: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 async function lobbySecret(env: Env): Promise<string | null> {
   if (env.LOBBY_SALT) return env.LOBBY_SALT;
   if (lobbySecretCache) return lobbySecretCache;
@@ -522,7 +527,17 @@ const routes = {
           return json({ error: 'TOO_LARGE' }, 413, cors);
         }
       }
+      // Forward a keyed hash of the client IP — never the raw address — so the
+      // Circle object can charge gross accepted bytes to the per-IP ledger.
+      // The ledger is how abuse gets measured before any enforcement is sized;
+      // when no secret is available the header is simply absent and the circle
+      // charges nothing. Observation degrades, traffic never does.
       const internal = new Request('https://internal' + path + url.search, request);
+      const circleSecret = await lobbySecret(env);
+      if (circleSecret) {
+        const ip = clientIp(request);
+        if (ip) internal.headers.set('x-st-circle-ip', await sha256Hex('ci:v1:ip:' + circleSecret + ':' + ip));
+      }
       const id = env.CIRCLES.idFromName(m[1].toLowerCase());
       if ((request.headers.get('Upgrade') || '').toLowerCase() === 'websocket') {
         // WebSocket handshakes follow the same origin policy as /ws, and a 101

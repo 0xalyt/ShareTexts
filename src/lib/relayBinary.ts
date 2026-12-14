@@ -11,24 +11,59 @@ const MIN_SLICE = 1024;
 // Share a 100-frames/s lane across all links on this page either way —
 // otherwise a healthy local relay silently drops chunk 400+.
 const RELAY_FRAME_INTERVAL_MS = 10;
-// A busy main thread often fires a 10 ms timer a few milliseconds late, and
-// a large GC/React task can stall it much longer. Keep a small amount of
-// that missed schedule as credit (three frames) so the lane returns to its
-// intended long-run rate, without turning a hidden tab's backlog into an
-// unbounded burst when it wakes.
-const RELAY_FRAME_CATCH_UP_MS = 30;
-export function createRelayPacer(intervalMs = RELAY_FRAME_INTERVAL_MS, catchUpMs = RELAY_FRAME_CATCH_UP_MS): (now?: number) => number {
-  let nextFrameAt = 0;
+// Token-budget lane pacing. The budget refills by WALL CLOCK, never by tick
+// count: while tokens last the delay is zero and frames burst inside the
+// budget; when it runs out the delay is the refill time of a single token.
+// In a foreground tab this is indistinguishable from a fixed 10 ms metronome
+// — the same long-run 100 frames/s, the same small catch-up credit. In a
+// backgrounded tab Chrome clamps chained timers to one wake per second (or
+// worse), and a metronome collapses to one frame per wake. Here the clamped
+// wake instead finds a second's worth of accumulated budget and bursts it,
+// so the lane keeps its rate no matter how rarely timers fire. The capacity
+// stays far inside the Worker's 1200-frames-per-10s window: the most any
+// window can ever carry is capacity + rate x window = 130 + 1000 < 1200.
+const RELAY_BURST_CAPACITY = 130;
+const RELAY_INITIAL_CREDIT = 3;
+export function createRelayPacer(intervalMs = RELAY_FRAME_INTERVAL_MS, capacity = RELAY_BURST_CAPACITY): (now?: number) => number {
+  const ratePerMs = 1 / intervalMs;
+  let tokens = Math.min(RELAY_INITIAL_CREDIT, capacity);
+  let refilledAt: number | null = null;
   return (now = performance.now()) => {
-    if (nextFrameAt < now - catchUpMs) nextFrameAt = now - catchUpMs;
-    const at = Math.max(now, nextFrameAt);
-    nextFrameAt += intervalMs;
-    return at - now;
+    // The refill clock arms on the first call, not at construction: the
+    // shared pacer is created at module load, so a construction-time clock
+    // would hand the first transfer of a long-lived room a full burst it
+    // never paced — and a rewound clock must never erode the budget.
+    if (refilledAt === null) refilledAt = now;
+    tokens = Math.min(capacity, tokens + Math.max(0, now - refilledAt) * ratePerMs);
+    refilledAt = now;
+    if (tokens >= 1) {
+      tokens -= 1;
+      return 0;
+    }
+    return (1 - tokens) / ratePerMs;
   };
 }
 const sharedRelayPacer = createRelayPacer();
 export function relayFrameDelay(): number {
   return sharedRelayPacer();
+}
+
+// A budget wait is a wall-clock deadline, not a timer dependency: it
+// resolves when the timer fires OR when any incoming relay traffic arrives,
+// whichever is first. The caller re-reads the budget either way, so waking
+// early never invents rate — it only stops a clamped timer from idling a
+// lane that accumulated budget while the tab slept.
+const budgetWaiters = new Set<() => void>();
+export function notifyRelayActivity(): void {
+  for (const wake of [...budgetWaiters]) wake();
+}
+export function waitRelayBudget(delayMs: number): Promise<void> {
+  if (!(delayMs > 0)) return Promise.resolve();
+  return new Promise(resolve => {
+    const wake = () => { clearTimeout(timer); budgetWaiters.delete(wake); resolve(); };
+    const timer = setTimeout(wake, delayMs);
+    budgetWaiters.add(wake);
+  });
 }
 
 export function waitForRelayCapability(waiters: Set<() => void>): Promise<void> {

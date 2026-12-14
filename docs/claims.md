@@ -76,3 +76,11 @@ not been tested on real devices.
 Also listed under PR "UNVERIFIED for owner decision": repo website field +
 `sharetext-phi.vercel.app` DNS-side 301 (vercel.json redirect shipped; DNS
 record needs dashboard access).
+
+## Wave 68 additions
+
+| # | Claim (surface) | Proof | Verdict | Fix |
+|---|---|---|---|---|
+| 17 | "Transfers keep going while you use other apps" — `en.ts` `home.faq.a8` | verify-background-speed.mjs: hidden-tab throughput holds ~95% of foreground, checksum-verified end to end (wave 57). | **TRUE** | — |
+| 18 | "the browser can tell you when one finishes" — same | verify-transfer-notify.mjs: completion notification on both sides (wave 58); browser permission is requested inside the first send. | **TRUE** | — |
+| 19 | "closing it ends the room" — same | Room lifetime is tab-bound: the signaling WebSocket closes with the tab and the empty room expires (worker/src/room.ts). | **TRUE** | — |

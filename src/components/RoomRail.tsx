@@ -81,6 +81,14 @@ export function RoomRail({ className = '' }: { className?: string }) {
                 </span>
                 <span className="block st-meta text-apple-ink-muted dark:text-white/65">{hasMultiple ? `${stateLabel} · ${t('room.connectedCompact', { count: room.connectedCount })}` : stateLabel}</span>
               </span>
+              {!room.active && room.transfer && room.transfer.pending > 0 && (
+                <span
+                  data-testid="rail-room-transfer"
+                  className="shrink-0 text-[12px] font-medium tabular-nums text-apple-ink dark:text-white"
+                >
+                  {room.transfer.percent}%
+                </span>
+              )}
               <span
                 className={cn('h-1.5 w-1.5 shrink-0 rounded-full', roomConnectionDotClass[room.connectionState])}
                 title={stateLabel}

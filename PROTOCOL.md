@@ -80,6 +80,59 @@ ChunkEnvelope {
 Receivers reassemble by `transferId`, verify `sequence`/`total`, and surface
 progress. A transfer is complete only when all chunks arrive.
 
+## File-offer consent (file-offer-v1)
+
+Peers advertising `file-offer-v1` ask before bulk bytes move:
+
+```json
+{ "type": "file_offer", "transferId": "<uuid>", "offerNonce": "<uuid>", "offerAttempt": 1765700000000, "name": "photo.jpg", "size": 2400000, "mimeType": "image/jpeg", "preview": "data:image/jpeg;base64,…" }
+{ "type": "file_offer_result", "transferId": "<uuid>", "accepted": true, "offerNonce": "<uuid>" }
+{ "type": "file_offer_result", "transferId": "<uuid>", "accepted": false, "reason": "expired" }
+```
+
+Room pairing is the consent. The offer/answer machinery below is the
+wire contract and stays exactly as specified — but the answer a current
+client sends is yes, immediately, for every offer that arrives inside a
+paired room: the short code or QR exchange was the deliberate act of
+trust, so re-asking "accept this file?" afterwards would only re-ask a
+question the pairing already answered. Refusing bytes you don't want is
+the in-flight cancel, not a gate before them. A suspended or frozen
+receiver answers nothing (it cannot), so the sender's honest waiting
+state survives for exactly the case where the answer genuinely cannot
+happen yet.
+
+`reason`, `offerNonce`, and `offerAttempt` are additive and optional for
+backwards compatibility. Current negative reasons are `declined`, `expired`, and
+`cancelled`; unknown or missing reasons must degrade to an ordinary
+cancellation, never to a guessed human choice. While consent is pending, a
+cancel echoes the exact `offerNonce` it withdraws, and every answer to a
+nonced offer echoes that nonce. Because independently encrypted control frames
+can pass one another, a receiver must treat that nonce as already cancelled
+even if the cancel is processed before the offer. That cancelled-nonce memory
+is page transfer state, not one transport incarnation: a frozen receiver can
+replace its link while draining queued frames. `offerAttempt` increases
+monotonically for each new consent attempt of the same transfer; a lower
+attempt is stale and cannot replace newer consent, including across a
+transport replacement. A cancel naming an older nonce must not close newer
+consent. A sender must ignore an answer carrying a different nonce because it
+belongs to an older attempt. Missing nonces or attempts remain
+legacy-compatible. A later retry with a fresh nonce remains actionable. The
+receiver's visible-offer lease is two minutes. Only the presented consent
+sheet owns that lease; offers queued behind it have not yet been a human
+choice, so they do not silently expire. Time passing only on the sender is
+not an answer: a frozen receiver can still answer when it wakes, while an
+offer that was presented and ignored expires receiver-side. A negative consent
+answer is itself the terminal closeout, so the sender does not echo a lesser
+`cancel` back over it.
+
+Consent is metadata only. It does not allocate the receive byte sink, and it
+settles before the sender enters the bounded bulk-file queue. If those bulk
+lanes are occupied, the sender may send additive informational `queue_wait`;
+the receiver then knows the accepted file is queued rather than already
+moving. `queued_start` (or the first byte, if control is lost) remains the
+boundary into receiving. Older peers do not advertise the capability and keep
+the original implicit-consent flow.
+
 ## Reliable room text (v1)
 
 Text uses the normal encrypted `ChunkEnvelope`; reliability lives INSIDE the
@@ -305,6 +358,40 @@ without a second browser — this is how "tell the agent to send this text to my
 phone" works. The creator copies a curl command from the connect screen; it
 carries the room secret as a bearer credential.
 
+Set the connection-service URL and room ID in Bash, then enter the room secret
+at the prompt. Keep a receiving device connected to the room.
+
+```bash
+SIGNALING_URL='https://your-signaling-service.example'
+ROOM_ID='your-room-id'
+read -rs -p 'Room secret: ' ROOM_SECRET; printf '\n'
+```
+
+Send text:
+
+```bash
+printf 'Authorization: Bearer %s\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push" -H @- \
+  -H "Content-Type: application/json" \
+  --data "{\"roomId\":\"$ROOM_ID\",\"text\":\"Hello from my script\"}"
+```
+
+Send a file:
+
+```bash
+printf '%s\n' 'Hello from my script' > sharetexts-example.txt
+printf 'Authorization: Bearer %s\n' "$ROOM_SECRET" |
+  curl --fail-with-body "$SIGNALING_URL/api/push?roomId=$ROOM_ID" -H @- \
+  -H "Content-Type: application/octet-stream" \
+  -H "X-File-Name: sharetexts-example.txt" \
+  -H "X-File-Mime: text/plain" \
+  --data-binary @sharetexts-example.txt
+```
+
+An `{"ok":true,"messageId":"…"}` response means the server accepted the
+request. It does not confirm that a device received the item or that anyone
+read the text or downloaded the file.
+
 ```
 POST /api/push                      (JSON text)
   Authorization: Bearer <room secret>
@@ -328,10 +415,9 @@ POST /api/push?roomId=<uuid>        (binary file, curl --data-binary @file)
 - Authenticated by the room secret (constant-time compare), rate-limited per
   IP on Node and the Worker, and never exposed to browsers
   that aren't allowlisted (same origin policy as /lookup).
-- Security model: the curl command IS the room key. Anyone holding it can
-  push to the room — same trust domain as the 6-digit pairing code.
-- The service sends to connected devices. `{ "ok": true, "messageId": "…" }`
-  confirms acceptance, not that a device received or saved the item.
+- Anyone holding the room secret can push to the room.
+- The service forwards the item to connected devices. When received, it
+  appears with the label "From your push link".
 
 ## Deployment topology (current)
 
@@ -357,31 +443,52 @@ Client → server (JSON payloads, existing socket):
 
 | Event | Payload | Ack | Notes |
 |---|---|---|---|
-| `presence_announce` | `{ deviceId: UUIDv4, name }` | `{ success, token }` | Roomless sockets only. Name sanitized (control chars + `<>` stripped, ≤32 chars). Joins the `presence` lobby room. Acts as keepalive — entries expire after 90s without one. |
-| `presence_withdraw` | — | — | Leave the pool (also implied by disconnect or seating into a room). |
+| `presence_announce` | `{ deviceId: UUIDv4, name, kind?, browser?, model?, trust? }` | `{ success, token }` | Roomless sockets only. Name sanitized (control chars + `<>` stripped, ≤32 chars). `trust` is optional rotating recognition metadata `{ salt, tag }` — never a public key. Joins the `presence` lobby room. Acts as keepalive — entries expire after 90s without one. |
+| `presence_withdraw` | — | `{ success }` | Leave the pool (also implied by disconnect or seating into a room). |
 | `presence_update` | `{ name }` | — | Rename while present. |
-| `presence_invite` | `{ deviceId: token }` | `{ success, nonce, expiresIn }` | Server records the outstanding invitation (inviter+invitee bound, crypto nonce as the invitation id, creation time, 30s expiry), resolves the token to the target's CURRENT socket and relays `{ from: token, name, nonce, expiresIn }`. Withdrawal, disconnect or expiry of either side burns the record; the sweep also removes expired records. Rate limited to 10/min per inviter. |
-| `presence_invite_result` | `{ to, accepted, nonce, roomId?, secret? }` | `{ success }` | The nonce MUST match the outstanding invitation's: the worker consumes the record atomically (single-use) inside a transaction and rejects forged, replayed, cross-device, wrong-nonce or expired answers with `INVITE_INVALID`. Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. `success: true` means the invitation was consumed and the answer accepted for relay to the inviter; any failure acknowledgement means it was not relayed. |
+| `presence_invite` | `{ deviceId: token, trust? }` | `{ success, nonce, expiresIn }` | Server records the outstanding invitation (inviter+invitee bound, crypto nonce as the invitation id, creation time, 30s expiry), resolves the token to the target's CURRENT socket and relays `{ from: token, name, nonce, expiresIn, trust? }`. `trust` is bounded opaque key/proof metadata `{ key, challenge, peerTag?, proof?, automatic? }`; malformed shapes are stripped, not relayed. Withdrawal, disconnect or presence expiry of either side burns the record; when the invitee disappears the server sends the inviter a negative result with the exact nonce, and when the inviter disappears it sends the invitee a cancellation closeout. The sweep also removes expired records. Rate limited to 10/min per inviter. |
+| `presence_invite_result` | `{ to, accepted, nonce, roomId?, secret?, trust? }` | `{ success }` | The nonce MUST match the outstanding invitation's: the worker consumes the record atomically (single-use) inside a transaction and rejects forged, replayed, cross-device, wrong-nonce or expired answers with `INVITE_INVALID`. Accept MUST carry a fresh UUID room + its secret; validated server-side and relayed only to the inviter. `trust` is bounded opaque answer metadata `{ key, proof?, untrusted? }`; malformed shapes are stripped. `success: true` means the invitation was consumed and the answer accepted for relay to the inviter; any failure acknowledgement means it was not relayed. |
 | `presence_invite_cancel` | `{ deviceId: token, nonce }` | `{ success }` | The inviter withdraws its own still-pending offer. Cancellation consumes the same outstanding invitation record an answer would, with the same inviter/invitee/nonce/expiry checks: cancellation-first burns the answer, answer-first wins the race. Wrong-party, wrong-nonce, replayed or malformed cancellation frames are ignored with a failure acknowledgement. |
 
 Server → client:
 
 | Event | Payload | Notes |
 |---|---|---|
-| `presence_list` | `{ devices: [{ id: token, name }] }` | Coalesced broadcast (≥800ms apart) delivered only to currently visible devices. Hidden observer sockets receive no rows: Nearby is reciprocal — a device that cannot be seen cannot see. Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. |
-| `presence_invitation` | `{ from: token, name, nonce, expiresIn }` | To the invited device. Clients drop nonce-less frames without surfacing them; the overlay answers or disappears before `expiresIn` elapses. |
-| `presence_invite_result` | `{ accepted, nonce, roomId?, secret? }` | To the inviter. Clients accept only results whose nonce matches an invitation they actually have in flight and whose correlated target is still the invitation being awaited, consuming it on first match. |
-| `presence_invite_cancelled` | `{ from: token, to: token, nonce }` | To BOTH parties after cancellation wins. The inviter uses the echo — not local button state — to close its outgoing offer as `cancelled`; the invitee closes the matching incoming request. Foreign or malformed cancellation frames are dropped client-side. |
+| `presence_list` | `{ devices: [{ id: token, name, kind?, browser?, model?, trust? }] }` | Coalesced broadcast (≥800ms apart) delivered only to currently visible devices. Hidden observer sockets receive no rows: Nearby is reciprocal — a device that cannot be seen cannot see. Tokens are `sha256(deviceId + per-process salt)` truncated to 32 hex — deviceIds NEVER leave the server. `trust` carries only the rotating recognition tag from the announce, never the device public key. |
+| `presence_invitation` | `{ from: token, name, nonce, expiresIn, trust? }` | To the invited device. Clients drop nonce-less frames without surfacing them; the overlay answers or disappears before `expiresIn` elapses. Clients verify `trust` locally before treating a request as trusted. |
+| `presence_invite_result` | `{ accepted, nonce, roomId?, secret?, trust? }` | To the inviter. Usually the invitee's answer; when the invitee withdraws, disconnects or its presence expires, the server synthesizes `{ accepted:false, nonce }` so recovery is immediate. Clients accept only results whose nonce matches an invitation they actually have in flight and whose correlated target is still the invitation being awaited, consuming it on first match. The inviter verifies `trust` locally before remembering the invitee key or completing a zero-tap automatic pairing. |
+| `presence_invite_cancelled` | `{ from: token, to: token, nonce }` | To both parties after explicit cancellation wins; when the inviter disappears, the server sends the closeout to the invitee. The inviter uses the echo — not local button state — to close its outgoing offer as `cancelled`; the invitee closes the matching incoming request. Foreign or malformed cancellation frames are dropped client-side. |
 
 Flow: select device → invite → invitee accepts → invitee's client runs the
 NORMAL `create_room` → answers with credentials → inviter runs the NORMAL
 `join_with_link`. From there it is the standard room: same secret, same
 WebRTC, same transfer checks. Decline/gone → nothing is shared.
 
+Trusted-device recognition is deliberately separate from presence routing.
+A first manually confirmed pairing exchanges per-device ECDSA P-256 public
+keys in the invitation and answer. The keys are remembered locally; private
+keys never leave the browser. Each later visibility session announces only
+an HMAC recognition tag keyed by the device's own public key under a fresh
+session salt, so presence lists do not expose public keys. A copied tag can
+imitate the recognition hint, but never authorizes a connection by itself.
+Auto Connect may skip a new confirmation solely when the local switch is ON
+and fresh signatures prove both directions — the inviter signs the rotating
+tokens and challenge, plus the remembered invitee key and tag when the invitee
+is recognized (empty positions on a first pairing); the invitee signs those
+fields plus the server nonce. Machine-initiated automatic invitations carry
+`automatic`; if their proof cannot verify, the invitee declines before any
+prompt or room exists and marks the signed answer `untrusted`. A valid
+self-proof for an unrecognized key may be anchored only after human
+confirmation — that decision is the first-pairing and rekey recovery path. A
+missing or cryptographically invalid proof never updates remembered trust. A
+failed inviter proof never reaches a prompt or creates a room for an automatic
+attempt; a failed answer proof prevents the inviter from joining the answer room.
+
 Privacy posture: opening ShareTexts roomless starts one 10-minute visibility
 window per fresh tab session unless the person turned Nearby off; turning it
 off is remembered in that browser, expiry does not restart in the same tab,
-and a seated device is invisible. Hidden devices neither appear nor receive presence rows. Presence uses no IPs or persistent ids on
+and a seated device is invisible. Hidden devices neither appear nor receive
+presence rows. Presence uses no IPs or persistent ids on
 the wire (rotating tokens), is ephemeral (90s TTL, 30s sweep), and is bounded
 (24 devices in the socket.io pool; the Cloudflare transport groups network
 shards of at most 64). Cloudflare derives that shard from the public IP

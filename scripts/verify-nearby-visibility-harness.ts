@@ -4,3 +4,4 @@
 // behavior harness exercises.
 export * from '../src/lib/nearby';
 export * from '../src/lib/nearbyVisibility';
+export * from '../src/lib/nearbyTrust';
