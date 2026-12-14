@@ -51,7 +51,9 @@
         "scripts/verify-hop-waiting.mjs",
         "scripts/verify-return-honesty.mjs",
         "scripts/verify-space-sharing.mjs",
-        "scripts/verify-stale-room.mjs"
+        "scripts/verify-stale-room.mjs",
+        "scripts/verify-polish-audit.mjs",
+        "scripts/verify-transfer-honesty.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",
@@ -72,9 +74,5 @@
         "scripts/**/*.js"
       ]
     }
-  },
-  "entry": [
-    "scripts/verify-polish-audit.mjs",
-    "scripts/verify-transfer-honesty.mjs"
-  ]
+  }
 }
