@@ -34,25 +34,6 @@ export function DraggableImage({
 }) {
   const [dragState, setDragState] = useState<'idle' | 'dragging'>('idle');
 
-  // Prepare the draggable File as soon as the bytes exist — before any
-  // drag can start. The drag store's read/write window is the dragstart
-  // dispatch alone, so this fetch can never live inside the handler.
-  useEffect(() => {
-    let dead = false;
-    fileRef.current = null;
-    fetch(src)
-      .then((res) => res.blob())
-      .then((blob) => {
-        if (dead) return;
-        const file = blob.type ? blob : new Blob([blob], { type: 'application/octet-stream' });
-        const ext = (blob.type.split('/')[1] || 'bin').split('+')[0];
-        const fileName = /\.[a-z0-9]{2,5}$/i.test(name) ? name : `${name}.${ext}`;
-        fileRef.current = 'name' in file ? (file as File) : new File([file], fileName, { type: file.type || 'application/octet-stream' });
-      })
-      .catch(() => { /* offline/dead blob — the string fallbacks still drag */ });
-    return () => { dead = true; };
-  }, [src, name]);
-
   const onDragStart = useCallback((e: React.DragEvent<HTMLImageElement>) => {
     startFileDragOut(e, { url: src, name, mimeType, blob });
     setDragState('dragging');
