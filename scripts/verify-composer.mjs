@@ -369,11 +369,22 @@ try {
     out(metadata && !metadata.nameClipped, `${width}px ordinary sender names remain readable even under a short message`);
     const receivedBubble = B.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..');
     await receivedBubble.hover();
-    const reactionReachable = await receivedBubble.locator('..').locator('.message-reaction-trigger button').evaluate(button => {
+    const reactionReachable = await receivedBubble.locator('..').locator('.message-reaction-trigger [data-testid="add-reaction"]').evaluate(button => {
       const r = button.getBoundingClientRect();
       return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     });
     out(reactionReachable, `${width}px adjacent reaction trigger remains reachable`);
+    // The zero-dive reply is part of the same gutter at widths that can hold it
+    // (it yields below 520px by design); where it is visible it must be
+    // hit-testable too — a control you cannot actually click is worse than none.
+    const quickReply = receivedBubble.locator('..').locator('.message-reaction-trigger [data-testid="quick-reply"]');
+    if (await quickReply.isVisible()) {
+      const quickReachable = await quickReply.evaluate(button => {
+        const r = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      });
+      out(quickReachable, `${width}px zero-dive reply trigger remains reachable`);
+    }
   }
 
   // An attachment is not a completed receive when its offer or first bytes
