@@ -959,12 +959,26 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   aria-label={t('msg.copyMessage')}
                   title={t('msg.copy')}
                   className={cn(
-                    "st-message-utility flex shrink-0 items-center justify-center min-w-11 min-h-11 -my-[15px] -mr-[15px] rounded-full transition-motion active:scale-[0.97]",
+                    "st-message-utility relative flex shrink-0 items-center justify-center min-w-11 min-h-11 -my-[15px] -mr-[15px] rounded-full transition-motion active:scale-[0.97]",
                     copied
                       ? "text-status-success"
                       : "text-apple-ink-muted hover:text-apple-ink dark:hover:text-white hover:bg-apple-divider/60 dark:hover:bg-apple-tile-3"
                   )}
                 >
+                  {/* Same contract as the attachment Copy button: the word
+                      "Copied", not just an icon swap. The compact meta row has
+                      no room for a persistent label, so the confirmation
+                      floats above the button for its window — absolute, so
+                      nothing else in the row moves. */}
+                  <span
+                    data-testid="text-copy-confirm"
+                    aria-hidden="true"
+                    className={cn(
+                      "pointer-events-none absolute -top-7 right-0 whitespace-nowrap rounded-full bg-apple-ink px-2 py-0.5 text-[11px] font-medium text-white shadow-sm transition-motion dark:bg-white dark:text-apple-ink",
+                      copied ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1"
+                    )}
+                  >{t('action.copied')}</span>
+                  <span className="sr-only" role="status">{copied ? t('action.copied') : ''}</span>
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </>

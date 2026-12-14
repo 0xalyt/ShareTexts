@@ -2061,6 +2061,19 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </span>
                 </button>
                 <div className="h-px bg-apple-divider/50 dark:bg-white/[0.07]" aria-hidden />
+                {/* The trust sentence, in plain language, where the desktop
+                    room can actually read it: the embedded room has no
+                    details sheet, so the rail carries the same words the
+                    sheet carries on mobile. Same row template as the actions
+                    above, but quiet — information, not a control. */}
+                <div className="w-full flex items-center gap-3 px-1 py-3" data-testid="rail-trust-note">
+                  <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-black/[0.055] text-apple-ink-muted dark:bg-white/[0.07] dark:text-white/65">
+                    <ShieldCheck className="w-4 h-4" aria-hidden />
+                  </span>
+                  <span className="flex flex-col min-w-0 flex-1">
+                    <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 leading-snug">{t('details.encryptedNote')}</span>
+                  </span>
+                </div>
               </div>
               {/* A quiet action; the confirmation sheet protects the room. */}
               <button type="button" onClick={() => setConfirmDisconnect(true)} data-testid="end-session" className="press mt-3 min-h-11 px-3 text-[13px] text-apple-ink-muted hover:text-status-danger dark:text-white/60">{t('common.disconnect')}</button>
