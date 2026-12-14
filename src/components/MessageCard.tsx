@@ -1150,9 +1150,21 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     <ZoomIn className="w-3.5 h-3.5" /> View
                   </span>
                 </button>
+              ) : isMe && a.url ? (
+                /* The sender HAS the bytes — the object is already here, so
+                   the card shows it. AirDrop grammar: the thing itself, with
+                   the journey quiet at its foot — never a gray stand-in for
+                   something we can simply show. The receiver keeps the honest
+                   placeholder: their bytes genuinely have not arrived yet. */
+                <div className="relative" data-testid="image-inflight-preview">
+                  <img src={a.url} alt="" className="w-full h-auto object-contain max-h-[60vh] block" />
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-3 pb-2.5 pt-8 bg-gradient-to-t from-black/55 to-transparent pointer-events-none">
+                    <span className="text-[12px] font-medium text-white/90">{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>
+                  </div>
+                </div>
               ) : (
                 <div className="w-full aspect-video flex flex-col items-center justify-center text-apple-ink-muted">
-                  <ImageIcon className="w-8 h-8 mb-2 opacity-50" />
+                  <InflightRing progress={a.progress}><ImageIcon className="w-8 h-8 opacity-50" /></InflightRing>
                   <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
@@ -1172,9 +1184,19 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   transition={{ duration: 0.25, ease: 'easeOut' }}
                   className="w-full h-full object-contain bg-black"
                 />
+              ) : isMe && a.url ? (
+                /* Sender-side, same grammar as the image: the object itself —
+                   the video's first frame — with the journey quiet at its
+                   foot. The receiver keeps the honest placeholder. */
+                <div className="absolute inset-0" data-testid="video-inflight-preview">
+                  <video src={a.url} muted playsInline preload="auto" className="w-full h-full object-contain" />
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-3 pb-2.5 pt-8 bg-gradient-to-t from-black/55 to-transparent pointer-events-none">
+                    <span className="text-[12px] font-medium text-white/90">{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>
+                  </div>
+                </div>
               ) : (
                 <div className="text-white/70 flex flex-col items-center">
-                  <Play className="w-10 h-10 mb-3 opacity-50" />
+                  <InflightRing progress={a.progress}><Play className="w-10 h-10 opacity-50" /></InflightRing>
                   <ProgressState attachment={a} isMe={isMe} peerName={peerName} synced={msg.synced} />
                 </div>
               )}
@@ -1185,7 +1207,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               as the file row, never a broken or inline preview. */}
           {fileRowVisible && (
             <div className="p-4 flex items-center gap-3.5 bg-apple-parchment/50 dark:bg-black/20">
-              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving'} />
+              <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming' || a.status === 'preparing'} progress={a.progress} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
                 {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
@@ -1357,6 +1379,22 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     </MessageRowTabContext.Provider>
   );
 };
+
+/** The same conic ring grammar the TransferStamp wears, scaled for the
+ *  receiver's media placeholder: the bytes genuinely are not here yet, but
+ *  the journey is real — the ring carries it on the object-to-be instead of
+ *  leaving a dead gray expanse. Static information, no animation of its own. */
+function InflightRing({ progress, children }: { progress?: number; children: React.ReactNode }) {
+  const pct = typeof progress === 'number' && Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+  const ringMask = 'radial-gradient(farthest-side, transparent calc(100% - 2px), black calc(100% - 1.5px))';
+  return (
+    <span className="relative inline-flex mb-3" data-testid="placeholder-ring">
+      <span className="absolute rounded-full pointer-events-none" style={{ inset: -6, border: '2px solid currentColor', opacity: 0.18 }} />
+      <span className="absolute rounded-full pointer-events-none" style={{ inset: -6, opacity: 0.55, background: `conic-gradient(currentColor ${pct * 360}deg, transparent 0)`, WebkitMask: ringMask, mask: ringMask }} />
+      {children}
+    </span>
+  );
+}
 
 /** Placeholder status shown in the media area while an image/video arrives. */
 function ProgressState({ attachment: a, isMe, peerName, synced }: { attachment: Attachment; isMe: boolean; peerName?: string; synced?: boolean }) {
