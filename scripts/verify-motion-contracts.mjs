@@ -35,9 +35,16 @@ import { EmojiReaction } from '/src/components/spaceui/EmojiReaction';
 import { saveItem } from '/src/lib/savedStore';
 import { initMotionIntent } from '/src/lib/motionIntent';
 import motionFeatures from '/src/lib/motionFeatures';
+import { loadMotionFeatures } from '/src/lib/motionFeatureLoader';
 import '/src/index.css';
 import '/src/styles/apple-dna.css';
 initMotionIntent();
+// The harness passes the features object synchronously (the contracts need
+// real animation), which bypasses the async loader — without this call the
+// loader's readiness flag never flips and every MotionSurface would degrade
+// its entrance, defeating the very contracts under test. Production goes
+// through the loader, where the flag reflects reality.
+loadMotionFeatures();
 function Fixture() {
   const [number, setNumber] = useState(209);
   const [progress, setProgress] = useState(0);

@@ -104,7 +104,10 @@ export function SkeletonScreen({ variant = 'room' }: { variant?: SkeletonVariant
   if (variant === 'pairing') {
     return (
       <div role="status" aria-live="polite" aria-label={t('skeleton.pairing')} className="w-full select-none">
-        <div className="flex flex-col items-center gap-4 px-3 pt-2">
+        {/* The real pairing screens are a narrow centered column
+            (max-w-[480px]) — a full-width skeleton morphs abruptly into it
+            at the swap. Match the shape it stands in for. */}
+        <div className="mx-auto flex w-full max-w-[480px] flex-col items-center gap-4 px-3 pt-2">
           <Bar className="h-3.5 w-[58%]" />
           <Bar className="h-32 w-full !rounded-[24px]" />
           <div className="flex w-full flex-col gap-2.5">

@@ -3,10 +3,27 @@ import type { animate as motionAnimate } from 'motion/react';
 type MotionFeatureModule = typeof import('./motionFeatures');
 
 let featureModulePromise: Promise<MotionFeatureModule> | null = null;
+let featureModuleReady = false;
 
 function loadMotionFeatureModule(): Promise<MotionFeatureModule> {
-  featureModulePromise ??= import('./motionFeatures');
+  featureModulePromise ??= import('./motionFeatures').then((module) => {
+    featureModuleReady = true;
+    return module;
+  });
   return featureModulePromise;
+}
+
+/**
+ * Synchronous readiness of the motion feature bundle. Components whose
+ * initial state HIDES content (opacity: 0 entrances) must degrade to
+ * visible when this is false at mount: a lazy `m` element applies its
+ * initial styles statically the moment it renders, but the animation that
+ * would clear them cannot run until the feature chunk arrives — on a cold,
+ * throttled first visit that gap is seconds of invisible interface. Motion
+ * is the enhancement; visibility is the truth.
+ */
+export function motionFeaturesReadySync(): boolean {
+  return featureModuleReady;
 }
 
 export function loadMotionFeatures(): Promise<MotionFeatureModule['default']> {
