@@ -5,6 +5,7 @@ import { loadLastStayRoom, loadStoredSession, storedRoomScopes } from './session
 import { useI18n } from './i18n';
 import { shortCodeOf } from './utils';
 import type { RoomConnectionState } from './roomConnection';
+import { summarizeActiveTransfers, type WorkspaceTransferSummary } from './roomTransferActivity';
 
 const STORAGE_KEY = 'sharetext.workspace.v1';
 interface WorkspaceRoom {
@@ -14,9 +15,22 @@ interface WorkspaceRoom {
   connectedCount: number;
   connectionState: RoomConnectionState;
   messageCount: number;
+  transfer: WorkspaceTransferSummary | null;
   fresh?: boolean;
 }
-const emptyRoom = (id: string): WorkspaceRoom => ({ id, roomId: null, label: '', connectedCount: 0, connectionState: 'idle', messageCount: 0 });
+const emptyRoom = (id: string): WorkspaceRoom => ({ id, roomId: null, label: '', connectedCount: 0, connectionState: 'idle', messageCount: 0, transfer: null });
+
+function sameTransfer(a: WorkspaceTransferSummary | null, b: WorkspaceTransferSummary | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.pending === b.pending
+    && a.percent === b.percent
+    && a.problem === b.problem
+    && a.direction === b.direction
+    && a.fileName === b.fileName
+    && a.count === b.count
+    && a.status === b.status;
+}
 
 function restoreWorkspace() {
   try {
@@ -72,9 +86,10 @@ function RoomView({ id, fresh, active, children }: { id: string; fresh?: boolean
   const [starting, setStarting] = useState(!!fresh);
   const connectedCount = roomConnection.hasLiveDestination ? Math.max(1, roomConnection.liveCount) : 0;
   const label = peers.filter(peer => !peer.isSelf).map(peer => peer.name).join(', ');
+  const transfer = useMemo(() => summarizeActiveTransfers(session.messages), [session.messages]);
   useEffect(() => {
-    report(id, { roomId: session.roomId, label, connectedCount, connectionState: roomConnection.state, messageCount: session.messages.length });
-  }, [id, session.roomId, session.messages.length, label, connectedCount, roomConnection.state, report]);
+    report(id, { roomId: session.roomId, label, connectedCount, connectionState: roomConnection.state, messageCount: session.messages.length, transfer });
+  }, [id, session.roomId, session.messages.length, label, connectedCount, roomConnection.state, transfer, report]);
   useEffect(() => {
     if (!fresh || started.current) return;
     started.current = true;
@@ -110,6 +125,16 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ ids: roomIds.split(','), activeId: state.activeId })); } catch { /* private mode */ }
   }, [roomIds, state.activeId]);
+  const hasActiveTransfer = state.rooms.some(room => (room.transfer?.pending ?? 0) > 0);
+  useEffect(() => {
+    if (!hasActiveTransfer || typeof window === 'undefined') return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [hasActiveTransfer]);
   const selectRoom = useCallback((id: string) => {
     if (window.location.pathname.startsWith('/s/')) window.history.replaceState({}, '', '/');
     setState(previous => previous.rooms.some(room => room.id === id) ? { ...previous, activeId: id } : previous);
@@ -117,7 +142,7 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
   const report = useCallback<Workspace['report']>((id, update) => {
     setState(previous => {
       const current = previous.rooms.find(room => room.id === id);
-      if (!current || (current.roomId === update.roomId && current.label === update.label && current.connectedCount === update.connectedCount && current.connectionState === update.connectionState && current.messageCount === update.messageCount)) return previous;
+      if (!current || (current.roomId === update.roomId && current.label === update.label && current.connectedCount === update.connectedCount && current.connectionState === update.connectionState && current.messageCount === update.messageCount && sameTransfer(current.transfer, update.transfer))) return previous;
       const rooms = previous.rooms.map(room => room.id === id ? { ...room, ...update } : room);
       // Reports never override a deliberate selection. Ended/pairing views
       // retain the rail, so returning to another room is always available.

@@ -1,7 +1,7 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import { LazyMotion, MotionConfig } from 'motion/react';
-import App from './App.tsx';
+import App, { prepareReadingRoute } from './App.tsx';
 import { loadMotionFeatures } from './lib/motionFeatureLoader';
 import { installDiagGlobal, diag } from './lib/diag';
 import { prewarmSignaling, signalingHttpBaseForTelemetry } from './lib/socket';
@@ -17,6 +17,8 @@ import './styles/apple-dna.css';
 // for the privacy contract — event names only, no payloads, whitelist both ends).
 (window as unknown as { __stSignalingHttpBase?: () => string | null }).__stSignalingHttpBase = signalingHttpBaseForTelemetry;
 productEvent('product.page_view');
+// Load the privacy-safe insights collector off the critical first-paint path.
+void import('./lib/insights').then(m => m.initInsights()).catch(() => {});
 
 // Lifecycle diagnostics for the signaling/transfer journey — read them via
 // window.__sharetextDiag.snapshot() when a connect or transfer fails.
@@ -163,7 +165,10 @@ function mount() {
 
 }
 
-void bootDict.then(mount);
+const readingRoute = document.documentElement.classList.contains('reading-type')
+  ? prepareReadingRoute(location.pathname)
+  : undefined;
+void Promise.all([bootDict, readingRoute?.catch(() => {})]).then(mount);
 
 // PWA: register the service worker in production builds only. Skipped in dev
 // so HMR and the local signaling server are never cached away.

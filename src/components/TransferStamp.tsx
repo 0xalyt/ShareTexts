@@ -8,13 +8,28 @@ import { usePointerMotionIntent } from '../lib/motionIntent';
 
 /** Keep the file recognizable through the handoff. Only a real completed
  * attachment (with bytes available) earns the stamp. The spring retargets
- * from the current picture; restored/history cards don't replay a flourish. */
-export function TransferStamp({ name, mimeType, complete, active = false }: { name: string; mimeType?: string; complete: boolean; active?: boolean }) {
+ * from the current picture; restored/history cards don't replay a flourish.
+ * In flight, the object carries its own progress: the same conic ring grammar
+ * as the transfer pill, quiet ink, transform/opacity only — so the card body
+ * shows the work instead of relying on text alone. */
+export function TransferStamp({ name, mimeType, complete, active = false, progress }: { name: string; mimeType?: string; complete: boolean; active?: boolean; progress?: number }) {
   const reduced = useMotionPreference();
   const pointer = usePointerMotionIntent();
   const quiet = reduced || !pointer;
+  const pct = typeof progress === 'number' && Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+  const inFlight = active && !complete;
   return (
     <span className="st-transfer-stamp" data-complete={complete} data-testid="transfer-stamp" aria-hidden="true">
+      {inFlight && (
+        <>
+          <span className="st-transfer-stamp-track" />
+          <span
+            className="st-transfer-stamp-ring"
+            data-testid="transfer-stamp-ring"
+            style={{ background: `conic-gradient(currentColor ${pct * 360}deg, transparent 0)` }}
+          />
+        </>
+      )}
       {/* The type tile owns its full footprint. An absolute 38px tile in a
           30px tray hid the tray and put the completion seal over its glyph. */}
       <m.span

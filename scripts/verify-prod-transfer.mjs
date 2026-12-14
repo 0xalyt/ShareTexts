@@ -73,7 +73,7 @@ async function main() {
   // download affordance — it only renders once the bytes have arrived and
   // the checksum pass has run. A consent offer, if one appears, is accepted
   // first so the bytes can flow at all.
-  const acceptBtn = B.locator('[data-testid="incoming-file-accept"]');
+  const acceptBtn = B.locator('[data-transfer-message]').first(); // auto-accept: row, not sheet
   const downloadBtn = B.locator('button[data-testid="transfer-download"]');
   let fileReady = false;
   for (let i = 0; i < 90; i++) {

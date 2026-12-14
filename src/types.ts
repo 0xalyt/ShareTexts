@@ -30,6 +30,9 @@ export interface RecipientTransfer {
   completedAt?: number;
   error?: string;
   retryable?: boolean;
+  /** Why a waiting row is waiting: consent is the next human boundary, or
+   *  consent is done and this device is behind other bulk transfers. */
+  waitingReason?: 'answer' | 'queue';
   /** Explicit receipts from this device, separate from local send progress. */
   delivered?: boolean;
   seen?: boolean;
@@ -79,8 +82,14 @@ export interface Attachment {
    *  the bytes — they may exist once a device is back.
    *  'resend-no-answer' = the re-request left this device but no answer came
    *  within the honest wait. Also not a verdict: the peer may be wedged or
-   *  the frame may have died with a flapping link. */
-  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable' | 'resend-unreachable' | 'resend-no-answer';
+   *  the frame may have died with a flapping link.
+   *  'offer-expired' = the receiver's visible consent lease ended without an
+   *  answer — neither person actively cancelled the file.
+   *  'offer-declined' = the receiver actively declined consent. */
+  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable' | 'resend-unreachable' | 'resend-no-answer' | 'offer-expired' | 'offer-declined';
+  /** Local truth behind an otherwise ambiguous 'waiting' state. Undefined
+   *  means the transport cannot yet prove which boundary comes first. */
+  waitingReason?: 'answer' | 'queue';
   /** Multi-recipient fan-out (sender side): one sub-transfer per recipient,
    *  each with its OWN real state. `transferIds` maps participant id → the
    *  fresh wire transfer id that recipient receives (fresh per recipient so
@@ -120,6 +129,14 @@ export interface ChatMessage {
    *  message on screen (a 'seen' receipt — the message was actually looked
    *  at, not just stored). Set by the sender; never guessed. */
   seen?: boolean;
+  /** Set when the sender edited this message after sending — the honest
+   *  "edited" marker. The timestamp never moves: order stays truthful. */
+  editedAt?: number;
+  // Reply threading: the quoted message's id plus a short plain-text preview
+  // captured at send time. The preview rides the wire so the quote survives
+  // even when the original isn't in this device's history (late joins).
+  replyToId?: string;
+  replyToPreview?: string;
   /** Emoji reactions, keyed by emoji glyph. `count` = how many REMOTE
    *  devices reacted (own reaction is `mine`, kept separate so the two
    *  counters never fight over one number). Absent = no reactions. */

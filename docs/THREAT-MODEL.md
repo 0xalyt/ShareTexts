@@ -12,6 +12,7 @@ trust shape but different operational details.
 - Circle keys: the circle key `K`, derived item keys, and device private keys.
   These are client assets; the current server design never receives `K`.
 - Space credentials: the 192-bit access token, 192-bit manage key, and 8-character codes.
+- Nearby trusted-device keys: per-device ECDSA key pairs and remembered peer public keys used only for automatic Nearby reconnection.
 - User content: room text/files, Space text/files, Circle ciphertext payloads, filenames/names.
 - Metadata: room/circle/device ids, rosters, push endpoints/keys, ciphertext sizes,
   timestamps, ack state, and client IP addresses visible to the service.
@@ -92,6 +93,12 @@ ongoing access by per-device ECDSA signatures. A valid v2 link or code can still
 enrol a device while valid; rotation, device removal, expiry, and close are the
 revocation boundaries. Neither generation makes Space content unavailable to the
 service operator.
+
+### Nearby trusted devices
+
+Nearby presence tokens remain routing addresses, not identity. A manually confirmed Nearby pairing exchanges per-device ECDSA public keys through the signaling path; later presence announcements carry only rotating HMAC recognition tags. Auto Connect requires the receiver's local switch plus fresh proofs in both directions, so a copied tag, reused device name or rotating token cannot by itself authorize a zero-tap connection.
+
+Machine-initiated automatic reconnects are not consent prompts: an unverifiable inviter proof declines before a prompt or room exists, and an unverifiable answer proof prevents the inviter from joining; the sender must make an explicit manual retry. That manual approval is also the rekey recovery path and may remember a replacement public key only when that key signs a valid proof; cryptographically invalid proofs never update remembered trust. This is not end-to-end key verification. The first exchange has no fingerprint comparison and the signaling service relays the public keys, so a compromised server operator could substitute keys or learn them. The keys therefore add protection against ordinary nearby spoofing and accidental token/name confusion; they do not remove the service from the trust domain, and they do not encrypt room content. Clearing browser data erases the local private key and remembered peer keys.
 
 ## Bearer links and codes
 

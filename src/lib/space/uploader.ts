@@ -16,7 +16,7 @@
  * Real progress only: bytes the server acknowledged. No fake completion.
  */
 
-import { initFile, uploadStatus, spaceApiBase, localCreds, headers } from './api';
+import { initFile, uploadStatus, spaceFetch } from './api';
 import { Sha256Stream } from '../sha256';
 import { hexOf } from '../binaryUtils';
 import type { SpaceItem } from './types';
@@ -102,17 +102,16 @@ export function uploadFile(
       });
       state.itemId = init.itemId;
       state.mode = init.mode;
-      const base = spaceApiBase();
-      const creds = localCreds(spaceId)!;
 
       if (init.mode === 'direct') {
         await waitWhilePaused();
         if (state.cancelled) throw new CancelledError();
         prog('uploading');
-        const res = await fetch(`${base}/space/${spaceId}/items/file/direct?itemId=${encodeURIComponent(init.itemId)}`, {
+        const res = await spaceFetch(spaceId, `/items/file/direct?itemId=${encodeURIComponent(init.itemId)}`, {
           method: 'PUT',
-          headers: { ...headers(creds.token), 'content-type': 'application/octet-stream' },
+          contentType: 'application/octet-stream',
           body: file,
+          streaming: true,
           signal: state.abort.signal,
         });
         if (!res.ok) {
@@ -150,10 +149,11 @@ export function uploadFile(
           await waitWhilePaused();
           if (failure) return;
           try {
-            const res = await fetch(`${base}/space/${spaceId}/items/file/part?itemId=${encodeURIComponent(init.itemId)}&partNumber=${n}`, {
+            const res = await spaceFetch(spaceId, `/items/file/part?itemId=${encodeURIComponent(init.itemId)}&partNumber=${n}`, {
               method: 'PUT',
-              headers: { ...headers(creds.token), 'content-type': 'application/octet-stream' },
+              contentType: 'application/octet-stream',
               body: file.slice(start, end), // Blob slice — streamed, never buffered whole
+              streaming: true,
               signal: state.abort.signal,
             });
             if (!res.ok) throw new Error(`part ${n}: HTTP ${res.status}`);
@@ -187,9 +187,9 @@ export function uploadFile(
       if (failure) throw failure;
 
       prog('verifying');
-      const completeRes = await fetch(`${base}/space/${spaceId}/items/file/complete`, {
+      const completeRes = await spaceFetch(spaceId, '/items/file/complete', {
         method: 'POST',
-        headers: { ...headers(creds.token), 'content-type': 'application/json' },
+        contentType: 'application/json',
         body: JSON.stringify({ itemId: init.itemId, parts: Array.from({ length: partCount }, (_, i) => ({ partNumber: i + 1 })) }),
         signal: state.abort.signal,
       });
@@ -226,12 +226,9 @@ export function uploadFile(
 export async function abortUpload(spaceId: string, itemId: string | null): Promise<void> {
   if (!itemId) return;
   try {
-    const base = spaceApiBase();
-    const creds = localCreds(spaceId);
-    if (!creds) return;
-    await fetch(`${base}/space/${spaceId}/items/file/abort?itemId=${encodeURIComponent(itemId)}`, {
+    await spaceFetch(spaceId, `/items/file/abort?itemId=${encodeURIComponent(itemId)}`, {
       method: 'POST',
-      headers: { ...headers(creds.token), 'content-type': 'application/json' },
+      contentType: 'application/json',
       body: '{}',
     });
   } catch { /* already gone */ }

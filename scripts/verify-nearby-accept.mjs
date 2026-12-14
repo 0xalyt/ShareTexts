@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { launchBrowser } from './lib.mjs';
+import { blockProductionWorker, recordPageErrors } from './lib/browser-fixtures.mjs';
 
 const base = process.env.BASE_URL || 'http://localhost:3311';
 assert(['localhost', '127.0.0.1'].includes(new URL(base).hostname));
@@ -17,17 +18,15 @@ try {
       for (let index = 0; index < 2; index++) {
         const context = await browser.newContext({ reducedMotion });
         contexts.push(context);
-        await context.route(/workers\.dev/, route => route.abort());
-        await context.routeWebSocket(/workers\.dev/, route => route.close());
+        await blockProductionWorker(context);
         await context.addInitScript(({ index, run }) => {
           if (location.protocol !== 'http:') return;
           localStorage.setItem('sharetext.deviceName', `Accept ${index === 0 ? 'A' : 'B'} ${run}`);
-          if (index === 0) localStorage.setItem('sharetext.autoConnect.v1', '1');
           sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
         }, { index, run });
         const page = await context.newPage();
         pages.push(page);
-        page.on('pageerror', e => errors.push(e.message));
+        recordPageErrors(page, errors);
         page.on('websocket', ws => {
           assert(['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname));
           ws.on('framesent', ({ payload }) => {
@@ -41,8 +40,13 @@ try {
       const row = a.getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
       await row.waitFor({ state: 'visible' });
       assert.deepEqual(joins, [0, 0], 'discovery without acceptance must not join');
+      assert.equal(await a.getByTestId('nearby-suggest').count(), 0, 'the passive suggestion must not duplicate the open sheet');
       // A landing invitation must surface its recovery even with Nearby shut.
       await a.getByTestId('nearby-sheet').getByRole('button', { name: 'Close', exact: true }).click();
+      const suggestion = a.getByTestId('nearby-suggest');
+      await suggestion.waitFor({ state: 'visible', timeout: 10_000 });
+      assert.match((await suggestion.textContent()) || '', new RegExp(`Accept B ${run}`), 'the passive suggestion names the discovered device');
+      assert.equal((await a.getByTestId('nearby-suggest-connect').textContent())?.trim(), 'Connect', 'the outgoing suggestion must say Connect, not Accept');
       const homeDevice = a.getByTestId('home-discovery').getByTestId('nearby-device-row').filter({ hasText: `Accept B ${run}` });
       await homeDevice.waitFor({ state: 'visible' });
       await homeDevice.click();
@@ -53,7 +57,9 @@ try {
       assert.equal(await incoming.isVisible(), true, 'opening the backdrop context menu must not decline');
       assert.equal(await homeDevice.getAttribute('aria-busy'), 'true', 'sender remains pending after a secondary click');
       await b.getByTestId('nearby-detect-decline').click();
-      await a.getByTestId('nearby-failure-card').waitFor({ state: 'visible' });
+      const failure = a.getByTestId('nearby-failure-card');
+      await failure.waitFor({ state: 'visible' });
+      assert.match((await failure.textContent()) || '', /ShareTexts is open and Nearby is on/, 'failure recovery must say exactly what to check on the other device');
       assert.deepEqual(joins, [0, 0], 'declining must not join');
       await delay(12_500);
       assert.equal(await a.getByTestId('nearby-fail-retry').isVisible(), true, 'recovery must not expire while the person reads it');
@@ -61,8 +67,7 @@ try {
       // auto-connect suggestion for a different device appearing later.
       const newcomer = await browser.newContext({ reducedMotion, serviceWorkers: 'block' });
       contexts.push(newcomer);
-      await newcomer.route(/workers\.dev/, route => route.abort());
-      await newcomer.routeWebSocket(/workers\.dev/, route => route.close());
+      await blockProductionWorker(newcomer);
       await newcomer.addInitScript(({ run }) => {
         localStorage.setItem('sharetext.deviceName', `New device ${run}`);
         sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
@@ -90,7 +95,34 @@ try {
       }
       for (const [from, to, text] of [[a, b, 'Nearby A to B'], [b, a, 'Nearby B to A']]) {
         await from.getByTestId('composer').first().fill(text);
-        await from.getByRole('button', { name: 'Send', exact: true }).click();
+        try {
+          await from.getByRole('button', { name: 'Send', exact: true }).click();
+        } catch (error) {
+          try {
+            const snapshot = await from.evaluate(() => {
+              const send = document.querySelector('[data-testid="send"]');
+              const rect = send?.getBoundingClientRect();
+              const hit = rect && document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+              const hitSheet = hit?.closest('.fixed.inset-0.flex.items-end.justify-center');
+              return {
+                hitClass: hit?.getAttribute('class') ?? null,
+                dialogs: Array.from(document.querySelectorAll('[role="dialog"]'), dialog => ({
+                  testId: dialog.getAttribute('data-testid'),
+                  ariaLabel: dialog.getAttribute('aria-label'),
+                  heading: dialog.querySelector('h1,h2,h3,h4,h5,h6,[role="heading"]')?.textContent?.trim() ?? null,
+                  modal: dialog.getAttribute('aria-modal'),
+                  held: dialog.closest('[data-held]')?.getAttribute('data-held') ?? null,
+                  inert: Boolean(dialog.closest('[inert]')),
+                  hitSheet: hitSheet?.contains(dialog) ?? false,
+                })),
+              };
+            });
+            console.error('Nearby Send failure:', JSON.stringify({ reducedMotion, from: from === a ? 'A' : 'B', ...snapshot }));
+          } catch (diagnosticError) {
+            console.error('Could not inspect Nearby Send failure:', diagnosticError);
+          }
+          throw error;
+        }
         await to.locator('[class~="group/msg"]').getByText(text, { exact: true }).waitFor({ timeout: 20_000 });
       }
       await delay(1500);
@@ -120,8 +152,7 @@ try {
       await contexts[1].close();
       const third = await browser.newContext({ reducedMotion });
       contexts.push(third);
-      await third.route(/workers\.dev/, route => route.abort());
-      await third.routeWebSocket(/workers\.dev/, route => route.close());
+      await blockProductionWorker(third);
       await third.addInitScript(({ run }) => {
         localStorage.setItem('sharetext.deviceName', `Accept C ${run}`);
         sessionStorage.setItem('sharetext.presenceVisibleUntil.v1', String(Date.now() + 600_000));
@@ -134,7 +165,7 @@ try {
         };
       }, { run });
       const c = await third.newPage();
-      c.on('pageerror', e => errors.push(e.message));
+      recordPageErrors(c, errors);
       c.on('websocket', ws => assert(['localhost', '127.0.0.1'].includes(new URL(ws.url()).hostname)));
       await c.goto(base);
       await c.getByTestId('home-nearby').click();

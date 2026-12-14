@@ -15,7 +15,7 @@
     "worker:dev": "wrangler dev --config worker/wrangler.toml --port 8787",
     "worker:typecheck": "tsc -p worker/tsconfig.json",
     "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
-    "worker:test": "node scripts/verify-worker.mjs && node scripts/verify-relay-protocol.mjs && node scripts/verify-deferred-socket.mjs && node scripts/verify-invitation.mjs && node scripts/verify-room-groups.mjs && node scripts/verify-device-tabs.mjs && node scripts/verify-room-workspace-state.mjs && node scripts/verify-device-recovery.mjs && node scripts/verify-quickshare-client.mjs && node scripts/verify-server-presence.mjs && node scripts/verify-abuse-budgets.mjs",
+    "worker:test": "node scripts/verify-worker-parallel.mjs",
     "test:nearby": "npm run build && node scripts/verify-nearby.mjs",
     "test:fidelity": "node scripts/text-fidelity.mjs",
     "worker:test-live": "node scripts/verify-worker-live.mjs",
@@ -38,6 +38,7 @@
     "pages": "node scripts/gen-search-pages.mjs && node scripts/update-sitemap-dates.mjs",
     "smoke:local": "node scripts/smoke-local.mjs",
     "verify:composer": "node scripts/verify-composer.mjs",
+    "verify:file-archives": "node scripts/verify-file-archives.mjs",
     "verify:richtext": "tsx scripts/verify-richtext.ts",
     "verify:transfer-activity": "tsx scripts/verify-transfer-activity.ts",
     "build:analyze": "node scripts/build-analyze.mjs",
@@ -66,7 +67,7 @@
     "verify:room-paint": "node scripts/verify-room-paint.mjs",
     "verify:basics": "node scripts/verify-basics.mjs",
     "verify:seo": "node scripts/verify-seo-run.mjs",
-    "verify:layout": "node scripts/verify-browser.mjs desktop,sheets,no-flash,room-paint,basics,first-transfer,transfer-status,multi-device-speed,relay-throughput,hash-offload",
+    "verify:layout": "node scripts/verify-browser.mjs desktop,sheets,no-flash,room-paint,basics,overlay-machine,first-transfer,frozen-recovery,frozen-file-offer,transfer-waiting,transfer-status,multi-device-speed,relay-throughput,hash-offload",
     "verify:first-transfer": "node scripts/verify-browser.mjs first-transfer",
     "verify:handoff": "node scripts/verify-browser.mjs handoff",
     "verify:first-paint": "node scripts/verify-first-paint.mjs",
@@ -81,7 +82,7 @@
     "verify:chaos2": "node scripts/verify-chaos-2.mjs",
     "verify:link-join": "node scripts/verify-link-join.mjs",
     "verify:typing": "node scripts/verify-typing.mjs",
-    "verify:fast": "npm run lint && npm run verify:deadcode && npm run verify:import-boundaries && npm run lint:connection-truth && node scripts/verify-claims-selftest.mjs && node scripts/verify-claims.mjs && node scripts/verify-totp-parity.mjs && npm run verify:bundle && npm run worker:test && node scripts/verify-circle-crypto.mjs && node scripts/verify-circle-worker.mjs && node scripts/verify-lobby-shard.mjs && node scripts/verify-nearby-visibility.mjs && node scripts/verify-icons.mjs",
+    "verify:fast": "npm run lint && npm run verify:deadcode && npm run verify:import-boundaries && npm run lint:connection-truth && node scripts/verify-claims-selftest.mjs && node scripts/verify-claims.mjs && node scripts/verify-value-copy.mjs && node scripts/verify-totp-parity.mjs && npm run verify:bundle && npm run worker:test && node scripts/verify-circle-crypto.mjs && node scripts/verify-circle-worker.mjs && node scripts/verify-lobby-shard.mjs && node scripts/verify-nearby-visibility.mjs && node scripts/verify-icons.mjs",
     "verify:browser": "node scripts/verify-browser.mjs",
     "prepare": "git config core.hooksPath .githooks || true",
     "verify:totp-parity": "node scripts/verify-totp-parity.mjs",
@@ -94,11 +95,13 @@
     "verify:zk": "node scripts/verify-zero-knowledge.mjs",
     "verify:history-sync": "node scripts/verify-history-sync.mjs",
     "verify:stay": "node scripts/verify-browser.mjs stay-continuity,stay-toggle-truth",
-    "verify:quickshare-package": "node scripts/verify-quickshare-package.mjs"
+    "verify:quickshare-package": "node scripts/verify-quickshare-package.mjs",
+    "insights": "node scripts/insights-report.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "0.7.1",
     "@radix-ui/react-slot": "^1.3.3",
+    "client-zip": "^2.6.0",
     "clsx": "^2.1.1",
     "compression": "^1.8.2",
     "express": "^4.21.2",
@@ -134,5 +137,10 @@
     "typescript": "~5.8.2",
     "vite": "^6.4.6",
     "wrangler": "4.171.1"
+  },
+  "overrides": {
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    }
   }
 }

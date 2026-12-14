@@ -3,6 +3,7 @@ import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useTheme } from '../lib/theme';
 import { LANGS, useI18n } from '../lib/i18n';
+import { navigateInApp } from '../lib/navigation';
 import { fmtTime, localeOf } from '../lib/format';
 import { NumberTicker } from './NumberTicker';
 import { cn, sanitizeFilename, shortCodeOf } from '../lib/utils';
@@ -107,18 +108,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   // as "connected" for actions that need an answer now.
   const connected = roomConnection.state === 'live';
 
-  // Global toggle. Ctrl/⌘+K is captured even while typing — it never
-  // conflicts with text entry, and GitHub/Slack-style palettes do the same.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setOpen(o => !o);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [setOpen]);
+  // The Ctrl/⌘+K chord is owned by the HOST view, not here: this palette
+  // mounts lazily on first open, so a listener inside it could never perform
+  // the first open — the shortcut would be dead until the mouse opened it.
+  // (The host's listener toggles; it captures the chord even while typing,
+  // which is GitHub/Slack palette grammar.)
 
   // Focus the input on open; restore focus on close.
   useEffect(() => {
@@ -381,12 +375,12 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       {
         id: 'docs', label: t('nav.docs'), group: t('command.group.settings'),
         icon: <FileText className="w-4 h-4" />, keywords: 'help about how it works',
-        run: () => { window.location.assign('/docs'); },
+        run: () => { navigateInApp('/docs'); },
       },
       {
         id: 'about', label: t('command.about'), group: t('command.group.settings'),
         icon: <Info className="w-4 h-4" />, keywords: 'what is sharetext story',
-        run: () => { window.location.assign('/about'); },
+        run: () => { navigateInApp('/about'); },
       },
       {
         id: 'stats', label: t('command.transferStats'), group: t('command.group.settings'),
