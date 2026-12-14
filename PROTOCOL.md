@@ -90,6 +90,17 @@ Peers advertising `file-offer-v1` ask before bulk bytes move:
 { "type": "file_offer_result", "transferId": "<uuid>", "accepted": false, "reason": "expired" }
 ```
 
+Room pairing is the consent. The offer/answer machinery below is the
+wire contract and stays exactly as specified — but the answer a current
+client sends is yes, immediately, for every offer that arrives inside a
+paired room: the short code or QR exchange was the deliberate act of
+trust, so re-asking "accept this file?" afterwards would only re-ask a
+question the pairing already answered. Refusing bytes you don't want is
+the in-flight cancel, not a gate before them. A suspended or frozen
+receiver answers nothing (it cannot), so the sender's honest waiting
+state survives for exactly the case where the answer genuinely cannot
+happen yet.
+
 `reason`, `offerNonce`, and `offerAttempt` are additive and optional for
 backwards compatibility. Current negative reasons are `declined`, `expired`, and
 `cancelled`; unknown or missing reasons must degrade to an ordinary

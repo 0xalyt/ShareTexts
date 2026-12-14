@@ -83,8 +83,7 @@ try {
   await A.getByTestId('staged-attachment').first().waitFor({ timeout: 10000 });
   const beforePermA = await permRequests(A);
   await A.getByRole('button', { name: 'Send', exact: true }).click();
-  await B.getByTestId('incoming-file-accept').waitFor({ timeout: 15000 });
-  await B.getByTestId('incoming-file-accept').click();
+  // auto-accept: room pairing is the consent — no sheet, no click
   await B.getByTestId('transfer-download').first().waitFor({ timeout: 30000 });
   await A.waitForTimeout(500);
   out('notify: first send asks permission exactly once',
@@ -110,8 +109,7 @@ try {
     JSON.stringify({ before: permBeforeSecond, after: await permRequests(A) }));
   // Permission granted (the user said yes when asked): notifications fire.
   await A.evaluate(() => { window.__permState = undefined; });
-  await B.getByTestId('incoming-file-accept').waitFor({ timeout: 15000 });
-  await B.getByTestId('incoming-file-accept').click();
+  // auto-accept: room pairing is the consent — no sheet, no click
   await B.getByTestId('transfer-download').first().waitFor({ timeout: 30000 });
   await B.waitForFunction(() => window.__notices.length > 0, null, { timeout: 10000 }).catch(() => null);
   await A.waitForFunction(() => window.__notices.length > 0, null, { timeout: 10000 }).catch(() => null);

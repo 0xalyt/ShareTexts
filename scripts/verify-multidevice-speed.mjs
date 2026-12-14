@@ -81,7 +81,7 @@ try {
   const rowFor = (page) => page.locator('[class~="group/msg"]').filter({ has: page.getByText(fileName, { exact: true }) });
   const acceptAndWatch = async (name, page) => {
     try {
-      await page.getByTestId('incoming-file-accept').click({ timeout: 20000 });
+      // auto-accept: no consent sheet to click
     } catch (error) {
       out(`multi-device speed: the ${name} sees live throughput`, false, error.message);
       return;

@@ -38,8 +38,7 @@ try {
   await pa.getByTestId('staged-attachment').first().waitFor({ timeout: 10000 });
   out('the image stages in the composer', true);
   await pa.getByRole('button', { name: 'Send', exact: true }).click();
-  await pb.getByTestId('incoming-file-accept').waitFor({ timeout: 15000 });
-  await pb.getByTestId('incoming-file-accept').click();
+  // auto-accept: room pairing is the consent — no sheet, no click
   // B waits for the received image bubble to render an <img> that is draggable.
   const img = pb.locator('img[draggable="true"]').first();
   let imgThere = false;

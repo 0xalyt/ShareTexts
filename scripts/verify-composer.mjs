@@ -379,7 +379,7 @@ try {
   await D.getByTestId('incoming-file-accept').waitFor({ timeout: 15000 });
   out(await recipientComposer.getAttribute('placeholder') === ordinaryPlaceholder,
     'an incoming file offer does not count as a completed receive');
-  await D.getByTestId('incoming-file-accept').click();
+  // auto-accept: no consent sheet to click
   out(await recipientComposer.getAttribute('placeholder') === ordinaryPlaceholder,
     'an incomplete incoming attachment does not count as a completed receive');
   await D.locator('[data-transfer-message]').filter({ hasText: gateName }).getByTestId('transfer-download').waitFor({ timeout: 30000 });

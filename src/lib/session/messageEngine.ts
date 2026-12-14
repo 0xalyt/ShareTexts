@@ -45,7 +45,7 @@ import { roomRoster as defaultRoster, type RoomRoster } from '../roomRoster';
 import { withRecipientReceipt, withRecipientState } from '../recipientState';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
-import { addFileOffer, removeFileOffer } from '../fileOffers';
+import { removeFileOffer } from '../fileOffers';
 import { HOP_OFFER_EVENT, setRoomHopSender } from '../hop/flag';
 /** Partial patch shape for one recipient's state row. */
 type RecipientTransferPatch = RecipientTransfer;
@@ -328,7 +328,6 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   const retrieveNegativePeers = useRef(new Map<string, Set<PeerManager>>());
   /** transfer id → consent expiry (ms epoch) for auto-answering the serve's
    *  file offer — see the consent note above. */
-  const retrieveConsent = useRef(new Map<string, number>());
 
   /** Ordered peers worth asking for one message's bytes: the author's link
    *  first (it is the most likely byte-holder), then every other rostered
@@ -981,19 +980,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }
     };
     pm.onFileOffer = (offer, respond) => {
-      // A byte retrieval the user explicitly asked for carries its consent
-      // with it: the Retrieve tap IS the answer, so the offer sheet would
-      // only ask the same question twice. Scoped to the exact transfer id,
-      // consumed once, valid for a short leash — anything else keeps the
-      // consent sheet. Integrity pinning is unaffected: the checksum verdict
-      // still decides whether the arriving bytes are the file.
-      const consentExpiry = retrieveConsent.current.get(offer.transferId);
-      if (consentExpiry !== undefined) {
-        retrieveConsent.current.delete(offer.transferId);
-        if (Date.now() <= consentExpiry) { respond(true); return; }
-      }
-      offerStatus(offer.transferId, 'waiting', undefined, 'answer');
-      addFileOffer({ ...offer, name: sanitizeFilename(offer.name), sender: sanitizeDeviceName(pm.remoteDisplayName || roomRoster.get(senderId() ?? '')?.name || ''), respond });
+      // Pairing IS the consent. Every offer that can arrive here comes from
+      // a device this one deliberately opened the room with — the code or
+      // the QR was the handshake, the way two of your own devices already
+      // trust each other. Asking "accept this file?" afterwards re-asks a
+      // question that was answered when the room opened, so the answer is
+      // yes, immediately, the way Retrieve taps always answered themselves.
+      // The consent machinery underneath is untouched: the answer still
+      // flows through the same respond() channel, the sender still sees
+      // consent arrive as a distinct moment, the checksum verdict still
+      // decides whether the arriving bytes are the file, and cancelling an
+      // in-flight transfer remains the way to refuse bytes you don't want.
+      respond(true);
     };
     pm.onFileOfferEnd = (transferId, accepted, reason) => {
       removeFileOffer(transferId);
@@ -2517,7 +2515,6 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // The tap is consent to receive exactly these bytes: the serve's
       // offer would ask the same question a second time, so it is answered
       // automatically — scoped to this transfer id, once, on a short leash.
-      retrieveConsent.current.set(msg.attachment.id, Date.now() + RETRIEVE_CONSENT_TTL_MS);
       void askNextRetrieveCandidate(messageId, true);
       return;
     }
@@ -2641,7 +2638,6 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     for (const pending of pendingRetrieves.current.values()) { if (pending.timer) clearTimeout(pending.timer); }
     pendingRetrieves.current.clear();
     retrieveNegativePeers.current.clear();
-    retrieveConsent.current.clear();
   }, []);
 
   /**

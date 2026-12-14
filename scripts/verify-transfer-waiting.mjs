@@ -58,28 +58,12 @@ try {
   await A.getByTestId('staged-attachment').nth(3).waitFor({ timeout: 10000 });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
 
-  await B.getByTestId('incoming-file-accept').waitFor({ timeout: 15000 });
-  const firstOfferText = await B.getByTestId('incoming-file-name').textContent() || '';
-  const firstName = files.map(file => path.basename(file)).find(name => firstOfferText.includes(name));
-  const firstReceiverRow = firstName
-    ? await B.locator('[data-transfer-message]', { hasText: firstName }).first().textContent() || ''
-    : '';
-  out('transfer waiting: receiver copy asks for its own answer',
-    /Choose Accept or Decline/.test(firstReceiverRow),
-    JSON.stringify({ firstName, firstReceiverRow }));
-
-  // Accept the whole batch. The relay path keeps the first three bulk lanes
-  // occupied long enough that the fourth consent answer reaches the real
-  // post-consent queue instead of a synthetic test hook.
-  const acceptedNames = [];
-  for (let index = 0; index < files.length; index++) {
-    const before = await B.getByTestId('incoming-file-name').textContent() || '';
-    acceptedNames.push(files.map(file => path.basename(file)).find(name => before.includes(name)) ?? before);
-    await B.getByTestId('incoming-file-accept').click({ timeout: 10000 });
-    if (index < files.length - 1) {
-      await B.waitForFunction(previous => document.querySelector('[data-testid="incoming-file-name"]')?.textContent !== previous, before, { timeout: 10000 });
-    }
-  }
+  // Pairing is the consent now: every file is accepted the instant its
+  // offer arrives, so the receiver never chooses anything — and with four
+  // files against three bulk lanes, the fourth honestly queues. What this
+  // gate still proves: the queue is real, its copy never blames a consent
+  // that no longer exists, and both sides read it the same way.
+  await B.waitForTimeout(1500);
 
   const foundQueue = await A.waitForFunction(filePrefix => {
     return (window.__sharetextDebug?.getMessages?.() ?? []).some(item =>
@@ -99,7 +83,7 @@ try {
     Boolean(queued) && /Queued behind other transfers…/.test(queueRow) && !/to accept/.test(queueRow),
     JSON.stringify({ queued, queueRow }));
 
-  const lastAccepted = acceptedNames.at(-1);
+  const lastAccepted = files.map(file => path.basename(file)).at(-1);
   const receiverQueuedVisible = lastAccepted ? await B.waitForFunction(name => {
     return [...document.querySelectorAll('[data-transfer-message]')]
       .some(row => row.textContent?.includes(name) && row.textContent.includes('Queued behind other transfers…'));
