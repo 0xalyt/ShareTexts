@@ -224,6 +224,12 @@ try {
   out('disconnect: unfinished transfers get a specific warning', /Transfers are unfinished/.test(sheetText) && /stops them/.test(sheetText), sheetText);
   await sender.getByRole('button', { name: 'Cancel', exact: true }).click().catch(() => {});
 
+  // In-room exclusivity: the global pill exists ONLY for rooms that are not
+  // on screen. While the transfer's own room is the view, the room pill and
+  // the card carry the truth — a second fixed pill is duplicate chrome.
+  const inRoomGlobalPill = await sender.getByTestId('global-transfer-pill').count();
+  out('in-room exclusivity: no global transfer pill while the transfer room is on screen', inRoomGlobalPill === 0, `count=${inRoomGlobalPill}`);
+
   // Off-room navigation continuity: visiting /docs during an unfinished
   // transfer must stay inside the SPA, surface GlobalTransferPill and the
   // tab title, and return straight to the live room without reloading.

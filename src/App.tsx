@@ -247,7 +247,7 @@ const ErrorBoundary = class extends (React.Component as any) {
 function AppContent() {
   const { t } = useI18n();
   const { session, leaveView } = useSession();
-  const { rooms, selectRoom } = useRoomWorkspace();
+  const { rooms, activeId, selectRoom } = useRoomWorkspace();
   // The routes below read window.location at render time, so the router only
   // knows the world changed when SOMETHING re-renders it. Two signals mean
   // "the URL moved": the browser's own back/forward (popstate — previously a
@@ -270,10 +270,14 @@ function AppContent() {
 
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
   const isRoomRoute = pathname === '/' || pathname.startsWith('/s/') || /^\/space\/(create|join)\/?$/i.test(pathname);
-  const activeRoom = rooms.find(room => room.active);
+  // WorkspaceRoom carries no `active` property: activeness is the activeId
+  // comparison. (A `.active` lookup here once read `undefined` on every room,
+  // so the on-screen room fed the off-screen pill and two pills truthfully
+  // reported the same transfer at once.)
+  const activeRoom = rooms.find(room => room.id === activeId);
   const transferRoom = (activeRoom?.transfer ? activeRoom : null) ?? rooms.find(room => (room.transfer?.pending ?? 0) > 0) ?? null;
   const offRoomTransferRoom = isRoomRoute
-    ? rooms.find(room => !room.active && (room.transfer?.pending ?? 0) > 0) ?? null
+    ? rooms.find(room => room.id !== activeId && (room.transfer?.pending ?? 0) > 0) ?? null
     : transferRoom;
 
   // Keep the browser tab title/favicon reflecting an active transfer even

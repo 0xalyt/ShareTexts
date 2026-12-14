@@ -54,7 +54,8 @@
         "scripts/verify-stale-room.mjs",
         "scripts/verify-polish-audit.mjs",
         "scripts/verify-transfer-honesty.mjs",
-        "scripts/verify-value-copy.mjs"
+        "scripts/verify-value-copy.mjs",
+        "scripts/verify-overlay-machine.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",

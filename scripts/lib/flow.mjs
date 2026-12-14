@@ -63,14 +63,9 @@ export async function sendMessage(page, text) {
 
 /** Consent belongs to the receiver; don't mistake its offer for a delivered card. */
 export async function acceptIncomingFile(page, name) {
-  await page.waitForFunction(name =>
-    document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') === name,
-  name, { timeout: 15000 });
-  await page.getByTestId('incoming-file-accept').click();
-  await page.waitForFunction(name =>
-    document.querySelector('[data-testid="incoming-file-name"]')?.getAttribute('title') !== name,
-  name);
-  await page.locator('[data-transfer-message]').filter({ hasText: name }).waitFor();
+  // Pairing-is-consent: the receiver auto-accepts, no consent UI exists to
+  // click. The harness only waits for the transfer message to arrive.
+  await page.locator('[data-transfer-message]').filter({ hasText: name }).first().waitFor({ timeout: 15000 });
 }
 
 /** Full pair: returns { code, msToPairing, msToConnected }. */
