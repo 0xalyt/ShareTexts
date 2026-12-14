@@ -418,6 +418,7 @@ export class Space extends DurableObject<Env> {
       if (path === '/items/file/part' && method === 'PUT') return await this.handlePartUpload(authorizedRequest, participantId);
       if (path === '/items/file/complete' && method === 'POST') return await this.handleFileComplete(authorizedRequest, participantId, now);
       if (path === '/items/file/abort' && method === 'POST') return await this.handleFileAbort(authorizedRequest, participantId);
+      if (path === '/leases' && method === 'GET') return await this.handleListLeases(authorizedRequest, participantId);
       if (path === '/items/file/status' && method === 'GET') return await this.handleFileStatus(url, participantId);
       if (/^\/items\/[0-9a-f-]+\/download$/.test(path) && method === 'GET') return await this.handleDownload(path, now);
       if (/^\/items\/[0-9a-f-]+$/.test(path) && method === 'DELETE') return await this.handleDelete(path, authorizedRequest, participantId);
@@ -2002,12 +2003,55 @@ export class Space extends DurableObject<Env> {
     }
   }
 
+  /** The creator acts through the manage key in v1 spaces and through their
+   *  device identity in v2 — either way this is the one override that lets
+   *  them reclaim slots from leases they do not own. */
+  private async isCreatorRequest(request: Request, participantId: string): Promise<boolean> {
+    if (!this.space) return false;
+    if (this.space.credentialV === SPACE_CREDENTIAL_V2) return participantId === this.space.creatorId;
+    return this.isManageCred(await sha256Hex(bearerOf(request)));
+  }
+
+  /** In-flight leases are invisible in the item list by design — they are
+   *  not content yet. But invisibility must not mean ungovernable: the
+   *  creator can always see what is squatting in their space, metadata only. */
+  private async handleListLeases(request: Request, participantId: string): Promise<Response> {
+    if (!(await this.isCreatorRequest(request, participantId))) {
+      return json({ error: 'Only the space creator can list unfinished uploads.' }, 403);
+    }
+    const leases: { itemId: string; name: string; size: number; addedByName: string; createdAt: number; kind: 'direct' | 'multipart' }[] = [];
+    for (const prefix of ['pending:', 'upload:'] as const) {
+      let cursor: string | undefined;
+      for (;;) {
+        const rows = await this.ctx.storage.list<{ size?: number; name?: string; addedByName?: string; createdAt?: number }>({ prefix, limit: 100, startAfter: cursor });
+        if (rows.size === 0) break;
+        for (const [key, row] of rows) {
+          cursor = key;
+          if (!row) continue;
+          leases.push({
+            itemId: key.slice(prefix.length),
+            name: typeof row.name === 'string' ? row.name : 'file',
+            size: Number(row.size) || 0,
+            addedByName: typeof row.addedByName === 'string' ? row.addedByName : 'A device',
+            createdAt: Number(row.createdAt) || 0,
+            kind: prefix === 'upload:' ? 'multipart' : 'direct',
+          });
+        }
+        if (rows.size < 100) break;
+      }
+    }
+    leases.sort((a, b) => a.createdAt - b.createdAt);
+    return json({ leases });
+  }
+
   private async handleFileAbort(request: Request, participantId: string): Promise<Response> {
     const itemId = new URL(request.url).searchParams.get('itemId') || '';
     const state = await this.ctx.storage.get<MultipartState>('upload:' + itemId);
     const pending = await this.ctx.storage.get<ItemMeta>('pending:' + itemId);
     const owner = state?.addedBy ?? pending?.addedBy;
-    if (!owner || owner !== participantId) return json({ error: 'Unknown upload.' }, 404);
+    if (!owner || (owner !== participantId && !(await this.isCreatorRequest(request, participantId)))) {
+      return json({ error: 'Unknown upload.' }, 404);
+    }
     if (state && this.env.SPACE_BUCKET) {
       try {
         const key = `spaces/${(await this.loadSpace())!.spaceId}/${itemId}/object`;

@@ -1595,6 +1595,46 @@ try {
     check('concurrent-lease and pending-byte caps exist as bounded constants',
       /SPACE_MAX_CONCURRENT_LEASES\s*=/.test(spaceSrc2) && /SPACE_MAX_LEASE_BYTES\s*=/.test(spaceSrc2));
   }
+  // ── The creator can see and cancel invisible leases ─────────────────────
+  // The heatmap's last lease gap: a squatter's pending uploads never appear
+  // in the item list, so without this the creator's only recourse was closing
+  // the whole space.
+  {
+    const ctx = new FakeCtx();
+    const space = new Space(ctx, env);
+    const spaceId = crypto.randomUUID();
+    const call = async (method, tail, { token, body, headers = {} } = {}) => {
+      const init = { method, headers: { ...headers } };
+      if (body !== undefined) {
+        init.body = JSON.stringify(body);
+        init.headers['content-type'] = 'application/json';
+      }
+      if (token) init.headers.authorization = `Bearer ${token}`;
+      return parse(await space.fetch(new Request(`https://internal/space/${spaceId}${tail}`, init)));
+    };
+    const created = await call('POST', '/create', { body: { durationMs: 24 * 60 * 60 * 1000 } });
+    const token = created.body?.token;
+    const manageKey = created.body?.manageKey;
+
+    const lease = await call('POST', '/items/file/init', { token, body: { name: 'squat.bin', size: 2048 } });
+    check('lease staged for the creator-override test', lease.status === 200);
+    const leaseId = lease.body?.itemId;
+
+    const memberList = await call('GET', '/leases', { token });
+    check('a member token cannot list leases', memberList.status === 403);
+    const creatorList = await call('GET', '/leases', { token: manageKey });
+    check('the creator can list in-flight leases',
+      creatorList.status === 200 && Array.isArray(creatorList.body?.leases)
+      && creatorList.body.leases.some(l => l.itemId === leaseId && l.name === 'squat.bin' && l.size === 2048),
+      creatorList.status === 200 ? JSON.stringify(creatorList.body).slice(0, 120) : `status ${creatorList.status}`);
+
+    const memberAbort = await call('POST', `/items/file/abort?itemId=${leaseId}`, { token: 'wrong-token-but-member-shaped' });
+    check('a non-owner non-creator cannot abort the lease', memberAbort.status !== 200);
+    const creatorAbort = await call('POST', `/items/file/abort?itemId=${leaseId}`, { token: manageKey });
+    check('the creator can abort an invisible lease without closing the space',
+      creatorAbort.status === 200 && !ctx.storage.map.has('pending:' + leaseId),
+      `status ${creatorAbort.status}`);
+  }
 
 } finally {
   rmSync(tmp, { recursive: true, force: true });
