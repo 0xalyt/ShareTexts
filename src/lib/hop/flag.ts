@@ -43,19 +43,21 @@ export function writeHopCache(cache: HopCache | null): void {
   window.dispatchEvent(new Event(HOP_EVENT));
 }
 
-export interface HopLink {
-  circleId: string;
-  joinSecret: string;
-  /** The inviting device's ECDH public point, base64url. */
-  point: string;
-}
+export type HopLink = { circleId: string; joinSecret: string } & (
+  | { version: 1; point: string }
+  | { version: 3; dh: string; sign: string }
+);
 
 const LINK_RE = /#hop=([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{80,130})$/i;
+const HYBRID_LINK_RE = /#hop=v3\.([0-9a-f-]{36})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})\.([A-Za-z0-9_-]{43})$/i;
 
 /** Accepts a full URL (a scanned QR) or a bare fragment. */
 export function parseHopLink(text: string): HopLink | null {
-  const m = text.trim().match(LINK_RE);
-  return m ? { circleId: m[1].toLowerCase(), joinSecret: m[2], point: m[3] } : null;
+  const trimmed = text.trim();
+  const hybrid = trimmed.match(HYBRID_LINK_RE);
+  if (hybrid) return { version: 3, circleId: hybrid[1].toLowerCase(), joinSecret: hybrid[2], dh: hybrid[3], sign: hybrid[4] };
+  const m = trimmed.match(LINK_RE);
+  return m ? { version: 1, circleId: m[1].toLowerCase(), joinSecret: m[2], point: m[3] } : null;
 }
 
 /** Text handed over by the OS share sheet (manifest `share_target`). */

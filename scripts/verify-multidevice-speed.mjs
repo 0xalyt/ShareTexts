@@ -79,6 +79,7 @@ try {
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
 
   const rowFor = (page) => page.locator('[class~="group/msg"]').filter({ has: page.getByText(fileName, { exact: true }) });
+
   const acceptAndWatch = async (name, page) => {
     try {
       // auto-accept: no consent sheet to click
@@ -159,6 +160,7 @@ try {
     out('multi-device transfer: the paused recipient sees Paused truthfully', false, 'Pause missing');
     out('multi-device transfer: resuming one recipient restores its Pause control', false, 'Pause missing');
   }
+
 
   // auto-accept: the sheet is gone — the transfer row itself is the signal
   // that bytes reached the laptop.

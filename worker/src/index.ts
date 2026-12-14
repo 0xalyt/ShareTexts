@@ -485,6 +485,7 @@ const routes = {
     if (path === '/circle/capabilities' && request.method === 'GET') {
       return json({
         version: 'circle-1',
+        hopVersion: 3,
         maxChunkBytes: CIRCLE_LIMITS.chunkBytes,
         chunksPerItem: CIRCLE_LIMITS.chunksPerItem,
         itemsPerCircle: CIRCLE_LIMITS.itemsPerCircle,
