@@ -62,7 +62,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "picker.nearby": "附近的人",
   'status.failed.source': '此裝置上的原始檔案已無法使用。請重新選擇檔案後再傳送。',
   "banner.peerGone": "連線已中斷。你可以繼續輸入——在連線恢復之前不會傳送任何內容。",
-  "banner.deviceGone": "{name} 已中斷連線。你可以繼續輸入——在它重新連線之前不會傳送任何內容。",
   'banner.noAnswer': "暫時沒有回應。",
   'xfer.doneInCompact': '已傳送，用時 {time}',
   'xfer.receivedInCompact': '已接收，用時 {time}',
@@ -276,7 +275,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
 
   // files
   'attach.files': '檔案',
-  'attach.filesHint': '選擇任何檔案',
   'attach.folder': '資料夾',
   'folder.title': '將資料夾作為一個 zip 傳送？',
   'folder.scanning': '正在讀取資料夾…',
@@ -307,7 +305,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'saved.emptyTitle': '留下你想再次找到的東西。',
 
   // composer and room
-  'composer.placeholder': '拖放任何內容 — 文字、連結、照片、檔案…',
   'room.title': '房間',
   'picker.open': '選擇裝置',
 
@@ -490,6 +487,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "notify.receivedTitle": "檔案已接收",
   "notify.failedTitle": "傳輸已中斷",
   "composer.tooLong": "超過一則訊息上限（最多 {max}）。請改用檔案傳送。",
+  'msg.edit': '編輯',
+  'msg.edited': '已編輯',
 };
 
 export default zhHant;

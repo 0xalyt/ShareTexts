@@ -122,6 +122,9 @@ export interface MessageEngine {
    *  to receive — and tell every live link in the room. Tapping the same
    *  emoji again removes it. */
   reactToMessage(messageId: string, emoji: string): void;
+  /** Edit one of this device's own messages in place — the new text reaches
+   *  every device holding the message, with the honest edited marker. */
+  editMessage(messageId: string, text: string): void;
   /** Send the ephemeral typing frame to every live link (OD-4). */
   sendTyping(state: 'start' | 'stop'): void;
   /** Hear the peer's typing frames. Returns an unsubscribe function. */
@@ -642,6 +645,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     if (m.delivered) out.delivered = true;
     if (m.seen) out.seen = true;
     if (m.reactions) out.reactions = m.reactions;
+    if (m.editedAt) out.editedAt = m.editedAt;
     const a = m.attachment;
     if (a) {
       out.attachment = {
@@ -816,6 +820,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       ...(mine ? {} : { seen: true }),
       synced: true,
     };
+    if (typeof r.editedAt === 'number' && Number.isSafeInteger(r.editedAt) && r.editedAt > 0) msg.editedAt = r.editedAt;
     if (r.reactions && typeof r.reactions === 'object') {
       // Reaction ownership ('mine') is per-device and meaningless across a
       // sync — fold every reaction into the remote count, honestly.
@@ -1385,6 +1390,19 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         ...s,
         messages: s.messages.map(m => m.id === messageId
           ? { ...m, reactions: applyReaction(m.reactions, emoji, { delta: on ? 1 : -1 }) }
+          : m),
+      }));
+    };
+
+    // The author edited their message. Same rule as a reaction: the frame
+    // carries the whole new text, never a diff — one truthful state, no
+    // ordering algebra. Unknown ids are dropped (a sync race resolves them:
+    // history carries the final text either way).
+    pm.onMessageEdit = (messageId, text, editedAt) => {
+      setSession(s => ({
+        ...s,
+        messages: s.messages.map(m => m.id === messageId
+          ? { ...m, text, editedAt: Math.max(editedAt, m.editedAt ?? 0) }
           : m),
       }));
     };
@@ -2782,6 +2800,38 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     }
   };
 
+  /** Edit one of OUR OWN messages in place. The whole new text travels —
+   *  never a diff — so every device converges to one truthful state however
+   *  the frames interleave. Only text messages can be edited (an attachment
+   *  is bytes, not words); only the author edits. */
+  const editMessage = (messageId: string, rawText: string): void => {
+    const text = normalizePastedText(rawText);
+    if (!text) return;
+    if (new Blob([text]).size > MAX_TEXT_BYTES) return;
+    const msg = getRenderMessages().find(m => m.id === messageId);
+    if (!msg || msg.sender !== 'me' || msg.attachment) return;
+    if (msg.text === text) return;
+    const editedAt = Date.now();
+    setSession(s => ({
+      ...s,
+      messages: s.messages.map(m => m.id === messageId ? { ...m, text, editedAt } : m),
+    }));
+    // Same fan-out as a reaction: every live link that holds this message.
+    const told = new Set<string>();
+    const direct = getPeer();
+    const audience = new Set(messagePeerIds(msg, direct?.boundId));
+    if (direct?.boundId && audience.has(direct.boundId) && !direct.isDestroyed()) {
+      told.add(direct.boundId);
+      try { direct.sendMessageEdit(messageId, text, editedAt); } catch { /* best-effort */ }
+    }
+    for (const e of roomRoster.otherEntries()) {
+      if (told.has(e.id) || !audience.has(e.id)) continue;
+      const pm = getPeerForRecipient(e.id);
+      if (!pm) continue;
+      try { pm.sendMessageEdit(messageId, text, editedAt); } catch { /* best-effort */ }
+    }
+  };
+
   /** Cancel ONE recipient's leg of a multi-recipient message. Other legs
    *  keep moving; a slow device never holds the others hostage. */
   const cancelRecipient = (messageId: string, recipientId: string): void => {
@@ -2832,6 +2882,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     retryRecipient,
     cancelRecipient,
     reactToMessage,
+    editMessage,
     deleteLocalMessage,
     sendTyping,
     onTyping,

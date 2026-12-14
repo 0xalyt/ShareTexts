@@ -84,6 +84,7 @@ interface SessionContextValue {
   /** Emoji reactions: toggle THIS device's reaction under one message. The
    *  local chip flips instantly; the room is told on the control channel. */
   reactToMessage: (messageId: string, emoji: string) => void;
+  editMessage: (messageId: string, text: string) => void;
   deleteLocalMessage: (messageId: string) => void;
   sendTyping: (state: 'start' | 'stop') => void;
   onTyping: (listener: (state: 'start' | 'stop') => void) => () => void;
@@ -347,7 +348,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // room manager refs), and useMessageEngine must not capture a TDZ binding.
     ensureLink: (pid: string) => ensureLinkRef.current(pid),
   });
-  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
+  const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
 
   // ---- Multi-device roster mirror -------------------------------------------
   // The authoritative roster lives in the framework-free RoomRoster store;
@@ -2097,7 +2098,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }), [connectionSignals]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

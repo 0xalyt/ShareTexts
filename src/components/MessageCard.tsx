@@ -16,6 +16,7 @@ import { formatSpeed, formatEta, transferSpeedLegs, combinedTransferSpeed } from
 import { renderRichText } from '../lib/richText';
 import { messageState, isFailed, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
 import { MessageActions } from './MessageActions';
+import { MessageEditor } from './MessageEditor';
 type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
@@ -501,7 +502,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, deleteLocalMessage, activeDeviceId } = useSession();
+  const { retryTransfer, retryText, cancelTransfer, cancelRecipient, pauseTransfer, resumeTransferById, session, peers, reactToMessage, editMessage, deleteLocalMessage, activeDeviceId } = useSession();
   const isMe = msg.sender === 'me';
   const showDelivery = isMe && (showStateWord || isFailed(messageState(msg, activeDeviceId)));
   const a = msg.attachment;
@@ -596,6 +597,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // menu; it no longer arms selection mode. Selection is one row inside the
   // menu now — a hold should react, not start a destructive multi-select.
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [editingText, setEditingText] = useState(false);
   const [actionsAnchor, setActionsAnchor] = useState<{ x: number; y: number } | null>(null);
   const openActions = (e?: { clientX: number; clientY: number }) => {
     if (selectMode) return;
@@ -743,6 +745,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           anchor={actionsAnchor}
           onReact={(emoji) => reactToMessage(msg.id, emoji)}
           onCopy={() => { void handleCopy(msg.text); }}
+          onEdit={isMe && !a ? () => setEditingText(true) : undefined}
           onSave={a?.url ? () => handleDownload(a.url as string, a.name) : undefined}
           onShare={typeof navigator !== 'undefined' && typeof navigator.share === 'function'
             ? () => { void navigator.share({ text: msg.text }).catch(() => {}); }
@@ -776,7 +779,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           isMe && !isGroupEnd && "rounded-br-[14px]",
           !isMe && !isGroupEnd && "rounded-bl-[14px]",
         )}>
-          {linkUrl ? (
+          {editingText ? (
+            <MessageEditor
+              initialText={msg.text}
+              onSave={(text) => { editMessage(msg.id, text); setEditingText(false); }}
+              onCancel={() => setEditingText(false)}
+            />
+          ) : linkUrl ? (
             <LinkCard url={linkUrl} onBlue={isMe} />
           ) : (
           <div
@@ -870,6 +879,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   {showMeta && (
                     <span className="shrink-0 whitespace-nowrap">
                       {(!isMe || showDelivery) && ' • '}<span data-testid="msg-time">{fmtTime(lang, msg.timestamp)}</span>
+                      {msg.editedAt ? <> · <span data-testid="message-edited-marker" className="italic">{t('msg.edited')}</span></> : null}
                     </span>
                   )}
                 </span>

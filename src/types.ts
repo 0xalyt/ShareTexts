@@ -129,6 +129,9 @@ export interface ChatMessage {
    *  message on screen (a 'seen' receipt — the message was actually looked
    *  at, not just stored). Set by the sender; never guessed. */
   seen?: boolean;
+  /** Set when the sender edited this message after sending — the honest
+   *  "edited" marker. The timestamp never moves: order stays truthful. */
+  editedAt?: number;
   /** Emoji reactions, keyed by emoji glyph. `count` = how many REMOTE
    *  devices reacted (own reaction is `mine`, kept separate so the two
    *  counters never fight over one number). Absent = no reactions. */

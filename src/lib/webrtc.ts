@@ -12,7 +12,7 @@ import { currentDeviceKind } from './deviceKind';
 import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
 import { deleteOpfsReceiveState, getOpfsReceiveState, saveOpfsReceiveState, sweepExpiredOpfsReceiveStates, type OpfsReceiveStateRecord } from './transferStore';
 import {
-  CHUNK_SIZE,
+  CHUNK_SIZE, MAX_TEXT_BYTES,
   TransferCancelledError,
   TransferInterruptedError,
   ackWaiters,
@@ -1060,6 +1060,7 @@ export class PeerManager {
   /** The peer reacted to one of OUR messages: emoji toggled on/off.
    *  `on=false` means the peer withdrew that reaction. */
   public onReaction: ((messageId: string, emoji: string, on: boolean) => void) | null = null;
+  public onMessageEdit: ((messageId: string, text: string, editedAt: number) => void) | null = null;
   /** The peer sent the final SHA-256 of a finished file transfer — verify.
    *  (Also fires for the legacy path via the metadata route.) */
   public onFileHash: ((transferId: string, sha256: string) => void) | null = null;
@@ -1744,6 +1745,13 @@ export class PeerManager {
         if (typeof inner.messageId === 'string' && typeof inner.emoji === 'string'
             && inner.emoji.length > 0 && inner.emoji.length <= 8) {
           this.onReaction?.(inner.messageId, inner.emoji, inner.on === 1);
+        }
+        return;
+      case 'message_edit':
+        if (typeof inner.messageId === 'string' && inner.messageId.length <= 80
+            && typeof inner.text === 'string' && new Blob([inner.text]).size <= MAX_TEXT_BYTES
+            && typeof inner.editedAt === 'number' && Number.isSafeInteger(inner.editedAt) && inner.editedAt > 0) {
+          this.onMessageEdit?.(inner.messageId, inner.text, inner.editedAt);
         }
         return;
       case 'bye':
@@ -2841,6 +2849,16 @@ export class PeerManager {
     if (typeof messageId !== 'string' || !messageId) return;
     if (typeof emoji !== 'string' || !emoji || emoji.length > 8) return;
     void this.sendControl({ type: 'reaction', messageId, emoji, on: on ? 1 : 0 });
+  }
+
+  /** One edit to one message, riding the control lane like a reaction: the
+   *  text is validated to the same ceiling every other text path enforces,
+   *  so an edit can never smuggle in what a send cannot. */
+  public sendMessageEdit(messageId: string, text: string, editedAt: number) {
+    if (typeof messageId !== 'string' || !messageId || messageId.length > 80) return;
+    if (typeof text !== 'string' || new Blob([text]).size > MAX_TEXT_BYTES) return;
+    if (!Number.isSafeInteger(editedAt) || editedAt <= 0) return;
+    void this.sendControl({ type: 'message_edit', messageId, text, editedAt });
   }
 
   private async supportsFileAcks(): Promise<boolean> {

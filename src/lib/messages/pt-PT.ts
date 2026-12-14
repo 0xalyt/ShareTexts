@@ -58,7 +58,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "picker.nearby": "Pessoas por perto",
   'status.failed.source': 'O ficheiro original já não está disponível aqui. Volte a selecioná-lo para o enviar.',
   "banner.peerGone": "A ligação caiu. Pode continuar a escrever — nada é enviado até que volte.",
-  "banner.deviceGone": "{name} desligou-se. Pode continuar a escrever — nada é enviado até que volte.",
   'banner.noAnswer': "Ainda sem resposta.",
   'xfer.doneInCompact': 'Enviado em {time}',
   'xfer.receivedInCompact': 'Recebido em {time}',
@@ -225,7 +224,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
 
   // files and what you do with them
   'attach.files': 'Ficheiros',
-  'attach.filesHint': 'Escolher qualquer ficheiro',
   'attach.folder': 'Pasta',
   'folder.title': 'Enviar a pasta como um único zip?',
   'folder.scanning': 'A ler a pasta…',
@@ -256,7 +254,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'saved.emptyTitle': 'Guarde o que quer voltar a encontrar.',
 
   // composer and room
-  'composer.placeholder': 'Arraste qualquer coisa — texto, ligação, fotografia, ficheiro…',
   'room.title': 'Sala',
   'picker.open': 'Escolher dispositivos',
 
