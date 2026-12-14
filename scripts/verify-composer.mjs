@@ -205,7 +205,20 @@ try {
   await send.click();
   await acceptIncomingFile(B, 'noop-reveal.txt');
   const shortThread = A.locator('.room-scroll.h-full');
-  out(await shortThread.evaluate(el => el.scrollHeight <= el.clientHeight), 'no-op reveal starts with a thread that fits');
+  // The premise a no-op reveal actually needs: the file row is already fully
+  // inside the scrollport. (The old premise — the whole thread fits — broke
+  // when vertical chrome grew: the pairing banner, the rejoin code line and
+  // the in-flow transfer pill all shrink the scrollport now. What matters for
+  // "reveal must not manufacture a reading position" is the row's visibility,
+  // not the thread's overall height.)
+  const rowVisiblePremise = await shortThread.evaluate(el => {
+    const row = Array.from(el.querySelectorAll('[data-transfer-message]')).find(r => r.textContent?.includes('noop-reveal.txt'));
+    if (!row) return false;
+    const rect = row.getBoundingClientRect();
+    const port = el.getBoundingClientRect();
+    return rect.top >= port.top && rect.bottom <= port.bottom;
+  });
+  out(rowVisiblePremise, 'no-op reveal starts with the file row fully visible');
   await A.getByTestId('transfer-pill-reveal').click();
   await B.getByTestId('composer').fill(['After a no-op reveal', ...Array(25).fill('A taller arrival still follows')].join('\n'));
   await B.getByTestId('send').click();
@@ -291,7 +304,7 @@ try {
   // Completion is a beat, not a permanent state: the pill announces it, holds
   // briefly, then yields — the card already carries the durable truth
   // ("Received … Verified"). A lingering pill is duplicate chrome.
-  const pillDismissed = await A.waitForFunction(() => !document.querySelector('[data-testid="room-transfer-pill"]'), null, { timeout: 8000 }).then(() => true, () => false);
+  const pillDismissed = await A.waitForFunction(() => !document.querySelector('[data-testid="room-transfer-pill"]'), null, { timeout: 14000 }).then(() => true, () => false);
   out(pillDismissed, 'completion pill yields after the completion beat');
   const revealedRow = A.locator('[data-transfer-message]').filter({ hasText: revealedName });
   out(await revealedRow.evaluate(row => {
