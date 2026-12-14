@@ -60,6 +60,7 @@ const BASE = `http://localhost:${PORT}`;
 const GATES = [
   ['transparency', 'verify-theme-transparency.mjs'],
   ['overlay-focus', 'verify-overlay-focus.mjs'],
+  ['overlay-machine', 'verify-overlay-machine.mjs'],
   ['keyboard', 'verify-a11y-thread.mjs'],
   ['handoff', 'verify-handoff.mjs'],
   ['first-transfer', 'verify-first-transfer.mjs'],

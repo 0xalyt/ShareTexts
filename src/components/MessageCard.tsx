@@ -27,7 +27,7 @@ import {
   Image as ImageIcon, Play, Pause, RefreshCw,
   CircleAlert as AlertCircle, ChevronDown, ChevronUp,
   Share2, ShieldCheck, Terminal, ZoomIn, Ellipsis,
-  Link as Link2, Bookmark, ArrowUpRight,
+  Link as Link2, Bookmark, ArrowUpRight, Reply,
 } from 'lucide-react';
 import { hapticTick } from '../lib/haptics';
 import { EmojiReaction } from './spaceui/EmojiReaction';
@@ -196,7 +196,7 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
       // picker beside the bubble, in its adjacent gutter, rather than
       // reserving 46px below a trigger that is invisible until hover.
       entries.length === 0
-        ? cn('absolute top-0 h-11 w-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
+        ? cn('absolute top-0 h-11 justify-center', isMeSide(msg) ? 'right-full mr-1' : 'left-full ml-1')
         : 'relative mt-1.5',
     )}>
       {entries.map(([emoji, r]) => (
@@ -234,7 +234,30 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
           pointer device it fades in with the row instead of floating a pale
           circle under every bubble. Touch uses the bubble's long-press menu. */}
       {!disabled && (
-        <span className="message-reaction-trigger transition-opacity">
+        <span className="message-reaction-trigger transition-opacity flex items-center gap-1">
+          {/* Zero-dive reply, the Telegram lesson: the second most frequent
+              message action should not wait inside a menu. Pointer hover
+              reveals it beside the bubble in the same gutter as the reaction
+              picker; touch keeps the long-press menu (a hold already reacts
+              there), and keyboard reaches it as a stop of the active row,
+              exactly like the picker it sits next to. Same surface grammar
+              as the EmojiReaction trigger it accompanies. */}
+          <button
+            type="button"
+            tabIndex={innerTab}
+            aria-label={t('msg.reply')}
+            title={t('msg.reply')}
+            data-testid="quick-reply"
+            onClick={() => {
+              hapticTick();
+              window.dispatchEvent(new CustomEvent('sharetexts:reply-message', {
+                detail: { id: msg.id, preview: (msg.text || msg.attachment?.name || '').replace(/\s+/g, ' ').trim().slice(0, 140) },
+              }));
+            }}
+            className="grid size-11 place-items-center rounded-full bg-apple-parchment text-apple-ink-muted transition-colors hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ember/60 dark:bg-apple-tile-2 dark:text-white/65 dark:hover:text-white/85"
+          >
+            <Reply className="size-5" aria-hidden />
+          </button>
           <EmojiReaction
             size="md"
             align={isMeSide(msg) ? 'right' : 'left'}

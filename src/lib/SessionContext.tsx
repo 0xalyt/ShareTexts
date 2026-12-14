@@ -224,6 +224,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [transferActivity, setTransferActivity] = useState(() => session.messages.filter(isActiveTransfer));
   const transferActivityRef = useRef(transferActivity);
   transferActivityRef.current = transferActivity;
+  const completionBeatRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const changedRoom = activityRoom.current !== session.roomId;
     const known = changedRoom ? new Set(session.messages.map(message => message.id)) : knownTransferMessages.current;
@@ -231,9 +232,30 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     knownTransferMessages.current = new Set(session.messages.map(message => message.id));
     const current = changedRoom ? [] : transferActivityRef.current;
     const next = advanceTransferActivity(current, session.messages, known);
-    if (next === transferActivityRef.current) return;
-    transferActivityRef.current = next;
-    setTransferActivity(next);
+    if (next !== transferActivityRef.current) {
+      transferActivityRef.current = next;
+      setTransferActivity(next);
+    }
+    // Completion is a beat, not a permanent state: when the activity group
+    // reaches all-complete, the pill announces it, holds four seconds, then
+    // yields — the cards already carry the durable truth. Living in the state
+    // machine (not the pill component) makes the beat immune to render churn
+    // and remounts; an interruption genuinely un-completes the group, so the
+    // beat correctly restarts only if completion is reached again.
+    const allComplete = next.length > 0 && next.every(message => message.attachment?.status === 'complete');
+    if (allComplete && !completionBeatRef.current) {
+      completionBeatRef.current = setTimeout(() => {
+        completionBeatRef.current = null;
+        const group = transferActivityRef.current;
+        if (group.length > 0 && group.every(message => message.attachment?.status === 'complete')) {
+          transferActivityRef.current = [];
+          setTransferActivity([]);
+        }
+      }, 4000);
+    } else if (!allComplete && completionBeatRef.current) {
+      clearTimeout(completionBeatRef.current);
+      completionBeatRef.current = null;
+    }
   }, [session.roomId, session.messages]);
   const dismissTransferActivity = useCallback(() => {
     transferActivityRef.current = [];
