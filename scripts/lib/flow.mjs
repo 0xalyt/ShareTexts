@@ -61,7 +61,13 @@ export async function sendMessage(page, text) {
   await page.getByTestId(IDS.send).first().click();
 }
 
-/** Consent belongs to the receiver; don't mistake its offer for a delivered card. */
+/** Pairing is the consent: the receiver's answer is instant and automatic,
+ *  so there is no accept control left to click — the incoming-file consent
+ *  surface no longer exists in the app at all. The harness's job in this era
+ *  is what a person would do: watch the transfer arrive. Completion itself
+ *  is a separate truth (bytes confirmed), which callers verify through the
+ *  live message state — this function only proves the offer became a visible
+ *  in-flight transfer rather than dying on the wire. */
 export async function acceptIncomingFile(page, name) {
   // Pairing-is-consent: the receiver auto-accepts, no consent UI exists to
   // click. The harness only waits for the transfer message to arrive.
