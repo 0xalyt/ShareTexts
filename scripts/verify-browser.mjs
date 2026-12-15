@@ -72,6 +72,7 @@ const GATES = [
   ['relay-blindness', 'verify-relay-blindness.mjs'],
   ['relay-throughput', 'verify-relay-throughput.mjs'],
   ['opfs-large', 'verify-opfs-large-transfer.mjs'],
+  ['founder-test', 'verify-founder-test.mjs'],
   ['background-speed', 'verify-background-speed.mjs'],
   ['hash-offload', 'verify-hash-offload.mjs'],
   ['reload-resume', 'verify-reload-resume.mjs'],
