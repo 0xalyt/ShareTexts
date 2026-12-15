@@ -9,15 +9,14 @@
   ],
   "policy": "Exact no-growth ratchet. Fix dead code, then regenerate this file in the same commit. Never grow it to hide new dead code.",
   "knownAnalysisLimits": [
-    "Browser gates can import modules through web-absolute /src/… strings inside page.evaluate(); Knip cannot resolve those as filesystem imports.",
+    "Browser gates can import modules through web-absolute /src/\u2026 strings inside page.evaluate(); Knip cannot resolve those as filesystem imports.",
     "One-off diagnostic scripts remain baselined until they are either wired into npm/CI or deleted. The ratchet prevents new orphans while the archive is worked down.",
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
-
     "files": 172,
-    "exports": 301,
-    "types": 53,
+    "exports": 295,
+    "types": 51,
     "duplicates": 36
   },
   "issues": {
@@ -522,10 +521,6 @@
         "NO_GLASS_KEY",
         "prefersNoGlass"
       ],
-      "src/lib/diag.ts": [
-        "diagSnapshot",
-        "getRoomDiags"
-      ],
       "src/lib/folderArchive.js": [
         "DEFAULT_FOLDER_FILE_LIMIT_BYTES",
         "estimateStoredZipBytes",
@@ -763,9 +758,6 @@
       ],
       "src/lib/circle/store.ts": [
         "SealedKey"
-      ],
-      "src/lib/diag.ts": [
-        "DiagEvent"
       ],
       "src/lib/emoji.ts": [
         "ReactionId"
