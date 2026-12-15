@@ -229,6 +229,11 @@ export function EmojiReaction({
     const anchor = rootRef.current?.closest('[data-reaction-anchor]');
     const observer = new ResizeObserver(reposition);
     if (anchor) observer.observe(anchor);
+    // The menu itself can also resize after mount — emoji glyphs settle at
+    // their final metrics a beat after first paint, and placement computed
+    // from the provisional height would leave the bar overlapping its own
+    // message. Re-measure on the bar's own resize, not just the anchor's.
+    if (barRef.current) observer.observe(barRef.current);
 
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
