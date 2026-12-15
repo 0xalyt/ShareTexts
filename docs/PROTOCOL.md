@@ -185,9 +185,13 @@ valid — that is the instant-join product contract — but enrolment no longer
 discloses one reusable master credential.
 
 For v2, `/s/<8-hex>` resolution is discovery-only and returns no secret; the
-enrolment secret belongs in the URL fragment. Rooms remain encrypted in
-transit, not end-to-end encrypted: the Cloudflare room service still holds
-the content secret in this compatibility phase and can read relayed content.
+enrolment secret belongs in the URL fragment. Since the Phase B cutover the
+content secret never reaches the service: the creator mints it, the worker
+rejects creates carrying it, no ack serves it, and joiners receive it wrapped
+peer-to-peer. v2 rooms are end-to-end encrypted — the relay forwards
+ciphertext it cannot read. The pairing seed stays server-side for TOTP
+verification (authentication only). Rooms created before the cutover age out
+on v1 terms within 30 days. See the root PROTOCOL.md for the full model.
 
 ## Temporary Space credentials and upload integrity
 

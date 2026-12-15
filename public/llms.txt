@@ -10,7 +10,7 @@
 - **Hop:** Link your own devices and compare the four emoji before approving. Encrypted items can wait for a linked device to come online, with a 30-day expiry and a 190 MiB item limit.
 - **Saved Items:** Items you choose to save stay in that browser. They do not sync.
 
-Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data. Closing a room or space does not remove copies already downloaded or saved.
+Live transfers are end-to-end encrypted: the room key is created on the devices and never reaches the server. ShareTexts sends directly when it can; otherwise the relay forwards ciphertext it cannot read, and can temporarily hold encrypted parts of a transfer for reconnecting devices. Closing a room or space does not remove copies already downloaded or saved.
 
 ## Guides
 

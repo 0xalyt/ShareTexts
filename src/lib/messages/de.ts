@@ -57,7 +57,7 @@ const de: Dict = {
   "home.proof.pair.body": "Wähle Senden auf einem Gerät, Empfangen auf dem anderen. Nutze den QR-Code oder den sechsstelligen Code.",
   "home.proof.arrive.title": "Es kommt an",
   "home.proof.arrive.body": "Sende eine Notiz, ein Foto oder eine Datei. Lass beide Geräte geöffnet, bis alles angekommen ist.",
-  "home.privacyLine": "Live-Räume sind bei der Übertragung verschlüsselt. Spaces speichern Texte, Links und Dateien auf dem Server, bis sie geschlossen werden oder ablaufen.",
+  "home.privacyLine": "Live-Räume sind Ende-zu-Ende-verschlüsselt — Schlüssel erreichen unsere Server nie. Spaces speichern Texte, Links und Dateien auf dem Server, bis sie geschlossen werden oder ablaufen.",
   "home.trust.heading": "Sicherheitsarchitektur",
   "home.trust.subhead": "Sechs Schichten. Jede hat eine Aufgabe.",
   "home.trust.verify": "Datenschutzerklärung lesen",
@@ -80,7 +80,7 @@ const de: Dict = {
 
   "home.trust.modes.heading": "Was mit deinen Inhalten passiert",
   "home.trust.mode.live.name": "Live-Räume",
-  "home.trust.mode.live.body": "Bei der Übertragung verschlüsselt. Direkte Übertragungen umgehen nach Möglichkeit unseren Relay-Server. ShareTexts hat den Raumschlüssel und könnte weitergeleitete Inhalte lesen.",
+  "home.trust.mode.live.body": "Ende-zu-Ende-verschlüsselt. Direkte Übertragungen umgehen nach Möglichkeit unseren Relay-Server. Schlüssel erreichen den Server nie — ShareTexts kann weitergeleitete Inhalte nicht lesen.",
   "home.trust.mode.space.name": "Spaces",
   "home.trust.mode.space.body": "Unser Server kann gespeicherte Inhalte lesen. Der Zugriff endet beim Schließen oder Ablauf des Space; das Löschen kann länger dauern.",
   "home.trust.mode.hop.name": "Meine Geräte",
@@ -413,7 +413,7 @@ const de: Dict = {
   'details.connecting': 'Verbinde…',
 
   'details.started': "Gestartet {when}",
-  'details.encryptedNote': 'Unterwegs verschlüsselt. Verschwindet, wenn der Raum geschlossen wird.',
+  'details.encryptedNote': 'Ende-zu-Ende-verschlüsselt. Verschwindet, wenn der Raum geschlossen wird.',
   'details.rejoinLabel': 'Wiedereinstiegscode',
   'details.rejoinNote': 'Falls das andere Gerät abbricht, kann es sich mit diesem Code wieder verbinden.',
   'toast.connected': 'Verbunden. Du kannst jetzt senden.',
@@ -962,7 +962,7 @@ const de: Dict = {
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
   "home.three.heading": "Ein Code verbindet deine Geräte.",
   "home.faq.q6": "Ist es privat und sicher?",
-  "home.faq.a6": "Live-Räume sind bei der Übertragung verschlüsselt. ShareTexts hat aber den Schlüssel und könnte weitergeleitete Inhalte lesen. Spaces speichern lesbare Inhalte auf unserem Server. Meine Geräte verschlüsselt Kopien vor dem Hochladen, ohne den Schlüssel zu senden. Gespeicherte Elemente bleiben ohne zusätzliche Verschlüsselung in diesem Browser. Details stehen in der Datenschutzerklärung.",
+  "home.faq.a6": "Live-Räume sind Ende-zu-Ende-verschlüsselt: Der Raumschlüssel wird auf deinen Geräten erzeugt und erreicht unseren Server nie — wir können nicht lesen, was das Relay weiterleitet. Spaces speichern lesbare Inhalte auf unserem Server. Meine Geräte verschlüsselt Kopien vor dem Hochladen, ohne den Schlüssel zu senden. Gespeicherte Elemente bleiben ohne zusätzliche Verschlüsselung in diesem Browser. Details stehen in der Datenschutzerklärung.",
   "home.faq.q7": "Was kann ich senden?",
   "home.faq.a7": "Texte, Links und alle Dateitypen, etwa Fotos, Videos, PDFs und Archive. Dateien behalten ihre Originalqualität.",
   "home.faq.q8": "Kann ich während des Sendens die App wechseln?",

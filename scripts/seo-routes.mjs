@@ -182,7 +182,7 @@ function shellBody({ overline, h1, subtitle, main, footerNote, intro = true }) {
             </nav>
           </div>
           <div class="sf-legal">
-            <span>© ${new Date().getFullYear()} ShareTexts · No app · No account · Encrypted in transit</span>
+            <span>© ${new Date().getFullYear()} ShareTexts · No app · No account · End-to-end encrypted rooms</span>
             <a href="/privacy" style="color:inherit">Privacy</a>
             <a href="/terms" style="color:inherit">Terms</a>
             <a href="https://x.com/0xalyt" rel="noopener" style="color:inherit">x.com/0xalyt</a>
@@ -299,7 +299,7 @@ const docsMain = `
           <h2>When a connection fails</h2>
           <p>For Nearby, turn visibility on on the receiving device for 10 minutes. If it does not appear, use a live-room code or link. Copy unsent text before refreshing, keep the original file, and follow <a href="/guides/troubleshooting.html">the troubleshooting guide</a>.</p>
           <h2>Know where content stays</h2>
-          <p>Live transfers are encrypted while they travel. If devices cannot connect directly, ShareTexts passes the encrypted data between them and could read the data it passes along. Temporary Spaces keep content on the server. Saved Items stay in the browser where you save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
+          <p>Live transfers are end-to-end encrypted — keys never reach the server. If devices cannot connect directly, the relay forwards ciphertext it cannot read. Temporary Spaces keep content on the server. Saved Items stay in the browser where you save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
           <h2>Frequently asked questions</h2>
           ${docsFaqHtml}
           <h2 id="api">Push API</h2>
@@ -376,7 +376,7 @@ emit('docs.html', {
   readingType: true,
   head: swapMeta(base, {
     title: 'How to Share Text & Files Between Devices | ShareTexts Docs',
-    description: 'Learn to move text, links, photos, and files between devices with a code, QR code, link, or Nearby. Includes live rooms, Temporary Spaces, Hop, and encryption in transit.',
+    description: 'Learn to move text, links, photos, and files between devices with a code, QR code, link, or Nearby. Includes live rooms, Temporary Spaces, Hop, and end-to-end encrypted live transfers.',
     canonicalPath: '/docs',
   }),
   body: shellBody({

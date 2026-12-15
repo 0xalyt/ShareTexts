@@ -57,7 +57,7 @@ const es: Dict = {
   "home.proof.pair.body": "Elige Enviar en un dispositivo y Recibir en el otro. Usa el QR o el código de seis dígitos.",
   "home.proof.arrive.title": "Y llega",
   "home.proof.arrive.body": "Envía una nota, foto o archivo. Mantén ambos dispositivos abiertos hasta que llegue.",
-  "home.privacyLine": "Las salas en vivo cifran los datos en tránsito. Los Espacios guardan textos, enlaces y archivos en el servidor hasta cerrarse o caducar.",
+  "home.privacyLine": "Las salas en vivo están cifradas de extremo a extremo: las claves nunca llegan a nuestros servidores. Los Espacios guardan textos, enlaces y archivos en el servidor hasta cerrarse o caducar.",
   "home.trust.heading": "Arquitectura de seguridad",
   "home.trust.subhead": "Seis capas. Cada una tiene una tarea.",
   "home.trust.verify": "Leer la política de privacidad",
@@ -80,7 +80,7 @@ const es: Dict = {
 
   "home.trust.modes.heading": "Qué pasa con tu contenido",
   "home.trust.mode.live.name": "Salas en vivo",
-  "home.trust.mode.live.body": "Cifrado durante el envío. Las transferencias directas evitan nuestro servidor intermediario cuando es posible. ShareTexts tiene la clave de la sala y podría leer el contenido reenviado.",
+  "home.trust.mode.live.body": "Cifrado de extremo a extremo. Las transferencias directas evitan nuestro servidor intermediario cuando es posible. Las claves nunca llegan al servidor, así que ShareTexts no puede leer el contenido reenviado.",
   "home.trust.mode.space.name": "Espacios",
   "home.trust.mode.space.body": "Nuestro servidor puede leer el contenido almacenado. El acceso termina al cerrar o caducar el Espacio; la eliminación puede tardar más.",
   "home.trust.mode.hop.name": "Mis dispositivos",
@@ -413,7 +413,7 @@ const es: Dict = {
   'details.connecting': 'Conectando…',
 
   'details.started': "Iniciado {when}",
-  'details.encryptedNote': 'Cifrado durante el envío. Desaparece al cerrar la sala.',
+  'details.encryptedNote': 'Cifrado de extremo a extremo. Desaparece al cerrar la sala.',
   'details.rejoinLabel': 'Código de reconexión',
   'details.rejoinNote': 'Si el otro dispositivo se desconecta, puede volver con este código.',
   'toast.connected': 'Conectado. Ya puedes enviar.',
@@ -962,7 +962,7 @@ const es: Dict = {
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
   "home.three.heading": "Un código conecta tus dispositivos.",
   "home.faq.q6": "¿Es privado y seguro?",
-  "home.faq.a6": "Las salas en directo están cifradas durante el envío, pero ShareTexts tiene la clave y podría leer el contenido reenviado. Los Espacios guardan contenido legible en nuestro servidor. Mis dispositivos cifra las copias antes de subirlas sin enviar la clave. Los elementos guardados permanecen en este navegador sin cifrado adicional. Consulta la política de privacidad.",
+  "home.faq.a6": "Las salas en directo están cifradas de extremo a extremo: la clave de la sala se crea en tus dispositivos y nunca llega a nuestro servidor, así que no podemos leer lo que reenvía el relé. Los Espacios guardan contenido legible en nuestro servidor. Mis dispositivos cifra las copias antes de subirlas sin enviar la clave. Los elementos guardados permanecen en este navegador sin cifrado adicional. Consulta la política de privacidad.",
   "home.faq.q7": "¿Qué puedo enviar?",
   "home.faq.a7": "Texto, enlaces y cualquier tipo de archivo, incluidas fotos, vídeos, PDF y comprimidos. Los archivos conservan su calidad original.",
   "home.faq.q8": "¿Puedo cambiar de aplicación mientras se envía?",

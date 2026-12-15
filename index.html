@@ -130,7 +130,7 @@
             "QR code pairing",
             "Shareable room links",
             "Transfer text, links, photos, videos, audio, and files",
-            "Live transfers encrypted in transit — direct when possible, encrypted relay otherwise",
+            "Live transfers end-to-end encrypted — direct when possible, blind relay otherwise",
             "Temporary Spaces for server-backed text, links, and files for 6 hours to 30 days",
             "Hop browser-encrypted items up to 190 MiB for linked devices",
             "Works between iPhone, Android, Windows, macOS, Linux, and ChromeOS"
@@ -172,7 +172,7 @@
             {
               "@type": "Question",
               "name": "Is it private and safe?",
-              "acceptedAnswer": { "@type": "Answer", "text": "Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details." }
+              "acceptedAnswer": { "@type": "Answer", "text": "Live rooms are end-to-end encrypted — keys never reach our servers. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details." }
             }
           ]
         },
@@ -530,7 +530,7 @@
           <ol>
             <li><strong>Open</strong> sharetexts.online on both devices — in the browser. Nothing to install.</li>
             <li><strong>Find your other device.</strong> Open ShareTexts outside a room on both devices. Nearby starts for 10 minutes unless it was turned off, and the device can appear on the same network. Or connect with a six-digit code, a QR code, or a share link.</li>
-            <li><strong>Connect with one tap.</strong> The connection is encrypted in transit.</li>
+            <li><strong>Connect with one tap.</strong> The connection is end-to-end encrypted.</li>
             <li><strong>Send anything</strong> — text, links, photos, videos, audio, any file, arriving as the original bytes.</li>
             <li><strong>Receive it on the other device</strong> — then close the room. Copies you save remain on your device.</li>
           </ol>
@@ -541,7 +541,7 @@
             <li><strong>Hop:</strong> link your own devices and compare the four emoji before approving. Browser-encrypted items can wait up to 30 days, and each item can be up to 190 MiB.</li>
             <li><strong>Saved Items:</strong> explicit copies stay in the browser where you save them. They do not sync and have no automatic expiry.</li>
           </ul>
-          <p>Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data.</p>
+          <p>Live transfers are end-to-end encrypted: the room key is created on your devices and never reaches the server. ShareTexts sends directly when it can; otherwise the relay forwards ciphertext it cannot read and can temporarily hold encrypted parts of a transfer for reconnecting devices.</p>
           <h2>Frequently asked questions</h2>
           <h3>What can I send?</h3>
           <p>Text, links and any file type, including photos, videos, PDFs and archives. Files keep their original quality.</p>
@@ -552,7 +552,7 @@
           <h3>Does my device work?</h3>
           <p>Any phone, tablet, laptop or desktop with a current Chrome, Edge, Firefox, Safari or Samsung Internet.</p>
           <h3>Is it private and safe?</h3>
-          <p>Live rooms are encrypted in transit. ShareTexts provides the room keys. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details.</p>
+          <p>Live rooms are end-to-end encrypted — keys never reach our servers. Spaces keep text, links, and files on the server until they close or expire. Saved Items stay in your browser. Read the privacy policy for details.</p>
           <h3>How do devices find each other?</h3>
           <p>Four ways: Nearby (open ShareTexts outside a room on both devices; visibility lasts 10 minutes unless it was turned off), a six-digit code, a QR code, or a share link. The code, QR, and link work over any internet connection.</p>
           <h3>Is device discovery private?</h3>

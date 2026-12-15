@@ -57,7 +57,7 @@ const ja: Dict = {
   "home.proof.pair.body": "片方で「送信」、もう片方で「受信」を選びます。QRか6桁のコードで接続します。",
   "home.proof.arrive.title": "相手に届く",
   "home.proof.arrive.body": "メモや写真、ファイルを送信。届くまで両方のデバイスで開いたままにしてください。",
-  "home.privacyLine": "ライブのルームでは通信が暗号化されます。スペースのテキスト、リンク、ファイルは、閉鎖または期限切れまでサーバーに保存されます。",
+  "home.privacyLine": "ライブルームはエンドツーエンドで暗号化されます — 鍵がサーバーに届くことはありません。スペースのテキスト、リンク、ファイルは、閉鎖または期限切れまでサーバーに保存されます。",
   "home.trust.heading": "セキュリティアーキテクチャ",
   "home.trust.subhead": "6つのレイヤー。それぞれ役割は1つ。",
   "home.trust.verify": "プライバシーポリシーを読む",
@@ -80,7 +80,7 @@ const ja: Dict = {
 
   "home.trust.modes.heading": "コンテンツの扱い",
   "home.trust.mode.live.name": "ライブルーム",
-  "home.trust.mode.live.body": "転送中は暗号化されます。可能な場合、直接転送は中継サーバーを経由しません。ShareTextsはルームの鍵を持つため、中継された内容を読めます。",
+  "home.trust.mode.live.body": "エンドツーエンドで暗号化。可能な場合、直接転送は中継サーバーを経由しません。鍵はサーバーに届かないため、ShareTextsは中継された内容を読めません。",
   "home.trust.mode.space.name": "スペース",
   "home.trust.mode.space.body": "サーバーは保存された内容を読めます。スペースを閉じるか期限が切れるとアクセスできなくなりますが、削除にはさらに時間がかかる場合があります。",
   "home.trust.mode.hop.name": "マイデバイス",
@@ -413,7 +413,7 @@ const ja: Dict = {
   'details.connecting': '接続中…',
 
   'details.started': "{when} に開始",
-  'details.encryptedNote': '転送中は暗号化。ルームが閉じると消えます。',
+  'details.encryptedNote': 'エンドツーエンドで暗号化。ルームが閉じると消えます。',
   'details.rejoinLabel': '再接続コード',
   'details.rejoinNote': '相手のデバイスが切断しても、このコードで再接続できます。',
   'toast.connected': '接続しました。送信できます。',
@@ -960,7 +960,7 @@ const ja: Dict = {
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
   "home.three.heading": "コードでデバイスをつなぐ。",
   "home.faq.q6": "プライバシーと安全性は？",
-  "home.faq.a6": "ライブルームは転送中に暗号化されますが、ShareTextsは鍵を持つため中継された内容を読めます。スペースにはサーバーが読める内容が保存されます。マイデバイスはアップロード前にコピーを暗号化し、鍵を送りません。保存済みアイテムは追加の暗号化なしでこのブラウザーに残ります。詳細はプライバシーポリシーをご覧ください。",
+  "home.faq.a6": "ライブルームはエンドツーエンドで暗号化されます。ルームの鍵はお使いのデバイス上で作られ、サーバーには届きません。そのため中継される内容を私たちが読むことはできません。スペースにはサーバーが読める内容が保存されます。マイデバイスはアップロード前にコピーを暗号化し、鍵を送りません。保存済みアイテムは追加の暗号化なしでこのブラウザーに残ります。詳細はプライバシーポリシーをご覧ください。",
   "home.faq.q7": "何を送れますか？",
   "home.faq.a7": "テキスト、リンク、写真、動画、PDF、圧縮ファイルなど、あらゆる種類のファイルを送れます。ファイルの品質は変わりません。",
   "home.faq.q8": "送信中にほかのアプリを使えますか？",

@@ -57,7 +57,7 @@ const fr: Dict = {
   "home.proof.pair.body": "Choisissez Envoyer sur un appareil, Recevoir sur l’autre. Utilisez le QR ou le code à six chiffres.",
   "home.proof.arrive.title": "C’est arrivé",
   "home.proof.arrive.body": "Envoyez une note, une photo ou un fichier. Gardez les deux appareils ouverts jusqu’à réception.",
-  "home.privacyLine": "Les salons chiffrent les données en transit. Les Espaces gardent textes, liens et fichiers sur le serveur jusqu’à leur fermeture ou expiration.",
+  "home.privacyLine": "Les salons en direct sont chiffrés de bout en bout — les clés n’atteignent jamais nos serveurs. Les Espaces gardent textes, liens et fichiers sur le serveur jusqu’à leur fermeture ou expiration.",
   "home.trust.heading": "Architecture de sécurité",
   "home.trust.subhead": "Six couches. Chacune a un rôle.",
   "home.trust.verify": "Lire la politique de confidentialité",
@@ -80,7 +80,7 @@ const fr: Dict = {
 
   "home.trust.modes.heading": "Ce qu’il advient de votre contenu",
   "home.trust.mode.live.name": "Salons en direct",
-  "home.trust.mode.live.body": "Chiffré pendant le transfert. Les transferts directs évitent notre relais si possible. ShareTexts possède la clé du salon et pourrait lire le contenu relayé.",
+  "home.trust.mode.live.body": "Chiffré de bout en bout. Les transferts directs évitent notre relais si possible. Les clés n’atteignent jamais le serveur — ShareTexts ne peut pas lire le contenu relayé.",
   "home.trust.mode.space.name": "Espaces",
   "home.trust.mode.space.body": "Notre serveur peut lire le contenu stocké. L’accès prend fin à la fermeture ou à l’expiration de l’Espace ; la suppression peut prendre plus de temps.",
   "home.trust.mode.hop.name": "Mes appareils",
@@ -413,7 +413,7 @@ const fr: Dict = {
   'details.connecting': 'Connexion…',
 
   'details.started': "Démarré {when}",
-  'details.encryptedNote': 'Chiffré pendant le transfert. Disparaît à la fermeture du salon.',
+  'details.encryptedNote': 'Chiffré de bout en bout. Disparaît à la fermeture du salon.',
   'details.rejoinLabel': 'Code de reconnexion',
   'details.rejoinNote': 'Si l’autre appareil se déconnecte, il peut revenir avec ce code.',
   'toast.connected': 'Connecté. Vous pouvez envoyer.',
@@ -962,7 +962,7 @@ const fr: Dict = {
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
   "home.three.heading": "Un code relie vos appareils.",
   "home.faq.q6": "Est-ce privé et sûr ?",
-  "home.faq.a6": "Les salons en direct sont chiffrés pendant le transfert, mais ShareTexts possède la clé et pourrait lire le contenu relayé. Les Espaces stockent du contenu lisible sur notre serveur. Mes appareils chiffre les copies avant l’envoi sans transmettre la clé. Les éléments enregistrés restent dans ce navigateur sans chiffrement supplémentaire. Consultez la politique de confidentialité.",
+  "home.faq.a6": "Les salons en direct sont chiffrés de bout en bout : la clé du salon est créée sur vos appareils et n’atteint jamais notre serveur — nous ne pouvons pas lire ce que le relais transmet. Les Espaces stockent du contenu lisible sur notre serveur. Mes appareils chiffre les copies avant l’envoi sans transmettre la clé. Les éléments enregistrés restent dans ce navigateur sans chiffrement supplémentaire. Consultez la politique de confidentialité.",
   "home.faq.q7": "Que puis-je envoyer ?",
   "home.faq.a7": "Du texte, des liens et tout type de fichier : photos, vidéos, PDF ou archives. Les fichiers conservent leur qualité d’origine.",
   "home.faq.q8": "Puis-je changer d'application pendant l'envoi ?",
