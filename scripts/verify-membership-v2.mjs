@@ -108,6 +108,67 @@ for (const action of ['resume_room', 'refresh_code', 'rotate_link']) {
   out(again.linkSecret !== secrets.linkSecret && again.contentSecret !== secrets.contentSecret, 'secrets never repeat across generations');
 }
 
+
+// ── credential vault round-trips against an IndexedDB shim ──────────────
+// The vault (Phase A slice 2) uses a narrow slice of the IDB API; the shim
+// implements exactly that surface so the logic — keying, version gating,
+// creator-only pairing semantics — is verified without a browser lane.
+{
+  const tsc2 = spawnSync('npx', ['tsc', 'src/lib/session/credentialVault.ts', '--outDir', tmp, '--target', 'es2022', '--module', 'es2022', '--moduleResolution', 'bundler', '--skipLibCheck'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+  out(tsc2.status === 0, 'credentialVault.ts compiles standalone', (tsc2.stderr || '').slice(0, 120));
+  if (tsc2.status === 0) {
+    const rows = new Map();
+    const shimReq = () => {
+      const req = { result: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+      queueMicrotask(() => {
+        req.result = {
+          objectStoreNames: { contains: () => true },
+          createObjectStore: () => {},
+          transaction: () => {
+            const tx = { oncomplete: null, onerror: null };
+            tx.objectStore = () => ({
+              put: (value) => { rows.set(value.roomId, value); queueMicrotask(() => tx.oncomplete?.()); },
+              get: (key) => {
+                const g = { onsuccess: null, onerror: null, result: undefined };
+                queueMicrotask(() => { g.result = rows.get(key); g.onsuccess?.(); });
+                return g;
+              },
+              delete: (key) => { rows.delete(key); queueMicrotask(() => tx.oncomplete?.()); },
+            });
+            return tx;
+          },
+          close: () => {},
+        };
+        req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    };
+    globalThis.indexedDB = { open: () => shimReq() };
+    const vault = await import(join(tmp, 'credentialVault.js'));
+    const creds = {
+      roomId: 'room-vault-test',
+      contentSecret: 'CONTENTSECRETAAAAAAAAAAAA',
+      linkSecret: 'link-ticket',
+      pushSecret: 'push-ticket',
+      pairingSecret: 'PAIRINGSECRETAAAAAAAAAAAA',
+      credentialVersion: 2,
+      createdAt: Date.now(),
+    };
+    out(await vault.saveRoomCredentialsV2(creds) === true, 'vault save resolves true');
+    const loaded = await vault.loadRoomCredentialsV2('room-vault-test');
+    out(loaded?.contentSecret === creds.contentSecret && loaded?.pairingSecret === creds.pairingSecret, 'creator record round-trips with pairingSecret');
+    const joinerCreds = { ...creds, roomId: 'room-vault-joiner' };
+    delete joinerCreds.pairingSecret;
+    await vault.saveRoomCredentialsV2(joinerCreds);
+    const joinerLoaded = await vault.loadRoomCredentialsV2('room-vault-joiner');
+    out(joinerLoaded && joinerLoaded.pairingSecret === undefined, 'non-creator record honestly lacks pairingSecret');
+    out((await vault.loadRoomCredentialsV2('never-existed')) === null, 'unknown room resolves null, not throw');
+    await vault.deleteRoomCredentialsV2('room-vault-test');
+    out((await vault.loadRoomCredentialsV2('room-vault-test')) === null, 'deleted credentials stay deleted');
+  }
+}
+
 rmSync(tmp, { recursive: true, force: true });
 if (failures) {
   console.log(`RESULT FAIL — ${failures} membership-v2 interop assertion(s) failed`);

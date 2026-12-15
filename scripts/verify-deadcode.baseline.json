@@ -14,7 +14,7 @@
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
-    "files": 173,
+    "files": 174,
     "exports": 286,
     "types": 45,
     "duplicates": 36
@@ -193,6 +193,7 @@
       "src/lib/brand.ts",
       "src/lib/loops.generated.ts",
       "src/lib/motion.ts",
+      "src/lib/session/credentialVault.ts",
       "src/lib/session/membershipV2.ts"
     ],
     "exports": {
