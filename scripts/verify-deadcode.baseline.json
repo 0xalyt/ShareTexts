@@ -14,7 +14,7 @@
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
-    "files": 174,
+    "files": 172,
     "exports": 289,
     "types": 45,
     "duplicates": 36
@@ -143,7 +143,6 @@
       "scripts/verify-integration-round.mjs",
       "scripts/verify-intent-entry.mjs",
       "scripts/verify-intent-placeholder.mjs",
-      "scripts/verify-keywrap-v2.mjs",
       "scripts/verify-landing-onescreen.mjs",
       "scripts/verify-locales.mjs",
       "scripts/verify-multi-device.mjs",
@@ -172,7 +171,6 @@
       "scripts/verify-space-ui.mjs",
       "scripts/verify-space.mjs",
       "scripts/verify-toggle-desktop.mjs",
-      "scripts/verify-v2-keywrap.mjs",
       "scripts/verify-visual-system.mjs",
       "scripts/verify-web-share-activation.mjs",
       "scripts/verify-worker-prod.mjs",
