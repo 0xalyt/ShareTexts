@@ -71,6 +71,7 @@ const GATES = [
   ['v2-keywrap', 'verify-v2-keywrap.mjs'],
   ['relay-blindness', 'verify-relay-blindness.mjs'],
   ['relay-throughput', 'verify-relay-throughput.mjs'],
+  ['opfs-large', 'verify-opfs-large-transfer.mjs'],
   ['background-speed', 'verify-background-speed.mjs'],
   ['hash-offload', 'verify-hash-offload.mjs'],
   ['reload-resume', 'verify-reload-resume.mjs'],

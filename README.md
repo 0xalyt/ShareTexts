@@ -2,22 +2,61 @@
 
 <img src="public/brand/sharetexts-docs-icon.jpg" alt="ShareTexts app icon" width="96" height="96">
 
-Share text, links, photos and files between devices in your browser. No
-installation or account is required.
+**Send text, links, photos and files between any devices — end-to-end
+encrypted, in the browser, with no account and nothing to install.**
 
-- **Live rooms:** Choose Send on one device and Receive on the other. Enter
-  the six-digit code, scan the QR code, or open the room link. Keep both
-  devices connected until the transfer finishes.
-- **Temporary Spaces:** Leave notes and links for others to open later, for
-  6 hours to 30 days or until the creator closes the space.
-- **Hop:** Link your own devices once. Encrypted items can wait for a linked
+Open [sharetexts.online](https://sharetexts.online/) on two devices. One
+chooses Send, the other Receive. Six digits or a QR scan later the transfer
+is already moving.
+
+## Why it's different
+
+- **End-to-end encrypted — verifiably.** Live room keys are created on your
+  devices and never reach the server. The relay forwards ciphertext it
+  architecturally cannot read, and the proof is a test that runs on every
+  build (`scripts/verify-relay-blindness.mjs`), not a promise in a privacy
+  policy. New member keys are brokered peer-to-peer inside signed enrolment
+  envelopes; a malicious relay substituting keys produces a wrap the joiner
+  refuses.
+- **No browser-memory size cap.** Files above 64 MiB stream to
+  browser-managed disk storage (OPFS) instead of memory, so multi-gigabyte
+  transfers don't hit the ~200 MB ceiling that limits other browser tools on
+  mobile. If the network drops, the transfer resumes byte-verified.
+- **Instant by design.** No accounts, no uploads-then-downloads when devices
+  can talk directly, no app store. Transfers go device-to-device over WebRTC
+  when possible and fall back to the relay automatically — the fallback is a
+  tested path, not an error.
+- **Post-quantum where it matters.** Hop — the device-linking vault — uses
+  hybrid ML-KEM-768 encryption, so items you store for your own devices stay
+  sealed against harvest-now-decrypt-later.
+
+## The honest fine print
+
+- **Live rooms** are end-to-end encrypted as described above. Rooms opened
+  before 15 December 2026 used server-issued keys while they age out — all rooms
+  expire within 30 days of creation regardless.
+- **Temporary Spaces** store readable content on the server for up to 30
+  days so people can open them later. Spaces are not end-to-end encrypted
+  and the copy never pretends otherwise.
+- The pairing seed that verifies room codes stays server-side — it proves
+  membership and cannot decrypt content.
+
+Every claim in this README is either a test in `scripts/` or a statement in
+[PROTOCOL.md](PROTOCOL.md) / [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md)
+with the mechanism behind it. The transfer-speed methodology is published in
+[docs/transfer-speed-methodology.md](docs/transfer-speed-methodology.md) —
+measurements are reproducible with one command.
+
+## What you can do with it
+
+- **Live rooms:** send text, links, images, video and files between devices
+  that are online at the same time. Multiple receivers, grouped multi-file
+  transfers, replies, reactions, code-aware text bubbles.
+- **Temporary Spaces:** leave notes and links for others to open later, 6
+  hours to 30 days or until you close the space.
+- **Hop:** link your own devices once; encrypted items wait for a linked
   device to come back online.
-- **Saved Items:** Keep a copy in the browser where you save it.
-
-Live transfers are encrypted in transit. ShareTexts has access to the room
-secret and may briefly hold encrypted transfer data to help devices reconnect.
-See the [user guides](https://sharetexts.online/guides) and
-[Privacy Policy](https://sharetexts.online/privacy) for details.
+- **Saved Items:** keep a copy in the browser where you save it.
 
 ## Development
 
