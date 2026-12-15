@@ -1,5 +1,5 @@
 import { ChatMessage } from '../../types';
-import { pruneReceivedFiles } from '../transferStore';
+import { pruneReceivedFiles } from '../transferStoreLazy';
 import { diag } from '../diag';
 import { logError } from '../logRedaction';
 

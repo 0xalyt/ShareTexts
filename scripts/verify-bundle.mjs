@@ -38,12 +38,14 @@ const arg = (flag, def) => {
 // user-initiated bundles and crash paths, so a lazily-loaded redactor leaks
 // every secret captured before its chunk arrives. Capture-time redaction is
 // the correct security architecture and its weight is legitimate, not slop.
-// The payback is measured and concrete: transferStore (32 KB raw ≈ 8-10 KB
-// gzip) is pure IndexedDB machinery whose call sites in messageEngine are
-// all async — converting them to dynamic imports repays this five times
-// over, and the full composition table lives in the session memory of
-// 2026-12-15. Raise this number only with a written reason in this comment.
-const CRITICAL_BUDGET = Number(arg('--budget', '198'));
+// The payback landed: transferStore now loads through the lazy facade in
+// transferStoreLazy.ts (same async signatures, implementation chunk loads on
+// first use). Measured, not estimated: the standalone chunk is 3.3 KB gzip
+// and the entry dropped 197.4 → 194.9 KB — the earlier 8-10 KB estimate was
+// raw-weight wishful thinking. The security weight is repaid ~1.8x and the
+// ratchet returns to 196. Raise this number only with a written reason in
+// this comment.
+const CRITICAL_BUDGET = Number(arg('--budget', '196'));
 
 let failures = 0;
 const out = (ok, label, detail = '') => {

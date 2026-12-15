@@ -27,7 +27,7 @@ import { speedTrackerFor, dropSpeedTracker } from '../speedEngine';
 import { beginTransferRecord, finishTransferRecord } from '../transferMetrics';
 import { productEvent } from '../telemetry';
 import { noteCompletedItem } from '../completedItems';
-import { saveSendable, getSendable, deleteSendable, saveTransferState, deleteTransferState, saveReceivedFile, getReceivedFile, deleteReceivedFile, enqueueMessageOutbox, listMessageOutbox, writeMessageOutboxState, deleteMessageOutbox, sweepExpiredMessageOutbox, deleteMessageOutboxRoom, advanceMessageOutboxBase, rememberMessageInbox, getMessageInboxCursor, advanceMessageInboxCursor, sweepExpiredMessageInbox, deleteMessageInboxRoom } from '../transferStore';
+import { saveSendable, getSendable, deleteSendable, saveTransferState, deleteTransferState, saveReceivedFile, getReceivedFile, deleteReceivedFile, enqueueMessageOutbox, listMessageOutbox, writeMessageOutboxState, deleteMessageOutbox, sweepExpiredMessageOutbox, deleteMessageOutboxRoom, advanceMessageOutboxBase, rememberMessageInbox, getMessageInboxCursor, advanceMessageInboxCursor, sweepExpiredMessageInbox, deleteMessageInboxRoom } from '../transferStoreLazy';
 import { sanitizeFilename, sanitizeDeviceName } from '../utils';
 
 const persistBytesLostMsg = 'Could not persist the file bytes — a refresh will lose resume for this send';

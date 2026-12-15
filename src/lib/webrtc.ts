@@ -11,7 +11,7 @@ import { setDataChannel } from './netStats';
 import type { RelayBinaryAssembler } from './relayBinary';
 import { currentDeviceKind } from './deviceKind';
 import { filePreview, safeFilePreview, MAX_PENDING_FILE_OFFERS, type FileOffer } from './fileOffers';
-import { deleteOpfsReceiveState, getOpfsReceiveState, saveOpfsReceiveState, sweepExpiredOpfsReceiveStates, type OpfsReceiveStateRecord } from './transferStore';
+import { deleteOpfsReceiveState, getOpfsReceiveState, saveOpfsReceiveState, sweepExpiredOpfsReceiveStates, type OpfsReceiveStateRecord } from './transferStoreLazy';
 import {
   CHUNK_SIZE, MAX_TEXT_BYTES,
   TransferCancelledError,
