@@ -115,6 +115,35 @@ export async function readPairingSeed(page, storageKey = 'sharetext.session.v1')
   return { seed: vaultSeed ?? stored.secret, createdAt: stored.createdAt || 0, stored };
 }
 
+// v2 link enrolment: a real share carries the linkSecret in the URL fragment
+// (docs/paul-room-v2.md — the link holder IS the key holder). Bare /s/ links
+// are correctly refused for v2 rooms, so every harness that joins "through
+// the shared link" must navigate with the fragment exactly as a pasted share
+// would. Falls back to the bare code for legacy v1 rooms (no vault entry).
+export async function readVaultCredentials(page, roomId) {
+  return page.evaluate(async (rid) => {
+    try {
+      return await new Promise((resolve) => {
+        const open = indexedDB.open('sharetext-credential-vault-v2', 1);
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+          try {
+            const req = open.result.transaction('credentials', 'readonly').objectStore('credentials').get(rid);
+            req.onsuccess = () => resolve(req.result ?? null);
+            req.onerror = () => resolve(null);
+          } catch { resolve(null); }
+        };
+      });
+    } catch { return null; }
+  }, roomId);
+}
+
+export async function shareLinkFor(page, roomId) {
+  const short = roomId.replace(/-/g, '').slice(0, 8);
+  const vault = await readVaultCredentials(page, roomId);
+  return '/s/' + short + (vault?.linkSecret ? '#' + vault.linkSecret : '');
+}
+
 export async function readLiveCode(page) {
   // Desktop starts on QR; choose the code just as a keyboard-code user does.
   await showPairingCode(page);

@@ -1,5 +1,6 @@
 // ConfirmSheet destructive initial focus + language dropdown keyboard focus.
 import { chromium } from 'playwright';
+import { shareLinkFor } from './lib.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3010';
 const results = [];
@@ -22,7 +23,7 @@ try {
   const short = roomId.replace(/-/g, '').slice(0, 8);
   await pb.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pb.waitForTimeout(1200);
-  await pb.evaluate((code) => { location.href = '/s/' + code; }, short);
+  await pb.evaluate((l) => { location.href = l; }, await shareLinkFor(pa, roomId));
   await pa.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
 
   // --- ConfirmSheet: destructive opens with focus on Cancel ---

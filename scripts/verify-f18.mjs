@@ -6,7 +6,7 @@
 import { chromium } from 'playwright';
 import fs from 'fs';
 import path from 'path';
-import { launchBrowser, sleep, tapTargetIssues, TAP_TARGET_MIN } from './lib.mjs';
+import { shareLinkFor, launchBrowser, sleep, tapTargetIssues, TAP_TARGET_MIN } from './lib.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3010';
 const OUT = 'docs/audits/shots-f18';
@@ -183,7 +183,7 @@ try {
   await pa.getByTestId('home-send').click(); // exact-name 'Send' is ambiguous vs the hero demo's control
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'), null, { timeout: 20000 });
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
-  await pb.goto(`${BASE}/s/${roomId.replace(/-/g, '').slice(0, 8)}`, { waitUntil: 'domcontentloaded' });
+  await pb.goto(`${BASE}${await shareLinkFor(pa, roomId)}`, { waitUntil: 'domcontentloaded' });
   await pa.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
   await pb.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
   await sleep(1200);

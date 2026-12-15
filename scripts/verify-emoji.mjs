@@ -1,7 +1,7 @@
 // Native emoji rendering regression. Run against a private local Worker build.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { launchBrowser, gotoPage } from './lib.mjs';
+import { shareLinkFor, launchBrowser, gotoPage } from './lib.mjs';
 import { blockProductionWorker } from './lib/browser-fixtures.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3012';
@@ -58,7 +58,7 @@ try {
   await pa.getByTestId('home-send').click();
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'));
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
-  await gotoPage(pb, BASE + '/s/' + roomId.replace(/-/g, '').slice(0, 8), { waitUntil: 'domcontentloaded' });
+  await gotoPage(pb, BASE + (await shareLinkFor(pa, roomId)), { waitUntil: 'domcontentloaded' });
   // The composer mounts before its saved draft is interactive.
   for (const page of [pa, pb]) await page.locator('form[aria-busy="false"] [data-testid="composer"]').waitFor({ timeout: 60000 });
   await pa.getByTestId('composer').fill('Emoji rendering check');

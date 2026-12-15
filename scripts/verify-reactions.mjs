@@ -10,6 +10,7 @@
 // "no chips yet" precondition would fail against a control that has nothing
 // to do with reactions.
 import { chromium } from 'playwright';
+import { shareLinkFor } from './lib.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3010';
 const CHIP = '[data-testid^="reaction-chip-"]';
@@ -42,7 +43,7 @@ try {
   // --- Joiner: real /s/ link path ---
   await pb.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pb.waitForTimeout(1500);
-  await pb.evaluate((code) => { location.href = '/s/' + code; }, short);
+  await pb.evaluate((l) => { location.href = l; }, await shareLinkFor(pa, roomId));
 
   await pa.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
   await pb.waitForSelector('[data-testid="composer"]', { timeout: 30000 });

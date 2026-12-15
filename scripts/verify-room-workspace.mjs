@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { launchBrowser, gotoPage, readLiveCode, waitForChat, readPairingSeed } from './lib.mjs';
+import { shareLinkFor, launchBrowser, gotoPage, readLiveCode, waitForChat, readPairingSeed } from './lib.mjs';
 import { TOTP } from 'otpauth';
 
 // Real local-Worker regression, not mocked signaling. Required before this
@@ -117,7 +117,7 @@ try {
     await send(tablet, 'Second room survives refresh');
     await received(studio, 'Second room survives refresh');
     // A share link is another way into a room, not permission to replace one.
-    await gotoPage(laptop, new URL(`/s/${next.slice(0, 8)}`, base).href, { waitUntil: 'domcontentloaded' });
+    await gotoPage(laptop, new URL(await shareLinkFor(studio, next), base).href, { waitUntil: 'domcontentloaded' });
     await waitForChat(laptop, 'existing device opening a second-room link');
     assert.equal(await laptop.getByTestId('rail-room').count(), 2, 'a share link must keep the original room open');
     const linkedSlot = await laptop.evaluate(() => JSON.parse(localStorage.getItem('sharetext.workspace.v1')).activeId);
