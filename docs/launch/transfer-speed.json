@@ -1,0 +1,37 @@
+{
+  "environment": {
+    "measuredAt": "2026-12-15T17:51:03.847Z",
+    "repeats": 3,
+    "sizes": {
+      "smallBytes": 1048576,
+      "largeBytes": 50331648
+    },
+    "note": "Loopback measurement of the production build: application-pipeline throughput (encryption, chunking, framing, browser assembly). An upper bound — real networks are usually the bottleneck below these numbers."
+  },
+  "cells": {
+    "direct-small": {
+      "runs": 3,
+      "okRuns": 3,
+      "medianEndToEndMBs": 5.3,
+      "medianSteadyMBs": 0
+    },
+    "direct-large": {
+      "runs": 3,
+      "okRuns": 3,
+      "medianEndToEndMBs": 12.2,
+      "medianSteadyMBs": 13.1
+    },
+    "relay-small": {
+      "runs": 3,
+      "okRuns": 3,
+      "medianEndToEndMBs": 1.1,
+      "medianSteadyMBs": 0
+    },
+    "relay-large": {
+      "runs": 3,
+      "okRuns": 3,
+      "medianEndToEndMBs": 10.9,
+      "medianSteadyMBs": 12.5
+    }
+  }
+}
