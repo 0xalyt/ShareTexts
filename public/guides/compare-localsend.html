@@ -139,6 +139,22 @@
     },
     {
       "@type": "Question",
+      "name": "What happens if the connection drops mid-transfer?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ShareTexts waits for the dropped device and resumes from the bytes that already arrived instead of starting over: a Wi-Fi hiccup or a network switch does not cost the transfer. LocalSend’s behaviour on a dropped connection is not documented in the pages reviewed for this comparison."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How large a file can you send?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ShareTexts live transfers have no fixed size cap: where the browser supports it, received files stream to browser-managed disk storage instead of memory, so gigabyte-sized videos move without the memory ceiling browser-held transfers hit. LocalSend has no documented size cap, but both devices must stay on the same local network for the whole transfer."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Does either tool keep files for later?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -239,6 +255,12 @@
     <p>No. Use LocalSend, built-in Apple sharing, Quick Share, or a cable when the devices cannot reach the internet. ShareTexts live rooms need both devices online at the same time.</p>
     <h3>Does either tool keep files for later?</h3>
     <p>ShareTexts can: Temporary Spaces keep server-backed content for 6 hours to 30 days or until closed, and Hop items can wait up to 30 days for your linked devices. LocalSend is centered on direct local delivery rather than server-held later pickup.</p>
+
+    <h3>What happens if the connection drops mid-transfer?</h3>
+    <p>ShareTexts waits for the dropped device and resumes from the bytes that already arrived instead of starting over: a Wi-Fi hiccup or a network switch does not cost the transfer. LocalSend’s behaviour on a dropped connection is not documented in the pages reviewed for this comparison.</p>
+
+    <h3>How large a file can you send?</h3>
+    <p>ShareTexts live transfers have no fixed size cap: where the browser supports it, received files stream to browser-managed disk storage instead of memory, so gigabyte-sized videos move without the memory ceiling browser-held transfers hit. LocalSend has no documented size cap, but both devices must stay on the same local network for the whole transfer.</p>
 
     <div style="text-align:center; margin: 40px 0;"><a href="/" class="cta">Try ShareTexts Free →</a></div>
 
