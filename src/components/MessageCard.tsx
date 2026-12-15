@@ -637,9 +637,18 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     return () => window.removeEventListener('sharetexts:edit-message', onExternalEdit);
   }, [msg.id]);
   const [actionsAnchor, setActionsAnchor] = useState<{ x: number; y: number } | null>(null);
+  const [actionsSubject, setActionsSubject] = useState<{ top: number; bottom: number } | null>(null);
+  const rowElRef = useRef<HTMLElement | null>(null);
   const openActions = (e?: { clientX: number; clientY: number }) => {
     if (selectMode) return;
     setActionsAnchor(e ? { x: e.clientX, y: e.clientY } : null);
+    // The bubble's vertical extent — the action surface must never cover it.
+    // Measured here, once, against the live layout rather than guessed from
+    // the press point: the zero-dive control sits close enough above the
+    // bubble that a surface hanging from the press intrudes within pixels.
+    const bubble = rowElRef.current?.querySelector('[data-reaction-anchor]');
+    const r = bubble?.getBoundingClientRect();
+    setActionsSubject(r ? { top: r.top, bottom: r.bottom } : null);
     setActionsOpen(true);
     // Android only; iOS Safari has no vibrate, and nothing pretends it does.
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
@@ -796,6 +805,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         {...longPress}
         {...rowKeyboard}
         onContextMenu={(e) => { e.preventDefault(); openActions(e); }}
+        ref={rowElRef as React.RefObject<HTMLDivElement>}
         onClickCapture={selectMode ? undefined : longPress.onClickCapture}
         onClick={selectMode ? handleBubbleTap : undefined}
       >
@@ -803,6 +813,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           open={actionsOpen}
           onClose={() => setActionsOpen(false)}
           anchor={actionsAnchor}
+          subject={actionsSubject}
           onReact={(emoji) => reactToMessage(msg.id, emoji)}
           onCopy={() => { void handleCopy(msg.text); }}
           onEdit={isMe && !a ? () => setEditingText(true) : undefined}
@@ -1081,6 +1092,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       {...longPress}
       {...rowKeyboard}
       onContextMenu={(e) => { e.preventDefault(); openActions(e); }}
+      ref={rowElRef as React.RefObject<HTMLDivElement>}
       onClickCapture={selectMode ? undefined : longPress.onClickCapture}
       onClick={selectMode ? handleBubbleTap : undefined}
     >
@@ -1088,6 +1100,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         open={actionsOpen}
         onClose={() => setActionsOpen(false)}
         anchor={actionsAnchor}
+        subject={actionsSubject}
         onReact={(emoji) => reactToMessage(msg.id, emoji)}
         onCopy={() => { void copyAttachment(a); }}
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
