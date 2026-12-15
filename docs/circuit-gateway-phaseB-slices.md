@@ -1,5 +1,12 @@
 # Circuit gateway — Phase B implementation slices
 
+**STATUS 2026-12-15: slices B1-B3 + B5 LANDED on branch devin/circuit-phase-b.**
+Evidence: verify-keywrap-v2 8/8 unit · verify-v2-keywrap 7/7 browser (wrap
+as the ONLY key path after the B3 cutover) · verify-relay-blindness 8/8 —
+18 live frames carry no key material, 63 worker storage files hold none.
+B4 (honest waiting UX for memberless rooms) remains: today a memberless
+join fails after 60s rather than waiting indefinitely.
+
 Phase B removes the worker's custody of `contentSecret`: today
 `credentialAck` (worker/src/room.ts:1410) hands the plaintext content key
 to every v2 joiner. After Phase B the key travels member→joiner, wrapped
