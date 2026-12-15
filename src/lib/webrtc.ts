@@ -3,6 +3,7 @@ import { encryptText, decryptText, generateKey, decryptBinaryChunk } from './cry
 import { uuidToBytes, bytesToUuid } from './binaryUtils';
 import { createTransferChunkEncryptor, type TransferChunkEncryptor } from './transferChunkCrypto';
 import { diag } from './diag';
+import { logDebug, logError } from './logRedaction';
 import { beginTransferRecord, finishTransferRecord, recordTransferProgress, setCurrentTransport } from './transferMetrics';
 import { productEvent } from './telemetry';
 import type { ChunkEnvelope } from './protocol';
@@ -504,7 +505,7 @@ function queueOpfsStatePersist(transferId: string, transfer: PartialReceive, for
         } else if (!transfer.opfsPersistFailureLoud) {
           transfer.opfsPersistFailureLoud = true;
           diag('transfer.opfs_state_unpersisted', false, `receiver bitmap write failed at ${transferId.slice(0, 8)}`);
-          console.error('Could not persist the OPFS receive bitmap — a restart will replay already-received bytes', transferId);
+          logError('Could not persist the OPFS receive bitmap — a restart will replay already-received bytes', transferId);
         }
       } while (transfer.opfsPersistAgain);
     } finally {
@@ -1490,7 +1491,7 @@ export class PeerManager {
       // Malformed control packets are dropped — they can be adversarial
       // input or wire corruption, so this stays at debug level and out of
       // the diagnostics ring (a flooding peer must not evict real events).
-      console.debug('Dropping malformed control packet', e);
+      logDebug('Dropping malformed control packet', e);
       return;
     }
     try {
@@ -1501,7 +1502,7 @@ export class PeerManager {
       // input. It must be loud: swallowing it here used to make application
       // errors indistinguishable from bad input.
       diag('control.handler_error', false, `${String(inner?.type ?? '?')} — ${String((e as Error)?.message ?? e).slice(0, 120)}`);
-      console.error('Control handler threw', e);
+      logError('Control handler threw', e);
     }
   }
 
@@ -2218,7 +2219,7 @@ export class PeerManager {
         // can re-enter finalization later; if the tab is abandoned instead,
         // the checkpointed bytes + IndexedDB bitmap remain an honest resume.
         opfs.completeQueued = false;
-        console.error('Failed to finalize OPFS receive', e);
+        logError('Failed to finalize OPFS receive', e);
       }
     })();
   }
@@ -2263,7 +2264,7 @@ export class PeerManager {
                 // data loss the sender never hears about (the protocol has
                 // no nack), so it must be loud here, not a quiet drop.
                 diag('transfer.payload_lost', false, `${parsed.transferId.slice(0, 8)} — ${String((e as Error)?.message ?? e).slice(0, 120)}`);
-                console.error("Failed to decrypt text", e);
+                logError("Failed to decrypt text", e);
                 return;
               }
               rememberAttachmentMetadata(inner);
@@ -2277,7 +2278,7 @@ export class PeerManager {
                   // exception after a clean decrypt is our own bug, never
                   // bad input — loud, and never re-delivered as chat text.
                   diag('control.handler_error', false, `${String((inner as { type?: unknown }).type)} — ${String((e as Error)?.message ?? e).slice(0, 120)}`);
-                  console.error('Control handler threw', e);
+                  logError('Control handler threw', e);
                 }
                 return;
               }
@@ -2289,7 +2290,7 @@ export class PeerManager {
                 // outer fallback below would re-deliver the raw encrypted
                 // envelope to onMessage as if it were chat text.
                 diag('message.handler_error', false, String((e as Error)?.message ?? e).slice(0, 120));
-                console.error('Message handler threw', e);
+                logError('Message handler threw', e);
               }
             }
           }
@@ -2354,7 +2355,7 @@ export class PeerManager {
         try {
           decrypted = await decryptBinaryChunk(payload, this.cryptoKey);
         } catch (e) {
-          console.error('Failed to decrypt binary chunk', e);
+          logError('Failed to decrypt binary chunk', e);
           return;
         }
         if (partialReceives.get(transferId) !== transfer || opfs.closed) return;
@@ -2403,7 +2404,7 @@ export class PeerManager {
           // ACK floor has not passed — a transient write failure heals
           // instead of permanently stalling the receive.
           if (opfs.bitmap[sequence] === 2) opfs.bitmap[sequence] = 0;
-          console.error('Failed to write binary chunk to OPFS', e);
+          logError('Failed to write binary chunk to OPFS', e);
         }
         return;
       }
@@ -2465,7 +2466,7 @@ export class PeerManager {
         } catch (e) {
           // Release the reservation so a retransmitted chunk can retry.
           transfer.chunks[sequence] = null;
-          console.error("Failed to decrypt binary chunk", e);
+          logError("Failed to decrypt binary chunk", e);
         }
       }
     }
@@ -2750,7 +2751,7 @@ export class PeerManager {
       if (CRITICAL_CONTROL_TYPES.has(payload.type)) {
         const id = typeof payload.transferId === 'string' ? ` ${payload.transferId.slice(0, 8)}` : '';
         diag('control.send_failed', false, `${payload.type}${id} — ${String((e as Error)?.message ?? e).slice(0, 100)}`);
-        console.error(`Failed to send control packet (${payload.type})`, e);
+        logError(`Failed to send control packet (${payload.type})`, e);
       }
       return false;
     }

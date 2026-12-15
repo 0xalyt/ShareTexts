@@ -34,6 +34,7 @@ import type express from 'express';
 import type { Server as SocketIOServer, Socket } from 'socket.io';
 import { SPACE_DURATIONS, reminderOffsetFor } from './constants';
 import { normalizeSpaceCode, isValidSpaceCode, generateSpaceCode } from './spaceCode';
+import { redactLogArgs } from '../logRedaction';
 
 const TEXT_MAX = 512 * 1024;
 const DIRECT_UPLOAD_MAX = 90 * 1024 * 1024;
@@ -107,7 +108,7 @@ async function verifySignedDigest(
 }
 
 function log(...parts: unknown[]) {
-  console.log('[ShareText-space-dev]', ...parts);
+  console.log('[ShareText-space-dev]', ...redactLogArgs(parts));
 }
 
 function sha256Hex(input: string): string {
@@ -564,7 +565,8 @@ export class SpaceDev {
       }
       await handler(db, { req, res, now, cred, auth });
     } catch (e) {
-      log('request failed', req.path, e instanceof Error ? e.message : e);
+      const safePath = req.path.replace(/\/space\/[^/]+/, '/space/[id]');
+      log('request failed', safePath, e instanceof Error ? e.message : e);
       if (!res.headersSent) res.status(500).json({ error: "Couldn't complete that request." });
     }
   }
@@ -691,7 +693,7 @@ export class SpaceDev {
     try { fs.mkdirSync(path.join(this.root, spaceId), { recursive: true }); } catch { /* text-only */ }
     if (code) this.codeBySpace.set(spaceId, code);
     this.registerMember(ndb, state.creatorId, deviceNameOf(ctx.req), ctx.now, credentialV2 ? signPub : undefined);
-    log('space created', spaceId.slice(0, 8), 'code', code, 'closes', new Date(state.expiresAt).toISOString());
+    log('space created', spaceId.slice(0, 8), code ? 'with-code' : 'no-code', 'closes', new Date(state.expiresAt).toISOString());
     jsonOut(ctx.res, {
       spaceId, name: state.name, code,
       createdAt: state.createdAt, expiresAt: state.expiresAt, reminderAt,
@@ -917,7 +919,7 @@ export class SpaceDev {
     db.items.set(meta.id, meta);
     db.items.delete('pending:' + itemId);
     this.broadcastTo(db.space.spaceId, 'item_added', { item: meta });
-    log('direct upload complete', meta.name, meta.size);
+    log('direct upload complete', meta.id.slice(0, 8), meta.size);
     jsonOut(ctx.res, { item: meta });
   }
 
@@ -1025,7 +1027,7 @@ export class SpaceDev {
     db.uploads.delete(itemId);
     try { fs.rmSync(partDir, { recursive: true, force: true }); } catch { /* noop */ }
     this.broadcastTo(db.space.spaceId, 'item_added', { item: meta });
-    log('multipart complete', meta.name, meta.size, ourParts.length, 'parts');
+    log('multipart complete', meta.id.slice(0, 8), meta.size, ourParts.length, 'parts');
     jsonOut(ctx.res, { item: meta });
   }
 

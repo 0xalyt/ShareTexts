@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import helmet, { type HelmetOptions } from 'helmet';
 import compression from 'compression';
 import { lookup } from 'node:dns/promises';
+import { redactLogArgs } from './src/lib/logRedaction';
 
 const app = express();
 
@@ -614,7 +615,7 @@ const ROOM_EMPTY_TTL = 5 * 60 * 60 * 1000; // rejoinable while within the idle w
 const RECONNECT_GRACE = 5 * 60 * 1000;    // must match connectionStateRecovery window
 
 function log(...parts: unknown[]) {
-  console.log('[ShareTexts]', ...parts);
+  console.log('[ShareTexts]', ...redactLogArgs(parts));
 }
 
 const httpServer = createServer(app);

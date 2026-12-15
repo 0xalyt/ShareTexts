@@ -9,6 +9,7 @@ import { CIRCLE_LIMITS, readBodyCapped, readJsonCapped } from './limits';
 import { shardFor } from './shard';
 import { DISCOVERY_PROOF_HEADER, type DiscoveryScope } from './discoveryGuard';
 import { isValidSpaceCode, normalizeSpaceCode } from './spaceCode';
+import { workerError } from './logRedaction';
 
 /**
  * The salt for today's shard. Owner-set LOBBY_SALT wins; otherwise a random
@@ -125,18 +126,18 @@ async function lobbySecret(env: Env): Promise<string | null> {
       new Request('https://stats.internal/lobby-salt'),
     );
     if (!res.ok) {
-      console.error(`Lobby salt unavailable: Stats returned HTTP ${res.status}`);
+      workerError(`Lobby salt unavailable: Stats returned HTTP ${res.status}`);
       return null;
     }
     const body = (await res.json()) as { salt?: unknown } | null;
     if (typeof body?.salt !== 'string' || !body.salt.trim()) {
-      console.error('Lobby salt unavailable: Stats returned a missing or invalid salt');
+      workerError('Lobby salt unavailable: Stats returned a missing or invalid salt');
       return null;
     }
     lobbySecretCache = body.salt;
     return body.salt;
   } catch {
-    console.error('Lobby salt unavailable: Stats lookup failed');
+    workerError('Lobby salt unavailable: Stats lookup failed');
     return null;
   }
 }
@@ -682,7 +683,7 @@ export default {
       return await routes.fetch(request, env);
     } catch (err) {
       const over = /free tier|Exceeded allowed/i.test(String((err as Error)?.message ?? ''));
-      console.error('[worker] failed', over ? 'over capacity' : 'error');
+      workerError('[worker] failed', over ? 'over capacity' : 'error');
       return json(
         { error: over ? 'OVER_CAPACITY' : 'FAILED' },
         over ? 503 : 500,

@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { validateTOTP, base32Encode, TOTP_PERIOD } from './totp';
 import { json, dayKey, utf8ByteLength, type Env } from './types';
+import { workerLog } from './logRedaction';
 
 /**
  * Room — one Durable Object per temporary room. Coordinates exactly two peers:
@@ -225,7 +226,7 @@ interface WireMsg {
 }
 
 function log(...parts: unknown[]) {
-  console.log('[ShareText-cf]', ...parts);
+  workerLog('[ShareText-cf]', ...parts);
 }
 
 /**

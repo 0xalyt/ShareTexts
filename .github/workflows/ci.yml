@@ -56,6 +56,9 @@ jobs:
       - name: Persistent transfer activity lifecycle
         run: npm run verify:transfer-activity
 
+      - name: Defensive log redaction regression
+        run: npm run verify:log-redaction
+
       - name: Typecheck worker
         run: npm run worker:typecheck
 
