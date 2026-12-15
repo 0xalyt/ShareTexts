@@ -63,6 +63,13 @@ export function DeviceTabs({ onAddDevice }: { onAddDevice: () => void }) {
         : <span className="device-tab-dot" data-state={deviceState} data-connected={deviceState === 'live'} aria-hidden />}
     </span> };
   })];
+  // In a two-device room this strip is pure duplication: "All devices" and
+  // the single peer's tab are the same feed, and the header already names
+  // that peer. Feed navigation earns its row only when a second peer makes
+  // the feeds actually differ. Adding a device needs no redundant entry
+  // here either — the devices sheet (one tap on the header) already carries
+  // the same PairingMini the invite sheet was wrapping.
+  if (others.length < 2) return null;
   return <div className="device-tabs-bar" data-testid="device-tabs-bar">
     <div className="device-tabs-viewport">
     <div ref={scroll} className="device-tabs-scroll">

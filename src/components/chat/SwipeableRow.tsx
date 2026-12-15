@@ -203,7 +203,10 @@ export function SwipeableRow({ start, end, enabled = true, children }: Swipeable
         data-swipe-panel={side}
         aria-hidden={!open}
         className={cn(
-          'absolute inset-y-0 flex items-stretch',
+          // Same corner radius as the foreground, clipped: without it the
+          // foreground's rounded corners expose pink slivers of the square
+          // panel behind at the row's edges even at rest.
+          'absolute inset-y-0 flex items-stretch rounded-[10px] overflow-hidden',
           side === 'start' ? 'left-0' : 'right-0',
           !open && 'pointer-events-none',
         )}
@@ -252,8 +255,11 @@ export function SwipeableRow({ start, end, enabled = true, children }: Swipeable
         className={cn(
           // Opaque with the room canvas: the row above is transparent because
           // the canvas shows through it — the same color here keeps the swap
-          // invisible while covering the reveal panels at rest.
-          'relative bg-apple-canvas dark:bg-night-950 rounded-[10px]',
+          // invisible while covering the reveal panels at rest. flow-root:
+          // without a formatting context the message row's vertical margins
+          // collapse through this box, leaving strips of root height the
+          // panels showed through — pink bars hugging every bubble at rest.
+          'relative flow-root bg-apple-canvas dark:bg-night-950 rounded-[10px]',
           // pan-y: vertical scrolling stays native; horizontal moves arrive
           // as pointer events for the intent test.
           '[touch-action:pan-y]',
