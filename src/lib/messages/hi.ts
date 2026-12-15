@@ -521,6 +521,8 @@ const hi: Dict = {
   'action.copy': 'कॉपी करें',
   'action.share': 'साझा करें',
   'action.save': 'सेव करें',
+  'action.delete': 'हटाएँ',
+  'action.deleted': 'हटा दिया गया',
   'action.download': 'डाउनलोड करें',
   'action.copied': 'कॉपी हो गया',
   'action.shared': 'साझा हुआ',

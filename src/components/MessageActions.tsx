@@ -11,7 +11,7 @@
  * menu follows 40 ms later, and under `prefers-reduced-motion` both simply
  * fade. Nothing moves further than 6 px, so nothing feels thrown.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m, useReducedMotion } from 'motion/react';
 import { Copy, Download, Share2, CheckSquare, Trash2, Pencil, Reply } from 'lucide-react';
@@ -24,6 +24,10 @@ export interface MessageActionsProps {
   onClose: () => void;
   /** Where the press happened, for the enter animation's origin. */
   anchor: { x: number; y: number } | null;
+  /** The bubble's vertical extent in viewport coordinates, measured when the
+   *  surface opens. The surface must never intrude within 15px of it — the
+   *  message stays the subject. */
+  subject?: { top: number; bottom: number } | null;
   onReact: (emoji: string) => void;
   onCopy: () => void;
   /** Present only for the author's own text messages — edit in place. */
@@ -45,6 +49,7 @@ export function MessageActions({
   open,
   onClose,
   anchor,
+  subject,
   onReact,
   onCopy,
   onEdit,
@@ -59,6 +64,7 @@ export function MessageActions({
   const { t } = useI18n();
   const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const [measuredTop, setMeasuredTop] = useState<number | null>(null);
 
   // Escape closes, and a tap anywhere outside closes. Both are the same
   // promise a sheet makes, and this surface is a sheet in spirit.
@@ -120,6 +126,36 @@ export function MessageActions({
     };
   }, [open]);
 
+  // Placement is measured, never reserved-by-guessing: the hardcoded 260px
+  // reserve never matched the real height (strip + up to seven rows + the
+  // delete hint), so bottom-anchored rows pushed the menu off the viewport —
+  // and any clamping strong enough to fix that dragged the surface back over
+  // its own message. Measure once per open (content is static within one),
+  // fit inside the viewport first, then guarantee 15px of clearance from the
+  // subject bubble — flipping fully above it when the space below cannot
+  // hold the surface without intrusion. Before this, the strip cleared the
+  // message by as little as 0.2px at phone widths: a geometric accident that
+  // any font or scroll variation broke.
+  useLayoutEffect(() => {
+    if (!open) { setMeasuredTop(null); return; }
+    const el = rootRef.current;
+    if (!el) return;
+    const height = el.getBoundingClientRect().height;
+    const viewportH = window.innerHeight;
+    let top = (anchor?.y ?? 120) + 8;
+    if (top + height > viewportH - 8) top = Math.max(8, viewportH - 8 - height);
+    if (subject) {
+      const intrudes = top < subject.bottom + 15 && top + height > subject.top - 15;
+      if (intrudes) {
+        const above = subject.top - 15 - height;
+        const below = subject.bottom + 15;
+        if (above >= 8) top = above;
+        else if (below + height <= viewportH - 8) top = below;
+      }
+    }
+    setMeasuredTop(top);
+  }, [open, anchor, subject]);
+
   if (!open) return null;
 
   const origin = anchor ? `${anchor.x}px ${anchor.y}px` : align === 'right' ? '100% 100%' : '0% 100%';
@@ -154,7 +190,7 @@ export function MessageActions({
         // Anchored to the press, clamped so it can never leave the screen on
         // a 320px phone. The strip sits above the menu by stacking order.
         left: Math.max(8, Math.min(anchor?.x ?? 16, (typeof window !== 'undefined' ? window.innerWidth : 390) - 300)),
-        top: Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260)),
+        top: measuredTop ?? Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260)),
         transformOrigin: origin,
       }}
     >

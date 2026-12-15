@@ -257,6 +257,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     if (session.nameAutoAdjusted) setNameNoticeOpen(true);
   }, [session.nameAutoAdjusted]);
   const [announcement, setAnnouncement] = useState('');
+  useEffect(() => {
+    const onAnnounce = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (typeof detail === 'string' && detail) setAnnouncement(detail);
+    };
+    window.addEventListener('sharetexts:announce', onAnnounce);
+    return () => window.removeEventListener('sharetexts:announce', onAnnounce);
+  }, []);
   const [dragOver, setDragOver] = useState(false);
   const dragDepth = useRef(0);
   // Composer teaching: once the user has interacted with the composer in any
