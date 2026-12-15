@@ -84,7 +84,12 @@ export async function prepareV2Create(): Promise<V2CreatePreparation> {
 /** How long a v2 joiner waits for the member-brokered content key before
  *  the enrolment fails honestly. 60s covers a member tab reloading; the
  *  harness overrides it — waiting semantics are the product contract. */
-let keyWaitBudgetMs = 60_000;
+// Ten minutes, not one: a memberless-room joiner waits for a member to
+// come online and wrap the key — that is the honest semantics of a
+// live-person-to-live-person room, and the joining surface escalates the
+// wait truthfully (15s/40s copy, cancel always available). The roster-scan
+// brokerage keys the joiner the moment any keyed member enters.
+let keyWaitBudgetMs = 600_000;
 export function setKeyWaitBudgetForTesting(ms: number): void {
   keyWaitBudgetMs = ms;
 }

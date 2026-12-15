@@ -1023,6 +1023,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         roomRoster.reset(selfPidRef.current);
         if (res.roster && Array.isArray(res.roster.participants)) {
           roomRoster.applySnapshot(res.roster as never);
+          // Phase B: keyless joiners may have been waiting since BEFORE this
+          // device resumed — peer_joined only covers later arrivals. Scanning
+          // the initial roster is what keys a joiner sitting in a memberless
+          // room when the creator comes back. brokerWrap no-ops for v1.
+          void import('./session/contentKeyBrokerage').then(m => m.onPeerJoinedBrokerage(stored.roomId, { roster: res.roster }, selfPidRef.current, (ev, pl) => getSocket()?.emit(ev, pl))).catch(() => {});
         }
         if (Array.isArray(stored.peerLabels)) for (const label of stored.peerLabels) {
           if (label && typeof label.id === 'string' && typeof label.name === 'string') {
@@ -1049,12 +1054,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         if (peerManagerRef.current) peerManagerRef.current.destroy();
         const liveOthers = roomRoster.otherEntries().filter(e => e.link !== 'offline');
         if (liveOthers.length > 1) {
-          // Multi-device resume: NO classic peer — pre-warm an ANSWERING link
-          // to every live member so their peer_recovered re-offers find a
-          // registered handler the moment they arrive (the survivors offer;
-          // this device answers). A bare classic PM here used to grab the
-          // router's unbound slot and steal frames addressed to pcm links.
-          // sessionRef is refreshed first — see the join-path note.
+          // Multi-device resume: NO classic peer — pre-warm ANSWERING links so
+          // survivors' re-offers find a registered handler. sessionRef first.
           sessionRef.current = { ...sessionRef.current, roomId: stored.roomId, secret: stored.secret };
           const gen = ++pmGenerationRef.current;
           void (async () => {
@@ -1495,6 +1496,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     roomRoster.reset(selfPidRef.current);
     if (roster && Array.isArray(roster.participants)) {
       roomRoster.applySnapshot(roster as never);
+      // Phase B: a keyed member re-entering through the join path owes the
+      // already-present joiners their wraps — the scan no-ops for keyless
+      // devices and v1 rooms, so it is unconditional.
+      void import('./session/contentKeyBrokerage').then(m => m.onPeerJoinedBrokerage(roomId, { roster }, selfPidRef.current, (ev, pl) => getSocket()?.emit(ev, pl))).catch(() => {});
     }
     pcmRef.current?.destroy();
     pcmRef.current = new PeerConnectionManager(roomId, secret, id => roomRoster.canConnect(id));
@@ -1525,12 +1530,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const liveOthers = roomRoster.otherEntries().filter(e => e.link !== 'offline');
     if (liveOthers.length > 1) {
       // Multi-device join: pre-warm an ANSWERING link to every live member —
-      // no classic peer (it would squat the router's unbound slot and steal
-      // frames addressed to per-participant links). sessionRef is refreshed
-      // FIRST: ensureLinkFor reads it, and at this point React has not yet
-      // re-rendered (the stale snapshot still says roomId: null, which made
-      // every pre-warm silently no-op and left this device unable to answer
-      // any offer).
+      // no classic peer (it would squat the router's unbound slot). sessionRef
+      // is refreshed FIRST: ensureLinkFor reads it and React has not re-rendered.
       sessionRef.current = { ...sessionRef.current, roomId, secret };
       void (async () => {
         for (const entry of liveOthers) {
