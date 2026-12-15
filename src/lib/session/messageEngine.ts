@@ -1494,6 +1494,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   };
 
   const handleChannelOpen = async (pm: PeerManager) => {
+    diag('transfer.channel_open', true, `pm=${(pm.boundId ?? 'unbound').slice(0, 8)} msgs=${getMessages().filter(m => m.attachment).length}`);
     const roomId = deps.getRoomId();
     const restored = await restoreReceivedMessages();
     if (deps.getRoomId() !== roomId || pm.isDestroyed()) return;
@@ -1546,7 +1547,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     for (const m of getMessages()) {
       const a = m.attachment;
       if (!a) continue;
-      if (m.sender === 'me' && !messagePeerIds(m, getPeer()?.boundId).includes(pm.boundId ?? '')) continue;
+      if (m.sender === 'me' && !messagePeerIds(m, getPeer()?.boundId).includes(pm.boundId ?? '')) {
+        if (m.sender === 'me' && (a.status === 'interrupted' || a.status === 'resuming')) {
+          diag('transfer.resume_skip_peermatch', false, `${m.id.slice(0, 8)} peers=${messagePeerIds(m, getPeer()?.boundId).join(',').slice(0, 72)} pm=${(pm.boundId ?? 'none').slice(0, 8)}`);
+        }
+        continue;
+      }
       if (m.sender === 'me' && a.recipients) {
         const recipient = a.recipients.find(r => r.recipientId === pm.boundId);
         const wireId = pm.boundId && a.transferIds?.[pm.boundId];
@@ -1570,11 +1576,18 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       const queuedButDead = a.status === 'waiting' && !getPeer()?.isSendLoopActive(a.id);
       if (m.sender === 'me' && (a.status === 'interrupted' || a.status === 'resuming' || (a.status === 'sending' && hasSendProgress(a.id)) || crashedMidSend || queuedButDead)) {
         const opId = m.id + ':' + pm.boundId;
-        if (activeRecipientOps.current.has(opId) || pm.isSendLoopActive(a.id)) continue;
+        if (activeRecipientOps.current.has(opId) || pm.isSendLoopActive(a.id)) {
+          diag('transfer.resume_skip_busy', false, `${m.id.slice(0, 8)} op=${activeRecipientOps.current.has(opId)} loop=${pm.isSendLoopActive(a.id)}`);
+          continue;
+        }
         activeRecipientOps.current.add(opId);
         try {
         const file = await sourceFor(m);
-        if (!file) continue; // no bytes anywhere — nothing safe to re-send
+        if (!file) {
+          diag('transfer.resume_skip_nobytes', false, m.id.slice(0, 8));
+          continue; // no bytes anywhere — nothing safe to re-send
+        }
+        diag('transfer.resume_start', true, `${m.id.slice(0, 8)} from=${a.status}`);
         pendingFilesRef.current.set(m.id, file);
         updateMessageAttachment(m.id, { status: 'resuming', progress: a.progress });
         const partnerMsg: ChatMessage = {
@@ -1589,8 +1602,10 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           void deleteTransferState(a.id);
         } catch (e) {
           if (e instanceof TransferInterruptedError) {
+            diag('transfer.resume_interrupted', false, m.id.slice(0, 8));
             markTransferInterrupted(m.id);
           } else if (!(e instanceof TransferCancelledError)) {
+            diag('transfer.resume_failed', false, `${m.id.slice(0, 8)} ${String((e as Error)?.message ?? e).slice(0, 80)}`);
             updateMessageAttachment(m.id, { status: 'failed' });
           }
         }
