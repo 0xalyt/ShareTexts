@@ -29,3 +29,6 @@ npm run verify:deadcode && npm run verify:import-boundaries && npm run lint:conn
 npm run smoke:local && npm run worker:test && npm run verify:layout
 npm run build && npm run verify:bundle && npm run verify:claims
 ```
+
+## When changing behavior people can feel
+`docs/verification-map.md`: symptom → subsystem → gate → evidence. Run your subsystem's gates before claiming done; extend the map when you add one. `docs/sdlc-audit.md`: the anti-pattern ratchets and why they exist — `node scripts/verify-ratchets.mjs` enforces them.
