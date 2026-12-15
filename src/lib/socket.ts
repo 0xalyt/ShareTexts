@@ -34,6 +34,7 @@ export interface SignalingSocket {
    *  Only the Cloudflare transport implements it. */
   retarget?(endpoint: string): void;
   refreshCode?(roomId: string, secret: string, proofPayload?: Record<string, unknown>): Promise<{ success: boolean; createdAt?: number }>;
+  rotateLink?(roomId: string, payload: Record<string, unknown>): Promise<{ success: boolean }>;
 }
 
 const isProd = !import.meta.env.DEV;
@@ -473,6 +474,18 @@ export async function resolveShortCode(code: string, getTransport = getSocket): 
  * client can restart the 40s countdown. Only a seated peer holding the room
  * secret can refresh; failures resolve { success: false } and are ignored.
  */
+/** v2 link rotation — the creator replaces the enrolment ticket. Payload
+ *  is the signed proof plus the new ticket's hash; the worker validates. */
+export async function rotateLink(
+  roomId: string,
+  payload: Record<string, unknown>,
+  getSocket: () => SignalingSocket | null,
+): Promise<{ success: boolean }> {
+  // Rotation is a v2 capability — the legacy socket.io transport has no
+  // concept of it, so there is no v1 fallback path to offer.
+  return (await getSocket()?.rotateLink?.(roomId, payload)) ?? { success: false };
+}
+
 export async function refreshCode(
   roomId: string,
   secret: string,

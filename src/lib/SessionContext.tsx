@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types';
 import { makeInvitation, waitForInvitation } from './invitation';
-import { devLog, noteRoomCreated, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
+import { devLog, noteRoomCreated, resolveShortCode, refreshCode as refreshCodeRPC, rotateLink as rotateLinkRPC } from './socket';
 import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
 import type { PeerManager } from './webrtc';
 import { clearTransferState, getPartialInfo } from './transferShared';
@@ -35,7 +35,7 @@ import { advanceTransferActivity, isActiveTransfer } from './roomTransferActivit
 import { revokeTrackedObjectUrl } from './objectUrlBlobs';
 import { countQueuedOutgoing, deriveRoomConnection, type RoomConnectionModel, type RoomConnectionSignals, type RoomConnectionState } from './roomConnection';
 import type { SessionContextValue } from './session/contextValue';
-import { prepareV2Create, prepareV2Join, routeCreateAck, routeJoinAck, settleEnrolmentAck, buildResumePayload, mintV2Proof, hasV2Credentials, dropV2Enrolment, loadRoomCredentialsV2, type V2CreatePreparation } from './session/roomEnrolmentV2Lazy';
+import { prepareV2Create, prepareV2Join, routeCreateAck, routeJoinAck, settleEnrolmentAck, buildResumePayload, mintV2Proof, hasV2Credentials, dropV2Enrolment, loadRoomCredentialsV2, type V2CreatePreparation, executeLinkRotation } from './session/roomEnrolmentV2Lazy';
 import { fragmentLinkSecret } from './session/urlFragment';
 import { signalingTransportMode } from './socket';
 
@@ -1465,10 +1465,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     if (generation !== creationGeneration.current) return { success: false };
     diag('link.resolved', true);
-    // v2 rooms: the enrolment secret never touches the server — it travels in
-    // the URL fragment (docs/paul-room-v2.md:41). A v2 resolution without a
-    // fragment is an incomplete link; the spec is explicit: do NOT ask the
-    // server for the missing secret, show the invalid-link state instead.
+    // v2: the ticket travels in the URL fragment only (paul-room-v2.md:41).
+    // No fragment = incomplete link; never ask the server for the secret.
     let linkSecret: string | undefined;
     if (!res.secret) {
       linkSecret = fragmentLinkSecret();
@@ -1550,6 +1548,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setupPeerManager(pm);
       });
     }
+  };
+
+  // Link rotation (slice 6): executeLinkRotation owns the ceremony; this gates and mirrors.
+  const rotateLink = async (): Promise<{ success: boolean; error?: string }> => {
+    const roomId = session.roomId;
+    if (!roomId || !session.isCreator || session.credentialVersion !== 2) return { success: false, error: 'unavailable' };
+    const res = await executeLinkRotation(roomId, payload => rotateLinkRPC(roomId, payload, getSocket)).catch(() => null);
+    if (!res?.success) return { success: false, error: 'refused' };
+    setSession(s => (s.roomId === roomId ? { ...s, linkSecret: res.linkSecret } : s));
+    return { success: true };
   };
 
   const setDeviceName = (name: string) => {
@@ -1695,11 +1703,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     diag('seat.reseat', true, why);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // v2 enrolment facts survive reload in the credential vault, not the
-  // session state. Any path that reseats the room (reload resume, stay
-  // rejoin, reconnect) rebuilds state from the stored session, which never
-  // carries pairing/link secrets — this effect restores them once, so the
-  // share sheet and pairing surfaces tell the truth after a reload too.
+  // v2 enrolment facts survive reload in the credential vault, not session
+  // state — this effect restores them once so reseated rooms tell the truth.
   // The transport-level socket reconnect path re-seats confirmed rooms by
   // replaying the room secret — impossible for v2 rooms, whose proofs are
   // single-use. This hook lets the transport ask the enrolment layer for a
@@ -2146,7 +2151,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }), [connectionSignals]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, rotateLink, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

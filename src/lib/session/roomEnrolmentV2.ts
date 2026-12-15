@@ -20,6 +20,7 @@
  */
 
 import {
+  generateLinkTicket,
   generateMembershipKeypair,
   generateRoomSecretsV2,
   persistMembershipKeypair,
@@ -272,6 +273,51 @@ export async function settleEnrolmentAck(
  *  secret exactly as before. Honest degradation: a v2 room whose keypair is
  *  missing falls back to the legacy shape, which the server rejects — the
  *  person rejoins fresh rather than silently holding a half-membership. */
+/** Link rotation (Phase A slice 6): the creator — and only the creator,
+ *  the worker checks pid against creatorPid — replaces the enrolment
+ *  capability without closing the room. Returns null when this device is
+ *  not a v2 creator for the room: no keypair, no credentials, or no
+ *  pairingSecret in the vault (joiners never hold one — its presence IS
+ *  the creator proof, see credentialVault). The payload carries the new
+ *  ticket's HASH only; the secret itself never crosses the wire. */
+export async function prepareLinkRotation(
+  roomId: string,
+): Promise<{ payload: Record<string, unknown>; linkSecret: string } | null> {
+  const creds = await loadRoomCredentialsV2(roomId);
+  if (!creds || creds.credentialVersion !== 2 || !creds.pairingSecret) return null;
+  const proof = await mintV2Proof(roomId, 'rotate_link');
+  if (!proof) return null;
+  const ticket = await generateLinkTicket();
+  return {
+    payload: { ...proof, roomId, linkHash: ticket.linkHash },
+    linkSecret: ticket.linkSecret,
+  };
+}
+
+/** The whole rotation ceremony: prepare, emit, settle. The emit is
+ *  injected so this module never touches the transport — the worker
+ *  answer decides whether the vault updates. Returns the new ticket on
+ *  success so the caller can refresh what the share surface displays. */
+export async function executeLinkRotation(
+  roomId: string,
+  emit: (payload: Record<string, unknown>) => Promise<{ success: boolean }>,
+): Promise<{ success: boolean; linkSecret?: string }> {
+  const prep = await prepareLinkRotation(roomId).catch(() => null);
+  if (!prep) return { success: false };
+  const res = await emit(prep.payload).catch(() => ({ success: false }));
+  if (!res.success) return { success: false };
+  await settleLinkRotation(roomId, prep.linkSecret).catch(() => {});
+  return { success: true, linkSecret: prep.linkSecret };
+}
+
+/** Persist the rotated ticket after the worker accepts it — the vault is
+ *  the source of truth for everything the share surface displays. */
+export async function settleLinkRotation(roomId: string, linkSecret: string): Promise<void> {
+  const creds = await loadRoomCredentialsV2(roomId);
+  if (!creds) return;
+  await saveRoomCredentialsV2({ ...creds, linkSecret });
+}
+
 export async function buildResumePayload(
   roomId: string,
   secret: string | null,

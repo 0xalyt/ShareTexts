@@ -608,6 +608,16 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
+  async rotateLink(roomId: string, payload: Record<string, unknown>): Promise<{ success: boolean }> {
+    try {
+      await this.settleProbe();
+      const res = await this.request(roomId, 'rotate_link', payload);
+      return { success: !!res?.success };
+    } catch {
+      return { success: false };
+    }
+  }
+
   private async sendSignal(payload: { roomId?: string; to?: string; signal?: unknown } | undefined) {
     if (!payload?.roomId || !this.currentRoom) return;
     try {

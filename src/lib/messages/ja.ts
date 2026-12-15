@@ -288,6 +288,8 @@ const ja: Dict = {
   'create.showQr': 'QRコードを表示',
   'create.shareLink': 'リンクを共有',
   'create.copied': 'コピーしました',
+  'send.resetLink': '',
+  'send.linkReset': ' — ',
   'create.copyCode': 'コードをコピー',
   'create.codeCopied': 'コードをコピーしました',
   'receive.title': 'コードを入力してください。',

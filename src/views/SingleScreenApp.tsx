@@ -16,6 +16,7 @@
  */
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { pairingSeedFor } from '../types';
+import { shareLinkUrl, qrLinkUrl } from '../lib/session/urlFragment';
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
@@ -238,7 +239,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { loadStoredSession } = useRoomRuntime();
   const { rooms: workspaceRooms, hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
-  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
+  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode, rotateLink } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
@@ -1309,7 +1310,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return () => window.removeEventListener('popstate', onPop);
   }, [handleCancel]);
 
-
   const dismissConnecting = useCallback(() => {
     if (session.isCreator) { creatorLeftConnectingRef.current = true; setPanelMode('sending'); return; }
     createAbortRef.current++;
@@ -1322,9 +1322,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
   /* --- derived --- */
   const invitationRoomId = session.roomId || session.pendingRoomId;
-  const shareUrl = invitationRoomId ? `${window.location.origin}/s/${shortCodeOf(invitationRoomId)}${session.linkSecret ? `#${session.linkSecret}` : ''}` : '';
+  const shareUrl = invitationRoomId ? shareLinkUrl(window.location.origin, invitationRoomId, session.linkSecret) : '';
   const qrCode = pairingSeedFor(session) ? generateTOTP(pairingSeedFor(session)!, session.createdAt) : '';
-  const qrValue = qrCode ? `${shareUrl}?c=${qrCode}` : '';
+  const qrValue = qrCode && invitationRoomId ? qrLinkUrl(window.location.origin, invitationRoomId, qrCode, session.linkSecret) : '';
   // shareUrl changes when the room is created; copyLink may be invoked from
   // a callback that captured an earlier render (fallback chip after
   // createSession). The ref keeps every caller honest.
@@ -1930,6 +1930,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onCopyCode={copyCode}
                   shareUrl={shareUrl}
                   onShareLink={shareLink}
+                  onRotateLink={session.isCreator && session.credentialVersion === 2 ? rotateLink : undefined}
                 />
             </m.div>
             </Suspense>
@@ -2056,7 +2057,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     </button>
                   </div>
                 )}
-
 
               {/* Who is here — the rail answers "who else is in this room"
                   before it offers any action: tiles for each seated device,

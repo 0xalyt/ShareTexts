@@ -288,6 +288,8 @@ const zh: Dict = {
   'create.showQr': '显示二维码',
   'create.shareLink': '分享链接',
   'create.copied': '已复制',
+  'send.resetLink': '',
+  'send.linkReset': ' — ',
   'create.copyCode': '复制代码',
   'create.codeCopied': '代码已复制',
   'receive.title': '输入你的代码。',

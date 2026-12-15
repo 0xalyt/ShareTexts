@@ -35,6 +35,32 @@ export type SendError = { text: string; icon: 'offline' | 'server' | 'time' | 'i
 
 type Segment = SendSegment;
 
+/** One deliberate press, then the answer in place — rotation is rare and
+ *  irreversible for the old link, so the control is quiet text, not a
+ *  second primary action. */
+function RotateLinkButton({ onRotateLink }: { onRotateLink: () => Promise<{ success: boolean }> }) {
+  const { t } = useI18n();
+  const [state, setState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+  const press = async () => {
+    if (state === 'busy') return;
+    setState('busy');
+    const res = await onRotateLink().catch(() => ({ success: false }));
+    setState(res.success ? 'done' : 'failed');
+    if (res.success) setTimeout(() => setState('idle'), 4000);
+  };
+  return (
+    <button
+      type="button"
+      data-testid="rotate-link"
+      disabled={state === 'busy'}
+      onClick={press}
+      className="min-h-[44px] px-3 text-[13px] text-apple-ink-muted dark:text-white/60 underline decoration-apple-divider dark:decoration-white/25 underline-offset-4 hover:text-apple-ink dark:hover:text-white disabled:opacity-50"
+    >
+      {state === 'done' ? t('send.linkReset') : state === 'busy' ? t('send.resetLink') + '…' : t('send.resetLink')}
+    </button>
+  );
+}
+
 export function SendScreen({
   secret,
   createdAt,
@@ -47,6 +73,7 @@ export function SendScreen({
   onCopyCode,
   shareUrl,
   onShareLink,
+  onRotateLink,
 }: {
   secret?: string;
   createdAt?: number;
@@ -60,6 +87,8 @@ export function SendScreen({
   shareUrl: string;
   /** Async where the platform has a share sheet — the morph waits for it. */
   onShareLink: () => void | Promise<void>;
+  /** v2 creators only: replace the enrolment ticket — old links die at once. */
+  onRotateLink?: () => Promise<{ success: boolean }>;
 }) {
   const { t } = useI18n();
 
@@ -311,6 +340,11 @@ export function SendScreen({
             className="mt-3 w-full min-h-[44px] text-[16px] [@media(max-height:520px)]:mt-2 [@media(max-height:520px)]:text-[13px]"
             data-testid="share-link"
           />
+          {onRotateLink && (
+            <div className="mt-2 text-center">
+              <RotateLinkButton onRotateLink={onRotateLink} />
+            </div>
+          )}
         </div>
       )}
     </div>

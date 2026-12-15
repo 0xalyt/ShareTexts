@@ -100,6 +100,16 @@ export class DeferredSocket implements DeferredTransport {
     }
   }
 
+  async rotateLink(roomId: string, payload: Record<string, unknown>): Promise<{ success: boolean }> {
+    try {
+      await this.ready;
+      if (this.destroyed) return { success: false };
+      return await this.transport?.rotateLink?.(roomId, payload) ?? { success: false };
+    } catch {
+      return { success: false };
+    }
+  }
+
   dispose(): void { this.destroy(); }
 
   destroy(): void {

@@ -8,3 +8,16 @@ export function fragmentLinkSecret(): string | undefined {
   const raw = window.location.hash.replace(/^#/, '').trim();
   return raw || undefined;
 }
+
+/** The share URL every surface must agree on: `/s/<short>#<ticket>` with
+ *  the enrolment secret in the fragment. Centralised because v2 made the
+ *  fragment load-bearing — two independent constructions already produced
+ *  the swallowed-`?c=` enrolment break once. The QR payload adds its method
+ *  hint as a QUERY param, and queries always precede the fragment. */
+export function shareLinkUrl(origin: string, roomId: string, linkSecret?: string, code?: string): string {
+  return `${origin}/s/${roomId.replace(/-/g, '').slice(0, 8)}${code ? `?c=${code}` : ''}${linkSecret ? `#${linkSecret}` : ''}`;
+}
+
+export function qrLinkUrl(origin: string, roomId: string, code: string, linkSecret?: string): string {
+  return shareLinkUrl(origin, roomId, linkSecret, code);
+}

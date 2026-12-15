@@ -86,6 +86,13 @@ export async function generateRoomSecretsV2(): Promise<RoomSecretsV2> {
   };
 }
 
+/** A fresh enrolment ticket for link rotation: the secret never crosses
+ *  the wire — only its hash does (docs/paul-room-v2.md rotate_link). */
+export async function generateLinkTicket(): Promise<{ linkSecret: string; linkHash: string }> {
+  const linkSecret = generateTicketSecret(32);
+  return { linkSecret, linkHash: await sha256Hex(linkSecret) };
+}
+
 // ── membership keys ─────────────────────────────────────────────────────
 // deviceId is exactly 'd_' + hex(SHA256(utf8(signPub))).slice(0, 24) where
 // signPub is the base64url-encoded exported SPKI *text* — the hash input is

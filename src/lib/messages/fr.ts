@@ -288,6 +288,8 @@ const fr: Dict = {
   'create.showQr': 'Afficher le QR code',
   'create.shareLink': 'Partager le lien',
   'create.copied': 'Copié',
+  'send.resetLink': 'Réinitialiser le lien',
+  'send.linkReset': 'Lien réinitialisé — les anciens liens ne fonctionnent plus',
   'create.copyCode': 'Copier le code',
   'create.codeCopied': 'Code copié',
   'receive.title': 'Saisissez votre code.',

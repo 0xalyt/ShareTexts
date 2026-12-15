@@ -118,6 +118,8 @@ proof (wrong nonce reuse, stale time beyond ±60s) is rejected worker-side.
 
 ## Slice 6 — link rotation (small, independent)
 
+**Landed 2026-12-15** on `devin/room-v2-enrolment`: creator-only rotation through the real UI control (`rotate_link` signed proof + new ticket hash; the secret never crosses the wire). Evidence: `verify-v2-rotation` 6/6 — vault ticket rotates, the old fragment stops enroling immediately, the new fragment enrols. Phase A complete.
+
 Creator signs `rotate_link` with a fresh `linkHash`; update displayed/copied
 links. Verify: old linkSecret stops enrolling immediately (harness enrols
 with the stale secret and expects refusal).

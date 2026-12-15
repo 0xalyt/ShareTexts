@@ -21,6 +21,7 @@ export const buildResumePayload: typeof E.buildResumePayload = (...args) => load
 export const mintV2Proof: typeof E.mintV2Proof = (...args) => loadE().then(m => m.mintV2Proof(...args));
 export const hasV2Credentials: typeof E.hasV2Credentials = (...args) => loadE().then(m => m.hasV2Credentials(...args));
 export const dropV2Enrolment: typeof E.dropV2Enrolment = (...args) => loadE().then(m => m.dropV2Enrolment(...args));
+export const executeLinkRotation: typeof E.executeLinkRotation = (...args) => loadE().then(m => m.executeLinkRotation(...args));
 export const loadRoomCredentialsV2: typeof V.loadRoomCredentialsV2 = (...args) => loadV().then(m => m.loadRoomCredentialsV2(...args));
 
 export type { V2CreatePreparation } from './roomEnrolmentV2';

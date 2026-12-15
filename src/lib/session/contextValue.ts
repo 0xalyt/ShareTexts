@@ -71,6 +71,7 @@ export interface SessionContextValue {
   transferSpeedFor: (transferId: string) => { bytesPerSec: number; etaSec: number | null } | null;
   requestReconnect: () => Promise<void>;
   refreshCode: () => Promise<void>;
+  rotateLink: () => Promise<{ success: boolean; error?: string }>;
   closeSession: () => void;
   leaveView: () => void;
   abandonSession: () => void;
