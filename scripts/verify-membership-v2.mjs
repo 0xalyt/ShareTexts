@@ -185,15 +185,15 @@ for (const action of ['resume_room', 'refresh_code', 'rotate_link']) {
 // the pairing seed, and what resume uses. These assertions are the product
 // contract: v2 non-creators must NEVER receive a pairing seed.
 {
-  const tsc3 = spawnSync('npx', ['tsc', 'src/lib/session/roomEnrolmentV2.ts', 'src/lib/session/membershipV2.ts', 'src/lib/session/credentialVault.ts', '--outDir', tmp, '--target', 'es2022', '--module', 'es2022', '--moduleResolution', 'bundler', '--skipLibCheck'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+  const tsc3 = spawnSync('npx', ['tsc', 'src/lib/session/roomEnrolmentV2.ts', 'src/lib/session/membershipV2.ts', 'src/lib/session/credentialVault.ts', 'src/lib/session/contentKeyExchange.ts', 'src/lib/session/contentKeyBrokerage.ts', '--outDir', tmp, '--target', 'es2022', '--module', 'es2022', '--moduleResolution', 'bundler', '--skipLibCheck'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
   out(tsc3.status === 0, 'roomEnrolmentV2.ts compiles with its dependencies', (tsc3.stderr || '').slice(0, 150));
   if (tsc3.status === 0) {
     // node ESM requires extensions; tsc with bundler resolution keeps the
     // source's extensionless specifiers. Rewrite them in the compiled copy —
     // this is harness plumbing, not a source change.
-    for (const f of ['roomEnrolmentV2.js']) {
+    for (const f of ['roomEnrolmentV2.js', 'contentKeyBrokerage.js']) {
       const fp = join(tmp, f);
-      writeFileSync(fp, readFileSync(fp, 'utf8').replace(/from '\.\/(membershipV2|credentialVault)'/g, "from './$1.js'"));
+      writeFileSync(fp, readFileSync(fp, 'utf8').replace(/from '\.\/(membershipV2|credentialVault|contentKeyExchange|contentKeyBrokerage)'/g, "from './$1.js'"));
     }
     const enrol = await import(join(tmp, 'roomEnrolmentV2.js'));
 
