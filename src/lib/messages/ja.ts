@@ -151,6 +151,7 @@ const ja: Dict = {
   'app.ended.body.manual': 'このルームを閉じました。送信した内容はすべて相手のデバイスに届いています。',
   'app.ended.body.closed': '相手のデバイスがこのルームを閉じました。送信中だった内容は保存されていません。',
   'app.ended.sub': 'アカウントは不要です。保存した項目はこのブラウザに残ります。',
+  'app.ended.draftKept': '未送信の下書きは保持されています。次のルームに引き継がれます。',
   'nav.docs': 'ドキュメント',
   'nav.more': 'その他',
   'nav.search': '検索',

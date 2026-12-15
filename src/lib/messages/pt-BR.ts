@@ -151,6 +151,7 @@ const pt: Dict = {
   'app.ended.body.manual': 'Você fechou esta sala. Tudo o que enviou já está no outro dispositivo.',
   'app.ended.body.closed': 'O outro dispositivo fechou esta sala. O que ainda estava sendo enviado não foi mantido.',
   'app.ended.sub': 'Não precisa de conta. Os itens salvos ficam neste navegador.',
+  'app.ended.draftKept': 'Seu rascunho não enviado está seguro — ele segue para a sua próxima sala.',
   'nav.docs': 'Documentação',
   'nav.more': 'Mais',
   'nav.search': 'Buscar',

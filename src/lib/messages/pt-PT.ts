@@ -207,6 +207,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.faq.a6": "As salas em direto são cifradas durante o envio, mas o ShareTexts tem a chave e poderia ler o conteúdo retransmitido. Os Espaços guardam conteúdo legível no nosso servidor. Os meus dispositivos cifra cópias antes do envio sem mandar a chave. Os itens guardados ficam neste navegador sem cifragem adicional. Consulte a política de privacidade.",
   "home.faq.a1": "Mova textos, ligações, fotografias e ficheiros entre os seus dispositivos. Use uma sala em direto para enviar no momento, ou um Espaço para recolher conteúdo mais tarde.",
   'app.ended.sub': 'Não precisa de conta. Os itens guardados ficam neste navegador.',
+  'app.ended.draftKept': 'O seu rascunho não enviado está seguro — segue para a próxima sala.',
   'film.download': "Descarregar o filme",
   'film.from': "De um ecrã",
   'film.to': "para o outro.",

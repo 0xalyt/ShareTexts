@@ -151,6 +151,7 @@ const fr: Dict = {
   'app.ended.body.manual': 'Vous avez fermé ce salon. Tout ce que vous avez envoyé est déjà sur l’autre appareil.',
   'app.ended.body.closed': 'L’autre appareil a fermé ce salon. Ce qui était encore en cours d’envoi n’a pas été conservé.',
   'app.ended.sub': 'Aucun compte nécessaire. Les éléments enregistrés restent dans ce navigateur.',
+  'app.ended.draftKept': 'Votre brouillon non envoyé est conservé — il suivra dans votre prochain salon.',
   'nav.docs': 'Documentation',
   'nav.more': 'Plus',
   'nav.search': 'Rechercher',

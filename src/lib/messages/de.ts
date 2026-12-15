@@ -151,6 +151,7 @@ const de: Dict = {
   'app.ended.body.manual': 'Du hast diesen Raum geschlossen. Alles, was du gesendet hast, ist bereits auf dem anderen Gerät.',
   'app.ended.body.closed': 'Das andere Gerät hat diesen Raum geschlossen. Unvollständige Übertragungen wurden nicht behalten.',
   'app.ended.sub': 'Kein Konto nötig. Gespeicherte Elemente bleiben in diesem Browser.',
+  'app.ended.draftKept': 'Dein ungesendeter Entwurf ist sicher — er wandert in deinen nächsten Raum.',
   'nav.docs': 'Dokumentation',
   'nav.more': 'Mehr',
   'nav.search': 'Suchen',

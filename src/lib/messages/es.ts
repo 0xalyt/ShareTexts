@@ -151,6 +151,7 @@ const es: Dict = {
   'app.ended.body.manual': 'Cerraste esta sala. Todo lo que enviaste ya está en el otro dispositivo.',
   'app.ended.body.closed': 'El otro dispositivo cerró esta sala. Lo que seguía enviándose no se guardó.',
   'app.ended.sub': 'No necesitas cuenta. Los elementos guardados quedan en este navegador.',
+  'app.ended.draftKept': 'Tu borrador sin enviar está a salvo: pasará a tu próxima sala.',
   'nav.docs': 'Documentación',
   'nav.more': 'Más',
   'nav.search': 'Buscar',

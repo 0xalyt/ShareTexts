@@ -111,6 +111,7 @@ const en = {
   'app.ended.body.manual': 'You closed this room. Everything you sent is already on the other device.',
   'app.ended.body.closed': 'The other device closed this room. Anything still sending was not kept.',
   'app.ended.sub': 'No account needed. Saved items stay in this browser.',
+  'app.ended.draftKept': 'Your unsent draft is safe — it moves into your next room.',
 
   // ── brand / nav / landing ──────────────────────────────────────────
   'nav.docs': 'Docs',

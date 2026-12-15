@@ -47,6 +47,14 @@ export function prepareReadingRoute(pathname: string) {
  */
 function DisconnectToast({ reason, onDone }: { reason: string, onDone: () => void }) {
   const { t } = useI18n();
+  // Set when the dead room's unsent draft was handed to the next room's
+  // composer — the verdict then carries that truth too.
+  const [draftKept, setDraftKept] = useState(false);
+  useEffect(() => {
+    const onKept = () => setDraftKept(true);
+    window.addEventListener('sharetexts:draft-preserved', onKept);
+    return () => window.removeEventListener('sharetexts:draft-preserved', onKept);
+  }, []);
   const heading = reason === 'expired'
     ? t('app.ended.heading.expired')
     : reason === 'manual_close'
@@ -75,6 +83,7 @@ function DisconnectToast({ reason, onDone }: { reason: string, onDone: () => voi
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] font-medium text-apple-ink dark:text-white leading-snug">{heading}</span>
         <span className="block text-[12px] text-apple-ink-muted dark:text-white/65 leading-snug mt-0.5">{copy}</span>
+        {draftKept && <span className="block text-[12px] text-apple-ink-muted dark:text-white/65 leading-snug mt-0.5">{t('app.ended.draftKept')}</span>}
       </span>
       <button
         onClick={onDone}
