@@ -301,17 +301,26 @@ export class Registry extends DurableObject<Env> {
     if (!Number.isFinite(body.bytes) || (body.bytes as number) <= 0) return json({ error: 'bad request' }, 400);
     const day = Number.isInteger(body.day) ? body.day as number : Math.floor(Date.now() / 86400000);
     const key = `ipbyte:${day}:${body.ipHash.toLowerCase()}`;
+    const tenantKey = `tenantbyte:${day}`;
+    const charged = Math.floor(body.bytes as number);
     await this.ctx.storage.transaction(async () => {
       const current = (await this.ctx.storage.get<number>(key)) ?? 0;
-      await this.ctx.storage.put(key, current + Math.floor(body.bytes as number));
+      const tenant = (await this.ctx.storage.get<number>(tenantKey)) ?? 0;
+      await this.ctx.storage.put(key, current + charged);
+      // Tenant intake rides the SAME transaction: a distributed botnet is
+      // exactly the case where per-IP rows stay small while the sum explodes,
+      // so the two meters can never drift apart under concurrency.
+      await this.ctx.storage.put(tenantKey, tenant + charged);
     });
     // Lazy sweep: rarely, and never on the hot path's critical latency —
     // rows older than the rolling window are worthless to measurement.
     if (Math.random() < 0.05) {
       const cutoff = day - 2;
-      const rows = await this.ctx.storage.list<number>({ prefix: 'ipbyte:' });
-      const stale = [...rows.keys()].filter(k => Number(k.split(':')[1]) < cutoff);
-      if (stale.length) await this.ctx.storage.delete(stale);
+      for (const prefix of ['ipbyte:', 'tenantbyte:']) {
+        const rows = await this.ctx.storage.list<number>({ prefix });
+        const stale = [...rows.keys()].filter(k => Number(k.split(':')[1]) < cutoff);
+        if (stale.length) await this.ctx.storage.delete(stale);
+      }
     }
     return json({ ok: true });
   }
@@ -324,10 +333,12 @@ export class Registry extends DurableObject<Env> {
     const day = Number.isInteger(body.day) ? body.day as number : Math.floor(Date.now() / 86400000);
     const hash = body.ipHash.toLowerCase();
     let bytes = 0;
+    let tenantBytes = 0;
     for (const d of [day, day - 1]) {
       bytes += (await this.ctx.storage.get<number>(`ipbyte:${d}:${hash}`)) ?? 0;
+      tenantBytes += (await this.ctx.storage.get<number>(`tenantbyte:${d}`)) ?? 0;
     }
-    return json({ bytes });
+    return json({ bytes, tenantBytes });
   }
 
   private async jsonBody<T>(request: Request, maxBytes = 2048): Promise<T | null> {

@@ -244,6 +244,31 @@ export class Circle extends DurableObject<Env> {
     try { this.ctx.waitUntil(promise); } catch { void promise; }
   }
 
+  /** Enforcement half of the Sybil boundary: read the rolling per-IP and
+   *  tenant intake meters before accepting bytes. Chosen failure mode is
+   *  closed — a ledger the attacker can disable is no boundary — but the
+   *  distinguishable errors let the edge alarm on tenant-wide trouble
+   *  instead of confusing it with one heavy user. */
+  private async checkIpByteBudget(ipHash: string | null, reserved: number): Promise<'ok' | 'IP_BYTE_CAP' | 'TENANT_BYTE_CAP' | 'LEDGER_UNAVAILABLE'> {
+    if (!ipHash || reserved <= 0 || !this.env.REGISTRY) return 'ok';
+    const id = this.env.REGISTRY.idFromName('circle-quotas');
+    const day = Math.floor(Date.now() / 86400000);
+    try {
+      const res = await this.env.REGISTRY.get(id).fetch(new Request('https://internal/circle-ip/read', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ipHash, day }),
+      }));
+      if (!res?.ok) return 'LEDGER_UNAVAILABLE';
+      const meters = await res.json().catch(() => ({})) as { bytes?: number; tenantBytes?: number };
+      if ((meters.tenantBytes ?? 0) + reserved > L.tenantCircleIntakeRolling) return 'TENANT_BYTE_CAP';
+      if ((meters.bytes ?? 0) + reserved > L.bytesPerIpRolling) return 'IP_BYTE_CAP';
+      return 'ok';
+    } catch {
+      return 'LEDGER_UNAVAILABLE';
+    }
+  }
+
   private async releaseOwnerBytes(meta: CircleMeta | null, bytes: number): Promise<void> {
     if (!meta || bytes <= 0) return;
     const ownerKey = await this.ownerKeyFor(meta);
@@ -860,6 +885,9 @@ export class Circle extends DurableObject<Env> {
     const baseline = mailboxMeta.bytes ?? 0;
     let ownerReserved = 0;
     if (reserved > 0) {
+      const ipVerdict = await this.checkIpByteBudget(request.headers.get('x-st-circle-ip'), reserved);
+      if (ipVerdict === 'IP_BYTE_CAP' || ipVerdict === 'TENANT_BYTE_CAP') return json({ error: ipVerdict }, 413);
+      if (ipVerdict === 'LEDGER_UNAVAILABLE') return json({ error: 'OWNER_LEDGER_UNAVAILABLE' }, 503);
       const owner = await this.reserveOwnerBytes(mailboxMeta, reserved, baseline);
       if (owner !== 'ok') {
         if (owner === 'LEDGER_UNAVAILABLE') return json({ error: 'OWNER_LEDGER_UNAVAILABLE' }, 503);
