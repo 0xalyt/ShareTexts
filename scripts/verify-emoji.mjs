@@ -26,7 +26,10 @@ async function verifyPalette(page) {
   const preferredLeft = outgoing ? message.x + message.width - menu.width : message.x;
   const expectedLeft = Math.max(16, Math.min(page.viewportSize().width - menu.width - 16, preferredLeft));
   assert(Math.abs(menu.x - expectedLeft) < 1, 'Picker stays on the same side as its message, not at the far-away trigger');
-  assert(menu.y + menu.height <= message.y - 15 || menu.y >= message.y + message.height + 15, 'Picker never covers its own message');
+  if (!(menu.y + menu.height <= message.y - 15 || menu.y >= message.y + message.height + 15)) {
+    console.error('PLACEMENT GEOMETRY', JSON.stringify({ menu, message, viewport: page.viewportSize() }));
+    assert.fail('Picker never covers its own message');
+  }
   for (const emoji of emojis) {
     const button = page.getByRole('menuitem', { name: 'React with ' + emoji, exact: true });
     await button.waitFor({ state: 'visible' });
