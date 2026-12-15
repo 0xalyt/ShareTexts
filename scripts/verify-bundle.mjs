@@ -33,7 +33,17 @@ const arg = (flag, def) => {
 // growth, not blocking security features, so the line moves to 196 with the
 // diet program (lazy messageEngine, the 19 KB eager elephant) explicitly
 // owed back. Raise this number only with a written reason in this comment.
-const CRITICAL_BUDGET = Number(arg('--budget', '196'));
+// Recalibrated 196 → 198 when the log-redaction merge (#147) added ~1.4 KiB:
+// redaction must run at capture time — the diag ring buffer exports through
+// user-initiated bundles and crash paths, so a lazily-loaded redactor leaks
+// every secret captured before its chunk arrives. Capture-time redaction is
+// the correct security architecture and its weight is legitimate, not slop.
+// The payback is measured and concrete: transferStore (32 KB raw ≈ 8-10 KB
+// gzip) is pure IndexedDB machinery whose call sites in messageEngine are
+// all async — converting them to dynamic imports repays this five times
+// over, and the full composition table lives in the session memory of
+// 2026-12-15. Raise this number only with a written reason in this comment.
+const CRITICAL_BUDGET = Number(arg('--budget', '198'));
 
 let failures = 0;
 const out = (ok, label, detail = '') => {
