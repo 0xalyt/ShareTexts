@@ -207,6 +207,8 @@ export class CloudflareSocket implements SignalingSocket {
       void this.resumeRoom(payload, cb);
     } else if (event === 'signal') {
       void this.sendSignal(payload);
+    } else if (event === 'key_wrap') {
+      void this.sendKeyWrap(payload);
     } else if (event === 'relay_message') {
       void this.sendRelay(payload).catch(() => { /* legacy fire-and-forget API */ });
     } else if (event === 'close_room') {
@@ -615,6 +617,16 @@ export class CloudflareSocket implements SignalingSocket {
       return { success: !!res?.success };
     } catch {
       return { success: false };
+    }
+  }
+
+  private async sendKeyWrap(payload: { roomId?: string; wrap?: unknown } | undefined) {
+    if (!payload?.roomId || !this.currentRoom) return;
+    try {
+      const ws = await this.openRoom(payload.roomId);
+      this.sendJson(ws, 'key_wrap', { wrap: payload.wrap });
+    } catch {
+      /* the brokerage is a courtesy — best-effort, exactly like signaling */
     }
   }
 

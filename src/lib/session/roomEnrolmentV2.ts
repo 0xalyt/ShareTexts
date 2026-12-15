@@ -35,6 +35,8 @@ import {
   loadRoomCredentialsV2,
   deleteRoomCredentialsV2,
 } from './credentialVault';
+import { generateEnrolmentKeyExchange, retainEnrolmentKey, type EnrolmentKeyExchange } from './contentKeyExchange';
+import { noteRosterKeys } from './contentKeyBrokerage';
 
 export interface V2CreatePreparation {
   /** Fields merged into the create_room emit payload. Includes
@@ -87,6 +89,10 @@ interface EnrolmentAckShape {
   contentSecret?: string;
   pairingSecret?: string;
   myParticipantId?: string;
+  /** v2 public-key roster (public halves only — worker/src/room.ts
+   *  credentialAck). Feeds the key-wrap verification roster: a joiner
+   *  verifies the wrap signer against exactly these keys. */
+  memberKeys?: Record<string, { signPub?: string; ecdhPub?: string }>;
 }
 
 export interface FinalizedEnrolment {
@@ -114,6 +120,7 @@ async function finalizeV2Create(
 ): Promise<FinalizedEnrolment | null> {
   if (ack.credentialVersion === 2) {
     if (typeof ack.contentSecret !== 'string' || ack.contentSecret !== prep.contentSecret) return null;
+    noteRosterKeys(roomId, Object.entries(ack.memberKeys ?? {}).map(([pid, k]) => ({ id: pid, signPub: k.signPub })));
     await Promise.all([
       persistMembershipKeypair(roomId, prep.keypair),
       saveRoomCredentialsV2({
@@ -139,14 +146,20 @@ async function finalizeV2Create(
 export interface V2JoinPreparation {
   /** Fields merged into join_with_code / join_with_link payloads. For v1
    *  rooms these extra fields are ignored worker-side; the deviceId-shaped
-   *  pid is a valid pid either way, so the join path is uniform. */
-  payloadFields: { v: 2; signPub: string };
+   *  pid is a valid pid either way, so the join path is uniform. The
+   *  ecdhPub brokers the Phase B content-key wrap: members wrap the room's
+   *  contentSecret to this ephemeral key and the relay forwards ciphertext
+   *  it cannot read. */
+  payloadFields: { v: 2; signPub: string; ecdhPub: string };
   keypair: MembershipKeypair;
+  keyExchange: EnrolmentKeyExchange;
 }
 
 export async function prepareV2Join(): Promise<V2JoinPreparation> {
   const keypair = await generateMembershipKeypair();
-  return { payloadFields: { v: 2, signPub: keypair.signPub }, keypair };
+  const keyExchange = await generateEnrolmentKeyExchange();
+  retainEnrolmentKey(keyExchange);
+  return { payloadFields: { v: 2, signPub: keypair.signPub, ecdhPub: keyExchange.ecdhPub }, keypair, keyExchange };
 }
 
 /** Interpret a join ack (code or link) and persist v2 credentials when the
@@ -161,6 +174,7 @@ async function finalizeV2Join(
 ): Promise<FinalizedEnrolment | null> {
   if (ack.credentialVersion === 2) {
     if (typeof ack.contentSecret !== 'string') return null;
+    noteRosterKeys(roomId, Object.entries(ack.memberKeys ?? {}).map(([pid, k]) => ({ id: pid, signPub: k.signPub })));
     await Promise.all([
       persistMembershipKeypair(roomId, prep.keypair),
       saveRoomCredentialsV2({

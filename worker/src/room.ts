@@ -63,6 +63,16 @@ async function validSignPub(signPub: string): Promise<boolean> {
   }
 }
 
+async function validEcdhPub(ecdhPub: string): Promise<boolean> {
+  if (!/^[A-Za-z0-9_-]{80,180}$/.test(ecdhPub)) return false;
+  try {
+    await crypto.subtle.importKey('spki', bytesFromBase64url(ecdhPub), { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function deviceIdFromSignPub(signPub: string): Promise<string> {
   return 'd_' + (await sha256Hex(signPub)).slice(0, 24);
 }
@@ -118,18 +128,22 @@ interface Participant {
   platform: string;    // 'phone' | 'tablet' | 'desktop'
   joinedAt: number;    // membership start; also the deterministic initiator tiebreak
   signPub?: string;    // v2 proof-of-possession public key
+  ecdhPub?: string;    // v2 enrolment key-exchange public half (public by design)
 }
 
 /** Internal abuse guard on roster size — a resource policy, NOT a product
  *  cap: no user surface ever mentions a limit. Matches server.ts. */
 const MAX_PARTICIPANTS = 64;
 
-/** The wire shape of a roster entry — nothing sensitive. */
+/** The wire shape of a roster entry — nothing sensitive. The v2 public
+ *  key halves ride along: they are public by design, and every member must
+ *  learn a joiner's ECDH key to broker the content-key wrap (Phase B). */
 function rosterOf(participants: Participant[]) {
   return participants
     .slice()
     .sort((a, b) => a.joinedAt - b.joinedAt)
-    .map((p) => ({ id: p.pid, name: p.name, platform: p.platform, joinedAt: p.joinedAt }));
+    .map((p) => ({ id: p.pid, name: p.name, platform: p.platform, joinedAt: p.joinedAt,
+      ...(p.signPub ? { signPub: p.signPub } : {}), ...(p.ecdhPub ? { ecdhPub: p.ecdhPub } : {}) }));
 }
 
 /** Deterministic WebRTC initiator for a roster: the most senior member
@@ -151,7 +165,7 @@ interface RoomState {
   linkHash?: string;
   pushHash?: string;
   creatorPid?: string;
-  memberKeys?: Record<string, { signPub: string; joinedAt: number }>;
+  memberKeys?: Record<string, { signPub: string; joinedAt: number; ecdhPub?: string }>;
   state: RoomPhase;
   createdAt: number;
   /** The TOTP anchor. Re-anchored on refresh_code so the creator always sees
@@ -328,6 +342,20 @@ function validateRelayData(data: unknown): string | null {
  * JSON objects with a known `type` — anything else (huge blobs, nested
  * attack payloads, scripts) is dropped before forwarding.
  */
+/** Phase B key-wrap envelope: shape validation only — every field is an
+ *  opaque public key, ciphertext, or signature to the relay. The worker
+ *  never edits, only forwards (docs/circuit-gateway-phaseB-slices.md). */
+function validateKeyWrap(wrap: unknown): { toPid?: unknown } | null {
+  if (!wrap || typeof wrap !== 'object') return null;
+  const w = wrap as Record<string, unknown>;
+  if (w.kind !== 'content-key-wrap') return null;
+  const b64url = (v: unknown, min: number, max: number) => typeof v === 'string' && v.length >= min && v.length <= max && /^[A-Za-z0-9_-]+$/.test(v);
+  if (!b64url(w.joinerEcdhPub, 80, 180) || !b64url(w.memberEphPub, 80, 180)) return null;
+  if (!b64url(w.ciphertext, 16, 512) || !b64url(w.sig, 80, 180)) return null;
+  if (typeof w.roomId !== 'string' || typeof w.fromPid !== 'string') return null;
+  return { toPid: w.toPid };
+}
+
 function validateSignal(signal: unknown): unknown | null {
   if (!signal || typeof signal !== 'object') return null;
   const t = (signal as { type?: unknown }).type;
@@ -697,13 +725,14 @@ export class Room extends DurableObject<Env> {
    *  two-seat cap is gone). A participant in disconnect grace still owns
    *  its roster entry, so a newcomer never steals a seat a departing device
    *  is entitled to reclaim. */
-  private async assignSlot(cid: string, pid: string, name = 'Device', platform = 'desktop', signPub?: string): Promise<'seated' | 'reclaimed' | 'full'> {
+  private async assignSlot(cid: string, pid: string, name = 'Device', platform = 'desktop', signPub?: string, ecdhPub?: string): Promise<'seated' | 'reclaimed' | 'full'> {
     const r = this.room;
     if (!r) return 'full';
     signPub = signPub ?? r.memberKeys?.[pid]?.signPub;
+    ecdhPub = ecdhPub ?? r.memberKeys?.[pid]?.ecdhPub;
     if (signPub) {
       r.memberKeys = r.memberKeys ?? {};
-      r.memberKeys[pid] = { signPub, joinedAt: r.memberKeys[pid]?.joinedAt ?? Date.now() };
+      r.memberKeys[pid] = { signPub, joinedAt: r.memberKeys[pid]?.joinedAt ?? Date.now(), ...(ecdhPub ? { ecdhPub } : {}) };
       const entries = Object.entries(r.memberKeys).sort((a, b) => a[1].joinedAt - b[1].joinedAt);
       if (entries.length > ROOM_MEMBER_KEYS_MAX) {
         const overflow = entries.length - ROOM_MEMBER_KEYS_MAX;
@@ -720,7 +749,7 @@ export class Room extends DurableObject<Env> {
       return 'reclaimed';
     }
     if (r.participants.length >= MAX_PARTICIPANTS) return 'full';
-    r.participants.push({ pid, cid, name, platform, joinedAt: Date.now(), ...(signPub ? { signPub } : {}) });
+    r.participants.push({ pid, cid, name, platform, joinedAt: Date.now(), ...(signPub ? { signPub } : {}), ...(ecdhPub ? { ecdhPub } : {}) });
     r.rosterSeq++;
     return 'seated';
   }
@@ -991,6 +1020,8 @@ export class Room extends DurableObject<Env> {
         return this.handleRefreshCode(cid, msg.id, msg.payload);
       case 'rotate_link':
         return this.handleRotateLink(cid, msg.id, msg.payload);
+      case 'key_wrap':
+        return this.handleKeyWrap(cid, msg.id, msg.payload);
       case 'signal':
         return this.handleSignal(cid, msg.id, msg.payload);
       case 'relay_message':
@@ -1201,7 +1232,7 @@ export class Room extends DurableObject<Env> {
     });
   }
 
-  private async handleJoinWithCode(cid: string, id?: string, payload?: { code?: unknown; pid?: unknown; v?: unknown; signPub?: unknown }) {
+  private async handleJoinWithCode(cid: string, id?: string, payload?: { code?: unknown; pid?: unknown; v?: unknown; signPub?: unknown; ecdhPub?: unknown }) {
     const r = await this.loadRoom();
     if (!r || r.participants.some((p) => p.cid === cid)) {
       return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
@@ -1230,15 +1261,17 @@ export class Room extends DurableObject<Env> {
     r.codeFails = 0;
     let pid = this.pidFrom(payload);
     let signPub: string | undefined;
+    let ecdhPub: string | undefined;
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
       signPub = typeof payload?.signPub === 'string' ? payload.signPub : '';
-      if (!(await validSignPub(signPub))) {
+      ecdhPub = typeof payload?.ecdhPub === 'string' ? payload.ecdhPub : '';
+      if (!(await validSignPub(signPub)) || !(await validEcdhPub(ecdhPub))) {
         await this.metric('joins.failed:invalid_code');
         return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
       }
       pid = await deviceIdFromSignPub(signPub);
     }
-    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub);
+    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub, ecdhPub);
     if (slot === 'full') {
       await this.metric('joins.failed:room_full');
       return this.ackErr(cid, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
@@ -1246,7 +1279,7 @@ export class Room extends DurableObject<Env> {
     await this.completeJoin(cid, id);
   }
 
-  private async handleJoinWithLink(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; v?: unknown; linkSecret?: unknown; signPub?: unknown }) {
+  private async handleJoinWithLink(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; v?: unknown; linkSecret?: unknown; signPub?: unknown; ecdhPub?: unknown }) {
     const r = await this.loadRoom();
     if (!r) {
       await this.metric('joins.failed:session_expired');
@@ -1273,15 +1306,17 @@ export class Room extends DurableObject<Env> {
     }
     let pid = this.pidFrom(payload);
     let signPub: string | undefined;
+    let ecdhPub: string | undefined;
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
       signPub = typeof payload?.signPub === 'string' ? payload.signPub : '';
-      if (!(await validSignPub(signPub))) {
+      ecdhPub = typeof payload?.ecdhPub === 'string' ? payload.ecdhPub : '';
+      if (!(await validSignPub(signPub)) || !(await validEcdhPub(ecdhPub))) {
         await this.metric('joins.failed:invalid_session');
         return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
       }
       pid = await deviceIdFromSignPub(signPub);
     }
-    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub);
+    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub, ecdhPub);
     if (slot === 'full') {
       await this.metric('joins.failed:room_full');
       return this.ackErr(cid, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
@@ -1413,6 +1448,11 @@ export class Room extends DurableObject<Env> {
     return {
       credentialVersion: ROOM_CREDENTIAL_V2,
       contentSecret: r.contentSecret,
+      // Public halves only — every member must know the roster's keys to
+      // verify a content-key wrap's signer (Phase B). Secrets never ride.
+      memberKeys: r.memberKeys
+        ? Object.fromEntries(Object.entries(r.memberKeys).map(([pid, k]) => [pid, { signPub: k.signPub, ...(k.ecdhPub ? { ecdhPub: k.ecdhPub } : {}) }]))
+        : undefined,
       ...(creator ? { pairingSecret: r.secret } : {}),
     };
   }
@@ -1487,6 +1527,21 @@ export class Room extends DurableObject<Env> {
     r.lastActive = Date.now();
     await this.ctx.storage.put('room', r);
     this.ackOk(cid, id, { rotated: true });
+  }
+
+  /** Forward a Phase B content-key wrap to its addressee. Targeted only —
+   *  a wrap broadcast would hand every member a blob encrypted to one
+   *  joiner's key; useless to them, pure noise. The relay learns nothing
+   *  either way: it cannot derive the ECDH private parts. */
+  private async handleKeyWrap(cid: string, _id: string | undefined, payload?: { wrap?: unknown }) {
+    if (!(await this.memberOf(cid))) return;
+    const valid = validateKeyWrap(payload?.wrap);
+    if (!valid) return;
+    await this.touch();
+    const r = this.room!;
+    const targetPid = typeof valid.toPid === 'string' ? r.participants.find((p) => p.pid === valid.toPid)?.pid ?? null : null;
+    if (!targetPid) return;
+    this.sendToPid(r, targetPid, { type: 'event', event: 'key_wrap', payload: { wrap: payload!.wrap } });
   }
 
   private async handleSignal(cid: string, _id: string | undefined, payload?: { to?: unknown; signal?: unknown }) {

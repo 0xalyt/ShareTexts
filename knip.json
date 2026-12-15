@@ -91,5 +91,9 @@
         "scripts/**/*.js"
       ]
     }
-  }
+  },
+  "entry": [
+    "scripts/verify-keywrap-v2.mjs",
+    "scripts/verify-v2-keywrap.mjs"
+  ]
 }
