@@ -34,7 +34,7 @@ export interface SessionContextValue {
   discardStaleRoom: () => void;
   /** Creates a room; resolves with the fresh credentials once the server
    *  acknowledges (callers that don't need them may ignore the value). */
-  createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean) => Promise<{ roomId: string; secret: string; linkSecret?: string }>;
+  createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean, preparedV2?: import('./roomEnrolmentV2').V2CreatePreparation) => Promise<{ roomId: string; secret: string; linkSecret?: string }>;
   isLandingPreview: boolean;
   promoteLandingPreview: () => void;
   joinWithCode: (code: string, method?: 'code' | 'qr') => Promise<{ success: boolean; error?: string }>;

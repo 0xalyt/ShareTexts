@@ -1261,7 +1261,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // RequestId for the diag timeline, set by createSession before attempts.
   const createDiagRequestRef = { current: '' } as { current: string };
 
-  const createSession = async (invitation = makeInvitation(), preview = false): Promise<{ roomId: string; secret: string; linkSecret?: string }> => {
+  const createSession = async (invitation = makeInvitation(), preview = false, preparedV2?: V2CreatePreparation): Promise<{ roomId: string; secret: string; linkSecret?: string }> => {
     abandonedRef.current = false;
     landingPreviewRef.current = preview;
     setIsLandingPreview(preview);
@@ -1286,7 +1286,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // the legacy socket.io path stays v1 deliberately). Prepared ONCE before
     // the retry loop: retries must replay the identical payload so a lost ack
     // reclaims the same room instead of minting orphans.
-    const v2prep = signalingTransportMode() === 'cloudflare' ? await prepareV2Create().catch(() => undefined) : undefined;
+    const v2prep = signalingTransportMode() === 'cloudflare' ? (preparedV2 ?? await prepareV2Create().catch(() => undefined)) : undefined;
     if (v2prep) setSession(s => ({ ...s, pairingSeed: v2prep.pairingSecret, credentialVersion: 2 }));
 
     const MAX_ATTEMPTS = 2;

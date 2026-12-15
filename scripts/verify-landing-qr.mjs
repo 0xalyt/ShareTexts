@@ -116,7 +116,7 @@ try {
   assert.ok(await desktop.getByTestId('landing-room-qr').isVisible(), 'desktop hero has a room QR');
   assert.equal(rooms.length, 0, 'no room socket before the in-view delay');
   const url = await decode(desktop);
-  assert.match(url, new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/s/[0-9a-f]{8}$`));
+  assert.match(url, new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/s/[0-9a-f]{8}(#\\S+)?$`));
   await registered(desktop);
   assert.equal(created.length, 1, 'one preview room registered');
   assert.equal(presence.at(-1), 'presence_announce', 'a registered preview stays discoverable in Nearby');
