@@ -9,14 +9,14 @@
   ],
   "policy": "Exact no-growth ratchet. Fix dead code, then regenerate this file in the same commit. Never grow it to hide new dead code.",
   "knownAnalysisLimits": [
-    "Browser gates can import modules through web-absolute /src/\u2026 strings inside page.evaluate(); Knip cannot resolve those as filesystem imports.",
+    "Browser gates can import modules through web-absolute /src/… strings inside page.evaluate(); Knip cannot resolve those as filesystem imports.",
     "One-off diagnostic scripts remain baselined until they are either wired into npm/CI or deleted. The ratchet prevents new orphans while the archive is worked down.",
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
     "files": 172,
-    "exports": 295,
-    "types": 51,
+    "exports": 286,
+    "types": 45,
     "duplicates": 36
   },
   "issues": {
@@ -655,17 +655,6 @@
         "getMetricsTotals",
         "getTransferRing"
       ],
-      "src/lib/transferStore.ts": [
-        "getTransferState",
-        "MESSAGE_INBOX_MAX_PER_SENDER",
-        "MESSAGE_INBOX_TTL_MS",
-        "MESSAGE_OUTBOX_MAX_BYTES_PER_RECIPIENT",
-        "MESSAGE_OUTBOX_MAX_PER_RECIPIENT",
-        "MESSAGE_OUTBOX_MAX_TOTAL_BYTES",
-        "MESSAGE_OUTBOX_MAX_TOTAL",
-        "MESSAGE_OUTBOX_TTL_MS",
-        "transferStoreAvailable"
-      ],
       "src/lib/typing.ts": [
         "isTypingFrame",
         "typingIsLive"
@@ -812,14 +801,6 @@
       "src/lib/space/useSpaceClient.ts": [
         "ConnState",
         "KeyProblem"
-      ],
-      "src/lib/transferStore.ts": [
-        "MessageInboxCursorRecord",
-        "MessageInboxRecord",
-        "MessageInboxStoreRecord",
-        "MessageOutboxCursorRecord",
-        "MessageOutboxStoreRecord",
-        "SendableRecord"
       ],
       "src/lib/typing.ts": [
         "TypingFrame"

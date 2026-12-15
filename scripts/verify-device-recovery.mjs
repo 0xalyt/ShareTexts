@@ -10,7 +10,7 @@ const bundle = await build({
   define: { 'import.meta.env': JSON.stringify({ VITE_SIGNALING_URL: 'http://localhost:8787', DEV: true }) },
   plugins: [{ name: 'engine-boundaries', setup(builder) {
     builder.onResolve({ filter: /^react$/ }, () => ({ path: 'react', namespace: 'engine-test' }));
-    builder.onResolve({ filter: /transferStore$/ }, () => ({ path: 'storage', namespace: 'engine-test' }));
+    builder.onResolve({ filter: /transferStore(Lazy)?$/ }, () => ({ path: 'storage', namespace: 'engine-test' }));
     builder.onLoad({ filter: /.*/, namespace: 'engine-test' }, ({ path }) => ({ contents: path === 'react'
       ? 'export const useRef=value=>({current:value}); export const useCallback=fn=>fn; export const useEffect=()=>{}; export const startTransition=fn=>fn();'
       : 'export const saveSendable=async(id,file)=>{await globalThis.__writeGate;globalThis.__sendables.set(id,file)}; export const getSendable=async id=>{await globalThis.__readGate;return globalThis.__sendables.get(id)??null}; export const deleteSendable=async id=>globalThis.__sendables.delete(id); export const saveTransferState=async()=>{}; export const deleteTransferState=async()=>{}; export const saveReceivedFile=async()=>{}; export const getReceivedFile=async()=>null; export const deleteReceivedFile=async()=>{};'
