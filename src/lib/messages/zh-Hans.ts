@@ -151,6 +151,7 @@ const zh: Dict = {
   'app.ended.body.manual': '你关闭了这个房间。你发送的内容都已经在另一台设备上。',
   'app.ended.body.closed': '另一台设备关闭了房间。正在发送的内容没有被保留。',
   'app.ended.sub': '无需账号。已保存的项目保留在此浏览器中。',
+  'app.ended.draftKept': '未发送的草稿已保留——它会带入你的下一个房间。',
   'nav.docs': '文档',
   'nav.more': '更多',
   'nav.search': '搜索',

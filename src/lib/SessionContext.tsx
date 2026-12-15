@@ -28,7 +28,7 @@ import { useCryptoKeyCache } from './session/cryptoCache';
 import { useSeenReceipts } from './session/seenReceipts';
 import { useMessageEngine } from './session/messageEngine';
 import { useTransferWakeLock } from './session/wakeLock';
-import { discardComposerIntent } from './composerIntent';
+import { discardComposerIntent, stageComposerIntent } from './composerIntent';
 import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
 import { advanceTransferActivity, isActiveTransfer } from './roomTransferActivity';
 import { revokeTrackedObjectUrl } from './objectUrlBlobs';
@@ -811,7 +811,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         abandonedRef.current = false;
         resetSession();
       } else {
-        resetSession(reason || 'closed');
+        // 'manual_close' is the CLOSER's verdict, and its own echo never
+      // reaches here — every device this handler fires for is one the room
+      // ended ON, not one that ended it. Show them the truth.
+      resetSession(!reason || reason === 'manual_close' ? 'closed' : reason, { involuntary: true });
       }
     });
 
@@ -1835,12 +1838,39 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     resetSession();
   };
 
-  const resetSession = (reason?: string) => {
+  const resetSession = (reason?: string, opts?: { involuntary?: boolean }) => {
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
     creationGeneration.current++;
-    // Room-owned waiting shares must not survive Disconnect/room closure.
-    discardComposerIntent(sessionRef.current.roomId, isActive());
+    // Room-owned waiting shares must not survive Disconnect/room closure —
+    // with one exception. A deliberate exit wipes everything (the privacy
+    // promise). A room that dies UNDERNEATH the user — expired, evicted,
+    // hung up by the other device — is not the user choosing to lose what
+    // they typed: the dead room's draft is handed to the next room's
+    // composer through the same intent machinery the share-target uses, so
+    // "the room ended" never means "your message is gone".
+    const involuntaryDeath = opts?.involuntary === true;
+    const deadRoomId = sessionRef.current.roomId;
+    if (involuntaryDeath && deadRoomId) {
+      void import('./draftStore').then(({ loadDraft, clearRoomDrafts }) =>
+        loadDraft(deadRoomId).then(draft => {
+          const files = (draft?.attachments ?? []).map(a => a.file).filter((f): f is File => !!f);
+          const text = draft?.text ?? '';
+          if (text || files.length) {
+            stageComposerIntent({ text, files });
+            window.dispatchEvent(new CustomEvent('sharetexts:draft-preserved'));
+            // A fast user may already sit in the next room — its composer
+            // listens for exactly this intake signal.
+            window.dispatchEvent(new CustomEvent('sharetext:composer-intent'));
+          }
+        }).finally(() => clearRoomDrafts(deadRoomId).catch(() => {}))
+      ).catch(() => {});
+      // The generation handoff below would invalidate the staging that just
+      // started — skip the foreground wipe for the involuntary path only.
+      discardComposerIntent(null, false);
+    } else {
+      discardComposerIntent(sessionRef.current.roomId, isActive());
+    }
     // 1. Mark abandoned (must happen before room_closed echo can fire)
     if (reason) abandonedRef.current = false;
     resetRoomsBumpLatch(); // room gone — a new pairing may bump again

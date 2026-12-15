@@ -256,6 +256,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'home.faq.q6': '隱私和安全有保障嗎？',
   "home.faq.a1": "在自己的裝置間傳送文字、連結、照片和檔案。即時傳送用即時房間，稍後取得內容用空間。",
   'app.ended.sub': '無需帳號。已儲存的項目保留在此瀏覽器中。',
+  'app.ended.draftKept': '未傳送的草稿已保留——它會帶入你的下一個房間。',
   'film.download': "下載影片",
   'film.from': "從一個螢幕",
   'film.to': "到另一個螢幕。",
