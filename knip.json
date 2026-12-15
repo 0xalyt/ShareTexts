@@ -76,7 +76,8 @@
         "scripts/verify-worker.mjs",
         "scripts/verify-keywrap-v2.mjs",
         "scripts/verify-v2-keywrap.mjs",
-        "scripts/verify-relay-blindness.mjs"
+        "scripts/verify-relay-blindness.mjs",
+        "scripts/bench-core-loop.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",
