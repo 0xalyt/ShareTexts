@@ -156,7 +156,7 @@ try {
     }, { markT: mark, skip: skipMs });
   };
   const sendFile = async () => {
-    await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
+    await sender.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles([filePath]);
     await sender.getByText(fileName, { exact: true }).first().waitFor({ timeout: 10000 });
     await sender.getByRole('button', { name: 'Send', exact: true }).click();
     // auto-accept: pairing is the consent — nothing to click
@@ -176,7 +176,7 @@ try {
     await new Promise(resolve => window.setTimeout(resolve, 10));
     return performance.now() - start;
   });
-  await sender.evaluate(() => { const input = document.querySelector('input[multiple]:not([accept])'); input.value = ''; });
+  await sender.evaluate(() => { const input = document.querySelector('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])'); input.value = ''; });
   await sendFile();
   const bg = await measureFor(9000, 2000);
 

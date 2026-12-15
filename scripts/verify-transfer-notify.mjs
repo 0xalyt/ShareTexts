@@ -79,7 +79,7 @@ try {
   // Transfer one: both tabs visible. Completion must stay silent — the user
   // is watching the room, a notification would be noise.
   await A.evaluate(() => { window.__permState = 'default'; });
-  await A.locator('input[multiple]:not([accept])').setInputFiles(fileOne);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles(fileOne);
   await A.getByTestId('staged-attachment').first().waitFor({ timeout: 10000 });
   const beforePermA = await permRequests(A);
   await A.getByRole('button', { name: 'Send', exact: true }).click();
@@ -100,7 +100,7 @@ try {
   const permBeforeSecond = await permRequests(A);
   await hide(A, true);
   await hide(B, true);
-  await A.locator('input[multiple]:not([accept])').setInputFiles(fileTwo);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles(fileTwo);
   await A.getByTestId('staged-attachment').first().waitFor({ timeout: 10000 });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
   await A.waitForTimeout(400);

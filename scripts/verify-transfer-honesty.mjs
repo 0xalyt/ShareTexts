@@ -34,7 +34,7 @@ try {
   const file = path.join(dir, 'honesty-probe.bin');
   writeFileSync(file, '');
   truncateSync(file, 128 * 1024 * 1024);
-  await A.locator('input[multiple]:not([accept])').setInputFiles(file);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles(file);
   await A.getByTestId('staged-attachment').waitFor({ timeout: 10000 });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
 

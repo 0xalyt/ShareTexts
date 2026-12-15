@@ -247,7 +247,7 @@ try {
     mimeType: 'text/plain',
     buffer: Buffer.from('bytes already held by the object URL'),
   };
-  await sender.locator('input[multiple]:not([accept])').setInputFiles(shareableFile);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(shareableFile);
   await sender.getByText(shareableFile.name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   await acceptIncomingFile(receiver, shareableFile.name);
@@ -289,7 +289,7 @@ try {
     mimeType: 'application/x-share-probe',
     buffer: Buffer.from('unsupported share type'),
   };
-  await sender.locator('input[multiple]:not([accept])').setInputFiles(unsupportedFile);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(unsupportedFile);
   await sender.getByText(unsupportedFile.name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   await acceptIncomingFile(receiver, unsupportedFile.name);
@@ -303,7 +303,7 @@ try {
     mimeType: 'text/plain',
     buffer: Buffer.from('fallback bytes'),
   };
-  await sender.locator('input[multiple]:not([accept])').setInputFiles(fallbackFile);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(fallbackFile);
   await sender.getByText(fallbackFile.name, { exact: true }).waitFor();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   await acceptIncomingFile(receiver, fallbackFile.name);

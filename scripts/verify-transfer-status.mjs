@@ -83,7 +83,7 @@ try {
     mimeType: 'image/png',
     buffer: readFileSync(new globalThis.URL('../public/brand/app-icon-glyph.png', import.meta.url)),
   };
-  await sender.locator('input[multiple]:not([accept])').setInputFiles([png]);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles([png]);
   await sender.getByTestId('staged-attachment').waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   // auto-accept: pairing is the consent — nothing to click
@@ -151,7 +151,7 @@ try {
   fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-transfer-status-'));
   const bigPath = path.join(fixtureDir, big.name);
   writeFileSync(bigPath, Buffer.alloc(96 * 1024 * 1024, 7));
-  await sender.locator('input[multiple]:not([accept])').setInputFiles([bigPath]);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles([bigPath]);
   await sender.getByText(big.name, { exact: true }).waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
   // auto-accept: pairing is the consent — nothing to click

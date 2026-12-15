@@ -149,7 +149,7 @@ try {
   const fileName = `syncprobe-${run}.txt`;
   const filePath = `audit/tmp/${fileName}`;
   writeFileSync(filePath, `history-sync file payload ${run}\n`.repeat(200));
-  await A.locator('input[multiple]:not([accept])').setInputFiles(filePath);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles(filePath);
   // Files are staged into the composer strip, never auto-sent — the send
   // button commits them, exactly like a person picking then sending.
   await sleep(600);
@@ -183,7 +183,7 @@ try {
   const file2Name = `syncprobe-gone-${run}.txt`;
   const file2Path = `audit/tmp/${file2Name}`;
   writeFileSync(file2Path, `history-sync unreachable payload ${run}\n`.repeat(100));
-  await A.locator('input[multiple]:not([accept])').setInputFiles(file2Path);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles(file2Path);
   await sleep(600);
   await A.getByTestId('send').first().click();
   await acceptIncomingFile(B, file2Name);

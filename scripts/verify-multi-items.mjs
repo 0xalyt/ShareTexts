@@ -35,7 +35,7 @@ try {
     { name: 'data.bin', content: 'x'.repeat(3000) },
     { name: 'list.csv', content: 'a,b,c\n1,2,3' },
   ].map(f => { const p = path.join(dir, f.name); writeFileSync(p, f.content); return p; });
-  await A.locator('input[multiple]:not([accept])').setInputFiles(files);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles(files);
   await A.getByTestId('staged-attachment').nth(2).waitFor({ timeout: 10000 });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
 
