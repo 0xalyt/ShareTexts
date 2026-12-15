@@ -35,6 +35,8 @@ import {
   loadRoomCredentialsV2,
   deleteRoomCredentialsV2,
 } from './credentialVault';
+import { generateEnrolmentKeyExchange, retainEnrolmentKey, type EnrolmentKeyExchange } from './contentKeyExchange';
+import { noteRosterKeys } from './contentKeyBrokerage';
 
 export interface V2CreatePreparation {
   /** Fields merged into the create_room emit payload. Includes
@@ -46,7 +48,6 @@ export interface V2CreatePreparation {
   payload: {
     v: 2;
     pairingSecret: string;
-    contentSecret: string;
     linkHash: string;
     pushHash: string;
     signPub: string;
@@ -67,7 +68,6 @@ export async function prepareV2Create(): Promise<V2CreatePreparation> {
     payload: {
       v: 2,
       pairingSecret: secrets.pairingSecret,
-      contentSecret: secrets.contentSecret,
       linkHash: secrets.linkHash,
       pushHash: secrets.pushHash,
       signPub: keypair.signPub,
@@ -81,12 +81,29 @@ export async function prepareV2Create(): Promise<V2CreatePreparation> {
   };
 }
 
+/** How long a v2 joiner waits for the member-brokered content key before
+ *  the enrolment fails honestly. 60s covers a member tab reloading; the
+ *  harness overrides it — waiting semantics are the product contract. */
+// Ten minutes, not one: a memberless-room joiner waits for a member to
+// come online and wrap the key — that is the honest semantics of a
+// live-person-to-live-person room, and the joining surface escalates the
+// wait truthfully (15s/40s copy, cancel always available). The roster-scan
+// brokerage keys the joiner the moment any keyed member enters.
+let keyWaitBudgetMs = 600_000;
+export function setKeyWaitBudgetForTesting(ms: number): void {
+  keyWaitBudgetMs = ms;
+}
+
 interface EnrolmentAckShape {
   secret?: string;
   credentialVersion?: number;
   contentSecret?: string;
   pairingSecret?: string;
   myParticipantId?: string;
+  /** v2 public-key roster (public halves only — worker/src/room.ts
+   *  credentialAck). Feeds the key-wrap verification roster: a joiner
+   *  verifies the wrap signer against exactly these keys. */
+  memberKeys?: Record<string, { signPub?: string; ecdhPub?: string }>;
 }
 
 export interface FinalizedEnrolment {
@@ -113,7 +130,9 @@ async function finalizeV2Create(
   prep: V2CreatePreparation,
 ): Promise<FinalizedEnrolment | null> {
   if (ack.credentialVersion === 2) {
-    if (typeof ack.contentSecret !== 'string' || ack.contentSecret !== prep.contentSecret) return null;
+    // Phase B cutover: the ack never echoes contentSecret — the worker
+    // cannot serve what it never holds. The creator's own prep is the key.
+    noteRosterKeys(roomId, Object.entries(ack.memberKeys ?? {}).map(([pid, k]) => ({ id: pid, signPub: k.signPub })));
     await Promise.all([
       persistMembershipKeypair(roomId, prep.keypair),
       saveRoomCredentialsV2({
@@ -139,14 +158,20 @@ async function finalizeV2Create(
 export interface V2JoinPreparation {
   /** Fields merged into join_with_code / join_with_link payloads. For v1
    *  rooms these extra fields are ignored worker-side; the deviceId-shaped
-   *  pid is a valid pid either way, so the join path is uniform. */
-  payloadFields: { v: 2; signPub: string };
+   *  pid is a valid pid either way, so the join path is uniform. The
+   *  ecdhPub brokers the Phase B content-key wrap: members wrap the room's
+   *  contentSecret to this ephemeral key and the relay forwards ciphertext
+   *  it cannot read. */
+  payloadFields: { v: 2; signPub: string; ecdhPub: string };
   keypair: MembershipKeypair;
+  keyExchange: EnrolmentKeyExchange;
 }
 
 export async function prepareV2Join(): Promise<V2JoinPreparation> {
   const keypair = await generateMembershipKeypair();
-  return { payloadFields: { v: 2, signPub: keypair.signPub }, keypair };
+  const keyExchange = await generateEnrolmentKeyExchange();
+  retainEnrolmentKey(keyExchange);
+  return { payloadFields: { v: 2, signPub: keypair.signPub, ecdhPub: keyExchange.ecdhPub }, keypair, keyExchange };
 }
 
 /** Interpret a join ack (code or link) and persist v2 credentials when the
@@ -160,19 +185,32 @@ async function finalizeV2Join(
   linkSecretUsed?: string,
 ): Promise<FinalizedEnrolment | null> {
   if (ack.credentialVersion === 2) {
-    if (typeof ack.contentSecret !== 'string') return null;
+    noteRosterKeys(roomId, Object.entries(ack.memberKeys ?? {}).map(([pid, k]) => ({ id: pid, signPub: k.signPub })));
+    // Phase B cutover: the ack carries NO content key. The joiner is
+    // credentialed immediately, but the key itself arrives wrapped from an
+    // online member (key_wrap → acceptKeyWrap writes it into this same
+    // vault record). Rooms are live-person-to-live-person: waiting for the
+    // other device is the honest semantics, never server custody.
     await Promise.all([
       persistMembershipKeypair(roomId, prep.keypair),
       saveRoomCredentialsV2({
         roomId,
-        contentSecret: ack.contentSecret,
+        contentSecret: '',
         linkSecret: linkSecretUsed ?? '',
         pushSecret: '',
         credentialVersion: 2,
         createdAt: Date.now(),
       }),
     ]);
-    return { aesSecret: ack.contentSecret, pairingSeed: null, credentialVersion: 2, linkSecret: linkSecretUsed };
+    const deadline = Date.now() + keyWaitBudgetMs;
+    let contentSecret = '';
+    while (Date.now() < deadline) {
+      const creds = await loadRoomCredentialsV2(roomId).catch(() => null);
+      if (creds?.contentSecret) { contentSecret = creds.contentSecret; break; }
+      await new Promise(r => setTimeout(r, 250));
+    }
+    if (!contentSecret) return null;
+    return { aesSecret: contentSecret, pairingSeed: null, credentialVersion: 2, linkSecret: linkSecretUsed };
   }
   if (typeof ack.secret === 'string') {
     return { aesSecret: ack.secret, pairingSeed: ack.secret, credentialVersion: 1 };

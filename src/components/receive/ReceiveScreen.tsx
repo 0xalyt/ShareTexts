@@ -46,6 +46,19 @@ export function ReceiveScreen({
   // message fire again for the next attempt.
   useEffect(() => setEditingRetry(false), [error]);
 
+  // Honest escalation during slow joins: a v2 joiner in a memberless room
+  // waits for a member to come online and broker the content key — that
+  // wait is named at 15s and 40s (copy shared with the connecting panel,
+  // exactly true here), never a bare spinner. Any exit the screen already
+  // offers stays available the whole time.
+  const [joinSlow, setJoinSlow] = useState(0);
+  useEffect(() => {
+    if (!isJoining) { setJoinSlow(0); return; }
+    const t1 = setTimeout(() => setJoinSlow(1), 15_000);
+    const t2 = setTimeout(() => setJoinSlow(2), 40_000);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [isJoining]);
+
   // The MESSAGE lives until the next attempt; only the cell tint retires as
   // soon as the user starts retyping (a red field while typing punishes the retry).
   const failed = Boolean(error && error.kind === 'code');
@@ -213,6 +226,11 @@ export function ReceiveScreen({
           }}
         >{isJoining ? t('receive.joining') : t('receive.paste')}</button>}
         {pasteError && <p role="status" className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/70">{t('receive.pasteHint')}</p>}
+        {isJoining && joinSlow > 0 && (
+          <p role="status" className="mt-3 text-[13px] font-normal text-apple-ink-muted dark:text-white/65 leading-relaxed">
+            {joinSlow === 2 ? t('connect.stuckLong') : t('connect.stuck')}
+          </p>
+        )}
 
         <button
           type="button"

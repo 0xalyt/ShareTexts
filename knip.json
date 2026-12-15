@@ -70,7 +70,10 @@
         "scripts/verify-room-workspace-state.mjs",
         "scripts/verify-server-presence.mjs",
         "scripts/verify-space-v2-client.mjs",
-        "scripts/verify-worker.mjs"
+        "scripts/verify-worker.mjs",
+        "scripts/verify-keywrap-v2.mjs",
+        "scripts/verify-v2-keywrap.mjs",
+        "scripts/verify-relay-blindness.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",

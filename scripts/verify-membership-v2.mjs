@@ -185,15 +185,15 @@ for (const action of ['resume_room', 'refresh_code', 'rotate_link']) {
 // the pairing seed, and what resume uses. These assertions are the product
 // contract: v2 non-creators must NEVER receive a pairing seed.
 {
-  const tsc3 = spawnSync('npx', ['tsc', 'src/lib/session/roomEnrolmentV2.ts', 'src/lib/session/membershipV2.ts', 'src/lib/session/credentialVault.ts', '--outDir', tmp, '--target', 'es2022', '--module', 'es2022', '--moduleResolution', 'bundler', '--skipLibCheck'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
+  const tsc3 = spawnSync('npx', ['tsc', 'src/lib/session/roomEnrolmentV2.ts', 'src/lib/session/membershipV2.ts', 'src/lib/session/credentialVault.ts', 'src/lib/session/contentKeyExchange.ts', 'src/lib/session/contentKeyBrokerage.ts', '--outDir', tmp, '--target', 'es2022', '--module', 'es2022', '--moduleResolution', 'bundler', '--skipLibCheck'], { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
   out(tsc3.status === 0, 'roomEnrolmentV2.ts compiles with its dependencies', (tsc3.stderr || '').slice(0, 150));
   if (tsc3.status === 0) {
     // node ESM requires extensions; tsc with bundler resolution keeps the
     // source's extensionless specifiers. Rewrite them in the compiled copy —
     // this is harness plumbing, not a source change.
-    for (const f of ['roomEnrolmentV2.js']) {
+    for (const f of ['roomEnrolmentV2.js', 'contentKeyBrokerage.js']) {
       const fp = join(tmp, f);
-      writeFileSync(fp, readFileSync(fp, 'utf8').replace(/from '\.\/(membershipV2|credentialVault)'/g, "from './$1.js'"));
+      writeFileSync(fp, readFileSync(fp, 'utf8').replace(/from '\.\/(membershipV2|credentialVault|contentKeyExchange|contentKeyBrokerage)'/g, "from './$1.js'"));
     }
     const enrol = await import(join(tmp, 'roomEnrolmentV2.js'));
 
@@ -203,20 +203,33 @@ for (const action of ['resume_room', 'refresh_code', 'rotate_link']) {
     out(/^[0-9a-f]{64}$/.test(prep.payload.linkHash) && /^[0-9a-f]{64}$/.test(prep.payload.pushHash), 'create payload hashes are worker-valid');
     out(prep.payload.secret === prep.payload.pairingSecret, 'idempotent-reclaim field carries the pairing secret, nothing else');
     out(typeof prep.payload.linkSecret === 'undefined' && typeof prep.payload.pushSecret === 'undefined', 'raw link/push secrets NEVER ride the create payload');
-    const fin = await enrol.routeCreateAck('room-create-test', { credentialVersion: 2, contentSecret: prep.contentSecret, pairingSecret: prep.pairingSecret }, prep);
+    out(typeof prep.payload.contentSecret === 'undefined', 'create payload NEVER carries the content secret — the custody cutover');
+    const fin = await enrol.routeCreateAck('room-create-test', { credentialVersion: 2, pairingSecret: prep.pairingSecret }, prep);
     out(fin?.aesSecret === prep.contentSecret, 'v2 create: AES input is contentSecret, not pairingSecret');
     out(fin?.pairingSeed === prep.pairingSecret, 'v2 creator holds the pairing seed');
     out(fin?.aesSecret !== fin?.pairingSeed, 'AES input and pairing seed are DIFFERENT secrets — the blast-radius separation');
-    const mismatched = await enrol.routeCreateAck('room-mismatch', { credentialVersion: 2, contentSecret: 'X'.repeat(26) }, prep);
-    out(mismatched === null, 'ack whose contentSecret differs from what we sent is rejected, not trusted');
+    const echoIgnored = await enrol.routeCreateAck('room-echo', { credentialVersion: 2, contentSecret: 'X'.repeat(26), pairingSecret: prep.pairingSecret }, prep);
+    out(echoIgnored?.aesSecret === prep.contentSecret, 'a server echo of a foreign contentSecret is IGNORED — the prep is the only truth');
     const v1fin = await enrol.routeCreateAck('room-v1', { secret: 'V1SECRETV1SECRETV1SECRET12' }, prep);
     out(v1fin?.credentialVersion === 1 && v1fin.aesSecret === v1fin.pairingSeed, 'v1-shaped ack routes the legacy single-secret way');
 
-    // join: non-creator never receives a pairing seed
+    // join: non-creator never receives a pairing seed; the content key
+    // arrives member-brokered — simulated here by a concurrent vault write
+    // exactly where acceptKeyWrap would write it.
+    enrol.setKeyWaitBudgetForTesting?.(3000);
     const jprep = await enrol.prepareV2Join();
-    const jfin = await enrol.routeJoinAck('room-join-test', { credentialVersion: 2, contentSecret: 'JOINCONTENTSECRETAAAAAAAAA'.slice(0, 26) }, jprep);
+    const joinKey = 'JOINCONTENTSECRETAAAAAAAAA'.slice(0, 26);
+    const jfinPromise = enrol.routeJoinAck('room-join-test', { credentialVersion: 2 }, jprep);
+    setTimeout(async () => {
+      const vaultMod = await import(join(tmp, 'credentialVault.js'));
+      const vault = await vaultMod.loadRoomCredentialsV2('room-join-test').catch(() => null);
+      if (vault) await vaultMod.saveRoomCredentialsV2({ ...vault, contentSecret: joinKey });
+    }, 200);
+    const jfin = await jfinPromise;
     out(jfin?.pairingSeed === null, 'v2 JOINER pairing seed is null — joiners cannot re-share access');
-    out(jfin?.aesSecret.length === 26, 'v2 joiner AES input is the ack contentSecret');
+    out(jfin?.aesSecret === joinKey, 'v2 joiner AES input arrives member-brokered, never server-served');
+    const noMember = await enrol.routeJoinAck('room-join-none', { credentialVersion: 2 }, await enrol.prepareV2Join());
+    out(noMember === null, 'a join with no member to broker the key fails honestly, never half-enrolled');
     const jv1 = await enrol.routeJoinAck('room-jv1', { secret: 'LEGACYSECRETLEGACYSECRET12'.slice(0, 26) }, jprep);
     out(jv1?.credentialVersion === 1, 'v1 join ack still routes the legacy way');
 

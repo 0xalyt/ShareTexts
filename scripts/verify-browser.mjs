@@ -68,6 +68,8 @@ const GATES = [
   ['multi-device-speed', 'verify-multidevice-speed.mjs'],
   ['v2-link-join', 'verify-v2-link-join.mjs'],
   ['v2-rotation', 'verify-v2-rotation.mjs'],
+  ['v2-keywrap', 'verify-v2-keywrap.mjs'],
+  ['relay-blindness', 'verify-relay-blindness.mjs'],
   ['relay-throughput', 'verify-relay-throughput.mjs'],
   ['background-speed', 'verify-background-speed.mjs'],
   ['hash-offload', 'verify-hash-offload.mjs'],

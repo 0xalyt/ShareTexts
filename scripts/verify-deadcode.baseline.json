@@ -15,7 +15,7 @@
   ],
   "counts": {
     "files": 172,
-    "exports": 286,
+    "exports": 289,
     "types": 45,
     "duplicates": 36
   },
@@ -598,6 +598,11 @@
         "SAVED_SCHEMA_VERSION",
         "saveItem",
         "toStoreError"
+      ],
+      "src/lib/session/contentKeyBrokerage.ts": [
+        "acceptKeyWrap",
+        "brokerWrapForJoiner",
+        "rosterKeysFor"
       ],
       "src/lib/session/deviceIdentity.ts": [
         "DEVICE_NAME_AUTO_KEY"
