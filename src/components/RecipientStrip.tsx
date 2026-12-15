@@ -72,6 +72,10 @@ export function RecipientStrip({
   // Focused files have their own live controls; only failures add detail here.
   if (focusedDeviceId && recipients.length === 1 && recipients[0].recipientId === focusedDeviceId
     && (allSent || (message.attachment && failed === 0))) return null;
+  // One recipient, everything sent: the delivery ticks underneath already
+  // say exactly that — "Sent to <the only device>" restates the obvious and
+  // doubles the metadata lines under every bubble.
+  if (!focusedDeviceId && recipients.length === 1 && allSent) return null;
 
   const summary = paused ? t('status.paused') : allSent
     ? recipients.length === 1 ? t('xfer.sentTo', { name: nameOf(recipients[0].recipientId) }) : t('xfer.sentAll', { count: String(recipients.length) })
