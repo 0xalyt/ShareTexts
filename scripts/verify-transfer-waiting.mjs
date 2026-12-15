@@ -54,7 +54,7 @@ try {
     truncateSync(filePath, 64 * 1024 * 1024);
     return filePath;
   });
-  await A.locator('input[multiple]:not([accept])').setInputFiles(files);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(files);
   await A.getByTestId('staged-attachment').nth(3).waitFor({ timeout: 10000 });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
 

@@ -23,7 +23,7 @@ try {
   await B.getByTestId('home-receive').click();
   await B.getByTestId('join-code-input').locator('input').first().fill(code);
   for (const page of [A, B]) await page.getByTestId('composer').first().waitFor();
-  await A.locator('input[multiple]:not([accept])').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: bytes });
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: bytes });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
   const check = async label => {
     const row = B.locator('[class~="group/msg"]').filter({ has: B.getByText(name, { exact: true }) });

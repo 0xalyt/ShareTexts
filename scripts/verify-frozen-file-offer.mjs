@@ -36,7 +36,7 @@ const senderFileState = (page, name) => page.evaluate(fileName => {
 }, name);
 
 const sendFile = async (name, bytes) => {
-  await A.locator('input[multiple]:not([accept])').setInputFiles([{ name, mimeType: 'application/octet-stream', buffer: bytes }]);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles([{ name, mimeType: 'application/octet-stream', buffer: bytes }]);
   await A.getByTestId('staged-attachment').waitFor({ timeout: 10000 });
   await A.getByRole('button', { name: 'Send', exact: true }).click();
 };

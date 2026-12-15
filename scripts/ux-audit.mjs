@@ -116,7 +116,7 @@ await B.screenshot({ path: `${SHOTS}/ux-${label}-image-received.png` });
 // ── Send a file ───────────────────────────────────────────────────────────
 const filePath = `${SHOTS}/ux-${label}-test-file.bin`;
 fs.writeFileSync(filePath, Buffer.alloc(2 * 1024 * 1024, 7));
-await A.locator('input[multiple]:not([accept])').setInputFiles(filePath);
+await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(filePath);
 await sleep(400);
 await A.getByRole('button', { name: 'Send' }).last().click();
 const fileDone = await B.waitForFunction(() => {

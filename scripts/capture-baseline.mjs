@@ -814,7 +814,7 @@ async function roomScreens(vp, theme) {
 
   // image message (upload through the real file input)
   currentLabel = `image-message@${vp.label}/${theme}`;
-  await A.locator('input[multiple]:not([accept])').setInputFiles(IMG);
+  await A.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles(IMG);
   // wait until the transfer completes (image preview or Sent label)
   await A.waitForSelector('[data-testid="composer"]', { timeout: 5000 }).catch(() => {});
   // …and until the image row itself has echoed back — three messages means

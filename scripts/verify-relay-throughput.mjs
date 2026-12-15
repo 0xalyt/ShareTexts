@@ -122,7 +122,7 @@ try {
   fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-relay-throughput-'));
   const filePath = path.join(fixtureDir, fileName);
   writeFileSync(filePath, Buffer.alloc(16 * 1024 * 1024, 9));
-  await sender.locator('input[multiple]:not([accept])').setInputFiles([filePath]);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
   await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
   const profiling = process.env.RELAY_PROFILE === '1';
   const senderCdp = profiling ? await sender.context().newCDPSession(sender) : null;

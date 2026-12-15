@@ -74,7 +74,7 @@ try {
   const filePath = path.join(fixtureDir, fileName);
   // Leave enough payload for the rolling speed sampler to collect readings.
   writeFileSync(filePath, Buffer.alloc(48 * 1024 * 1024, 9));
-  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory]):not([webkitdirectory])').setInputFiles([filePath]);
   await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
 
