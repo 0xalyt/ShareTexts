@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { pairingSeedFor } from '../types';
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useTheme } from '../lib/theme';
@@ -280,7 +281,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
           icon: <Link2 className="w-4 h-4" />, keywords: 'copy url invite',
           run: () => {
             const url = session.roomId
-              ? `${window.location.origin}/s/${shortCodeOf(session.roomId)}`
+              ? `${window.location.origin}/s/${shortCodeOf(session.roomId)}${session.linkSecret ? `#${session.linkSecret}` : ''}`
               : window.location.origin;
             void copyText(url);
           },
@@ -302,8 +303,9 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
           // stale digits are the #1 pairing frustration; this always reads
           // the current window.
           run: () => {
-            if (!session.secret) return;
-            void copyText(generateTOTP(session.secret, session.createdAt));
+            const seed = pairingSeedFor(session);
+            if (!seed) return;
+            void copyText(generateTOTP(seed, session.createdAt));
           },
         },
         {

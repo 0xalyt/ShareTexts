@@ -2,7 +2,7 @@
 /** Real two-/three-device typing lifecycle. Run through verify-browser.mjs typing. */
 import assert from 'node:assert/strict';
 import { TOTP } from 'otpauth';
-import { launchBrowser, gotoPage, readLiveCode } from './lib.mjs';
+import { launchBrowser, gotoPage, readLiveCode, readPairingSeed } from './lib.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:3311';
 const local = value => ['localhost', '127.0.0.1', '[::1]'].includes(new URL(value).hostname);
@@ -131,7 +131,8 @@ try {
   const c = await device('Tablet');
   // Read the room's persisted credential only to generate its current code;
   // join through the normal form, without injecting peers or typing state.
-  const { secret, createdAt } = await a.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
+  const pairing = await readPairingSeed(a);
+  const secret = pairing.seed, createdAt = pairing.createdAt;
   const totp = new TOTP({ algorithm: 'SHA1', digits: 6, period: 40, secret });
   await c.getByTestId('home-receive').click();
   await c.getByTestId('join-code-input').locator('input').first().fill(totp.generate({ timestamp: Date.now() - (createdAt || 0) }));

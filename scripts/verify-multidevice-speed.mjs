@@ -56,7 +56,29 @@ try {
   await gotoPage(receiverC, URL, { waitUntil: 'domcontentloaded' });
   await receiverC.getByTestId('home-receive').click();
   const stored = await sender.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1') || 'null'));
-  const totp = new TOTP({ issuer: 'ShareText', label: 'Session', algorithm: 'SHA1', digits: 6, period: 90, secret: stored.secret });
+  // Credential-generation-aware seed: v1 rooms derive pairing codes from the
+  // stored room secret; v2 rooms split the pairing seed into the credential
+  // vault (IndexedDB) and the stored secret is contentSecret — minting TOTP
+  // from it produces codes the worker correctly rejects. Read the seed from
+  // the same place the product reads it.
+  const seed = await sender.evaluate(async (roomId) => {
+    try {
+      const creds = await new Promise((resolve) => {
+        const open = indexedDB.open('sharetext-credential-vault-v2', 1);
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+          try {
+            const tx = open.result.transaction('credentials', 'readonly');
+            const req = tx.objectStore('credentials').get(roomId);
+            req.onsuccess = () => resolve(req.result ?? null);
+            req.onerror = () => resolve(null);
+          } catch { resolve(null); }
+        };
+      });
+      return creds?.pairingSecret ?? null;
+    } catch { return null; }
+  }, stored.roomId);
+  const totp = new TOTP({ issuer: 'ShareText', label: 'Session', algorithm: 'SHA1', digits: 6, period: 90, secret: seed ?? stored.secret });
   const freshCode = totp.generate({ timestamp: Date.now() - (stored.createdAt || 0) });
   await receiverC.getByTestId('join-code-input').locator('input').first().fill(freshCode);
   await waitForChat(receiverC, 'Tablet');

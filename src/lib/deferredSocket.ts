@@ -90,11 +90,11 @@ export class DeferredSocket implements DeferredTransport {
     else this.transport.emit('relay_message', payload);
   }
 
-  async refreshCode(roomId: string, secret: string): Promise<{ success: boolean; createdAt?: number }> {
+  async refreshCode(roomId: string, secret: string, proofPayload?: Record<string, unknown>): Promise<{ success: boolean; createdAt?: number }> {
     try {
       await this.ready;
       if (this.destroyed) return { success: false };
-      return await this.transport?.refreshCode?.(roomId, secret) ?? { success: false };
+      return await this.transport?.refreshCode?.(roomId, secret, proofPayload) ?? { success: false };
     } catch {
       return { success: false };
     }

@@ -66,7 +66,10 @@ async function currentCode(page) {
     const session = window.__sharetextDebug?.session?.();
     if (!session?.secret) throw new Error('room secret unavailable');
     const totp = await import('/src/lib/totp.ts');
-    return totp.generateTOTP(session.secret, session.createdAt);
+    const types = await import('/src/types.ts');
+    const seed = types.pairingSeedFor(session);
+    if (!seed) throw new Error('pairing seed unavailable — v2 non-creators hold none');
+    return totp.generateTOTP(seed, session.createdAt);
   });
 }
 

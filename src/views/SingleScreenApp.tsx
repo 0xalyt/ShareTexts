@@ -15,6 +15,7 @@
  * The experience: DEVICE → CONNECT → TRANSFER → RECEIVED
  */
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { pairingSeedFor } from '../types';
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
@@ -229,7 +230,6 @@ function useIsDesktopLayout() {
   }, []);
   return desktop;
 }
-
 
 /* ------------------------------------------------------------------ */
 /*  Main component                                                    */
@@ -1322,8 +1322,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
   /* --- derived --- */
   const invitationRoomId = session.roomId || session.pendingRoomId;
-  const shareUrl = invitationRoomId ? `${window.location.origin}/s/${shortCodeOf(invitationRoomId)}` : '';
-  const qrCode = session.secret ? generateTOTP(session.secret, session.createdAt) : '';
+  const shareUrl = invitationRoomId ? `${window.location.origin}/s/${shortCodeOf(invitationRoomId)}${session.linkSecret ? `#${session.linkSecret}` : ''}` : '';
+  const qrCode = pairingSeedFor(session) ? generateTOTP(pairingSeedFor(session)!, session.createdAt) : '';
   const qrValue = qrCode ? `${shareUrl}?c=${qrCode}` : '';
   // shareUrl changes when the room is created; copyLink may be invoked from
   // a callback that captured an earlier render (fallback chip after
@@ -1334,7 +1334,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // "Share link" fallback chip: reuse the live room if one exists, otherwise
   // create it, then copy — the link chip must never silently do nothing.
 
-  const copyCode = async () => { const c = session.secret ? generateTOTP(session.secret, session.createdAt) : ''; if (!await copyText(c)) return; setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); };
+  const copyCode = async () => { const seed = pairingSeedFor(session); const c = seed ? generateTOTP(seed, session.createdAt) : ''; if (!c || !await copyText(c)) return; setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); };
   const handleQRScan = useCallback((text: string) => {
     try {
       const url = new URL(text);
@@ -1919,7 +1919,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             <Suspense key="sending" fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
             <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
                 <SendScreen
-                  secret={session.secret}
+                  secret={pairingSeedFor(session) ?? ''}
                   createdAt={session.createdAt}
                   isCreating={isCreating}
                   error={createError}
