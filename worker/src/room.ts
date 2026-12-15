@@ -1171,7 +1171,11 @@ export class Room extends DurableObject<Env> {
     const pushHash = typeof payload?.pushHash === 'string' ? payload.pushHash.toLowerCase() : '';
     const signPub = typeof payload?.signPub === 'string' ? payload.signPub : '';
     if (credentialV2) {
-      if (!/^[A-Z2-7]{26}$/.test(pairingSecret) || !/^[A-Z2-7]{26}$/.test(contentSecret)
+      // Phase B custody cutover: the content secret must NOT cross the wire
+      // at all — a v2 create carrying one is rejected, because a worker that
+      // never holds the key can never leak it. Members broker it peer-to-peer
+      // (key_wrap); the relay forwards only ciphertext.
+      if (!/^[A-Z2-7]{26}$/.test(pairingSecret) || contentSecret !== ''
         || !/^[0-9a-f]{64}$/.test(linkHash) || !/^[0-9a-f]{64}$/.test(pushHash) || !(await validSignPub(signPub))) {
         return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid v2 room credentials.');
       }
@@ -1204,7 +1208,7 @@ export class Room extends DurableObject<Env> {
       participants: [{ pid, cid, name: 'Creator', platform: 'desktop', joinedAt: now, ...(credentialV2 ? { signPub } : {}) }],
       rosterSeq: 1,
       codeFails: 0,
-      ...(credentialV2 ? { credentialV: ROOM_CREDENTIAL_V2, contentSecret, linkHash, pushHash, creatorPid: pid, memberKeys: { [pid]: { signPub, joinedAt: now } } } : {}),
+      ...(credentialV2 ? { credentialV: ROOM_CREDENTIAL_V2, linkHash, pushHash, creatorPid: pid, memberKeys: { [pid]: { signPub, joinedAt: now } } } : {}),
       codeFailReset: 0,
     };
     await this.ctx.storage.put('room', this.room);
@@ -1227,7 +1231,7 @@ export class Room extends DurableObject<Env> {
       myParticipantId: pid,
       roster: this.rosterSnapshot(this.room),
       ...(credentialV2
-        ? { credentialVersion: ROOM_CREDENTIAL_V2, pairingSecret: secret, contentSecret }
+        ? { credentialVersion: ROOM_CREDENTIAL_V2, pairingSecret: secret }
         : { secret }),
     });
   }
@@ -1447,9 +1451,11 @@ export class Room extends DurableObject<Env> {
     const creator = !!self && self.pid === r.creatorPid;
     return {
       credentialVersion: ROOM_CREDENTIAL_V2,
-      contentSecret: r.contentSecret,
-      // Public halves only — every member must know the roster's keys to
-      // verify a content-key wrap's signer (Phase B). Secrets never ride.
+      // Phase B: the content key is NEVER served — not to the creator, not
+      // to joiners. The creator minted it client-side and needs no echo;
+      // joiners receive it wrapped from a member (key_wrap). What remains
+      // here is exactly what the relay may know: public halves and the
+      // creator's pairing seed (authentication, never content).
       memberKeys: r.memberKeys
         ? Object.fromEntries(Object.entries(r.memberKeys).map(([pid, k]) => [pid, { signPub: k.signPub, ...(k.ecdhPub ? { ecdhPub: k.ecdhPub } : {}) }]))
         : undefined,

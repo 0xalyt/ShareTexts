@@ -2232,10 +2232,15 @@ async function runRoomV2CredentialEnrollment() {
   const room = new Room(ctx, makeEnv());
 
   const a = await connect(room, roomId);
+  // The custody cutover (Phase B): a create carrying the content secret is
+  // REJECTED — a worker that never holds the key can never serve or leak it.
+  const custodialCreate = await a.send('create_room', {
+    v: 2, pairingSecret, contentSecret, linkHash, pushHash, signPub: creator.signPub,
+  });
+  check('Room v2 create carrying a content secret is refused — the relay never custodies keys', custodialCreate.success === false);
   const created = await a.send('create_room', {
     v: 2,
     pairingSecret,
-    contentSecret,
     linkHash,
     pushHash,
     signPub: creator.signPub,
@@ -2244,7 +2249,7 @@ async function runRoomV2CredentialEnrollment() {
     && created.credentialVersion === 2
     && created.secret === undefined
     && created.pairingSecret === pairingSecret
-    && created.contentSecret === contentSecret
+    && created.contentSecret === undefined
     && created.myParticipantId === creator.deviceId);
 
   const refreshBearer = await a.send('refresh_code', { secret: pairingSecret });
@@ -2258,9 +2263,9 @@ async function runRoomV2CredentialEnrollment() {
   const code = codeFor(pairingSecret, created.createdAt);
   const b = await connect(room, roomId);
   const joined = await b.send('join_with_code', { v: 2, code, signPub: joiner.signPub, ecdhPub: joiner.ecdhPub });
-  check('Room v2 code enrolment returns content access without master authority', joined.success === true
+  check('Room v2 code enrolment is credentialed without ANY server-served content key', joined.success === true
     && joined.secret === undefined
-    && joined.contentSecret === contentSecret
+    && joined.contentSecret === undefined
     && joined.myParticipantId === joiner.deviceId);
 
   check('Room v2 non-creator enrolment does not receive the pairing seed', joined.pairingSecret === undefined);
@@ -2269,7 +2274,7 @@ async function runRoomV2CredentialEnrollment() {
   check('Room v2 non-creator cannot rotate the pairing window', joinerRefresh.success === false);
   const c = await connect(room, roomId);
   const linked = await c.send('join_with_link', { v: 2, linkSecret, signPub: linker.signPub, ecdhPub: linker.ecdhPub });
-  check('Room v2 link secret is enrolment-only', linked.success === true && linked.secret === undefined && linked.contentSecret === contentSecret);
+  check('Room v2 link secret is enrolment-only', linked.success === true && linked.secret === undefined && linked.contentSecret === undefined);
 
   const duplicateLink = await c.send('join_with_link', { v: 2, linkSecret, signPub: linker.signPub, ecdhPub: linker.ecdhPub });
   check('Room v2 duplicate link acknowledgement never reissues a master secret', duplicateLink.success === true && duplicateLink.secret === undefined);
@@ -2297,7 +2302,7 @@ async function runRoomV2CredentialEnrollment() {
   check('Room v2 content secret alone cannot resume membership', bearerOnly.success === false);
   const proof = await resumeProof(joiner, roomId);
   const resumed = await returning.send('resume_room', proof);
-  check('Room v2 signed device proof resumes membership', resumed.success === true && resumed.contentSecret === contentSecret && resumed.myParticipantId === joiner.deviceId);
+  check('Room v2 signed device proof resumes membership', resumed.success === true && resumed.contentSecret === undefined && resumed.myParticipantId === joiner.deviceId);
   const replayed = await returning.send('resume_room', proof);
   check('Room v2 resume proof cannot be replayed', replayed.success === false);
   const stored = ctx.storage.map.get('room');
