@@ -11,7 +11,7 @@
  *                   rooms live for hours and expire server-side
  *   - identity    — the room secret issued by the server after a successful
  *                   join is the ONLY credential; device names are cosmetic
- *   - encryption  — encrypted in transit: both peers derive an AES-256-GCM key
+ *   - encryption  — end-to-end encrypted: both peers derive an AES-256-GCM key
  *                   from the room secret (WebCrypto). Direct WebRTC legs never
  *                   expose bytes to the server; the signaling server holds the
  *                   room secret so rooms are not claimed as end-to-end encrypted

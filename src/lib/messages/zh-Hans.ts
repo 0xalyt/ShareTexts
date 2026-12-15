@@ -57,7 +57,7 @@ const zh: Dict = {
   "home.proof.pair.body": "在一台设备上选择「发送」，另一台选择「接收」。使用二维码或六位代码连接。",
   "home.proof.arrive.title": "内容已送达",
   "home.proof.arrive.body": "发送便签、照片或文件。请保持两台设备的页面打开，直到送达。",
-  "home.privacyLine": "实时房间的数据在传输过程中加密。空间的文本、链接和文件会保存在服务器上，直到关闭或到期。",
+  "home.privacyLine": "实时房间采用端到端加密——密钥永远不会到达我们的服务器。空间的文本、链接和文件会保存在服务器上，直到关闭或到期。",
   "home.trust.heading": "安全架构",
   "home.trust.subhead": "六个层级。每层只做一件事。",
   "home.trust.verify": "阅读隐私政策",
@@ -80,7 +80,7 @@ const zh: Dict = {
 
   "home.trust.modes.heading": "你的内容会如何保存",
   "home.trust.mode.live.name": "实时房间",
-  "home.trust.mode.live.body": "传输过程中加密。条件允许时，直接传输不经过中继服务器。ShareTexts 持有房间密钥，因此能够读取中继的内容。",
+  "home.trust.mode.live.body": "端到端加密。条件允许时，直接传输不经过中继服务器。密钥永远不会到达服务器，因此 ShareTexts 无法读取中继的内容。",
   "home.trust.mode.space.name": "临时空间",
   "home.trust.mode.space.body": "服务器能够读取已存储的内容。空间关闭或到期后无法再访问，但删除可能需要更长时间。",
   "home.trust.mode.hop.name": "我的设备",
@@ -413,7 +413,7 @@ const zh: Dict = {
   'details.connecting': '连接中…',
 
   'details.started': "开始于 {when}",
-  'details.encryptedNote': '传输全程加密。房间关闭后即消失。',
+  'details.encryptedNote': '端到端加密。房间关闭后即消失。',
   'details.rejoinLabel': '重新加入代码',
   'details.rejoinNote': '如果另一台设备断开，可用此代码重新加入。',
   'toast.connected': '已连接，可以发送了。',
@@ -960,7 +960,7 @@ const zh: Dict = {
   // ── P5 front door — English placeholder (docs/redesign/i18n-todo.md) ──
   "home.three.heading": "用一个代码连接你的设备。",
   "home.faq.q6": "隐私和安全吗？",
-  "home.faq.a6": "实时房间在传输过程中加密，但 ShareTexts 持有密钥，因此能够读取中继的内容。空间在服务器上保存可读取的内容。我的设备在上传前加密副本，不发送密钥。已保存项目留在此浏览器中，没有额外加密。详情请阅读隐私政策。",
+  "home.faq.a6": "实时房间采用端到端加密：房间密钥在您的设备上生成，永远不会到达我们的服务器，因此我们无法读取中继转发的内容。空间在服务器上保存可读取的内容。我的设备在上传前加密副本，不发送密钥。已保存项目留在此浏览器中，没有额外加密。详情请阅读隐私政策。",
   "home.faq.q7": "可以发送什么？",
   "home.faq.a7": "文字、链接和任何类型的文件，包括照片、视频、PDF 和压缩包。文件保持原始质量。",
   "home.faq.q8": "发送时可以切换到其他应用吗？",

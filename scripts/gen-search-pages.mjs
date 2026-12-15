@@ -19,7 +19,7 @@ const shell = fs.readFileSync('public/guides/how-to-transfer-files-between-devic
 const shellFooter = shell.match(/<footer class="footer-rich">[\s\S]*?<\/footer>/)?.[0];
 if (!shellFooter) throw new Error('guide shell footer not found');
 
-const privacy = 'Live transfers are encrypted in transit. ShareTexts sends directly when it can; otherwise it passes encrypted data through its servers and can temporarily hold parts of a transfer for reconnecting devices. The service has the room secret and could read routed data. Save received files you want to keep.';
+const privacy = 'Live transfers are end-to-end encrypted: the room key is created on the devices and never reaches the server. ShareTexts sends directly when it can; otherwise the relay forwards ciphertext it cannot read and can temporarily hold encrypted parts of a transfer for reconnecting devices. Save received files you want to keep.';
 const REVIEWED_ISO = '2026-12-12';
 const REVIEWED_LABEL = '12 December 2026';
 
@@ -153,7 +153,7 @@ const PAGES = [
       ['Does Quick Share work on a Mac?', 'Sometimes. Quick Share can send to a Mac from supported Android phones when both devices are nearby. Set Apple device sharing to “Everyone for 10 minutes” on the Mac. macOS does not include a general Quick Share receiver, and unsupported Android phones cannot use that path.'],
       ['Can the Mac send something back?', 'Yes. After the room connects, either device can send text, links, photos, videos, or files from the same composer.'],
       ['Do the devices need the same network?', 'No. They need internet access, but they do not need to share Wi-Fi.'],
-      ['Is the file uploaded to a cloud drive first?', 'No cloud-drive upload step is required. Live rooms are temporary and encrypted in transit; encrypted traffic uses the relay when a direct connection is not possible.'],
+      ['Is the file uploaded to a cloud drive first?', 'No cloud-drive upload step is required. Live rooms are temporary and end-to-end encrypted; encrypted traffic uses the blind relay when a direct connection is not possible.'],
     ],
     related: [['/android-to-linux', 'Android to Linux'], ['/android-to-iphone', 'Android to iPhone'], ['/phone-to-laptop-without-cable', 'Phone to laptop without a cable'], ['/browser-sharing', 'Browser sharing compared'], ['/guides/compare-quick-share.html', 'Compare Quick Share']],
   },
@@ -239,7 +239,7 @@ const PAGES = [
       ['Why copying text across devices is awkward', `Apple's universal clipboard does not reach Windows or Linux. Android clipboard sharing depends on the devices and accounts involved. Email, chat, and cloud notes work, but they leave threads, require sign-in, and turn a ten-second copy job into a search later.`],
       ['Use the right kind of delivery', `Use a live room when both devices are open now. Use a Temporary Space when someone should open the text later; that content is stored on the server until closure or expiry. Use Hop when your own linked devices should collect browser-encrypted text after coming back online. Saved Items are only local copies in one browser.`],
       ['What the live room is good for', `Links, addresses, one-time codes you are allowed to move, commands, configuration snippets, paragraphs, error messages, and drafts can use the same composer. The receiving device can copy the exact text instead of relying on a screenshot or retyping it.`],
-      ['Be careful with secrets', `A room code, QR code, or link is an invitation. Share it only with the intended device or person. Live transfers are encrypted in transit, but ShareTexts has the room secret and could read routed data when the encrypted relay path is used. Do not treat the service as a password manager or zero-knowledge secret store.`],
+      ['Be careful with secrets', `A room code, QR code, or link is an invitation. Share it only with the intended device or person. Live transfers are end-to-end encrypted — keys never reach the server — but anyone holding the invitation can join while it is valid. Do not treat the service as a password manager or zero-knowledge secret store.`],
     ],
     compareTitle: 'Ways to move text between phone and laptop',
     compareHeaders: ['Method', 'Where the text waits', 'Best use'],
@@ -277,7 +277,7 @@ const PAGES = [
       ['What changed around Snapdrop', `Snapdrop began as a browser page for local device-to-device sharing. Its official repository says the project was acquired by LimeWire and that the classic code remains available for self-hosting. The current Snapdrop and ShareDrop pages describe direct transfer and optional LimeWire links as separate paths.`],
       ['The closest Snapdrop-style alternative', `PairDrop is the clearest successor for people who want the familiar same-network radar, open-source code, self-hosting, temporary public rooms, or persistent device pairing. If those are your requirements, choose PairDrop rather than ShareTexts.`],
       ['Where ShareTexts is different', `ShareTexts is not a clone of the classic radar page. It uses time-bounded Nearby visibility, six-digit codes, QR codes, and room links for live transfers. It also covers text and links, server-backed Temporary Spaces for later access, and Hop for encrypted items waiting on your own linked devices.`],
-      ['The honest network trade-off', `Snapdrop's current pages say a blocked direct transfer is not silently relayed. PairDrop documents direct WebRTC and TURN fallback in some network situations. ShareTexts chooses availability: when a direct connection is impossible, encrypted data can pass through its servers. The service has the room secret and could read routed data.`],
+      ['The honest network trade-off', `Snapdrop's current pages say a blocked direct transfer is not silently relayed. PairDrop documents direct WebRTC and TURN fallback in some network situations. ShareTexts chooses availability: when a direct connection is impossible, data passes through its relay — end-to-end encrypted, so the relay forwards ciphertext it cannot read.`],
     ],
     compareTitle: 'Snapdrop, ShareDrop, PairDrop, and ShareTexts side by side',
     compareHeaders: ['Question', 'Snapdrop / ShareDrop', 'PairDrop', 'ShareTexts'],
@@ -285,7 +285,7 @@ const PAGES = [
       ['Browser use without an account', 'Yes, for direct transfer; optional links are provided through LimeWire', 'Yes, on the public instance or a self-hosted instance', 'Yes; open the site and pair with a code, QR code, link, or Nearby'],
       ['Same-network discovery', 'Automatic discovery is central to the current product', 'Automatic local discovery is central', 'Nearby starts for 10 minutes when ShareTexts is open outside a room, unless turned off; it is same-network only and codes always remain available'],
       ['Across different networks', 'Current pages describe linked devices and optional stored links', 'Temporary public rooms and persistent pairing can cross networks', 'Room codes, QR codes, and links work across networks when both devices are online'],
-      ['If direct connection fails', 'Current pages say the transfer is not silently relayed', 'The documentation describes TURN fallback for some paired/NAT situations', 'Encrypted data can use the relay; the service has the room secret and could read routed data'],
+      ['If direct connection fails', 'Current pages say the transfer is not silently relayed', 'The documentation describes TURN fallback for some paired/NAT situations', 'End-to-end encrypted relay fallback; the server never holds the room key'],
       ['Large file handling', 'Their pages guide about 500 MB to a phone and a few GB to a computer, with the file held in browser memory', 'Not documented in the pages reviewed for this comparison', 'Received files stream to browser-managed disk storage where the browser supports it, so gigabyte-sized transfers do not depend on the memory ceiling browser-held transfers hit'],
       ['When the connection drops', 'Not documented in the pages reviewed for this comparison', 'Not documented in the pages reviewed for this comparison', 'Waits for the dropped device and resumes from the bytes that already arrived instead of starting over'],
       ['Text and links', 'Primarily presented around files', 'Supports messages as well as files', 'Text, links, photos, videos, audio, and files share one composer'],

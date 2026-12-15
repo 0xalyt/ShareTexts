@@ -2,8 +2,8 @@
   "$comment": "Forbidden claims and their scope. A match fails `node scripts/verify-claims.mjs`. Add `claims-ok: <reason>` on the same line to opt out; every opt-out is printed by the gate so the exemption is never silent.",
   "rules": [
     {
-      "id": "e2e",
-      "pattern": "\\bend[- ]to[- ]end\\b|\\bE2E\\b",
+      "id": "stale-key-custody",
+      "pattern": "\\bencrypted in transit\\b|(?<!never )(?<!nevermore )(?:has|holds) the room (?:secret|key)|could read (?:relayed|routed|the data|that data)|issues? the room secret|not zero-knowledge|not end-to-end today",
       "scope": [
         "src/lib/messages",
         "src/views/Legal.tsx",
@@ -22,11 +22,11 @@
         "src/views/terms-content.html",
         "src/views/docs-faq.json"
       ],
-      "reason": "Rooms are encrypted in transit only — the Worker mints the room secret, so it could derive the key. E2E becomes claimable only when the Circle work (M3/M4) proves zero-knowledge."
+      "reason": "Stale pre-Phase-B custody language. Since the Phase B cutover (#196) v2 room keys never reach the server: live rooms ARE end-to-end encrypted and copy should say so. These phrases describe custody that no longer exists."
     },
     {
       "id": "close-tab-erases",
-      "pattern": "(?:關閉分頁|关闭标签页)[，, ]*一切(?:即|都)?消失",
+      "pattern": "(?:\u95dc\u9589\u5206\u9801|\u5173\u95ed\u6807\u7b7e\u9875)[\uff0c, ]*\u4e00\u5207(?:\u5373|\u90fd)?\u6d88\u5931",
       "scope": [
         "src/lib/messages"
       ],

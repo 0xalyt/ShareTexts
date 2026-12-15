@@ -22,7 +22,7 @@ is the fact inventory; that document is the discipline.
 | **Transport** | Move bytes between peers | socket.io WebSocket signaling (`server.ts`, `src/lib/socket.ts`) + WebRTC data channel (`src/lib/webrtc.ts`); encrypted relay fallback when no direct route exists |
 | **Session** | Create/join/expire rooms | Rooms keyed by UUID; paired with a 6-digit TOTP code; rooms idle-expire after 5h (`ROOM_TTL`, `worker/src/room.ts`), and a Stay Connected room stays re-enterable for up to 30 idle days with both seats empty (`STAY_EMPTY_MS`); cleanup every 60s |
 | **Identity** | Who is in the room | The room `secret` (issued by the server after a successful join) is the only credential; device names are cosmetic only |
-| **Encryption** | Keep content private | Encrypted in transit: peers derive an AES-GCM key from the room secret via WebCrypto (`src/lib/crypto.ts`). This is **not** end-to-end today — the Worker mints that secret (`worker/src/room.ts`), so it could derive the key. Do not claim E2E for rooms. |
+| **Encryption** | Keep content private | End-to-end encrypted for v2 rooms: peers derive an AES-GCM key from the content secret via WebCrypto (`src/lib/crypto.ts`), and the content secret is created on the creator device and brokered peer-to-peer — the Worker never holds it (`worker/src/room.ts` rejects any create that carries one). Legacy v1 rooms use a server-issued secret while they age out — do not claim E2E for those. |
 | **Transfer** | Reliable chunked delivery | Chunked envelope ordered by `transferId`/`sequence`; files use a compact binary variant; relay mirrors chunks when the data channel is down |
 | **Object type** | What is being moved | Typed objects with metadata (`src/lib/protocol.ts`) |
 
@@ -43,9 +43,18 @@ valid — that is the instant-join product contract — but enrolment no longer
 discloses one reusable master credential.
 
 For v2, `/s/<8-hex>` resolution is discovery-only and returns no secret; the
-enrolment secret belongs in the URL fragment. Rooms remain encrypted in
-transit, not end-to-end encrypted: the Cloudflare room service still holds
-the content secret in this compatibility phase and can read relayed content.
+enrolment secret belongs in the URL fragment. Since the Phase B cutover the
+content secret never reaches the service at all: the creator device mints it,
+the worker rejects any create carrying it, no ack serves it, and joining
+devices receive it wrapped peer-to-peer (ECDH P-256 → HKDF → AES-GCM, signed
+by the wrapping member against the joiner key it was wrapped to). v2 rooms
+are end-to-end encrypted: the relay forwards ciphertext it cannot read. The
+honest remainders are exactly these: the pairing seed stays server-side for
+TOTP verification (authentication only — it cannot derive content keys), the
+relay sees pairing codes in flight, public key halves, timing and volume
+metadata, and rooms created before the cutover age out on v1 terms within
+30 days. `scripts/verify-relay-blindness.mjs` is the gate that keeps this
+paragraph true.
 
 ## Object model
 
@@ -178,8 +187,9 @@ sender therefore leaves that copy honestly unconfirmed rather than inventing
 The local outbox is bounded (count and byte caps) with a seven-day local
 backstop; closing or expiring the room sweeps it sooner. Overflow refuses the
 new send with a terminal local failure — it never silently evicts an
-unacknowledged older message. This is local reliability metadata, not a
-server message history and not end-to-end encryption.
+unacknowledged older message. This is local reliability metadata — no server
+message history, and no encryption of its own beyond the room’s end-to-end
+layer.
 
 ## Peer-to-peer history sync (v1)
 
@@ -293,8 +303,9 @@ more than its own browser would survive a reload with. History never blocks
 live traffic: before every batch the sender yields while the reliable-text
 outbox for that recipient is non-empty, so real-time content always goes
 first and history fills the gaps. This is peer-to-peer exchange of local
-copies inside the encrypted room — not a server history, not end-to-end
-encryption, and no new retention anywhere.
+copies inside the encrypted room — not a server history, no new
+encryption layer beyond the room’s existing end-to-end encryption, and no new
+retention anywhere.
 
 ## Ephemeral control frames: typing
 
@@ -536,8 +547,9 @@ that participant's gap prefix (capped at 200 frames per participant, oldest
 dropped first) and flushes the prefix in sequence order when the participant
 resumes. Clients keep a rolling dedupe window of relay sequence numbers.
 This is temporary store-and-forward ciphertext plus routing metadata inside
-the room's authoritative lifetime — not plaintext message history, not a
-separate retention promise, and not end-to-end encryption.
+the room's authoritative lifetime — not plaintext message history and not a
+separate retention promise; the frames stay end-to-end encrypted ciphertext
+the relay cannot read.
 
 ### Link discipline
 

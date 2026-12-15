@@ -55,10 +55,18 @@ it. A legacy fallback can still mint one server-side. Either way, the service
 possesses the secret.
 
 Direct WebRTC payloads do not pass through the Worker. Relayed payloads are
-browser-produced AES-GCM ciphertext, but the server can derive the same key. The
-implementation forwards ciphertext and does not intentionally read or log plaintext,
-but a compromised or dishonest server could decrypt relayed room content in theory.
-Rooms are encrypted in transit, not end-to-end encrypted.
+browser-produced AES-GCM ciphertext. Since the Phase B custody cutover, v2 room
+content keys never reach the server: the creator device mints the content secret,
+the Worker rejects any enrolment that carries it, and joiners receive it wrapped
+peer-to-peer (ECDH P-256, wraps signed by the wrapping member against the joiner
+key — relay substitution of the key exchange fails verification).
+A compromised or dishonest server can withhold or delay service but cannot decrypt
+relayed v2 room content. v2 rooms are end-to-end encrypted;
+`scripts/verify-relay-blindness.mjs` proves wire frames and worker durable storage
+carry no key material. The honest remainder: the pairing seed stays server-side
+for TOTP verification — it proves membership and cannot derive content keys.
+Rooms created before the cutover age out on v1 terms (server-issued keys) within
+30 days.
 
 The server can read room ids, roster metadata, signaling messages, rates, sizes,
 timings and ciphertext. Offline/Stay Connected relay frames may be held in DO

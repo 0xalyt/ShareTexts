@@ -195,7 +195,7 @@ function TroubleshootingSection() {
 function PrivacySection() {
   return <Chapter title="Know where your content stays" intro="Encryption and storage are different questions. Choose the sharing mode that fits what you are sending.">
     <h3>Live rooms: share while both devices are open</h3>
-    <p>Transfers are encrypted while they travel. When devices cannot connect directly, ShareTexts passes the encrypted data between them and may hold parts briefly while a device reconnects. The service has the room secret and could read data it passes along. It does not keep a room history you can open later.</p>
+    <p>Transfers are end-to-end encrypted: the room key is created on your devices and never reaches the server. When devices cannot connect directly, the relay forwards ciphertext it cannot read and may hold encrypted parts briefly while a device reconnects. It does not keep a room history you can open later.</p>
     <h3>Temporary Spaces: stored for later</h3>
     <p>Space content is stored on the server for the chosen lifetime, from 6 hours to 30 days, or until the creator closes it. Anyone with a working space code or link can join. Closure ends access; deletion runs afterward.</p>
     <h3>Hop: items wait for linked devices</h3>

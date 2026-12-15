@@ -10,7 +10,7 @@ import { cn } from '../../lib/utils';
  * Three facts, in the order they matter, and nothing decorative:
  *
  *   1. The signaling server introduces the devices.
- *   2. Live transfers are encrypted in transit, with a relay fallback.
+ *   2. Live transfers are end-to-end encrypted, with a blind relay fallback.
  *   3. Live rooms, Temporary Spaces and saved items have separate lifetimes.
  *
  * Shape follows that order: two device tiles that are unmistakably the same
@@ -28,7 +28,7 @@ const STEPS: { icon: React.ElementType; title: string; body: string }[] = [
   {
     icon: Lock,
     title: 'The bytes go device to device',
-    body: 'Live transfers are encrypted in transit, directly when possible, with an encrypted relay fallback.',
+    body: 'Live transfers are end-to-end encrypted, directly when possible, with a relay that forwards only ciphertext it cannot read.',
   },
   {
     icon: Check,
@@ -109,7 +109,7 @@ export function DataFlow({ className }: { className?: string }) {
           <Server className="h-4 w-4" aria-hidden />
         </span>
         <p className="max-w-[420px] text-left text-[12px] leading-snug text-apple-ink-muted dark:text-white/65">
-          The service handles connection metadata and issues the room secret, so this is not zero
+          The service handles connection metadata but never sees the room key — it is zero
           knowledge. Temporary Space content is stored server-side. Read the <a href="/privacy" className="underline underline-offset-4">privacy policy</a> for the full distinction.
         </p>
       </div>

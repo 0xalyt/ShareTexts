@@ -19,7 +19,7 @@ Free skills are installed in `.claude/skills/` (licences and sources in `.claude
 - Animate only `transform` and `opacity`; interruptible motion uses springs; tokens from `src/lib/motion/tokens.ts`.
 - Everything works the same with `prefers-reduced-motion: reduce`: motion is replaced, information is kept.
 - New copy goes in `src/lib/messages/en.ts` and every other locale file. Plain words, no filler.
-- Privacy wording follows `PROTOCOL.md`: never write "end-to-end encrypted", "nothing is stored" or similar. Rooms are encrypted in transit; Temporary Spaces keep content on the server for up to 30 days.
+- Privacy wording follows `PROTOCOL.md`: since the Phase B cutover, live rooms ARE end-to-end encrypted (keys never reach the server — `scripts/verify-relay-blindness.mjs` is the proof) and copy should say exactly that. The honest distinctions that must survive every edit: Temporary Spaces keep readable content on the server for up to 30 days — never imply Spaces are end-to-end encrypted; the pairing seed stays server-side for code verification (authentication only). Never write "nothing is stored" or similar.
 - Prefer existing components and libraries over new code or new dependencies.
 
 ## Checks before done
