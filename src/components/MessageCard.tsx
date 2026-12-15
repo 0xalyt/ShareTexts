@@ -16,6 +16,8 @@ import { formatSpeed, formatEta, transferSpeedLegs, combinedTransferSpeed } from
 import { renderRichText } from '../lib/richText';
 import { messageState, isFailed, ITEM_STATE_LABEL, type ItemState } from '../lib/itemState';
 import { MessageActions } from './MessageActions';
+import { SwipeableRow, type SwipeAction } from './chat/SwipeableRow';
+import { useLongPress } from './chat/useLongPress';
 import { MessageEditor } from './MessageEditor';
 import { CodeBubble } from './CodeBubble';
 import { detectCode } from '../lib/codeDetect';
@@ -27,7 +29,7 @@ import {
   Image as ImageIcon, Play, Pause, RefreshCw,
   CircleAlert as AlertCircle, ChevronDown, ChevronUp,
   Share2, ShieldCheck, Terminal, ZoomIn, Ellipsis,
-  Link as Link2, Bookmark, ArrowUpRight, Reply,
+  Link as Link2, Bookmark, ArrowUpRight, Reply, Trash2,
 } from 'lucide-react';
 import { hapticTick } from '../lib/haptics';
 import { EmojiReaction } from './spaceui/EmojiReaction';
@@ -285,38 +287,6 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
 /** Which side the palette hangs from — our own bubbles sit right, so the
  *  palette anchors right; the partner's anchor left, like their bubble. */
 const isMeSide = (msg: ChatMessage) => msg.sender === 'me';
-
-/** Long-press detector shared by both render paths: 500ms hold (touch or
- *  mouse) fires onLongPressStart once; any move >8px cancels (a scroll, not
- *  a hold). The click right after a long-press is swallowed so it can't
- *  trigger whatever the tap would have (viewer open, etc.). */
-function useLongPress(onLongPress?: (id: string) => void, id?: string) {
-  const timerRef = useRef<number | null>(null);
-  const firedRef = useRef(false);
-  const startRef = useRef<{ x: number; y: number } | null>(null);
-  const clear = () => {
-    if (timerRef.current !== null) { clearTimeout(timerRef.current); timerRef.current = null; }
-    startRef.current = null;
-  };
-  const onPointerDown = (e: React.PointerEvent) => {
-    if (!onLongPress || id === undefined) return;
-    firedRef.current = false;
-    startRef.current = { x: e.clientX, y: e.clientY };
-    timerRef.current = window.setTimeout(() => {
-      firedRef.current = true;
-      onLongPress(id);
-    }, 500);
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    if (timerRef.current === null || !startRef.current) return;
-    if (Math.hypot(e.clientX - startRef.current.x, e.clientY - startRef.current.y) > 8) clear();
-  };
-  const onPointerUp = () => clear();
-  const onClickCapture = (e: React.MouseEvent) => {
-    if (firedRef.current) { e.preventDefault(); e.stopPropagation(); firedRef.current = false; }
-  };
-  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: clear, onDragStart: clear, onClickCapture };
-}
 
 /** Human short format from a MIME type, for the "Original · …" metadata chip. */
 function shortFormat(mime?: string): string {
@@ -606,6 +576,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         const text = await (await fetch(a.url!)).text();
         await navigator.clipboard.writeText(text);
         setCopied(true);
+        announce(t('action.copied'));
         setTimeout(() => setCopied(false), 2000);
         return;
       } catch {
@@ -622,6 +593,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       if (png && ClipboardItemCtor && navigator.clipboard?.write) {
         await navigator.clipboard.write([new ClipboardItemCtor({ 'image/png': png })]);
         setCopied(true);
+        announce(t('action.copied'));
         setTimeout(() => setCopied(false), 2000);
         return;
       }
@@ -630,6 +602,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     }
     await handleCopy(a.name);
   };
+  const announce = (text: string) => {
+    window.dispatchEvent(new CustomEvent('sharetexts:announce', { detail: text }));
+  };
   const handleDownload = (url: string, filename: string) => {
     const safeName = sanitizeFilename(filename);
     const link = document.createElement('a');
@@ -637,6 +612,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     link.download = safeName;
     document.body.appendChild(link);
     setSaved(true);
+    announce(t('action.saved'));
     setTimeout(() => setSaved(false), 2000);
     link.click();
     document.body.removeChild(link);
@@ -777,10 +753,32 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // Psychology: messages from me feel "sent" (blue, right-aligned, tight),
   // messages from partner feel "received" (white, left-aligned, warm).
   // Grouping reduces visual noise: consecutive same-sender messages cluster
+  // Swipe actions (touch rows): the SAME handlers the overflow menu dispatches.
+  // Gesture position never equals business state — the revealed buttons are
+  // plain buttons whose taps are the confirmation. Text rows offer Copy on the
+  // start side; transfer rows offer Download when the bytes are actually in
+  // hand (no url, no false promise). Delete is always the end side.
+  const swipeStart: SwipeAction | undefined = !a
+    ? { icon: <Copy size={18} />, label: t('action.copy'), onAction: () => { void handleCopy(msg.text); }, testId: 'swipe-copy' }
+    : a.url
+      ? { icon: <Download size={18} />, label: t('action.download'), onAction: () => handleDownload(a.url as string, a.name), testId: 'swipe-save' }
+      : undefined;
+  // Deleting is invisible once the row unmounts — a row-local live region
+  // dies with it. The room owns a persistent polite announcer; the event is
+  // the bridge. Same announcement whichever surface deletes (swipe, menu).
+  const deleteWithAnnouncement = () => {
+    deleteLocalMessage(msg.id);
+    window.dispatchEvent(new CustomEvent('sharetexts:announce', { detail: t('action.deleted') }));
+  };
+  const swipeEnd: SwipeAction = {
+    icon: <Trash2 size={18} />, label: t('action.delete'), tone: 'destructive',
+    onAction: deleteWithAnnouncement, testId: 'swipe-delete',
+  };
   // with tighter spacing and softer corners, like a chat thread.
   if (!a) {
     return (
       <MessageRowTabContext.Provider value={innerTab}>
+    <SwipeableRow start={swipeStart} end={swipeEnd} enabled={!selectMode}>
       <div
         data-message-row={msg.id}
         data-latest-message={isLatest || undefined}
@@ -816,7 +814,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             ? () => { void navigator.share({ text: msg.text }).catch(() => {}); }
             : undefined}
           onSelect={() => onLongPressStart?.(msg.id)}
-          onDelete={() => deleteLocalMessage(msg.id)}
+          onDelete={deleteWithAnnouncement}
           align={isMe ? 'right' : 'left'}
           canDelete
         />
@@ -1025,6 +1023,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         {receipt}
         </div>
       </div>
+      </SwipeableRow>
       </MessageRowTabContext.Provider>
     );
   }
@@ -1066,6 +1065,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   const saveToPhotos = savesPhotos && isImage && fileSharePlan.shareable && fileSharePlan.file !== null;
   return (
     <MessageRowTabContext.Provider value={innerTab}>
+    <SwipeableRow start={swipeStart} end={swipeEnd} enabled={!selectMode}>
     <div
       data-message-row={msg.id}
       data-transfer-message={msg.id}
@@ -1093,7 +1093,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         onSave={a.url ? () => handleDownload(a.url as string, a.name) : undefined}
         onShare={fileSharePlan.shareable ? () => { void handleShare(); } : undefined}
         onSelect={() => onLongPressStart?.(msg.id)}
-        onDelete={() => deleteLocalMessage(msg.id)}
+        onDelete={deleteWithAnnouncement}
         align={isMe ? 'right' : 'left'}
         canDelete
       />
@@ -1413,7 +1413,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         )}
       </div>
     </div>
-    </MessageRowTabContext.Provider>
+    </SwipeableRow>
+      </MessageRowTabContext.Provider>
   );
 };
 
@@ -1638,6 +1639,16 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   const keyboardHelpId = useId();
   const [scale, setScale] = useState(1);
   const [pos, setPos] = useState({ x: 0, y: 0 });
+  // Swipe-to-dismiss: only when unzoomed (a zoomed photo owns drags for
+  // panning). Horizontal intent must dominate — accidental vertical movement
+  // never dismisses. The drag is 1:1; the release decides. Under reduced
+  // motion there is no drag interpolation at all — Close/Escape remain.
+  const [dismissX, setDismissX] = useState(0);
+  const dismiss = useRef<{ startX: number; startY: number; active: boolean; decided: boolean }>({ startX: 0, startY: 0, active: false, decided: false });
+  const [reducedMotion] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false);
   const scaleRef = useRef(1);
   const onCloseRef = useRef(onClose);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -1689,6 +1700,9 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (scaleRef.current === 1 && !reducedMotion) {
+      dismiss.current = { startX: e.clientX, startY: e.clientY, active: true, decided: false };
+    }
     const now = Date.now();
     if (now - lastTap.current < 300) {
       // Double tap — toggle zoom
@@ -1707,7 +1721,21 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1 && scale > 1) {
       setPos(pp => ({ x: pp.x + dx, y: pp.y + dy }));
+    } else if (pointers.current.size === 1 && scale === 1 && dismiss.current.active) {
+      // Unzoomed: a horizontal-dominant drag is a dismiss-in-progress, not a
+      // pan. Vertical-dominant movement is never armed — scrolling the page
+      // behind or a sloppy finger must not throw the photo away.
+      const totalX = e.clientX - dismiss.current.startX;
+      const totalY = e.clientY - dismiss.current.startY;
+      if (!dismiss.current.decided) {
+        if (Math.abs(totalX) < 8 && Math.abs(totalY) < 8) return;
+        if (Math.abs(totalY) > Math.abs(totalX)) { dismiss.current.active = false; return; }
+        dismiss.current.decided = true;
+      }
+      setDismissX(totalX);
     } else if (pointers.current.size === 2) {
+      dismiss.current.active = false;
+      setDismissX(0);
       const [a, b] = [...pointers.current.values()];
       const dist = Math.hypot(a.x - b.x, a.y - b.y);
       const prev = pinchDist.current ?? dist;
@@ -1718,6 +1746,16 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
     if (pointers.current.size < 2) pinchDist.current = null;
+    if (pointers.current.size === 0 && dismiss.current.active) {
+      const travel = e.clientX - dismiss.current.startX;
+      const wasDecided = dismiss.current.decided;
+      dismiss.current.active = false;
+      if (wasDecided && Math.abs(travel) >= 100) {
+        onCloseRef.current();
+        return;
+      }
+      if (wasDecided) setDismissX(0);
+    }
   };
   // Fixed overlays must escape the row's content-visibility paint containment
   // and arrival transform, just like MessageActions does.
@@ -1727,16 +1765,21 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 bg-black/92 flex items-center justify-center"
+      className="fixed inset-0 z-50 flex items-center justify-center"
       onPointerDown={(e) => { e.stopPropagation(); onClose(); }}
       role="dialog"
       aria-modal="true"
       aria-label={t('viewer.title', { name })}
       aria-describedby={keyboardHelpId}
     >
+      <div
+        aria-hidden
+        className="absolute inset-0 bg-black"
+        style={{ opacity: 0.92 * Math.max(0, 1 - Math.abs(dismissX) / 260), transition: dismiss.current.active ? 'none' : 'opacity 0.25s ease' }}
+      />
       <span id={keyboardHelpId} className="sr-only">{t('viewer.keyboardHint')}</span>
       <div
-        className="max-w-full max-h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
+        className="relative max-w-full max-h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
         onPointerDown={(e) => { e.stopPropagation(); onPointerDown(e); }}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => { e.stopPropagation(); onPointerUp(e); }}
@@ -1748,7 +1791,12 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
           alt={name}
           draggable={false}
           className="max-h-[92vh] max-w-[95vw] object-contain select-none"
-          style={{ transform: `translate(${pos.x}px, ${pos.y}px) scale(${scale})`, transition: scale === 1 ? 'transform 0.25s ease' : 'none' }}
+          style={{
+            transform: `translate(${pos.x + dismissX}px, ${pos.y}px) scale(${scale})`,
+            // 1:1 while the finger is down; the transition only exists for
+            // the snap-back after release.
+            transition: dismiss.current.active ? 'none' : 'transform 0.25s ease',
+          }}
         />
       </div>
       <button

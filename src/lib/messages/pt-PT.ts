@@ -266,6 +266,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
 
   // actions
   'action.save': 'Guardar',
+  'action.delete': 'Eliminar',
+  'action.deleted': 'Eliminado',
   'action.download': 'Transferir',
   'action.copy': 'Copiar',
   'action.share': 'Partilhar',

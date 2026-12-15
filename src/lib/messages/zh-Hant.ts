@@ -318,6 +318,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
 
   // actions
   'action.save': '儲存',
+  'action.delete': '刪除',
+  'action.deleted': '已刪除',
   'action.download': '下載',
   'action.copy': '複製',
   'action.share': '分享',

@@ -521,6 +521,8 @@ const pt: Dict = {
   'action.copy': 'Copiar',
   'action.share': 'Compartilhar',
   'action.save': 'Salvar',
+  'action.delete': 'Excluir',
+  'action.deleted': 'Excluído',
   'action.download': 'Baixar',
   'action.copied': 'Copiado',
   'action.shared': 'Compartilhado',

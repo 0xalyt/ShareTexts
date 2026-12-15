@@ -521,6 +521,8 @@ const fr: Dict = {
   'action.copy': 'Copier',
   'action.share': 'Partager',
   'action.save': 'Enregistrer',
+  'action.delete': 'Supprimer',
+  'action.deleted': 'Supprimé',
   'action.download': 'Télécharger',
   'action.copied': 'Copié',
   'action.shared': 'Partagé',
