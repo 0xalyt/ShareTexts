@@ -29,6 +29,8 @@ const DIRECT_UPLOAD_MAX = Number(spaceSource.match(/DIRECT_UPLOAD_MAX\s*=\s*(\d+
 const SPACE_CHUNK_BYTES = Number(spaceSource.match(/SPACE_CHUNK_BYTES\s*=\s*(\d+)\s*\*\s*1024\s*\*\s*1024/)?.[1] ?? 1) * 1024 * 1024;
 const limitSource = readFileSync(path.join(root, 'worker', 'src', 'limits.ts'), 'utf8');
 const bytesPerOwner = Number(limitSource.match(/bytesPerOwner:\s*(\d+)\s*\*\s*1024\s*\*\s*1024/)?.[1] ?? 512) * 1024 * 1024;
+const bytesPerIpRolling = Number(limitSource.match(/bytesPerIpRolling:\s*(\d+)\s*\*\s*1024\s*\*\s*1024\s*\*\s*1024/)?.[1] ?? 4) * 1024 * 1024 * 1024;
+const tenantCircleIntakeRolling = Number(limitSource.match(/tenantCircleIntakeRolling:\s*(\d+)\s*\*\s*1024\s*\*\s*1024\s*\*\s*1024/)?.[1] ?? 50) * 1024 * 1024 * 1024;
 const idleMs = Number(limitSource.match(/idleMs:\s*(\d+)\s*\*\s*24\s*\*\s*60\s*\*\s*60\s*\*\s*1000/)?.[1] ?? 35) * 24 * 60 * 60 * 1000;
 
 try {
@@ -1713,6 +1715,75 @@ try {
       method: 'POST', body: JSON.stringify({ ipHash, day: dayNow }),
     })));
     check('the headerless write charges nothing', readBack2.body?.bytes === 4096, `bytes=${readBack2.body?.bytes}`);
+    // ── Sybil enforcement: the per-IP rolling budget refuses beyond the ceiling ──
+    {
+      // Fill the hot ip to just under the ceiling with pure-ledger arithmetic —
+      // the ceiling is GiBs, so real bytes cannot fill it inside a test.
+      const hotIp = 'f'.repeat(64);
+      await parse(await registry.fetch(new Request('https://internal/circle-ip/charge', {
+        method: 'POST', body: JSON.stringify({ ipHash: hotIp, bytes: bytesPerIpRolling - 1024, day: dayNow }),
+      })));
+      const itemHot = crypto.randomUUID();
+      const hotHeaders = {
+        ...(await signRequest(owner2, circleSetup.id, 'PUT', `/item/${itemHot}/chunk/0`, payload)),
+        'content-type': 'application/octet-stream',
+        'x-st-chunks': '1', 'x-st-epoch': '1', 'x-st-size': String(payload.byteLength),
+        'x-st-circle-ip': hotIp,
+      };
+      const hotPut = await parse(await circleSetup.circle.fetch(new Request(`https://internal/circle/${circleSetup.id}/item/${itemHot}/chunk/0`, {
+        method: 'PUT', headers: hotHeaders, body: payload,
+      })));
+      check('an ip past its rolling byte budget is refused with IP_BYTE_CAP',
+        hotPut.status === 413 && hotPut.body?.error === 'IP_BYTE_CAP',
+        `status ${hotPut.status} error ${hotPut.body?.error}`);
+      // The refusal must be the ip budget, not the write: a fresh ip accepts
+      // the same bytes. (Tenant intake is still far under its ceiling here.)
+      const coolIp = '0'.repeat(64);
+      const itemCool = crypto.randomUUID();
+      const coolHeaders = {
+        ...(await signRequest(owner2, circleSetup.id, 'PUT', `/item/${itemCool}/chunk/0`, payload)),
+        'content-type': 'application/octet-stream',
+        'x-st-chunks': '1', 'x-st-epoch': '1', 'x-st-size': String(payload.byteLength),
+        'x-st-circle-ip': coolIp,
+      };
+      const coolPut = await parse(await circleSetup.circle.fetch(new Request(`https://internal/circle/${circleSetup.id}/item/${itemCool}/chunk/0`, {
+        method: 'PUT', headers: coolHeaders, body: payload,
+      })));
+      check('a fresh ip is unaffected by the hot ip refusal', coolPut.status === 200, `status ${coolPut.status}`);
+    }
+
+    // ── Tenant intake circuit breaker: distributed botnet backstop ──
+    {
+      // Charge tenant intake to just under the ceiling through an unrelated
+      // ip; the meters ride one transaction, so the tenant row fills too.
+      const botnetIp = '1'.repeat(64);
+      await parse(await registry.fetch(new Request('https://internal/circle-ip/charge', {
+        method: 'POST', body: JSON.stringify({ ipHash: botnetIp, bytes: tenantCircleIntakeRolling - 1024, day: dayNow }),
+      })));
+      const tenantRead = await parse(await registry.fetch(new Request('https://internal/circle-ip/read', {
+        method: 'POST', body: JSON.stringify({ ipHash: '2'.repeat(64), day: dayNow }),
+      })));
+      check('the read reports tenant-wide intake beside the per-ip meter',
+        typeof tenantRead.body?.tenantBytes === 'number' && tenantRead.body.tenantBytes >= tenantCircleIntakeRolling - 1024,
+        `tenantBytes=${tenantRead.body?.tenantBytes}`);
+      // A COMPLETELY fresh ip must still be refused: the tenant ceiling is
+      // not about any address. This is the property per-ip caps cannot give.
+      const freshIp = '3'.repeat(64);
+      const itemT = crypto.randomUUID();
+      const tHeaders = {
+        ...(await signRequest(owner2, circleSetup.id, 'PUT', `/item/${itemT}/chunk/0`, payload)),
+        'content-type': 'application/octet-stream',
+        'x-st-chunks': '1', 'x-st-epoch': '1', 'x-st-size': String(payload.byteLength),
+        'x-st-circle-ip': freshIp,
+      };
+      const tPut = await parse(await circleSetup.circle.fetch(new Request(`https://internal/circle/${circleSetup.id}/item/${itemT}/chunk/0`, {
+        method: 'PUT', headers: tHeaders, body: payload,
+      })));
+      check('the tenant ceiling refuses even a never-seen ip',
+        tPut.status === 413 && tPut.body?.error === 'TENANT_BYTE_CAP',
+        `status ${tPut.status} error ${tPut.body?.error}`);
+    }
+
     // The edge forwards a keyed hash, never the raw IP, on circle traffic.
     const indexSrc = readFileSync(path.join(root, 'worker', 'src', 'index.ts'), 'utf8');
     check('the edge computes a keyed ip hash for circle traffic',

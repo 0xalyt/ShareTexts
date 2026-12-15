@@ -40,6 +40,24 @@ export const CIRCLE_LIMITS = {
    *  circles do not count until bytes arrive — creation is not proof of key
    *  ownership, but uploading through membership is. */
   circlesPerOwner: 4,
+  /** Gross accepted circle-upload bytes per IP-hash across the rolling
+   *  today+yesterday window — the Sybil amplifier killer. Keyed quota
+   *  identities are free to mint (a fresh P-256 key is a fresh owner), so
+   *  the scarce boundary must be something the attacker cannot multiply:
+   *  distinct network egress. 4 GiB per rolling window is generous for
+   *  personal sync (eight 500 MiB videos a day) and cuts the worst-case
+   *  per-IP amplification from ~360 GiB/day to 4. Carrier-grade NAT sharing
+   *  is the honest cost: legitimately affected users wait for the window
+   *  to roll, never lose data they already hold. */
+  bytesPerIpRolling: 4 * 1024 * 1024 * 1024,
+  /** Tenant-wide circle-upload intake across the same rolling window — the
+   *  distributed-botnet circuit breaker. Per-IP caps bound one address;
+   *  this bounds a horde. 50 GiB/day of intake worst-case pins roughly
+   *  1.75 TiB of live storage at the 35-day retention horizon — large, but
+   *  a known ceiling instead of an unbounded bill. When this trips the
+   *  answer is operator attention, not silent degradation: the refusal is
+   *  a distinct error the edge can alarm on. */
+  tenantCircleIntakeRolling: 50 * 1024 * 1024 * 1024,
   /** A circle whose members have been silent for 35 days is deleted. Items
    *  expire at 30 days, so by 35 days of no member activity every byte in the
    *  mailbox would already be unreadable/expired; the five extra days absorb
