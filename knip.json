@@ -34,6 +34,8 @@
         "scripts/verify-transfer-waiting.mjs",
         "scripts/verify-transfer-status.mjs",
         "scripts/verify-multidevice-speed.mjs",
+        "scripts/verify-v2-link-join.mjs",
+        "scripts/verify-v2-rotation.mjs",
         "scripts/verify-relay-throughput.mjs",
         "scripts/verify-hash-offload.mjs",
         "scripts/verify-font-loading.mjs",

@@ -167,7 +167,19 @@ export interface SessionState {
   roomId: string | null;
   /** Invitation shown while the server registers the room. Not a seated room. */
   pendingRoomId?: string;
-  secret: string | null; // For creator to generate TOTP
+  secret: string | null; // AES key-derivation input (v1: the room secret; v2: contentSecret)
+  /** Pairing-code seed. v1: same as secret. v2 creator: pairingSecret.
+   *  v2 non-creator: null — joiners cannot re-share access; the pairing
+   *  surface must handle absence honestly. Consumers generating TOTP read
+   *  this field, never `secret` — the v2 separation makes them different. */
+  pairingSeed?: string | null;
+  /** Room credential version per docs/paul-room-v2.md. Undefined/1 = legacy
+   *  single-secret rooms; 2 = scoped-secret enrolment. */
+  credentialVersion?: 1 | 2;
+  /** v2 share-link enrolment ticket — carried in the URL fragment, never
+   *  sent to the server outside the one-time enrolment. Present so the share
+   *  sheet can rebuild the full link; absent for v1 rooms. */
+  linkSecret?: string;
   /** Room creation time — anchors the 40s pairing-code window. */
   createdAt?: number;
   isCreator: boolean;
@@ -224,4 +236,16 @@ export interface SessionState {
    *  when an offer is accepted; reaches 'complete' or 'failed'. Ephemeral —
    *  never persisted to storage. */
   historySync?: HistorySyncState;
+}
+
+/** The seed pairing codes are generated from. v1 rooms: the room secret
+ *  itself. v2 rooms: the creator's pairingSecret — and null for every other
+ *  member, because v2 joiners cannot re-share access (blast-radius
+ *  separation, docs/paul-room-v2.md). `undefined` means a session shape
+ *  that predates the split — fall back to the secret, which for all such
+ *  rooms IS the correct seed. Consumers must treat null as "no pairing
+ *  surface", never as "fall back to secret". */
+export function pairingSeedFor(session: Pick<SessionState, 'secret' | 'pairingSeed'>): string | null {
+  if (session.pairingSeed !== undefined) return session.pairingSeed;
+  return session.secret;
 }

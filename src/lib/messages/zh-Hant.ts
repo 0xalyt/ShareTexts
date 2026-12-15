@@ -25,6 +25,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.trust.mode.saved.name": "已保存項目",
   "home.trust.mode.saved.body": "僅儲存在此瀏覽器中，沒有額外加密，也不會同步。使用同一瀏覽器設定檔的人可能可以開啟它們。",
   'send.draftHint': "另一台裝置加入後就會準備好。",
+  'send.resetLink': '重設連結',
+  'send.linkReset': '連結已重設——舊連結已失效',
   'send.validFor': '剩餘 {t} · 自動更新',
   "chat.empty.staged": "你準備好的內容在下方。檢查後傳送。",
   'chat.empty.kinds': '文字 · 連結 · 照片 · 檔案',

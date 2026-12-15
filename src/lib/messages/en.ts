@@ -335,6 +335,8 @@ const en = {
   'create.showQr': 'Show QR',
   'create.shareLink': 'Share link',
   'create.copied': 'Copied',
+  'send.resetLink': 'Reset link',
+  'send.linkReset': 'Link reset — old links stopped working',
   'create.copyCode': 'Copy code',
   'create.codeCopied': 'Code copied',
   'receive.title': 'Enter your code.',

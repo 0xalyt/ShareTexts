@@ -1,12 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from './SessionContext';
 import { makeInvitation } from './invitation';
-import { shortCodeOf } from './utils';
+import { shareLinkUrl } from './session/urlFragment';
+import { prepareV2Create, type V2CreatePreparation } from './session/roomEnrolmentV2Lazy';
+import { signalingTransportMode } from './socket';
 
 const DESKTOP = '(min-width: 1024px) and (pointer: fine)';
 type Invitation = ReturnType<typeof makeInvitation>;
-type Preview = { invitation: Invitation; registration?: Promise<{ roomId: string; secret: string }>; started: boolean; promoted: boolean };
-const freshPreview = (): Preview => ({ invitation: makeInvitation(), started: false, promoted: false });
+type Preview = { invitation: Invitation; registration?: Promise<{ roomId: string; secret: string }>; started: boolean; promoted: boolean; v2prep?: Promise<V2CreatePreparation | undefined> };
+const freshPreview = (): Preview => ({
+  invitation: makeInvitation(),
+  started: false,
+  promoted: false,
+  // Minted eagerly, client-side, before any network I/O — the QR's
+  // enrolment fragment depends only on this device, never on the server,
+  // so there is no reason it cannot exist before the room is registered.
+  v2prep: signalingTransportMode() === 'cloudflare' ? prepareV2Create().catch(() => undefined) : undefined,
+});
 
 export function useLandingInvitation(enabled: boolean) {
   const context = useSession();
@@ -17,6 +27,15 @@ export function useLandingInvitation(enabled: boolean) {
   const current = useRef(preview);
   const [element, tileRef] = useState<HTMLDivElement | null>(null);
   const [registered, setRegistered] = useState(false);
+  const [linkSecret, setLinkSecret] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void current.current.v2prep?.then(prep => {
+      if (live && prep) setLinkSecret(prep.linkSecret);
+    });
+    return () => { live = false; };
+  }, [preview]);
+
 
   const cancel = useCallback(() => {
     const previous = current.current;
@@ -26,6 +45,7 @@ export function useLandingInvitation(enabled: boolean) {
     current.current = next;
     setPreview(next);
     setRegistered(false);
+    setLinkSecret(undefined);
   }, []);
 
   const register = useCallback((promote: boolean) => {
@@ -36,8 +56,8 @@ export function useLandingInvitation(enabled: boolean) {
     }
     if (!record.registration) {
       record.started = true;
-      record.registration = latest.current.createSession(record.invitation, !promote).then(result => {
-        if (current.current === record) setRegistered(true);
+      record.registration = Promise.resolve(record.v2prep).then(prep => latest.current.createSession(record.invitation, !promote, prep)).then(result => {
+        if (current.current === record) { setLinkSecret(result.linkSecret); setRegistered(true); }
         return result;
       }).catch(error => {
         record.registration = undefined;
@@ -78,6 +98,7 @@ export function useLandingInvitation(enabled: boolean) {
       current.current = next;
       setPreview(next);
       setRegistered(false);
+      setLinkSecret(undefined);
       return;
     }
     if (!element || (context.session.roomId && !context.isLandingPreview)) return;
@@ -118,7 +139,9 @@ export function useLandingInvitation(enabled: boolean) {
 
   return {
     desktop, tileRef, registered, send, cancel,
-    url: `${window.location.origin}/s/${shortCodeOf(preview.invitation.roomId)}`,
+    // v2 links without their fragment enrol nobody — the QR stays
+    // unpainted (empty url) until the eager mint resolves, never scannable-dead.
+    url: signalingTransportMode() === 'cloudflare' && !linkSecret ? '' : shareLinkUrl(window.location.origin, preview.invitation.roomId, linkSecret),
     isPreview: context.isLandingPreview,
   };
 }

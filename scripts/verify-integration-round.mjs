@@ -4,6 +4,7 @@
 //   3. room header carries NO theme toggle (the "two toggles" complaint)
 //   4. Settings shows the real theme control (a 3-pill tablist: Light/System/Dark) and it drives theme
 import { chromium } from 'playwright';
+import { shareLinkFor } from './lib.mjs';
 
 const BASE = 'http://localhost:3010';
 const results = [];
@@ -95,7 +96,7 @@ try {
   // ── Connect the second device ────────────────────────────────────────────
   await pb.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pb.waitForTimeout(1200);
-  await pb.evaluate((code) => { location.href = '/s/' + code; }, short);
+  await pb.evaluate((l) => { location.href = l; }, await shareLinkFor(pa, roomId));
   await pb.waitForSelector('[data-testid="composer"]', { timeout: 25000 }).catch(() => {});
   await pa.waitForSelector('[data-testid="composer"]', { timeout: 25000 });
   out('both devices connected', !!(await pa.$('[data-testid="composer"]')) && !!(await pb.$('[data-testid="composer"]')));

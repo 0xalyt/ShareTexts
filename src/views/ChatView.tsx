@@ -36,7 +36,7 @@ import type { FolderArchiveEntryInput, FolderArchivePlan, FolderArchiveSession }
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
 import { Tooltip } from '../components/spaceui/tooltip';
 import { cn, formatBytes, sanitizeDeviceName } from '../lib/utils';
-import { Attachment } from '../types';
+import { Attachment, pairingSeedFor } from '../types';
 import { MessageCard, pureLinkUrl } from '../components/MessageCard';
 import { RoomFileGroup } from '../components/RoomFileGroup';
 import { RoomTransferPill } from '../components/RoomTransferPill';
@@ -1527,7 +1527,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </div>;
                 })}
               </div>
-              <PairingMini secret={session.secret} createdAt={session.createdAt} className="mt-4" />
+              {pairingSeedFor(session) && <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-4" />}
               <StayConnectedToggle className="mt-3" />
               <RoomRail className="mt-4 border-t border-apple-divider/60 pt-4 lg:hidden" />
               <div className="mt-3 text-[13px] text-apple-ink-muted dark:text-white/60 leading-relaxed">
@@ -1574,7 +1574,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       <OverlaySheet open={inviteOpen} onClose={() => setInviteOpen(false)} label={t('tabs.add')} maxWidth={420} testId="add-device-sheet">
         <h2 className="text-[20px] font-medium tracking-[-0.02em] pr-9 text-apple-ink dark:text-white">{t('tabs.add')}</h2>
         <p className="mt-2 text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>
-        {session.secret && <PairingMini secret={session.secret} createdAt={session.createdAt} className="mt-6" />}
+        {pairingSeedFor(session) && <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-6" />}
       </OverlaySheet>
       {/* One quiet, scoped notice; an offline tab does not close the room. */}
         {disconnected && (
@@ -1611,13 +1611,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   only in a hover tooltip, so the phone this banner matters
                   most on showed a bare string of digits. One quiet caption
                   line — visible always, no interaction required. */}
-              {session.secret && (
+              {pairingSeedFor(session) && (
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-relaxed text-apple-ink-muted/80 dark:text-white/50">
                   <span
                     data-testid="banner-rejoin-code"
                     className="flex shrink-0 items-center font-sans tnum text-[11px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2 py-0.5"
                   >
-                    <LiveRejoinCode secret={session.secret} createdAt={session.createdAt} />
+                    <LiveRejoinCode secret={pairingSeedFor(session)!} createdAt={session.createdAt} />
                   </span>
                   <span className="min-w-0">{t('details.rejoinNote')}</span>
                 </div>

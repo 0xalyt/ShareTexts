@@ -288,6 +288,8 @@ const hi: Dict = {
   'create.showQr': 'QR दिखाएँ',
   'create.shareLink': 'लिंक साझा करें',
   'create.copied': 'कॉपी हो गया',
+  'send.resetLink': 'लिंक रीसेट करें',
+  'send.linkReset': 'लिंक रीसेट हो गया — पुराने लिंक काम नहीं करेंगे',
   'create.copyCode': 'कोड कॉपी करें',
   'create.codeCopied': 'कोड कॉपी हो गया',
   'receive.title': 'अपना कोड दर्ज करें।',

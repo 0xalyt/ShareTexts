@@ -26,6 +26,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.trust.mode.saved.body": "Só neste navegador, sem cifragem adicional nem sincronização. Quem utilizar este perfil do navegador poderá abri-los.",
   'send.draftHint': "Ficará pronto quando o outro dispositivo entrar.",
   'send.validFor': 'Válido por {t} · renova automaticamente',
+  'send.resetLink': 'Repor ligação',
+  'send.linkReset': 'Ligação reposta — as ligações antigas deixaram de funcionar',
   "chat.empty.staged": "O que preparou está à espera abaixo. Confirme e envie.",
   'chat.empty.kinds': 'Texto · ligações · fotografias · ficheiros',
   'settings.shareProduct': 'Partilhar o ShareTexts',

@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { SessionState, ChatMessage, ConnectionType, PeerDevice } from '../types';
 import { makeInvitation, waitForInvitation } from './invitation';
-import { devLog, noteRoomCreated, resolveShortCode, refreshCode as refreshCodeRPC } from './socket';
+import { devLog, noteRoomCreated, resolveShortCode, refreshCode as refreshCodeRPC, rotateLink as rotateLinkRPC } from './socket';
 import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
 import type { PeerManager } from './webrtc';
 import { clearTransferState, getPartialInfo } from './transferShared';
@@ -34,110 +34,11 @@ import { messageInDeviceTab, mergeDeviceTabPeers } from './roomTabs';
 import { advanceTransferActivity, isActiveTransfer } from './roomTransferActivity';
 import { revokeTrackedObjectUrl } from './objectUrlBlobs';
 import { countQueuedOutgoing, deriveRoomConnection, type RoomConnectionModel, type RoomConnectionSignals, type RoomConnectionState } from './roomConnection';
+import type { SessionContextValue } from './session/contextValue';
+import { prepareV2Create, prepareV2Join, routeCreateAck, routeJoinAck, settleEnrolmentAck, buildResumePayload, mintV2Proof, hasV2Credentials, dropV2Enrolment, loadRoomCredentialsV2, type V2CreatePreparation, executeLinkRotation } from './session/roomEnrolmentV2Lazy';
+import { fragmentLinkSecret } from './session/urlFragment';
+import { signalingTransportMode } from './socket';
 
-interface SessionContextValue {
-  session: SessionState;
-  /** Canonical room-wide connection projection. Every calm/alarm surface
-   *  consumes this instead of re-interpreting transport flags locally. */
-  roomConnection: RoomConnectionModel;
-  /** Same canonical derivation scoped to selected recipient ids (an empty or
-   *  omitted list means the room aggregate). */
-  connectionForTargets: (targetIds?: readonly string[]) => RoomConnectionModel;
-  transferActivity: ChatMessage[];
-  dismissTransferActivity: () => void;
-  /** The saved room has not yet been accepted or rejected by the server. */
-  isRestoringSession: boolean;
-  /** A stale disconnected room held back from auto-restoring: the visit is
-   *  new, the room is hours old, so the user CHOOSES — resume the handoff
-   *  or start new. Null during live reload restoration and in fresh visits. */
-  staleRoom: {
-    roomId: string;
-    partnerName: string | null;
-    messageCount: number;
-    lastActiveAt?: number;
-    linked: boolean;
-  } | null;
-  /** Consume the stale offer by re-entering the room (history intact). */
-  resumeStaleRoom: () => void;
-  /** Consume the stale offer by letting the old room go — credentials die. */
-  discardStaleRoom: () => void;
-  /** Creates a room; resolves with the fresh credentials once the server
-   *  acknowledges (callers that don't need them may ignore the value). */
-  createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean) => Promise<{ roomId: string; secret: string }>;
-  isLandingPreview: boolean;
-  promoteLandingPreview: () => void;
-  joinWithCode: (code: string, method?: 'code' | 'qr') => Promise<{ success: boolean; error?: string }>;
-  joinWithLink: (roomId: string, secret: string) => Promise<{ success: boolean; error?: string }>;
-  joinWithShortCode: (code: string, method?: 'link' | 'qr') => Promise<{
-    success: boolean;
-    error?: string;
-    /** 'not_found' = the room is gone; anything else = we could not ask. */
-    reason?: 'not_found' | 'unreachable' | 'timeout' | 'config';
-  }>;
-  sendMessage: (text: string, attachment?: import('../types').Attachment, file?: File, batchIndex?: number, onQueued?: () => void, replyTo?: { id: string; preview: string }) => Promise<void>;
-  updateMessageAttachment: (messageId: string, updates: Partial<ChatMessage['attachment']>) => void;
-  retryTransfer: (messageId: string) => Promise<void>;
-  retryText: (messageId: string) => Promise<void>;
-  cancelTransfer: (messageId: string) => void;
-  /** Multi-device: retry / cancel ONE recipient's leg of a fan-out send. */
-  retryRecipient: (messageId: string, recipientId: string) => Promise<void>;
-  cancelRecipient: (messageId: string, recipientId: string) => void;
-  /** Emoji reactions: toggle THIS device's reaction under one message. The
-   *  local chip flips instantly; the room is told on the control channel. */
-  reactToMessage: (messageId: string, emoji: string) => void;
-  editMessage: (messageId: string, text: string) => void;
-  deleteLocalMessage: (messageId: string) => void;
-  sendTyping: (state: 'start' | 'stop') => void;
-  onTyping: (listener: (state: 'start' | 'stop') => void) => () => void;
-  /** Pause one of OUR in-flight uploads (receiver is told; resume lifts it).
-   *  recipientId selects one leg of a fan-out. */
-  pauseTransfer: (messageId: string, recipientId?: string) => void;
-  /** Resume a paused upload. */
-  resumeTransferById: (messageId: string, recipientId?: string) => void;
-  setDeviceName: (name: string) => void;
-  /** Live rolling-window speed + ETA for an in-flight transfer id, or null
-   *  when nothing is moving yet. Read by MessageCard for the live readout. */
-  transferSpeedFor: (transferId: string) => { bytesPerSec: number; etaSec: number | null } | null;
-  requestReconnect: () => Promise<void>;
-  refreshCode: () => Promise<void>;
-  closeSession: () => void;
-  leaveView: () => void;
-  abandonSession: () => void;
-  /** Flip this room's Stay Connected promise. Resolves true only after the
-   *  service acknowledges the new state; false means the UI must not keep
-   *  painting a promise the server never accepted. */
-  setStayConnected: (enabled: boolean) => Promise<boolean>;
-  /** Room viewer registration: ChatView calls this on mount/unmount and
-   *  whenever the tab's visibility flips. Seen receipts are ONLY claimed
-   *  while a viewer is registered and the page is visible. */
-  registerRoomViewer: (mounted: boolean) => void;
-  /** Mark every currently-rendered partner text message as seen — call only
-   *  from the room viewer while mounted + visible. */
-  claimSeen: () => void;
-  /** Re-enter the last Stay Connected room from the landing page. The verdict
-   *  is three-way because the honest answer differs: 'gone' means the server
-   *  definitively rejected the room (it cannot come back — the credential is
-   *  already destroyed); 'unreachable' means we could not even ask, so the
-   *  room may still be alive and the offer must survive for a retry. */
-  rejoinStayRoom: () => Promise<'ok' | 'gone' | 'unreachable'>;
-  /** Known room devices, including offline tabs; wire presence stays in RoomRoster. */
-  peers: PeerDevice[];
-  /** This device's stable participant id in the current room (or null). */
-  selfParticipantId: string | null;
-  /** Recipients for the NEXT send (participant ids). */
-  recipients: string[];
-  activeDeviceId: string | null;
-  readMessageIds: ReadonlySet<string>;
-  markDeviceMessagesRead: (messageIds: string[]) => void;
-  selectDeviceTab: (participantId: string | null) => void;
-  toggleRecipient: (participantId: string) => void;
-  selectAllRecipients: () => void;
-  clearRecipients: () => void;
-  /** Open (or warm) the direct link to a participant on demand — used by
-   *  the device picker and by the send path. NEVER builds a full mesh: only
-   *  links the user's choices actually require. */
-  ensureLink: (participantId: string) => Promise<boolean>;
-}
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -1109,7 +1010,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       if (cancelled()) return;
       const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }>((resolve) => {
-        socket.emit('resume_room', { roomId: stored.roomId, secret: stored.secret, pid: participantIdFor(stored.roomId) }, resolve);
+        void buildResumePayload(stored.roomId, stored.secret, participantIdFor(stored.roomId)).then(payload => socket.emit('resume_room', payload, resolve));
       });
       if (cancelled()) return;
       diag('room.resume', !!res.success, res.success ? 'ok' : (res.error || 'unknown'));
@@ -1191,6 +1092,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         deadRoomsRef.current.add(stored.roomId);
         saveStoredSession(null);
         if (loadLastStayRoom()?.roomId === stored.roomId) saveLastStayRoom(null);
+        void dropV2Enrolment(stored.roomId);
         setSession(s => ({ ...s, roomId: null, secret: null, isCreator: false, closedReason: 'expired', lastStayRoom: loadLastStayRoom() }));
         setIsRestoringSession(false);
       }
@@ -1258,6 +1160,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setStaleRoom(null);
     saveStoredSession(null);
     if (roomId && loadLastStayRoom()?.roomId === roomId) saveLastStayRoom(null);
+    if (roomId) void dropV2Enrolment(roomId);
   }, [loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom]);
 
   /**
@@ -1271,9 +1174,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    * usually connect on the second attempt and the user never sees an error.
    */
   const creationGeneration = useRef(0);
-  const createRoomOnce = (attempt: number, invitation: ReturnType<typeof makeInvitation>, generation: number): Promise<{ roomId: string; secret: string }> => {
+  const createRoomOnce = (attempt: number, invitation: ReturnType<typeof makeInvitation>, generation: number, v2prep?: V2CreatePreparation): Promise<{ roomId: string; secret: string; linkSecret?: string }> => {
     const ACK_TIMEOUT = 9000;
-    return new Promise<{ roomId: string; secret: string }>((resolve, reject) => {
+    return new Promise<{ roomId: string; secret: string; linkSecret?: string }>((resolve, reject) => {
       const socket = getSocket();
       let settled = false;
       const timer = setTimeout(() => {
@@ -1290,13 +1193,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // minted AFTER the server assigns the roomId (server echoes it in
       // myParticipantId, we persist it below).
       try {
-        socket.emit('create_room', invitation, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
+        socket.emit('create_room', v2prep ? { ...invitation, ...v2prep.payload } : invitation, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; pairingSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
           if (generation !== creationGeneration.current) { reject(new ConnectError('UNKNOWN')); return; }
           diag('room.create', !!res.success, res.success ? res.roomId : (res.error || 'unknown'));
-          if (res.success && res.roomId && res.secret) {
+          if (res.success && res.roomId && (res.secret || res.credentialVersion === 2)) {
+            void (async () => {
+            const fin = await routeCreateAck(res.roomId!, res, v2prep);
+            if (!fin) { reject(new ConnectError('REJECTED', 'Malformed room credentials.', 'INVALID_MESSAGE')); return; }
+            const aesSecret = fin.aesSecret;
             noteRoomCreated();
             // Persist THIS device's participant id for the new room so a
             // refresh reclaims the same roster seat.
@@ -1307,17 +1214,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
               roomRoster.applySnapshot(res.roster as never);
             }
             pcmRef.current?.destroy();
-            pcmRef.current = new PeerConnectionManager(res.roomId, res.secret, id => roomRoster.canConnect(id));
+            pcmRef.current = new PeerConnectionManager(res.roomId, aesSecret, id => roomRoster.canConnect(id));
             setPcm(pcmRef.current); // fan-out legs route through per-recipient links
             setRecipients([]); // a new room starts unaddressed — never carry a stale selection
             if (!landingPreviewRef.current) {
-              saveStoredSession({ roomId: res.roomId, secret: res.secret, isCreator: true, createdAt: res.createdAt });
+              saveStoredSession({ roomId: res.roomId, secret: aesSecret, isCreator: true, createdAt: res.createdAt });
               setStaleRoom(null); // the user chose a new handoff — the offer is answered
             }
             connMachine.to('PAIRING');
             setSession({
               roomId: res.roomId,
-              secret: res.secret,
+              secret: aesSecret,
+              pairingSeed: fin.pairingSeed,
+              credentialVersion: fin.credentialVersion,
+              linkSecret: fin.linkSecret,
               createdAt: res.createdAt,
               isCreator: true,
               partnerConnected: false,
@@ -1330,7 +1240,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
               stayConnected: false,
               lastStayRoom: session.lastStayRoom
             });
-            resolve({ roomId: res.roomId, secret: res.secret });
+            resolve({ roomId: res.roomId, secret: aesSecret, linkSecret: fin.linkSecret });
+            })().catch((e) => reject(new ConnectError('UNKNOWN', String(e))));
           } else {
             const code = res.code || res.error || '';
             roomCreateDiagEnd(createDiagRequestRef.current, 'failure', 'ROOM_CREATE_REJECTED', code);
@@ -1350,7 +1261,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // RequestId for the diag timeline, set by createSession before attempts.
   const createDiagRequestRef = { current: '' } as { current: string };
 
-  const createSession = async (invitation = makeInvitation(), preview = false): Promise<{ roomId: string; secret: string }> => {
+  const createSession = async (invitation = makeInvitation(), preview = false, preparedV2?: V2CreatePreparation): Promise<{ roomId: string; secret: string; linkSecret?: string }> => {
     abandonedRef.current = false;
     landingPreviewRef.current = preview;
     setIsLandingPreview(preview);
@@ -1366,17 +1277,24 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await ensureSocketConnected();
     } catch (e) {
       roomCreateDiagEnd(requestId, 'failure', 'CLIENT_INIT_FAILURE', String(e));
-      if (generation === creationGeneration.current) setSession(s => ({ ...s, pendingRoomId: undefined, secret: null, createdAt: undefined }));
+      if (generation === creationGeneration.current) setSession(s => ({ ...s, pendingRoomId: undefined, secret: null, createdAt: undefined, pairingSeed: undefined, credentialVersion: undefined, linkSecret: undefined }));
       throw e;
     }
     devLog('Socket connected — sending create request');
+
+    // v2 enrolment on the Cloudflare transport only (docs/paul-room-v2.md:119 —
+    // the legacy socket.io path stays v1 deliberately). Prepared ONCE before
+    // the retry loop: retries must replay the identical payload so a lost ack
+    // reclaims the same room instead of minting orphans.
+    const v2prep = signalingTransportMode() === 'cloudflare' ? (preparedV2 ?? await prepareV2Create().catch(() => undefined)) : undefined;
+    if (v2prep) setSession(s => ({ ...s, pairingSeed: v2prep.pairingSecret, credentialVersion: 2 }));
 
     const MAX_ATTEMPTS = 2;
     let lastError: unknown = null;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         if (generation !== creationGeneration.current) throw new ConnectError('UNKNOWN');
-        const created = await createRoomOnce(attempt, invitation, generation);
+        const created = await createRoomOnce(attempt, invitation, generation, v2prep);
         roomCreateDiagEnd(requestId, 'success');
         devLog('Room created — navigating');
         return created;
@@ -1394,7 +1312,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
     }
     roomCreateDiagEnd(requestId, 'failure', 'CLIENT_INIT_FAILURE', String(lastError));
-    if (generation === creationGeneration.current) setSession(s => ({ ...s, pendingRoomId: undefined, secret: null, createdAt: undefined }));
+    if (generation === creationGeneration.current) setSession(s => ({ ...s, pendingRoomId: undefined, secret: null, createdAt: undefined, pairingSeed: undefined, credentialVersion: undefined, linkSecret: undefined }));
     throw lastError instanceof Error ? lastError : new ConnectError('UNKNOWN');
   };
   const joinWithCode = async (code: string, method: 'code' | 'qr' = 'code') => {
@@ -1405,6 +1323,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const requestId = crypto.randomUUID();
     roomCreateDiagStart(requestId, 'join');
     await ensureSocketConnected();
+    // v2 enrolment identity: generated ONCE per join flow — retries reuse the
+    // same keypair because the keypair IS the device identity; minting a fresh
+    // one per attempt would present a different device to the room each time.
+    const joinV2Prep = signalingTransportMode() === 'cloudflare' ? await prepareV2Join().catch(() => undefined) : undefined;
     const joinOnce = async (): Promise<{ success: boolean; error?: string; code?: string }> => {
     await ensureSocketConnected();
     return new Promise<{ success: boolean; error?: string; code?: string }>((resolve) => {
@@ -1418,16 +1340,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // join_with_code has no roomId yet (the code IS the address) — mint a
       // provisional pid; the server echoes the authoritative one back and
       // setupJoiner persists it under the real room.
-      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID() }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
+      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID(), ...(joinV2Prep?.payloadFields ?? {}) }, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         clearTimeout(timeout);
         if (generation !== creationGeneration.current) return resolve({ success: false });
         diag('room.join', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
-          roomCreateDiagEnd(requestId, 'success');
-          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected);
-        } else {
-          roomCreateDiagEnd(requestId, 'failure', 'ROOM_CREATE_REJECTED', res.code);
+          void settleEnrolmentAck(res.roomId!, res, routeJoinAck(res.roomId!, res, joinV2Prep),
+            fin => { roomCreateDiagEnd(requestId, 'success'); setupJoiner(res.roomId!, fin.aesSecret, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected, { pairingSeed: fin.pairingSeed, credentialVersion: fin.credentialVersion, linkSecret: fin.linkSecret }); },
+            "Couldn't reach ShareTexts. Check your internet and try again.",
+          ).then(r => resolve({ ...res, ...r }));
+          return;
         }
+        roomCreateDiagEnd(requestId, 'failure', 'ROOM_CREATE_REJECTED', res.code);
         resolve({ ...res, error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
       });
     });
@@ -1458,20 +1382,36 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   return lastJoin;
 };
 
-  const joinResolvedRoom = async (roomId: string, secret: string) => {
+  const joinResolvedRoom = async (roomId: string, secret: string | undefined, linkSecret?: string) => {
     if (landingPreviewRef.current) abandonSession();
     productEvent('product.first_interaction');
+    // v2 enrolment identity: one keypair per join flow — retries reuse it, the
+    // keypair IS the device. Uniform payload covers both generations: v1 rooms
+    // validate `secret` and ignore the v2 fields; v2 rooms validate
+    // `linkSecret`+`signPub` and never look at `secret`.
+    const linkV2Prep = signalingTransportMode() === 'cloudflare' ? await prepareV2Join().catch(() => undefined) : undefined;
+    const linkPayload = {
+      roomId,
+      ...(secret ? { secret } : {}),
+      ...(linkSecret ? { linkSecret } : {}),
+      ...(linkV2Prep?.payloadFields ?? {}),
+      pid: participantIdFor(roomId),
+    };
     const linkOnce = () => new Promise<{ success: boolean; error?: string }>((resolve) => {
       const timeout = setTimeout(() => {
         // Kick the transport so a retry starts from a fresh connection.
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
-      getSocket().emit('join_with_link', { roomId, secret, pid: participantIdFor(roomId) }, (res: { success: boolean; roomId?: string; secret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
+      getSocket().emit('join_with_link', linkPayload, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         clearTimeout(timeout);
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
-          setupJoiner(res.roomId!, res.secret!, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected);
+          void settleEnrolmentAck(res.roomId!, res, routeJoinAck(res.roomId!, res, linkV2Prep, linkSecret),
+            fin => setupJoiner(res.roomId!, fin.aesSecret, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected, { pairingSeed: fin.pairingSeed, credentialVersion: fin.credentialVersion, linkSecret: fin.linkSecret }),
+            "Couldn't reach ShareTexts. Check your internet and try again.",
+          ).then(r => resolve({ ...res, ...r }));
+          return;
         }
         resolve({ ...res, error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
       });
@@ -1486,9 +1426,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return res;
   };
 
-  const joinWithLink = (roomId: string, secret: string) => {
+  const joinWithLink = (roomId: string, secret: string | undefined, linkSecret?: string) => {
     productEvent('product.method_link');
-    return joinResolvedRoom(roomId, secret);
+    return joinResolvedRoom(roomId, secret, linkSecret);
   };
 
   /**
@@ -1525,12 +1465,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     if (generation !== creationGeneration.current) return { success: false };
     diag('link.resolved', true);
-    const joined = await joinResolvedRoom(res.roomId, res.secret);
+    // v2: the ticket travels in the URL fragment only (paul-room-v2.md:41).
+    // No fragment = incomplete link; never ask the server for the secret.
+    let linkSecret: string | undefined;
+    if (!res.secret) {
+      linkSecret = fragmentLinkSecret();
+      if (!linkSecret) {
+        diag('link.failed', false, 'v2_missing_fragment');
+        return { success: false, reason: 'not_found' as const, error: "This link is incomplete. Ask for the full link again — the part after # is missing." };
+      }
+    }
+    const joined = await joinResolvedRoom(res.roomId, res.secret, linkSecret);
     diag('link.joined', !!joined.success, joined.success ? 'ok' : 'refused');
     return joined.success ? joined : { ...joined, reason: 'not_found' as const };
   };
 
-  const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null, joinStayConnected = false) => {
+  const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null, joinStayConnected = false, credRoute?: { pairingSeed: string | null; credentialVersion: 1 | 2; linkSecret?: string }) => {
     abandonedRef.current = false;
     // Rejoining the SAME room (device dropped, re-entered the code): keep
     // this device's own history. Stored messages are reloaded below, and
@@ -1556,6 +1506,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setSession({
       roomId,
       secret,
+      pairingSeed: credRoute ? credRoute.pairingSeed : secret,
+      credentialVersion: credRoute ? credRoute.credentialVersion : 1,
+      linkSecret: credRoute?.linkSecret,
       createdAt,
       isCreator: false,
       partnerConnected: false,
@@ -1595,6 +1548,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setupPeerManager(pm);
       });
     }
+  };
+
+  // Link rotation (slice 6): executeLinkRotation owns the ceremony; this gates and mirrors.
+  const rotateLink = async (): Promise<{ success: boolean; error?: string }> => {
+    const roomId = session.roomId;
+    if (!roomId || !session.isCreator || session.credentialVersion !== 2) return { success: false, error: 'unavailable' };
+    const res = await executeLinkRotation(roomId, payload => rotateLinkRPC(roomId, payload, getSocket)).catch(() => null);
+    if (!res?.success) return { success: false, error: 'refused' };
+    setSession(s => (s.roomId === roomId ? { ...s, linkSecret: res.linkSecret } : s));
+    return { success: true };
   };
 
   const setDeviceName = (name: string) => {
@@ -1664,7 +1627,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const selected = activeDeviceRef.current;
     if (selected || roomRoster.size > 2) {
       await new Promise<void>((resolve) => {
-        getSocket().emit('resume_room', { roomId, secret, pid: participantIdFor(roomId), reconnect: true }, () => resolve());
+        void buildResumePayload(roomId, secret, participantIdFor(roomId), { reconnect: true }).then(payload => getSocket().emit('resume_room', payload, () => resolve()));
       });
       const targets = selected ? [selected] : roomRoster.otherEntries().filter(peer => peer.link !== 'connected').map(peer => peer.id);
       await Promise.all(targets.map(async id => {
@@ -1684,7 +1647,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setupPeerManager(pm);
     setSession(s => ({ ...s, connectionType: 'connecting' }));
     await new Promise<void>((resolve) => {
-      getSocket().emit('resume_room', { roomId, secret, pid: participantIdFor(roomId), reconnect: true }, () => resolve());
+      void buildResumePayload(roomId, secret, participantIdFor(roomId), { reconnect: true }).then(payload => getSocket().emit('resume_room', payload, () => resolve()));
     });
   };
   requestReconnectRef.current = requestReconnect;
@@ -1731,15 +1694,42 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const res = await new Promise<{ success: boolean; error?: string }>((resolve) => {
       const sock = getSocket();
       const timer = setTimeout(() => resolve({ success: false, error: 'timeout' }), 10_000);
-      sock.emit('resume_room', { roomId: s.roomId, secret: s.secret, pid: participantIdFor(s.roomId) }, (r: { success: boolean; error?: string }) => {
+      void buildResumePayload(s.roomId, s.secret, participantIdFor(s.roomId)).then(payload => sock.emit('resume_room', payload, (r: { success: boolean; error?: string }) => {
         clearTimeout(timer);
         resolve(r);
-      });
+      }));
     });
     if (!res.success) return;
     diag('seat.reseat', true, why);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // v2 enrolment facts survive reload in the credential vault, not session
+  // state — this effect restores them once so reseated rooms tell the truth.
+  // The transport-level socket reconnect path re-seats confirmed rooms by
+  // replaying the room secret — impossible for v2 rooms, whose proofs are
+  // single-use. This hook lets the transport ask the enrolment layer for a
+  // fresh proof payload instead. v1 rooms answer null: their lastSecret
+  // path already works and must not be disturbed.
+  useEffect(() => {
+    const sock = getSocket() as unknown as { resumePayloadProvider?: ((roomId: string) => Promise<Record<string, unknown> | null>) | null };
+    sock.resumePayloadProvider = async (roomId) => {
+      if (!(await hasV2Credentials(roomId).catch(() => false))) return null;
+      return buildResumePayload(roomId, null, participantIdFor(roomId), { reconnect: true }).catch(() => null);
+    };
+    return () => { if (sock.resumePayloadProvider) sock.resumePayloadProvider = null; };
+  }, []);
+
+  const enrolmentHydratedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const roomId = session.roomId;
+    if (!roomId || session.credentialVersion !== undefined || enrolmentHydratedRef.current === roomId) return;
+    enrolmentHydratedRef.current = roomId;
+    void loadRoomCredentialsV2(roomId).then(creds => {
+      if (!creds || creds.credentialVersion !== 2) return;
+      setSession(s => s.roomId === roomId ? { ...s, credentialVersion: 2, pairingSeed: creds.pairingSecret ?? null, linkSecret: creds.linkSecret } : s);
+    });
+  }, [session.roomId, session.credentialVersion]);
+
   const startSeatKeepalive = useCallback(() => {
     stopSeatKeepalive();
     seatKeepaliveRef.current = setInterval(() => {
@@ -1797,7 +1787,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return;
     }
-    const res = await refreshCodeRPC(roomId, secret, getSocket);
+    // v2 rooms: refresh is a membership act — the worker requires the
+    // creator's signed proof, never a secret (worker/room.ts:1465). No
+    // keypair → no proof → the refresh honestly no-ops.
+    const v2proof = await mintV2Proof(roomId, 'refresh_code').catch(() => null);
+    const res = await refreshCodeRPC(roomId, secret, getSocket, v2proof ? { ...v2proof, roomId } : undefined);
     diag('room.code_refresh', !!res.success, res.success ? 'ok' : 'no-op');
     if (res.success && typeof res.createdAt === 'number') {
       setSession(s => ({ ...s, createdAt: res.createdAt }));
@@ -1852,6 +1846,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // "the room ended" never means "your message is gone".
     const involuntaryDeath = opts?.involuntary === true;
     const deadRoomId = sessionRef.current.roomId;
+    // v2 credential lifetime is tied to the stay record exactly: a Stay
+    // Connected room keeps its enrolment so re-entry can prove membership;
+    // every other teardown drops the vault entry with the room — same death
+    // semantics as the v1 stored secret, same privacy promise.
+    if (deadRoomId && loadLastStayRoom()?.roomId !== deadRoomId) void dropV2Enrolment(deadRoomId);
     if (involuntaryDeath && deadRoomId) {
       void import('./draftStore').then(({ loadDraft, clearRoomDrafts }) =>
         loadDraft(deadRoomId).then(draft => {
@@ -1972,10 +1971,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; stayConnected?: boolean }>((resolve) => {
       const socket = getSocket();
       const timer = setTimeout(() => resolve({ success: false, error: 'timeout' }), 12000);
-      socket.emit('resume_room', { roomId: stay.roomId, secret: stay.secret, pid: participantIdFor(stay.roomId) }, (r: { success: boolean; error?: string; createdAt?: number; stayConnected?: boolean }) => {
+      void buildResumePayload(stay.roomId, stay.secret, participantIdFor(stay.roomId)).then(payload => socket.emit('resume_room', payload, (r: { success: boolean; error?: string; createdAt?: number; stayConnected?: boolean }) => {
         clearTimeout(timer);
         resolve(r);
-      });
+      }));
     });
     diag('stay.rejoin', !!res.success, res.success ? 'ok' : (res.error || 'fail'));
     if (!res.success) {
@@ -2152,7 +2151,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }), [connectionSignals]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, rotateLink, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

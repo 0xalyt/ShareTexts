@@ -43,9 +43,15 @@ const arg = (flag, def) => {
 // first use). Measured, not estimated: the standalone chunk is 3.3 KB gzip
 // and the entry dropped 197.4 → 194.9 KB — the earlier 8-10 KB estimate was
 // raw-weight wishful thinking. The security weight is repaid ~1.8x and the
-// ratchet returns to 196. Raise this number only with a written reason in
-// this comment.
-const CRITICAL_BUDGET = Number(arg('--budget', '196'));
+// ratchet returns to 196. Recalibrated 196 → 197 for Phase A slice 6 (link
+// rotation, #195): the rotate wiring is credential-leak recovery — the same
+// security class as #139/#147 — and it must live in the entry because the
+// transport layers it threads through (cloudflareSocket, deferredSocket,
+// socket.ts) are themselves entry. Measured cost ~0.2 KB gzip; the enrolment
+// cryptography itself stays lazy in its own chunk. The next payback candidate
+// is the locale source-of-truth refactor (en.ts is 58 KB raw eager weight).
+// Raise this number only with a written reason in this comment.
+const CRITICAL_BUDGET = Number(arg('--budget', '197'));
 
 let failures = 0;
 const out = (ok, label, detail = '') => {

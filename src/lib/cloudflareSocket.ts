@@ -65,6 +65,11 @@ export class CloudflareSocket implements SignalingSocket {
   private currentRoom: string | null = null;
   private confirmedRoom: string | null = null;
   private lastSecret: string | null = null;
+  /** v2 rooms cannot be re-seated by replaying a secret — proofs are
+   *  single-use, minted fresh per attempt. SessionContext installs this
+   *  hook so the transport-level reconnect path can ask the enrolment
+   *  layer for a valid resume payload instead of silently doing nothing. */
+  resumePayloadProvider: ((roomId: string) => Promise<Record<string, unknown> | null>) | null = null;
   private lastParticipantId: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
@@ -311,6 +316,10 @@ export class CloudflareSocket implements SignalingSocket {
         // has even created its PeerManager.
         if (this.confirmedRoom === this.currentRoom && this.lastSecret && this.currentRoom) {
           this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId, reconnect: true });
+        } else if (this.confirmedRoom === this.currentRoom && !this.lastSecret && this.currentRoom && this.resumePayloadProvider) {
+          void this.resumePayloadProvider(this.currentRoom).then(payload => {
+            if (payload && ws.readyState === WebSocket.OPEN) this.sendJson(ws, 'resume_room', payload);
+          }).catch(() => { /* the session-level reseat cadence is the backstop */ });
         }
         resolve(ws);
       };
@@ -535,7 +544,9 @@ export class CloudflareSocket implements SignalingSocket {
       }
       const found = (await res.json()) as { roomId?: string };
       if (!found.roomId) return cb?.({ success: false, error: 'Invalid or expired code' });
-      const joined = await this.request(found.roomId, 'join_with_code', { code, pid: payload?.pid });
+      // Forward the joiner's full enrolment payload (v2 signPub/version
+      // fields included) — the worker validates; the transport never edits.
+      const joined = await this.request(found.roomId, 'join_with_code', { ...payload, code });
       if (joined.success) { this.confirmedRoom = found.roomId; this.lastSecret = joined.secret; this.lastParticipantId = joined.myParticipantId ?? payload?.pid ?? null; }
       else if (this.confirmedRoom === found.roomId) { this.confirmedRoom = null; }
       cb?.(joined);
@@ -544,13 +555,15 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
-  private async joinWithLink(payload: { roomId?: string; secret?: string; pid?: string } | undefined, cb?: (r: any) => void) {
+  private async joinWithLink(payload: { roomId?: string; secret?: string; linkSecret?: string; pid?: string } | undefined, cb?: (r: any) => void) {
     try {
       await this.settleProbe();
       const roomId = payload?.roomId;
-      const secret = payload?.secret;
-      if (!roomId || !secret) return cb?.({ success: false, error: 'Invalid session' });
-      const res = await this.request(roomId, 'join_with_link', { roomId, secret, pid: payload?.pid });
+      // v2 link enrolments carry a linkSecret + signPub instead of the room
+      // secret — require an address, not a credential shape; the worker
+      // decides which generation the room is and validates accordingly.
+      if (!roomId || (!payload?.secret && !payload?.linkSecret)) return cb?.({ success: false, error: 'Invalid session' });
+      const res = await this.request(roomId, 'join_with_link', { ...payload, roomId });
       if (res.success) { this.confirmedRoom = roomId; this.lastSecret = res.secret; this.lastParticipantId = res.myParticipantId ?? payload?.pid ?? null; }
       else if (this.confirmedRoom === roomId) { this.confirmedRoom = null; }
       cb?.(res);
@@ -564,10 +577,15 @@ export class CloudflareSocket implements SignalingSocket {
       await this.settleProbe();
       const roomId = payload?.roomId;
       const secret = payload?.secret;
-      if (!roomId || !secret) return cb?.({ success: false, error: 'Session expired' });
-      this.lastSecret = secret;
+      const isV2Proof = (payload as { v?: unknown } | undefined)?.v === 2;
+      if (!roomId || (!secret && !isV2Proof)) return cb?.({ success: false, error: 'Session expired' });
+      if (secret) this.lastSecret = secret;
       this.lastParticipantId = payload?.pid ?? (roomId === this.currentRoom ? this.lastParticipantId : null);
-      const res = await this.request(roomId, 'resume_room', { roomId, secret, ...(this.lastParticipantId ? { pid: this.lastParticipantId } : {}), ...(payload?.reconnect === true ? { reconnect: true } : {}) });
+      // v2 proof payloads forward verbatim (pid/time/nonce/sig are the
+      // resume); legacy rooms keep the exact pid-reclaim shape as before.
+      const res = await this.request(roomId, 'resume_room', isV2Proof
+        ? { ...payload, roomId }
+        : { roomId, secret, ...(this.lastParticipantId ? { pid: this.lastParticipantId } : {}), ...(payload?.reconnect === true ? { reconnect: true } : {}) });
       if (res.success) { this.confirmedRoom = roomId; }
       else if (this.confirmedRoom === roomId && res.code !== 'UNREACHABLE') { this.confirmedRoom = null; }
       cb?.(res);
@@ -580,11 +598,21 @@ export class CloudflareSocket implements SignalingSocket {
    * Re-anchor the pairing-code window so the countdown starts fresh at 40s.
    * Returns the new anchor (createdAt) on success.
    */
-  async refreshCode(roomId: string, secret: string): Promise<{ success: boolean; createdAt?: number }> {
+  async refreshCode(roomId: string, secret: string, proofPayload?: Record<string, unknown>): Promise<{ success: boolean; createdAt?: number }> {
     try {
       await this.settleProbe();
-      const res = await this.request(roomId, 'refresh_code', { roomId, secret });
+      const res = await this.request(roomId, 'refresh_code', proofPayload ?? { roomId, secret });
       return { success: !!res?.success, createdAt: res?.createdAt };
+    } catch {
+      return { success: false };
+    }
+  }
+
+  async rotateLink(roomId: string, payload: Record<string, unknown>): Promise<{ success: boolean }> {
+    try {
+      await this.settleProbe();
+      const res = await this.request(roomId, 'rotate_link', payload);
+      return { success: !!res?.success };
     } catch {
       return { success: false };
     }

@@ -33,7 +33,8 @@ export interface SignalingSocket {
   /** Boot-probe redirect: point the live transport at the current worker.
    *  Only the Cloudflare transport implements it. */
   retarget?(endpoint: string): void;
-  refreshCode?(roomId: string, secret: string): Promise<{ success: boolean; createdAt?: number }>;
+  refreshCode?(roomId: string, secret: string, proofPayload?: Record<string, unknown>): Promise<{ success: boolean; createdAt?: number }>;
+  rotateLink?(roomId: string, payload: Record<string, unknown>): Promise<{ success: boolean }>;
 }
 
 const isProd = !import.meta.env.DEV;
@@ -422,7 +423,7 @@ export function activeSignalingBase(): string | null {
  *  flaky mobile connection produced the sentence "this link isn't active". */
 export type ShortCodeFailure = 'not_found' | 'unreachable' | 'timeout' | 'config';
 export type ShortCodeResult =
-  | { success: true; roomId: string; secret: string; createdAt?: number }
+  | { success: true; roomId: string; secret?: string; credentialVersion?: 1 | 2; createdAt?: number }
   | { success: false; reason: ShortCodeFailure };
 
 export async function resolveShortCode(code: string, getTransport = getSocket): Promise<ShortCodeResult> {
@@ -440,9 +441,11 @@ export async function resolveShortCode(code: string, getTransport = getSocket): 
       });
       if (res.status === 404) return { success: false, reason: 'not_found' };
       if (res.ok) {
-        const data = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number };
-        if (data.roomId && data.secret) {
-          return { success: true, roomId: data.roomId, secret: data.secret, createdAt: data.createdAt };
+        const data = (await res.json()) as { roomId?: string; secret?: string; credentialVersion?: number; createdAt?: number };
+        // v2 rooms resolve without a secret — the link secret travels in the
+        // URL fragment and never touches the server (docs/paul-room-v2.md).
+        if (data.roomId && (data.secret || data.credentialVersion === 2)) {
+          return { success: true, roomId: data.roomId, secret: data.secret, credentialVersion: data.credentialVersion === 2 ? 2 : 1, createdAt: data.createdAt };
         }
         return { success: false, reason: 'not_found' };
       }
@@ -471,13 +474,26 @@ export async function resolveShortCode(code: string, getTransport = getSocket): 
  * client can restart the 40s countdown. Only a seated peer holding the room
  * secret can refresh; failures resolve { success: false } and are ignored.
  */
+/** v2 link rotation — the creator replaces the enrolment ticket. Payload
+ *  is the signed proof plus the new ticket's hash; the worker validates. */
+export async function rotateLink(
+  roomId: string,
+  payload: Record<string, unknown>,
+  getSocket: () => SignalingSocket | null,
+): Promise<{ success: boolean }> {
+  // Rotation is a v2 capability — the legacy socket.io transport has no
+  // concept of it, so there is no v1 fallback path to offer.
+  return (await getSocket()?.rotateLink?.(roomId, payload)) ?? { success: false };
+}
+
 export async function refreshCode(
   roomId: string,
   secret: string,
   getTransport = getSocket,
+  proofPayload?: Record<string, unknown>,
 ): Promise<{ success: boolean; createdAt?: number }> {
   if (mode === 'cloudflare') {
-    return getTransport().refreshCode?.(roomId, secret) ?? { success: false };
+    return getTransport().refreshCode?.(roomId, secret, proofPayload) ?? { success: false };
   }
   return new Promise((resolve) => {
     const socket = getTransport();

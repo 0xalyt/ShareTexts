@@ -3,6 +3,7 @@
 // prose never accidentally turns into code, tables stay out of it, and copy
 // still yields the byte-exact original text.
 import { chromium } from 'playwright';
+import { shareLinkFor } from './lib.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3010';
 const results = [];
@@ -31,7 +32,7 @@ try {
   const short = roomId.replace(/-/g, '').slice(0, 8);
   await pb.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pb.waitForTimeout(1500);
-  await pb.evaluate((code) => { location.href = '/s/' + code; }, short);
+  await pb.evaluate((l) => { location.href = l; }, await shareLinkFor(pa, roomId));
   await pa.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
   await pb.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
   out('both devices in the room', true);

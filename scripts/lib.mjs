@@ -87,6 +87,63 @@ export async function gotoPage(page, url, options = {}) {
   }
 }
 
+/** Generation-aware pairing seed for tests that must mint a TOTP off-screen.
+ *  v1 rooms: the stored session secret IS the seed. v2 rooms: the seed lives
+ *  in the credential vault (IndexedDB) — minting from the stored secret
+ *  (contentSecret) produces codes the worker correctly rejects. Returns the
+ *  seed plus the room's creation anchor. */
+export async function readPairingSeed(page, storageKey = 'sharetext.session.v1') {
+  const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), storageKey);
+  if (!stored?.roomId) return { seed: null, createdAt: 0, stored };
+  const vaultSeed = await page.evaluate(async (roomId) => {
+    try {
+      const creds = await new Promise((resolve) => {
+        const open = indexedDB.open('sharetext-credential-vault-v2', 1);
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+          try {
+            const tx = open.result.transaction('credentials', 'readonly');
+            const req = tx.objectStore('credentials').get(roomId);
+            req.onsuccess = () => resolve(req.result ?? null);
+            req.onerror = () => resolve(null);
+          } catch { resolve(null); }
+        };
+      });
+      return creds?.pairingSecret ?? null;
+    } catch { return null; }
+  }, stored.roomId);
+  return { seed: vaultSeed ?? stored.secret, createdAt: stored.createdAt || 0, stored };
+}
+
+// v2 link enrolment: a real share carries the linkSecret in the URL fragment
+// (docs/paul-room-v2.md — the link holder IS the key holder). Bare /s/ links
+// are correctly refused for v2 rooms, so every harness that joins "through
+// the shared link" must navigate with the fragment exactly as a pasted share
+// would. Falls back to the bare code for legacy v1 rooms (no vault entry).
+export async function readVaultCredentials(page, roomId) {
+  return page.evaluate(async (rid) => {
+    try {
+      return await new Promise((resolve) => {
+        const open = indexedDB.open('sharetext-credential-vault-v2', 1);
+        open.onerror = () => resolve(null);
+        open.onsuccess = () => {
+          try {
+            const req = open.result.transaction('credentials', 'readonly').objectStore('credentials').get(rid);
+            req.onsuccess = () => resolve(req.result ?? null);
+            req.onerror = () => resolve(null);
+          } catch { resolve(null); }
+        };
+      });
+    } catch { return null; }
+  }, roomId);
+}
+
+export async function shareLinkFor(page, roomId) {
+  const short = roomId.replace(/-/g, '').slice(0, 8);
+  const vault = await readVaultCredentials(page, roomId);
+  return '/s/' + short + (vault?.linkSecret ? '#' + vault.linkSecret : '');
+}
+
 export async function readLiveCode(page) {
   // Desktop starts on QR; choose the code just as a keyboard-code user does.
   await showPairingCode(page);

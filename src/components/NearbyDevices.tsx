@@ -650,8 +650,11 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       // inviter the credentials through the server relay. The inviter runs
       // the ordinary join_with_link — the standard, already-secure path.
       if (isLandingPreview) abandonSession();
-      const { roomId, secret } = await createSession();
-      const answered = await nearbyPresence.answerInvite(inv.from, true, { roomId, secret }, inv.nonce);
+      const { roomId, secret, linkSecret } = await createSession();
+      // v2 rooms: the wire field carries the enrolment ticket, never the
+      // content secret — the joiner's ack delivers contentSecret over the
+      // authenticated channel instead (docs/paul-room-v2.md:49).
+      const answered = await nearbyPresence.answerInvite(inv.from, true, { roomId, secret: linkSecret ?? secret }, inv.nonce);
       if (answered === false) {
         // A definite refusal means the server consumed/expired the pairing
         // offer BEFORE relaying these credentials. Leaving the fresh room
@@ -705,7 +708,11 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     if (next.kind === 'connecting' && result.roomId && result.secret) {
       recordRecentDevice(prev.device.id, prev.device.name, result.trustKey);
       nearbyPresence.stop(getSocket());
-      void joinWithLink(result.roomId, result.secret);
+      // The opaque invitation secret is transport-compatible either way
+      // (docs/paul-room-v2.md:49): v1 inviters put the room secret in it,
+      // v2 inviters the linkSecret. Passing it as both lets the worker
+      // validate whichever generation the room actually is.
+      void joinWithLink(result.roomId, result.secret, result.secret);
     }
   }), [joinWithLink, t]);
 

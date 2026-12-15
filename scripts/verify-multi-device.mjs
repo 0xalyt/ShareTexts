@@ -9,7 +9,7 @@
 //     to B (no cascade), and C's row drops without duplicating anyone
 //   · refresh converges: B reloads and remains the SAME participant
 // Run: URL=http://localhost:3010 node scripts/verify-multi-device.mjs
-import { launchBrowser, URL, sleep, readLiveCode, waitForChat } from './lib.mjs';
+import { launchBrowser, URL, sleep, readLiveCode, waitForChat, readPairingSeed } from './lib.mjs';
 
 let failures = 0;
 function ok(name, cond, detail = '') {
@@ -51,8 +51,8 @@ async function main() {
   await C.goto(URL, { waitUntil: 'networkidle' });
   await C.click('[data-testid="home-receive"]');
   const { TOTP } = await import('otpauth');
-  const stored = await A.evaluate(() => localStorage.getItem('sharetext.session.v1'));
-  const { secret, createdAt } = JSON.parse(stored);
+  const pairing = await readPairingSeed(A);
+  const secret = pairing.seed, createdAt = pairing.createdAt;
   const totp = new TOTP({ issuer: 'ShareText', label: 'Session', algorithm: 'SHA1', digits: 6, period: 40, secret });
   const freshCode = totp.generate({ timestamp: Date.now() - (createdAt || 0) });
   await C.locator('input[inputmode="numeric"]').first().fill(freshCode);

@@ -288,6 +288,8 @@ const ar: Dict = {
   'create.showQr': 'إظهار رمز QR',
   'create.shareLink': 'مشاركة الرابط',
   'create.copied': 'تم النسخ',
+  'send.resetLink': 'إعادة تعيين الرابط',
+  'send.linkReset': 'تمت إعادة تعيين الرابط — توقفت الروابط القديمة عن العمل',
   'create.copyCode': 'نسخ الرمز',
   'create.codeCopied': 'تم نسخ الرمز',
   'receive.title': 'أدخل الرمز الخاص بك.',

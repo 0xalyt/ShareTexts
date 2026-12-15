@@ -17,13 +17,13 @@ const encoder = new TextEncoder();
 
 // ── base64url / hex primitives ──────────────────────────────────────────
 
-export function bytesToBase64url(bytes: Uint8Array): string {
+function bytesToBase64url(bytes: Uint8Array): string {
   let binary = '';
   for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export function bytesFromBase64url(input: string): Uint8Array {
+function bytesFromBase64url(input: string): Uint8Array {
   const b64 = input.replace(/-/g, '+').replace(/_/g, '/');
   const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
   const binary = atob(padded);
@@ -39,7 +39,7 @@ function bytesToHex(bytes: ArrayBuffer | Uint8Array): string {
   return hex;
 }
 
-export async function sha256Hex(text: string): Promise<string> {
+async function sha256Hex(text: string): Promise<string> {
   return bytesToHex(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
 }
 
@@ -51,14 +51,14 @@ export async function sha256Hex(text: string): Promise<string> {
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-export function generateBase32Secret(length = 26): string {
+function generateBase32Secret(length = 26): string {
   const bytes = crypto.getRandomValues(new Uint8Array(length));
   let out = '';
   for (let i = 0; i < length; i++) out += BASE32_ALPHABET[bytes[i] % 32];
   return out;
 }
 
-export function generateTicketSecret(byteLength = 32): string {
+function generateTicketSecret(byteLength = 32): string {
   return bytesToBase64url(crypto.getRandomValues(new Uint8Array(byteLength)));
 }
 
@@ -84,6 +84,13 @@ export async function generateRoomSecretsV2(): Promise<RoomSecretsV2> {
     linkHash: await sha256Hex(linkSecret),
     pushHash: await sha256Hex(pushSecret),
   };
+}
+
+/** A fresh enrolment ticket for link rotation: the secret never crosses
+ *  the wire — only its hash does (docs/paul-room-v2.md rotate_link). */
+export async function generateLinkTicket(): Promise<{ linkSecret: string; linkHash: string }> {
+  const linkSecret = generateTicketSecret(32);
+  return { linkSecret, linkHash: await sha256Hex(linkSecret) };
 }
 
 // ── membership keys ─────────────────────────────────────────────────────

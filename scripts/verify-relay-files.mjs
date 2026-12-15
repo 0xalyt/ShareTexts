@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { launchBrowser, URL, readLiveCode, showPairingCode, gotoPage } from './lib.mjs';
+import { launchBrowser, URL, readLiveCode, showPairingCode, gotoPage, readPairingSeed } from './lib.mjs';
 import { browserDiagnostics } from './browser-diagnostics.mjs';
 import { tsImport } from 'tsx/esm/api';
 
@@ -66,9 +66,8 @@ try {
   await sender.getByTestId('pairing-code').waitFor({ timeout: 45000 });
   const initialCode = await readLiveCode(sender);
   for (const receiver of receivers) {
-    const stored = await sender.evaluate(() => localStorage.getItem('sharetext.session.v1'));
-    const session = stored ? JSON.parse(stored) : null;
-    const code = session?.secret ? generateTOTP(session.secret, session.createdAt) : initialCode;
+    const pairing = await readPairingSeed(sender);
+    const code = pairing.seed ? generateTOTP(pairing.seed, pairing.createdAt) : initialCode;
     await receiver.getByTestId('home-receive').click();
     await receiver.getByTestId('join-code-input').locator('input').first().fill(code);
     await receiver.getByTestId('composer').first().waitFor({ timeout: 25000 });

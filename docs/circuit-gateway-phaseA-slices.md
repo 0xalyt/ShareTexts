@@ -29,6 +29,17 @@ secrets, and the vault is verifiable in isolation.
   lane (the repro-received-store pattern), plus deadcode registration as
   ahead-of-integration.
 
+## Status update (2026-12-15)
+
+Slices 3+4+5 landed as one coupled integration (they share the enrolment
+triangle and cannot land independently without breaking rooms): create,
+code/link/short-code/nearby join, resume and refresh all route through the
+v2 enrolment layer on the Cloudflare transport, with the legacy socket.io
+path untouched at v1. Evidence: verify-membership-v2 (60+ assertions),
+verify-v2-link-join (7/7 — fragment enrolment end to end, deviceId roster,
+fragment-less link never reaches the room), multi-device-speed 12/12 with
+v2 live, full verify:layout green. Slice 6 (link rotation) remains open.
+
 ## Slice 3 — v2 room creation, creator side only (the first wire touch)
 
 Integration points, all in `src/lib/SessionContext.tsx`:
@@ -106,6 +117,8 @@ resume after outage completes byte-exact with proof auth, and a tampered
 proof (wrong nonce reuse, stale time beyond ±60s) is rejected worker-side.
 
 ## Slice 6 — link rotation (small, independent)
+
+**Landed 2026-12-15** on `devin/room-v2-enrolment`: creator-only rotation through the real UI control (`rotate_link` signed proof + new ticket hash; the secret never crosses the wire). Evidence: `verify-v2-rotation` 6/6 — vault ticket rotates, the old fragment stops enroling immediately, the new fragment enrols. Phase A complete.
 
 Creator signs `rotate_link` with a fresh `linkHash`; update displayed/copied
 links. Verify: old linkSecret stops enrolling immediately (harness enrols

@@ -4,6 +4,7 @@
 // survive a reload, and be what a late-joining device syncs. Formatting
 // markers render as formatting — bold is bold, never literal asterisks.
 import { chromium } from 'playwright';
+import { shareLinkFor } from './lib.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3010';
 const results = [];
@@ -27,7 +28,7 @@ try {
   const short = roomId.replace(/-/g, '').slice(0, 8);
   await pb.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pb.waitForTimeout(1500);
-  await pb.evaluate((code) => { location.href = '/s/' + code; }, short);
+  await pb.evaluate((l) => { location.href = l; }, await shareLinkFor(pa, roomId));
   await pa.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
   await pb.waitForSelector('[data-testid="composer"]', { timeout: 30000 });
   out('both devices in the room', true);
@@ -115,7 +116,7 @@ try {
   const pc = await ctxC.newPage();
   await pc.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pc.waitForTimeout(1500);
-  await pc.evaluate((code) => { location.href = '/s/' + code; }, short);
+  await pc.evaluate((l) => { location.href = l; }, await shareLinkFor(pa, roomId));
   await pc.waitForSelector('[data-testid="composer"]', { timeout: 30000 }).catch(() => {});
   let cStrong = null;
   try {

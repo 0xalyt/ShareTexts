@@ -15,6 +15,8 @@
  * The experience: DEVICE → CONNECT → TRANSFER → RECEIVED
  */
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import { pairingSeedFor } from '../types';
+import { shareLinkUrl, qrLinkUrl } from '../lib/session/urlFragment';
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
@@ -230,7 +232,6 @@ function useIsDesktopLayout() {
   return desktop;
 }
 
-
 /* ------------------------------------------------------------------ */
 /*  Main component                                                    */
 /* ------------------------------------------------------------------ */
@@ -238,7 +239,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { loadStoredSession } = useRoomRuntime();
   const { rooms: workspaceRooms, hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
-  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode } = useSession();
+  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode, rotateLink } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
@@ -1309,7 +1310,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return () => window.removeEventListener('popstate', onPop);
   }, [handleCancel]);
 
-
   const dismissConnecting = useCallback(() => {
     if (session.isCreator) { creatorLeftConnectingRef.current = true; setPanelMode('sending'); return; }
     createAbortRef.current++;
@@ -1322,9 +1322,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
   /* --- derived --- */
   const invitationRoomId = session.roomId || session.pendingRoomId;
-  const shareUrl = invitationRoomId ? `${window.location.origin}/s/${shortCodeOf(invitationRoomId)}` : '';
-  const qrCode = session.secret ? generateTOTP(session.secret, session.createdAt) : '';
-  const qrValue = qrCode ? `${shareUrl}?c=${qrCode}` : '';
+  const shareUrl = invitationRoomId ? shareLinkUrl(window.location.origin, invitationRoomId, session.linkSecret) : '';
+  const qrCode = pairingSeedFor(session) ? generateTOTP(pairingSeedFor(session)!, session.createdAt) : '';
+  const qrValue = qrCode && invitationRoomId ? qrLinkUrl(window.location.origin, invitationRoomId, qrCode, session.linkSecret) : '';
   // shareUrl changes when the room is created; copyLink may be invoked from
   // a callback that captured an earlier render (fallback chip after
   // createSession). The ref keeps every caller honest.
@@ -1334,7 +1334,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // "Share link" fallback chip: reuse the live room if one exists, otherwise
   // create it, then copy — the link chip must never silently do nothing.
 
-  const copyCode = async () => { const c = session.secret ? generateTOTP(session.secret, session.createdAt) : ''; if (!await copyText(c)) return; setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); };
+  const copyCode = async () => { const seed = pairingSeedFor(session); const c = seed ? generateTOTP(seed, session.createdAt) : ''; if (!c || !await copyText(c)) return; setCopiedCode(true); setTimeout(() => setCopiedCode(false), 2000); };
   const handleQRScan = useCallback((text: string) => {
     try {
       const url = new URL(text);
@@ -1919,7 +1919,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             <Suspense key="sending" fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
             <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
                 <SendScreen
-                  secret={session.secret}
+                  secret={pairingSeedFor(session) ?? ''}
                   createdAt={session.createdAt}
                   isCreating={isCreating}
                   error={createError}
@@ -1930,6 +1930,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onCopyCode={copyCode}
                   shareUrl={shareUrl}
                   onShareLink={shareLink}
+                  onRotateLink={session.isCreator && session.credentialVersion === 2 ? rotateLink : undefined}
                 />
             </m.div>
             </Suspense>
@@ -2056,7 +2057,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     </button>
                   </div>
                 )}
-
 
               {/* Who is here — the rail answers "who else is in this room"
                   before it offers any action: tiles for each seated device,

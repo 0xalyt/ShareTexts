@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { launchBrowser, gotoPage, readLiveCode, waitForChat } from './lib.mjs';
+import { shareLinkFor, launchBrowser, gotoPage, readLiveCode, waitForChat, readPairingSeed } from './lib.mjs';
 import { TOTP } from 'otpauth';
 
 // Real local-Worker regression, not mocked signaling. Required before this
@@ -35,8 +35,8 @@ async function device(name, width = 1280) {
   return page;
 }
 async function codeFor(page, slot = '') {
-  const stored = await page.evaluate(slot => JSON.parse(localStorage.getItem('sharetext.session.v1' + (slot ? ':' + slot : ''))), slot);
-  return new TOTP({ algorithm: 'SHA1', digits: 6, period: 40, secret: stored.secret }).generate({ timestamp: Date.now() - (stored.createdAt || 0) });
+  const pairing = await readPairingSeed(page, 'sharetext.session.v1' + (slot ? ':' + slot : ''));
+  return new TOTP({ algorithm: 'SHA1', digits: 6, period: 40, secret: pairing.seed }).generate({ timestamp: Date.now() - (pairing.createdAt || 0) });
 }
 async function join(page, code) {
   await page.getByTestId('home-receive').click();
@@ -117,7 +117,7 @@ try {
     await send(tablet, 'Second room survives refresh');
     await received(studio, 'Second room survives refresh');
     // A share link is another way into a room, not permission to replace one.
-    await gotoPage(laptop, new URL(`/s/${next.slice(0, 8)}`, base).href, { waitUntil: 'domcontentloaded' });
+    await gotoPage(laptop, new URL(await shareLinkFor(studio, next), base).href, { waitUntil: 'domcontentloaded' });
     await waitForChat(laptop, 'existing device opening a second-room link');
     assert.equal(await laptop.getByTestId('rail-room').count(), 2, 'a share link must keep the original room open');
     const linkedSlot = await laptop.evaluate(() => JSON.parse(localStorage.getItem('sharetext.workspace.v1')).activeId);

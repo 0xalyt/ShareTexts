@@ -2,6 +2,7 @@
 // ENTRY (not on send), and that a brief tab close doesn't kill the other
 // device's room (60s server-side disconnect grace).
 import { chromium } from 'playwright';
+import { shareLinkFor } from './lib.mjs';
 
 const BASE = process.env.URL || 'http://localhost:3010';
 const TOAST = 'Connected. You can start sending';
@@ -27,18 +28,13 @@ try {
   // --- Joiner: join through the /s/ short link (the real UI path) ---
   await pb.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pb.waitForTimeout(1500);
-  await pb.evaluate((code) => {
-    // Drive the same in-app join the link flow uses (joinWithShortCode).
-    // It is exposed only through the UI, so navigate to /s/<code> and let
-    // the app's route handler join.
-    location.href = '/s/' + code;
-  }, short);
-  await pb.waitForTimeout(3000);
-
   // Wait for BOTH devices to see the connected toast (fires on entry).
   // The toast is name-aware ("Connected to Windows PC", generic fallback)
   // and auto-dismisses after 2.8s — so POLL from the instant of join
   // instead of waiting for a fixed string that may already be gone.
+  // The watchers arm BEFORE the navigation: v2 enrolment timing differs
+  // from v1, and a toast that fires inside any fixed pre-wait is invisible
+  // to a poll that starts after it.
   const toastSeen = async (page) => {
     for (let i = 0; i < 130; i++) {
       const hit = await page.evaluate(() =>
@@ -49,7 +45,11 @@ try {
     }
     return false;
   };
-  const [toastOnEntryB, toastOnEntryA] = await Promise.all([toastSeen(pb), toastSeen(pa)]);
+  const toastWatchB = toastSeen(pb);
+  const toastWatchA = toastSeen(pa);
+  // v2: the real shared link carries the enrolment ticket in the fragment.
+  await pb.evaluate((l) => { location.href = l; }, await shareLinkFor(pa, roomId));
+  const [toastOnEntryB, toastOnEntryA] = await Promise.all([toastWatchB, toastWatchA]);
   out('joiner sees Connected toast on ENTRY', toastOnEntryB);
   out('creator sees Connected toast on ENTRY', toastOnEntryA);
 
