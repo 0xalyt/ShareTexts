@@ -59,6 +59,12 @@ jobs:
       - name: Defensive log redaction regression
         run: npm run verify:log-redaction
 
+      - name: Anti-pattern ratchets (god-files, suppressions)
+        run: node scripts/verify-ratchets.mjs
+
+      - name: v2 membership cryptographic interop
+        run: node scripts/verify-membership-v2.mjs
+
       - name: Typecheck worker
         run: npm run worker:typecheck
 
