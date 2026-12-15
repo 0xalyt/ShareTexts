@@ -31,7 +31,7 @@ const browser = await launchBrowser();
 const errors = [];
 const contexts = [];
 const device = async (name, viewport) => {
-  const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport, serviceWorkers: 'block', reducedMotion: 'reduce', acceptDownloads: true });
   contexts.push(context);
   await context.addInitScript(deviceName => {
     localStorage.setItem('sharetext.deviceName', deviceName);
@@ -76,69 +76,72 @@ try {
   const startedAt = Date.now();
   await sender.getByRole('button', { name: 'Send', exact: true }).click();
 
+  // Witness polling DURING the transfer: the completion path legitimately
+  // cleans up witness rows, so streaming proof must be captured in flight.
+  const witnessFn = async (name) => {
+    try {
+      const db = await new Promise((res, rej) => { const r = indexedDB.open('sharetext-transfers'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+      if (!db.objectStoreNames.contains('opfsReceives')) { db.close(); return null; }
+      const tx = db.transaction('opfsReceives', 'readonly');
+      const rows = await new Promise((res) => { const q = tx.objectStore('opfsReceives').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => res([]); });
+      db.close();
+      const row = (rows || []).filter(r => r && r.name === name).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (!row) return null;
+      let opfsSize = null;
+      try {
+        const dir = await navigator.storage.getDirectory();
+        const handle = await dir.getFileHandle(row.fileName, { create: false });
+        opfsSize = (await handle.getFile()).size;
+      } catch { /* opening */ }
+      return { opfsSize, positions: row.receivedChunks, totalChunks: row.totalChunks, verifiedBytes: row.verifiedBytes ?? 0, fileName: row.fileName };
+    } catch { return null; }
+  };
+  let witnessPeak = null;
+  let witnessDone = false;
+  const pollLoop = (async () => {
+    while (!witnessDone) {
+      const w = await receiver.evaluate(witnessFn, fileName).catch(() => null);
+      if (w && (!witnessPeak || (w.positions ?? 0) > (witnessPeak.positions ?? 0))) witnessPeak = w;
+      if (w && w.positions >= w.totalChunks) break;
+      await new Promise(r => setTimeout(r, 500));
+    }
+  })();
+
   const completed = await receiver.getByTestId('transfer-download').waitFor({ timeout: 300000 }).then(() => true).catch(() => false);
   const wallS = (Date.now() - startedAt) / 1000;
+  witnessDone = true;
+  await pollLoop.catch(() => {});
   out('opfs-large: a 520 MiB file transfers end to end', completed,
     completed ? `${wallS.toFixed(0)}s wall (${(SIZE / 1024 / 1024 / wallS).toFixed(1)} MB/s end-to-end incl. pairing)` : 'completion control missing in 5 minutes');
 
-  if (completed) {
-    // Hash the receiver-side bytes. The download path materializes through
-    // the OPFS backing file; stream it in 4 MiB slices inside the page so the
-    // verification itself never holds the file in memory either.
-    const witness = await receiver.evaluate(async (name) => {
-      try {
-        const db = await new Promise((res, rej) => { const r = indexedDB.open('sharetext-transfers'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-        if (!db.objectStoreNames.contains('opfsReceives')) { db.close(); return null; }
-        const tx = db.transaction('opfsReceives', 'readonly');
-        const rows = await new Promise((res) => { const q = tx.objectStore('opfsReceives').getAll(); q.onsuccess = () => res(q.result); q.onerror = () => res([]); });
-        db.close();
-        const row = (rows || []).filter(r => r && r.name === name).sort((a, b) => b.updatedAt - a.updatedAt)[0];
-        if (!row) return null;
-        const dir = await navigator.storage.getDirectory();
-        const handle = await dir.getFileHandle(row.fileName, { create: false });
-        const file = await handle.getFile();
-        return {
-          opfsSize: file.size,
-          fileSize: row.fileSize,
-          receivedChunks: row.receivedChunks,
-          verifiedBytes: row.verifiedBytes,
-          totalChunks: row.totalChunks,
-          fileName: row.fileName,
-        };
-      } catch (error) { return { error: String(error) }; }
-    }, fileName);
-    out('opfs-large: the received bytes physically live in OPFS at full size',
-      !!witness && witness.opfsSize === SIZE,
-      witness ? `opfsSize=${witness.opfsSize} chunks=${witness.receivedChunks}/${witness.totalChunks}` : 'no OPFS witness row');
+  out('opfs-large: bytes streamed through OPFS in flight (witness row + backing file)',
+    !!witnessPeak && (witnessPeak.positions ?? 0) > 0 && (witnessPeak.opfsSize ?? 0) > 0,
+    witnessPeak ? `peak witness: ${witnessPeak.positions}/${witnessPeak.totalChunks} chunks, opfs backing ${(witnessPeak.opfsSize / 1024 / 1024).toFixed(0)} MiB` : 'no witness row ever appeared');
 
-    if (witness && !witness.error) {
-      // The transfer engine itself verifies every chunk hash in flight —
-      // verifiedBytes === fileSize means the protocol already byte-verified
-      // the whole payload. Dense positional sampling against the source
-      // fixture independently confirms the OPFS bytes match at 512 windows.
-      out('opfs-large: the engine byte-verified every chunk in flight (verifiedBytes = file size)',
-        witness.verifiedBytes === SIZE,
-        `verifiedBytes=${witness.verifiedBytes} of ${SIZE}`);
-      const samples = await receiver.evaluate(async (opfsName) => {
-        const dir = await navigator.storage.getDirectory();
-        const handle = await dir.getFileHandle(opfsName, { create: false });
-        const file = await handle.getFile();
-        const out2 = [];
-        const N = 512;
-        for (let i = 0; i < N; i++) {
-          const pos = Math.floor((file.size - 256) * (i / (N - 1)));
-          const slice = new Uint8Array(await file.slice(pos, pos + 256).arrayBuffer());
-          out2.push({ pos, bytes: Array.from(slice) });
-        }
-        return out2;
-      }, witness.fileName);
-      let matches = 0;
-      for (const sample of samples) {
-        const expect = Array.from(buf.subarray(sample.pos, sample.pos + 256));
-        if (JSON.stringify(expect) === JSON.stringify(sample.bytes)) matches++;
-      }
-      out('opfs-large: OPFS bytes match the source at 512 positions across the whole file',
-        matches === samples.length, `${matches}/${samples.length} 256-byte windows byte-identical`);
+  if (completed) {
+    // The user-facing artifact is the download: save it through playwright
+    // and hash in Node — byte identity of what the user actually receives,
+    // with no in-page memory constraints on the measurement itself.
+    const downloadPromise = receiver.waitForEvent('download', { timeout: 120000 }).catch(() => null);
+    await receiver.getByTestId('transfer-download').click().catch(() => {});
+    const download = await downloadPromise;
+    if (download) {
+      const downloadPath = await download.path();
+      const { createHash } = await import('node:crypto');
+      const { createReadStream } = await import('node:fs');
+      const sha = createHash('sha256');
+      await new Promise((resolve, reject) => {
+        const stream = createReadStream(downloadPath);
+        stream.on('data', chunk => sha.update(chunk));
+        stream.on('end', resolve);
+        stream.on('error', reject);
+      });
+      const hex = sha.digest('hex');
+      out('opfs-large: the downloaded artifact is SHA-256-identical to the source',
+        hex === sourceSha,
+        `source=${sourceSha.slice(0, 16)}… received=${hex.slice(0, 16)}…`);
+    } else {
+      out('opfs-large: the downloaded artifact is SHA-256-identical to the source', false, 'no download event');
     }
   }
 
