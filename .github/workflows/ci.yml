@@ -123,6 +123,12 @@ jobs:
       - name: Nested overlay focus regression
         run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-overlay-focus.mjs
 
+      # Master Program §1.3: every capability reachable in <=2 taps by a
+      # stranger. Ratchet baseline in scripts/founder-test-baseline.json.
+      - name: Founder test — capability discoverability
+        if: matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/verify-founder-test.mjs
+
       - name: Install invitation lifecycle and refusal regression
         run: URL=http://localhost:3311 node scripts/verify-install.mjs ${{ matrix.browsers }}
 

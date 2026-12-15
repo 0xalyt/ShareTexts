@@ -1,0 +1,69 @@
+{
+  "note": "Stranger-reachability truth per viewport/capability, measured 2026-12-16 (see docs/discovery-audit.md). Ratchet: tighten only \u2014 a regression here fails CI. taps=99 means undiscoverable within 3 steps; closing a gap means setting the real tap count in the PR that closes it.",
+  "capabilities": {
+    "desktop/send-room": {
+      "reached": true,
+      "taps": 1
+    },
+    "desktop/receive-room": {
+      "reached": true,
+      "taps": 1
+    },
+    "desktop/spaces": {
+      "reached": true,
+      "taps": 2
+    },
+    "desktop/hop": {
+      "reached": true,
+      "taps": 2
+    },
+    "desktop/nearby": {
+      "reached": true,
+      "taps": 1
+    },
+    "desktop/saved": {
+      "reached": true,
+      "taps": 1
+    },
+    "desktop/quickshare-receiving": {
+      "reached": false,
+      "taps": 99
+    },
+    "desktop/circles": {
+      "reached": false,
+      "taps": 99
+    },
+    "phone/send-room": {
+      "reached": true,
+      "taps": 1
+    },
+    "phone/receive-room": {
+      "reached": true,
+      "taps": 1
+    },
+    "phone/spaces": {
+      "reached": true,
+      "taps": 2
+    },
+    "phone/hop": {
+      "reached": true,
+      "taps": 2
+    },
+    "phone/nearby": {
+      "reached": true,
+      "taps": 1
+    },
+    "phone/saved": {
+      "reached": true,
+      "taps": 2
+    },
+    "phone/quickshare-receiving": {
+      "reached": false,
+      "taps": 99
+    },
+    "phone/circles": {
+      "reached": false,
+      "taps": 99
+    }
+  }
+}

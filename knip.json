@@ -38,6 +38,7 @@
         "scripts/verify-v2-rotation.mjs",
         "scripts/verify-relay-throughput.mjs",
         "scripts/verify-opfs-large-transfer.mjs",
+        "scripts/verify-founder-test.mjs",
         "scripts/bench-transfer-speed.mjs",
         "scripts/verify-hash-offload.mjs",
         "scripts/verify-font-loading.mjs",
