@@ -141,6 +141,22 @@
     },
     {
       "@type": "Question",
+      "name": "What happens if the connection drops mid-transfer?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ShareTexts waits for the dropped device and resumes from the bytes that already arrived instead of starting over: a Wi-Fi hiccup or a network switch does not cost the transfer. PairDrop’s behaviour on a dropped connection is not documented in the pages reviewed for this comparison."
+      }
+    },
+    {
+      "@type": "Question",
+      "name": "How large a file can you send?",
+      "acceptedAnswer": {
+        "@type": "Answer",
+        "text": "ShareTexts live transfers have no fixed size cap: where the browser supports it, received files stream to browser-managed disk storage instead of memory, so gigabyte-sized videos move without the memory ceiling browser-held transfers hit. PairDrop’s large-file behaviour is not documented in the pages reviewed for this comparison."
+      }
+    },
+    {
+      "@type": "Question",
       "name": "Can ShareTexts read routed live-room data?",
       "acceptedAnswer": {
         "@type": "Answer",
@@ -243,6 +259,12 @@
     <p>ShareTexts can: Temporary Spaces keep server-backed content for 6 hours to 30 days or until closed, and Hop items can wait up to 30 days for your linked devices. PairDrop is centered on live transfer; check the instance you use before relying on anything beyond that.</p>
     <h3>Can ShareTexts read routed live-room data?</h3>
     <p>It could. Live rooms are encrypted in transit. ShareTexts sends directly when it can; otherwise encrypted data passes through its servers, and the service has the room secret and could read routed data.</p>
+
+    <h3>What happens if the connection drops mid-transfer?</h3>
+    <p>ShareTexts waits for the dropped device and resumes from the bytes that already arrived instead of starting over: a Wi-Fi hiccup or a network switch does not cost the transfer. PairDrop’s behaviour on a dropped connection is not documented in the pages reviewed for this comparison.</p>
+
+    <h3>How large a file can you send?</h3>
+    <p>ShareTexts live transfers have no fixed size cap: where the browser supports it, received files stream to browser-managed disk storage instead of memory, so gigabyte-sized videos move without the memory ceiling browser-held transfers hit. PairDrop’s large-file behaviour is not documented in the pages reviewed for this comparison.</p>
 
     <div style="text-align:center; margin: 40px 0;"><a href="/" class="cta">Try ShareTexts Free →</a></div>
 
