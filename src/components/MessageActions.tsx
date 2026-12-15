@@ -11,7 +11,7 @@
  * menu follows 40 ms later, and under `prefers-reduced-motion` both simply
  * fade. Nothing moves further than 6 px, so nothing feels thrown.
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m, useReducedMotion } from 'motion/react';
 import { Copy, Download, Share2, CheckSquare, Trash2, Pencil, Reply } from 'lucide-react';
@@ -59,6 +59,7 @@ export function MessageActions({
   const { t } = useI18n();
   const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const [lift, setLift] = useState(0);
 
   // Escape closes, and a tap anywhere outside closes. Both are the same
   // promise a sheet makes, and this surface is a sheet in spirit.
@@ -120,6 +121,18 @@ export function MessageActions({
     };
   }, [open]);
 
+  // The hardcoded 260px reserve this replaces never matched the real height
+  // (strip + up to seven rows + the delete hint): bottom-anchored rows pushed
+  // the menu off the bottom of the viewport. Measure the rendered menu and
+  // lift by the true overflow — once per open, content is static within one.
+  useLayoutEffect(() => {
+    if (!open) { setLift(0); return; }
+    const el = rootRef.current;
+    if (!el) return;
+    const overflow = el.getBoundingClientRect().bottom - (window.innerHeight - 8);
+    setLift(overflow > 0 ? overflow : 0);
+  }, [open]);
+
   if (!open) return null;
 
   const origin = anchor ? `${anchor.x}px ${anchor.y}px` : align === 'right' ? '100% 100%' : '0% 100%';
@@ -154,7 +167,7 @@ export function MessageActions({
         // Anchored to the press, clamped so it can never leave the screen on
         // a 320px phone. The strip sits above the menu by stacking order.
         left: Math.max(8, Math.min(anchor?.x ?? 16, (typeof window !== 'undefined' ? window.innerWidth : 390) - 300)),
-        top: Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260)),
+        top: Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260) - lift),
         transformOrigin: origin,
       }}
     >

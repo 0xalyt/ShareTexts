@@ -203,9 +203,9 @@ export function SwipeableRow({ start, end, enabled = true, children }: Swipeable
         data-swipe-panel={side}
         aria-hidden={!open}
         className={cn(
-          'absolute inset-y-0 flex items-stretch transition-opacity',
+          'absolute inset-y-0 flex items-stretch',
           side === 'start' ? 'left-0' : 'right-0',
-          open ? 'opacity-100' : 'opacity-0 pointer-events-none',
+          !open && 'pointer-events-none',
         )}
         style={{ width: SWIPE_PANEL_WIDTH_PX }}
       >
