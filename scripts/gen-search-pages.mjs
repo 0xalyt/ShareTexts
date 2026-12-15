@@ -24,14 +24,15 @@ const REVIEWED_ISO = '2026-12-12';
 const REVIEWED_LABEL = '12 December 2026';
 
 const transferConstraints = [
-  ['Live room', 'Both devices need internet access and an open browser tab at the same time.', 'Practical file size depends on the browser, device memory, available storage, and connection. There is no server-side message history to reopen.'],
+  ['Live room', 'Both devices need internet access and an open browser tab at the same time.', 'Where the browser supports it, received files stream to browser-managed disk storage instead of memory, so multi-gigabyte transfers do not depend on the tab\'s memory ceiling. There is no server-side message history to reopen.'],
   ['Temporary Space', 'The server stores content for 6 hours to 30 days, or until the creator closes it.', 'Text items can be up to 512 KiB. Built-in file uploads can be up to 90 MiB each; larger multipart uploads depend on object-storage configuration.'],
   ['Hop', 'Browser-encrypted items can wait up to 30 days for your own linked devices.', 'Each item can be up to 190 MiB. Hop is not for sending to arbitrary recipients.'],
   ['Saved Items', 'Saving is explicit and happens only in the browser where you save.', 'Saved copies do not sync and have no automatic expiry.'],
 ];
 
 const commonFaq = [
-  ['How large can the file be?', 'Live transfer size depends on the browser, device memory, available storage, and connection quality. Try a small file first. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each.'],
+  ['What happens if the connection drops mid-transfer?', 'ShareTexts waits for the dropped device and resumes from the bytes that already arrived instead of starting over: a Wi-Fi hiccup or a network switch does not cost the transfer. Reopen ShareTexts on the dropped device and the transfer continues where it stopped.'],
+  ['How large can the file be?', 'Live transfers have no fixed size cap: where the browser supports it, received files stream to browser-managed disk storage instead of memory, so gigabyte-sized videos move without the memory ceiling browser-held transfers hit. Free storage and connection quality still matter. Hop items can be up to 190 MiB; built-in Temporary Space file uploads can be up to 90 MiB each.'],
   ['Can the other device open it later?', 'A live room is for devices online together. For your own devices, link them with Hop; browser-encrypted items can wait up to 30 days. For people opening content later, use a Temporary Space; its server-stored content lasts 6 hours to 30 days or until the creator closes it.'],
 ];
 
@@ -285,6 +286,8 @@ const PAGES = [
       ['Same-network discovery', 'Automatic discovery is central to the current product', 'Automatic local discovery is central', 'Nearby starts for 10 minutes when ShareTexts is open outside a room, unless turned off; it is same-network only and codes always remain available'],
       ['Across different networks', 'Current pages describe linked devices and optional stored links', 'Temporary public rooms and persistent pairing can cross networks', 'Room codes, QR codes, and links work across networks when both devices are online'],
       ['If direct connection fails', 'Current pages say the transfer is not silently relayed', 'The documentation describes TURN fallback for some paired/NAT situations', 'Encrypted data can use the relay; the service has the room secret and could read routed data'],
+      ['Large file handling', 'Their pages guide about 500 MB to a phone and a few GB to a computer, with the file held in browser memory', 'Not documented in the pages reviewed for this comparison', 'Received files stream to browser-managed disk storage where the browser supports it, so gigabyte-sized transfers do not depend on the memory ceiling browser-held transfers hit'],
+      ['When the connection drops', 'Not documented in the pages reviewed for this comparison', 'Not documented in the pages reviewed for this comparison', 'Waits for the dropped device and resumes from the bytes that already arrived instead of starting over'],
       ['Text and links', 'Primarily presented around files', 'Supports messages as well as files', 'Text, links, photos, videos, audio, and files share one composer'],
       ['Open later', 'Optional LimeWire links can wait for a recipient', 'Live transfer remains the center of the product', 'Temporary Spaces are server-backed for 6 hours to 30 days; Hop can wait up to 30 days for linked devices'],
       ['Self-hosting', 'Classic Snapdrop source remains available; current hosted pairing server is not the same thing', 'Open-source self-hosting is a core reason to choose it', 'Use the hosted product; do not choose ShareTexts when self-hosting is the requirement'],
