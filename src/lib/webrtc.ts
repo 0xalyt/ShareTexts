@@ -1011,6 +1011,14 @@ export class PeerManager {
   public onHop: ((link: string) => void) | null = null;
   public onFileProgress: ((transferId: string, progress: number, total: number) => void) | null = null;
   public onFileComplete: ((transferId: string, blob: Blob) => void) | null = null;
+  /** A complete=true ack arrived from the peer. Fires for every such ack,
+   *  including ones no waiter consumed — the sender's EOF-proof waiter dies
+   *  with an interrupted send loop, but the receiver can still complete the
+   *  transfer afterwards through chunk-level resend healing (relay lanes
+   *  survive a peer outage server-side, so nothing re-opens and no resume
+   *  trigger ever fires). This callback is the completion writeback path
+   *  that lets the room correct a falsely terminal 'interrupted' state. */
+  public onTransferCompleteAck: ((transferId: string) => void) | null = null;
   public onCancel: ((transferId: string, reason?: TransferCancelReason) => void) | null = null;
   /** Pause/resume control arrived from the peer. Transport state alone is
    *  not enough: the room must show the same truth on both devices. */
@@ -1629,6 +1637,7 @@ export class PeerManager {
           }
           const waiter = ackWaiters.get(inner.transferId);
           waiter?.(inner.received, typeof inner.requestId === 'string' ? inner.requestId : undefined, inner.complete === true);
+          if (inner.complete === true) this.onTransferCompleteAck?.(inner.transferId);
         }
         return;
       case 'pause':
@@ -2196,6 +2205,9 @@ export class PeerManager {
         transfer.opfsPersistAgain = false;
         await deleteOpfsReceiveState(transferId);
         rememberCompletedReceive(transferId, transfer.total);
+        // Unsolicited completion witness: a sender whose EOF-proof waiter
+        // already died (interrupted send loop) still learns the truth.
+        void this.sendControl({ type: 'ack', transferId, received: transfer.total, complete: true });
         transfer.updatedAt = Date.now();
         scheduleOpfsSweep(opfs);
         diag('transfer.received_complete', true, transferId.slice(0, 8));
@@ -2442,6 +2454,8 @@ export class PeerManager {
             diag('transfer.received_complete', true, transferId.slice(0, 8));
             const blob = new Blob(transfer.chunks);
             rememberCompletedReceive(transferId, transfer.total);
+            // Unsolicited completion witness — same reasoning as the OPFS path.
+            void this.sendControl({ type: 'ack', transferId, received: transfer.total, complete: true });
             partialReceives.delete(transferId);
             emitTransferNotice('received', undefined, transferId);
             if (this.onFileComplete) {

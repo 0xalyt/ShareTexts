@@ -1349,6 +1349,42 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       receivedIntegrityRef.current.complete(transferId, finalBlob);
     };
 
+    // The receiver's completion witness: they reassembled every chunk — each
+    // AEAD-verified — so completion is the truth even when it arrives late.
+    // The exact failure this heals: a network outage outlasts the sender's
+    // EOF-proof watchdog, the send loop dies honestly 'interrupted', yet the
+    // receiver afterwards completes the transfer through chunk-level resend
+    // healing. On a relay lane nothing ever re-opens (the server mediates —
+    // there is no channel to re-establish), so no resume trigger fires and
+    // without this writeback the sender would sit on a false terminal
+    // "disconnected — Retry" state forever while the receiver already holds
+    // the verified file. Only genuinely stuck states are healed: a live
+    // send/resume loop writes its own completion; cancelled stays cancelled.
+    pm.onTransferCompleteAck = (transferId) => {
+      let healed = false;
+      setSession(s => ({
+        ...s,
+        messages: s.messages.map(m => {
+          if (m.sender !== 'me' || !m.attachment) return m;
+          const a = m.attachment;
+          if (a.id === transferId && (a.status === 'interrupted' || a.status === 'failed')) {
+            healed = true;
+            return { ...m, attachment: { ...a, status: 'complete' as const, progress: 1, completedAt: Date.now() } };
+          }
+          const recipientId = Object.entries(a.transferIds ?? {}).find(([, id]) => id === transferId)?.[0];
+          const recipient = recipientId ? a.recipients?.find(r => r.recipientId === recipientId) : undefined;
+          if (recipientId && recipient && recipient.state === 'failed' && recipient.error === 'interrupted') {
+            healed = true;
+            return withRecipientState(m, recipientId, { state: 'sent', progress: 1, error: undefined, retryable: false, completedAt: Date.now() });
+          }
+          return m;
+        })
+      }));
+      if (healed) {
+        diag('transfer.completion_writeback', true, `${transferId.slice(0, 8)} healed from interrupted by receiver completion witness`);
+      }
+    };
+
     // The peer confirmed one of our messages arrived.
     pm.onReceipt = (messageId) => {
       const recipientId = senderId() ?? recipientIdForPeer(pm);
