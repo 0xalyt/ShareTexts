@@ -55,3 +55,17 @@ NOT reducer candidates — most are legitimate independent effects (media querie
 ## Sequencing note
 
 Domain A first (task 87 in the session task list). Estimated 2-4 hours of careful work per domain with gates — a dedicated fresh session per domain is the honest cost. This plan exists so that session starts mechanical, not exploratory.
+
+## Domain A usage map (extracted 2026-12-15 — the exploration cost is paid; the executing session starts here)
+
+Subtleties discovered that the reducer MUST encode:
+
+1. **Cross-sheet transitions exist**: `hopFromPicker` back-navigation does `setHopSheet(false); setNearbySheet(true)` (line ~2747) — one user action, two sheet mutations. In the reducer this is a single action `HOP_BACK_TO_NEARBY`, not two dispatches.
+2. **`hopMounted` ≠ `hopSheet`**: mount lifecycle outlives open state for exit animation (line 2742 renders on hopMounted). Model as derived: the machine keeps `hop` in a `closing` substate until the exit completes, or keep hopMounted as a thin derived useState synced by effect — decide and record.
+3. **Exclusivity is manual per call site today**: e.g. more→saved is `setShowMore(false); openSaved(...)` (line ~2778). Nothing structural prevents two sheets true simultaneously — the reducer's core invariant. Every call site pairing a close+open is evidence the invariant is real UX intent.
+4. **Insights side-effects on open**: spaceSheet/nearbySheet/hopSheet each fire `noteInsightAction` when truthy (lines ~413-420) — these become effects keyed on machine state transitions, not dispatches.
+5. **Send-shortcut gating reads ALL sheet states** (lines ~1197-1217): `panelMode idle && no sheet open` — becomes one derived boolean `anySheetOpen` from the machine.
+6. **Focus traps carry close callbacks with extra logic**: showQRScan's trap close also runs cleanup (lines ~805-813); showQROverlay opens via `waitForRoom` async paths (lines ~941-945) — the open actions sometimes arrive from effects deep in session logic, so the dispatch reference must be stable and passed down or accessed via ref.
+7. **`useMountedAfterFirstOpen` wrappers** (lines ~462-467) for settings/saved/spaceFlow — these are lazy-mount optimizations independent of the machine; they consume machine state but stay as-is.
+
+Line-count expectation: the machine module adds ~120-150 lines in a new file; the component should NET-shrink by consolidating 12 useState declarations + scattered paired setters into one reducer + action helpers. Lower the ratchet ceiling by the measured delta in the same PR.
