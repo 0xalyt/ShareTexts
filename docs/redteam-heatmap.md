@@ -210,6 +210,8 @@ If an operator enables R2 later, the abuse shape changes rather than disappearin
 ---
 ### High — Circle owner quotas are Sybil-bypassable; every fresh key receives another 512 MiB of Durable Object storage
 
+**Status: fixed (2026-12-15, branch devin/redteam-economics).** The observe-only per-IP ledger is now enforcement: circle chunk uploads read the rolling today+yesterday intake meters before accepting bytes — past 4 GiB/window per keyed IP-hash the write is refused `IP_BYTE_CAP` (worst-case per-IP amplification ~360 GiB/day → 4 GiB/day), and past 50 GiB/day tenant-wide intake the write is refused `TENANT_BYTE_CAP` even for a never-seen address — the distributed-botnet circuit breaker per the fix direction. The tenant meter rides the same storage transaction as the per-IP charge so the meters cannot drift. Failure mode is closed with distinguishable errors for operator alarming. The keyed owner budgets remain, now correctly scoped as cleanup/accident protection rather than the anti-abuse boundary. Evidence: verify-abuse-budgets 110/110 including over-ceiling refusal, fresh-IP isolation, and never-seen-IP tenant refusal.
+
 **Confidence:** confirmed  
 **Area:** abuse economics / Circle storage
 
