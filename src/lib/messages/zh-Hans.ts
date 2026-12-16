@@ -661,7 +661,7 @@ const zh: Dict = {
   'nearby.visibleTitle': '附近可见性',
   "nearby.visibleWhileOpen": "开启 10 分钟",
   'nearby.visibleWhileOpenHint': '同一网络上的设备可以看到此设备，直到时间结束',
-  'nearby.visibleFor': '可见 {time}',
+  'nearby.visibleFor': '在此网络上可见 {time}',
   'nearby.visibleForHint': '结束前，同一网络中的其他设备可以找到它',
   "nearby.hiddenTitle": "Nearby 已关闭",
   "nearby.hiddenHint": "打开 Nearby 后，可以查看网络中的设备，并让这台设备对它们可见。",

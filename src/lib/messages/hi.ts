@@ -661,7 +661,7 @@ const hi: Dict = {
   'nearby.visibleTitle': 'आस-पास दिखना',
   "nearby.visibleWhileOpen": "इसे 10 मिनट के लिए चालू करें",
   'nearby.visibleWhileOpenHint': 'एक ही नेटवर्क के डिवाइस इसे खत्म होने तक देख सकते हैं',
-  'nearby.visibleFor': '{time} तक दिखाई देगा',
+  'nearby.visibleFor': 'इस नेटवर्क पर {time} तक दिखाई देगा',
   'nearby.visibleForHint': 'इसके ख़त्म होने तक आपके नेटवर्क के दूसरे डिवाइस इसे ढूँढ सकते हैं',
   "nearby.hiddenTitle": "Nearby बंद है",
   "nearby.hiddenHint": "अपने नेटवर्क के डिवाइसों को देखने और उन्हें दिखने के लिए Nearby चालू करें।",

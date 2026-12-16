@@ -729,7 +729,7 @@ const en = {
   'nearby.visibleTitle': 'Nearby visibility',
   "nearby.visibleWhileOpen": "Turn it on for 10 minutes",
   'nearby.visibleWhileOpenHint': 'Devices on the same network can see this one until it ends',
-  'nearby.visibleFor': 'Visible for {time}',
+  'nearby.visibleFor': 'Visible on this network for {time}',
   'nearby.visibleForHint': 'Other devices on your network can find this one until it ends',
   "nearby.hiddenTitle": "Nearby is off",
   "nearby.hiddenHint": "Turn Nearby on to see and be seen by devices on your network.",
