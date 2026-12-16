@@ -151,3 +151,37 @@ file pick) — room creation may already start at tap-time, not file-pick. If so
 the predictive-envelope target shrinks further: the remaining post-pick serial
 legs need direct measurement (targeted probe with timing instrumentation, not
 the full bench).
+
+## RESHAPING FINDINGS from the QA probe (2026-12-16, evidence: /tmp/qa-probe-results.txt)
+
+1. ROOM CREATION IS ALREADY AT TAP-SEND, not file-pick: the send surface IS
+   the pairing screen — live code "Valid for 1:27 · renews automatically",
+   "Waiting for your other device…" — room created the moment the user taps
+   Send. The predictive envelope for room creation ALREADY EXISTS in the send
+   flow. THEREFORE the measured ~1070ms post-pick dead zone CANNOT be room
+   creation — it must be peer-connection/webrtc/enrolment legs or pipeline
+   warmup. The remaining prediction opportunity is NOT what the rauchg audit
+   assumed. Re-scope: measure what the post-pick dead zone actually is before
+   writing ANY envelope code — the original G5 premise is partially invalidated.
+
+2. BENCH RELOAD FAILURE — CASE CLOSED, harness artifact confirmed: after
+   tapping send once, a reload does NOT show home-send because the app
+   legitimately resumes the live room session (session continuity — a feature,
+   verified: probe reload-from-send-surface shows home-send absent, app in
+   resumed state). The bench's reload leg measured a product state it didn't
+   expect. Fix is harness-side: fresh context per measurement leg. Product
+   behavior is CORRECT — arguably exactly the resilience the vision wants.
+
+3. Mobile boot verified clean at 390px — no mobile boot defect.
+
+## Revised envelope scope
+
+- DONE already in product: room creation at send-intent; enrolment v2prep
+  minted client-side eagerly; landing preview promotion on desktop.
+- REMAINING candidates (measure first): (a) mobile parity for whatever
+  desktop-only warming exists; (b) the post-pick pipeline legs — webrtc
+  negotiation cannot be pre-done without a peer, but ICE/transport setup
+  partial warming may be possible; (c) file-pick → first-chunk-read pipeline
+  (OPFS/crypto worker warmup is predictable!). The crypto/OPFS worker warmup
+  is the most promising honest prediction left: spawn + warm the workers at
+  send-surface mount, not at pick.
