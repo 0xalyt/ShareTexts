@@ -120,3 +120,14 @@ when work resumes: run bench with SW disabled / capture page console errors on
 the reload. Until fixed, the post-pick dead-zone composition measurement is
 blocked — alternatively dissect with a targeted probe script instead of the
 full bench.
+
+## Bench-failure leading hypothesis (cheap to test first)
+
+The reload phase follows a completed tap into the send surface. If that tap
+already persisted session state (pendingRoomId/stored session/landing-invitation
+preview state), the reloaded app may boot into the stale-room rejoin offer or
+preview-resume path where home-send is not visible — product working as
+designed, harness measuring the wrong boot state. Test: reload in a FRESH
+context vs same context; capture console + which testid IS visible on the
+hung reload. Fix is then harness-side (fresh profile for the reload leg), not
+product.
