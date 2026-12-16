@@ -2391,20 +2391,12 @@ export class PeerManager {
           if (this.onFileProgress) {
             this.onFileProgress(transferId, transfer.received, transfer.total);
           }
-          // Ack cadence matches the memory path (every 4 chunks), not the
-          // checkpoint cadence: acks only ever claim the contiguous floor,
-          // and a crash simply resumes from the last PERSISTED position —
-          // the design already heals ack/persist divergence, so the tighter
-          // cadence costs nothing but tiny control frames while cutting the
-          // sender's first-visible-progress latency by up to 8x. The
-          // checkpointing itself stays at 32 — durability cadence and
-          // feedback cadence are independent decisions.
+          // Feedback cadence (4) is independent of durability checkpointing (32); rationale: docs/benchmark-results.md.
           if (transfer.received % 4 === 0) {
             void this.sendControl({ type: 'ack', transferId, received: firstMissingBitmap(opfs.bitmap) });
           }
           if (transfer.received % 64 === 0) diag('transfer.received', true, `${transfer.received}/${transfer.total}`);
           if (transfer.received % OPFS_CHECKPOINT_CHUNKS === 0) queueOpfsStatePersist(transferId, transfer);
-
           if (transfer.received === transfer.total) this.finalizeOpfsReceive(transferId, transfer);
         } catch (e) {
           // Release the reservation: the chunk never landed on disk, so the
