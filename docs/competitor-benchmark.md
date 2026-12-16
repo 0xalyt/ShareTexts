@@ -117,3 +117,35 @@ progress callbacks to animation frames at the source; move decrypt+assembly
 off the main thread (the OPFS path already uses a sync-access worker —
 the memory path does not); strip per-chunk work that only exists for
 telemetry granularity.
+
+
+## Dissection round 2 — integration-level verdicts (2026-12-16)
+
+Real production-build transfer instrumented externally (bench-transfer-lag):
+
+- **Main-thread starvation REFUTED**: sender stalls 43ms, receiver 123ms —
+  a 4-5% combined stall share of wall time. The pipeline is waiting, not
+  computing.
+- **Buffer occupancy verdict: HIGH-dominated** — 484/696 samples above
+  6 MB of the 8 MB cap, only 46 near-empty. The sender pump is NOT starved;
+  consumption downstream is the cap.
+- **Realistic-receiver isolation probe: 38.6 MB/s — full transport speed**
+  with per-chunk decrypt + memory assembly + acks every 4 chunks + a live
+  control channel. The receiver processing chain in isolation is NOT the
+  cap either.
+
+Every element reproduces ceiling in isolation; only the composed application
+sits at 12-14 MB/s. The gap is integration-level: per-iteration microtask/
+macrotask hopping costs too small to register as >25ms stalls but large in
+aggregate (at ~100 chunks/s each iteration has a ~10ms budget — the loop is
+nowhere near compute-bound, so the time is going somewhere structural).
+
+Next probe round (mechanically defined):
+1. Worker-encryptor round-trip latency under pipelined load — postMessage
+   structured-clone of ~130KB packets per chunk, worker serial processing.
+2. In-loop iteration timing inside the real send path (diag-instrumented
+   build) — where the 10ms per iteration actually goes.
+3. Renderer-process sharing: sender and receiver pages in the bench share
+   one browser instance — verify whether they share a renderer process
+   (and thus one main thread) in both the probes AND the app bench, so the
+   isolation probes are honest comparisons.
