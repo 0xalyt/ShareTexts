@@ -6,7 +6,7 @@ import { useMotionPreference } from '../lib/useMotionPreference';
 import { DUR, SPRING } from '../lib/motion/tokens';
 // Gravity UI icons aliased onto the names this file already uses (the
 // slashed wifi glyph is the one Gravity has no equivalent for).
-import { Zap, Eye, EyeOff, Search, X, QrCode, Link as Link2 } from 'lucide-react';
+import { Smartphone, Zap, Eye, EyeOff, Search, X, QrCode, Link as Link2 } from 'lucide-react';
 import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
@@ -134,7 +134,7 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
+export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, onOpenQuickShare, pickerHeader }: {
   homeHost?: HTMLElement | null;
   suggestHost?: HTMLElement | null;
   expanded?: boolean;
@@ -143,6 +143,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   onPairingStart?: () => void;
   onUseCode: () => void;
   onRecovery: () => void;
+  onOpenQuickShare?: () => void;
   pickerHeader?: React.ReactNode;
 }) {
   const { getSocket } = useRoomRuntime();
@@ -845,6 +846,17 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
         onChange={changeVisibility} />
     </div>
     {!expanded && online && waiting && !presenceHidden && <p className="mb-1 text-[13px] font-medium text-apple-ink dark:text-white/85">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
+    {!expanded && online && waiting && !presenceHidden && onOpenQuickShare && (
+      <button type="button" onClick={onOpenQuickShare} data-testid="home-nearby-quickshare"
+        className="press mt-3 flex min-h-11 w-full items-center gap-3 rounded-xl border border-black/[0.06] bg-white/70 px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/[0.08] dark:bg-white/[0.04]">
+        <Smartphone className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/70" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium text-apple-ink dark:text-white">{t('quickshare.title')}</span>
+          <span className="block text-[12.5px] text-apple-ink-muted dark:text-white/60">{t('quickshare.rowHint')}</span>
+        </span>
+        <span aria-hidden className="text-apple-ink-muted dark:text-white/50">›</span>
+      </button>
+    )}
     <p className="mb-3 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
       {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
     </p>
