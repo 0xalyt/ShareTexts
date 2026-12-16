@@ -6,7 +6,7 @@ import { useMotionPreference } from '../lib/useMotionPreference';
 import { DUR, SPRING } from '../lib/motion/tokens';
 // Gravity UI icons aliased onto the names this file already uses (the
 // slashed wifi glyph is the one Gravity has no equivalent for).
-import { Zap, Eye, EyeOff, Search, X, QrCode, Link as Link2 } from 'lucide-react';
+import { Smartphone, Zap, Eye, EyeOff, Search, X, QrCode, Link as Link2 } from 'lucide-react';
 import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
@@ -134,7 +134,7 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
+export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, onOpenQuickShare, pickerHeader }: {
   homeHost?: HTMLElement | null;
   suggestHost?: HTMLElement | null;
   expanded?: boolean;
@@ -143,6 +143,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   onPairingStart?: () => void;
   onUseCode: () => void;
   onRecovery: () => void;
+  onOpenQuickShare?: () => void;
   pickerHeader?: React.ReactNode;
 }) {
   const { getSocket } = useRoomRuntime();
@@ -834,7 +835,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     </section>
   );
 
-  const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 p-4 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
+  const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 px-4 py-3 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">
       <button type="button" data-testid="home-nearby" onClick={onOpen}
         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[16px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">
@@ -844,8 +845,19 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       <StandardSwitch checked={!presenceHidden} ariaLabel={t('nearby.visibleTitle')} testId="home-nearby-visibility"
         onChange={changeVisibility} />
     </div>
-    {!expanded && online && waiting && !presenceHidden && <p className="mb-1 text-[13px] font-medium text-apple-ink dark:text-white/85">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
-    <p className="mb-3 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
+    {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] font-medium text-apple-ink dark:text-white/85">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
+    {!expanded && online && waiting && !presenceHidden && onOpenQuickShare && (
+      <button type="button" onClick={onOpenQuickShare} data-testid="home-nearby-quickshare"
+        className="press mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl border border-black/[0.06] bg-white/70 px-3 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/[0.08] dark:bg-white/[0.04]">
+        <Smartphone className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/70" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium text-apple-ink dark:text-white">{t('quickshare.title')}</span>
+          <span className="block truncate text-[12.5px] text-apple-ink-muted dark:text-white/60">{t('quickshare.rowHint')}</span>
+        </span>
+        <span aria-hidden className="text-apple-ink-muted dark:text-white/50">›</span>
+      </button>
+    )}
+    <p className="text-[13px] leading-snug text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
       {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
     </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}

@@ -1148,6 +1148,7 @@ const en = {
   "footer.externalHint": "opens in a new tab",
 
   "quickshare.title": "Quick Share",
+  'quickshare.rowHint': 'Share from Android straight here',
   "quickshare.setup.body": "Android can share straight to this computer. A tiny helper makes this computer visible; a browser cannot do that alone.",
   "quickshare.connect": "Set up Quick Share",
   "quickshare.downloadHelper": "Download helper",

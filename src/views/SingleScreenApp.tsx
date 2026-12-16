@@ -23,6 +23,11 @@ import { useLandingInvitation } from '../lib/useLandingInvitation';
 import { expectsPresenceVisibleOnLanding } from '../lib/nearbyVisibility';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
+import { visibleByTestId, captureTaskOpener, visibleActiveElement } from '../lib/visibleByTestId';
+import type { TaskOpener } from '../lib/visibleByTestId';
+import { useQuickSharePanel } from '../components/useQuickSharePanel';
+
+const QuickShareSheetLazy = lazy(() => import('../components/QuickShareSheet').then(m => ({ default: m.QuickShareSheet })));
 import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
@@ -166,29 +171,7 @@ function focusMainContent(event: React.MouseEvent<HTMLAnchorElement>) {
   target.focus();
 }
 
-type TaskOpener = {
-  element: HTMLElement | null;
-  testId: string | null;
-  fallbackTestId: 'home-send' | 'home-receive';
-};
 
-function captureTaskOpener(fallbackTestId: TaskOpener['fallbackTestId']): TaskOpener {
-  const active = visibleActiveElement();
-  const labelled = active?.closest('[data-testid]') as HTMLElement | null;
-  return { element: active, testId: labelled?.dataset.testid ?? null, fallbackTestId };
-}
-
-function visibleByTestId(testId: string): HTMLElement | null {
-  const el = document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-  return el?.isConnected && el.getClientRects().length > 0 ? el : null;
-}
-
-function visibleActiveElement(): HTMLElement | null {
-  const active = document.activeElement;
-  return active instanceof HTMLElement && active !== document.body && active.isConnected && active.getClientRects().length > 0
-    ? active
-    : null;
-}
 
 /* ------------------------------------------------------------------ */
 /*  Tiny hooks                                                        */
@@ -305,6 +288,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // /space/create and /space/join land here with the right sheet already
   // open — the code entry point IS the app, not a dead end.
   const [spaceSheet, setSpaceSheet] = useState<null | 'create' | 'join' | 'choose'>(initialSpaceSheet ?? null);
+  const qsPanel = useQuickSharePanel();
   const spaceReturnFocusRef = useRef<HTMLElement | null>(null);
   const spaceReturnFocus = useCallback(() => {
     const remembered = spaceReturnFocusRef.current;
@@ -1621,6 +1605,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
                   onSaved={trigger => openSaved(trigger)}
                   onSpaces={(trigger) => { spaceReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  onQuickShare={(trigger) => { qsPanel.openPanel(trigger); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(null); }}
                   onSettings={() => setShowSettings(true)}
                 />
               </div>
@@ -2805,7 +2790,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
             <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />
@@ -2833,6 +2818,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           ))}
         </div>
       </OverlaySheet>
+      {qsPanel.mounted.current && (
+      <Suspense fallback={null}>
+        <QuickShareSheetLazy open={qsPanel.open} onClose={qsPanel.closePanel} returnFocusTo={qsPanel.returnFocus} />
+      </Suspense>
+      )}
       {spaceFlowMounted && (
       <Suspense fallback={null}>
         <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} returnFocusTo={spaceReturnFocus} />

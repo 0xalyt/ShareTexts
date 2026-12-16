@@ -1,5 +1,5 @@
 {
-  "note": "Stranger-reachability truth per viewport/capability, measured 2026-12-16 (see docs/discovery-audit.md). Ratchet: tighten only \u2014 a regression here fails CI. taps=99 means undiscoverable within 3 steps; closing a gap means setting the real tap count in the PR that closes it.",
+  "note": "Stranger-reachability truth per viewport/capability, measured 2026-12-16 (see docs/discovery-audit.md). Ratchet: tighten only — a regression here fails CI. taps=99 means undiscoverable within 3 steps; closing a gap means setting the real tap count in the PR that closes it.",
   "capabilities": {
     "desktop/send-room": {
       "reached": true,
@@ -26,8 +26,8 @@
       "taps": 1
     },
     "desktop/quickshare-receiving": {
-      "reached": false,
-      "taps": 99
+      "reached": true,
+      "taps": 1
     },
     "desktop/circles": {
       "reached": false,
@@ -58,8 +58,8 @@
       "taps": 2
     },
     "phone/quickshare-receiving": {
-      "reached": false,
-      "taps": 99
+      "reached": true,
+      "taps": 1
     },
     "phone/circles": {
       "reached": false,
