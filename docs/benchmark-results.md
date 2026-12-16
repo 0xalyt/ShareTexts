@@ -11,10 +11,16 @@ of `node scripts/bench-core-loop.mjs`. Fast 3G profile = 1.5 Mbps down /
 
 | Measurement | Result | Finish line §1.2 | Verdict |
 |---|---|---|---|
-| cold-load → home actions visible (Fast 3G) | **3117 ms** | composer interactive < 1 s | violation: 3.1× before any interaction |
-| tap-send → send surface interactive (Fast 3G) | **3955 ms** | (same finish line, cumulative) | violation: cold open to send-ready ≈ 7 s total |
-| send-intent → first visible transfer feedback | **117 ms** | < 100 ms | violation by 17 ms — closest to the line |
-| arrive → interactable (receiver, 8 MiB) | 2812 ms | — | dominated by transfer time; metric needs first-byte anchoring |
+| cold-load → home actions visible (Fast 3G) | **3133 ms** | composer interactive < 1 s | violation: 3.1× before any interaction |
+| tap-send → send surface interactive (Fast 3G) | **3959 ms** | (same finish line, cumulative) | violation: cold open to send-ready ≈ 7 s total |
+| send-intent → first visible transfer feedback | **117 ms** | < 100 ms | violation by 17 ms |
+| send-intent → first determinate progress | **1475 ms** | < 100 ms | **violation by 1375 ms — the send-path dead zone** |
+| receiver first-byte → download interactable (8 MiB) | 1796 ms | — | first-byte anchored; dominated by transfer time |
+
+Stability note: cold-load measured 3117/3126/3133 ms and tap-send
+3955/3461/3959 ms across three independent production runs — the cold-path
+numbers are stable within noise, single-run citable internally. External
+citation still waits for median-of-N automation.
 
 ### What the numbers mean
 
@@ -23,14 +29,16 @@ of `node scripts/bench-core-loop.mjs`. Fast 3G profile = 1.5 Mbps down /
   leg is the room-creation round trips compounding at 560 ms RTT — exactly the
   class of wait Campaign 1 exists to eliminate or fill. Loopback RTT here is
   emulated, so these are honest Fast-3G-class numbers, not lab flattery.
-- The **send-intent leg at 117 ms** is nearest the finish line. Honesty note:
-  the detector fires on the first visible transfer *feedback* surface (the
-  pill/item appearing, possibly indeterminate), not necessarily determinate
-  percent progress. The split is the next instrument refinement; either way
-  the finish line is not yet met.
-- **arrive → interactable** currently measures to download-actionable, i.e.
-  after the full 8 MiB transfer. First-byte anchoring is required before this
-  number means anything; treat it as unmeasured.
+- The **send path splits in two** (measured on the unthrottled paired leg, so
+  this is pure application-pipeline latency, not network): the feedback surface at 117 ms, but *determinate* progress — an actual percent moving —
+  at 1475 ms. The 1.35 s gap between them is pre-transfer setup: enrolment,
+  key exchange, WebRTC negotiation, first-chunk encryption. That dead zone is
+  where a user decides the app is broken. **It is the single largest measured
+  zero-wait violation inside the send path and Campaign 1's primary target.**
+- **receiver first-byte → interactable** at 1796 ms for 8 MiB is consistent
+  with the measured transfer speeds; the meaningful receiver-side finish-line
+  question (how fast the receiver surface acknowledges work) is subsumed in
+  the sender-side split above.
 
 ### Honest remainders
 
