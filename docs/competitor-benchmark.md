@@ -294,3 +294,40 @@ their timers clamp to ~1 s (which would strangle the transfer), and a
 backgrounded renderer is already slow enough that bursts cannot form —
 the relay path's own byte-budget lane covers the rest.
 ||||||| parent of adc8223f (Dissection round 6: root cause confirmed — burst-triggered UDP loss + SCTP RTO on cross-renderer paths; pacing recovers the full 2x in the lab)
+
+
+## Round 7 — relay batching shipped (2026-12-16)
+
+The relay-path gap (12.5 vs 28.7 MB/s direct) was arithmetic-proven to a frame-count
+rate limit: the worker budgets 1200 frames/10s and frames capped at 132 KB, so no
+network could ever beat ~12.6 MB/s through the relay. The fix is structural, not a
+tuning constant:
+
+- **Relay frame batching** (`src/lib/relayBinary.ts`): multiple encrypted chunks are
+  length-prefixed into one batch packet (`STBATC01`), sent as a single frame. The
+  abuse budget counts frames, not bytes, so each frame now carries ~4x the payload
+  at the same lane rate. Capability-negotiated (`relay-batch-v1`); peers without it
+  get the legacy one-chunk-per-frame stream, byte-identical to before.
+- **Worker frame ceiling** 132 KB -> 520 KB (`worker/src/room.ts`): sized for one
+  batch of ~4 encrypted chunks, far inside the 32 MiB workerd websocket ceiling.
+  Mixed-version deployments stay correct because the ceiling is advertised and
+  negotiated per worker.
+- **`RelaySendLane`**: the send path (frame pacing, token budget, fragmentation,
+  capability dance) extracted from the god file into `relayBinary.ts` — the file
+  dropped to 3414 lines and the ratchet tightened to match.
+
+Measured (this branch, production build, loopback, median of 2):
+
+| Path | Before | After |
+|---|---|---|
+| Relay 48 MiB steady-state | 12.5 MB/s | **20.9 MB/s** |
+| Relay 48 MiB end-to-end | ~10.9 MB/s | **16.4 MB/s** |
+
+**Honest remainder**: the theoretical batching ceiling is ~51 MB/s (100 frames/s x
+512 KB); we measure ~21. Two candidate explanations need the discriminating probe
+(frame-size histogram + emission timing on the wire): either batches leave
+half-empty (fill discipline) or the miniflare TCP forwarding path itself saturates
+— in which case production Cloudflare may already be faster than the local
+measurement. `flushMs` 25 -> 60 did not move the number, which weakens the pure
+fill hypothesis. The probe is scoped; the shipped state is a strict, gated,
+capability-safe improvement either way.
