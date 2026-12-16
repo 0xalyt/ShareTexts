@@ -19,3 +19,10 @@ Rules (from `docs/MASTER-PROGRAM.md` §2): every mistake caught — by the agent
 (Weekly or per-10-PRs: record pattern observations and the ONE process change decided. Empty — first retrospective pending.)
 
 Pattern note seeded by the founding audit: all three opening entries are verification-shaped failures — verification that didn't verify. Until the pattern breaks, prefer investing in meta-verification over new feature work whenever the two compete for the same session.
+
+## 2026-12-16 — environment-assumption: browser-only globals in shared modules
+
+- **What happened**: the pacing fix used `document.visibilityState` unguarded in webrtc.ts; the Node-harness gates (verify-relay-protocol) extract webrtc.js into Node where `document` is undefined — every transfer crashed with TypeError.
+- **Class**: assumption-unverified.
+- **Caught by**: CI chromium lane before merge — the gate doing exactly its job.
+- **Prevention (mechanical)**: pace-unless-hidden semantics with `typeof document === 'undefined'` guard; rule of thumb — any browser global in src/lib transport modules needs the typeof guard, because the verification harnesses run them in Node.

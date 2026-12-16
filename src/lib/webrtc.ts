@@ -3130,7 +3130,7 @@ export class PeerManager {
         }
 
         // Production pacing (foreground only — background clamps timers): burst sends overflow loopback/LAN socket buffers and packet loss costs seconds to SCTP retransmission. Measured: docs/competitor-benchmark.md round 6.
-        if (document.visibilityState === 'visible') await new Promise<void>(r => setTimeout(r, 3));
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') await new Promise<void>(r => setTimeout(r, 3));
         const entry = await inflight.shift() ?? null;
         // With the fixed grid a null entry means the loop overshot the file —
         // an invariant violation. Fail loudly instead of silently truncating.
