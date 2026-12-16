@@ -132,6 +132,20 @@ jobs:
         if: matrix.browsers == 'chromium'
         run: URL=http://localhost:3311 node scripts/verify-founder-test.mjs
 
+      # Accessibility ratchet: zero axe-core violations on the primary
+      # journey surfaces. Reached zero in the accessibility wave — this gate
+      # keeps it there.
+      - name: Axe — automated accessibility gate
+        if: matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/verify-axe.mjs
+
+      # Content truth: XSS cannot execute through a real room, unicode
+      # survives, duplicate submission impossible, reload resumes, invalid
+      # codes fail honestly.
+      - name: Content truth — shared-content integrity gate
+        if: matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/verify-content-truth.mjs
+
       - name: Install invitation lifecycle and refusal regression
         run: URL=http://localhost:3311 node scripts/verify-install.mjs ${{ matrix.browsers }}
 
