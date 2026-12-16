@@ -131,3 +131,23 @@ designed, harness measuring the wrong boot state. Test: reload in a FRESH
 context vs same context; capture console + which testid IS visible on the
 hung reload. Fix is then harness-side (fresh profile for the reload leg), not
 product.
+
+## Probe result (decisive): reload boots fine WITHOUT throttle
+
+Reload probe on the production build: first load home-send visible, tap send,
+reload → home-send VISIBLE again, no stale-room/rejoin trap, boots even with
+the signaling worker entirely absent. So the bench's reload timeout is specific
+to the bench's Fast-3G throttled environment — prime suspect: service worker
+controlling the page on second load + network-first strategy hanging under
+throttle. Next probe: same reload WITH CDP network throttling to reproduce,
+then inspect the SW navigation strategy. NOTE: this may be a REAL product
+issue (SW behavior on reload under slow networks affects real users on bad
+connections) — treat as product investigation, not just harness rot.
+
+## Bonus finding from the probe
+
+After tap-send, the app immediately opens WebSocket room connections (BEFORE
+file pick) — room creation may already start at tap-time, not file-pick. If so,
+the predictive-envelope target shrinks further: the remaining post-pick serial
+legs need direct measurement (targeted probe with timing instrumentation, not
+the full bench).
