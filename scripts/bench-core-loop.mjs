@@ -12,19 +12,75 @@
  *      surface being actionable
  *
  * Every wait either eliminated or filled with honest progress — this script
- * is how Campaign 1 knows which waits exist at all. Numbers feed
+ * is how Campaign 1 knows which waits exist at all.
+ *
+ * Honesty note: the send-intent leg fires on the first visible transfer
+ * FEEDBACK surface (pill/item appearing, possibly indeterminate). Splitting
+ * first-feedback from first-determinate-percent is the next refinement. Numbers feed
  * docs/benchmark-results.md; methodology honesty: production build,
  * loopback, Fast 3G profile for the cold-load leg. Run:
  *   node scripts/bench-core-loop.mjs
  * (expects the app already served: set BENCH_URL and pair it with a running
  * worker; intended for the production-build dance of bench-transfer-speed.)
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { freePort } from './lib/free-port.mjs';
 import { launchBrowser, readLiveCode, gotoPage, waitForChat } from './lib.mjs';
 
-const BASE = process.env.BENCH_URL || process.env.URL || 'http://127.0.0.1:3323';
+// Self-contained production measurement, same boot pattern as
+// bench-transfer-speed: own CI worker, production build, vite preview.
+// BENCH_URL overrides the boot for a dev-build smoke run (numbers then are
+// upper-bound indicators, never citable truth).
+const run = (command, args, env = {}) => new Promise((resolve, reject) => {
+  const child = spawn(command, args, { stdio: 'inherit', env: { ...process.env, ...env }, shell: process.platform === 'win32' });
+  child.on('exit', code => code === 0 ? resolve() : reject(new Error(`${command} ${args.join(' ')} exited ${code}`)));
+  child.on('error', reject);
+});
+const killTree = (pid) => {
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-pid, 'SIGTERM');
+  } catch { /* already gone */ }
+};
+
+let BASE = process.env.BENCH_URL || process.env.URL || '';
+let preview = null;
+let workerPidPath = null;
+const cleanupBoot = () => {
+  if (preview?.pid) killTree(preview.pid);
+  if (workerPidPath && existsSync(workerPidPath)) {
+    const pid = Number(readFileSync(workerPidPath, 'utf8'));
+    if (pid) killTree(pid);
+    try { rmSync(workerPidPath, { force: true }); } catch { /* best effort */ }
+  }
+};
+process.on('exit', cleanupBoot);
+
+if (!BASE) {
+  const workerPort = await freePort();
+  const appPort = await freePort();
+  const workerUrl = `http://localhost:${workerPort}`;
+  workerPidPath = `audit/worker-${workerPort}.pid`;
+  console.log('core-loop bench: building production bundle…');
+  await run(process.execPath, ['scripts/start-ci-worker.mjs'], { CI_WORKER_PORT: String(workerPort) });
+  if (process.env.BENCH_SKIP_BUILD !== '1') {
+    await run('npm', ['run', 'build'], { VITE_CI_LOCAL_WORKER: '1', VITE_SIGNALING_URL: workerUrl });
+  }
+  preview = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(appPort), '--strictPort'], {
+    stdio: 'ignore', shell: process.platform === 'win32', detached: process.platform !== 'win32',
+  });
+  BASE = `http://localhost:${appPort}`;
+  let up = false;
+  for (let i = 0; i < 60 && !up; i++) {
+    try { up = (await fetch(BASE, { signal: AbortSignal.timeout(1000) })).ok; } catch { /* booting */ }
+    if (!up) await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  if (!up) throw new Error('vite preview did not answer');
+  console.log('core-loop bench: production build live at', BASE);
+}
 const results = [];
 const record = (name, ms, extra = '') => {
   results.push({ name, ms });
@@ -99,7 +155,7 @@ try {
     if (visible) { firstProgressMs = Date.now() - intentAt; break; }
     await new Promise(res => setTimeout(res, 8));
   }
-  record('send-intent → first visible progress', firstProgressMs ?? -1, firstProgressMs === null ? 'NO PROGRESS SURFACE WITHIN 1.6s' : firstProgressMs <= 100 ? 'within the 100ms finish-line' : `over the 100ms finish-line by ${firstProgressMs - 100}ms`);
+  record('send-intent → first visible transfer feedback', firstProgressMs ?? -1, firstProgressMs === null ? 'NO FEEDBACK SURFACE WITHIN 1.6s' : firstProgressMs <= 100 ? 'within the 100ms finish-line' : `over the 100ms finish-line by ${firstProgressMs - 100}ms`);
 
   // arrive → interactable on the receiver: bytes landing to surface actionable
   const arriveWatch = Date.now();
