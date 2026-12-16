@@ -12,6 +12,8 @@ Rules (from `docs/MASTER-PROGRAM.md` §2): every mistake caught — by the agent
 | 2026-12-16 | Founder-test harness kept all 16 browser contexts open until the end; every page advertises nearby presence, so later stranger drives saw phantom devices covering the canonical cold home — measurements varied run to run | measurement-error | Contexts close immediately after each capability drive with a settle gap; the harness is now reproducible run-to-run | PR founder-test commit history |
 | 2026-12-16 | First founder-test arrival checks used loose text matching ("scan", "Saved items") that matched home-page content itself — capabilities reported reached-in-0-taps that were never opened | harness-rot | Arrival verification restricted to structural surface testids; the red-proof law applied to the gate itself (sabotaged the spaces row, watched REGRESSION fire on both viewports, reverted) | red-proof in this PR's description |
 
+| 2026-12-16 | assumption-unverified | bridge doctor: assumed PowerShell serializes NetworkCategory enum as string; live Windows run returned numeric 0 and the public-profile check — the exact failure the doctor exists to catch — silently passed | compare both string and numeric enum forms; validate any detection check against at least one live machine of the target platform before shipping the detector (the detector was itself validated by its first real run) |
+
 ## Retrospective appendix
 
 (Weekly or per-10-PRs: record pattern observations and the ONE process change decided. Empty — first retrospective pending.)
