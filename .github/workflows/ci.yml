@@ -204,6 +204,10 @@ jobs:
           BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-hop.mjs
 
       - name: Composer geometry gate
+        # Chromium-hardcoded by design (pixel geometry is engine-specific):
+        # running it in all three matrix legs executed the identical test
+        # three times on main — triple the flake exposure, zero added coverage.
+        if: matrix.browsers == 'chromium'
         # Earlier browser gates share one loopback IP and spend its quotas.
         # Give this independent gate a fresh Worker, not weaker limits.
         run: |
