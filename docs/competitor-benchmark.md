@@ -324,10 +324,34 @@ Measured (this branch, production build, loopback, median of 2):
 | Relay 48 MiB end-to-end | ~10.9 MB/s | **16.4 MB/s** |
 
 **Honest remainder**: the theoretical batching ceiling is ~51 MB/s (100 frames/s x
-512 KB); we measure ~21. Two candidate explanations need the discriminating probe
-(frame-size histogram + emission timing on the wire): either batches leave
-half-empty (fill discipline) or the miniflare TCP forwarding path itself saturates
-— in which case production Cloudflare may already be faster than the local
-measurement. `flushMs` 25 -> 60 did not move the number, which weakens the pure
-fill hypothesis. The probe is scoped; the shipped state is a strict, gated,
-capability-safe improvement either way.
+512 KB); the first ship measured ~21. The discrimination probe ran in round 8.
+
+
+## Round 8 — regression isolation: what did NOT work, proven (2026-12-16)
+
+After round 7 shipped (relay steady 20.9 MB/s), the wire probe (websocket frame
+capture on the receiver + sender emission timing) showed: median frame 512 KB —
+batches fill completely; frames emit far under the 100/s token budget. Two
+plausible culprits were tested by controlled bench isolation (production build,
+loopback, median of 3, relay-only):
+
+| Experiment | Steady MB/s |
+|---|---|
+| Shipped state (completion-chained batches, paced production) | **20.9 / 20.0** |
+| + completion-chain removed, pacing removed | 16.5 / 15.9 |
+| + completion-chain removed, pacing restored | 15.3 |
+
+**Both "obvious" fixes regressed throughput, reproducibly.** The completion-chain
+removal — semantically attractive pipelining — costs ~25%: the best current
+hypothesis is that concurrent large websocket writes through the worker contend
+at the TCP/forwarding layer, while the chained pattern's natural spacing matches
+what the transport actually absorbs. The dev-mode probe's production-cadence
+reading (25ms/chunk) was a dev-build artifact, not the production limiter.
+
+Honest state of knowledge: the ~21 MB/s relay ceiling's binding constraint is
+NOT frame fill (frames are full), NOT the token budget (lane runs under it),
+NOT production cadence (de-pacing changes nothing or worse). The remainder is
+transport-level — miniflare forwarding vs production Cloudflare is an open
+question the local bench cannot answer. The next probe, scoped: production-mode
+wire capture comparing frame emission timing against receiver-side processing
+watermarks. What shipped is the measured optimum of everything tried.
