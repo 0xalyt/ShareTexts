@@ -6,6 +6,7 @@ import { usePointerMotionIntent } from '../lib/motionIntent';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
+import { revealTransferCard } from '../lib/revealTransfer';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
@@ -332,6 +333,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Following is an intent: a tall batch is temporarily far from the bottom
   // while its programmatic scroll is still travelling there.
   const scrollingToEndRef = useRef(false);
+  // Explicit navigation suppresses the follow for one second: while the reveal
+  // animation is still passing through the bottom region the scroll handler
+  // honestly reads atBottom, and a tick-driven follow would yank the scroll
+  // back down and destroy the reveal it was animating toward.
+  const lastRevealAtRef = useRef(0);
   const [showJump, setShowJump] = useState(false);
   const prevCountRef = useRef(messages.length);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -595,9 +601,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     }
     // (Own sends stay visually confirmed by the card appearing — no extra
     // pulse needed.) Autoscroll only when the reader is already at the bottom
-    // — never yank
-    // the scroll position out from under them.
-    if (!disconnected && atBottomRef.current) {
+    // — never yank the scroll position out from under them.
+    if (!disconnected && atBottomRef.current && Date.now() - lastRevealAtRef.current > 1000) {
       scrollingToEndRef.current = !quietMotion;
       const el = scrollRef.current;
       el?.scrollTo({ top: el.scrollHeight, behavior: quietMotion ? 'instant' : 'smooth' });
@@ -1636,13 +1641,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       {/* Messages */}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
-        requestAnimationFrame(() => {
-          // The newly selected thread can start its own follow while mounting.
-          // Explicit navigation wins after that handoff, even if it won't move.
-          scrollingToEndRef.current = false;
-          const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])
-            .find(element => element.dataset.transferMessage === message.id);
-          card?.scrollIntoView({ block: 'center', behavior: quietMotion ? 'instant' : 'smooth' });
+        revealTransferCard({
+          scrollEl: scrollRef.current, messageId: message.id, quietMotion,
+          scrollingToEndRef, atBottomRef, lastRevealAtRef,
         });
       }} />
       <div className="relative flex-1 min-h-0">
