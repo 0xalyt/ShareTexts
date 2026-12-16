@@ -107,3 +107,16 @@ THE NEXT STEP IS MEASUREMENT, not code: bench-core-loop already measures
 send-intent → determinate progress. Run it, dissect what portion of the
 ~1070ms is room-creation vs enrolment vs webrtc. THEN cut only what is
 actually serial. Do not manufacture prediction for already-predicted legs.
+
+## OPEN ISSUE: bench-core-loop reload phase fails reproducibly (2026-12-16)
+
+Twice in a row: cold-load measures fine (3119ms home visible, tap-after-idle
+66-99ms), then the reload-for-realistic-tap phase times out waiting for
+home-send (30s). Branch is docs-only — the code under test is main. CI chromium
+passes verify-founder on the same testid, so the product path is not simply
+broken: suspect harness/environment interaction (service worker on second load?
+Fast-3G throttle re-application? spawned-worker health?). INVESTIGATE FIRST
+when work resumes: run bench with SW disabled / capture page console errors on
+the reload. Until fixed, the post-pick dead-zone composition measurement is
+blocked — alternatively dissect with a targeted probe script instead of the
+full bench.
