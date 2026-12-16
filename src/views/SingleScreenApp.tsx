@@ -2195,7 +2195,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       {/* Hero area — the H1 lives INSIDE the hero column (restored): one
           source of truth for the headline on desktop and mobile, sitting in
           the same max-w-md column as the subtitle and actions. */}
-      <div
+      <main
         id="main-content"
         tabIndex={-1}
         className={`flex-1 flex flex-col px-6 lg:px-8 pb-6 min-h-0 overflow-y-auto overscroll-contain room-scroll focus:outline-none ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-7 lg:pt-10'}`}
@@ -2209,7 +2209,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             {heroContent}
           </ScreenStack>
         </div>
-      </div>
+      </main>
       {panelMode === 'idle' && compactFooterNode}
     </div>
   );
@@ -2598,7 +2598,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     overflowing content pushes the heading into dead space
                     above (and clips it) — start-anchoring keeps the title
                     right under the header on every phone height. */}
-                <div
+                <main
                   id="main-content"
                   tabIndex={-1}
                   className={`flex-1 flex flex-col justify-start px-5 sm:px-6 pb-8 min-h-0 ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-8'}`}
@@ -2621,7 +2621,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       )}
                     </div>
                   )}
-                </div>
+                </main>
               </div>
               {panelMode === 'idle' && showLandingBelowFold && (
                 <Suspense fallback={null}>

@@ -123,9 +123,9 @@ export function ReceiveScreen({
       data-testid="receive-screen"
     >
       <div className="st-pairing-content min-h-0 flex-1 overflow-y-auto overscroll-contain room-scroll">
-        <h2 className="text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
+        <h1 className="text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
           {t('receive.titleShort')}
-        </h2>
+        </h1>
         <p className="st-task-intro">
           {t('receive.subtitle')}
         </p>
