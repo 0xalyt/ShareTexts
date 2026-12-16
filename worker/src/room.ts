@@ -21,7 +21,13 @@ export const ROOM_TTL = 5 * 60 * 60 * 1000;       // idle rooms expire after 5h 
 export const ROOM_EMPTY_TTL = 5 * 60 * 60 * 1000;  // rejoinable while within the 5h idle window
 const SIGNAL_MAX = 64 * 1024;                      // SDP offers/answers are a few KB
 const RELAY_TEXT_MAX = 512 * 1024;
-const RELAY_BIN_MAX = 132 * 1024;
+// The relay frame ceiling. Clients negotiate this via the advertised
+// binaryFrameBytes and batch multiple encrypted chunks into one frame when
+// the peer supports it — the abuse budget counts frames, not bytes, so a
+// bigger frame is straight multiplier on relay throughput at the same lane
+// rate. Well inside the 32 MiB workerd websocket ceiling; sized so one batch
+// carries ~4 encrypted chunks with wrapper headroom.
+const RELAY_BIN_MAX = 520 * 1024;
 const PUSH_TEXT_MAX = 256 * 1024;                  // agent-push text cap
 const PUSH_FILE_MAX = 8 * 1024 * 1024;             // agent-push file cap (raw bytes)
 const PUSH_CHUNK = 45 * 1024;                      // raw bytes per base64 push chunk

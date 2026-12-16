@@ -964,6 +964,8 @@ export class PeerManager {
   private cryptoPromise: Promise<CryptoKey>;
   private destroyed = false;
   private peerRelayFragments: boolean | null = null;
+  private peerRelayBatch: boolean | null = null;
+  private relaySendLane: import('./relayBinary').RelaySendLane | null = null;
   private peerDcFragments: boolean | null = null;
   private peerFileAcks: boolean | null = null;
   private peerFileOffers: boolean | null = null;
@@ -989,7 +991,6 @@ export class PeerManager {
   /** Invocation FIFO for relay-bound bulk packets. Only preparation and the
    *  ordered handoff into the socket lane are chained; socket acceptance is
    *  tracked separately so one frame's turnaround cannot idle the next one. */
-  private relayBinaryTail: Promise<void> = Promise.resolve();
   private retryTimer: ReturnType<typeof setInterval> | null = null;
   private relayFallbackTimer: ReturnType<typeof setTimeout> | null = null;
   /** Bandwidth samples (bytes/sec) for adaptive PIPELINE DEPTH pacing.
@@ -1784,6 +1785,7 @@ export class PeerManager {
         // knows its capabilities. Reply once, never bounce replies forever.
         if (this.peerRelayFragments === null || inner.requestReply === true) void this.sendHello(false);
         this.peerRelayFragments = Array.isArray(inner.features) && inner.features.includes('relay-fragments-v1');
+        this.peerRelayBatch = Array.isArray(inner.features) && inner.features.includes('relay-batch-v1');
         this.peerDcFragments = Array.isArray(inner.features) && inner.features.includes('dc-fragments-v1');
         this.peerFileAcks = Array.isArray(inner.features) && inner.features.includes('file-ack-v1');
         this.peerFileOffers = this.peerFileOffers === true || (Array.isArray(inner.features) && inner.features.includes('file-offer-v1'));
@@ -1890,16 +1892,19 @@ export class PeerManager {
 
   /** Reassemble STFRAG01 frames sent over a direct DataChannel whose SCTP
    *  maxMessageSize (RFC 8831 §6.6) is smaller than a 128 KiB chunk packet. */
-  private async acceptDirectFragment(frame: ArrayBuffer) {
-    if (this.destroyed) return;
-    if (!this.dcAssembly) {
+  private async assembleRelayPacket(frame: ArrayBuffer, which: 'dcAssembly' | 'relayAssembly'): Promise<ArrayBuffer | null> {
+    if (this.destroyed) return null;
+    if (!this[which]) {
       const { RelayBinaryAssembler } = await loadRelayCodec();
-      if (this.destroyed) return;
-      this.dcAssembly ??= new RelayBinaryAssembler();
+      if (this.destroyed) return null;
+      this[which] ??= new RelayBinaryAssembler();
     }
-    const packet = this.dcAssembly.push(frame);
-    if (!packet) return;
-    void this.handleIncomingData(packet);
+    return this[which]!.push(frame);
+  }
+
+  private async acceptDirectFragment(frame: ArrayBuffer) {
+    const packet = await this.assembleRelayPacket(frame, 'dcAssembly');
+    if (packet) void this.handleIncomingData(packet);
   }
 
   private directMaxMessageSize(): number | null {
@@ -1917,14 +1922,11 @@ export class PeerManager {
     // and peer traffic already sustain.
     void loadRelayCodec().then(({ notifyRelayActivity }) => notifyRelayActivity()).catch(() => {});
     if (data instanceof ArrayBuffer) {
-      if (!this.relayAssembly) {
-        const { RelayBinaryAssembler } = await loadRelayCodec();
-        if (this.destroyed) return;
-        this.relayAssembly ??= new RelayBinaryAssembler();
-      }
-      const packet = this.relayAssembly.push(data);
+      const packet = await this.assembleRelayPacket(data, 'relayAssembly');
       if (!packet) return;
-      data = packet;
+      const { unpackRelayBatch } = await loadRelayCodec();
+      for (const part of unpackRelayBatch(packet)) void this.handleIncomingData(part);
+      return;
     }
     void this.handleIncomingData(data);
   };
@@ -1942,54 +1944,17 @@ export class PeerManager {
   }
 
   private async sendRelayBinary(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
-    let resolveDone!: () => void;
-    let rejectDone!: (error: unknown) => void;
-    const done = new Promise<void>((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
-    const invoked = this.relayBinaryTail.then(async () => {
-      try {
-        const { relayBinaryFrames, relayFrameDelay, waitRelayBudget, RELAY_PACKET_LIMIT, waitForRelayCapability } = await loadRelayCodec();
-        const socket = this.getTransport();
-        const advertisedFrameLimit = await socket.relayBinaryFrameLimit?.();
-        const frameLimit = typeof advertisedFrameLimit === 'number' && advertisedFrameLimit > 0
-          ? advertisedFrameLimit
-          : RELAY_PACKET_LIMIT;
-        const exceedsWorkerFrame = packet.byteLength > frameLimit;
-        if (exceedsWorkerFrame && packet.byteLength > RELAY_PACKET_LIMIT && this.peerRelayFragments === null) {
-          void this.sendHello();
-          await waitForRelayCapability(this.relayCapabilityWaiters);
-        }
-        if (this.destroyed) throw new TransferInterruptedError();
-        const frames = exceedsWorkerFrame && this.peerRelayFragments ? relayBinaryFrames(packet) : [packet];
-        const sends: Promise<void>[] = [];
-        for (const data of frames) {
-          // Every frame that enters the lane must consume exactly one token.
-          // A deficit sleep only waits for a refill — it does not pay — so
-          // re-check after waking: concurrent senders that wake together
-          // cannot double-spend the same token, and the shared-lane budget
-          // stays exact under any number of concurrent recipients.
-          let delay = relayFrameDelay();
-          while (delay > 0) {
-            if (this.destroyed) throw new TransferInterruptedError();
-            if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
-            await waitRelayBudget(delay);
-            delay = relayFrameDelay();
-          }
-          if (this.destroyed) throw new TransferInterruptedError();
-          if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
-          sends.push(this.sendRelay(data, signal));
-        }
-        // Frame order is fixed by the time each send enters the socket lane.
-        // Completion is allowed to trail invocation; the file loop bounds how
-        // far it trails, so backpressure still reaches the reader honestly.
-        Promise.all(sends).then(() => resolveDone(), rejectDone);
-      } catch (error) {
-        rejectDone(error);
-      }
+    const { RelaySendLane } = await loadRelayCodec();
+    this.relaySendLane ??= new RelaySendLane({
+      sendFrame: (data, sig) => this.sendRelay(data, sig),
+      frameLimit: async () => this.getTransport().relayBinaryFrameLimit?.(),
+      peerSupportsFragments: () => this.peerRelayFragments,
+      peerSupportsBatch: () => this.peerRelayBatch,
+      requestCapabilityProbe: () => void this.sendHello(),
+      capabilityWaiters: this.relayCapabilityWaiters,
+      isDestroyed: () => this.destroyed,
     });
-    // A failed or cancelled packet must not poison the invocation lane for
-    // later packets/retries; the caller still receives the original rejection.
-    this.relayBinaryTail = invoked.catch(() => {});
-    return done;
+    return this.relaySendLane.send(packet, signal);
   }
 
   private setupSocketListeners() {
@@ -2524,7 +2489,7 @@ export class PeerManager {
    * of guessing (the receiver simply never uses features the peer lacks).
    */
   public static readonly TRANSFER_PROTOCOL = 2;
-  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'dc-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1', 'history-sync-v1'] as const;
+  private static readonly FEATURES = ['resume', 'hash', 'pause', 'control-channel', 'relay-fragments-v1', 'dc-fragments-v1', 'file-ack-v1', 'file-offer-v1', 'reliable-text-v1', 'history-sync-v1', 'relay-batch-v1'] as const;
 
   /**
    * Announce this device's name + capabilities (reads localStorage at send
@@ -3428,6 +3393,7 @@ export class PeerManager {
     this.dcAssembly?.clear();
     for (const done of this.relayCapabilityWaiters) done();
     this.destroyed = true;
+    this.relaySendLane?.cancelPending(new TransferInterruptedError());
     this.transferControllers.forEach(c => c.abort(new TransferInterruptedError()));
     this.transferControllers.clear();
     for (const pending of this.incomingFileOffers.values()) pending.respond(false, 'cancelled');

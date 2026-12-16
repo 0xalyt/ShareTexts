@@ -29,7 +29,7 @@ const out = (ok, label, detail = '') => {
 
 // Recorded 2026-12-15 at the audit. Lower in the same commit that extracts.
 const GOD_FILE_CEILINGS = {
-  'src/lib/webrtc.ts': 3451,
+  'src/lib/webrtc.ts': 3414,
   'src/lib/session/messageEngine.ts': 2928,
   'src/views/SingleScreenApp.tsx': 2865,
   'src/views/ChatView.tsx': 2310,

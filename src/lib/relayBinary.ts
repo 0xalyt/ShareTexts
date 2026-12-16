@@ -1,3 +1,4 @@
+import { TransferCancelledError, TransferInterruptedError } from './transferShared';
 const MAGIC = new TextEncoder().encode('STFRAG01');
 const HEADER = 36;
 const SLICE = 60 * 1024;
@@ -154,5 +155,210 @@ export class RelayBinaryAssembler {
     if (entry.received !== total - 20) return null;
     this.pending.delete(id);
     return entry.packet.buffer as ArrayBuffer;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Batch frames — several complete chunk packets in one logical relay packet.
+// The Worker's abuse budget counts FRAMES, not bytes: one batched frame at the
+// same 100-frames/s lane rate carries multiples of the throughput a lone chunk
+// packet does. The batch is itself just a packet to the fragment layer —
+// fragmentation/reassembly is byte-agnostic — so the only new logic is here.
+const BATCH_MAGIC = new TextEncoder().encode('STBATC01');
+const BATCH_HEADER = 12;               // magic(8) + count u32(4)
+const BATCH_ENTRY_HEADER = 4;          // length u32 per entry
+// Batches are sized against the Worker's accepted frame ceiling after
+// fragmentation, not the 32 MiB transport maximum: bigger atomic units cost
+// the same lane tokens but amplify loss-coupled retransmission on relay paths
+// that are themselves the fallback of a failed direct connection.
+export const RELAY_BATCH_TARGET_BYTES = 512 * 1024;
+
+export function encodeRelayBatch(packets: ArrayBuffer[]): ArrayBuffer {
+  let total = BATCH_HEADER;
+  for (const packet of packets) total += BATCH_ENTRY_HEADER + packet.byteLength;
+  const out = new Uint8Array(total);
+  out.set(BATCH_MAGIC);
+  new DataView(out.buffer).setUint32(8, packets.length, true);
+  let offset = BATCH_HEADER;
+  for (const packet of packets) {
+    new DataView(out.buffer).setUint32(offset, packet.byteLength, true);
+    out.set(new Uint8Array(packet), offset + BATCH_ENTRY_HEADER);
+    offset += BATCH_ENTRY_HEADER + packet.byteLength;
+  }
+  return out.buffer;
+}
+
+/** Split a reassembled batch packet into its chunk packets. Non-batch input
+ *  is returned as-is (single-element array) so callers can treat the lane
+ *  uniformly. Strict validation: a malformed batch yields just the empty
+ *  array — never partial parses, never throws into the receiver path. */
+export function unpackRelayBatch(packet: ArrayBuffer): ArrayBuffer[] {
+  const bytes = new Uint8Array(packet);
+  if (bytes.length < BATCH_HEADER || !BATCH_MAGIC.every((value, index) => bytes[index] === value)) return [packet];
+  const view = new DataView(packet);
+  const count = view.getUint32(8, true);
+  if (count < 1 || count > 512) return [];
+  const parts: ArrayBuffer[] = [];
+  let offset = BATCH_HEADER;
+  for (let index = 0; index < count; index++) {
+    if (offset + BATCH_ENTRY_HEADER > bytes.length) return [];
+    const length = view.getUint32(offset, true);
+    if (length < 20 || length > MAX_PACKET || offset + BATCH_ENTRY_HEADER + length > bytes.length) return [];
+    parts.push(bytes.slice(offset + BATCH_ENTRY_HEADER, offset + BATCH_ENTRY_HEADER + length).buffer as ArrayBuffer);
+    offset += BATCH_ENTRY_HEADER + length;
+  }
+  if (offset !== bytes.length) return [];
+  return parts;
+}
+
+/**
+ * The batching lane. Chunks arrive one per push() exactly as before; the lane
+ * accumulates them until the batch target or the flush deadline, then hands
+ * ONE logical packet to the underlying sender. Backpressure is honest: each
+ * push's promise resolves only when the batch carrying it has been sent, so
+ * the file loop's pacing still reaches the reader. flush() is also called
+ * externally when a transfer completes — the tail of a file must never wait
+ * for a batch that will never fill.
+ */
+export interface RelayBatchLane {
+  push(packet: ArrayBuffer, signal: AbortSignal | undefined): Promise<void>;
+  flush(): void;
+  cancel(error: Error): void;
+}
+
+export function createRelayBatchLane(send: (packet: ArrayBuffer, signal?: AbortSignal) => Promise<void>, targetBytes = RELAY_BATCH_TARGET_BYTES, flushMs = 60): RelayBatchLane {
+  let entries: { packet: ArrayBuffer; signal: AbortSignal | undefined; resolve: () => void; reject: (error: unknown) => void }[] = [];
+  let bytes = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let tail: Promise<void> = Promise.resolve();
+  const flush = () => {
+    if (timer !== null) { clearTimeout(timer); timer = null; }
+    if (entries.length === 0) return;
+    const batch = entries;
+    entries = [];
+    bytes = 0;
+    // A single chunk is sent as itself — the batch wrapper is pure overhead
+    // for the degenerate case (small files, transfer tails).
+    const packet = batch.length === 1 ? batch[0].packet : encodeRelayBatch(batch.map((entry) => entry.packet));
+    // The batch goes out without any single entry's abort signal: entries can
+    // belong to different transfers, and one cancellation must not fail the
+    // healthy chunks sharing the frame. A cancelled entry's bytes riding along
+    // are inert — the receiver discards them and the sender's own loop stops
+    // pushing at its next iteration. The committed batch is at most one frame
+    // of overshoot, which is exactly what per-chunk cancellation already cost.
+    tail = tail.then(() => send(packet)).then(
+      () => { for (const entry of batch) entry.resolve(); },
+      (error) => { for (const entry of batch) entry.reject(error); },
+    );
+    // A failed batch must not poison later lanes — the file loop hears the
+    // rejection through its own push promise.
+    tail = tail.catch(() => {});
+  };
+  return {
+    push(packet, signal) {
+      return new Promise<void>((resolve, reject) => {
+        entries.push({ packet, signal, resolve, reject });
+        bytes += packet.byteLength;
+        if (bytes >= targetBytes) { flush(); return; }
+        if (timer === null) timer = setTimeout(flush, flushMs);
+      });
+    },
+    flush,
+    cancel(error) {
+      if (timer !== null) { clearTimeout(timer); timer = null; }
+      const pending = entries;
+      entries = [];
+      bytes = 0;
+      for (const entry of pending) entry.reject(error);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// The relay send lane — invocation ordering, frame pacing, fragmentation, and
+// batching behind one small interface. Extracted from the WebRTC link class:
+// the lane is transport logic, not link business logic.
+export interface RelaySendLaneDeps {
+  /** Put one frame on the wire (the socket lane). */
+  sendFrame(data: ArrayBuffer, signal?: AbortSignal): Promise<void>;
+  /** The Worker's advertised binary frame ceiling, when known. */
+  frameLimit(): Promise<number | undefined>;
+  /** Peer fragmentation support — null while the hello is still in flight. */
+  peerSupportsFragments(): boolean | null;
+  /** Peer batch support — batches are sent only when exactly true. */
+  peerSupportsBatch(): boolean | null;
+  /** Ask the peer to re-announce capabilities (the hello dance). */
+  requestCapabilityProbe(): void;
+  /** Wakers the capability wait arms on. */
+  capabilityWaiters: Set<() => void>;
+  isDestroyed(): boolean;
+}
+
+export class RelaySendLane {
+  private tail: Promise<unknown> = Promise.resolve();
+  private batchLane: RelayBatchLane | null = null;
+
+  constructor(private deps: RelaySendLaneDeps) {}
+
+  cancelPending(error: Error): void {
+    this.batchLane?.cancel(error);
+  }
+
+  send(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
+    if (this.deps.peerSupportsBatch() === true) {
+      this.batchLane ??= createRelayBatchLane((batch, sig) => this.sendPacket(batch, sig));
+      return this.batchLane.push(packet, signal);
+    }
+    return this.sendPacket(packet, signal);
+  }
+
+  private sendPacket(packet: ArrayBuffer, signal?: AbortSignal): Promise<void> {
+    const deps = this.deps;
+    let resolveDone!: () => void;
+    let rejectDone!: (error: unknown) => void;
+    const done = new Promise<void>((resolve, reject) => { resolveDone = resolve; rejectDone = reject; });
+    const invoked = this.tail.then(async () => {
+      try {
+        const advertisedFrameLimit = await deps.frameLimit();
+        const frameLimit = typeof advertisedFrameLimit === 'number' && advertisedFrameLimit > 0
+          ? advertisedFrameLimit
+          : RELAY_PACKET_LIMIT;
+        const exceedsWorkerFrame = packet.byteLength > frameLimit;
+        if (exceedsWorkerFrame && packet.byteLength > RELAY_PACKET_LIMIT && deps.peerSupportsFragments() === null) {
+          deps.requestCapabilityProbe();
+          await waitForRelayCapability(deps.capabilityWaiters);
+        }
+        if (deps.isDestroyed()) throw new TransferInterruptedError();
+        const frames = exceedsWorkerFrame && deps.peerSupportsFragments() ? relayBinaryFrames(packet) : [packet];
+        const sends: Promise<void>[] = [];
+        for (const data of frames) {
+          // Every frame that enters the lane must consume exactly one token.
+          // A deficit sleep only waits for a refill — it does not pay — so
+          // re-check after waking: concurrent senders that wake together
+          // cannot double-spend the same token, and the shared-lane budget
+          // stays exact under any number of concurrent recipients.
+          let delay = relayFrameDelay();
+          while (delay > 0) {
+            if (deps.isDestroyed()) throw new TransferInterruptedError();
+            if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+            await waitRelayBudget(delay);
+            delay = relayFrameDelay();
+          }
+          if (deps.isDestroyed()) throw new TransferInterruptedError();
+          if (signal?.aborted) throw signal.reason instanceof TransferInterruptedError ? signal.reason : new TransferCancelledError();
+          sends.push(deps.sendFrame(data, signal));
+        }
+        // Frame order is fixed by the time each send enters the socket lane.
+        // Completion is allowed to trail invocation; the file loop bounds how
+        // far it trails, so backpressure still reaches the reader honestly.
+        Promise.all(sends).then(() => resolveDone(), rejectDone);
+      } catch (error) {
+        rejectDone(error);
+      }
+    });
+    // A failed or cancelled packet must not poison the invocation lane for
+    // later packets/retries; the caller still receives the original rejection.
+    this.tail = invoked.catch(() => {});
+    return done;
   }
 }

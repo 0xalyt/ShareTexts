@@ -155,7 +155,7 @@ async function runRoomProtocol() {
     .find(frame => frame.event === 'relay_capabilities');
   check('Worker advertises binary targeting on every room connection', capabilities?.payload?.binaryTargets === true);
   check('Worker advertises sticky binary target state', capabilities?.payload?.stickyBinaryTargets === true, JSON.stringify(capabilities?.payload));
-  check('Worker advertises the exact binary frame budget', capabilities?.payload?.binaryFrameBytes === 132 * 1024, JSON.stringify(capabilities?.payload));
+  check('Worker advertises the exact binary frame budget', capabilities?.payload?.binaryFrameBytes === 520 * 1024, JSON.stringify(capabilities?.payload));
   check('create_room ack', created.success === true && created.roomId === roomId, `room ${String(created.roomId).slice(0, 8)}`);
   check('creator roster + stable pid in ack', created.myParticipantId === 'pid-creator-device-00000000' && created.roster?.participants?.length === 1);
   const secret = created.secret;
@@ -321,10 +321,10 @@ async function runRoomProtocol() {
   check('binary sender label immediately precedes unchanged legacy frame', label.event === 'relay_binary' && label.payload.from === 'pid-creator-device-00000000');
   const beforeLarge = joiner.binary.length;
   await room.webSocketMessage(creator.server, new ArrayBuffer(131120));
-  await room.webSocketMessage(creator.server, new ArrayBuffer(132 * 1024));
-  await room.webSocketMessage(creator.server, new ArrayBuffer(132 * 1024 + 1));
+  await room.webSocketMessage(creator.server, new ArrayBuffer(520 * 1024));
+  await room.webSocketMessage(creator.server, new ArrayBuffer(520 * 1024 + 1));
   await sleep(25);
-  check('legacy full encrypted chunk and cap boundary pass; oversized binary is dropped', joiner.binary.length === beforeLarge + 2 && joiner.binary.at(-2).byteLength === 131120 && joiner.binary.at(-1).byteLength === 132 * 1024);
+  check('legacy full encrypted chunk and cap boundary pass; oversized binary is dropped', joiner.binary.length === beforeLarge + 2 && joiner.binary.at(-2).byteLength === 131120 && joiner.binary.at(-1).byteLength === 520 * 1024);
 
   // abuse control: text frames over the per-connection rate limit are dropped
   const before = joiner.inbox.length;

@@ -294,3 +294,64 @@ their timers clamp to ~1 s (which would strangle the transfer), and a
 backgrounded renderer is already slow enough that bursts cannot form —
 the relay path's own byte-budget lane covers the rest.
 ||||||| parent of adc8223f (Dissection round 6: root cause confirmed — burst-triggered UDP loss + SCTP RTO on cross-renderer paths; pacing recovers the full 2x in the lab)
+
+
+## Round 7 — relay batching shipped (2026-12-16)
+
+The relay-path gap (12.5 vs 28.7 MB/s direct) was arithmetic-proven to a frame-count
+rate limit: the worker budgets 1200 frames/10s and frames capped at 132 KB, so no
+network could ever beat ~12.6 MB/s through the relay. The fix is structural, not a
+tuning constant:
+
+- **Relay frame batching** (`src/lib/relayBinary.ts`): multiple encrypted chunks are
+  length-prefixed into one batch packet (`STBATC01`), sent as a single frame. The
+  abuse budget counts frames, not bytes, so each frame now carries ~4x the payload
+  at the same lane rate. Capability-negotiated (`relay-batch-v1`); peers without it
+  get the legacy one-chunk-per-frame stream, byte-identical to before.
+- **Worker frame ceiling** 132 KB -> 520 KB (`worker/src/room.ts`): sized for one
+  batch of ~4 encrypted chunks, far inside the 32 MiB workerd websocket ceiling.
+  Mixed-version deployments stay correct because the ceiling is advertised and
+  negotiated per worker.
+- **`RelaySendLane`**: the send path (frame pacing, token budget, fragmentation,
+  capability dance) extracted from the god file into `relayBinary.ts` — the file
+  dropped to 3414 lines and the ratchet tightened to match.
+
+Measured (this branch, production build, loopback, median of 2):
+
+| Path | Before | After |
+|---|---|---|
+| Relay 48 MiB steady-state | 12.5 MB/s | **20.9 MB/s** |
+| Relay 48 MiB end-to-end | ~10.9 MB/s | **16.4 MB/s** |
+
+**Honest remainder**: the theoretical batching ceiling is ~51 MB/s (100 frames/s x
+512 KB); the first ship measured ~21. The discrimination probe ran in round 8.
+
+
+## Round 8 — regression isolation: what did NOT work, proven (2026-12-16)
+
+After round 7 shipped (relay steady 20.9 MB/s), the wire probe (websocket frame
+capture on the receiver + sender emission timing) showed: median frame 512 KB —
+batches fill completely; frames emit far under the 100/s token budget. Two
+plausible culprits were tested by controlled bench isolation (production build,
+loopback, median of 3, relay-only):
+
+| Experiment | Steady MB/s |
+|---|---|
+| Shipped state (completion-chained batches, paced production) | **20.9 / 20.0** |
+| + completion-chain removed, pacing removed | 16.5 / 15.9 |
+| + completion-chain removed, pacing restored | 15.3 |
+
+**Both "obvious" fixes regressed throughput, reproducibly.** The completion-chain
+removal — semantically attractive pipelining — costs ~25%: the best current
+hypothesis is that concurrent large websocket writes through the worker contend
+at the TCP/forwarding layer, while the chained pattern's natural spacing matches
+what the transport actually absorbs. The dev-mode probe's production-cadence
+reading (25ms/chunk) was a dev-build artifact, not the production limiter.
+
+Honest state of knowledge: the ~21 MB/s relay ceiling's binding constraint is
+NOT frame fill (frames are full), NOT the token budget (lane runs under it),
+NOT production cadence (de-pacing changes nothing or worse). The remainder is
+transport-level — miniflare forwarding vs production Cloudflare is an open
+question the local bench cannot answer. The next probe, scoped: production-mode
+wire capture comparing frame emission timing against receiver-side processing
+watermarks. What shipped is the measured optimum of everything tried.

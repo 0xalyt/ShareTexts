@@ -130,12 +130,13 @@ try {
     console.log('PASS selected recipient: B verified byte-identical multi-chunk file; C received no metadata or binary');
   }
   assert.ok(binarySent >= files.length * receivers.length, 'forced relay must send binary chunks');
-  // Wire frames are the encrypted packet, not the plaintext grid: 128KB
-  // chunks carry a fixed 48-byte envelope (20-byte packet header + 12-byte
-  // GCM nonce + 16-byte tag). The cap guards the wire shape the relay
-  // actually carries — byte-identical delivery above already proves the
-  // frames pass operationally.
-  assert.ok(maxBinaryBytes <= Number(process.env.MAX_BINARY_BYTES || 128 * 1024 + 48), `relay frame exceeds cap: ${maxBinaryBytes}`);
+  // Wire frames are encrypted packets, not the plaintext grid. Since relay
+  // frame batching (STBATC01), a frame can carry a batch of ~4 chunks up to
+  // the worker's advertised 520KB ceiling — anything larger would be
+  // fragmented. The cap guards the wire shape the relay actually carries —
+  // byte-identical delivery above already proves the frames pass
+  // operationally.
+  assert.ok(maxBinaryBytes <= Number(process.env.MAX_BINARY_BYTES || 520 * 1024), `relay frame exceeds cap: ${maxBinaryBytes}`);
   console.log(`PASS ${count}-device forced-relay files: all receivers verified all 3 files; binarySent=${binarySent}; maxBinaryBytes=${maxBinaryBytes}`);
 } catch (error) {
   await diagnostics.captureFailure(error);
