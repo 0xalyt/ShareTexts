@@ -44,3 +44,15 @@ Merged dependabot's #213 believing it was my rauchg-audit PR (the real one was #
 
 **Mechanical prevention**: protocol constants that tests assert against must be imported or derived from the same source of truth as the product (worker/src/room.ts exports RELAY_BIN_MAX), never hardcoded literals in N suites. Where the harness can't import the worker module directly, the assertion should reference the advertised capability value (what the worker actually negotiates) rather than a literal. When intentionally changing a wire-protocol constant, grep for the old value across scripts/ BEFORE the first push — one command, catches every encoding in one pass: `grep -rn "132 \* 1024\|135168\|128 \* 1024 + 48" scripts/`.
 **Rule going forward**: any PR that changes a protocol constant includes the grep evidence in its description showing zero remaining hardcoded encodings (or justification for each intentional one, like verify-relay-protocol's negotiation-fixture values which deliberately test the client against DIFFERENT advertised caps).
+
+## verify-deadcode baseline coupling — new verify scripts trip the shrink ratchet (2026-12-16)
+
+**Mistake**: adding `scripts/verify-axe.mjs` without regenerating the deadcode
+baseline — CI red with "baseline shrinks when dead code is fixed — 1 stale
+entry". The knip scan treats script files as surface area; the baseline must
+be regenerated in the same PR that adds or removes any `scripts/*.mjs`.
+**Mechanical prevention**: rule — any PR touching files under `scripts/` runs
+`node scripts/verify-deadcode.mjs` locally BEFORE pushing; if it fails with a
+stale-entry message, regenerate with `--write-baseline` in the same commit
+series. Same class as the protocol-constant/test-coupling entry: grep-or-run
+before first push.
