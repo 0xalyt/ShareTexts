@@ -213,3 +213,26 @@ the FULL drain to half. A hysteresis-free continuous-top-up pattern (keep
 bufferedAmount near but under cap, send whenever below) cannot wedge this
 interaction at all — PairDrop's structure — and is worth prototyping as the
 first fix candidate once the mechanism is proven.
+
+
+## Dissection round 5 — feed-interaction partially confirmed (2026-12-16)
+
+Controlled fix-probe: minimal-hysteresis continuous feed (drain-resume target
+from half-cap to cap-minus-256KB, one line, everything else identical).
+Result: dead zone compressed 2.5 s → 1.5 s, wall 3903 → 3401 ms
+(12.3 → 14.1 MB/s). The transport-feed interaction is REAL but not the whole
+mechanism — the residual 1.5 s dead zone survives continuous feeding.
+
+The residual shape (cwnd growth taking ~1.5-2.5 s regardless) points at
+SCTP-level warmup dynamics that JS-side probing cannot see: usrsctp's
+SACK-delayed congestion-window growth. Consistent with everything observed:
+the barebones probe's continuous saturation ramps the window before its
+measurement anchor (first byte) starts, while the app's measurement includes
+the full warmup. NOT shipped: a half-understood partial fix is worse than a
+documented mechanism — the ratchet-protected god file does not get
+experimental pacing changes without proof.
+
+Final probe defined for next session: netLog/webrtc-internals capture of the
+real transfer — the transport ground truth — plus a same-connection-idle-time
+controlled barebones test (the app pairs seconds before sending; the probes
+saturate instantly — connection age at send time is an untested variable).
