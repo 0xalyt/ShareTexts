@@ -23,8 +23,11 @@ import { useLandingInvitation } from '../lib/useLandingInvitation';
 import { expectsPresenceVisibleOnLanding } from '../lib/nearbyVisibility';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
-import { visibleByTestId } from '../lib/visibleByTestId';
-import { QuickShareSheet, useQuickSharePanel } from '../components/QuickShareSheet';
+import { visibleByTestId, captureTaskOpener, visibleActiveElement } from '../lib/visibleByTestId';
+import type { TaskOpener } from '../lib/visibleByTestId';
+import { useQuickSharePanel } from '../components/useQuickSharePanel';
+
+const QuickShareSheetLazy = lazy(() => import('../components/QuickShareSheet').then(m => ({ default: m.QuickShareSheet })));
 import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
@@ -168,24 +171,7 @@ function focusMainContent(event: React.MouseEvent<HTMLAnchorElement>) {
   target.focus();
 }
 
-type TaskOpener = {
-  element: HTMLElement | null;
-  testId: string | null;
-  fallbackTestId: 'home-send' | 'home-receive';
-};
 
-function captureTaskOpener(fallbackTestId: TaskOpener['fallbackTestId']): TaskOpener {
-  const active = visibleActiveElement();
-  const labelled = active?.closest('[data-testid]') as HTMLElement | null;
-  return { element: active, testId: labelled?.dataset.testid ?? null, fallbackTestId };
-}
-
-function visibleActiveElement(): HTMLElement | null {
-  const active = document.activeElement;
-  return active instanceof HTMLElement && active !== document.body && active.isConnected && active.getClientRects().length > 0
-    ? active
-    : null;
-}
 
 /* ------------------------------------------------------------------ */
 /*  Tiny hooks                                                        */
@@ -2832,7 +2818,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           ))}
         </div>
       </OverlaySheet>
-      {qsPanel.mounted.current && <QuickShareSheet open={qsPanel.open} onClose={qsPanel.closePanel} returnFocusTo={qsPanel.returnFocus} />}
+      {qsPanel.mounted.current && (
+      <Suspense fallback={null}>
+        <QuickShareSheetLazy open={qsPanel.open} onClose={qsPanel.closePanel} returnFocusTo={qsPanel.returnFocus} />
+      </Suspense>
+      )}
       {spaceFlowMounted && (
       <Suspense fallback={null}>
         <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} returnFocusTo={spaceReturnFocus} />
