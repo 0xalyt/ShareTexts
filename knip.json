@@ -40,6 +40,8 @@
         "scripts/verify-opfs-large-transfer.mjs",
         "scripts/verify-founder-test.mjs",
         "scripts/bench-transfer-speed.mjs",
+        "scripts/bench-competitors.mjs",
+        "scripts/bench-transfer-lag.mjs",
         "scripts/verify-hash-offload.mjs",
         "scripts/verify-font-loading.mjs",
         "scripts/verify-font-subsets.mjs",
