@@ -14,7 +14,7 @@
     "Duplicate named/default component exports are recorded as legacy API surface. New code should export one shape only."
   ],
   "counts": {
-    "files": 171,
+    "files": 172,
     "exports": 289,
     "types": 45,
     "duplicates": 36
@@ -153,6 +153,7 @@
       "scripts/verify-otp.mjs",
       "scripts/verify-primitives.mjs",
       "scripts/verify-prod-transfer.mjs",
+      "scripts/verify-production-smoke.mjs",
       "scripts/verify-qr.mjs",
       "scripts/verify-quality.mjs",
       "scripts/verify-relay-burst.mjs",
