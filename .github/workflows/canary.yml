@@ -1,0 +1,31 @@
+name: Production canary
+
+on:
+  schedule:
+    # Poor-man's uptime monitoring: the production smoke proves the live
+    # deployment end to end — pairing through the real worker, one real
+    # message, delivery and receipt. GitHub cron is sloppy (fires late,
+    # occasionally skips), so this is a canary, not a pager: a red run means
+    # CHECK production, not that production is definitely down.
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Production smoke — the live deployment end to end
+        run: node scripts/verify-production-smoke.mjs
