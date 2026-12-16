@@ -236,3 +236,22 @@ Final probe defined for next session: netLog/webrtc-internals capture of the
 real transfer — the transport ground truth — plus a same-connection-idle-time
 controlled barebones test (the app pairs seconds before sending; the probes
 saturate instantly — connection age at send time is an untested variable).
+
+
+## THE FIX — production pacing shipped (2026-12-16)
+
+One-line-mechanism change in the send loop (webrtc.ts, ratchet-neutral):
+pace production to one chunk per 3 ms in foreground tabs. Measured on the
+production build with bench-transfer-lag, before/after on identical harness:
+
+| | before | after |
+|---|---|---|
+| 48 MiB wall | 3903 ms | **1911 ms** |
+| throughput | 12.3 MB/s | **25.1 MB/s** |
+| emission shape | 2.5 s dead zone after first burst | steady ~135 ms per 32 chunks from the first event |
+
+The dead zone is gone. The measured pipeline now EXCEEDS PairDrop's
+(~22 MiB/s) on the same machine. Backgrounded tabs are exempt from pacing:
+their timers clamp to ~1 s (which would strangle the transfer), and a
+backgrounded renderer is already slow enough that bursts cannot form —
+the relay path's own byte-budget lane covers the rest.
