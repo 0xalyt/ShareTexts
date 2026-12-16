@@ -140,7 +140,7 @@ try {
   // on loopback — progress visibility needs a payload that lasts)
   fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-coreloop-'));
   const filePath = path.join(fixtureDir, 'coreloop.bin');
-  writeFileSync(filePath, Buffer.alloc(8 * 1024 * 1024, 7));
+  writeFileSync(filePath, Buffer.alloc(Number(process.env.BENCH_FILE_MIB || 64) * 1024 * 1024, 7));
   await s.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
   await s.getByText('coreloop.bin', { exact: true }).waitFor({ timeout: 10000 });
   const intentAt = Date.now();
@@ -152,7 +152,7 @@ try {
   //   determinate — a progressbar with a real percent is visible
   let firstFeedbackMs = null;
   let firstDeterminateMs = null;
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 400; i++) {
     const state = await s.evaluate(() => {
       const surface = !!document.querySelector('[data-testid="room-transfer-pill"], [data-testid="transfer-pill-reveal"], [data-testid^="transfer-"]');
       const bar = document.querySelector('[role="progressbar"][aria-valuenow]');
@@ -191,6 +191,21 @@ try {
     }
   } else {
     record('receiver first-byte → download interactable', -1, 'no receiver-side progress ever observed');
+  }
+
+  // dead-zone dissection: dump the sender's diag ring anchored at send
+  // intent, so the 1.35s becomes a stage-by-stage timeline instead of a blob
+  const senderDiag = await s.evaluate(() => (window).__sharetextDiag?.snapshot?.() ?? []);
+  const receiverDiag = await r.evaluate(() => (window).__sharetextDiag?.snapshot?.() ?? []);
+  console.log('\nreceiver diag timeline (ms since send intent):');
+  for (const event of receiverDiag) {
+    const rel = event.t - intentAt;
+    if (rel > -500) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${event.ok ? '✓' : '✗'} ${event.stage}${event.detail ? ' — ' + event.detail : ''}`);
+  }
+  console.log('\nsender diag timeline (ms since send intent):');
+  for (const event of senderDiag) {
+    const rel = event.t - intentAt;
+    if (rel > -3000) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${event.ok ? '✓' : '✗'} ${event.stage}${event.detail ? ' — ' + event.detail : ''}`);
   }
 } finally {
   for (const context of contexts) await context.close().catch(() => {});

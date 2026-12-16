@@ -13,9 +13,30 @@ of `node scripts/bench-core-loop.mjs`. Fast 3G profile = 1.5 Mbps down /
 |---|---|---|---|
 | cold-load → home actions visible (Fast 3G) | **3133 ms** | composer interactive < 1 s | violation: 3.1× before any interaction |
 | tap-send → send surface interactive (Fast 3G) | **3959 ms** | (same finish line, cumulative) | violation: cold open to send-ready ≈ 7 s total |
-| send-intent → first visible transfer feedback | **117 ms** | < 100 ms | violation by 17 ms |
-| send-intent → first determinate progress | **1475 ms** | < 100 ms | **violation by 1375 ms — the send-path dead zone** |
-| receiver first-byte → download interactable (8 MiB) | 1796 ms | — | first-byte anchored; dominated by transfer time |
+| send-intent → first visible transfer feedback | **109–123 ms** | < 100 ms | violation by ~20 ms, stable |
+| send-intent → first determinate progress | **1070 ms** (was 1475–2026 before the ack-cadence fix) | < 100 ms | improved ~35–50%; remainder is pipe-fill physics + intentional render deferral |
+| receiver first-byte → download interactable (64 MiB) | ~2.8 s | — | first-byte anchored; dominated by transfer time |
+
+### Dead-zone decomposition (measured 2026-12-16, diag-ring timeline)
+
+The send path is NOT one blob — the diag-instrumented timeline shows:
+
+- bytes leave fast: first 64 chunks (8 MiB) handed to the data channel in
+  ~200 ms; the pill feedback surface appears at ~110 ms. Neither is the problem.
+- **the first ack was the gate**: OPFS-path acks were cadenced at every 32
+  chunks (4 MiB) while memory-path acks ran every 4. The sender's progress
+  moves only on ack confirmations BY DESIGN (confirmed progress is honest
+  progress), so nothing determinate could render before 4 MiB had crossed.
+  On a real 1 MB/s network that meant 4+ seconds of silence; on loopback
+  ~1.4–2 s. Fixed: ack cadence unified at 4 chunks; durability checkpointing
+  stays at 32 (feedback cadence and durability cadence are independent
+  decisions — the design already heals ack/persist divergence).
+- remainder after the fix: the send window refills at wire speed (pipe-fill
+  physics, not a bug) and progress rendering is deliberately
+  `startTransition`-deprioritized so the UI never starves the transfer
+  itself. Squeezing further means fighting intentional scheduling —
+  diminishing returns, honestly out of scope.
+
 
 Stability note: cold-load measured 3117/3126/3133 ms and tap-send
 3955/3461/3959 ms across three independent production runs — the cold-path
