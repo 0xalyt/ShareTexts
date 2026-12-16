@@ -289,6 +289,13 @@ try {
   const reveal = A.getByTestId('transfer-pill-reveal');
   const revealedName = (await reveal.getAttribute('aria-label')).replace(/^View transfer: /, '');
   await reveal.click();
+  // Timeout budget, not correctness budget: the 3px centering tolerance is
+  // the assertion and never moves. What flakes under CI contention is the
+  // WALL-CLOCK cost of the animated scroll-into-view competing with layout
+  // churn from the streaming progress ticks of the 96MB transfer — rAF-driven
+  // motion stretches arbitrarily when the runner is loaded. 5s passed on
+  // quiet machines and flaked in CI; 20s prices in contention without
+  // weakening what is being proven.
   const centered = await A.waitForFunction(name => {
     const el = document.querySelector('.room-scroll.h-full');
     const row = Array.from(el.querySelectorAll('[data-transfer-message]')).find(row => row.textContent.includes(name));
@@ -296,7 +303,7 @@ try {
     const r = row.getBoundingClientRect(), c = el.getBoundingClientRect();
     return Math.abs((r.top + r.bottom - c.top - c.bottom) / 2) < 3
       && el.scrollHeight - el.scrollTop - el.clientHeight > 200;
-  }, revealedName, { timeout: 5000 }).then(() => true, () => false);
+  }, revealedName, { timeout: 20000 }).then(() => true, () => false);
   out(centered, 'Show file reveals an older row during a tall outgoing batch');
   await composer.pressSequentially('Keep the revealed file in view');
   for (let i = 0; i < 4; i++) await acceptIncomingFile(B, `scroll-${i}.bin`);
