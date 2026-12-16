@@ -6,7 +6,7 @@ import { usePointerMotionIntent } from '../lib/motionIntent';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
-import { revealTransferCard } from '../lib/revealTransfer';
+import { revealTransferCard, followIfAtBottom } from '../lib/roomFollow';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
@@ -333,11 +333,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Following is an intent: a tall batch is temporarily far from the bottom
   // while its programmatic scroll is still travelling there.
   const scrollingToEndRef = useRef(false);
-  // Explicit navigation suppresses the follow for one second: while the reveal
-  // animation is still passing through the bottom region the scroll handler
-  // honestly reads atBottom, and a tick-driven follow would yank the scroll
-  // back down and destroy the reveal it was animating toward.
-  const lastRevealAtRef = useRef(0);
+  // Follow suppression while explicit navigation is in flight — the race
+  // this wins is documented in lib/roomFollow.ts.
+  const revealInFlightRef = useRef(false);
+  const missedFollowRef = useRef(false);
   const [showJump, setShowJump] = useState(false);
   const prevCountRef = useRef(messages.length);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -602,10 +601,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     // (Own sends stay visually confirmed by the card appearing — no extra
     // pulse needed.) Autoscroll only when the reader is already at the bottom
     // — never yank the scroll position out from under them.
-    if (!disconnected && atBottomRef.current && Date.now() - lastRevealAtRef.current > 1000) {
-      scrollingToEndRef.current = !quietMotion;
-      const el = scrollRef.current;
-      el?.scrollTo({ top: el.scrollHeight, behavior: quietMotion ? 'instant' : 'smooth' });
+    if (!disconnected && atBottomRef.current) {
+      followIfAtBottom({ quietMotion, scrollEl: scrollRef.current, scrollingToEndRef, revealInFlightRef, missedFollowRef });
     }
   }, [messages, disconnected, quietMotion]);
   // Honest seen receipts: THIS component is the room viewer. Register on
@@ -1643,7 +1640,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
         revealTransferCard({
           scrollEl: scrollRef.current, messageId: message.id, quietMotion,
-          scrollingToEndRef, atBottomRef, lastRevealAtRef,
+          scrollingToEndRef, atBottomRef, revealInFlightRef, missedFollowRef,
         });
       }} />
       <div className="relative flex-1 min-h-0">

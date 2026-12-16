@@ -32,7 +32,7 @@ const GOD_FILE_CEILINGS = {
   'src/lib/webrtc.ts': 3414,
   'src/lib/session/messageEngine.ts': 2928,
   'src/views/SingleScreenApp.tsx': 2865,
-  'src/views/ChatView.tsx': 2307,
+  'src/views/ChatView.tsx': 2304,
   'src/lib/SessionContext.tsx': 2158,
   'src/components/MessageCard.tsx': 1931,
 };
