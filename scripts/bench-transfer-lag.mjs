@@ -150,6 +150,19 @@ try {
       p90: sorted[Math.floor(sorted.length * 0.9)],
     };
   };
+  // warm-path leg: everything initialized, same room, second transfer
+  await sender.evaluate(LAG_PROBE.replace('window.__lag = []', 'window.__lag2 = []'));
+  await sender.evaluate('window.__bufSamples = []');
+  const warmStart = Date.now();
+  await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
+  await sender.getByRole('button', { name: 'Send', exact: true }).last().click().catch(() => {});
+  const warmDone = await receiver.getByTestId('transfer-download').last().waitFor({ timeout: 90000 }).then(() => true).catch(() => false);
+  const warmWall = Date.now() - warmStart;
+  const warmMbs = warmDone ? (SIZE / (warmWall / 1000) / 1024 / 1024).toFixed(1) : 'incomplete';
+  const warmDiag = await sender.evaluate('window.__sharetextDiag ? window.__sharetextDiag.snapshot().filter(e => /transfer.sent/.test(e.stage)).slice(-13) : []');
+  const w0 = warmDiag.length ? warmDiag[0].t : 0;
+  console.log(`WARM transfer: ${warmMbs} MB/s wall=${warmWall}ms — if no dead zone, one-time receiver init was the cost`);
+  console.log('warm emission shape:', JSON.stringify(warmDiag.map(e => `${e.t - w0}ms ${e.detail || ''}`)).slice(0, 700));
   const sLag = summarize(await sender.evaluate('window.__lag'));
   const rLag = summarize(await receiver.evaluate('window.__lag'));
   const bufSamples = await sender.evaluate('window.__bufSamples');
@@ -160,6 +173,9 @@ try {
     else if (b < 6 * 1024 * 1024) bufHist.mid++;
     else bufHist.high++;
   }
+  const rDiag = await receiver.evaluate('window.__sharetextDiag ? window.__sharetextDiag.snapshot().filter(e => /transfer|expect|orphan|crypto|metadata/.test(e.stage)).slice(-16) : []');
+  const r0 = rDiag.length ? rDiag[0].t : 0;
+  console.log('RECEIVER diag shape:', JSON.stringify(rDiag.map(e => `${e.t - r0}ms ${e.stage} ${(e.detail || '').slice(0, 60)}`)).slice(0, 1000));
   const diagDump = await sender.evaluate('window.__sharetextDiag ? window.__sharetextDiag.snapshot().filter(e => /transfer|crypto/.test(e.stage)).slice(-14) : []');
   console.log('sender buffer occupancy (samples>0):', JSON.stringify(bufHist), 'of', bufSamples.length,
     '— high-dominated = receiver/transport-limited; empty-dominated = sender-pump starved');

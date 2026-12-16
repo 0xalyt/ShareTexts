@@ -177,3 +177,39 @@ or a Chromium data-channel receive-side warmup specific to how the app's
 chunks arrive. The discriminating next probe: capture per-100 ms RECEIVED
 bytes in a barebones continuous-pump transfer — if the ramp exists there
 too but shorter, the burst-park interaction is confirmed as the amplifier.
+
+
+## Dissection round 4 — the inversion: the receiver was never slow (2026-12-16)
+
+Receiver-side diag extraction (bench-transfer-lag): the receiver processes
+the entire 48 MiB in **~964 ms — ~50 MB/s consumption** including the early
+chunks. Warm-transfer dead zone identical to cold (one-time initialization
+REFUTED as the cause). The truth inverted: consumption is at ceiling whenever
+bytes arrive; the 2.2-2.7 s dead zone is the TRANSPORT failing to deliver —
+the sender parks in the drain-wait because the SCTP layer does not drain the
+8 MB buffer at speed early in the transfer.
+
+The remaining question is SCTP-level: why does the same transport drain at
+~2.3 MB/s for the first 2+ seconds in the app but ramp within ~300 ms in the
+barebones replica (same message size, same drain-to-half pattern, same
+machine)? Candidates in order of suspicion: SACK-delay/cwnd interaction with
+the burst-park duty cycle (SCTP delayed acknowledgments cap cwnd growth to
+one doubling per ~200 ms; a burst-park sender may systematically reset the
+conditions fast growth needs); the encrypted-production rate interacting
+with burst timing; control-channel reverse traffic on the shared association.
+
+Next probes, mechanically defined:
+1. barebones replica WITH the app's exact production pacing (worker-roundtrip
+   latency per chunk injected) — if the dead zone appears, production pacing
+   is the amplifier.
+2. barebones continuous-pump but with 200 ms-delayed consumption — tests the
+   SACK/cwnd interaction directly.
+3. if neither reproduces: packet-level capture (chrome://webrtc-internals
+   dump or the netLog) on the real transfer — the ground truth of what the
+   transport actually did.
+
+Engineering note regardless of outcome: the drain-wait parks the pump for
+the FULL drain to half. A hysteresis-free continuous-top-up pattern (keep
+bufferedAmount near but under cap, send whenever below) cannot wedge this
+interaction at all — PairDrop's structure — and is worth prototyping as the
+first fix candidate once the mechanism is proven.
