@@ -62,3 +62,11 @@ Harness drives are machine-paced, not human-paced; the honest translation: every
 ## What the gate now pins
 
 `verify-founder-test` fails CI if any currently-reachable capability becomes less reachable (more taps or unreachable). The two unreachable capabilities are recorded in the baseline as gaps — turning either green requires the product work AND the baseline tightening in the same PR, which is exactly the shrink-only ratchet discipline. The gate was red-proven per §2.2: evidence in the PR that introduced it.
+
+## S1 CLOSED — 2026-12-16 (#211)
+
+Quick Share receiving: unreachable → **1 tap both viewports**. The row lives in the nearby card's waiting-state dead space ("Quick Share — Share from Android straight here ›"), opening the honest onboarding panel (QuickShareBridgeCard in an OverlaySheet with focus return). Also reachable via the tools capsule row. Geometry cost: zero — content compressed inside the card's existing 179px floor, verify-first-paint 0.000px at every breakpoint. Founder-test verification 16/16 green post-refactor.
+
+## S2 SCOPED — 2026-12-16
+
+Circles: the plumbing is a complete trusted-circle fabric (pairing/seal/inbox/outbox/items/push/pqc in `src/lib/circle/`). Hop exposes the pairing half (2 taps). The inbox/outbox sharing surface is a product-design program — scoped in `docs/rauchg-principles-audit.md`, not half-shipped.

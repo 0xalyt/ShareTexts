@@ -33,3 +33,7 @@ Pattern note seeded by the founding audit: all three opening entries are verific
 - **Class**: harness-rot (latent, exposed by the pacing improvement).
 - **Caught by**: CI chromium lane; local reproduction passed — confirming the fragility is a race, not deterministic.
 - **Prevention (mechanical)**: fixture sized to stay in progress through the interaction window at the measured pipeline speed (96 MiB); rule — any test that interacts with in-progress transfer state must size fixtures against the CEILING speed, not the current speed.
+
+## wrong-number merge + branch-delete recurrence (2026-12-16)
+
+Merged dependabot's #213 believing it was my rauchg-audit PR (the real one was #218), then deleted my own branch in cleanup — auto-closing #218 unmerged. Two mechanical failures compounding: (1) PR number assumed from sequence instead of captured from the git_create_pr return — dependabot had opened 5 PRs in between, shifting every number; (2) the merge-confirm-delete rule from the #208 incident was violated again — branch deleted before confirming the PR state. **Prevention, mechanical: capture the PR number from the create tool's output into the working notes before anything else; never type a PR number from memory. Before any branch deletion, confirm the PR that branch belongs to is MERGED by viewing it — not by inference. When both rules conflict with haste, haste loses.**
