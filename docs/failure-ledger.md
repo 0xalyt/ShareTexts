@@ -100,3 +100,22 @@ and could the flake be that behavior genuinely breaking under contention?"
 Timing-sensitive assertions about animated geometry are prime suspects for
 real races (animation windows stretch under load exactly when user-visible
 races widen). Harden timing only after the mechanism is proven environmental.
+
+## Scroll-semantics iteration — geometry is not intent, and two "obvious" fixes each broke a third case (2026-12-16)
+
+**Mistake**: the reveal/follow race fix took three attempts. Attempt one
+(disengage atBottomRef at click time) broke threads too short to scroll —
+no scroll events ever fire there, so the disengage could never be undone
+and follow died permanently. Attempt two (replay by post-arrival geometry)
+was poisoned both ways: arrivals grow the thread under a stationary reader
+("not at bottom" for someone who never moved) while progress ticks during
+pass-through owe follows to someone merely travelling through. The correct
+mechanism turned out to be the SCROLL DELTA — did the journey actually
+carry the reader up the thread — because it is the only signal that
+separates navigating from staying.
+**Mechanical prevention**: rule — for scroll-position semantics, never
+treat instantaneous geometry as user intent; geometry is growth-poisoned
+and pass-through-poisoned by construction. Design the state machine on
+paper for ALL interacting scenarios (racing animation, degenerate no-op
+case, mid-animation arrivals) before writing the first line, and probe
+the degenerate case FIRST — it is the one that invalidates naive designs.
