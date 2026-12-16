@@ -6,6 +6,7 @@ import { usePointerMotionIntent } from '../lib/motionIntent';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
+import { revealTransferCard, followIfAtBottom } from '../lib/roomFollow';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
@@ -332,6 +333,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // Following is an intent: a tall batch is temporarily far from the bottom
   // while its programmatic scroll is still travelling there.
   const scrollingToEndRef = useRef(false);
+  // Follow suppression while explicit navigation is in flight — the race
+  // this wins is documented in lib/roomFollow.ts.
+  const revealInFlightRef = useRef(false);
+  const missedFollowRef = useRef(false);
   const [showJump, setShowJump] = useState(false);
   const prevCountRef = useRef(messages.length);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -595,12 +600,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     }
     // (Own sends stay visually confirmed by the card appearing — no extra
     // pulse needed.) Autoscroll only when the reader is already at the bottom
-    // — never yank
-    // the scroll position out from under them.
+    // — never yank the scroll position out from under them.
     if (!disconnected && atBottomRef.current) {
-      scrollingToEndRef.current = !quietMotion;
-      const el = scrollRef.current;
-      el?.scrollTo({ top: el.scrollHeight, behavior: quietMotion ? 'instant' : 'smooth' });
+      followIfAtBottom({ quietMotion, scrollEl: scrollRef.current, scrollingToEndRef, revealInFlightRef, missedFollowRef });
     }
   }, [messages, disconnected, quietMotion]);
   // Honest seen receipts: THIS component is the room viewer. Register on
@@ -1636,13 +1638,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       {/* Messages */}
       <RoomTransferPill activity={transferActivity} onDismiss={dismissTransferActivity} onReveal={(message) => {
         if (!messageInDeviceTab(message, activeDeviceId)) selectDeviceTab(null);
-        requestAnimationFrame(() => {
-          // The newly selected thread can start its own follow while mounting.
-          // Explicit navigation wins after that handoff, even if it won't move.
-          scrollingToEndRef.current = false;
-          const card = Array.from<HTMLElement>(scrollRef.current?.querySelectorAll('[data-transfer-message]') ?? [])
-            .find(element => element.dataset.transferMessage === message.id);
-          card?.scrollIntoView({ block: 'center', behavior: quietMotion ? 'instant' : 'smooth' });
+        revealTransferCard({
+          scrollEl: scrollRef.current, messageId: message.id, quietMotion,
+          scrollingToEndRef, atBottomRef, revealInFlightRef, missedFollowRef,
         });
       }} />
       <div className="relative flex-1 min-h-0">
