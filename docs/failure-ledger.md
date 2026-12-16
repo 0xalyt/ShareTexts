@@ -83,3 +83,20 @@ against the ceiling FIRST (`wc -l` vs `scripts/ratchets` config). If the
 addition would cross the ceiling, design the extraction into the initial
 implementation — never land inline-then-extract. Run
 `node scripts/verify-ratchets.mjs` locally before pushing god-file edits.
+
+## Timing-flake assumption — a flaky assertion can be a real race, not a test artifact (2026-12-16)
+
+**Mistake**: the scroll-reveal flake was first treated as pure wall-clock
+contention (timeout 5s → 20s in #228). It kept failing — because the mechanism
+was a REAL product race: the reveal animation passes through the bottom region
+for 200-400ms, `atBottomRef` honestly reads true the whole time, and any
+progress tick in that window yanked the scroll back to the bottom. The test
+was CORRECTLY detecting a user-facing defect; relaxing its environment would
+never have fixed it. The real fix (#230) disengages the follow at navigation
+time and suppresses re-follow for the animation window.
+**Mechanical prevention**: rule — before hardening a flaky test's timing
+budget, first ask "what USER-VISIBLE behavior does this assertion measure,
+and could the flake be that behavior genuinely breaking under contention?"
+Timing-sensitive assertions about animated geometry are prime suspects for
+real races (animation windows stretch under load exactly when user-visible
+races widen). Harden timing only after the mechanism is proven environmental.
