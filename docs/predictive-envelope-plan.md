@@ -83,3 +83,27 @@ preview=true, what happens to that room when the user acts). Then decide:
 (A) promote-and-continue: warm envelope created at send-intent, promoted at
 file-pick; or (B) reuse landing preview room. Write the decision + measurements
 here before cutting code.
+
+## CRITICAL discovery: the prediction architecture already exists
+
+src/lib/useLandingInvitation.ts already implements a predictive envelope:
+- pre-creates invitation + v2prep + room registration in preview mode
+  (createSession(invitation, !promote, prep))
+- promote mechanism: register(true) / promoteLandingPreview converts the
+  preview room into the real one when the user acts
+- abandonSession cleanup when the user leaves without acting (line 43)
+- desktop-gated: line 71 — `if (!desktop || current.current.promoted)` —
+  mobile does NOT get the prediction today
+
+So the remaining gap is NOT building prediction from scratch — it is:
+1. verifying what the landing invitation actually warms today (which user
+   action promotes it — handoff only, or send intent too?)
+2. measuring whether the tap-send path actually benefits (the 1070ms post-pick
+   dead zone — is room creation still serial inside it, or already predicted?)
+3. closing the mobile gap (desktop-gated today)
+4. whatever remains serial post-pick: the enrolment/key-exchange/webrtc legs
+
+THE NEXT STEP IS MEASUREMENT, not code: bench-core-loop already measures
+send-intent → determinate progress. Run it, dissect what portion of the
+~1070ms is room-creation vs enrolment vs webrtc. THEN cut only what is
+actually serial. Do not manufacture prediction for already-predicted legs.
