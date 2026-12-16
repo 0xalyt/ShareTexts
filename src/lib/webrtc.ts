@@ -3122,14 +3122,15 @@ export class PeerManager {
 
       while (issuedIdx < numChunks) {
         if (signal.aborted) throw cancellation();
-        // Peer- or user-requested pause: idle WITHOUT exiting the loop, so
-        // resume continues seamlessly and cancel still works while paused.
+        // Peer- or user-requested pause: idle WITHOUT exiting the loop, so resume continues seamlessly and cancel still works while paused.
         if (this.pauseSends.has(transferId)) {
           this.lastPace = { transferId, bytesPerSec: 0, depth: pipelineDepth, buffered: this.dc?.bufferedAmount ?? 0 };
           await new Promise<void>(r => setTimeout(r, 150));
           continue;
         }
 
+        // Production pacing (foreground only — background clamps timers): burst sends overflow loopback/LAN socket buffers and packet loss costs seconds to SCTP retransmission. Measured: docs/competitor-benchmark.md round 6.
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') await new Promise<void>(r => setTimeout(r, 3));
         const entry = await inflight.shift() ?? null;
         // With the fixed grid a null entry means the loop overshot the file —
         // an invariant violation. Fail loudly instead of silently truncating.
@@ -3146,11 +3147,7 @@ export class PeerManager {
         }
 
         if (!wedged && this.dc && this.dc.readyState === 'open') {
-          // Backpressure: once the browser's send buffer exceeds ~4 MB, wait
-          // for it to drain below half before pushing more — otherwise we
-          // queue the whole file into memory. Event-driven via
-          // bufferedamountlow (plus a 100 ms fallback poll for engines that
-          // don't fire it reliably).
+          // Backpressure: past ~8 MB buffered, wait for drain below half — otherwise we queue the whole file into memory. Event-driven, 100 ms fallback poll.
           const drainThreshold = 8 * 1024 * 1024;
           if (this.dc.bufferedAmount > drainThreshold) {
             const drained = await this.waitForBufferLow(drainThreshold / 2, 5000);

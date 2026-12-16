@@ -283,7 +283,7 @@ try {
   await thread.evaluate(el => el.scrollTo({ top: el.scrollHeight, behavior: 'instant' }));
   await composer.fill('Batch scroll handoff');
   await A.locator('input[type="file"]').last().setInputFiles(Array.from({ length: 4 }, (_, i) => fixtureFile(
-    `scroll-${i}.bin`, i === 0 ? Buffer.alloc(32 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
+    `scroll-${i}.bin`, i === 0 ? Buffer.alloc(96 * 1024 * 1024, 1) : Buffer.from(`scroll ${i}`),
   )));
   await send.click();
   const reveal = A.getByTestId('transfer-pill-reveal');

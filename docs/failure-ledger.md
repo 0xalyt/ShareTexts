@@ -19,3 +19,17 @@ Rules (from `docs/MASTER-PROGRAM.md` §2): every mistake caught — by the agent
 (Weekly or per-10-PRs: record pattern observations and the ONE process change decided. Empty — first retrospective pending.)
 
 Pattern note seeded by the founding audit: all three opening entries are verification-shaped failures — verification that didn't verify. Until the pattern breaks, prefer investing in meta-verification over new feature work whenever the two compete for the same session.
+
+## 2026-12-16 — environment-assumption: browser-only globals in shared modules
+
+- **What happened**: the pacing fix used `document.visibilityState` unguarded in webrtc.ts; the Node-harness gates (verify-relay-protocol) extract webrtc.js into Node where `document` is undefined — every transfer crashed with TypeError.
+- **Class**: assumption-unverified.
+- **Caught by**: CI chromium lane before merge — the gate doing exactly its job.
+- **Prevention (mechanical)**: pace-unless-hidden semantics with `typeof document === 'undefined'` guard; rule of thumb — any browser global in src/lib transport modules needs the typeof guard, because the verification harnesses run them in Node.
+
+## 2026-12-16 — harness-rot: timing-sensitive scroll gate sized for the slow pipeline
+
+- **What happened**: verify-composer's "Show file reveals an older row during a tall outgoing batch" raced transfer completion — the 32 MiB fixture transferred in ~2.7s before pacing and ~1.3s after, inside the test's own interaction window. Even pre-pacing it was marginal (0.84s at transport ceiling).
+- **Class**: harness-rot (latent, exposed by the pacing improvement).
+- **Caught by**: CI chromium lane; local reproduction passed — confirming the fragility is a race, not deterministic.
+- **Prevention (mechanical)**: fixture sized to stay in progress through the interaction window at the measured pipeline speed (96 MiB); rule — any test that interacts with in-progress transfer state must size fixtures against the CEILING speed, not the current speed.

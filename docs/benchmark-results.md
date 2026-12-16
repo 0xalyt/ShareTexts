@@ -95,7 +95,7 @@ verdict either way.
 
 See `docs/transfer-speed-methodology.md` and `docs/launch/transfer-speed-results.md`
 for the 12/12-run direct/relay × small/large matrix (direct large steady-state
-13.1 MB/s, relay 12.5 MB/s — relay fallback costs nearly nothing).
+28.7 MB/s steady / 25.1 MB/s end-to-end after the pacing fix (PR #208), relay 12.5 MB/s unchanged — relay fallback cost is now the honest gap to close).
 
 ## OPFS streaming proof
 

@@ -236,3 +236,61 @@ Final probe defined for next session: netLog/webrtc-internals capture of the
 real transfer — the transport ground truth — plus a same-connection-idle-time
 controlled barebones test (the app pairs seconds before sending; the probes
 saturate instantly — connection age at send time is an untested variable).
+
+
+## Dissection round 6 — ROOT CAUSE CONFIRMED, fix proven in the lab (2026-12-16)
+
+The never-isolated variable: every early probe ran both peers in ONE page.
+The app uses two separate pages — separate renderer processes, real UDP
+loopback between them. Reproducing the app's exact pattern in two pages:
+
+- **two-page barebones, app pattern: 11.9 MB/s** — the dead zone reproduced
+  exactly (`[1664, 128, 128, 256, 256, 128, 8961, ...]` — collapse after the
+  first ~1.6 MB, recovery after ~1 s)
+- one-page identical pattern: 34-36 MB/s — no dead zone
+
+The mechanism, confirmed by controlled variation: the initial burst
+overflows the loopback UDP socket buffers between renderer processes.
+Packets drop. SCTP loss detection waits out the ~1 s retransmission timeout,
+the congestion window collapses, and the system spends 2+ seconds
+re-warming — the dead zone. Connection age refuted (34.2 MB/s after 8 s
+idle). Feeding-pattern variations (tight hysteresis, shallow continuous)
+compress but do not eliminate it — even a ~1 MB burst triggers loss.
+
+**The fix proof**: pacing production to one chunk per 3 ms eliminates the
+dead zone ENTIRELY — `[6657, 6017, 6145, 5889, ...]` flat full-speed from
+the first bin, **23.8 MB/s vs 11.9 — the full 2× recovered**. PairDrop
+never hits the trap because its FileReader-serialized production is
+naturally slow — an accidental vaccine we can now deliberately engineer.
+
+Iteration laboratory: `scripts/bench-twopage-probe.mjs` — two-page barebones
+harness, pattern-parameterized, seconds per iteration instead of 6-minute
+production builds.
+
+Implementation design for the production fix (next session, fresh eyes on
+the god file — the ratchet is at ceiling): pace the send pump's production
+rather than its transport writes; candidate shapes are fixed-yield pacing
+(proven here) vs drain-rate-adaptive pacing (self-tuning, more moving
+parts). On slow real networks the transport is the bottleneck anyway and
+pacing is harmless; on fast paths (same-Wi-Fi — the product's home turf)
+it is exactly the 2×.
+
+
+## THE FIX — production pacing shipped (2026-12-16)
+
+One-line-mechanism change in the send loop (webrtc.ts, ratchet-neutral):
+pace production to one chunk per 3 ms in foreground tabs. Measured on the
+production build with bench-transfer-lag, before/after on identical harness:
+
+| | before | after |
+|---|---|---|
+| 48 MiB wall | 3903 ms | **1911 ms** |
+| throughput | 12.3 MB/s | **25.1 MB/s** |
+| emission shape | 2.5 s dead zone after first burst | steady ~135 ms per 32 chunks from the first event |
+
+The dead zone is gone. The measured pipeline now EXCEEDS PairDrop's
+(~22 MiB/s) on the same machine. Backgrounded tabs are exempt from pacing:
+their timers clamp to ~1 s (which would strangle the transfer), and a
+backgrounded renderer is already slow enough that bursts cannot form —
+the relay path's own byte-budget lane covers the rest.
+||||||| parent of adc8223f (Dissection round 6: root cause confirmed — burst-triggered UDP loss + SCTP RTO on cross-renderer paths; pacing recovers the full 2x in the lab)
