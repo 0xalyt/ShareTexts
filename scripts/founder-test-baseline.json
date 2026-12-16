@@ -27,7 +27,7 @@
     },
     "desktop/quickshare-receiving": {
       "reached": true,
-      "taps": 2
+      "taps": 1
     },
     "desktop/circles": {
       "reached": false,
@@ -59,7 +59,7 @@
     },
     "phone/quickshare-receiving": {
       "reached": true,
-      "taps": 2
+      "taps": 1
     },
     "phone/circles": {
       "reached": false,
