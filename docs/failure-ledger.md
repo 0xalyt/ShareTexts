@@ -26,3 +26,10 @@ Pattern note seeded by the founding audit: all three opening entries are verific
 - **Class**: assumption-unverified.
 - **Caught by**: CI chromium lane before merge — the gate doing exactly its job.
 - **Prevention (mechanical)**: pace-unless-hidden semantics with `typeof document === 'undefined'` guard; rule of thumb — any browser global in src/lib transport modules needs the typeof guard, because the verification harnesses run them in Node.
+
+## 2026-12-16 — harness-rot: timing-sensitive scroll gate sized for the slow pipeline
+
+- **What happened**: verify-composer's "Show file reveals an older row during a tall outgoing batch" raced transfer completion — the 32 MiB fixture transferred in ~2.7s before pacing and ~1.3s after, inside the test's own interaction window. Even pre-pacing it was marginal (0.84s at transport ceiling).
+- **Class**: harness-rot (latent, exposed by the pacing improvement).
+- **Caught by**: CI chromium lane; local reproduction passed — confirming the fragility is a race, not deterministic.
+- **Prevention (mechanical)**: fixture sized to stay in progress through the interaction window at the measured pipeline speed (96 MiB); rule — any test that interacts with in-progress transfer state must size fixtures against the CEILING speed, not the current speed.
