@@ -243,7 +243,7 @@ export function ReceiveScreen({
         </button>
 
         <div className="mt-5 border-t border-apple-divider/70 pt-4 dark:border-white/[0.08]">
-          <QuickShareBridgeCard />
+          <QuickShareBridgeCard headingLevel={2} />
         </div>
 
         {accepted && <p role="status" className="sr-only">{t('code.accepted')}</p>}

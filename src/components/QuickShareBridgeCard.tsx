@@ -21,7 +21,8 @@ function writeDownloadStarted() {
 /** The native-interop onboarding card. It never pretends the browser owns
  * Quick Share: it explains the local helper once, then turns discovery,
  * visibility and receiving into ordinary ShareTexts controls. */
-export function QuickShareBridgeCard() {
+export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 3 }) {
+  const Heading = `h${headingLevel}` as 'h2' | 'h3';
   const { t } = useI18n();
   const bridge = useQuickShareBridge();
   const [visibilityBusy, setVisibilityBusy] = useState(false);
@@ -61,7 +62,7 @@ export function QuickShareBridgeCard() {
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <h3 className="text-[16px] font-medium leading-tight text-apple-ink dark:text-white">{t('quickshare.title')}</h3>
+            <Heading className="text-[16px] font-medium leading-tight text-apple-ink dark:text-white">{t('quickshare.title')}</Heading>
             {connected && <span className="flex shrink-0 items-center gap-2">
               <span className="whitespace-nowrap text-[12px] font-medium text-apple-ink-muted dark:text-white/60">{t('quickshare.visible')}</span>
               <StandardSwitch
