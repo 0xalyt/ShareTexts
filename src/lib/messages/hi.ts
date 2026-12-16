@@ -1110,7 +1110,7 @@ const hi: Dict = {
   "footer.navigation": "फ़ुटर नेविगेशन",
   "footer.externalHint": "नए टैब में खुलता है",
   "quickshare.title": "Quick Share",
-  'quickshare.rowHint': 'Android से सीधे इस डिवाइस पर शेयर करें',
+  'quickshare.rowHint': 'Android से सीधे यहां शेयर करें',
   "quickshare.setup.body": "Android सीधे इस कंप्यूटर पर शेयर कर सकता है। एक छोटा हेल्पर इस कंप्यूटर को दिखने लायक बनाता है; ब्राउज़र अकेले ऐसा नहीं कर सकता।",
   "quickshare.connect": "Quick Share सेट करें",
   "quickshare.downloadHelper": "हेल्पर डाउनलोड करें",

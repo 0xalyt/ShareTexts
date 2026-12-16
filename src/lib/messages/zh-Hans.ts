@@ -1110,7 +1110,7 @@ const zh: Dict = {
   "footer.navigation": "页脚导航",
   "footer.externalHint": "在新标签页中打开",
   "quickshare.title": "Quick Share",
-  'quickshare.rowHint': '从 Android 直接分享到此设备',
+  'quickshare.rowHint': '从 Android 直接分享到这里',
   "quickshare.setup.body": "Android 可以直接分享到这台电脑。一个小助手会让这台电脑可见；浏览器无法单独做到。",
   "quickshare.connect": "设置 Quick Share",
   "quickshare.downloadHelper": "下载助手",

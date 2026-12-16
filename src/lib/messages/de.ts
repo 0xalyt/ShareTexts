@@ -1112,7 +1112,7 @@ const de: Dict = {
   "footer.navigation": "Fußzeilennavigation",
   "footer.externalHint": "öffnet in einem neuen Tab",
   "quickshare.title": "Quick Share",
-  'quickshare.rowHint': 'Von Android direkt auf dieses Gerät teilen',
+  'quickshare.rowHint': 'Von Android direkt hierher',
   "quickshare.setup.body": "Android kann direkt auf diesen Computer teilen. Ein kleiner Helfer macht den Computer sichtbar; ein Browser kann das nicht allein.",
   "quickshare.connect": "Quick Share einrichten",
   "quickshare.downloadHelper": "Helfer laden",
