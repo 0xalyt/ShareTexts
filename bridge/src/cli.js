@@ -5,6 +5,7 @@ import { QuickShareBridgeRuntime } from './control/runtime.js';
 import { QuickShareReceiver } from './receiver.js';
 import { QuickShareLoopbackSender } from './sender.js';
 import { redactEventValue, redactText } from './redact.js';
+import { runDoctor, formatDoctorReport } from './doctor.js';
 
 function jsonify(value) {
   return JSON.stringify(value, (_, item) => (typeof item === 'bigint' ? item.toString() : item));
@@ -144,7 +145,12 @@ async function main() {
   const args = parseArgs(rest);
   if (command === 'receive') await receiveCommand(args);
   else if (command === 'send-test') await sendTestCommand(args);
-  else throw new Error(`unknown command ${command}; expected receive or send-test`);
+  else if (command === 'doctor') {
+    const report = await runDoctor({ stagingDir: path.resolve(args['staging-dir'] ?? 'received') });
+    console.log(formatDoctorReport(report));
+    if (report.checks.some((check) => check.status === 'fail')) process.exitCode = 1;
+  }
+  else throw new Error(`unknown command ${command}; expected receive, send-test, or doctor`);
 }
 
 main().catch((error) => {
