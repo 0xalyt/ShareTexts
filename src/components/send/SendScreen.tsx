@@ -236,7 +236,6 @@ export function SendScreen({
             type="button"
             onClick={handleCopy}
             disabled={!code || expired}
-            aria-label={`${t('code.pairingAria')}: ${spokenCode}. ${justCopied ? t('create.copied') : t('create.copyCode')}`}
             className={cn(
               'press w-full px-3 py-5 [@media(max-height:520px)]:py-2',
               'transition-opacity duration-200',
@@ -353,9 +352,9 @@ export function SendScreen({
   return (
     <div className="st-task w-full max-w-[480px] mx-auto flex flex-col h-[calc(100dvh-82px)]" data-testid="send-screen" aria-busy={isCreating}>
       <div className="st-pairing-content st-send-content min-h-0 flex-1 overflow-y-auto overscroll-contain room-scroll">
-      <h2 className="shrink-0 text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
+      <h1 className="shrink-0 text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
         {t('send.title')}
-      </h2>
+      </h1>
       <p className="st-task-intro">{t('send.subtitle')}</p>
       <div className="st-send-methods">
 

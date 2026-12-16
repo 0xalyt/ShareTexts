@@ -56,7 +56,7 @@ export function BrowserCompatibility() {
           {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
         </button>
       </div>
-      <div ref={viewport} className="landing-browser-marquee" dir="ltr" data-running={visible && !paused} tabIndex={0} role="region" aria-labelledby="browsers-title">
+      <div ref={viewport} className="landing-browser-marquee" dir="ltr" data-running={visible && !paused} tabIndex={0}>
         <div id={trackId} className="landing-browser-track">
           {/* Three sets cover the widest lane even at the last loop frame:
               two sets alone leave a gap when one set is narrower than it. */}
