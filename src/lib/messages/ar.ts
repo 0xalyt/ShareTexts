@@ -1110,6 +1110,7 @@ const ar: Dict = {
   "footer.navigation": "تنقل التذييل",
   "footer.externalHint": "يفتح في علامة تبويب جديدة",
   "quickshare.title": "Quick Share",
+  'quickshare.rowHint': 'شارك من Android مباشرة إلى هذا الجهاز',
   "quickshare.setup.body": "يمكن لأندرويد المشاركة مباشرة مع هذا الكمبيوتر. أداة صغيرة تجعل هذا الكمبيوتر مرئياً؛ المتصفح لا يستطيع فعل ذلك وحده.",
   "quickshare.connect": "إعداد Quick Share",
   "quickshare.downloadHelper": "تنزيل الأداة",

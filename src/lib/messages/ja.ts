@@ -1110,6 +1110,7 @@ const ja: Dict = {
   "footer.navigation": "フッターナビゲーション",
   "footer.externalHint": "新しいタブで開きます",
   "quickshare.title": "Quick Share",
+  'quickshare.rowHint': 'Androidからこのデバイスへ直接共有',
   "quickshare.setup.body": "Androidからこのコンピューターへ直接共有できます。小さなヘルパーがこのコンピューターを可視化します。ブラウザーだけではできません。",
   "quickshare.connect": "Quick Shareを設定",
   "quickshare.downloadHelper": "ヘルパーをダウンロード",

@@ -12,14 +12,16 @@ Method: browser-automated stranger drives (`scripts/verify-founder-test.mjs`) �
 | Saved items | **1 tap** | 2 taps | desktop: direct button; phone: disclosure → row |
 | Spaces | 2 taps | 2 taps | disclosure → Spaces row |
 | My devices (Hop) | 2 taps | 2 taps | disclosure → My devices row |
-| **Quick Share receiving** | **UNREACHABLE** | **UNREACHABLE** | no entry exists anywhere |
+| Quick Share receiving | 2 taps | 2 taps | disclosure → Quick Share row — CLOSED |
 | **Circles** | **UNREACHABLE** | **UNREACHABLE** | no entry exists anywhere |
 
 Finish line §1.3 requires every capability in ≤2 taps. Six of eight pass today; two have no path at all.
 
 ## Findings, severe first
 
-### S1 — Quick Share receiving is invisible (severe, conceptual)
+### S1 — Quick Share receiving is invisible (severe, conceptual) — CLOSED 2026-12-16
+
+Resolution: the capability surface already existed (the bridge card inside the Receive flow) but nothing led a stranger to it. Now a first-class row in the home tools disclosure opens the Quick Share panel with the full honest onboarding — 2 taps on both viewports, gate-confirmed, baseline tightened in the same PR. Original finding kept below as the record of the gap.
 
 The product HAS Quick Share receiving — `QuickShareIncoming` mounts in the app shell and surfaces incoming shares ambiently. But nowhere can a stranger discover that this capability exists: no entry point, no settings surface, no mention on home. If a stranger's goal is "receive from Android's native share sheet," the product gives them nothing to find, verify, or control. The capability works only as a surprise.
 

@@ -90,6 +90,7 @@ import { BookOpen } from 'lucide-react';
 /* The handshake drawing and the room's empty-state scene are decoration in
    transit: heavy, and only ever needed after a tap. Split out of the entry. */
 const ConnectHandshake = lazy(() => import('../components/ConnectHandshake').then(m => ({ default: m.ConnectHandshake })));
+const QuickShareBridgeCard = lazy(() => import('../components/QuickShareBridgeCard').then(m => ({ default: m.QuickShareBridgeCard })));
 const HeroTransferScene = lazy(() => import('../components/HeroTransferScene').then(m => ({ default: m.HeroTransferScene })));
 import { CommandBarChip } from '../components/CommandBarChip';
 // The palette is 6 KB gzip that exists only after a keystroke or a click.
@@ -305,6 +306,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // /space/create and /space/join land here with the right sheet already
   // open — the code entry point IS the app, not a dead end.
   const [spaceSheet, setSpaceSheet] = useState<null | 'create' | 'join' | 'choose'>(initialSpaceSheet ?? null);
+  const [quickShareOpen, setQuickShareOpen] = useState(false);
+  const quickShareMounted = useRef(false);
+  if (quickShareOpen) quickShareMounted.current = true;
+  const quickShareReturnFocusRef = useRef<HTMLElement | null>(null);
+  const quickShareReturnFocus = useCallback(() => quickShareReturnFocusRef.current ?? visibleByTestId('home-quickshare'), []);
   const spaceReturnFocusRef = useRef<HTMLElement | null>(null);
   const spaceReturnFocus = useCallback(() => {
     const remembered = spaceReturnFocusRef.current;
@@ -1621,6 +1627,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
                   onSaved={trigger => openSaved(trigger)}
                   onSpaces={(trigger) => { spaceReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  onQuickShare={(trigger) => { quickShareReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet(null); setQuickShareOpen(true); }}
                   onSettings={() => setShowSettings(true)}
                 />
               </div>
@@ -2833,6 +2840,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           ))}
         </div>
       </OverlaySheet>
+      {quickShareMounted.current && (
+      <Suspense fallback={null}>
+        <OverlaySheet open={quickShareOpen} onClose={() => setQuickShareOpen(false)} label={t('quickshare.title')} labelledBy="quickshare-panel-title" maxWidth={420} testId="quickshare-panel" returnFocusTo={quickShareReturnFocus}>
+          <div className="flex flex-col">
+            <div className="mb-3 flex items-center justify-between gap-3 pr-9">
+              <h2 id="quickshare-panel-title" className="text-[20px] font-medium tracking-[-0.01em] text-apple-ink dark:text-white">{t('quickshare.title')}</h2>
+            </div>
+            <QuickShareBridgeCard />
+          </div>
+        </OverlaySheet>
+      </Suspense>
+      )}
       {spaceFlowMounted && (
       <Suspense fallback={null}>
         <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} returnFocusTo={spaceReturnFocus} />
