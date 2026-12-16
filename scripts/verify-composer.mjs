@@ -428,9 +428,15 @@ try {
   // (serialised as null). Measurement hygiene, never assertion budget: probe
   // the visible composer and re-measure until the geometry is real — the
   // fits contract does not move.
+  // Stability, not just finiteness: the breakpoint transition animates the
+  // composer's width, and a mid-animation sample can read any value between
+  // collapsed and final. Two consecutive agreeing samples mean the layout
+  // has settled — the measurement is then as honest as the fits contract.
   let cueFit = { available: NaN, needed: 0, fits: false };
-  for (let attempt = 0; attempt < 20 && !(Number.isFinite(cueFit.available) && cueFit.available > 0); attempt++) {
+  let prevAvailable = -1;
+  for (let attempt = 0; attempt < 20 && !(Number.isFinite(cueFit.available) && cueFit.available > 0 && Math.abs(cueFit.available - prevAvailable) < 2); attempt++) {
     if (attempt) await D.waitForTimeout(150);
+    prevAvailable = cueFit.available;
     cueFit = await D.getByTestId('composer').filter({ visible: true }).first().evaluate((el, text) => {
       const style = getComputedStyle(el);
       const measure = document.createElement('canvas').getContext('2d');
