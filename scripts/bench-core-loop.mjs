@@ -107,10 +107,23 @@ try {
     downloadThroughput: (1.5 * 1024 * 1024) / 8,
     uploadThroughput: (750 * 1024) / 8,
   });
+  const inflight = [];
+  coldPage.on('request', req => { if (req.resourceType() === 'script' || req.resourceType() === 'document') inflight.push({ url: req.url().split('/').pop().split('?')[0], at: Date.now() }); });
   const coldStart = Date.now();
   await coldPage.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await coldPage.getByTestId('home-send').waitFor({ timeout: 30000 });
   record('cold-load: home actions visible (Fast 3G)', Date.now() - coldStart);
+  // Contention isolation: a second measurement after network idle. If
+  // tap-after-idle is fast, the first-tap cost is bandwidth competition with
+  // the app's own post-boot downloads, not the room path itself.
+  await coldPage.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
+  const idleTap = Date.now();
+  await coldPage.getByTestId('home-send').click();
+  await coldPage.getByTestId('send-screen').waitFor({ timeout: 20000 });
+  record('tap-send → send surface (Fast 3G, after network idle)', Date.now() - idleTap);
+  // reload fresh for the realistic first-tap measurement
+  await coldPage.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await coldPage.getByTestId('home-send').waitFor({ timeout: 30000 });
   const sendTap = Date.now();
   await coldPage.getByTestId('home-send').click();
   // interactive = the composer or the first actionable control of the send
@@ -118,6 +131,19 @@ try {
   // the honest proxy — it is what the user waits for before anything else.
   await coldPage.getByTestId('send-screen').waitFor({ timeout: 20000 });
   record('tap-send → send surface interactive (Fast 3G)', Date.now() - sendTap);
+  console.log('\nscript/document requests around the tap (ms since tap):');
+  for (const r of inflight) {
+    const rel = r.at - sendTap;
+    if (rel > -3500 && rel < 5000) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${r.url}`);
+  }
+  // tap-send dissection: what the room-creation path actually waited on,
+  // from the page's own diag ring anchored at the tap
+  const tapDiag = await coldPage.evaluate(() => (window).__sharetextDiag?.snapshot?.() ?? []);
+  console.log('\ntap-send diag timeline (ms since tap):');
+  for (const event of tapDiag) {
+    const rel = event.t - sendTap;
+    if (rel > -500 && rel < 6000) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${event.ok ? '✓' : '✗'} ${event.stage}${event.detail ? ' — ' + event.detail : ''}`);
+  }
   await cold.close();
 
   // ── Legs 2+3: a paired room, text send (the lightest honest payload) ──
@@ -140,7 +166,7 @@ try {
   // on loopback — progress visibility needs a payload that lasts)
   fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-coreloop-'));
   const filePath = path.join(fixtureDir, 'coreloop.bin');
-  writeFileSync(filePath, Buffer.alloc(8 * 1024 * 1024, 7));
+  writeFileSync(filePath, Buffer.alloc(Number(process.env.BENCH_FILE_MIB || 64) * 1024 * 1024, 7));
   await s.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
   await s.getByText('coreloop.bin', { exact: true }).waitFor({ timeout: 10000 });
   const intentAt = Date.now();
@@ -152,7 +178,7 @@ try {
   //   determinate — a progressbar with a real percent is visible
   let firstFeedbackMs = null;
   let firstDeterminateMs = null;
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 400; i++) {
     const state = await s.evaluate(() => {
       const surface = !!document.querySelector('[data-testid="room-transfer-pill"], [data-testid="transfer-pill-reveal"], [data-testid^="transfer-"]');
       const bar = document.querySelector('[role="progressbar"][aria-valuenow]');
@@ -191,6 +217,21 @@ try {
     }
   } else {
     record('receiver first-byte → download interactable', -1, 'no receiver-side progress ever observed');
+  }
+
+  // dead-zone dissection: dump the sender's diag ring anchored at send
+  // intent, so the 1.35s becomes a stage-by-stage timeline instead of a blob
+  const senderDiag = await s.evaluate(() => (window).__sharetextDiag?.snapshot?.() ?? []);
+  const receiverDiag = await r.evaluate(() => (window).__sharetextDiag?.snapshot?.() ?? []);
+  console.log('\nreceiver diag timeline (ms since send intent):');
+  for (const event of receiverDiag) {
+    const rel = event.t - intentAt;
+    if (rel > -500) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${event.ok ? '✓' : '✗'} ${event.stage}${event.detail ? ' — ' + event.detail : ''}`);
+  }
+  console.log('\nsender diag timeline (ms since send intent):');
+  for (const event of senderDiag) {
+    const rel = event.t - intentAt;
+    if (rel > -3000) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${event.ok ? '✓' : '✗'} ${event.stage}${event.detail ? ' — ' + event.detail : ''}`);
   }
 } finally {
   for (const context of contexts) await context.close().catch(() => {});
