@@ -149,3 +149,31 @@ Next probe round (mechanically defined):
    one browser instance — verify whether they share a renderer process
    (and thus one main thread) in both the probes AND the app bench, so the
    isolation probes are honest comparisons.
+
+## Dissection round 3 — the dead zone IS the whole gap (2026-12-16)
+
+Emission-shape extraction from the diag ring (bench-transfer-lag, production
+build): the sender's pump is capable of ~800 chunks/s (first 64 chunks in
+~90 ms — that is buffer-fill, not transport). Steady-state after startup:
+32 chunks per ~100 ms — the drain-cycle burst pattern — which is ~42 MB/s
+of consumption, AT the transport ceiling. The entire collapse to 12-14 MB/s
+average is a **~2.3-2.7 second dead zone immediately after the first buffer
+fill**: receiver consumption runs at only ~2.3 MB/s for the first 2+ seconds,
+then jumps to full speed and never looks back.
+
+Controlled experiments this round, one variable each:
+
+| Hypothesis | Experiment | Verdict |
+|---|---|---|
+| whole-file SHA-256 read-contention (hash worker + encrypt worker sharing the blob-read pipeline) | hash deferred 10 s — no hashing during the transfer at all | **REFUTED** — dead zone unchanged (91 ms → 2316 ms), wall identical |
+| receiver startup task pressure (React room-entry renders throttling dispatch) | room settled 5 s before send | **REFUTED** — dead zone unchanged (97 ms → 2714 ms) |
+
+What survives: consumption is slow ONLY for the first ~2.5 s of every
+transfer regardless of when the transfer starts or what else runs. The
+pattern is inside the transport/receive pipeline warmup itself — candidates
+narrowed to: SCTP congestion-window slow-start interacting with the app's
+burst-park duty cycle (the probes saturate continuously and ramp invisibly),
+or a Chromium data-channel receive-side warmup specific to how the app's
+chunks arrive. The discriminating next probe: capture per-100 ms RECEIVED
+bytes in a barebones continuous-pump transfer — if the ramp exists there
+too but shorter, the burst-park interaction is confirmed as the amplifier.

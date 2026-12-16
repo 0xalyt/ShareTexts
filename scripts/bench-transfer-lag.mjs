@@ -126,6 +126,8 @@ try {
   await waitForChat(receiver, 'Lag receiver');
   await waitForChat(sender, 'Lag sender');
 
+  // EXPERIMENT: let the room settle before measuring — tests the startup-task-pressure hypothesis
+  await new Promise(res => setTimeout(res, Number(process.env.BENCH_SETTLE_MS || 0)));
   // install the lag probes on both pages before the transfer starts
   await sender.evaluate(LAG_PROBE);
   await receiver.evaluate(LAG_PROBE);
@@ -161,7 +163,8 @@ try {
   const diagDump = await sender.evaluate('window.__sharetextDiag ? window.__sharetextDiag.snapshot().filter(e => /transfer|crypto/.test(e.stage)).slice(-14) : []');
   console.log('sender buffer occupancy (samples>0):', JSON.stringify(bufHist), 'of', bufSamples.length,
     '— high-dominated = receiver/transport-limited; empty-dominated = sender-pump starved');
-  console.log('diag tail:', JSON.stringify(diagDump.map(e => `${e.stage}:${e.detail || ''}`)).slice(0, 500));
+  const t0 = diagDump.length ? diagDump[0].t : 0;
+  console.log('diag emission shape (ms since first event):', JSON.stringify(diagDump.map(e => `${(e.t ?? e.ts ?? 0) - t0}ms ${e.stage} ${e.detail || ''}`)).slice(0, 900));
 
   console.log(`transfer: ${mbs} MB/s wall=${wallMs}ms completed=${completed}`);
   console.log(`sender   stalls>${'25ms'}: count=${sLag.stalls} totalStallMs=${sLag.totalMs} max=${sLag.max} p90=${sLag.p90}`);
