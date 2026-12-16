@@ -118,6 +118,14 @@ try {
   // the honest proxy — it is what the user waits for before anything else.
   await coldPage.getByTestId('send-screen').waitFor({ timeout: 20000 });
   record('tap-send → send surface interactive (Fast 3G)', Date.now() - sendTap);
+  // tap-send dissection: what the room-creation path actually waited on,
+  // from the page's own diag ring anchored at the tap
+  const tapDiag = await coldPage.evaluate(() => (window).__sharetextDiag?.snapshot?.() ?? []);
+  console.log('\ntap-send diag timeline (ms since tap):');
+  for (const event of tapDiag) {
+    const rel = event.t - sendTap;
+    if (rel > -500 && rel < 6000) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${event.ok ? '✓' : '✗'} ${event.stage}${event.detail ? ' — ' + event.detail : ''}`);
+  }
   await cold.close();
 
   // ── Legs 2+3: a paired room, text send (the lightest honest payload) ──
