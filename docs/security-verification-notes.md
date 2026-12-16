@@ -47,3 +47,15 @@ guard works); a receiver reload mid-session rejoins the live room with history
 intact; an invalid six-digit code surfaces honest recoverable copy ("That code
 didn't work…") instead of hanging. Probe harness: scripts/_qa-failprobe.tmp.mjs
 (promotable to a permanent gate — candidate for CI).
+
+## Network-interruption probe (2026-12-16, partial — honest remainder)
+
+Mid-transfer receiver network kill (CDP offline): the sender never claims a
+false completion — honest-state language present, zero false-receipt copy.
+UNRESOLVED: whether the transfer visibly resumes after network restoration —
+the probe capture truncated before the transfer row, recovery confirmation
+inconclusive. The adjacent freeze/wake case IS proven by the frozen-recovery
+CI gate (transfer completes after wake with zero interaction), but a hard
+network death kills the WebRTC transport itself — a harder case than timer
+suspension. Open probe: capture the transfer row specifically across a
+kill/restore cycle.
