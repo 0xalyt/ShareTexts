@@ -61,6 +61,26 @@ citation still waits for median-of-N automation.
   question (how fast the receiver surface acknowledges work) is subsumed in
   the sender-side split above.
 
+### Tap-send decomposition (measured 2026-12-16, network-probe harness)
+
+The 3.9 s tap-send leg is NOT the room path. Isolation experiment: the same
+tap after network idle renders the send surface in **70–87 ms** — under the
+100 ms finish line. The first-tap cost is bandwidth contention: the app's
+own post-boot chunk cascade (motionFeatures, NearbyDevices, LandingBelowFold
+— 200 kB+) is still downloading when an impatient user taps, and the send
+surface's chunks queue behind them on a 1.5 Mbps pipe. The roundtrip floor
+(websocket upgrade + create_room ≈ 2 × RTT ≈ 1.1 s at Fast-3G latency)
+governs when the pairing CODE appears, but the creating-state surface is
+designed to render instantly — and does, once the bytes are not strangled.
+
+Implication, honestly: cold first-visit cost is bundle physics (638 kB
+entry + cascade). The structural lever is the bundle-diet/extraction
+program already in flight, not point fixes. Below-fold deferral is a real
+but small win (~150 ms of contention). Repeat-visit behavior (service
+worker warm) is unmeasured — the harness's SW-enabled context failed to
+reach home in isolation; noted as a measurement limitation, not a product
+verdict either way.
+
 ### Honest remainders
 
 - Single run, loopback, one machine. Median-of-N across repeats is the next

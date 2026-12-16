@@ -107,10 +107,23 @@ try {
     downloadThroughput: (1.5 * 1024 * 1024) / 8,
     uploadThroughput: (750 * 1024) / 8,
   });
+  const inflight = [];
+  coldPage.on('request', req => { if (req.resourceType() === 'script' || req.resourceType() === 'document') inflight.push({ url: req.url().split('/').pop().split('?')[0], at: Date.now() }); });
   const coldStart = Date.now();
   await coldPage.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
   await coldPage.getByTestId('home-send').waitFor({ timeout: 30000 });
   record('cold-load: home actions visible (Fast 3G)', Date.now() - coldStart);
+  // Contention isolation: a second measurement after network idle. If
+  // tap-after-idle is fast, the first-tap cost is bandwidth competition with
+  // the app's own post-boot downloads, not the room path itself.
+  await coldPage.waitForLoadState('networkidle', { timeout: 30000 }).catch(() => {});
+  const idleTap = Date.now();
+  await coldPage.getByTestId('home-send').click();
+  await coldPage.getByTestId('send-screen').waitFor({ timeout: 20000 });
+  record('tap-send → send surface (Fast 3G, after network idle)', Date.now() - idleTap);
+  // reload fresh for the realistic first-tap measurement
+  await coldPage.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 90000 });
+  await coldPage.getByTestId('home-send').waitFor({ timeout: 30000 });
   const sendTap = Date.now();
   await coldPage.getByTestId('home-send').click();
   // interactive = the composer or the first actionable control of the send
@@ -118,6 +131,11 @@ try {
   // the honest proxy — it is what the user waits for before anything else.
   await coldPage.getByTestId('send-screen').waitFor({ timeout: 20000 });
   record('tap-send → send surface interactive (Fast 3G)', Date.now() - sendTap);
+  console.log('\nscript/document requests around the tap (ms since tap):');
+  for (const r of inflight) {
+    const rel = r.at - sendTap;
+    if (rel > -3500 && rel < 5000) console.log(`  ${rel >= 0 ? '+' : ''}${rel}ms ${r.url}`);
+  }
   // tap-send dissection: what the room-creation path actually waited on,
   // from the page's own diag ring anchored at the tap
   const tapDiag = await coldPage.evaluate(() => (window).__sharetextDiag?.snapshot?.() ?? []);
