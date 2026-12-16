@@ -848,7 +848,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] font-medium text-apple-ink dark:text-white/85">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
     {!expanded && online && waiting && !presenceHidden && onOpenQuickShare && (
       <button type="button" onClick={onOpenQuickShare} data-testid="home-nearby-quickshare"
-        className="press mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl border border-black/[0.06] bg-white/70 px-3 py-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/[0.08] dark:bg-white/[0.04]">
+        className="press mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-[5px] text-left transition-colors hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:bg-white/[0.06]">
         <Smartphone className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/70" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-medium text-apple-ink dark:text-white">{t('quickshare.title')}</span>
