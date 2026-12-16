@@ -29,7 +29,7 @@ html[st-theme-vt]:has(.landing-header) {
   font-size: var(--text-subhead);
   line-height: 1.55;
   text-align: center;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .landing-actions { margin-top: 24px; }
 .landing-nav { gap: 8px; }
