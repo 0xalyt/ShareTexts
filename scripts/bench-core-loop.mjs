@@ -60,7 +60,10 @@ const cleanupBoot = () => {
 process.on('exit', cleanupBoot);
 
 if (!BASE) {
-  const workerPort = await freePort();
+  // Fixed default worker port: the signaling URL bakes into the bundle at
+  // build time, so BENCH_SKIP_BUILD=1 iteration only works when the worker
+  // comes up on the same port the bundle was built against.
+  const workerPort = Number(process.env.BENCH_WORKER_PORT || 8898);
   const appPort = await freePort();
   const workerUrl = `http://localhost:${workerPort}`;
   workerPidPath = `audit/worker-${workerPort}.pid`;
@@ -144,32 +147,50 @@ try {
   await s.getByRole('button', { name: 'Send', exact: true }).click();
   // first visible progress: the transfer item showing any progress state on
   // either device — polled at frame rate for honest sub-100ms resolution
-  let firstProgressMs = null;
+  // Two honest timestamps, polled in the same loop:
+  //   feedback — the transfer surface exists at all (pill/item appears)
+  //   determinate — a progressbar with a real percent is visible
+  let firstFeedbackMs = null;
+  let firstDeterminateMs = null;
   for (let i = 0; i < 200; i++) {
-    const visible = await s.evaluate(() => {
-      const el = document.querySelector('[data-testid="transfer-progress"], [data-testid="transfer-item"] [role="progressbar"], [data-testid="transfer-status"]');
-      if (el) return true;
-      // fallback: any visible percent-ish text inside a transfer surface
-      return !!document.querySelector('[data-testid^="transfer-"]');
+    const state = await s.evaluate(() => {
+      const surface = !!document.querySelector('[data-testid="room-transfer-pill"], [data-testid="transfer-pill-reveal"], [data-testid^="transfer-"]');
+      const bar = document.querySelector('[role="progressbar"][aria-valuenow]');
+      const percent = bar ? Number(bar.getAttribute('aria-valuenow')) : null;
+      return { surface, determinate: percent !== null && percent > 0 };
     });
-    if (visible) { firstProgressMs = Date.now() - intentAt; break; }
+    const now = Date.now() - intentAt;
+    if (state.surface && firstFeedbackMs === null) firstFeedbackMs = now;
+    if (state.determinate && firstDeterminateMs === null) firstDeterminateMs = now;
+    if (firstFeedbackMs !== null && firstDeterminateMs !== null) break;
     await new Promise(res => setTimeout(res, 8));
   }
-  record('send-intent → first visible transfer feedback', firstProgressMs ?? -1, firstProgressMs === null ? 'NO FEEDBACK SURFACE WITHIN 1.6s' : firstProgressMs <= 100 ? 'within the 100ms finish-line' : `over the 100ms finish-line by ${firstProgressMs - 100}ms`);
+  record('send-intent → first visible transfer feedback', firstFeedbackMs ?? -1, firstFeedbackMs === null ? 'NO FEEDBACK SURFACE WITHIN 1.6s' : firstFeedbackMs <= 100 ? 'within the 100ms finish-line' : `over the 100ms finish-line by ${firstFeedbackMs - 100}ms`);
+  record('send-intent → first determinate progress', firstDeterminateMs ?? -1, firstDeterminateMs === null ? 'NO DETERMINATE PROGRESS WITHIN 1.6s' : firstDeterminateMs <= 100 ? 'within the 100ms finish-line' : `over the 100ms finish-line by ${firstDeterminateMs - 100}ms`);
 
-  // arrive → interactable on the receiver: bytes landing to surface actionable
-  const arriveWatch = Date.now();
-  const downloadReady = await r.getByTestId('transfer-download').waitFor({ timeout: 60000 }).then(() => true).catch(() => false);
-  if (downloadReady) {
-    const actionable = await r.evaluate(() => {
-      const el = document.querySelector('[data-testid="transfer-download"]');
-      if (!el) return false;
-      const rect = el.getBoundingClientRect();
-      return rect.width > 4 && rect.height > 4;
+  // arrive legs on the receiver, honestly split:
+  //   first-byte → surface feedback: how fast the receiver acknowledges work
+  //   first-byte → interactable: how long until the user can act
+  // first-byte is anchored at the first receiver-side progressbar tick.
+  let firstByteRel = null;
+  for (let i = 0; i < 400; i++) {
+    const seen = await r.evaluate(() => {
+      const bar = document.querySelector('[role="progressbar"][aria-valuenow]');
+      return bar && Number(bar.getAttribute('aria-valuenow')) > 0;
     });
-    record('arrive → interactable (receiver download actionable)', actionable ? Date.now() - arriveWatch : -1);
+    if (seen) { firstByteRel = Date.now(); break; }
+    await new Promise(res => setTimeout(res, 8));
+    if (Date.now() - intentAt > 30000) break;
+  }
+  if (firstByteRel !== null) {
+    const downloadReady = await r.getByTestId('transfer-download').waitFor({ timeout: 60000 }).then(() => true).catch(() => false);
+    if (downloadReady) {
+      record('receiver first-byte → download interactable', Date.now() - firstByteRel, 'honestly anchored at first receiver-side progress tick');
+    } else {
+      record('receiver first-byte → download interactable', -1, 'transfer never completed');
+    }
   } else {
-    record('arrive → interactable (receiver download actionable)', -1, 'transfer never completed');
+    record('receiver first-byte → download interactable', -1, 'no receiver-side progress ever observed');
   }
 } finally {
   for (const context of contexts) await context.close().catch(() => {});
