@@ -14,6 +14,7 @@ import { currentDeviceKind } from '../lib/deviceKind';
 import { MAX_TEXT_BYTES } from '../lib/transferShared';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
+import { ComposerDraftFeedback } from '../components/composer/ComposerDraftFeedback';
 import { OfflineBanner } from '../components/AnnouncementBar';
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
@@ -1247,18 +1248,10 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     }
   };
   const inputBytes = useMemo(() => new TextEncoder().encode(inputText).length, [inputText]);
-  const isLargeInput = inputBytes > 50000;
   const inputOverTextBudget = inputBytes > MAX_TEXT_BYTES;
-  /** Paste-too-big rescue: text over the message budget converts into a .txt
-   *  file attachment in one tap — the send the user obviously meant, instead
-   *  of dead-ending at a rule. The filename comes from the first line so the
-   *  receiver sees "q4-ledger.txt", not "message.txt". */
-  const convertOversizeToFile = () => {
-    const text = inputText;
-    if (!text) return;
-    const firstLine = text.split('\n', 1)[0].trim();
-    const slug = firstLine.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-    const file = new File([text], `${slug || 'message'}.txt`, { type: 'text/plain' });
+  /** Paste-too-big rescue handoff: the oversize offer builds the .txt, this
+   *  stages it through the normal attachment path and clears the draft. */
+  const stageConvertedTextFile = (file: File) => {
     addFiles([file], 'file');
     setInputText('');
     setErrorMsg(null);
@@ -1908,36 +1901,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               </m.div>
             )}
           </AnimatePresence>
-          {/* Oversize rescue — proactive on every viewport the moment the
-              draft crosses the budget, not after a failed send attempt. The
-              rule is stated once and the way out is one tap: the text becomes
-              the .txt file the user obviously meant to send. */}
-          {inputOverTextBudget && (
-            <div data-testid="composer-oversize-offer" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 rounded-xl bg-status-warning/10 dark:bg-status-warning/15" role="status">
-              <span className="flex-1 min-w-[10rem] text-[13px] font-medium leading-snug text-status-danger-ink dark:text-status-danger-ink-dark">
-                {t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) })}
-              </span>
-              <button
-                type="button"
-                data-testid="composer-send-as-file"
-                onClick={convertOversizeToFile}
-                className="shrink-0 min-h-[36px] px-3 rounded-full bg-apple-ink text-white text-[13px] font-semibold transition-transform duration-150 active:scale-[0.97] dark:bg-white dark:text-apple-ink"
-              >
-                {t('composer.sendAsFile')}
-              </button>
-            </div>
-          )}
-          {/* Payload size readout — appears once the composer holds ≥1 KB so
-              multi-KB pastes get honest feedback; ≥50 KB marks a large
-              payload (it will travel chunked over the wire). */}
-          {inputText.length >= 1024 && (
-            <div className="hidden sm:flex items-center justify-end gap-1.5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65 px-1" aria-live="polite">
-              {isLargeInput && (
-                <span className="text-apple-ink dark:text-white font-medium">{t('composer.largePayload')}</span>
-              )}
-              <span className={cn('tnum', isLargeInput && 'font-medium', inputOverTextBudget && 'text-status-danger-ink dark:text-status-danger-ink-dark')}>{formatBytes(inputBytes)}</span>
-            </div>
-          )}
+          {/* Size feedback — the oversize rescue and the payload readout live
+              together in ComposerDraftFeedback. */}
+          <ComposerDraftFeedback inputText={inputText} inputBytes={inputBytes} onConvertToFile={stageConvertedTextFile} />
           <div className="relative">
             <input type="file" ref={imageInputRef} accept="image/*" multiple className="hidden" onChange={(e) => handleFileSelect(e, 'image')} />
             <input type="file" ref={videoInputRef} accept="video/*" multiple className="hidden" onChange={(e) => handleFileSelect(e, 'video')} />
