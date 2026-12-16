@@ -423,14 +423,23 @@ try {
   out(/^Reply to .+$/.test(completedCue || ''),
     'a completed incoming attachment turns the recipient composer into the two-way cue', completedCue || '(empty)');
   await D.setViewportSize({ width: 390, height: 844 });
-  const cueFit = await recipientComposer.evaluate((el, text) => {
-    const style = getComputedStyle(el);
-    const measure = document.createElement('canvas').getContext('2d');
-    measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-    const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const needed = measure.measureText(text).width;
-    return { available, needed, fits: needed <= available + 1 };
-  }, completedCue);
+  // The breakpoint switch can transiently leave the wide-layout composer in
+  // the DOM while its exit runs; measuring that element reads NaN geometry
+  // (serialised as null). Measurement hygiene, never assertion budget: probe
+  // the visible composer and re-measure until the geometry is real — the
+  // fits contract does not move.
+  let cueFit = { available: NaN, needed: 0, fits: false };
+  for (let attempt = 0; attempt < 20 && !(Number.isFinite(cueFit.available) && cueFit.available > 0); attempt++) {
+    if (attempt) await D.waitForTimeout(150);
+    cueFit = await D.getByTestId('composer').filter({ visible: true }).first().evaluate((el, text) => {
+      const style = getComputedStyle(el);
+      const measure = document.createElement('canvas').getContext('2d');
+      measure.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const available = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      const needed = measure.measureText(text).width;
+      return { available, needed, fits: needed <= available + 1 };
+    }, completedCue).catch(() => ({ available: NaN, needed: 0, fits: false }));
+  }
   out(cueFit.fits, '390px two-way cue remains fully readable in the composer', JSON.stringify(cueFit));
   await ctxC.close();
   await ctxD.close();
