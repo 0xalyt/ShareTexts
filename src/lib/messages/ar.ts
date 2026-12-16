@@ -661,7 +661,7 @@ const ar: Dict = {
   'nearby.visibleTitle': 'الظهور للأجهزة القريبة',
   "nearby.visibleWhileOpen": "شغّله لمدة 10 دقائق",
   'nearby.visibleWhileOpenHint': 'تستطيع أجهزة الشبكة نفسها رؤية هذا الجهاز حتى تنتهي المدة',
-  'nearby.visibleFor': 'مرئي لمدة {time}',
+  'nearby.visibleFor': 'مرئي على هذه الشبكة لمدة {time}',
   'nearby.visibleForHint': 'يمكن لأجهزة أخرى على شبكتك العثور عليه حتى ينتهي',
   "nearby.hiddenTitle": "Nearby متوقف",
   "nearby.hiddenHint": "فعّل Nearby لرؤية الأجهزة على شبكتك وليكون هذا الجهاز مرئيًا لها.",

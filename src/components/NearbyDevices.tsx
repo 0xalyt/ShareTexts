@@ -844,12 +844,12 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       <StandardSwitch checked={!presenceHidden} ariaLabel={t('nearby.visibleTitle')} testId="home-nearby-visibility"
         onChange={changeVisibility} />
     </div>
+    {!expanded && online && waiting && !presenceHidden && <p className="mb-1 text-[13px] font-medium text-apple-ink dark:text-white/85">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
     <p className="mb-3 text-[13px] leading-relaxed text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
       {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
     </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}
     {!expanded && online && deviceGrid}
-    {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] text-apple-ink-muted dark:text-white/65">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
     {!expanded && waiting && !presenceHidden && searchExpired && <button type="button" onClick={onOpen} className="mt-1 min-h-11 text-[13px] font-medium text-apple-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">{t('nearby.nothingFound')}</button>}
   </div>;
 
