@@ -1249,6 +1249,20 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const inputBytes = useMemo(() => new TextEncoder().encode(inputText).length, [inputText]);
   const isLargeInput = inputBytes > 50000;
   const inputOverTextBudget = inputBytes > MAX_TEXT_BYTES;
+  /** Paste-too-big rescue: text over the message budget converts into a .txt
+   *  file attachment in one tap — the send the user obviously meant, instead
+   *  of dead-ending at a rule. The filename comes from the first line so the
+   *  receiver sees "q4-ledger.txt", not "message.txt". */
+  const convertOversizeToFile = () => {
+    const text = inputText;
+    if (!text) return;
+    const firstLine = text.split('\n', 1)[0].trim();
+    const slug = firstLine.replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    const file = new File([text], `${slug || 'message'}.txt`, { type: 'text/plain' });
+    addFiles([file], 'file');
+    setInputText('');
+    setErrorMsg(null);
+  };
   // Pre-send recognition: when the composer holds exactly one URL (trimmed),
   // the user sees the link chip BEFORE sending — "this will arrive as a
   // tappable link, not a text bubble" is answered while typing, in the same
@@ -1894,6 +1908,25 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               </m.div>
             )}
           </AnimatePresence>
+          {/* Oversize rescue — proactive on every viewport the moment the
+              draft crosses the budget, not after a failed send attempt. The
+              rule is stated once and the way out is one tap: the text becomes
+              the .txt file the user obviously meant to send. */}
+          {inputOverTextBudget && (
+            <div data-testid="composer-oversize-offer" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 rounded-xl bg-status-warning/10 dark:bg-status-warning/15" role="status">
+              <span className="flex-1 min-w-[10rem] text-[13px] font-medium leading-snug text-status-danger-ink dark:text-status-danger-ink-dark">
+                {t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) })}
+              </span>
+              <button
+                type="button"
+                data-testid="composer-send-as-file"
+                onClick={convertOversizeToFile}
+                className="shrink-0 min-h-[36px] px-3 rounded-full bg-apple-ink text-white text-[13px] font-semibold transition-transform duration-150 active:scale-[0.97] dark:bg-white dark:text-apple-ink"
+              >
+                {t('composer.sendAsFile')}
+              </button>
+            </div>
+          )}
           {/* Payload size readout — appears once the composer holds ≥1 KB so
               multi-KB pastes get honest feedback; ≥50 KB marks a large
               payload (it will travel chunked over the wire). */}
@@ -1902,9 +1935,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               {isLargeInput && (
                 <span className="text-apple-ink dark:text-white font-medium">{t('composer.largePayload')}</span>
               )}
-              {inputOverTextBudget ? (
-                <span className="text-status-danger-ink dark:text-status-danger-ink-dark font-medium">{t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) })}</span>
-              ) : null}
               <span className={cn('tnum', isLargeInput && 'font-medium', inputOverTextBudget && 'text-status-danger-ink dark:text-status-danger-ink-dark')}>{formatBytes(inputBytes)}</span>
             </div>
           )}

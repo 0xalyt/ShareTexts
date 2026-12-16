@@ -1140,6 +1140,7 @@ const ar: Dict = {
   "notify.receivedTitle": "تم استلام الملف",
   "notify.failedTitle": "توقف النقل",
   "composer.tooLong": "أطول من رسالة واحدة (الحد {max}). أرسله كملف بدلًا من ذلك.",
+  'composer.sendAsFile': 'أرسل كملف',
 };
 
 export default ar;

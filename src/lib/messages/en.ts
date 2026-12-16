@@ -675,6 +675,7 @@ const en = {
   'time.yesterday': 'Yesterday',
   'composer.largePayload': 'Large text. It arrives in parts.',
   "composer.tooLong": "Too long for one message (max {max}). Send it as a file instead.",
+  'composer.sendAsFile': 'Send as file',
 
   // ── inline confirm / message selection ────────────────────────────
   'end.tapAgain': 'Tap again to disconnect',
