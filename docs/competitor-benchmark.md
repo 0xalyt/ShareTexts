@@ -83,3 +83,37 @@ only ~5% steady-state throughput (13.1 vs 12.5 MB/s).
   only after the pipeline campaign re-measures. It may cite the OPFS
   unbounded-file difference and the blind-relay difference today — both are
   byte-verified.
+
+## Pipeline dissection — the elimination matrix (2026-12-16, same VM)
+
+Systematic isolation probes on bare loopback WebRTC, each adding one element
+of our pipeline. Raw transport ceiling: **35–38 MB/s** regardless of message
+size (64/128/256KB). PairDrop reaches ~70% of ceiling; we reach 37%.
+
+| Suspect | Probe result | Verdict |
+|---|---|---|
+| per-chunk AES-GCM encrypt+decrypt both sides | 35.5 MB/s | **FREE** — hardware AES ceiling ~700 MB/s, ~1.8% of chunk budget |
+| message size 128KB vs 64KB | 37.6 vs 35.3 MB/s | **FREE** — larger is marginally faster |
+| drain-to-half flow control (fill 8MB, park to 4MB, one-chunk iterations) | 36.8 MB/s | **FREE** — the pattern sustains ceiling |
+| file-slice Blob reads pipelined depth-16 | 34.3 MB/s | **FREE** — reads are not the gate |
+
+Every sender-side structural element reproduces full speed in isolation.
+By elimination the ~22 MB/s is lost in **receiver-side processing or
+app-integration overhead** — the shared-main-thread costs no barebones
+probe reproduces: per-chunk progress callback chains, React/store
+propagation, control-channel ack processing, bitmap bookkeeping.
+
+Prime suspect, untested: progress propagation. The receiver fires
+`onFileProgress` per chunk; the engine throttles publication downstream but
+the callback chain itself runs at chunk rate (~270/s at ceiling). If the
+per-chunk chain touches reactive state anywhere upstream of the throttle,
+the main thread saturates and strangles its own pipeline — a self-limiting
+system at exactly the kind of utilization we observe.
+
+Next measurement (mechanically defined): event-loop lag sampling on both
+peers during a real instrumented transfer, plus per-stage timing in the
+receive path. Fix candidates in order of leverage if confirmed: batch
+progress callbacks to animation frames at the source; move decrypt+assembly
+off the main thread (the OPFS path already uses a sync-access worker —
+the memory path does not); strip per-chunk work that only exists for
+telemetry granularity.
