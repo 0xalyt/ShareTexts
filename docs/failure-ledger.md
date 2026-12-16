@@ -69,3 +69,17 @@ evaluation is CSP-exempt by spec.
 against the PRODUCTION server (`PORT=33xx npm run start` on a built dist), not
 only vite dev, before pushing. Browser-gate authors: never use addScriptTag
 with inline content; evaluate-inject instead.
+
+## God-file ratchet surprise — additions to racheted files must budget the extraction upfront (2026-12-16)
+
+**Mistake**: the paste-rescue feature added ~34 lines to `ChatView.tsx` —
+already at its 2310 ceiling — and the first push went red in CI on
+`verify-ratchets` (2340/2310). The fix (extracting `ComposerDraftFeedback`)
+was always the honest shape; it should have been the first shape, not the
+CI-caught shape.
+**Mechanical prevention**: rule — before editing `SingleScreenApp.tsx`,
+`ChatView.tsx`, `webrtc.ts` or any racheted file, check its current line count
+against the ceiling FIRST (`wc -l` vs `scripts/ratchets` config). If the
+addition would cross the ceiling, design the extraction into the initial
+implementation — never land inline-then-extract. Run
+`node scripts/verify-ratchets.mjs` locally before pushing god-file edits.

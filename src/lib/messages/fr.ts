@@ -609,6 +609,7 @@ const fr: Dict = {
   'time.yesterday': 'Hier',
   'composer.largePayload': 'Texte long — il arrivera en plusieurs morceaux',
   "composer.tooLong": "Trop long pour un message (max {max}). Envoyez-le en fichier.",
+  'composer.sendAsFile': 'Envoyer en fichier',
   'end.tapAgain': 'Touchez à nouveau pour déconnecter',
   'end.release': 'Relâchez pour déconnecter',
   'select.title': 'Sélectionner des messages',

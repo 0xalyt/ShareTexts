@@ -406,6 +406,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "notify.receivedTitle": "Ficheiro recebido",
   "notify.failedTitle": "Transferência interrompida",
   "composer.tooLong": "Demasiado longo para uma mensagem (máx. {max}). Envie como ficheiro.",
+  'composer.sendAsFile': 'Enviar como ficheiro',
   'msg.reply': 'Responder',
 };
 

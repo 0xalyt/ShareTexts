@@ -14,6 +14,7 @@ import { currentDeviceKind } from '../lib/deviceKind';
 import { MAX_TEXT_BYTES } from '../lib/transferShared';
 import { AttachmentPanel, AttachmentTrigger } from '../components/AttachmentPanel';
 import { MessageComposer } from '../components/MessageComposer';
+import { ComposerDraftFeedback } from '../components/composer/ComposerDraftFeedback';
 import { OfflineBanner } from '../components/AnnouncementBar';
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
@@ -1247,8 +1248,14 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     }
   };
   const inputBytes = useMemo(() => new TextEncoder().encode(inputText).length, [inputText]);
-  const isLargeInput = inputBytes > 50000;
   const inputOverTextBudget = inputBytes > MAX_TEXT_BYTES;
+  /** Paste-too-big rescue handoff: the oversize offer builds the .txt, this
+   *  stages it through the normal attachment path and clears the draft. */
+  const stageConvertedTextFile = (file: File) => {
+    addFiles([file], 'file');
+    setInputText('');
+    setErrorMsg(null);
+  };
   // Pre-send recognition: when the composer holds exactly one URL (trimmed),
   // the user sees the link chip BEFORE sending — "this will arrive as a
   // tappable link, not a text bubble" is answered while typing, in the same
@@ -1894,20 +1901,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
               </m.div>
             )}
           </AnimatePresence>
-          {/* Payload size readout — appears once the composer holds ≥1 KB so
-              multi-KB pastes get honest feedback; ≥50 KB marks a large
-              payload (it will travel chunked over the wire). */}
-          {inputText.length >= 1024 && (
-            <div className="hidden sm:flex items-center justify-end gap-1.5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65 px-1" aria-live="polite">
-              {isLargeInput && (
-                <span className="text-apple-ink dark:text-white font-medium">{t('composer.largePayload')}</span>
-              )}
-              {inputOverTextBudget ? (
-                <span className="text-status-danger-ink dark:text-status-danger-ink-dark font-medium">{t('composer.tooLong', { max: formatBytes(MAX_TEXT_BYTES) })}</span>
-              ) : null}
-              <span className={cn('tnum', isLargeInput && 'font-medium', inputOverTextBudget && 'text-status-danger-ink dark:text-status-danger-ink-dark')}>{formatBytes(inputBytes)}</span>
-            </div>
-          )}
+          {/* Size feedback — the oversize rescue and the payload readout live
+              together in ComposerDraftFeedback. */}
+          <ComposerDraftFeedback inputText={inputText} inputBytes={inputBytes} onConvertToFile={stageConvertedTextFile} />
           <div className="relative">
             <input type="file" ref={imageInputRef} accept="image/*" multiple className="hidden" onChange={(e) => handleFileSelect(e, 'image')} />
             <input type="file" ref={videoInputRef} accept="video/*" multiple className="hidden" onChange={(e) => handleFileSelect(e, 'video')} />

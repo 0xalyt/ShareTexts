@@ -1140,6 +1140,7 @@ const ja: Dict = {
   "notify.receivedTitle": "ファイルを受信しました",
   "notify.failedTitle": "転送が中断されました",
   "composer.tooLong": "1件のメッセージには長すぎます（最大 {max}）。ファイルとして送ってください。",
+  'composer.sendAsFile': 'ファイルとして送信',
 };
 
 export default ja;
