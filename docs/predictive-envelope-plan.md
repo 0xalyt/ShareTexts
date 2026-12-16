@@ -50,3 +50,36 @@ implement, re-measure same instrument. No claims without the before/after pair.
 - Entry chunk budget 196.9/197 — razor tight: zero static glue cost.
 - First-paint contract: no layout change whatsoever — this is invisible
   prediction, purely temporal.
+
+## Archaeology findings (2026-12-16 session, verified in source)
+
+- `createSession(invitation, preview, preparedV2)` in src/lib/SessionContext.tsx:1267
+  is the single room-creation entry. Flow: ensureSocketConnected → prepareV2Create
+  (cloudflare transport only) → createRoomOnce retry loop (max 2, ack timeout 9s)
+  → routeCreateAck → new PeerConnectionManager → connMachine.to('PAIRING').
+- CRITICAL: a `preview` mode ALREADY EXISTS — `landingPreviewRef` /
+  `setIsLandingPreview(preview)`: createSession can run in a preview mode where
+  the room is created WITHOUT persisting stored session (line ~1228: stored
+  session save is skipped when landingPreviewRef is set). The prediction
+  architecture is partially built — investigate what preview mode is FOR today
+  (probably the landing hero demo) and whether the send path can reuse the
+  envelope: a pre-created preview room might be promotable to a real send room
+  when the user picks files. That is potentially a much smaller change than
+  building prediction from scratch.
+- Callers: src/lib/RoomWorkspace.tsx:96 (void createSession().then — new room
+  flow), SingleScreenApp.tsx references around lines 927/975/1209/1314 (creation
+  latch — FileList parking until createSession finishes, overlay opens once
+  room ready). CommandBar.tsx:85 also consumes createSession.
+- The creation latch in SingleScreenApp ("FileList must park until createSession
+  finishes") IS the dead zone the user feels — the predictive envelope converts
+  that wait into already-done work.
+- Retry safety note: generation counter (creationGeneration) invalidates stale
+  creation attempts — prediction must integrate with this, not bypass it.
+
+## Next implementation step
+
+Read the preview-mode flow end to end (who calls createSession with
+preview=true, what happens to that room when the user acts). Then decide:
+(A) promote-and-continue: warm envelope created at send-intent, promoted at
+file-pick; or (B) reuse landing preview room. Write the decision + measurements
+here before cutting code.
