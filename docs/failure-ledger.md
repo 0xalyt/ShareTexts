@@ -56,3 +56,16 @@ be regenerated in the same PR that adds or removes any `scripts/*.mjs`.
 stale-entry message, regenerate with `--write-baseline` in the same commit
 series. Same class as the protocol-constant/test-coupling entry: grep-or-run
 before first push.
+
+## CSP environment parity — addScriptTag passes on dev vite, fails on production CSP (2026-12-16)
+
+**Mistake**: `verify-axe` injected axe-core with `page.addScriptTag({ content })`
+— inline `<script>` execution. Local vite dev serves no CSP so the gate passed
+5/5 locally; CI serves the built app through `scripts/dist-server.mjs` which
+mirrors the production CSP (`script-src 'self' + hashes`), so the injection
+was blocked and CI went red. Fix: inject via `page.evaluate(AXE)` — CDP-driven
+evaluation is CSP-exempt by spec.
+**Mechanical prevention**: rule — any new browser-gate script must be verified
+against the PRODUCTION server (`PORT=33xx npm run start` on a built dist), not
+only vite dev, before pushing. Browser-gate authors: never use addScriptTag
+with inline content; evaluate-inject instead.

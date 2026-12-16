@@ -38,7 +38,11 @@ for (const vp of SURFACES) {
   await page.waitForTimeout(1200);
 
   const audit = async (surface) => {
-    await page.addScriptTag({ content: AXE });
+    // inject via CDP evaluation, not addScriptTag: the production CSP blocks
+    // inline <script> execution, while evaluate() is debugger-driven and CSP-
+    // exempt. (local dev servers omit CSP, so addScriptTag passes locally and
+    // fails in CI — the parity trap ledgered in docs/failure-ledger.md)
+    await page.evaluate(AXE);
     return page.evaluate(async () => {
       const r = await window.axe.run(document, { resultTypes: ['violations'] });
       return r.violations.map(v => `${v.id}(${v.impact})[${v.nodes.length}]`);
@@ -63,7 +67,7 @@ for (const vp of SURFACES) {
   await gotoPage(page, URL, { waitUntil: 'domcontentloaded' });
   await page.getByTestId('home-receive').click();
   await page.waitForTimeout(1500);
-  await page.addScriptTag({ content: AXE });
+  await page.evaluate(AXE);
   const recViolations = await page.evaluate(async () => {
     const r = await window.axe.run(document, { resultTypes: ['violations'] });
     return r.violations.map(v => `${v.id}(${v.impact})[${v.nodes.length}]`);
