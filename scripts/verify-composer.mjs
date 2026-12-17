@@ -49,6 +49,16 @@ try {
   const ctxB = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en' });
   const A = await ctxA.newPage();
   const B = await ctxB.newPage();
+  // CPU_THROTTLE=6 reproduces CI-runner contention locally: the runner's
+  // vCPUs are shared and the 96MB transfer's main-thread crypto saturates
+  // them — a condition a quiet workstation never produces on its own.
+  if (process.env.CPU_THROTTLE) {
+    const rate = Number(process.env.CPU_THROTTLE);
+    for (const page of [A, B]) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    }
+  }
   const sink = [];
   watchConsole(A, sink, 'A');
   watchConsole(B, sink, 'B');
