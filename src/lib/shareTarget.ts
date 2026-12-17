@@ -42,7 +42,9 @@ export async function intakeShare(cacheId: string, isCurrent: () => boolean): Pr
   // arrives: stripping earlier would empty it before the handoff could
   // consume it, and stripping later leaves content sitting in the history.
   const hash = window.location.hash;
-  window.history.replaceState(null, '', window.location.pathname);
+  // Best-effort hygiene: the strip must never break the share itself (test
+  // harnesses and non-browser contexts have no history object).
+  try { window.history?.replaceState(null, '', window.location.pathname); } catch { /* hygiene only */ }
   if (hash.startsWith('#share=')) {
     const decoded = decodeURIComponent(hash.slice('#share='.length));
     if (!decoded.trim()) return false;
