@@ -472,6 +472,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "quickshare.status.lookingForHelper": "正在尋找助手……開啟 Start 檔案後它會立即出現在這裡。",
   "quickshare.status.openStartFile": "尚未執行——請開啟解壓資料夾中的 Start 檔案。此卡片會自動連線。",
   "quickshare.androidNote.body": "這支手機已內建 Quick Share——這裡無需設定。要分享到電腦,請在電腦上開啟 ShareTexts 並在那裡完成設定;然後像往常一樣用 Quick Share 分享即可。",
+  "quickshare.iosNote.body": "Quick Share 僅限 Android——但只需一次設定即可把 ShareTexts 加入分享表單,任何 App 都能直接分享到這裡。",
 
   "quickshare.denied.body": "ShareTexts 的網路存取已關閉。請開啟網站設定(網址列左側的圖示),允許區域網路存取,然後重試。",
   "quickshare.unsupported.body": "此瀏覽器無法連接此電腦上的輔助程式。請使用當前版本的 Chrome 或 Edge，或改用房間代碼或鏈接分享。",

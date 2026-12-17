@@ -1097,6 +1097,7 @@ const zh: Dict = {
   "quickshare.status.lookingForHelper": "正在寻找助手……打开 Start 文件后它会立即出现在这里。",
   "quickshare.status.openStartFile": "尚未运行——请打开解压文件夹中的 Start 文件。此卡片会自动连接。",
   "quickshare.androidNote.body": "这部手机已内置 Quick Share——这里无需设置。要分享到电脑,请在电脑上打开 ShareTexts 并在那里完成设置;然后像往常一样用 Quick Share 分享即可。",
+  "quickshare.iosNote.body": "Quick Share 仅限 Android——但只需一次设置即可把 ShareTexts 加入共享表单,任何 App 都能直接共享到这里。",
 
   "quickshare.denied.body": "ShareTexts 的网络访问已关闭。请打开网站设置(地址栏左侧的图标),允许本地网络访问,然后重试。",
   "quickshare.unsupported.body": "此浏览器无法连接此计算机上的辅助程序。请使用当前版本的 Chrome 或 Edge，或改用房间代码或链接分享。",

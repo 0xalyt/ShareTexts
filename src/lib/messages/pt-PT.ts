@@ -386,6 +386,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "quickshare.status.lookingForHelper": "À procura do assistente… aparece aqui assim que o ficheiro Start é aberto.",
   "quickshare.status.openStartFile": "Ainda não está em execução — abra o ficheiro Start na pasta extraída. Este cartão liga-se sozinho.",
   "quickshare.androidNote.body": "O Quick Share já vem integrado neste telefone — sem configuração aqui. Para partilhar com um computador, abra o ShareTexts nesse computador e configure lá; depois partilhe com o Quick Share como sempre.",
+  "quickshare.iosNote.body": "O Quick Share é exclusivo do Android, mas uma configuração coloca o ShareTexts na folha de partilha: qualquer aplicação pode partilhar diretamente para aqui.",
 
   "quickshare.denied.body": "O acesso à rede está desativado para o ShareTexts. Abra as definições do site (o ícone à esquerda da barra de endereço), permita o acesso à rede local e tente novamente.",
   "quickshare.unsupported.body": "Este navegador não consegue ligar-se ao assistente neste computador. Utilize uma versão atual do Chrome ou Edge, ou partilhe com um código ou ligação de sala.",

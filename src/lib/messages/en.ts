@@ -1136,6 +1136,7 @@ const en = {
   "quickshare.status.lookingForHelper": "Looking for the helper…",
   "quickshare.status.openStartFile": "Open the Start file you extracted — this page connects itself.",
   "quickshare.androidNote.body": "Quick Share is built into this phone — nothing to set up. To share to a computer, set it up on that computer.",
+  "quickshare.iosNote.body": "Quick Share is Android-only — but one setup puts ShareTexts in the share sheet, so any app can share straight here.",
   "quickshare.denied.body": "Network access is off for ShareTexts. Allow it in the site settings (the icon left of the address bar), then try again.",
   "quickshare.unsupported.body": "This browser cannot reach the helper. Use a current Chrome or Edge, or share with a room code or link instead.",
   "quickshare.connected.body": "On the Android phone, choose Share → Quick Share, then this computer.",

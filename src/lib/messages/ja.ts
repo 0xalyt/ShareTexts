@@ -1097,6 +1097,7 @@ const ja: Dict = {
   "quickshare.status.lookingForHelper": "ヘルパーを探しています… Startファイルを開くとここに表示されます。",
   "quickshare.status.openStartFile": "まだ起動していません — 展開したフォルダーのStartファイルを開いてください。このカードは自動で接続します。",
   "quickshare.androidNote.body": "Quick Shareはこのスマホに最初から備わっています — ここでの設定は不要です。パソコンへ共有するには、そのパソコンでShareTextsを開いてセットアップしてください。あとはいつも通りQuick Shareで共有できます。",
+  "quickshare.iosNote.body": "Quick ShareはAndroid専用ですが、一度の設定でShareTextsが共有シートに加わり、どのAppからでも直接ここに共有できます。",
 
   "quickshare.denied.body": "ShareTextsのネットワークアクセスがオフです。サイト設定(アドレスバー左のアイコン)を開き、ローカルネットワークアクセスを許可して、もう一度試してください。",
   "quickshare.unsupported.body": "このブラウザはこのコンピュータのヘルパーに接続できません。最新のChromeまたはEdgeを使うか、ルームコードやリンクで共有してください。",

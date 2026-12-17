@@ -1100,6 +1100,7 @@ const de: Dict = {
   "quickshare.status.lookingForHelper": "Der Helfer wird gesucht … er erscheint hier, sobald die Start-Datei geöffnet wird.",
   "quickshare.status.openStartFile": "Noch nicht gestartet — öffne die Start-Datei im entpackten Ordner. Diese Karte verbindet sich von selbst.",
   "quickshare.androidNote.body": "Quick Share ist auf diesem Telefon schon eingebaut — hier ist keine Einrichtung nötig. Um an einen Computer zu teilen, öffne ShareTexts auf diesem Computer und richte es dort ein; danach teile wie gewohnt mit Quick Share.",
+  "quickshare.iosNote.body": "Quick Share gibt es nur für Android — aber eine Einrichtung bringt ShareTexts ins Teilen-Menü, sodass jede App direkt hierher teilen kann.",
 
   "quickshare.denied.body": "Der Netzwerkzugriff ist für ShareTexts deaktiviert. Öffne die Website-Einstellungen (das Symbol links neben der Adressleiste), erlaube den lokalen Netzwerkzugriff und versuche es erneut.",
   "quickshare.unsupported.body": "Dieser Browser kann keine Verbindung zum Helfer auf diesem Computer herstellen. Verwende eine aktuelle Version von Chrome oder Edge oder teile mit einem Raumcode oder Link.",

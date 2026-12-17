@@ -63,7 +63,6 @@ const browser = await launchBrowser();
 const errors = [];
 let page;
 try {
-  await runtime.start();
   const context = await browser.newContext({ viewport: { width: 1280, height: 850 }, locale: 'en' });
   page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
@@ -75,12 +74,17 @@ try {
   await page.getByTestId('quickshare-download-helper').click();
   const downloadInstructions = await until(async () => {
     const text = await page.getByTestId('quickshare-card').innerText().catch(() => '');
-    return text.includes('Extract the downloaded zip') && text.includes('Set up Quick Share');
+    return text.includes('Open the Start file in the zip') && text.includes('this page connects itself');
   }, 3000);
   out('quickshare card: downloading the helper immediately reveals commandless setup instructions', !!downloadInstructions,
     await page.getByTestId('quickshare-card').innerText().catch(() => 'missing'));
 
-  await page.getByTestId('quickshare-connect').click();
+  await runtime.start();
+  // Auto-connect is the design: the card should connect itself the moment the
+  // helper appears. The connect click is only a fallback for slow probes.
+  await page.waitForTimeout(2500);
+  const connectButton = page.getByTestId('quickshare-connect');
+  if (await connectButton.isVisible().catch(() => false)) await connectButton.click().catch(() => {});
   const connected = await until(async () => {
     const name = await page.getByTestId('quickshare-visible-name').textContent().catch(() => null);
     return name?.includes('ShareTexts Test Laptop');
@@ -89,7 +93,7 @@ try {
     await page.getByTestId('quickshare-card').innerText().catch(() => 'missing'));
   const connectedText = await page.getByTestId('quickshare-card').innerText().catch(() => '');
   out('quickshare card: the visible switch is labeled for sighted users', connectedText.includes('Visible in Quick Share'), connectedText);
-  out('quickshare card: connected guidance includes choosing this computer', connectedText.includes('then choose this computer'), connectedText);
+  out('quickshare card: connected guidance includes choosing this computer', connectedText.includes('then this computer'), connectedText);
 
   const visibility = page.getByTestId('quickshare-visibility');
   await visibility.click();
@@ -236,7 +240,7 @@ try {
     await lnaPage.getByTestId('home-receive').click();
     const deniedHelp = await until(async () => {
       const text = await lnaPage.getByTestId('quickshare-card').innerText().catch(() => '');
-      return text.includes('Local access is off') && text.includes('site settings');
+      return text.includes('Network access is off') && text.includes('site settings');
     }, 8000);
     out('quickshare permission: denied loopback access gets actionable remediation', !!deniedHelp,
       await lnaPage.getByTestId('quickshare-card').innerText().catch(() => 'missing'));
