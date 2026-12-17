@@ -701,7 +701,6 @@ const zh: Dict = {
   'xfer.multi': "{n} 个传输进行中",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': '检测到附近有设备',
   'nearby.overlay.connect': '与此设备连接？',
   'nearby.overlay.yes': '是',
   'nearby.overlay.more': '查找更多附近的设备',
@@ -736,8 +735,6 @@ const zh: Dict = {
   "space.entryHint": "文本、链接和文件最多保留 30 天",
   'space.retention': '30 天',
   'space.joinTitle': '加入空间',
-  'space.reopen': '打开',
-  'space.createTitle': '新空间',
   'space.createHeading': "创建空间",
   'space.createSub': '供这台设备和受邀设备共用的空间。到期自动关闭。',
   'space.nameLabel': '名称（可选）',
@@ -886,7 +883,6 @@ const zh: Dict = {
   'inapp.ios': '点 ⋯，再选在 Safari 中打开。',
   'install.iosBody': "在 Safari 中轻点分享，再选择“添加到主屏幕”和“添加”。",
   'install.manual': "添加到主屏幕",
-  'install.later': '暂时不用',
   'install.never': '不再提示',
 
   // ── rating ──────────────────────────────────────────────────────────
@@ -903,7 +899,6 @@ const zh: Dict = {
   // ── 网站页脚（Docs）────────────────────────────────────────────────
   'footer.useIt': '使用',
   'footer.read': '阅读',
-  'footer.terms': '条款',
   'footer.legal': '法律信息',
   'footer.open': '打开 ShareTexts',
   'footer.withCode': '用代码共享',
@@ -949,7 +944,6 @@ const zh: Dict = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "收藏项",
   "saved.title": "收藏项",
-  "saved.emptyTitle": "还没有保存任何内容。",
   "art.fileBoxLift": "提起插图中的文件夹",
   "saved.emptyBody": "点按消息上的书签，即可将它保存在这里。",
   "saved.emptyCta": "知道了",
@@ -1032,7 +1026,6 @@ const zh: Dict = {
   "hop.devices.unnamed": "其他设备",
   "hop.devices.add": "再关联一台",
   "hop.empty.title": "这里还没有内容",
-  "hop.empty.body": "在下方输入或粘贴。你的其他设备下次打开 ShareTexts 时就能看到。",
   "hop.composer.placeholder": "文字或链接",
   "hop.composer.attach": "添加文件",
   "hop.send": "发送",

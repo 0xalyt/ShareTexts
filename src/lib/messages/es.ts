@@ -704,7 +704,6 @@ const es: Dict = {
   'xfer.multi': "{n} transferencias en curso",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': 'Se detectó un dispositivo cerca',
   'nearby.overlay.connect': '¿Conectar con este dispositivo?',
   'nearby.overlay.yes': 'Sí',
   'nearby.overlay.more': 'Buscar más dispositivos cercanos',
@@ -739,8 +738,6 @@ const es: Dict = {
   "space.entryHint": "Guarda textos, enlaces y archivos hasta 30 días",
   'space.retention': '30 días',
   'space.joinTitle': 'Unirse a un espacio',
-  'space.reopen': 'Abrir',
-  'space.createTitle': 'Nuevo espacio',
   'space.createHeading': "Crear un espacio",
   'space.createSub': 'Un espacio compartido para este dispositivo y los que invites. Se cierra solo.',
   'space.nameLabel': 'Nombre (opcional)',
@@ -889,7 +886,6 @@ const es: Dict = {
   'inapp.ios': 'Toca ⋯ y luego Abrir en Safari.',
   'install.iosBody': "En Safari, toca Compartir, luego «Añadir a pantalla de inicio» y «Añadir».",
   'install.manual': "Añadir a pantalla de inicio",
-  'install.later': 'Ahora no',
   'install.never': 'No volver a preguntar',
 
   // ── valoración: pequeña, opcional, honesta ──────────────────────────
@@ -906,7 +902,6 @@ const es: Dict = {
   // ── pie de página del sitio (Docs) ─────────────────────────────────
   'footer.useIt': 'Úsalo',
   'footer.read': 'Leer',
-  'footer.terms': 'Términos',
   'footer.legal': 'Legal',
   'footer.open': 'Abrir ShareTexts',
   'footer.withCode': 'Compartir con un código',
@@ -952,7 +947,6 @@ const es: Dict = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "Elementos guardados",
   "saved.title": "Elementos guardados",
-  "saved.emptyTitle": "Todavía no hay nada guardado.",
   "art.fileBoxLift": "Levantar las carpetas del dibujo",
   "saved.emptyBody": "Toca el marcador de un mensaje para guardarlo aquí.",
   "saved.emptyCta": "Entendido",
@@ -1035,7 +1029,6 @@ const es: Dict = {
   "hop.devices.unnamed": "Otro dispositivo",
   "hop.devices.add": "Vincular otro",
   "hop.empty.title": "Aún no hay nada",
-  "hop.empty.body": "Escribe o pega abajo. Estará en tus otros dispositivos la próxima vez que abran ShareTexts.",
   "hop.composer.placeholder": "Texto o enlace",
   "hop.composer.attach": "Añadir un archivo",
   "hop.send": "Enviar",

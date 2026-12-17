@@ -704,7 +704,6 @@ const pt: Dict = {
   'xfer.multi': "{n} transferências em andamento",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': 'Um dispositivo próximo foi detectado',
   'nearby.overlay.connect': 'Conectar com este dispositivo?',
   'nearby.overlay.yes': 'Sim',
   'nearby.overlay.more': 'Encontrar mais dispositivos por perto',
@@ -739,8 +738,6 @@ const pt: Dict = {
   "space.entryHint": "Guarde textos, links e arquivos por até 30 dias",
   'space.retention': '30 dias',
   'space.joinTitle': 'Entrar em um espaço',
-  'space.reopen': 'Abrir',
-  'space.createTitle': 'Novo espaço',
   'space.createHeading': "Criar um espaço",
   'space.createSub': 'Um espaço compartilhado para este dispositivo e os que você convidar. Ele fecha automaticamente.',
   'space.nameLabel': 'Nome (opcional)',
@@ -889,7 +886,6 @@ const pt: Dict = {
   'inapp.ios': 'Toque em ⋯ e depois em Abrir no Safari.',
   'install.iosBody': "No Safari, toque em Compartilhar, depois em “Adicionar à Tela de Início” e “Adicionar”.",
   'install.manual': "Adicionar à Tela de Início",
-  'install.later': 'Agora não',
   'install.never': 'Não perguntar de novo',
 
   // ── avaliação: pequena, opcional, honesta ──────────────────────────
@@ -906,7 +902,6 @@ const pt: Dict = {
   // ── rodapé do site (Docs) ──────────────────────────────────────────
   'footer.useIt': 'Usar',
   'footer.read': 'Ler',
-  'footer.terms': 'Termos',
   'footer.legal': 'Jurídico',
   'footer.open': 'Abrir o ShareTexts',
   'footer.withCode': 'Compartilhar com um código',
@@ -952,7 +947,6 @@ const pt: Dict = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "Itens salvos",
   "saved.title": "Itens salvos",
-  "saved.emptyTitle": "Nada salvo ainda.",
   "art.fileBoxLift": "Levantar as pastas do desenho",
   "saved.emptyBody": "Toque no marcador de uma mensagem para guardá-la aqui.",
   "saved.emptyCta": "Entendi",
@@ -1035,7 +1029,6 @@ const pt: Dict = {
   "hop.devices.unnamed": "Outro dispositivo",
   "hop.devices.add": "Vincular outro",
   "hop.empty.title": "Nada aqui ainda",
-  "hop.empty.body": "Digite ou cole abaixo. Vai estar nos seus outros dispositivos na próxima vez que abrirem o ShareTexts.",
   "hop.composer.placeholder": "Texto ou link",
   "hop.composer.attach": "Adicionar um arquivo",
   "hop.send": "Enviar",

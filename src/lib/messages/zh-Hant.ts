@@ -193,7 +193,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "space.entryHint": "文字、連結和檔案最多保留 30 天",
   'space.retention': '30 天',
   'space.joinTitle': '加入空間',
-  'space.createTitle': '新空間',
   'space.createHeading': '建立空間',
   'space.createSub': '供這台裝置和受邀裝置共用的空間。到期自動關閉。',
   'space.createCta': '建立空間',
@@ -302,8 +301,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   // saved items
   'saved.title': '已儲存項目',
   'nav.saved': '已儲存項目',
-  'saved.emptyTitle': '留下你想再次找到的東西。',
-
   // composer and room
   'room.title': '房間',
   'picker.open': '選擇裝置',
@@ -315,8 +312,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   // states
   'toast.connected': '已連線，可以傳送了。',
   'err.generic': 'ShareTexts 無法連線。請檢查網路後重試。',
-  'install.later': '暫時不用',
-
   // actions
   'action.save': '儲存',
   'action.delete': '刪除',
@@ -391,7 +386,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.devices.unnamed": "其他裝置",
   "hop.devices.add": "再連結一台",
   "hop.empty.title": "這裡還沒有內容",
-  "hop.empty.body": "在下方輸入或貼上。你的其他裝置下次開啟 ShareTexts 時就能看到。",
   "hop.composer.placeholder": "文字或連結",
   "hop.composer.attach": "加入檔案",
   "hop.send": "傳送",

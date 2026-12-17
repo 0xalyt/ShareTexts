@@ -701,7 +701,6 @@ const ar: Dict = {
   'xfer.multi': "{n} عمليات نقل جارية",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': 'تم اكتشاف جهاز قريب',
   'nearby.overlay.connect': 'الاتصال بهذا الجهاز؟',
   'nearby.overlay.yes': 'نعم',
   'nearby.overlay.more': 'البحث عن المزيد من الأجهزة القريبة',
@@ -736,8 +735,6 @@ const ar: Dict = {
   "space.entryHint": "احفظ النصوص والروابط والملفات حتى 30 يومًا",
   'space.retention': '30 يومًا',
   'space.joinTitle': 'الانضمام إلى مساحة',
-  'space.reopen': 'فتح',
-  'space.createTitle': 'مساحة جديدة',
   'space.createHeading': "إنشاء مساحة",
   'space.createSub': 'مساحة مشتركة لهذا الجهاز والأجهزة التي تدعوها. تُغلق تلقائيًا.',
   'space.nameLabel': 'الاسم (اختياري)',
@@ -886,7 +883,6 @@ const ar: Dict = {
   'inapp.ios': 'اضغط ⋯ ثم افتح في Safari.',
   'install.iosBody': "في Safari، اضغط على المشاركة، ثم «إضافة إلى الشاشة الرئيسية» و«إضافة».",
   'install.manual': "إضافة إلى الشاشة الرئيسية",
-  'install.later': 'ليس الآن',
   'install.never': 'لا تسأل مرة أخرى',
 
   // ── rating ──────────────────────────────────────────────────────────
@@ -903,7 +899,6 @@ const ar: Dict = {
   // ── تذييل الموقع (Docs) ────────────────────────────────────────────
   'footer.useIt': 'استخدِمه',
   'footer.read': 'اقرأ',
-  'footer.terms': 'الشروط',
   'footer.legal': 'المعلومات القانونية',
   'footer.open': 'افتح ShareTexts',
   'footer.withCode': 'شارك برمز',
@@ -949,7 +944,6 @@ const ar: Dict = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "العناصر المحفوظة",
   "saved.title": "العناصر المحفوظة",
-  "saved.emptyTitle": "لا شيء محفوظ بعد.",
   "art.fileBoxLift": "ارفع المجلدات في الرسم",
   "saved.emptyBody": "اضغط على علامة الحفظ بجانب رسالة للاحتفاظ بها هنا.",
   "saved.emptyCta": "فهمت",
@@ -1032,7 +1026,6 @@ const ar: Dict = {
   "hop.devices.unnamed": "جهاز آخر",
   "hop.devices.add": "ربط جهاز آخر",
   "hop.empty.title": "لا شيء هنا بعد",
-  "hop.empty.body": "اكتب أو الصق في الأسفل. سيكون على أجهزتك الأخرى عند فتح ShareTexts عليها في المرة القادمة.",
   "hop.composer.placeholder": "نص أو رابط",
   "hop.composer.attach": "إضافة ملف",
   "hop.send": "إرسال",
