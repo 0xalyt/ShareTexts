@@ -143,10 +143,16 @@ export class QuickShareControlServer {
     }
     const cors = this.corsHeaders(req);
     if (req.method === 'OPTIONS') {
+      // The Private Network Access opt-in is echoed whenever the preflight asks
+      // for it. Chrome's Local Network Access permission replaced PNA, but
+      // enterprise policies and older builds still enforce the preflight — and
+      // this API only ever binds loopback, so opting in costs nothing.
+      const wantsPrivateNetwork = String(req.headers['access-control-request-private-network'] ?? '') === 'true';
       res.writeHead(204, {
         ...cors,
         'access-control-allow-methods': 'GET, POST, OPTIONS',
         'access-control-allow-headers': `content-type, ${CLIENT_HEADER}`,
+        ...(wantsPrivateNetwork ? { 'access-control-allow-private-network': 'true' } : {}),
         'access-control-max-age': '600',
         'cache-control': 'no-store',
       });

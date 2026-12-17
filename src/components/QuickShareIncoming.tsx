@@ -4,9 +4,56 @@ import { Check, Copy, Download, File as FileIcon, Smartphone } from 'lucide-reac
 import { useI18n } from '../lib/i18n';
 import { copyText } from '../lib/clipboard';
 import { formatBytes } from '../lib/utils';
+import { formatSpeed, formatEta } from '../lib/speedEngine';
 import { quickShareBridge, type QuickShareTransfer } from '../lib/quickShareBridge';
 import { useQuickShareBridge } from '../lib/useQuickShareBridge';
 import { Sheet } from './ui/Sheet';
+
+/** Rolling receive rate over the last few snapshots — the same honest
+ * throughput a room transfer shows, computed from byte deltas across the
+ * companion's event stream instead of guesses. */
+function useReceiveRate(transfer: QuickShareTransfer | null, received: number) {
+  const samplesRef = useRef<{ at: number; bytes: number }[]>([]);
+  const sessionRef = useRef<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!transfer) {
+      samplesRef.current = [];
+      sessionRef.current = null;
+      return;
+    }
+    if (sessionRef.current !== transfer.sessionId) {
+      sessionRef.current = transfer.sessionId;
+      samplesRef.current = [];
+    }
+    const list = samplesRef.current;
+    const at = Date.now();
+    const previous = list[list.length - 1];
+    if (!previous || previous.bytes !== received || at - previous.at > 1500) {
+      list.push({ at, bytes: received });
+      if (list.length > 12) list.shift();
+    }
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [transfer, received]);
+
+  if (!transfer) return { bytesPerSec: 0, etaSec: null as number | null };
+  const windowMs = 3000;
+  const floor = now - windowMs;
+  const inWindow = samplesRef.current.filter(sample => sample.at >= floor);
+  let bytesPerSec = 0;
+  if (inWindow.length >= 2) {
+    const first = inWindow[0];
+    const latest = inWindow[inWindow.length - 1];
+    const dt = (latest.at - first.at) / 1000;
+    if (dt > 0.4) bytesPerSec = Math.max(0, (latest.bytes - first.bytes) / dt);
+  }
+  const total = transfer.files.reduce((sum, file) => sum + (file.size ?? file.totalBytes ?? 0), 0)
+    + transfer.texts.reduce((sum, text) => sum + (text.size ?? 0), 0) || transfer.totalBytes || 0;
+  const etaSec = bytesPerSec > 0 && total > received ? (total - received) / bytesPerSec : null;
+  return { bytesPerSec, etaSec };
+}
 
 function transferTotals(transfer: QuickShareTransfer) {
   const expected = transfer.files.reduce((sum, file) => sum + (file.size ?? file.totalBytes ?? 0), 0)
@@ -111,6 +158,47 @@ export function QuickShareIncoming() {
   const failed = !!transfer && ['rejected', 'error', 'disconnected', 'cancelled'].includes(transfer.state);
   const inProgress = !!transfer && !waiting && !complete && !failed;
   const totals = transfer ? transferTotals(transfer) : { received: 0, total: 0, ratio: 0 };
+  const rate = useReceiveRate(inProgress ? transfer : null, totals.received);
+
+  // Attention, honestly earned: a share request that arrives while the tab is
+  // hidden would sit unanswered forever if nothing reached the user. The tab
+  // title carries it (no permission needed) and, when the browser already
+  // allows notifications — never asked here, a prompt has no gesture to live
+  // in — a single tagged notification joins it. Both clear the moment the
+  // tab is visible again or the consent is answered.
+  const waitingKey = waiting && transfer ? transfer.sessionId : null;
+  const [tabHidden, setTabHidden] = useState(() => document.hidden);
+  useEffect(() => {
+    const onChange = () => setTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
+  useEffect(() => {
+    if (!waitingKey || !transfer || !tabHidden) return;
+    const title = `● ${t('quickshare.incoming.title', { name })}`;
+    const previous = document.title;
+    document.title = title;
+    let restored = false;
+    const restore = () => {
+      if (restored) return;
+      restored = true;
+      if (document.title === title) document.title = previous;
+    };
+    const onVisible = () => { if (!document.hidden) restore(); };
+    document.addEventListener('visibilitychange', onVisible);
+    if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        new Notification(t('quickshare.incoming.title', { name }), {
+          body: t('quickshare.pinLabel'),
+          tag: `quickshare-incoming-${waitingKey}`,
+        });
+      } catch { /* a notification must never break consent */ }
+    }
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      restore();
+    };
+  }, [waitingKey, transfer, tabHidden, name, t]);
 
   return (
     <Sheet
@@ -192,7 +280,10 @@ export function QuickShareIncoming() {
             <div className="h-1.5 overflow-hidden rounded-full bg-black/[0.07] dark:bg-white/[0.10]">
               <div className="h-full origin-left rounded-full bg-apple-ink transition-transform duration-200 ease-out dark:bg-white motion-reduce:transition-none" style={{ transform: `scaleX(${totals.ratio})` }} />
             </div>
-            <p className="mt-2 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(totals.received)} / {formatBytes(totals.total)}</p>
+            <p className="mt-2 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">
+              {formatBytes(totals.received)} / {formatBytes(totals.total)}
+              {rate.bytesPerSec > 0 && <span data-testid="quickshare-speed"> · {formatSpeed(rate.bytesPerSec)}{rate.etaSec !== null ? ` · ${formatEta(rate.etaSec, t)}` : ''}</span>}
+            </p>
           </div>
         )}
 
