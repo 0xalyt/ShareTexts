@@ -64,3 +64,12 @@ ingest endpoint with abuse design (PoW / pairing seed), a separate program.
 - What CAN be gate-tested: the surface appears only for iOS-Safari UAs after
   the earned moment, dismissal persists, the composed URL encodes correctly
   (unit-level assertions in a verify script).
+
+## Implementation notes (PR follow-up)
+
+- The guide copy must never name AirDrop or any other trademark —
+  `verify-launch-branding.mjs` enforces it across every locale file. The
+  payoff sentence sells the share sheet itself, not the neighbor.
+- The feature shipped with the manual guided build only. When an iCloud
+  link for the canonical shortcut exists, it slots into the same surface
+  as a single primary button — the guide becomes the fallback expander.

@@ -37,7 +37,7 @@ globalThis.caches = { open: async () => inbox };
 const temporary = mkdtempSync(path.join(tmpdir(), 'sharetexts-product-'));
 try {
   const output = await build({
-    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/telemetry'; export * from './src/lib/insights';`, resolveDir: process.cwd(), loader: 'ts' },
+    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/iosShareActivation'; export * from './src/lib/telemetry'; export * from './src/lib/insights';`, resolveDir: process.cwd(), loader: 'ts' },
     bundle: true, format: 'esm', platform: 'neutral', write: false,
     define: { 'import.meta.env.DEV': 'false' },
   });
@@ -171,6 +171,21 @@ try {
   await inbox.put(base + 'meta', new Response(JSON.stringify({ at: Date.now() - 601_000, text: 'old', files: [] })));
   await assert.rejects(product.takeSharedItems(expiredId), /expired/);
   assert.equal((await inbox.keys()).length, 0);
+  // iOS share activation: the platform gate is the whole honesty of the
+  // feature — an Android or desktop user must never see the offer.
+  assert.equal(product.IOS_SHARE_URL_PREFIX, 'https://sharetexts.online/#share=');
+  assert.equal(product.isIosPlatform(), false, 'the harness Chromium UA is not iOS');
+  assert.equal(product.shouldOfferIosActivation(), false, 'non-iOS never sees the offer');
+  // The mute is permanent — the one law the offer lives by. On an iPhone UA
+  // the offer would appear; silenced, it never does.
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15', maxTouchPoints: 5 } });
+  assert.equal(product.isIosPlatform(), true, 'an iPhone UA is detected');
+  assert.equal(product.shouldOfferIosActivation(), true, 'unmuted iOS is eligible');
+  product.silenceIosActivation();
+  assert.equal(product.shouldOfferIosActivation(), false, 'a muted offer never shows');
+  try { localStorage.removeItem('sharetext.ios-activation.mute.v1'); } catch { /* reset */ }
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent: 'Chromium', maxTouchPoints: 0 } });
+
   const excess = new FormData();
   for (let i = 0; i < 21; i++) excess.append('files', new File(['x'], `${i}.txt`));
   assert(new URL((await share(excess)).headers.get('location')).searchParams.has('share_error'));
