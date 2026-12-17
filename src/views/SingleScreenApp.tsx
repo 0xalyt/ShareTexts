@@ -1159,12 +1159,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   useEffect(() => {
     // Resolve the saved room before consuming the cache. Otherwise an
     // expired pairing can strand the share (or consume it into a dead draft).
-    if (isRestoringSession || sharedArrivalStarted.current || (!sharedArrival.id && !sharedArrival.error)) return;
+    if (isRestoringSession || sharedArrivalStarted.current || (!sharedArrival.id && !sharedArrival.error && !window.location.hash.startsWith('#share='))) return;
     sharedArrivalStarted.current = true;
     const intakeAttempt = createAbortRef.current;
-    window.history.replaceState(null, '', window.location.pathname);
-    if (sharedArrival.error) { setCreateError({ text: t('shareTarget.failed'), icon: 'info' }); return; }
-    void import('../lib/shareTarget').then(m => m.stageSharedItems(
+    if (sharedArrival.error) {
+      window.history.replaceState(null, '', window.location.pathname);
+      setCreateError({ text: t('shareTarget.failed'), icon: 'info' });
+      return;
+    }
+    void import('../lib/shareTarget').then(m => m.intakeShare(
       sharedArrival.id!, () => intakeAttempt === createAbortRef.current,
     )).then(staged => {
       // Staging, never auto-sending: the user still chooses the recipient

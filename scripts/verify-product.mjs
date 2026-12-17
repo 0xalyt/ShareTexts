@@ -13,7 +13,7 @@ const store = new Map();
 const requests = [];
 const target = new EventTarget();
 globalThis.window = Object.assign(target, {
-  location: { origin }, onbeforeinstallprompt: null,
+  location: { origin, hash: '', pathname: '/' }, onbeforeinstallprompt: null,
   matchMedia: () => ({ matches: false }),
 });
 globalThis.location = window.location;
@@ -161,7 +161,7 @@ try {
 
   const canceled = await share(form);
   const canceledId = new URL(canceled.headers.get('location')).searchParams.get('share_id');
-  assert.equal(await product.stageSharedItems(canceledId, () => false), false);
+  assert.equal(await product.intakeShare(canceledId, () => false), false);
   assert.equal(window.__stHomeDropFiles, undefined, 'a canceled cache read cannot restage files');
   assert.equal(window.__stPendingIntentText, undefined, 'a canceled cache read cannot restage text');
   assert.equal((await inbox.keys()).length, 0, 'canceling during a read still deletes the cached bytes');

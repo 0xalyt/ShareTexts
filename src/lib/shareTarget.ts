@@ -7,7 +7,7 @@ export interface SharedItems { text: string; files: File[] }
 const reads = new Map<string, Promise<SharedItems>>();
 
 /** Keep phone-only staging in this lazy module, off the landing's first load. */
-export async function stageSharedItems(id: string, isCurrent: () => boolean): Promise<boolean> {
+async function stageSharedItems(id: string, isCurrent: () => boolean): Promise<boolean> {
   const generation = composerIntentGeneration();
   const items = await takeSharedItems(id);
   if (!isCurrent() || generation !== composerIntentGeneration()) return false;
@@ -16,6 +16,42 @@ export async function stageSharedItems(id: string, isCurrent: () => boolean): Pr
   w.__stPendingIntentText = items.text;
   window.dispatchEvent(new Event('sharetext:composer-intent'));
   return true;
+}
+
+
+/** Stage text carried in the URL fragment through the same composer-intent
+ * channel the share-target cache uses — one mechanism, two carriers. */
+function stageFragmentShare(text: string): void {
+  const w = window as Window & { __stHomeDropFiles?: File[]; __stPendingIntentText?: string };
+  w.__stHomeDropFiles = [];
+  w.__stPendingIntentText = text;
+  window.dispatchEvent(new Event('sharetext:composer-intent'));
+}
+
+/** Fragment-carried shares — `#share=<encoded text>`. The fragment never
+ * reaches the server, so this is the privacy-correct channel any external
+ * share source can use without an install: an iOS Shortcut, a bookmarklet,
+ * another browser. No length cap is imposed — the composer's oversized-draft
+ * rescue already converts big text into the file the user meant.
+ *
+ * One intake for both carriers: fragment text wins when present, the cache
+ * handoff otherwise. Malformed encoding throws — the caller's catch shows
+ * the honest failure copy. Whitespace-only shares stage nothing. */
+export async function intakeShare(cacheId: string, isCurrent: () => boolean): Promise<boolean> {
+  // The fragment is read and stripped here, the moment the lazy module
+  // arrives: stripping earlier would empty it before the handoff could
+  // consume it, and stripping later leaves content sitting in the history.
+  const hash = window.location.hash;
+  // Best-effort hygiene: the strip must never break the share itself (test
+  // harnesses and non-browser contexts have no history object).
+  try { window.history?.replaceState(null, '', window.location.pathname); } catch { /* hygiene only */ }
+  if (hash.startsWith('#share=')) {
+    const decoded = decodeURIComponent(hash.slice('#share='.length));
+    if (!decoded.trim()) return false;
+    stageFragmentShare(decoded);
+    return true;
+  }
+  return stageSharedItems(cacheId, isCurrent);
 }
 
 export function takeSharedItems(id: string): Promise<SharedItems> {
