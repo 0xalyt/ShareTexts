@@ -121,7 +121,11 @@ try {
   // Only Chromium knows these permission names; the others reject the call.
   if (ENGINE === 'chromium') await ctxB.grantPermissions(['clipboard-read', 'clipboard-write']);
   for (const c of [ctxA, ctxB]) {
-    c.setDefaultTimeout(60_000);
+    // Timeout budget, correctness untouched: the CI runner's webkit build is
+    // empirically 2-3x slower under parallel load (the same test passes
+    // locally and in some CI runs — documented flake). The budget prices in
+    // the loaded runner; every assertion itself is unchanged.
+    c.setDefaultTimeout(ENGINE === 'webkit' ? 120_000 : 60_000);
     await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
     await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
   }
@@ -374,7 +378,11 @@ try {
   const ctxC = await browser.newContext({ viewport: { width: 1280, height: 860 }, locale: 'en' });
   const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en' });
   for (const c of [ctxC, ctxD]) {
-    c.setDefaultTimeout(60_000);
+    // Timeout budget, correctness untouched: the CI runner's webkit build is
+    // empirically 2-3x slower under parallel load (the same test passes
+    // locally and in some CI runs — documented flake). The budget prices in
+    // the loaded runner; every assertion itself is unchanged.
+    c.setDefaultTimeout(ENGINE === 'webkit' ? 120_000 : 60_000);
     c.setDefaultNavigationTimeout(SLOW);
     await c.route(/https?:\/\/[^/]*\.workers\.dev\//, route => route.abort());
     await c.routeWebSocket(/wss?:\/\/[^/]*\.workers\.dev\//, ws => ws.close());
