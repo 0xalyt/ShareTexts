@@ -294,9 +294,19 @@ export function SendScreen({
                 style={{ transform: `scaleX(${Math.max(0, Math.min(1, remaining / 90))})` }}
               />
             </div>
-            <span data-testid="copy-code" className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 text-[13px] font-medium text-apple-ink-muted dark:text-white/70">
-              {justCopied ? <AlloSymbol name="check" size={16} /> : <Copy className="h-4 w-4" aria-hidden />}
-              {justCopied ? t('create.copied') : t('create.copyCode')}
+            {/* Both labels share one grid cell, so the control is exactly as
+                wide as the wider of the two and the swap never moves layout.
+                The outgoing label sinks 4px while it fades; reduced motion
+                keeps the crossfade and drops the slide. */}
+            <span data-testid="copy-code" className="mt-3 inline-grid min-h-11 items-center justify-items-center text-[13px] font-medium text-apple-ink-muted dark:text-white/70">
+              <span aria-hidden={justCopied || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', justCopied ? 'translate-y-1 opacity-0' : 'translate-y-0 opacity-100')}>
+                <Copy className="h-4 w-4" aria-hidden />
+                {t('create.copyCode')}
+              </span>
+              <span aria-hidden={!justCopied || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', justCopied ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0')}>
+                <AlloSymbol name="check" size={16} />
+                {t('create.copied')}
+              </span>
             </span>
           </button>
 
