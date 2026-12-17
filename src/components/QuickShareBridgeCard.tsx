@@ -120,9 +120,8 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
   let statusLine: string | null = null;
   if (!connected && !onAndroid && bridge.permission !== 'denied' && !browserBlocked) {
     if (awaitingPermission || permissionIdle) statusLine = t('quickshare.status.allowPermission');
-    else if (checking) statusLine = downloadStarted ? t('quickshare.status.lookingForHelper') : t('quickshare.status.checkingPermission');
-    else if (bridge.phase === 'missing') statusLine = downloadStarted ? t('quickshare.status.openStartFile') : t('quickshare.status.startWithDownload');
-    else if (!downloadStarted) statusLine = t('quickshare.status.startWithDownload');
+    else if (checking) statusLine = t('quickshare.status.lookingForHelper');
+    else if (bridge.phase === 'missing' && downloadStarted) statusLine = t('quickshare.status.openStartFile');
   }
 
   const downloadDone = downloadStarted || connected;
@@ -182,7 +181,7 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
                   }}
                   className="press mt-1.5 inline-flex min-h-11 items-center gap-2 rounded-full bg-apple-ink px-4 text-[13.5px] font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dark:bg-white dark:text-night-900"
                 >
-                  <Download className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />{t(`quickshare.downloadFor.${detectOs()}`)}
+                  <Download className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />{t('quickshare.downloadFor', { os: { windows: 'Windows', mac: 'Mac', linux: 'Linux' }[detectOs()] })}
                 </a>}
               </StepRow>
               <StepRow index={2} state={runState} label={t('quickshare.step.run')} />
