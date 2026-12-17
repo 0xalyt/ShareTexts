@@ -47,8 +47,8 @@ const ar: Dict = {
   "batch.photos": "{count} صور",
   "batch.files": "{count} ملفات",
   "nav.changelog": "الجديد",
-  "shareTarget.failed": "Couldn’t open that share. Choose up to 20 files that aren’t empty, under 100 MB in total.",
-  "shareTarget.waiting": "Your shared files are waiting. Remove attachments or send this draft to make room.",
+  'shareTarget.failed': 'تعذّر فتح هذه المشاركة. اختر ما يصل إلى 20 ملفًا غير فارغ، بإجمالي أقل من 100 ميغابايت.',
+  'shareTarget.waiting': 'ملفاتك المشارَكة في الانتظار. أزل المرفقات أو أرسل هذه المسودة لإفساح المجال.',
   "chat.receivedFrom": "{item} من {name}.",
   "home.moreWays": "طرق أخرى للمشاركة",
   "home.proof.open.title": "افتح على الجهازين",
@@ -160,21 +160,21 @@ const ar: Dict = {
   'nav.privacy': 'الخصوصية',
   'nav.terms': 'الشروط',
 
-  'app.backHome': 'ShareTexts, back to home',
+  'app.backHome': 'ShareTexts، العودة إلى الرئيسية',
 
-  'app.homeLabel': 'ShareTexts, home',
-
-
+  'app.homeLabel': 'ShareTexts، الرئيسية',
 
 
-  'skeleton.room': 'Opening your room',
+
+
+  'skeleton.room': 'جارٍ فتح غرفتك',
 
 
 
 
   'skeleton.pairing': 'جارٍ التجهيز',
 
-  'diag.noTransitions': 'No transitions yet.',
+  'diag.noTransitions': 'لا توجد انتقالات بعد.',
   'picker.title': 'الأجهزة في هذه الغرفة',
   'picker.oneDevice': 'جهاز واحد في هذه الغرفة',
   'picker.deviceCount': '{count} أجهزة في هذه الغرفة',
@@ -272,12 +272,12 @@ const ar: Dict = {
   'send.validFor': 'صالح {t} · يتجدد تلقائيًا',
   'send.expired': 'انتهت صلاحية الرمز',
   'send.newCode': 'رمز جديد',
-  'send.offline': "Can't reach ShareTexts. Check your connection.",
-  'send.tabsLabel': "How to hand over the code",
-  'send.tab.code': "Code",
+  'send.offline': 'تعذّر الوصول إلى ShareTexts. تحقق من اتصالك.',
+  'send.tabsLabel': 'كيفية تسليم الرمز',
+  'send.tab.code': 'الرمز',
   'send.tab.qr': "QR",
-  'send.tab.link': "Link",
-  'send.qrCaption': "Scan this with your other device.",
+  'send.tab.link': 'رابط',
+  'send.qrCaption': 'امسحه بجهازك الآخر.',
   'send.waiting': 'بانتظار الجهاز الآخر…',
   'send.draftHint': "سيكون جاهزًا عندما ينضم الجهاز الآخر.",
   'send.connecting': 'جارٍ الاتصال…',
@@ -361,7 +361,7 @@ const ar: Dict = {
   'connect.searching': 'في انتظار جهازك الآخر…',
   'connect.establishing': 'تم العثور على الأجهزة — جارٍ الاتصال…',
   'connect.linked': 'تم الاتصال',
-  'connect.linking': "Connecting…",
+  'connect.linking': 'جارٍ الاتصال…',
   'connect.sameNetwork': 'الشبكة نفسها',
   'connect.throughShareTexts': 'عبر ShareTexts',
   'connect.thisDevice': 'هذا الجهاز',
@@ -382,7 +382,7 @@ const ar: Dict = {
   'room.step.3': 'اربط الجهازين — وأنت جاهز للإرسال.',
   'qr.close': 'إغلاق',
   'qr.display.title': 'رمز QR',
-  'qr.art.label': 'QR code to join this room',
+  'qr.art.label': 'رمز QR للانضمام إلى هذه الغرفة',
   'qr.scan.title': 'مسح رمز QR',
   'qr.scan.body': 'وجّه الكاميرا إلى رمز QR على الجهاز الآخر.',
   'qr.scan.loading': 'جارٍ تشغيل الكاميرا…',
@@ -515,7 +515,7 @@ const ar: Dict = {
   'msg.copyMessage': 'نسخ الرسالة',
   'msg.react': 'تفاعل',
   'msg.reactWith': 'تفاعل بـ {emoji}',
-  'msg.pickReaction': 'Pick a reaction',
+  'msg.pickReaction': 'اختر تفاعلاً',
   'msg.removeReaction': 'إزالة تفاعل {emoji}',
   'msg.enterForActions': 'اضغط Enter لفتح إجراءات الرسالة',
   'msg.addReaction': 'إضافة تفاعل',
@@ -723,20 +723,20 @@ const ar: Dict = {
 
   // ── settings overlay ──────────────────────────────────────────────
   'settings.title': 'الإعدادات',
-  'settings.device': "Device",
-  'settings.deviceName': "Device name",
-  'settings.themeMode': "Mode",
-  'settings.auto': "Auto",
-  'settings.reduceTransparency': "Reduce transparency",
+  'settings.device': 'الجهاز',
+  'settings.deviceName': 'اسم الجهاز',
+  'settings.themeMode': 'الوضع',
+  'settings.auto': 'تلقائي',
+  'settings.reduceTransparency': 'تقليل الشفافية',
   'settings.languageAutomatic': 'تلقائي (لغة الجهاز)',
   'settings.typing': 'إظهار أنني أكتب',
   'settings.typingHint': 'إرسال إشارة صغيرة «يكتب الآن…». إيقافها يخفي إشارتهم أيضًا.',
-  'settings.haptics': "Haptics",
-  'settings.hapticsHint': "Vibrates for connect and error. Android only.",
-  'settings.hapticsHintIos': "This device has no vibration API.",
-  'settings.nearby': "Nearby",
-  'settings.about': "About",
-  'settings.version': "Version",
+  'settings.haptics': 'الاهتزاز',
+  'settings.hapticsHint': 'يهتز عند الاتصال والخطأ. على Android فقط.',
+  'settings.hapticsHintIos': 'هذا الجهاز لا يحتوي على واجهة اهتزاز.',
+  'settings.nearby': 'قريب',
+  'settings.about': 'حول',
+  'settings.version': 'الإصدار',
   'settings.theme': 'المظهر',
   'settings.darkLight': 'داكن / فاتح',
   'settings.dark': 'داكن',
@@ -970,7 +970,7 @@ const ar: Dict = {
   "settings.feedback": "ملاحظات",
   'settings.shareProduct': 'شارك ShareTexts',
   'settings.shareProductText': 'أرسل ما تريد بين أجهزتك مباشرةً من المتصفح.',
-  'settings.messageMaker': 'Message the maker on X',
+  'settings.messageMaker': 'راسل المطوّر على X',
 
   // ── saved items ────────────────────────────────────
   "nav.saved": "العناصر المحفوظة",

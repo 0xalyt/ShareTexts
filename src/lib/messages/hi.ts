@@ -47,8 +47,8 @@ const hi: Dict = {
   "batch.photos": "{count} फ़ोटो",
   "batch.files": "{count} फ़ाइलें",
   "nav.changelog": "नया क्या है",
-  "shareTarget.failed": "Couldn’t open that share. Choose up to 20 files that aren’t empty, under 100 MB in total.",
-  "shareTarget.waiting": "Your shared files are waiting. Remove attachments or send this draft to make room.",
+  'shareTarget.failed': 'वह शेयर नहीं खुल सका। ऐसी 20 तक फ़ाइलें चुनें जो खाली न हों और कुल मिलाकर 100 MB से कम हों।',
+  'shareTarget.waiting': 'आपकी शेयर की गई फ़ाइलें इंतज़ार में हैं। जगह बनाने के लिए अटैचमेंट हटाएँ या यह ड्राफ़्ट भेजें।',
   "chat.receivedFrom": "{item} {name} से।",
   "home.moreWays": "शेयर करने के और तरीके",
   "home.proof.open.title": "दोनों डिवाइस पर खोलें",
@@ -160,21 +160,21 @@ const hi: Dict = {
   'nav.privacy': 'गोपनीयता',
   'nav.terms': 'शर्तें',
 
-  'app.backHome': 'ShareTexts, back to home',
+  'app.backHome': 'ShareTexts, होम पर वापस',
 
-  'app.homeLabel': 'ShareTexts, home',
-
-
+  'app.homeLabel': 'ShareTexts, होम',
 
 
-  'skeleton.room': 'Opening your room',
+
+
+  'skeleton.room': 'आपका रूम खुल रहा है',
 
 
 
 
   'skeleton.pairing': 'तैयार हो रहा है',
 
-  'diag.noTransitions': 'No transitions yet.',
+  'diag.noTransitions': 'अभी कोई ट्रांज़िशन नहीं।',
   'picker.title': 'इस रूम में डिवाइस',
   'picker.oneDevice': 'इस रूम में 1 डिवाइस',
   'picker.deviceCount': 'इस रूम में {count} डिवाइस',
@@ -272,12 +272,12 @@ const hi: Dict = {
   'send.validFor': '{t} तक मान्य · अपने आप नवीनीकृत',
   'send.expired': 'कोड की समय-सीमा खत्म',
   'send.newCode': 'नया कोड',
-  'send.offline': "Can't reach ShareTexts. Check your connection.",
-  'send.tabsLabel': "How to hand over the code",
-  'send.tab.code': "Code",
+  'send.offline': 'ShareTexts तक पहुँचा नहीं जा सका। अपना कनेक्शन जाँचें।',
+  'send.tabsLabel': 'कोड सौंपने के तरीके',
+  'send.tab.code': 'कोड',
   'send.tab.qr': "QR",
-  'send.tab.link': "Link",
-  'send.qrCaption': "Scan this with your other device.",
+  'send.tab.link': 'लिंक',
+  'send.qrCaption': 'इसे अपने दूसरे डिवाइस से स्कैन करें।',
   'send.waiting': 'दूसरे डिवाइस का इंतज़ार…',
   'send.draftHint': "दूसरा डिवाइस जुड़ते ही यह तैयार रहेगा।",
   'send.connecting': 'कनेक्ट हो रहा है…',
@@ -361,7 +361,7 @@ const hi: Dict = {
   'connect.searching': 'आपके दूसरे डिवाइस की प्रतीक्षा में…',
   'connect.establishing': 'डिवाइस मिल गए — कनेक्ट हो रहे हैं…',
   'connect.linked': 'कनेक्ट हो गया',
-  'connect.linking': "Connecting…",
+  'connect.linking': 'कनेक्ट हो रहा है…',
   'connect.sameNetwork': 'एक ही नेटवर्क',
   'connect.throughShareTexts': 'ShareTexts के ज़रिए',
   'connect.thisDevice': 'यह डिवाइस',
@@ -382,7 +382,7 @@ const hi: Dict = {
   'room.step.3': 'दोनों को कनेक्ट करें — और भेजने के लिए तैयार।',
   'qr.close': 'बंद करें',
   'qr.display.title': 'QR कोड',
-  'qr.art.label': 'QR code to join this room',
+  'qr.art.label': 'इस रूम में जुड़ने के लिए QR कोड',
   'qr.scan.title': 'QR कोड स्कैन करें',
   'qr.scan.body': 'दूसरे डिवाइस के QR कोड पर कैमरा दिखाएँ।',
   'qr.scan.loading': 'कैमरा शुरू हो रहा है…',
@@ -515,7 +515,7 @@ const hi: Dict = {
   'msg.copyMessage': 'संदेश कॉपी करें',
   'msg.react': 'प्रतिक्रिया',
   'msg.reactWith': '{emoji} के साथ प्रतिक्रिया दें',
-  'msg.pickReaction': 'Pick a reaction',
+  'msg.pickReaction': 'प्रतिक्रिया चुनें',
   'msg.removeReaction': '{emoji} प्रतिक्रिया हटाएँ',
   'msg.enterForActions': 'संदेश क्रियाओं के लिए Enter दबाएँ',
   'msg.addReaction': 'प्रतिक्रिया जोड़ें',
@@ -723,20 +723,20 @@ const hi: Dict = {
 
   // ── settings overlay ──────────────────────────────────────────────
   'settings.title': 'सेटिंग्स',
-  'settings.device': "Device",
-  'settings.deviceName': "Device name",
-  'settings.themeMode': "Mode",
-  'settings.auto': "Auto",
-  'settings.reduceTransparency': "Reduce transparency",
+  'settings.device': 'डिवाइस',
+  'settings.deviceName': 'डिवाइस का नाम',
+  'settings.themeMode': 'मोड',
+  'settings.auto': 'ऑटो',
+  'settings.reduceTransparency': 'पारदर्शिता कम करें',
   'settings.languageAutomatic': 'स्वचालित (डिवाइस की भाषा)',
   'settings.typing': 'टाइप करते समय दिखाएँ',
   'settings.typingHint': 'छोटा “टाइप कर रहे हैं…” संकेत भेजें। बंद करने पर उनका संकेत भी नहीं दिखेगा।',
-  'settings.haptics': "Haptics",
-  'settings.hapticsHint': "Vibrates for connect and error. Android only.",
-  'settings.hapticsHintIos': "This device has no vibration API.",
-  'settings.nearby': "Nearby",
-  'settings.about': "About",
-  'settings.version': "Version",
+  'settings.haptics': 'वाइब्रेशन',
+  'settings.hapticsHint': 'कनेक्ट और एरर पर वाइब्रेट करता है। केवल Android।',
+  'settings.hapticsHintIos': 'इस डिवाइस में वाइब्रेशन API नहीं है।',
+  'settings.nearby': 'पास में',
+  'settings.about': 'परिचय',
+  'settings.version': 'संस्करण',
   'settings.theme': 'दिखावट',
   'settings.darkLight': 'डार्क / लाइट',
   'settings.dark': 'डार्क',
@@ -970,7 +970,7 @@ const hi: Dict = {
   "settings.feedback": "फ़ीडबैक",
   'settings.shareProduct': 'ShareTexts शेयर करें',
   'settings.shareProductText': 'अपने डिवाइसों के बीच कुछ भी सीधे ब्राउज़र से भेजें।',
-  'settings.messageMaker': 'Message the maker on X',
+  'settings.messageMaker': 'X पर बनाने वाले को संदेश भेजें',
 
   // ── saved items ────────────────────────────────────
   "nav.saved": "सहेजी गई वस्तुएँ",
