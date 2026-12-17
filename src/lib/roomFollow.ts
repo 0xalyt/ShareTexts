@@ -12,9 +12,21 @@
 //   animating toward. So the follow is disengaged immediately and
 //   revealInFlight suppresses re-following until the scroll settles.
 // - At settle the geometry is re-measured honestly: a reveal that ended near
-//   the bottom resumes following, one that ended upthread does not. The
-//   timer is the cross-browser settle signal (Safari has no scrollend);
-//   900ms covers the longest smooth-scroll the browsers produce here.
+//   the bottom resumes following, one that ended upthread does not. Settle is
+//   detected by movement, never guessed by the clock: a fixed timer measures
+//   mid-animation under load and misreads the delta, which is how a genuine
+//   navigation could still be yanked back. The scroll is settled when its
+//   position has not changed across three 100ms samples (Safari has no
+//   scrollend event). A hard cap retires the watcher in pathological cases;
+//   whenever it fires, the delta check below is still the honest measure,
+//   because a no-op reveal never moves at all and settles in the first
+//   samples, while a genuine navigation only ever reads more travelled.
+// A second reveal started while the first is still travelling retires the
+// first watcher: without the generation check it would clear the in-flight
+// flag mid-animation and reopen exactly the yank window this file exists to
+// close.
+let revealGeneration = 0;
+
 export function revealTransferCard(opts: {
   scrollEl: HTMLElement | null;
   messageId: string;
@@ -38,7 +50,8 @@ export function revealTransferCard(opts: {
       opts.scrollingToEndRef.current = false;
       opts.revealInFlightRef.current = true;
       const startTop = el.scrollTop;
-      setTimeout(() => {
+      const generation = ++revealGeneration;
+      const finish = () => {
         opts.revealInFlightRef.current = false;
         const missed = opts.missedFollowRef.current;
         opts.missedFollowRef.current = false;
@@ -57,7 +70,26 @@ export function revealTransferCard(opts: {
           opts.scrollingToEndRef.current = !opts.quietMotion;
           el.scrollTo({ top: el.scrollHeight, behavior: opts.quietMotion ? 'instant' : 'smooth' });
         }
-      }, 900);
+      };
+      let lastTop = startTop;
+      let stableSamples = 0;
+      let elapsed = 0;
+      const watcher = setInterval(() => {
+        elapsed += 100;
+        if (!el.isConnected || generation !== revealGeneration) {
+          clearInterval(watcher);
+          if (generation === revealGeneration) opts.revealInFlightRef.current = false;
+          return;
+        }
+        const now = el.scrollTop;
+        if (Math.abs(now - lastTop) < 1) stableSamples += 1;
+        else stableSamples = 0;
+        lastTop = now;
+        if (stableSamples >= 3 || elapsed >= 5000) {
+          clearInterval(watcher);
+          finish();
+        }
+      }, 100);
     }
     card.scrollIntoView({ block: 'center', behavior: opts.quietMotion ? 'instant' : 'smooth' });
   });
