@@ -119,3 +119,44 @@ and pass-through-poisoned by construction. Design the state machine on
 paper for ALL interacting scenarios (racing animation, degenerate no-op
 case, mid-animation arrivals) before writing the first line, and probe
 the degenerate case FIRST — it is the one that invalidates naive designs.
+
+## Shipped copy almost named a competitor trademark (2026-12-18)
+
+**Mistake**: the iOS activation guide copy said "next to AirDrop" — a
+comparative trademark reference in shipped product copy, in all 11 locales.
+`verify-launch-branding.mjs` caught it before commit; the gate exists
+precisely for this and I had written the copy without checking the
+branding constraints first.
+**Mechanical prevention**: rule — before writing any copy that references
+another product or company, check `verify-launch-branding.mjs`'s scan list
+and the privacy/branding copy laws in `PROTOCOL.md`/AGENTS.md. Sell the
+user's own outcome ("the share sheet in every app"), never the neighbor.
+Comparative marketing is a legal surface, not a writing style choice.
+
+## Wrong-code false alarm — assertion before evidence, twice in one day (2026-12-18)
+
+**Mistake**: raised a "wrong-code feedback may be broken" alarm from a
+test artifact (playwright `fill()` never drives the segmented OtpInput,
+and the v2 join uses HTTP `/lookup`, not the socket emit I was sniffing).
+Production behavior was correct all along. Same session, same class: the
+"empty composer" scare was my test typing into a `textarea` locator when
+the composer is an `<input>`.
+**Mechanical prevention**: rule — before reporting any user-facing defect,
+reproduce it with REAL interaction primitives (real keystrokes, the actual
+network path the current implementation uses — check the code, not memory
+of older versions). Test-methodology artifacts and product bugs look
+identical from the outside; only the reproduction path separates them.
+
+## Fragment-share gate — two wrong first-draft assertions (2026-12-18)
+
+**Mistake**: writing the fragment-share gate, two of my first assertions
+encoded imaginary contracts: "re-sharing in the same tab re-ingests"
+(intake is single-shot per load by design — real carriers always open
+fresh navigations) and "reload must leave no draft" (draft restoration is
+the persistence feature; the true invariant is no duplication).
+**Mechanical prevention**: rule — when writing a new gate, read the
+implementation's OWN contracts first (the doc comments in
+`src/lib/shareTarget.ts` stated both truths plainly) and assert those —
+never assert what the test author imagined the behavior should be. A gate
+that tests imaginary contracts either fails forever or, worse, forces the
+product to regress to pass it.

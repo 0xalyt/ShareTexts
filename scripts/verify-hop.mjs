@@ -19,9 +19,18 @@ const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const SLOW = 240_000; // a cold dev server compiles the whole graph on first load
 
 let failures = 0;
+// Per-step timing: the webkit CI leg intermittently runs this walk so slowly
+// that individual steps take minutes and the walk dies at whatever locator the
+// timeout horizon happens to land on. Logging elapsed time per step turns the
+// next failure into evidence — which steps eat the budget — instead of a
+// guessing game. Instrument-the-runner beats theory when CI and local diverge.
+let stepStartedAt = Date.now();
 const ok = (cond, label, detail = '') => {
   if (!cond) failures += 1;
-  console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''}`);
+  const now = Date.now();
+  const elapsed = now - stepStartedAt;
+  stepStartedAt = now;
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${detail ? ` — ${detail}` : ''} [+${(elapsed / 1000).toFixed(1)}s]`);
   return cond;
 };
 const sink = [];

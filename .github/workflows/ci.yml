@@ -203,6 +203,14 @@ jobs:
           node scripts/start-ci-worker.mjs --restart
           BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-hop.mjs
 
+      - name: Fragment-share gate
+        # The zero-install share foundation (`#share=` ingest) IS
+        # engine-dependent — it is the iOS share-sheet path, and iOS means
+        # webkit. Runs in every matrix leg by design.
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-fragment-share.mjs
+
       - name: Composer geometry gate
         # Chromium-hardcoded by design (pixel geometry is engine-specific):
         # running it in all three matrix legs executed the identical test
