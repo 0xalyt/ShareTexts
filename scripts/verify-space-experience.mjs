@@ -111,8 +111,11 @@ try {
 
   await A.page.locator('[data-testid="space-share-copy-code"]').click();
   await A.page.waitForTimeout(500);
-  const copiedLabel = (await A.page.locator('[data-testid="space-share-copy-code"]').textContent() || '').trim();
-  ok('copy code flips to copied', /copied/i.test(copiedLabel), copiedLabel);
+  // Both labels live in the DOM (stable-width crossfading swap) — the truth
+  // is which one is visible, and visibility is aria-hidden state.
+  const copyStates = A.page.locator('[data-testid="space-share-copy-code"] .inline-grid > span');
+  const doneHidden = await copyStates.nth(1).getAttribute('aria-hidden');
+  ok('copy code flips to copied', doneHidden !== 'true', `done-state aria-hidden=${doneHidden}`);
   await A.page.keyboard.press('Escape');
   await A.page.waitForSelector('[data-testid="space-share"]', { state: 'hidden', timeout: 5000 }).catch(() => {});
 
