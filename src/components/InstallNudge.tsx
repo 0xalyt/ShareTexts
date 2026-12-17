@@ -16,6 +16,8 @@ import {
 function calm(): boolean {
   if (document.visibilityState !== 'visible') return false;
   if (!document.querySelector('[data-install-idle="true"]')) return false;
+  // One quiet offer at a time: never stack on the iOS share activation.
+  if (document.querySelector('[data-testid="ios-share-activation"]')) return false;
   for (const dialog of document.querySelectorAll('[role="dialog"], [role="listbox"], [role="menu"], dialog[open]')) {
     if (!dialog.closest('[aria-hidden="true"], [hidden], [inert]')) return false;
   }
