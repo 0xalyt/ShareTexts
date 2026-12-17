@@ -160,3 +160,19 @@ implementation's OWN contracts first (the doc comments in
 never assert what the test author imagined the behavior should be. A gate
 that tests imaginary contracts either fails forever or, worse, forces the
 product to regress to pass it.
+
+## Substring matching lies in dead-key tracing (2026-12-18)
+
+**Mistake**: copy-cutting wave 3's first recon pass reported
+`nearby.overlay.connect` and `saved.errLoad` as REFERENCED — they are not;
+they are prefixes of the live keys `nearby.overlay.connecting` and
+`saved.errLoadTitle`, and plain grep matched the prefix inside the longer
+key. Cutting on that evidence would have been fine (they were dead
+anyway), but the inverse mistake — declaring a key dead while a longer
+sibling is alive, or trusting counts either way — corrupts the analysis.
+**Mechanical prevention**: rule — dead-key verdicts require exact-quote
+matching (`['"\`]key['"\`]`), never bare substring grep, and the trace
+must cover: static t() calls, key arrays/objects, template construction
+(the live families are enumerated — `home.proof.${step}`,
+`demo.handoff.${name}`), and scripts/worker/public. A key is dead only
+when ALL four come back empty.
