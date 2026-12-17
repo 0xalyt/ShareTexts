@@ -72,6 +72,9 @@ interface QuickShareBridgeState {
   baseUrl: string | null;
   snapshot: QuickShareSnapshot | null;
   error: string | null;
+  /** When the current probe round started — the UI times its permission
+   * guidance off this instead of guessing. */
+  checkingSince: number | null;
   updatedAt: number;
 }
 
@@ -81,6 +84,7 @@ const initialState: QuickShareBridgeState = {
   baseUrl: null,
   snapshot: null,
   error: null,
+  checkingSince: null,
   updatedAt: 0,
 };
 
@@ -138,6 +142,11 @@ function loopbackInit(init: LoopbackRequestInit = {}): RequestInit {
 async function fetchWithTimeout(url: string, init: LoopbackRequestInit, timeoutMs: number) {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  const outerSignal = init.signal;
+  if (outerSignal) {
+    if (outerSignal.aborted) controller.abort();
+    else outerSignal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
   try {
     return await fetch(url, loopbackInit({ ...init, signal: controller.signal }));
   } finally {
@@ -220,18 +229,54 @@ class QuickShareBridgeClient {
     return this.initPromise;
   }
 
+  /**
+   * Race the control ports on a single endpoint. The old probe fired
+   * /v1/status and /v1/transfers at every port in parallel — ten requests at
+   * once — and while the browser's Local Network Access prompt is undecided
+   * every one of them pends, piling up loopback sockets. One request per
+   * port, losers aborted the moment a winner answers, transfers hydrated
+   * afterwards on the winning port only.
+   */
   private async probe(timeoutMs: number) {
-    const attempts = CONTROL_PORTS.map(async (port) => {
+    const shared = new AbortController();
+    const attempt = async (port: number) => {
       const baseUrl = `http://127.0.0.1:${port}`;
-      try {
-        const snapshot = await readControlSnapshot(baseUrl, timeoutMs);
-        return snapshot ? { baseUrl, snapshot } : null;
-      } catch {
-        return null;
+      const response = await fetchWithTimeout(`${baseUrl}/v1/status`, { signal: shared.signal }, timeoutMs);
+      if (!response.ok) return null;
+      const body = await response.json();
+      if (!validSnapshot({ ...body, pending: [], recent: [] })) return null;
+      return { baseUrl, status: body as QuickShareSnapshot };
+    };
+    const attempts = CONTROL_PORTS.map(port => attempt(port).catch(() => null));
+    const winner = await new Promise<{ baseUrl: string; status: QuickShareSnapshot } | null>((resolve) => {
+      let pending = attempts.length;
+      let won = false;
+      for (const attemptPromise of attempts) {
+        void attemptPromise.then((result) => {
+          pending -= 1;
+          if (!won && result) {
+            won = true;
+            shared.abort();
+            resolve(result);
+          } else if (pending === 0 && !won) {
+            resolve(null);
+          }
+        });
       }
     });
-    const settled = await Promise.all(attempts);
-    return settled.find(Boolean) ?? null;
+    if (!winner) return null;
+    try {
+      const transfersResponse = await fetchWithTimeout(`${winner.baseUrl}/v1/transfers`, {}, Math.min(timeoutMs, 8000));
+      if (!transfersResponse.ok) return null;
+      const transfers = await transfersResponse.json() as { pending?: unknown; recent?: unknown };
+      if (!Array.isArray(transfers.pending) || !Array.isArray(transfers.recent)) return null;
+      return {
+        baseUrl: winner.baseUrl,
+        snapshot: { ...winner.status, pending: transfers.pending as QuickShareTransfer[], recent: transfers.recent as QuickShareTransfer[] },
+      };
+    } catch {
+      return null;
+    }
   }
 
   private scheduleReconnect() {
@@ -251,12 +296,25 @@ class QuickShareBridgeClient {
     this.connectPromise ??= (async () => {
       const permissionBefore = await queryLoopbackPermission();
       if (interactive && permissionBefore !== 'denied' && permissionBefore !== 'unsupported') storageSet(ENABLED_KEY, '1');
-      if (permissionBefore === 'unsupported') {
-        this.setState({ phase: 'setup', permission: permissionBefore, baseUrl: null, snapshot: null, error: null });
+      // A background probe while the permission prompt is undecided is worse
+      // than useless: its fetches pend inside the browser, piling up loopback
+      // sockets behind the prompt the interactive click already raised. Only a
+      // user-initiated probe may run in the prompt state; background rounds
+      // wait for the decision and are fired again by the permission watcher.
+      if (!interactive && permissionBefore === 'prompt') {
+        this.setState({ phase: 'permission', permission: permissionBefore, checkingSince: null });
         return false;
       }
-      this.setState({ phase: 'checking', permission: permissionBefore, error: null });
-      const timeoutMs = pageIsLoopback() ? 1200 : permissionBefore === 'prompt' ? 60000 : 15000;
+      if (permissionBefore === 'denied') {
+        this.setState({ phase: 'setup', permission: permissionBefore, baseUrl: null, snapshot: null, error: null, checkingSince: null });
+        return false;
+      }
+      this.setState({ phase: 'checking', permission: permissionBefore, error: null, checkingSince: Date.now() });
+      // Even where targetAddressSpace is missing (older or non-Chromium
+      // browsers without any Local Network Access gate) the attempt is worth
+      // making: nothing else blocks loopback there, so the probe can simply
+      // succeed. The unsupported copy only shows if it fails.
+      const timeoutMs = pageIsLoopback() ? 1200 : permissionBefore === 'prompt' ? 60000 : permissionBefore === 'unsupported' ? 6000 : 15000;
       const found = await this.probe(timeoutMs);
       const permissionAfter = await queryLoopbackPermission();
       if (!found) {
@@ -266,6 +324,7 @@ class QuickShareBridgeClient {
           baseUrl: null,
           snapshot: null,
           error: null,
+          checkingSince: null,
         });
         if (permissionAfter !== 'denied') this.scheduleReconnect();
         return false;
@@ -277,6 +336,7 @@ class QuickShareBridgeClient {
         baseUrl: found.baseUrl,
         snapshot: found.snapshot,
         error: null,
+        checkingSince: null,
       });
       this.startEventLoop(found.baseUrl);
       return true;
