@@ -6,7 +6,7 @@ import { usePointerMotionIntent } from '../lib/motionIntent';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
-import { revealTransferCard, followIfAtBottom } from '../lib/roomFollow';
+import { revealTransferCard, followIfAtBottom, cancelRevealNavigation } from '../lib/roomFollow';
 import { PullToRefresh } from '../components/PullToRefresh';
 import { m, AnimatePresence } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
@@ -1655,11 +1655,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           if (el && el !== pullEl) setPullEl(el);
         }}
         onScroll={onMessagesScroll}
-        onWheel={() => { scrollingToEndRef.current = false; }}
-        onTouchStart={() => { scrollingToEndRef.current = false; }}
-        onPointerDown={() => { scrollingToEndRef.current = false; }}
+        onWheel={() => { scrollingToEndRef.current = false; cancelRevealNavigation({ revealInFlightRef, missedFollowRef }); }}
+        onTouchStart={() => { scrollingToEndRef.current = false; cancelRevealNavigation({ revealInFlightRef, missedFollowRef }); }}
+        onPointerDown={() => { scrollingToEndRef.current = false; cancelRevealNavigation({ revealInFlightRef, missedFollowRef }); }}
         onKeyDown={event => {
-          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) scrollingToEndRef.current = false;
+          if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) { scrollingToEndRef.current = false; cancelRevealNavigation({ revealInFlightRef, missedFollowRef }); }
         }}
         className="room-scroll h-full overflow-y-auto p-4 sm:p-6 relative"
       >

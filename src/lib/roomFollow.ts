@@ -12,9 +12,41 @@
 //   animating toward. So the follow is disengaged immediately and
 //   revealInFlight suppresses re-following until the scroll settles.
 // - At settle the geometry is re-measured honestly: a reveal that ended near
-//   the bottom resumes following, one that ended upthread does not. The
-//   timer is the cross-browser settle signal (Safari has no scrollend);
-//   900ms covers the longest smooth-scroll the browsers produce here.
+//   the bottom resumes following, one that ended upthread does not. Settle is
+//   detected by movement, never guessed by the clock: a fixed timer measures
+//   mid-animation under load and misreads the delta, which is how a genuine
+//   navigation could still be yanked back. The scroll is settled when its
+//   position has not changed across three 100ms samples (Safari has no
+//   scrollend event). A hard cap retires the watcher in pathological cases;
+//   whenever it fires, the delta check below is still the honest measure,
+//   because a no-op reveal never moves at all and settles in the first
+//   samples, while a genuine navigation only ever reads more travelled.
+// A second reveal started while the first is still travelling retires the
+// first watcher: without the generation check it would clear the in-flight
+// flag mid-animation and reopen exactly the yank window this file exists to
+// close.
+//
+// The reveal also RE-TARGETS: scrollIntoView animates toward the position
+// the card occupied when the animation started, and an active transfer keeps
+// shifting row heights while it streams — the CI evidence was a reveal that
+// ended 24px off centre because the layout churned under it. The reader
+// asked for the card centred, so after each settle the centre error is
+// re-measured and a residual error re-scrolls, up to four corrections. The
+// moment the reader touches the scroll themselves their input retires the
+// watcher (cancelRevealNavigation): the feature never fights the hand.
+let revealGeneration = 0;
+
+// The reader's own hand wins over every programmatic scroll, always. Wired
+// into the same user-input handlers that disengage the automatic follow.
+export function cancelRevealNavigation(refs: {
+  revealInFlightRef: { current: boolean };
+  missedFollowRef: { current: boolean };
+}): void {
+  revealGeneration += 1;
+  refs.revealInFlightRef.current = false;
+  refs.missedFollowRef.current = false;
+}
+
 export function revealTransferCard(opts: {
   scrollEl: HTMLElement | null;
   messageId: string;
@@ -38,7 +70,8 @@ export function revealTransferCard(opts: {
       opts.scrollingToEndRef.current = false;
       opts.revealInFlightRef.current = true;
       const startTop = el.scrollTop;
-      setTimeout(() => {
+      const generation = ++revealGeneration;
+      const finish = () => {
         opts.revealInFlightRef.current = false;
         const missed = opts.missedFollowRef.current;
         opts.missedFollowRef.current = false;
@@ -57,7 +90,44 @@ export function revealTransferCard(opts: {
           opts.scrollingToEndRef.current = !opts.quietMotion;
           el.scrollTo({ top: el.scrollHeight, behavior: opts.quietMotion ? 'instant' : 'smooth' });
         }
-      }, 900);
+      };
+      const centreError = () => {
+        const rr = card.getBoundingClientRect();
+        const cc = el.getBoundingClientRect();
+        return (rr.top + rr.bottom - cc.top - cc.bottom) / 2;
+      };
+      const watch = (correctionsLeft: number) => {
+        let lastTop = el.scrollTop;
+        let stableSamples = 0;
+        let elapsed = 0;
+        const watcher = setInterval(() => {
+          elapsed += 100;
+          if (!el.isConnected || generation !== revealGeneration) {
+            clearInterval(watcher);
+            if (generation === revealGeneration) opts.revealInFlightRef.current = false;
+            return;
+          }
+          const now = el.scrollTop;
+          if (Math.abs(now - lastTop) < 1) stableSamples += 1;
+          else stableSamples = 0;
+          lastTop = now;
+          if (stableSamples >= 3 || elapsed >= 5000) {
+            clearInterval(watcher);
+            // The one-shot animation aimed at where the card WAS. Streaming
+            // progress shifts the layout mid-flight, so a settle can still
+            // leave the card off-centre: correct toward it again. The slack
+            // sits inside the three-pixel centering contract, and the
+            // iteration cap — not the slack — is what bounds the pathology.
+            if (Math.abs(centreError()) > 2 && correctionsLeft > 0 && generation === revealGeneration) {
+              card.scrollIntoView({ block: 'center', behavior: opts.quietMotion ? 'instant' : 'smooth' });
+              watch(correctionsLeft - 1);
+              return;
+            }
+            finish();
+          }
+        }, 100);
+      };
+      watch(4);
     }
     card.scrollIntoView({ block: 'center', behavior: opts.quietMotion ? 'instant' : 'smooth' });
   });
