@@ -59,7 +59,7 @@ try {
       await b.getByTestId('nearby-detect-decline').click();
       const failure = a.getByTestId('nearby-failure-card');
       await failure.waitFor({ state: 'visible' });
-      assert.match((await failure.textContent()) || '', /ShareTexts is open and Nearby is on/, 'failure recovery must say exactly what to check on the other device');
+      assert.match((await failure.textContent()) || '', /open ShareTexts and turn Nearby on/, 'failure recovery must say exactly what to check on the other device');
       assert.deepEqual(joins, [0, 0], 'declining must not join');
       await delay(12_500);
       assert.equal(await a.getByTestId('nearby-fail-retry').isVisible(), true, 'recovery must not expire while the person reads it');
