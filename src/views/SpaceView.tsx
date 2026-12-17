@@ -22,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AlloSymbol } from '../components/AlloSymbol';
+import { cn } from '../lib/utils';
 import { SceneSpace } from '../components/art/Scenes';
 import { LogoTraceLoader } from '../components/LogoTraceLoader';
 import { QrArt } from '../components/qr/QrArt';
@@ -909,8 +910,14 @@ function ShareSheet({ open, spaceId, token, code, onClose }: { open: boolean; sp
               className="mt-3 w-full min-h-[44px] rounded-[12px] inline-flex items-center justify-center gap-2 text-[13px] font-medium bg-apple-ink dark:bg-white text-white dark:text-night-900 active:scale-[0.97] transition-transform"
               data-testid="space-share-copy-code"
             >
-              {copied === 'code' ? <AlloSymbol name="check" size={16} className="w-4 h-4" /> : <Copy className="w-4 h-4" aria-hidden />}
-              {copied === 'code' ? t('space.copied') : t('space.copyCode')}
+              <span className="inline-grid items-center justify-items-center">
+                <span aria-hidden={copied === 'code' || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', copied === 'code' ? 'translate-y-1 opacity-0' : 'translate-y-0 opacity-100')}>
+                  <Copy className="w-4 h-4" aria-hidden />{t('space.copyCode')}
+                </span>
+                <span aria-hidden={copied !== 'code' || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', copied === 'code' ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0')}>
+                  <AlloSymbol name="check" size={16} className="w-4 h-4" />{t('space.copied')}
+                </span>
+              </span>
             </button>
             <div className="mt-2 flex flex-wrap items-stretch gap-2">
               <button

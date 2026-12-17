@@ -602,7 +602,13 @@ export function HopSheet({
               ) : (
                 <>
                   <TactileButton variant="secondary" size="lg" className="w-full" onClick={copyLink} data-testid="hop-copy-link" disabled={busy}>
-                    {linkCopied ? t('action.copied') : t('hop.invite.copy')}
+                    {/* stable-width crossfading swap — same pattern as the send
+                        screen's copy-code feedback: both states share one grid
+                        cell so the confirmation never moves layout */}
+                    <span className="inline-grid items-center justify-items-center">
+                      <span aria-hidden={linkCopied || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', linkCopied ? 'translate-y-1 opacity-0' : 'translate-y-0 opacity-100')}>{t('hop.invite.copy')}</span>
+                      <span aria-hidden={!linkCopied || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', linkCopied ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0')}>{t('action.copied')}</span>
+                    </span>
                   </TactileButton>
                   {invite.hybrid && (
                     <TactileButton variant="secondary" size="lg" className="w-full" onClick={() => showCode(sentOverRoom, true)} loading={busy} data-testid="hop-legacy-link">
@@ -771,8 +777,14 @@ export function HopSheet({
                           </span>
                           {!mine && isText && (
                             <button type="button" onClick={() => void copy(e)} data-testid="hop-copy" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-semibold text-ember-ink hover:bg-black/[0.04] dark:text-ember dark:hover:bg-white/[0.06]">
-                              {copiedId === e.id ? <AlloSymbol name="check" size={14} /> : <Copy className="h-3.5 w-3.5" aria-hidden />}
-                              {copiedId === e.id ? t('action.copied') : t('action.copy')}
+                              <span className="inline-grid items-center justify-items-center">
+                                <span aria-hidden={copiedId === e.id || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-1.5 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', copiedId === e.id ? 'translate-y-1 opacity-0' : 'translate-y-0 opacity-100')}>
+                                  <Copy className="h-3.5 w-3.5" aria-hidden />{t('action.copy')}
+                                </span>
+                                <span aria-hidden={copiedId !== e.id || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-1.5 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', copiedId === e.id ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0')}>
+                                  <AlloSymbol name="check" size={14} />{t('action.copied')}
+                                </span>
+                              </span>
                             </button>
                           )}
                           {!mine && !isText && (
