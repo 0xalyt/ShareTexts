@@ -1572,15 +1572,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </button>
                 </div>
               )}
-              {/* Nearby is present on home, not hidden behind a menu. The
-                  same engine also supplies the expanded help/recents sheet. */}
+              {/* Nearby stays present on home, not hidden behind a menu —
+                  but below the actions: a first-time user came to send or
+                  receive, and discovery status must not tax attention
+                  before comprehension. The same engine also supplies the
+                  expanded help/recents sheet. */}
               <ShuffleHeading className="order-1 w-full justify-self-center" />
               <p className="landing-lede order-2">
                 {t('home.subtitle')}
               </p>
-              <div ref={setNearbySuggestHost} className="order-3 mt-4 w-full max-w-[480px] self-center empty:hidden" data-testid="nearby-suggest-slot" />
-              <div ref={setNearbyHomeHost} className={cn('order-3 mt-6 w-full max-w-[480px] self-center', nearbyHomeInitiallyVisible ? 'empty:min-h-[179px]' : 'empty:min-h-32')} data-testid="home-nearby-host" />
-              <div className="landing-actions order-4 grid w-full grid-cols-2 gap-3">
+              <div ref={setNearbySuggestHost} className="order-6 mt-4 w-full max-w-[480px] self-center empty:hidden" data-testid="nearby-suggest-slot" />
+              <div ref={setNearbyHomeHost} className={cn('order-6 mt-6 w-full max-w-[480px] self-center', nearbyHomeInitiallyVisible ? 'empty:min-h-[179px]' : 'empty:min-h-32')} data-testid="home-nearby-host" />
+              <div className="landing-actions order-3 grid w-full grid-cols-2 gap-3">
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain
                     immediate press feedback and the same target geometry. */}
