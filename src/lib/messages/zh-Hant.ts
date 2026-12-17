@@ -307,7 +307,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'settings.theme': '外觀',
 
   // states
-  'toast.connected': '已連線，可以傳送了。',
   'err.generic': 'ShareTexts 無法連線。請檢查網路後重試。',
   // actions
   'action.save': '儲存',
