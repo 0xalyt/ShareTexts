@@ -769,7 +769,6 @@ const en = {
   'xfer.multi': "{n} transfers in progress",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': 'A device nearby was detected',
   'nearby.overlay.connect': 'Connect to this device?',
   'nearby.overlay.yes': 'Yes',
   'nearby.overlay.more': 'Find more devices nearby',
@@ -807,8 +806,6 @@ const en = {
   "space.entryHint": "Keep text, links, and files for up to 30 days",
   'space.retention': '30 days',
   'space.joinTitle': 'Join a space',
-  'space.reopen': 'Open',
-  'space.createTitle': 'New space',
   'space.createHeading': "Create a Space",
   'space.createSub': 'A shared space for this device and the ones you invite. It closes itself.',
   'space.nameLabel': 'Name (optional)',
@@ -960,7 +957,6 @@ const en = {
   'inapp.ios': 'Tap ⋯, then Open in Safari.',
   'install.iosBody': "In Safari, tap Share, then “Add to Home Screen” and “Add”.",
   'install.manual': "Add to Home Screen",
-  'install.later': 'Not now',
   'install.never': 'Don\u2019t ask again',
 
   // ── rating — small, optional, honest ───────────────────────────────
@@ -977,7 +973,6 @@ const en = {
   // ── site footer (Docs) ──────────────────────────────────────────────
   'footer.useIt': 'Use it',
   'footer.read': 'Read',
-  'footer.terms': 'Terms',
   'footer.legal': 'Legal',
   'footer.open': 'Open ShareTexts',
   'footer.withCode': 'Share with a code',
@@ -987,7 +982,6 @@ const en = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "Saved items",
   "saved.title": "Saved items",
-  "saved.emptyTitle": "Nothing saved yet.",
   "art.fileBoxLift": "Lift the folders in the drawing",
   "saved.emptyBody": "Tap the bookmark on a message to keep it here.",
   "saved.emptyCta": "Got it",
@@ -1070,7 +1064,6 @@ const en = {
   "hop.devices.unnamed": "Other device",
   "hop.devices.add": "Link another",
   "hop.empty.title": "Nothing here yet",
-  "hop.empty.body": "Type or paste below. It will be on your other devices the next time they open ShareTexts.",
   "hop.composer.placeholder": "Text or link",
   "hop.composer.attach": "Add a file",
   "hop.send": "Send",

@@ -701,7 +701,6 @@ const ja: Dict = {
   'xfer.multi': "転送が {n} 件進行中",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': '近くにデバイスが見つかりました',
   'nearby.overlay.connect': 'このデバイスと接続しますか？',
   'nearby.overlay.yes': 'はい',
   'nearby.overlay.more': '近くの他のデバイスを探す',
@@ -736,8 +735,6 @@ const ja: Dict = {
   "space.entryHint": "テキスト、リンク、ファイルを最大30日間保管",
   'space.retention': '30日',
   'space.joinTitle': 'スペースに参加',
-  'space.reopen': '開く',
-  'space.createTitle': '新しいスペース',
   'space.createHeading': "スペースを作成",
   'space.createSub': 'このデバイスと招待したデバイスで使う共有スペース。期限が来ると自動的に閉じます。',
   'space.nameLabel': '名前（省略可）',
@@ -886,7 +883,6 @@ const ja: Dict = {
   'inapp.ios': '⋯ をタップし、Safari で開くを選びます。',
   'install.iosBody': "Safariで共有をタップし、「ホーム画面に追加」、「追加」の順に選びます。",
   'install.manual': "ホーム画面に追加",
-  'install.later': 'あとで',
   'install.never': '今後表示しない',
 
   // ── rating ──────────────────────────────────────────────────────────
@@ -903,7 +899,6 @@ const ja: Dict = {
   // ── サイトフッター（Docs）──────────────────────────────────────────
   'footer.useIt': '使う',
   'footer.read': '読む',
-  'footer.terms': '利用規約',
   'footer.legal': '法的情報',
   'footer.open': 'ShareTextsを開く',
   'footer.withCode': 'コードで共有',
@@ -949,7 +944,6 @@ const ja: Dict = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "保存した項目",
   "saved.title": "保存した項目",
-  "saved.emptyTitle": "まだ何も保存されていません。",
   "art.fileBoxLift": "イラストのフォルダを持ち上げる",
   "saved.emptyBody": "メッセージのブックマークをタップすると、ここに保存できます。",
   "saved.emptyCta": "わかりました",
@@ -1032,7 +1026,6 @@ const ja: Dict = {
   "hop.devices.unnamed": "他のデバイス",
   "hop.devices.add": "さらにリンク",
   "hop.empty.title": "まだ何もありません",
-  "hop.empty.body": "下に入力するか貼り付けてください。他のデバイスが次に ShareTexts を開いたときに届いています。",
   "hop.composer.placeholder": "テキストまたはリンク",
   "hop.composer.attach": "ファイルを追加",
   "hop.send": "送信",

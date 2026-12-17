@@ -704,7 +704,6 @@ const de: Dict = {
   'xfer.multi': "{n} Übertragungen laufen",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': 'Ein Gerät in der Nähe wurde erkannt',
   'nearby.overlay.connect': 'Mit diesem Gerät verbinden?',
   'nearby.overlay.yes': 'Ja',
   'nearby.overlay.more': 'Weitere Geräte in der Nähe finden',
@@ -739,8 +738,6 @@ const de: Dict = {
   "space.entryHint": "Texte, Links und Dateien bis zu 30 Tage aufbewahren",
   'space.retention': '30 Tage',
   'space.joinTitle': 'Einem Space beitreten',
-  'space.reopen': 'Öffnen',
-  'space.createTitle': 'Neuer Space',
   'space.createHeading': "Space erstellen",
   'space.createSub': 'Ein gemeinsamer Space für dieses Gerät und alle, die du einlädst. Er schließt sich von selbst.',
   'space.nameLabel': 'Name (optional)',
@@ -889,7 +886,6 @@ const de: Dict = {
   'inapp.ios': 'Tippe auf ⋯ und dann auf In Safari öffnen.',
   'install.iosBody': "Tippe in Safari auf Teilen, dann auf „Zum Home-Bildschirm“ und „Hinzufügen“.",
   'install.manual': "Zum Home-Bildschirm",
-  'install.later': 'Jetzt nicht',
   'install.never': 'Nicht mehr fragen',
 
   // ── Bewertung: klein, freiwillig, ehrlich ──────────────────────────
@@ -906,7 +902,6 @@ const de: Dict = {
   // ── Seitenfuß (Docs) ───────────────────────────────────────────────
   'footer.useIt': 'Benutzen',
   'footer.read': 'Lesen',
-  'footer.terms': 'Bedingungen',
   'footer.legal': 'Rechtliches',
   'footer.open': 'ShareTexts öffnen',
   'footer.withCode': 'Mit einem Code teilen',
@@ -952,7 +947,6 @@ const de: Dict = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "Gespeicherte Elemente",
   "saved.title": "Gespeicherte Elemente",
-  "saved.emptyTitle": "Noch nichts gespeichert.",
   "art.fileBoxLift": "Die Ordner in der Zeichnung anheben",
   "saved.emptyBody": "Tippe auf das Lesezeichen einer Nachricht, um sie hier zu behalten.",
   "saved.emptyCta": "Verstanden",
@@ -1035,7 +1029,6 @@ const de: Dict = {
   "hop.devices.unnamed": "Anderes Gerät",
   "hop.devices.add": "Weiteres verbinden",
   "hop.empty.title": "Noch nichts hier",
-  "hop.empty.body": "Tippe oder füge unten etwas ein. Es ist auf deinen anderen Geräten, sobald sie ShareTexts das nächste Mal öffnen.",
   "hop.composer.placeholder": "Text oder Link",
   "hop.composer.attach": "Datei hinzufügen",
   "hop.send": "Senden",

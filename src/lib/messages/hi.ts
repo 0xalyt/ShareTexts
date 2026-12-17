@@ -701,7 +701,6 @@ const hi: Dict = {
   'xfer.multi': "{n} ट्रांसफ़र चल रहे हैं",
 
   // ── nearby detection overlay (mutual confirmed auto-connect) ──────
-  'nearby.overlay.title': 'आस-पास एक डिवाइस मिला है',
   'nearby.overlay.connect': 'इस डिवाइस से कनेक्ट करें?',
   'nearby.overlay.yes': 'हाँ',
   'nearby.overlay.more': 'और डिवाइस खोजें',
@@ -736,8 +735,6 @@ const hi: Dict = {
   "space.entryHint": "टेक्स्ट, लिंक और फ़ाइलें 30 दिनों तक रखें",
   'space.retention': '30 दिन',
   'space.joinTitle': 'स्पेस में शामिल हों',
-  'space.reopen': 'खोलें',
-  'space.createTitle': 'नया स्पेस',
   'space.createHeading': "स्पेस बनाएँ",
   'space.createSub': 'इस डिवाइस और आमंत्रित डिवाइस के लिए एक साझा स्पेस। यह अपने आप बंद हो जाता है।',
   'space.nameLabel': 'नाम (वैकल्पिक)',
@@ -886,7 +883,6 @@ const hi: Dict = {
   'inapp.ios': '⋯ दबाएँ, फिर Safari में खोलें चुनें।',
   'install.iosBody': "Safari में शेयर दबाएँ, फिर “Add to Home Screen” और “Add” चुनें।",
   'install.manual': "होम स्क्रीन पर जोड़ें",
-  'install.later': 'अभी नहीं',
   'install.never': 'दोबारा न पूछें',
 
   // ── rating ──────────────────────────────────────────────────────────
@@ -903,7 +899,6 @@ const hi: Dict = {
   // ── साइट फ़ुटर (Docs) ───────────────────────────────────────────────
   'footer.useIt': 'इस्तेमाल करें',
   'footer.read': 'पढ़ें',
-  'footer.terms': 'शर्तें',
   'footer.legal': 'कानूनी जानकारी',
   'footer.open': 'ShareTexts खोलें',
   'footer.withCode': 'कोड से शेयर करें',
@@ -949,7 +944,6 @@ const hi: Dict = {
   // ── saved items ────────────────────────────────────
   "nav.saved": "सहेजी गई वस्तुएँ",
   "saved.title": "सहेजी गई वस्तुएँ",
-  "saved.emptyTitle": "अभी कुछ भी सहेजा नहीं गया।",
   "art.fileBoxLift": "चित्र में फ़ोल्डर उठाएँ",
   "saved.emptyBody": "मैसेज को यहाँ रखने के लिए उसके बुकमार्क पर टैप करें।",
   "saved.emptyCta": "समझ गया",
@@ -1032,7 +1026,6 @@ const hi: Dict = {
   "hop.devices.unnamed": "दूसरा डिवाइस",
   "hop.devices.add": "एक और जोड़ें",
   "hop.empty.title": "अभी यहाँ कुछ नहीं है",
-  "hop.empty.body": "नीचे टाइप या पेस्ट करें। अगली बार ShareTexts खोलने पर यह आपके दूसरे डिवाइस पर होगा।",
   "hop.composer.placeholder": "टेक्स्ट या लिंक",
   "hop.composer.attach": "फ़ाइल जोड़ें",
   "hop.send": "भेजें",

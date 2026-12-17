@@ -251,8 +251,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   // saved items
   'saved.title': 'Itens guardados',
   'nav.saved': 'Itens guardados',
-  'saved.emptyTitle': 'Guarde o que quer voltar a encontrar.',
-
   // composer and room
   'room.title': 'Sala',
   'picker.open': 'Escolher dispositivos',
@@ -263,8 +261,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   // states
   'toast.connected': 'Ligado. Já pode enviar.',
   'err.generic': 'Não foi possível ligar. Verifique a ligação à internet e tente novamente.',
-  'install.later': 'Agora não',
-
   // actions
   'action.save': 'Guardar',
   'action.delete': 'Eliminar',
@@ -331,7 +327,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.scan.body": "No outro dispositivo, escolha Mostrar código QR. Aponte esta câmara para ele.",
   "hop.linked": "Associado. Envie o que quiser, quando quiser.",
   "hop.devices.add": "Associar outro",
-  "hop.empty.body": "Escreva ou cole abaixo. Estará nos seus outros dispositivos da próxima vez que abrirem o ShareTexts.",
   "hop.composer.placeholder": "Texto ou ligação",
   "hop.composer.attach": "Adicionar um ficheiro",
   "hop.state.queued": "A aguardar ligação",
