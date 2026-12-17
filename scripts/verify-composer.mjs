@@ -289,6 +289,24 @@ try {
   const reveal = A.getByTestId('transfer-pill-reveal');
   const revealedName = (await reveal.getAttribute('aria-label')).replace(/^View transfer: /, '');
   await reveal.click();
+  // CI-only evidence capture: this assertion passes locally even under
+  // artificial CPU load yet fails in the CI runner, so the runner itself has
+  // to tell us what the scroll did. The trace records [time, scrollTop,
+  // remaining] whenever the position changes — a yanked reveal, a frozen
+  // scroll and an animation fight each leave a different signature.
+  await A.evaluate(() => {
+    const el = document.querySelector('.room-scroll.h-full');
+    window.__scrollTrace = [];
+    let last = -1;
+    const iv = setInterval(() => {
+      if (!el.isConnected) return clearInterval(iv);
+      if (el.scrollTop !== last) {
+        window.__scrollTrace.push([Math.round(performance.now()), Math.round(el.scrollTop), Math.round(el.scrollHeight - el.scrollTop - el.clientHeight)]);
+        last = el.scrollTop;
+      }
+    }, 100);
+    setTimeout(() => clearInterval(iv), 25000);
+  });
   // Timeout budget, not correctness budget: the 3px centering tolerance is
   // the assertion and never moves. What flakes under CI contention is the
   // WALL-CLOCK cost of the animated scroll-into-view competing with layout
@@ -304,6 +322,23 @@ try {
     return Math.abs((r.top + r.bottom - c.top - c.bottom) / 2) < 3
       && el.scrollHeight - el.scrollTop - el.clientHeight > 200;
   }, revealedName, { timeout: 20000 }).then(() => true, () => false);
+  if (!centered) {
+    const diag = await A.evaluate(name => {
+      const el = document.querySelector('.room-scroll.h-full');
+      const row = Array.from(el.querySelectorAll('[data-transfer-message]')).find(r => r.textContent.includes(name));
+      const r = row?.getBoundingClientRect(), c = el.getBoundingClientRect();
+      return {
+        scrollTop: Math.round(el.scrollTop), scrollHeight: el.scrollHeight, clientHeight: el.clientHeight,
+        remaining: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+        centerError: row ? Math.round(Math.abs((r.top + r.bottom - c.top - c.bottom) / 2) * 10) / 10 : null,
+        rowVisible: row ? (r.bottom > c.top && r.top < c.bottom) : null,
+        rowCount: el.querySelectorAll('[data-transfer-message]').length,
+        pillState: document.querySelector('[data-testid="room-transfer-pill"]')?.dataset.state ?? null,
+        trace: (window.__scrollTrace ?? []).slice(-30),
+      };
+    }, revealedName).catch(e => ({ evalError: String(e) }));
+    console.log('[scroll-diag]', JSON.stringify(diag));
+  }
   out(centered, 'Show file reveals an older row during a tall outgoing batch');
   await composer.pressSequentially('Keep the revealed file in view');
   for (let i = 0; i < 4; i++) await acceptIncomingFile(B, `scroll-${i}.bin`);
