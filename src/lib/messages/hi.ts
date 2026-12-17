@@ -1097,6 +1097,7 @@ const hi: Dict = {
   "quickshare.status.lookingForHelper": "हेल्पर खोजा जा रहा है… Start फ़ाइल खुलते ही यह यहाँ दिख जाएगा।",
   "quickshare.status.openStartFile": "अभी चालू नहीं है — निकाले गए फ़ोल्डर में Start फ़ाइल खोलें। यह कार्ड खुद कनेक्ट हो जाएगा।",
   "quickshare.androidNote.body": "Quick Share इस फ़ोन में पहले से built-in है — यहाँ कोई सेटअप नहीं चाहिए। कंप्यूटर पर शेयर करने के लिए उस कंप्यूटर पर ShareTexts खोलकर वहाँ सेटअप करें; फिर हमेशा की तरह Quick Share से शेयर करें।",
+  "quickshare.iosNote.body": "Quick Share सिर्फ़ Android के लिए है — लेकिन एक सेटअप ShareTexts को शेयर शीट में ला देता है, ताकि कोई भी ऐप सीधे यहाँ शेयर कर सके।",
 
   "quickshare.denied.body": "ShareTexts के लिए नेटवर्क एक्सेस बंद है। साइट सेटिंग खोलें (एड्रेस बार के बाईं ओर का आइकन), लोकल नेटवर्क एक्सेस की अनुमति दें, फिर फिर कोशिश करें।",
   "quickshare.unsupported.body": "यह ब्राउज़र इस कंप्यूटर के हेल्पर से कनेक्ट नहीं हो सकता। Chrome या Edge का नया वर्ज़न इस्तेमाल करें, या रूम कोड या लिंक से शेयर करें।",

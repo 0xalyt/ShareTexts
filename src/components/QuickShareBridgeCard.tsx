@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Download, Loader2, RefreshCw, Smartphone } from 'lucide-react';
+import { Check, Copy, Download, Loader2, RefreshCw, Smartphone } from 'lucide-react';
 
 import { useI18n } from '../lib/i18n';
 import { quickShareBridge } from '../lib/quickShareBridge';
 import { useQuickShareBridge } from '../lib/useQuickShareBridge';
 import { StandardSwitch } from './StandardSwitch';
 import { InlineDisclosure } from './ui/InlineDisclosure';
+import { IOS_SHARE_URL_PREFIX, isIosPlatform } from '../lib/iosShareActivation';
 
 const HELPER_DOWNLOAD = '/downloads/sharetexts-quickshare-helper.zip';
 const DOWNLOAD_STARTED_KEY = 'sharetext.quickshareBridge.downloadStarted.v1';
@@ -75,6 +76,14 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
   const Heading = `h${headingLevel}` as 'h2' | 'h3';
   const { t } = useI18n();
   const bridge = useQuickShareBridge();
+  const [shareUrlCopied, setShareUrlCopied] = useState(false);
+  const copyShareUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(IOS_SHARE_URL_PREFIX);
+      setShareUrlCopied(true);
+      window.setTimeout(() => setShareUrlCopied(false), 2000);
+    } catch { /* clipboard unavailable — the link is visible to copy by hand */ }
+  };
   const [visibilityBusy, setVisibilityBusy] = useState(false);
   const [visibilityFailed, setVisibilityFailed] = useState(false);
   const [downloadStarted, setDownloadStarted] = useState(readDownloadStarted);
@@ -82,6 +91,7 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
   const snapshot = bridge.snapshot;
   const connected = bridge.phase === 'connected' && !!snapshot;
   const onAndroid = isAndroidDevice();
+  const onIos = isIosPlatform();
 
   // While the card is open and unconnected, nudge a background probe gently:
   // the instant the helper starts, the card connects without another click.
@@ -111,14 +121,15 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
   const browserBlocked = !connected && bridge.permission === 'unsupported' && bridge.phase === 'missing';
 
   let body = t('quickshare.setup.body');
-  if (onAndroid) body = t('quickshare.androidNote.body');
+  if (onIos) body = t('quickshare.iosNote.body');
+  else if (onAndroid) body = t('quickshare.androidNote.body');
   else if (connected) body = snapshot.visible ? t('quickshare.connected.body') : t('quickshare.hidden.body');
   else if (bridge.permission === 'denied') body = t('quickshare.denied.body');
   else if (browserBlocked) body = t('quickshare.unsupported.body');
 
   // The one-line answer to "what do I do right now".
   let statusLine: string | null = null;
-  if (!connected && !onAndroid && bridge.permission !== 'denied' && !browserBlocked) {
+  if (!connected && !onAndroid && !onIos && bridge.permission !== 'denied' && !browserBlocked) {
     if (awaitingPermission || permissionIdle) statusLine = t('quickshare.status.allowPermission');
     else if (checking) statusLine = t('quickshare.status.lookingForHelper');
     else if (bridge.phase === 'missing' && downloadStarted) statusLine = t('quickshare.status.openStartFile');
@@ -163,7 +174,7 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
           </p>}
           {visibilityFailed && <p role="alert" className="mt-2 text-[13px] text-red-600 dark:text-red-300">{t('quickshare.visibilityFailed')}</p>}
 
-          {!connected && !onAndroid && <>
+          {!connected && !onAndroid && !onIos && <>
             <ol className="mt-3 flex flex-col gap-2.5">
               <StepRow index={1} state={downloadDone ? 'done' : 'active'} label={t('quickshare.step.download')}>
                 {!downloadDone && <a
@@ -210,14 +221,44 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
             </div>}
           </>}
 
-          <p className="mt-3 text-[12.5px] leading-relaxed text-apple-ink-muted dark:text-white/55">{t('quickshare.helperPrivacy')}</p>
-          <InlineDisclosure
+          {!onIos && <p className="mt-3 text-[12.5px] leading-relaxed text-apple-ink-muted dark:text-white/55">{t('quickshare.helperPrivacy')}</p>}
+          {!onIos && <InlineDisclosure
             label={t('quickshare.appleLabel')}
             testId="quickshare-apple-note-toggle"
             className="mt-1 -mx-2"
           >
             <p className="px-2 pb-1 text-[12.5px] leading-relaxed text-apple-ink-muted dark:text-white/55">{t('quickshare.appleNote')}</p>
-          </InlineDisclosure>
+          </InlineDisclosure>}
+          {onIos && (
+              <div className="mt-3">
+                <ol className="mt-2 flex flex-col gap-1.5 text-[12.5px] leading-relaxed text-apple-ink dark:text-white/85">
+                  {(['iosActivation.step1', 'iosActivation.step2', 'iosActivation.step3', 'iosActivation.step4', 'iosActivation.step5'] as const).map((key, i) => (
+                    <li key={key} className="flex gap-2">
+                      <span aria-hidden className="flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-[10px] font-semibold text-apple-ink-muted dark:bg-white/[0.08] dark:text-white/65">{i + 1}</span>
+                      <span className="min-w-0">{t(key)}</span>
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-2 flex items-center gap-2 rounded-[10px] bg-black/[0.04] px-2.5 py-1.5 dark:bg-white/[0.06]">
+                  <code className="min-w-0 flex-1 truncate text-[11.5px] text-apple-ink dark:text-white/85" data-testid="quickshare-ios-share-url">{IOS_SHARE_URL_PREFIX}</code>
+                  <button
+                    type="button"
+                    onClick={() => void copyShareUrl()}
+                    data-testid="quickshare-ios-share-copy"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-2 text-[12px] font-semibold text-ember-ink hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus dark:text-ember dark:hover:bg-white/[0.06]"
+                  >
+                    <span className="inline-grid items-center justify-items-center">
+                      <span aria-hidden={shareUrlCopied || undefined} className={shareUrlCopied ? 'col-start-1 row-start-1 flex translate-y-1 items-center gap-1.5 opacity-0 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none' : 'col-start-1 row-start-1 flex translate-y-0 items-center gap-1.5 opacity-100 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none'}>
+                        <Copy className="h-3.5 w-3.5" aria-hidden />{t('iosActivation.copyUrl')}
+                      </span>
+                      <span aria-hidden={!shareUrlCopied || undefined} className={shareUrlCopied ? 'col-start-1 row-start-1 flex translate-y-0 items-center gap-1.5 opacity-100 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none' : 'col-start-1 row-start-1 flex -translate-y-1 items-center gap-1.5 opacity-0 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none'}>
+                        <Check className="h-3.5 w-3.5" aria-hidden />{t('action.copied')}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              </div>
+          )}
         </div>
       </div>
     </section>
