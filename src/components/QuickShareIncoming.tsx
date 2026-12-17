@@ -167,8 +167,14 @@ export function QuickShareIncoming() {
   // in — a single tagged notification joins it. Both clear the moment the
   // tab is visible again or the consent is answered.
   const waitingKey = waiting && transfer ? transfer.sessionId : null;
+  const [tabHidden, setTabHidden] = useState(() => document.hidden);
   useEffect(() => {
-    if (!waitingKey || !transfer || !document.hidden) return;
+    const onChange = () => setTabHidden(document.hidden);
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
+  useEffect(() => {
+    if (!waitingKey || !transfer || !tabHidden) return;
     const title = `● ${t('quickshare.incoming.title', { name })}`;
     const previous = document.title;
     document.title = title;
@@ -192,8 +198,7 @@ export function QuickShareIncoming() {
       document.removeEventListener('visibilitychange', onVisible);
       restore();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waitingKey]);
+  }, [waitingKey, transfer, tabHidden, name, t]);
 
   return (
     <Sheet
