@@ -259,7 +259,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'settings.theme': 'Aspeto',
 
   // states
-  'toast.connected': 'Ligado. Já pode enviar.',
   'err.generic': 'Não foi possível ligar. Verifique a ligação à internet e tente novamente.',
   // actions
   'action.save': 'Guardar',
