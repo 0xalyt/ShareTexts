@@ -91,7 +91,12 @@ try {
     // auto-accept: files land without a click
     for (const file of files) {
       const row = receiver.locator('[class~="group/msg"]').filter({ has: receiver.getByText(file.name, { exact: true }) });
-      await row.getByText('Verified', { exact: true }).waitFor({ timeout: 30000 });
+      // 90s, not 30: under CI webkit starvation the relay fan-out to the
+      // second device lags far behind the first (observed: B verified all
+      // three files in seconds while C was still waiting). The data IS
+      // arriving — this is time, not correctness. If 90s ever still fails,
+      // THAT is the evidence of a real fan-out defect, not a slow runner.
+      await row.getByText('Verified', { exact: true }).waitFor({ timeout: 90000 });
       assert.equal(await row.count(), 1);
       const downloaded = receiver.waitForEvent('download');
       await row.getByTestId('transfer-download').click();
@@ -119,7 +124,7 @@ try {
     // Pairing-is-consent: no consent UI exists — wait for the transfer itself.
     await receivers[0].locator('[data-transfer-message]').filter({ hasText: 'relay-selected-only.bin' }).first().waitFor({ timeout: 30000 });
     const row = receivers[0].locator('[class~="group/msg"]').filter({ has: receivers[0].getByText(selectedFile.name, { exact: true }) });
-    await row.getByText('Verified', { exact: true }).waitFor({ timeout: 30000 });
+    await row.getByText('Verified', { exact: true }).waitFor({ timeout: 90000 });
     const downloading = receivers[0].waitForEvent('download');
     await row.getByTestId('transfer-download').click();
     const download = await downloading;
