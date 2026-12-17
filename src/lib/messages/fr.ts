@@ -47,8 +47,8 @@ const fr: Dict = {
   "batch.photos": "{count} photos",
   "batch.files": "{count} fichiers",
   "nav.changelog": "Nouveautés",
-  "shareTarget.failed": "Couldn’t open that share. Choose up to 20 files that aren’t empty, under 100 MB in total.",
-  "shareTarget.waiting": "Your shared files are waiting. Remove attachments or send this draft to make room.",
+  'shareTarget.failed': 'Impossible d’ouvrir ce partage. Choisissez jusqu’à 20 fichiers non vides, pour 100 Mo au total maximum.',
+  'shareTarget.waiting': 'Vos fichiers partagés attendent. Retirez des pièces jointes ou envoyez ce brouillon pour libérer de la place.',
   "chat.receivedFrom": "{item} De {name}.",
   "home.moreWays": "D’autres façons de partager",
   "home.proof.open.title": "Ouvrez sur les deux appareils",
@@ -160,21 +160,21 @@ const fr: Dict = {
   'nav.privacy': 'Confidentialité',
   'nav.terms': 'Conditions',
 
-  'app.backHome': 'ShareTexts, back to home',
+  'app.backHome': 'ShareTexts, retour à l’accueil',
 
-  'app.homeLabel': 'ShareTexts, home',
-
-
+  'app.homeLabel': 'ShareTexts, accueil',
 
 
-  'skeleton.room': 'Opening your room',
+
+
+  'skeleton.room': 'Ouverture de votre salon',
 
 
 
 
   'skeleton.pairing': 'Préparation',
 
-  'diag.noTransitions': 'No transitions yet.',
+  'diag.noTransitions': 'Aucune transition pour l’instant.',
   'picker.title': 'Appareils dans cette salle',
   'picker.oneDevice': '1 appareil dans cette salle',
   'picker.deviceCount': '{count} appareils dans cette salle',
@@ -272,12 +272,12 @@ const fr: Dict = {
   'send.validFor': 'Valable {t} · renouvellement automatique',
   'send.expired': 'Code expiré',
   'send.newCode': 'Nouveau code',
-  'send.offline': "Can't reach ShareTexts. Check your connection.",
-  'send.tabsLabel': "How to hand over the code",
+  'send.offline': 'Impossible de contacter ShareTexts. Vérifiez votre connexion.',
+  'send.tabsLabel': 'Comment transmettre le code',
   'send.tab.code': "Code",
   'send.tab.qr': "QR",
   'send.tab.link': "Link",
-  'send.qrCaption': "Scan this with your other device.",
+  'send.qrCaption': 'Scannez-le avec votre autre appareil.',
   'send.waiting': 'En attente de l’autre appareil…',
   'send.draftHint': "Il sera prêt quand l’autre appareil rejoindra.",
   'send.connecting': 'Connexion…',
@@ -361,7 +361,7 @@ const fr: Dict = {
   'connect.searching': 'En attente de votre autre appareil…',
   'connect.establishing': 'Appareils trouvés — connexion…',
   'connect.linked': 'Connecté',
-  'connect.linking': "Connecting…",
+  'connect.linking': 'Connexion en cours…',
   'connect.sameNetwork': 'Même réseau',
   'connect.throughShareTexts': 'Via ShareTexts',
   'connect.thisDevice': 'Cet appareil',
@@ -382,7 +382,7 @@ const fr: Dict = {
   'room.step.3': 'Connectez les deux — et vous êtes prêt à envoyer.',
   'qr.close': 'Fermer',
   'qr.display.title': 'Code QR',
-  'qr.art.label': 'QR code to join this room',
+  'qr.art.label': 'QR code pour rejoindre ce salon',
   'qr.scan.title': 'Scanner le QR code',
   'qr.scan.body': 'Pointez la caméra vers le QR code de l’autre appareil.',
   'qr.scan.loading': 'Démarrage de la caméra…',
@@ -515,7 +515,7 @@ const fr: Dict = {
   'msg.copyMessage': 'Copier le message',
   'msg.react': 'Réagir',
   'msg.reactWith': 'Réagir avec {emoji}',
-  'msg.pickReaction': 'Pick a reaction',
+  'msg.pickReaction': 'Choisir une réaction',
   'msg.removeReaction': 'Retirer la réaction {emoji}',
   'msg.enterForActions': 'Appuyez sur Entrée pour les actions du message',
   'msg.addReaction': 'Ajouter une réaction',
@@ -726,19 +726,19 @@ const fr: Dict = {
 
   // ── settings overlay ──────────────────────────────────────────────
   'settings.title': 'Réglages',
-  'settings.device': "Device",
-  'settings.deviceName': "Device name",
+  'settings.device': 'Appareil',
+  'settings.deviceName': 'Nom de l’appareil',
   'settings.themeMode': "Mode",
-  'settings.auto': "Auto",
-  'settings.reduceTransparency': "Reduce transparency",
+  'settings.auto': 'Automatique',
+  'settings.reduceTransparency': 'Réduire la transparence',
   'settings.languageAutomatic': 'Automatique (langue de l’appareil)',
   'settings.typing': 'Afficher quand j’écris',
   'settings.typingHint': 'Envoyer un petit signal « écrit… ». Le désactiver masque aussi le leur.',
-  'settings.haptics': "Haptics",
-  'settings.hapticsHint': "Vibrates for connect and error. Android only.",
-  'settings.hapticsHintIos': "This device has no vibration API.",
-  'settings.nearby': "Nearby",
-  'settings.about': "About",
+  'settings.haptics': 'Haptique',
+  'settings.hapticsHint': 'Vibre à la connexion et aux erreurs. Android uniquement.',
+  'settings.hapticsHintIos': 'Cet appareil n’a pas d’API de vibration.',
+  'settings.nearby': 'À proximité',
+  'settings.about': 'À propos',
   'settings.version': "Version",
   'settings.theme': 'Apparence',
   'settings.darkLight': 'Sombre / Clair',
@@ -973,7 +973,7 @@ const fr: Dict = {
   "settings.feedback": "Remarques",
   'settings.shareProduct': 'Partager ShareTexts',
   'settings.shareProductText': 'Envoyez ce que vous voulez d’un appareil à l’autre, directement dans votre navigateur.',
-  'settings.messageMaker': 'Message the maker on X',
+  'settings.messageMaker': 'Écrire au créateur sur X',
 
   // ── saved items ────────────────────────────────────
   "nav.saved": "Objets enregistrés",

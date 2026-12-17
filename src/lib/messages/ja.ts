@@ -47,8 +47,8 @@ const ja: Dict = {
   "batch.photos": "写真{count}枚",
   "batch.files": "ファイル{count}個",
   "nav.changelog": "新着情報",
-  "shareTarget.failed": "Couldn’t open that share. Choose up to 20 files that aren’t empty, under 100 MB in total.",
-  "shareTarget.waiting": "Your shared files are waiting. Remove attachments or send this draft to make room.",
+  'shareTarget.failed': 'その共有を開けませんでした。空でないファイルを合計100 MB未満で20個まで選んでください。',
+  'shareTarget.waiting': '共有されたファイルが待機しています。添付を削除するか、この下書きを送信して空きを作ってください。',
   "chat.receivedFrom": "{item} 送信元：{name}。",
   "home.moreWays": "ほかの共有方法",
   "home.proof.open.title": "両方のデバイスで開く",
@@ -160,21 +160,21 @@ const ja: Dict = {
   'nav.privacy': 'プライバシー',
   'nav.terms': '利用規約',
 
-  'app.backHome': 'ShareTexts, back to home',
+  'app.backHome': 'ShareTexts、ホームに戻る',
 
-  'app.homeLabel': 'ShareTexts, home',
-
-
+  'app.homeLabel': 'ShareTexts、ホーム',
 
 
-  'skeleton.room': 'Opening your room',
+
+
+  'skeleton.room': 'ルームを開いています',
 
 
 
 
   'skeleton.pairing': '',
 
-  'diag.noTransitions': 'No transitions yet.',
+  'diag.noTransitions': 'まだ遷移はありません。',
   'picker.title': 'このルームのデバイス',
   'picker.oneDevice': 'このルームに 1 台のデバイス',
   'picker.deviceCount': 'このルームに {count} 台のデバイス',
@@ -272,12 +272,12 @@ const ja: Dict = {
   'send.validFor': '残り {t} · 自動更新',
   'send.expired': 'コードの期限切れ',
   'send.newCode': '新しいコード',
-  'send.offline': "Can't reach ShareTexts. Check your connection.",
-  'send.tabsLabel': "How to hand over the code",
-  'send.tab.code': "Code",
+  'send.offline': 'ShareTextsに接続できません。接続を確認してください。',
+  'send.tabsLabel': 'コードの受け渡し方法',
+  'send.tab.code': 'コード',
   'send.tab.qr': "QR",
-  'send.tab.link': "Link",
-  'send.qrCaption': "Scan this with your other device.",
+  'send.tab.link': 'リンク',
+  'send.qrCaption': 'もう一方の端末でスキャンしてください。',
   'send.waiting': 'もう一方の端末を待っています…',
   'send.draftHint': "もう一方のデバイスが参加すると準備できます。",
   'send.connecting': '接続しています…',
@@ -361,7 +361,7 @@ const ja: Dict = {
   'connect.searching': 'もう一方のデバイスを待っています…',
   'connect.establishing': 'デバイスが見つかりました — 接続中…',
   'connect.linked': '接続しました',
-  'connect.linking': "Connecting…",
+  'connect.linking': '接続中…',
   'connect.sameNetwork': '同じネットワーク',
   'connect.throughShareTexts': 'ShareTexts 経由',
   'connect.thisDevice': 'このデバイス',
@@ -382,7 +382,7 @@ const ja: Dict = {
   'room.step.3': '両方つながったら、すぐ送れます。',
   'qr.close': '閉じる',
   'qr.display.title': 'QRコード',
-  'qr.art.label': 'QR code to join this room',
+  'qr.art.label': 'このルームに参加するQRコード',
   'qr.scan.title': 'QRコードをスキャン',
   'qr.scan.body': '相手のデバイスの QRコードにカメラを向けてください。',
   'qr.scan.loading': 'カメラを起動しています…',
@@ -515,7 +515,7 @@ const ja: Dict = {
   'msg.copyMessage': 'メッセージをコピー',
   'msg.react': 'リアクション',
   'msg.reactWith': '{emoji} でリアクション',
-  'msg.pickReaction': 'Pick a reaction',
+  'msg.pickReaction': 'リアクションを選択',
   'msg.removeReaction': '{emoji} のリアクションを削除',
   'msg.enterForActions': 'Enter でメッセージの操作を開きます',
   'msg.addReaction': 'リアクションを追加',
@@ -723,20 +723,20 @@ const ja: Dict = {
 
   // ── settings overlay ──────────────────────────────────────────────
   'settings.title': '設定',
-  'settings.device': "Device",
-  'settings.deviceName': "Device name",
-  'settings.themeMode': "Mode",
-  'settings.auto': "Auto",
-  'settings.reduceTransparency': "Reduce transparency",
+  'settings.device': 'デバイス',
+  'settings.deviceName': 'デバイス名',
+  'settings.themeMode': 'モード',
+  'settings.auto': '自動',
+  'settings.reduceTransparency': '透明度を下げる',
   'settings.languageAutomatic': '自動（端末の言語）',
   'settings.typing': '入力中を表示',
   'settings.typingHint': '小さな「入力中…」を送ります。オフにすると相手の表示も消えます。',
-  'settings.haptics': "Haptics",
-  'settings.hapticsHint': "Vibrates for connect and error. Android only.",
-  'settings.hapticsHintIos': "This device has no vibration API.",
-  'settings.nearby': "Nearby",
-  'settings.about': "About",
-  'settings.version': "Version",
+  'settings.haptics': '触覚フィードバック',
+  'settings.hapticsHint': '接続時とエラー時に振動します。Androidのみ。',
+  'settings.hapticsHintIos': 'このデバイスには振動APIがありません。',
+  'settings.nearby': '近く',
+  'settings.about': '概要',
+  'settings.version': 'バージョン',
   'settings.theme': '外観',
   'settings.darkLight': 'ダーク / ライト',
   'settings.dark': 'ダーク',
@@ -970,7 +970,7 @@ const ja: Dict = {
   "settings.feedback": "フィードバック",
   'settings.shareProduct': 'ShareTextsを共有',
   'settings.shareProductText': 'ブラウザーから直接、自分のデバイス間で何でも送れます。',
-  'settings.messageMaker': 'Message the maker on X',
+  'settings.messageMaker': 'Xで開発者にメッセージ',
 
   // ── saved items ────────────────────────────────────
   "nav.saved": "保存した項目",

@@ -47,8 +47,8 @@ const zh: Dict = {
   "batch.photos": "{count}张照片",
   "batch.files": "{count}个文件",
   "nav.changelog": "最新动态",
-  "shareTarget.failed": "Couldn’t open that share. Choose up to 20 files that aren’t empty, under 100 MB in total.",
-  "shareTarget.waiting": "Your shared files are waiting. Remove attachments or send this draft to make room.",
+  'shareTarget.failed': '无法打开该分享。请选择不超过 20 个非空文件，总大小不超过 100 MB。',
+  'shareTarget.waiting': '你分享的文件正在等待。删除附件或发送此草稿以腾出空间。',
   "chat.receivedFrom": "{item} 来自{name}。",
   "home.moreWays": "更多分享方式",
   "home.proof.open.title": "在两台设备上打开",
@@ -160,21 +160,21 @@ const zh: Dict = {
   'nav.privacy': '隐私',
   'nav.terms': '条款',
 
-  'app.backHome': 'ShareTexts, back to home',
+  'app.backHome': 'ShareTexts，返回首页',
 
-  'app.homeLabel': 'ShareTexts, home',
-
-
+  'app.homeLabel': 'ShareTexts，首页',
 
 
-  'skeleton.room': 'Opening your room',
+
+
+  'skeleton.room': '正在打开你的房间',
 
 
 
 
   'skeleton.pairing': '',
 
-  'diag.noTransitions': 'No transitions yet.',
+  'diag.noTransitions': '还没有状态变化。',
   'picker.title': '此房间中的设备',
   'picker.oneDevice': '此房间中有 1 台设备',
   'picker.deviceCount': '此房间中有 {count} 台设备',
@@ -272,12 +272,12 @@ const zh: Dict = {
   'send.validFor': '剩余 {t} · 自动更新',
   'send.expired': '代码已过期',
   'send.newCode': '新代码',
-  'send.offline': "Can't reach ShareTexts. Check your connection.",
-  'send.tabsLabel': "How to hand over the code",
-  'send.tab.code': "Code",
+  'send.offline': '无法连接 ShareTexts。请检查网络连接。',
+  'send.tabsLabel': '如何传递代码',
+  'send.tab.code': '代码',
   'send.tab.qr': "QR",
-  'send.tab.link': "Link",
-  'send.qrCaption': "Scan this with your other device.",
+  'send.tab.link': '链接',
+  'send.qrCaption': '用另一台设备扫描。',
   'send.waiting': '等待另一台设备…',
   'send.draftHint': "另一台设备加入后就会准备好。",
   'send.connecting': '正在连接…',
@@ -361,7 +361,7 @@ const zh: Dict = {
   'connect.searching': '正在等待你的另一台设备…',
   'connect.establishing': '已找到设备 — 正在连接…',
   'connect.linked': '已连接',
-  'connect.linking': "Connecting…",
+  'connect.linking': '连接中…',
   'connect.sameNetwork': '同一网络',
   'connect.throughShareTexts': '经由 ShareTexts',
   'connect.thisDevice': '此设备',
@@ -382,7 +382,7 @@ const zh: Dict = {
   'room.step.3': '两台都连上，就可以发送了。',
   'qr.close': '关闭',
   'qr.display.title': '二维码',
-  'qr.art.label': 'QR code to join this room',
+  'qr.art.label': '加入此房间的二维码',
   'qr.scan.title': '扫描二维码',
   'qr.scan.body': '将相机对准另一台设备上的二维码。',
   'qr.scan.loading': '正在启动相机…',
@@ -515,7 +515,7 @@ const zh: Dict = {
   'msg.copyMessage': '复制消息',
   'msg.react': '回应',
   'msg.reactWith': '用 {emoji} 回应',
-  'msg.pickReaction': 'Pick a reaction',
+  'msg.pickReaction': '选择表情回应',
   'msg.removeReaction': '取消 {emoji} 回应',
   'msg.enterForActions': '按 Enter 打开消息操作',
   'msg.addReaction': '添加回应',
@@ -723,20 +723,20 @@ const zh: Dict = {
 
   // ── settings overlay ──────────────────────────────────────────────
   'settings.title': '设置',
-  'settings.device': "Device",
-  'settings.deviceName': "Device name",
-  'settings.themeMode': "Mode",
-  'settings.auto': "Auto",
-  'settings.reduceTransparency': "Reduce transparency",
+  'settings.device': '设备',
+  'settings.deviceName': '设备名称',
+  'settings.themeMode': '模式',
+  'settings.auto': '自动',
+  'settings.reduceTransparency': '降低透明度',
   'settings.languageAutomatic': '自动（设备语言）',
   'settings.typing': '显示我正在输入',
   'settings.typingHint': '发送一个很小的“正在输入…”提示。关闭后对方的提示也不再显示。',
-  'settings.haptics': "Haptics",
-  'settings.hapticsHint': "Vibrates for connect and error. Android only.",
-  'settings.hapticsHintIos': "This device has no vibration API.",
-  'settings.nearby': "Nearby",
-  'settings.about': "About",
-  'settings.version': "Version",
+  'settings.haptics': '触感反馈',
+  'settings.hapticsHint': '连接和出错时振动。仅限 Android。',
+  'settings.hapticsHintIos': '此设备没有振动 API。',
+  'settings.nearby': '附近',
+  'settings.about': '关于',
+  'settings.version': '版本',
   'settings.theme': '外观',
   'settings.darkLight': '深色 / 浅色',
   'settings.dark': '深色',
@@ -970,7 +970,7 @@ const zh: Dict = {
   "settings.feedback": "反馈",
   'settings.shareProduct': '分享 ShareTexts',
   'settings.shareProductText': '直接在浏览器中，在你的设备之间传送任何内容。',
-  'settings.messageMaker': 'Message the maker on X',
+  'settings.messageMaker': '在 X 上给开发者留言',
 
   // ── saved items ────────────────────────────────────
   "nav.saved": "收藏项",
