@@ -54,7 +54,10 @@ try {
   const page4 = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
   await gotoPage(page4, `${BASE}/#share=${encodeURIComponent(plain)}`, { waitUntil: 'domcontentloaded' });
   await page4.getByTestId('send-draft-input').waitFor({ timeout: 30000 });
-  await page4.reload({ waitUntil: 'domcontentloaded' });
+  // reload() hits the firefox COOP/juggler navigation-loss that gotoPage
+  // already tolerates — route the reload through the same workaround by
+  // navigating to the current (stripped) URL.
+  await gotoPage(page4, page4.url(), { waitUntil: 'domcontentloaded' });
   await page4.waitForTimeout(2500);
   // The draft is allowed back — restoring an in-progress draft is the
   // persistence feature, not a re-fired share. The invariant is that the
