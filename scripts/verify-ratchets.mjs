@@ -20,6 +20,7 @@
  * red. Run: node scripts/verify-ratchets.mjs
  */
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 let failures = 0;
 const out = (ok, label, detail = '') => {
@@ -31,11 +32,18 @@ const out = (ok, label, detail = '') => {
 const GOD_FILE_CEILINGS = {
   'src/lib/webrtc.ts': 3414,
   'src/lib/session/messageEngine.ts': 2928,
-  'src/views/SingleScreenApp.tsx': 2865,
-  'src/views/ChatView.tsx': 2304,
+  'src/views/SingleScreenApp.tsx': 2855,
+  'src/views/ChatView.tsx': 2304,)
   'src/lib/SessionContext.tsx': 2158,
   'src/components/MessageCard.tsx': 1931,
+  'src/views/SpaceView.tsx': 1541,
 };
+
+// Any src file NOT listed above may still never exceed the smallest god-file
+// ceiling — otherwise the ratchet only guards yesterday's god-files while a
+// new one grows next door. Renaming a file does not escape this net: the cap
+// applies to every .ts/.tsx in src/ regardless of name.
+const GLOBAL_FILE_CAP = 1541;
 
 for (const [file, ceiling] of Object.entries(GOD_FILE_CEILINGS)) {
   const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
@@ -60,9 +68,20 @@ function walk(dir) {
   return out;
 }
 
+{
+  const srcRoot = fileURLToPath(new URL('../src', import.meta.url));
+  for (const file of walk(srcRoot)) {
+    const rel = file.replace(/^.*?[\\/]src[\\/]/, 'src/').replaceAll('\\', '/');
+    if (rel in GOD_FILE_CEILINGS) continue;
+    const text = readFileSync(file, 'utf8');
+    const lines = text.split('\n').length - (text.endsWith('\n') ? 1 : 0);
+    out(lines <= GLOBAL_FILE_CAP, `${rel} within the global per-file cap`, `${lines}/${GLOBAL_FILE_CAP}`);
+  }
+}
+
 const countPattern = (re) => {
   let total = 0;
-  for (const file of walk(new URL('../src', import.meta.url).pathname)) {
+  for (const file of walk(fileURLToPath(new URL('../src', import.meta.url)))) {
     const text = readFileSync(file, 'utf8');
     total += (text.match(re) || []).length;
   }

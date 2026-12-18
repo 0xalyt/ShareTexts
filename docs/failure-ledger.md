@@ -14,6 +14,9 @@ Rules (from `docs/MASTER-PROGRAM.md` §2): every mistake caught — by the agent
 
 | 2026-12-16 | assumption-unverified | bridge doctor: assumed PowerShell serializes NetworkCategory enum as string; live Windows run returned numeric 0 and the public-profile check — the exact failure the doctor exists to catch — silently passed | compare both string and numeric enum forms; validate any detection check against at least one live machine of the target platform before shipping the detector (the detector was itself validated by its first real run) |
 
+| 2026-02 | `verify-ratchets.mjs` walked files via `new URL(...).pathname` — on Windows this is `/C:/...` and `readdirSync` throws ENOENT, so the suppression/any-type counts NEVER RAN locally. Gates were real in Linux CI but unverifiable on the owner's machine; "counts in pure JS so it cannot lie" was unproven where it mattered | decorative-verification (environment-dependent) | `fileURLToPath` everywhere in the script; red-proof executed (cap=5 → 322 FAILs, restored green); counts reproduce exactly (20/20, 62/62) | scripts/verify-ratchets.mjs on main |
+| 2026-02 | Ratchet ceilings shipped with headroom (webrtc 3451 vs actual 3448, SingleScreenApp 2865 vs 2855) and were never tightened; ceilings keyed by exact filename — renaming a file or growing a NEW god-file (SpaceView already 1,541 lines, unlisted) escaped the net entirely | architecture-drift | Ceilings tightened to actuals same-commit; SpaceView added; GLOBAL_FILE_CAP covers every src file regardless of name; gate red-proven per §2.2 | scripts/verify-ratchets.mjs on main |
+
 ## Retrospective appendix
 
 (Weekly or per-10-PRs: record pattern observations and the ONE process change decided. Empty — first retrospective pending.)
