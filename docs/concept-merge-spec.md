@@ -75,3 +75,19 @@ The send screen's hand-over surface gains the nearby-devices list as the first o
 - Behavioral: pairing regression gate (first-transfer suite 12/12), nearby connect path verified two-browser
 - Gates: lint, verify:deadcode, verify:bundle (entry budget is knife-edge ~196.5/197KB — removal helps), build, claims
 - Copy changes: all locales, humanizer pass, branding scan
+
+---
+
+## Stage 3 implementation blueprint (execution-ready)
+
+**Architecture law**: `NearbyDevices` IS the discovery engine — one keepMounted instance owns all network presence (SingleScreenApp.tsx:2792 comment). Never instantiate a second copy (double network presence). The correct integration is a portal host from the same instance.
+
+**Pieces**:
+1. `NearbyDevices` gains a `sendHost?: HTMLElement | null` prop. When present and `panelMode`-appropriate, it portals a compact nearby section into the send screen: device rows (reuse `NearbyDeviceCard` or a compact variant) each with Connect wired to the existing `handleInvite`. Copy: heading `picker.nearby` family + a fallback line "or share the code below" — all 11 locales.
+2. `SingleScreenApp` places the host div inside the `sending` panel ABOVE the code card (zero-effort first), captures it with a `useState<HTMLDivElement|null>` ref exactly like `nearbyHomeHost`/`nearbySuggestHost`.
+3. Connect outcome: `handleInvite` already drives the same room transition as code pairing (verify: the nearby-connect path on home ends in the connected room — the invite acceptance creates the room session). No new state machine; the send screen unmounts naturally when the room opens. The draft/staged content must survive — same carry-over law as code pairing (verified existing behavior in audit).
+4. Visibility rules: the section renders only when devices are actually present (never an empty noise section); when absent, the code card stands alone exactly as today — no layout shift when a device appears mid-composition (host div reserves nothing when empty; appearing rows push the code card down — acceptable because the event is meaningful, but consider `layout` animation for smoothness per interruptible-motion law).
+5. Copy truth: the send screen subtitle (mode-aware since PR #249) gains the nearby variant: when devices present, the lead instruction becomes "Tap your device below — or share the code." Measure entry-bundle cost: NearbyDevices is already in the lazy graph; the send screen is lazy too — portal host wiring should cost near-zero entry bytes. VERIFY with verify:bundle.
+6. Receive side (same stage or fast follow): incoming nearby invitations already surface via the suggestion strip on home — verify whether they appear while the user is on the receive screen; if not, the same portal approach applies.
+
+**Gates to run**: full pre-push browser gate (first-transfer especially — it exercises the send screen heavily), verify:bundle, two-browser live verification screenshots: send screen WITH nearby rows, tap Connect → room opens with draft intact.
