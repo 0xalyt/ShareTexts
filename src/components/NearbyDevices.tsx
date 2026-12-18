@@ -172,10 +172,13 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   inRoomRef.current = inRoom;
   // Rendezvous stays open until a partner actually arrives: the waiting room
   // the send screen creates is still looking for its peer, so presence must
-  // not withdraw when the room is created — only when the peer does.
-  const partnerPresent = !!(session.partnerConnected || session.partnerConnecting);
-  const partnerPresentRef = useRef(partnerPresent);
-  partnerPresentRef.current = partnerPresent;
+  // not withdraw when the room is created — only when the peer does. The
+  // canonical room-connection projection owns this truth: 'idle' is roomless,
+  // 'waiting-first-join' is exactly a room still looking for its first peer —
+  // everything else means the rendezvous already happened (or ended).
+  const rendezvousOpen = roomConnection.state === 'idle' || roomConnection.state === 'waiting-first-join';
+  const rendezvousOpenRef = useRef(rendezvousOpen);
+  rendezvousOpenRef.current = rendezvousOpen;
   const [overlayMode, setOverlayMode] = useState<'detected' | 'incoming'>('detected');
   const [overlayBusy, setOverlayBusy] = useState(false);
   /* A device that is simply VISIBLE, shown as a line in the page rather than
@@ -232,7 +235,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
      effect below attaches immediately afterwards, so writing the deadline
      here prevents a hidden first attach followed by a corrective second one. */
   useLayoutEffect(() => {
-    if (partnerPresent) return;
+    if (!rendezvousOpen) return;
     if (idle) {
       if (ensureAutomaticVisibility()) {
         setPresenceHiddenState(false);
@@ -250,7 +253,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       setPresenceHiddenState(false);
       setVisitTick(Date.now());
     }
-  }, [idle, partnerPresent]);
+  }, [idle, rendezvousOpen]);
   useEffect(() => {
     if (presenceHidden) return;
     const tick = setInterval(() => {
@@ -291,13 +294,13 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     // Both transports speak presence now — the socket.io server has the
     // in-process pool and the Cloudflare worker has the Lobby DO.
     const socket = getSocket();
-    if (!partnerPresent) {
+    if (rendezvousOpen) {
       nearbyPresence.attach(socket, session.deviceName);
     } else {
       nearbyPresence.stop(socket);
     }
     return () => nearbyPresence.stop(socket);
-  }, [partnerPresent, session.deviceName, presenceHidden]);
+  }, [rendezvousOpen, session.deviceName, presenceHidden]);
 
   // Subscribe once; presence updates arrive over the existing socket.
   useEffect(() => nearbyPresence.subscribe((list, selfToken) => {
@@ -461,7 +464,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     // device already connected (the race when BOTH sides tap Yes at once, or
     // a redelivered invite from a churned socket) must NOT pop an overlay on
     // top of an active room — and must not be accepted.
-    if (inRoomRef.current && partnerPresentRef.current) {
+    if (inRoomRef.current && !rendezvousOpenRef.current) {
       nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
@@ -665,7 +668,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
-    const waitingRoom = inRoom && !partnerPresent;
+    const waitingRoom = inRoom && rendezvousOpen;
     if ((inRoom && !waitingRoom) || phaseRef.current.kind === 'connecting') return;
     const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
     phaseRef.current = { kind: 'connecting', device };
@@ -716,7 +719,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       setFailedDevice({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
-  }, [abandonSession, createSession, inRoom, isLandingPreview, partnerPresent, session, t]);
+  }, [abandonSession, createSession, inRoom, isLandingPreview, rendezvousOpen, session, t]);
   const answerInviteRef = useRef(answerInvite);
   answerInviteRef.current = answerInvite;
 
