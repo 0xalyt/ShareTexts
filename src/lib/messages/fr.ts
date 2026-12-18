@@ -262,6 +262,8 @@ const fr: Dict = {
   'create.title': 'Connectez votre autre appareil.',
   'send.title': 'Envoyer',
   'send.subtitle': 'Ouvrez ShareTexts sur l’autre appareil et touchez Recevoir.',
+  'send.subtitleQr': 'Le scan ouvre la salle de lui-même — rien à taper.',
+  'send.subtitleLink': 'Envoyez le lien comme vous voulez — il ouvre la salle de lui-même.',
   'link.dead': 'Ce lien n’est plus actif. Demandez-en un nouveau.',
   'link.unreachable': 'Impossible de joindre la salle. Vérifiez votre connexion, puis réessayez.',
   'link.tryCode': 'Utiliser le code à six chiffres',

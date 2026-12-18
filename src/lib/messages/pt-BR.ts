@@ -262,6 +262,8 @@ const pt: Dict = {
   'create.title': 'Conecte seu outro dispositivo.',
   'send.title': 'Enviar',
   'send.subtitle': 'Abra o ShareTexts no outro aparelho e toque em Receber.',
+  'send.subtitleQr': 'A leitura abre a sala sozinha — nada para digitar.',
+  'send.subtitleLink': 'Envie o link como preferir — ele abre a sala sozinho.',
   'link.dead': 'Este link não está mais ativo. Peça um novo.',
   'link.unreachable': 'Não foi possível alcançar a sala. Verifique sua conexão e tente de novo.',
   'link.tryCode': 'Usar o código de seis dígitos',

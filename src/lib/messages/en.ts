@@ -309,6 +309,8 @@ const en = {
   'create.title': 'Connect your other device.',
   'send.title': "Send",
   'send.subtitle': "Open ShareTexts on your other device and tap Receive.",
+  'send.subtitleQr': 'The scan opens the room by itself — nothing to type.',
+  'send.subtitleLink': 'Send the link any way you like — it opens the room by itself.',
   'link.dead': 'That link isn’t active anymore. Ask for a fresh one.',
   'link.unreachable': 'Couldn\'t reach the room. Check your connection, then try again.',
   'link.tryCode': 'Try the six-digit code',
