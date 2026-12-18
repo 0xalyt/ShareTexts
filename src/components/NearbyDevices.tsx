@@ -953,7 +953,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
         <span aria-hidden className="text-apple-ink-muted dark:text-white/50">›</span>
       </button>
     )}
-    <p className="text-[13px] leading-snug text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
+    <p className="text-[13px] leading-snug tabular-nums text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
       {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
     </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}

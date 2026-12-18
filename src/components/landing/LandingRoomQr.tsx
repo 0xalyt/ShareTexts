@@ -9,7 +9,7 @@ export function LandingRoomQr({ url, registered, tileRef }: { url: string; regis
   return (
     <div className="landing-room-qr" data-testid="landing-room-qr" data-registered={registered}>
       <Suspense fallback={<span className="landing-room-qr-placeholder" />}>
-        <div ref={tileRef} className="landing-room-qr-art">{url ? <QrArt value={url} size={88} logo={false} label={t('home.scanPhone')} /> : <span className="landing-room-qr-placeholder" />}</div>
+        <div ref={tileRef} className="landing-room-qr-art">{url ? <QrArt value={url} size={132} logo={false} label={t('home.scanPhone')} /> : <span className="landing-room-qr-placeholder" />}</div>
       </Suspense>
       <span>{t('home.scanPhone')}</span>
     </div>
