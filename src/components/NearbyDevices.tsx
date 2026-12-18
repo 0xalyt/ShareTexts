@@ -134,7 +134,7 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, onOpenQuickShare, pickerHeader }: {
+export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, pickerHeader }: {
   homeHost?: HTMLElement | null;
   suggestHost?: HTMLElement | null;
   expanded?: boolean;
@@ -143,7 +143,6 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   onPairingStart?: () => void;
   onUseCode: () => void;
   onRecovery: () => void;
-  onOpenQuickShare?: () => void;
   pickerHeader?: React.ReactNode;
 }) {
   const { getSocket } = useRoomRuntime();
@@ -835,7 +834,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     </section>
   );
 
-  const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 px-4 py-3 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
+  const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 px-4 py-3 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[148px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">
       <button type="button" data-testid="home-nearby" onClick={onOpen}
         className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left text-[16px] font-medium text-apple-ink focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">
@@ -846,20 +845,29 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
         onChange={changeVisibility} />
     </div>
     {!expanded && online && waiting && !presenceHidden && <p className="text-[13px] font-medium text-apple-ink dark:text-white/85">{searchExpired ? t('nearby.searchingHint') : t('nearby.hint')}</p>}
-    {!expanded && online && waiting && !presenceHidden && onOpenQuickShare && (
-      <button type="button" onClick={onOpenQuickShare} data-testid="home-nearby-quickshare"
-        className="press mt-1 flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-[5px] text-left transition-colors hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-offset-2 dark:hover:bg-white/[0.06]">
-        <Smartphone className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/70" aria-hidden />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13.5px] font-medium text-apple-ink dark:text-white">{t('quickshare.title')}</span>
-          <span className="block truncate text-[12.5px] text-apple-ink-muted dark:text-white/60">{t('quickshare.rowHint')}</span>
+    {/* Scanning state: the radar occupies the row a device will take, so the
+        card stays height-stable when discovery lands — and the reserved space
+        reads as active searching instead of dead air. Same state language as
+        the expanded panel. */}
+    {!expanded && online && waiting && !presenceHidden ? (
+      <div className="mt-1 flex min-h-11 items-center gap-3 rounded-xl px-3 py-[5px]" data-testid="home-nearby-scanning">
+        <span className="relative flex h-8 w-8 shrink-0 items-center justify-center" aria-hidden>
+          <span className="absolute inset-0 rounded-full border border-ember/15 dark:border-azure-400/15" />
+          {!searchExpired && <>
+            <span className="absolute inset-0 rounded-full border border-ember/35 dark:border-azure-400/35 st-radar-ping" />
+            <span className="absolute inset-0 rounded-full border border-ember/35 dark:border-azure-400/35 st-radar-ping [animation-delay:1.5s]" />
+          </>}
+          <Search className="relative h-3.5 w-3.5 text-apple-ink dark:text-white" strokeWidth={2.4} />
         </span>
-        <span aria-hidden className="text-apple-ink-muted dark:text-white/50">›</span>
-      </button>
+        <span className="min-w-0 flex-1 text-[13px] leading-snug text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
+          {t('nearby.visibleFor', { time: countdown })} · {devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}
+        </span>
+      </div>
+    ) : (
+      <p className="text-[13px] leading-snug text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
+        {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
+      </p>
     )}
-    <p className="text-[13px] leading-snug text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
-      {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
-    </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}
     {!expanded && online && deviceGrid}
     {!expanded && waiting && !presenceHidden && searchExpired && <button type="button" onClick={onOpen} className="mt-1 min-h-11 text-[13px] font-medium text-apple-ink underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 dark:text-white">{t('nearby.nothingFound')}</button>}
