@@ -222,9 +222,18 @@ function ErrorFallback({ onReset }: { onReset: () => void }) {
         <div className="w-[76px] h-[76px] rounded-[24px] bg-white dark:bg-surface-dark border border-apple-divider/70 dark:border-white/[0.08] shadow-[0_12px_40px_-12px_rgba(0,0,0,0.18)] flex items-center justify-center mb-7">
           <ShareTextsLogo size={36} motion="connecting" className="opacity-90" />
         </div>
-        <h2 className="st-display text-[34px] text-apple-ink dark:text-white mb-2.5">Something went wrong</h2>
+        {/* Offline honesty: the most common crash on a phone is a lazy chunk
+            failing to load because the connection dropped — and for that
+            case "the error is on our side" is a lie. When the browser says
+            there is no network, say what actually happened. Static English
+            either way: this screen must never depend on a broken tree. */}
+        <h2 className="st-display text-[34px] text-apple-ink dark:text-white mb-2.5">
+          {typeof navigator !== 'undefined' && !navigator.onLine ? 'You\u2019re offline' : 'Something went wrong'}
+        </h2>
         <p className="text-[16px] text-apple-ink-muted dark:text-white/60 max-w-sm mb-8 leading-relaxed">
-          ShareTexts couldn't load properly. Your data is safe — nothing was lost.
+          {typeof navigator !== 'undefined' && !navigator.onLine
+            ? 'The connection dropped while loading. Your data is safe — reconnect and try again.'
+            : 'ShareTexts couldn\'t load properly. Your data is safe — nothing was lost.'}
         </p>
         <TactileButton onClick={onReset} variant="primary" size="lg">Return to ShareTexts</TactileButton>
         <div className="mt-5 flex items-center gap-5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65">
@@ -236,7 +245,9 @@ function ErrorFallback({ onReset }: { onReset: () => void }) {
         </div>
       </main>
       <footer className="shrink-0 pb-6 text-center text-[12px] font-medium text-apple-ink-muted dark:text-white/30">
-        If this keeps happening, the error is on our side — it usually clears with a retry.
+        {typeof navigator !== 'undefined' && !navigator.onLine
+          ? 'A retry once you are back online clears this.'
+          : 'If this keeps happening, the error is on our side — it usually clears with a retry.'}
       </footer>
     </div>
   );
