@@ -55,7 +55,9 @@ Merge direction: the card shows only what helps a decision:
 - The toggle stays (it's the privacy control).
 
 ### Stage 3 — Unify rendezvous inside the pairing flow
-The send screen's hand-over surface (currently code/QR/link modes) gains the nearby-devices list as the first option: "Nearby — [device rows], or share a code below." One surface, zero-effort first, fallback present. The receive screen similarly surfaces incoming nearby invitations. This is the structural heart of the merge — the room's two rendezvous methods stop being separate apps-within-the-app.
+RECON EVIDENCE (verified with two live browsers): with a nearby device present on the network, the send screen shows ONLY code/QR/link — zero mention of the discoverable device. The user is instructed "tap Receive" on a path they never needed, while the one-tap nearby connect sits invisible on a different surface. This is the structural heart of the merge gap: the two flows never acknowledge each other at the moment of intent.
+
+The send screen's hand-over surface gains the nearby-devices list as the first option: nearby device rows with one-tap Connect, then the code/QR/link card as the fallback below. Copy becomes truth-per-state: "Linux PC is nearby — or share the code." Infrastructure exists: `NearbyDevices` already supports picker embedding (`pickerHeader` variant, `t('picker.nearby')` copy). Key surgery points: embedding the picker variant in the send surface, wiring nearby-connect completion to the same room transition as code pairing, keeping the code card as honest fallback, all locales. The receive screen similarly surfaces incoming nearby invitations.
 
 ### Stage 4 — Converge the two flow orders
 - Compose-first (today's Send path): after staging content, the rendezvous surface is already focused (stage 3 makes this natural).
