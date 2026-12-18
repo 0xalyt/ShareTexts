@@ -275,7 +275,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: audit-${{ matrix.browsers }}
-          path: audit/
+          # workerd's live persistence churns under the zip: sqlite-shm/wal
+          # files vanish mid-archive and the upload step crashes with ENOENT,
+          # failing jobs whose tests all passed. The evidence is the logs and
+          # screenshots, not the database internals.
+          path: |
+            audit/
+            !audit/**/persist-*/**
           if-no-files-found: ignore
 
       - name: Layout / accessibility audit
