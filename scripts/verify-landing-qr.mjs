@@ -177,6 +177,48 @@ try {
   console.log('PASS Send during held create_room ack reuses the preview and reaches waiting');
   await closeScenario(sender, receiver);
 
+  // Regression gate for the mint-wipe race (production bug, fixed 2026-12-18):
+  // the registration completion must never erase the eager-minted link secret.
+  // Reproduces the exact production condition, deterministically, on any host:
+  // the ack is held until the mint resolves, then released in the v1 shape the
+  // production worker actually answers with (no credentialVersion — verified
+  // against the live site 2026-12-18: the deployed worker predates the v2
+  // echo). The v1 fallback leaves the create result without a link secret —
+  // the exact input that wiped the eager mint before the fix.
+  const racy = await device();
+  let releaseRacyAck;
+  let racyCreateId;
+  await racy.context().routeWebSocket(url => url.searchParams.has('room'), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.event === 'create_room') racyCreateId = frame.id;
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type === 'ack' && frame.id === racyCreateId && frame.ok) {
+        releaseRacyAck = () => {
+          const v1shape = { ...frame, secret: frame.secret ?? 'V1FALLBACKSECRETV1FALLBACKSE', credentialVersion: undefined, memberKeys: undefined };
+          socket.send(JSON.stringify(v1shape));
+        };
+      } else socket.send(raw);
+    });
+  });
+  await racy.goto(base);
+  await racy.getByTestId('landing-room-qr').locator('svg').waitFor();
+  const mintedUrl = await decode(racy);
+  assert.match(mintedUrl, /#\S+/, 'the eager mint carries the enrolment fragment');
+  await waitForCount(() => releaseRacyAck ? 1 : 0, 1, 'registration ack held past the mint');
+  releaseRacyAck();
+  await registered(racy);
+  await racy.waitForTimeout(300);
+  assert.ok(await racy.getByTestId('landing-room-qr').locator('svg').isVisible(), 'the art survives registration completing after the mint');
+  const afterUrl = await decode(racy);
+  assert.equal(afterUrl, mintedUrl, 'the decoded URL is identical before and after registration completes');
+  console.log('PASS registration completing after the mint never wipes the scan plate (race regression)');
+  await closeScenario(racy);
+
   const dropper = await device();
   await dropper.goto(base);
   await dropper.getByTestId('landing-room-qr').waitFor();
