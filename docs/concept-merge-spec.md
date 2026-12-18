@@ -45,6 +45,9 @@ Rationale: same destination, same copy, same screen = pure noise (Hick's law —
 
 Guard: verify Quick Share setup completion rate isn't harmed — the sheet is still reachable from the accordion AND from the Android-contextual surfaces. If the Nearby row was the primary discovery path, stage 1b re-introduces setup as a contextual card ONLY for Android users who haven't completed setup, never for anyone else.
 
+### Stage 1b finding — the suggestion strip / device row duplication
+A discovered device renders in BOTH the suggestion strip (orange, prominent, aria-live) and the card's device grid simultaneously. Investigation verdict: the strip is deliberate documented design ("the row it points at is right there; the strip only saves the person from having to work out which row to press") — it is the attention-direction moment, aria-live polite because it is the only unsolicited arrival. Not noise to remove. Refinement candidate (marginal): suppress the duplicate grid row for the device while its strip is showing, reveal on dismiss/connect. Deferred — low value, some risk.
+
 ### Stage 2 — Quiet the home Nearby card
 The card currently broadcasts: title, visibility toggle, searching hint, quickshare row, countdown "Visible on this network for 9:25 · Looking for nearby devices…", device grid, "Can't see your device?" — status noise before the user has any intent.
 
