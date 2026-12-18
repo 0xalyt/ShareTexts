@@ -1909,12 +1909,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {panelMode === 'sending' && (
             <Suspense key="sending" fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
             <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
-                {/* Nearby rows portal in here from the single discovery
-                    engine: while this room still waits for its peer, a device
-                    already found on the network is the zero-effort first
-                    option — above the code card, which stays as the honest
-                    fallback. Empty when nothing is nearby: the host reserves
-                    no space and the code card stands exactly as it always has. */}
+                {/* Nearby rows portal here from the single discovery engine —
+                    zero-effort first, the code card the honest fallback below.
+                    Empty host reserves nothing; the card stands as it always has. */}
                 <div ref={setNearbySendHost} className="mx-auto mb-5 w-full max-w-[420px]" data-testid="send-nearby-host" />
                 <SendScreen
                   secret={pairingSeedFor(session) ?? ''}
