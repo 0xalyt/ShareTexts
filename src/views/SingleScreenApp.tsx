@@ -1585,8 +1585,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <p className="landing-lede order-2">
                 {t('home.subtitle')}
               </p>
-              <div ref={setNearbySuggestHost} className="order-6 mt-4 w-full max-w-[480px] self-center empty:hidden" data-testid="nearby-suggest-slot" />
-              <div ref={setNearbyHomeHost} className={cn('order-6 mt-6 w-full max-w-[480px] self-center', nearbyHomeInitiallyVisible ? 'empty:min-h-[179px]' : 'empty:min-h-32')} data-testid="home-nearby-host" />
               <div className="landing-actions order-3 grid w-full grid-cols-2 gap-3">
                 {/* One tactile family, with Send as the filled primary and
                     Receive as its quieter surface companion. Both retain
@@ -1621,13 +1619,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   business outranks a product demo, and on a phone the film
                   is exactly what pushed "pick up where you left off" past
                   the bottom edge of the first viewport. */}
+              {/* DOM order matches visual order — keyboard tabbing follows the DOM. */}
+              <div ref={setNearbySuggestHost} className="order-6 mt-4 w-full max-w-[480px] self-center empty:hidden" data-testid="nearby-suggest-slot" />
+              <div ref={setNearbyHomeHost} className={cn('order-6 mt-6 w-full max-w-[480px] self-center', nearbyHomeInitiallyVisible ? 'empty:min-h-[179px]' : 'empty:min-h-32')} data-testid="home-nearby-host" />
               <div className="landing-hero-film st-hide-landscape order-7 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
-              {/* Credibility in the wordmark manner: the real transport
-                  stack as quiet marks, after the film, never competing with
-                  the actions. It links to the docs where every mark is
-                  spelled out with its RFC. */}
+              {/* Credibility in the wordmark manner: the real transport stack as
+                  quiet marks, linking to the docs where every mark is spelled out. */}
               <Suspense fallback={<div className="st-hide-landscape order-8 min-h-[44px] w-full max-w-[480px] self-center" aria-hidden />}>
                 <TransportStrip className="st-hide-landscape order-8 w-full max-w-[480px] self-center" />
               </Suspense>

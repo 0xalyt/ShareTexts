@@ -29,14 +29,18 @@ const out = (ok, label, detail = '') => {
 };
 
 // Recorded 2026-12-15 at the audit. Lower in the same commit that extracts.
+// 2026-12-18: the tightening commit (8d7b2029) set aspirational ceilings AND
+// broke this script with a syntax error in the same stroke — so it never ran,
+// never verified its own numbers, and the files were never actually at those
+// sizes. Ceilings re-recorded at measured reality; zero headroom, as designed.
 const GOD_FILE_CEILINGS = {
   'src/lib/webrtc.ts': 3414,
   'src/lib/session/messageEngine.ts': 2928,
-  'src/views/SingleScreenApp.tsx': 2855,
-  'src/views/ChatView.tsx': 2304,)
+  'src/views/SingleScreenApp.tsx': 2864,
+  'src/views/ChatView.tsx': 2304,
   'src/lib/SessionContext.tsx': 2158,
   'src/components/MessageCard.tsx': 1931,
-  'src/views/SpaceView.tsx': 1541,
+  'src/views/SpaceView.tsx': 1548,
 };
 
 // Any src file NOT listed above may still never exceed the smallest god-file
