@@ -14,12 +14,15 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | ask-emil | https://github.com/emilkowalski/skills — `skills/ask-emil` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | ask-sonner | https://github.com/emilkowalski/skills — `skills/ask-sonner` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | brand | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill — `.claude/skills/brand` | MIT | `2de1134dc4d1cfe112934611ae5803ae17a1bd7e` |
+| build-design-system | https://github.com/arla6ka/design.how — `skills/build-design-system` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
 | break-ui | https://github.com/emilkowalski/skills — `skills/break-ui` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | choreograph | https://github.com/emilkowalski/skills — `skills/choreograph` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
+| component-docs | https://github.com/arla6ka/design.how — `skills/component-docs` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
 | code-review | https://github.com/getsentry/skills — `skills/code-review` | Apache-2.0 | `a582c51ee29d0f35e6ac321340796f77d43da733` |
 | vercel-composition-patterns | https://github.com/vercel-labs/agent-skills — `skills/composition-patterns` | MIT (README declaration; no LICENSE file) | `5a37a6329fbad3666c3207392a6a7c0110e92efb` |
 | design | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill — `.claude/skills/design` | MIT | `2de1134dc4d1cfe112934611ae5803ae17a1bd7e` |
 | design-system | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill — `.claude/skills/design-system` | MIT | `2de1134dc4d1cfe112934611ae5803ae17a1bd7e` |
+| design-system-boss | https://github.com/arla6ka/design.how — `skills/design-system-boss` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
 | diagram-design | https://github.com/cathrynlavery/diagram-design — `skills/diagram-design` | MIT | `d74d8c2d0c78a9e1efd43137f6a9a51182a8b5f0` |
 | dimensional-drawing | https://github.com/enesozturk/dimensional-drawing — `skills/dimensional-drawing` | MIT | `5c457437c8c83524308aad3b7443e81adcc13153` |
 | dimensional-drawing-motion | https://github.com/enesozturk/dimensional-drawing — `skills/dimensional-drawing-motion` | MIT | `5c457437c8c83524308aad3b7443e81adcc13153` |
@@ -38,11 +41,16 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | improve-animations | https://github.com/emilkowalski/skills — `skills/improve-animations` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | landing-page-design | https://github.com/elayadesign/ai-design-skills — `skills/landing-page-design` | MIT | `456d9e0d3e2d84c748bb143c6ca3d90c45e16213` |
 | learn-taste | https://github.com/emilkowalski/skills — `skills/learn-taste` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
+| make-font | https://github.com/arla6ka/design.how — `skills/make-font` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
+| make-logo | https://github.com/arla6ka/design.how — `skills/make-logo` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
+| make-motion | https://github.com/arla6ka/design.how — `skills/make-motion` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
+| migrate-design-system | https://github.com/arla6ka/design.how — `skills/migrate-design-system` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
 | make-interfaces-feel-better | https://github.com/jakubkrehel/make-interfaces-feel-better — `skills/make-interfaces-feel-better` | MIT | `6d9f2f1df10e8ce2ae1708598a73b0506fb98794` |
 | pick-ui-library | https://github.com/emilkowalski/skills — `skills/pick-ui-library` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
 | ponytail | https://github.com/DietrichGebert/ponytail — `skills/ponytail` | MIT | `96608e078b2d5ea607c5c3b8b5a54d1c1fba6846` |
 | ponytail-review | https://github.com/DietrichGebert/ponytail — `skills/ponytail-review` | MIT | `96608e078b2d5ea607c5c3b8b5a54d1c1fba6846` |
 | prototype | https://github.com/emilkowalski/skills — `skills/prototype` | MIT | `64eb3deb9a5fbfa041faf783e0bc3fd635872e9c` |
+| ui-review | https://github.com/arla6ka/design.how — `skills/ui-review` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
 | vercel-react-best-practices | https://github.com/vercel-labs/agent-skills — `skills/react-best-practices` | MIT (README declaration; no LICENSE file) | `5a37a6329fbad3666c3207392a6a7c0110e92efb` |
 | vercel-react-view-transitions | https://github.com/vercel-labs/agent-skills — `skills/react-view-transitions` | MIT (README declaration; no LICENSE file) | `5a37a6329fbad3666c3207392a6a7c0110e92efb` |
 | reanimate | https://github.com/NiazMorshed2007/reanimate — `skills/reanimate` | MIT | `3f7a55a2986a84ca2173e86ee9127eefe31d046d` |
@@ -56,6 +64,7 @@ SHAs identify the upstream clones reviewed; retained existing skills are not cla
 | systematic-debugging | https://github.com/obra/superpowers — `skills/systematic-debugging` | MIT | `22f0b463e7a5e579904dd6211a520321035526f7` |
 | design-taste-frontend | https://github.com/Leonxlnx/taste-skill — `skills/taste-skill` | MIT | `f6b76575f949707b4e3c37cd86cb44b0b98643e8` |
 | test-driven-development | https://github.com/obra/superpowers — `skills/test-driven-development` | MIT | `22f0b463e7a5e579904dd6211a520321035526f7` |
+| token-mapping | https://github.com/arla6ka/design.how — `skills/token-mapping` | MIT | `1ce5304466db2ba47a7a7524603e86df77c702bd` |
 | to-spec | https://github.com/mattpocock/skills — `skills/engineering/to-spec` | MIT | `abeeaf95660ba9e8b7c753eb38f441ca707a8823` |
 | ui-styling | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill — `.claude/skills/ui-styling` | MIT | `2de1134dc4d1cfe112934611ae5803ae17a1bd7e` |
 | ui-ux-pro-max | https://github.com/nextlevelbuilder/ui-ux-pro-max-skill — `.claude/skills/ui-ux-pro-max` | MIT | `2de1134dc4d1cfe112934611ae5803ae17a1bd7e` |
