@@ -378,7 +378,11 @@ export function SendScreen({
       <h1 className="shrink-0 text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
         {t('send.title')}
       </h1>
-      <p className="st-task-intro">{t('send.subtitle')}</p>
+      {/* The instruction follows the hand-over mode: typing the code is the
+          only path that needs the Receive screen — a scan or a shared link
+          opens the room by itself, and saying "tap Receive" there sends the
+          other person down a path they never needed. */}
+      <p className="st-task-intro">{t(segment === 'qr' ? 'send.subtitleQr' : segment === 'link' ? 'send.subtitleLink' : 'send.subtitle')}</p>
       <div className="st-send-methods">
 
       {isCreating && !secret ? (

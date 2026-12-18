@@ -262,6 +262,8 @@ const zh: Dict = {
   'create.title': '连接你的另一台设备。',
   'send.title': '发送',
   'send.subtitle': '在另一台设备上打开 ShareTexts，点接收。',
+  'send.subtitleQr': '扫码即自动进入房间——无需输入。',
+  'send.subtitleLink': '用任何方式发出链接——它自己会打开房间。',
   'link.dead': '此链接已失效，请让对方发一个新的。',
   'link.unreachable': '无法连接到房间。请检查网络后重试。',
   'link.tryCode': '改用六位数代码',

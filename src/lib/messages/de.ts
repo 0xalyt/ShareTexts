@@ -262,6 +262,8 @@ const de: Dict = {
   'create.title': 'Verbinde dein anderes Gerät.',
   'send.title': 'Senden',
   'send.subtitle': 'Öffne ShareTexts auf dem anderen Gerät und tippe auf Empfangen.',
+  'send.subtitleQr': 'Der Scan öffnet den Raum von selbst — nichts einzutippen.',
+  'send.subtitleLink': 'Schick den Link, wie du willst — er öffnet den Raum von selbst.',
   'link.dead': 'Dieser Link ist nicht mehr aktiv. Bitte um einen neuen.',
   'link.unreachable': 'Der Raum war nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.',
   'link.tryCode': 'Den sechsstelligen Code verwenden',

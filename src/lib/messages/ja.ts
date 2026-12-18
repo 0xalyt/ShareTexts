@@ -262,6 +262,8 @@ const ja: Dict = {
   'create.title': 'もう一方のデバイスを接続しましょう。',
   'send.title': '送信',
   'send.subtitle': 'もう一方の端末で ShareTexts を開き、受信をタップします。',
+  'send.subtitleQr': 'スキャンするだけで部屋が開きます — 入力は不要です。',
+  'send.subtitleLink': 'リンクはどの方法で送っても構いません — それだけで部屋が開きます。',
   'link.dead': 'このリンクは無効になりました。新しいリンクを依頼してください。',
   'link.unreachable': 'ルームに接続できませんでした。接続を確認して、もう一度お試しください。',
   'link.tryCode': '6桁のコードを使う',
