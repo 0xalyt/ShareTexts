@@ -11,7 +11,7 @@ import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { nearbyPresence, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
-import { ensureAutomaticVisibility, isPresenceHidden, setPresenceHidden, visibleUntil } from '../lib/nearbyVisibility';
+import { ensureAutomaticVisibility, isPresenceHidden, isPresenceOptedOut, isPresenceVisible, setPresenceHidden, startVisibleFor, visibleUntil } from '../lib/nearbyVisibility';
 import { getRecentDevices, recordRecentDevice, forgetRecentDevice, lastSeenParts } from '../lib/pairing';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
@@ -170,6 +170,15 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   autoOnRef.current = autoOn;
   const inRoomRef = useRef(inRoom);
   inRoomRef.current = inRoom;
+  // Rendezvous stays open until a partner actually arrives: the waiting room
+  // the send screen creates is still looking for its peer, so presence must
+  // not withdraw when the room is created — only when the peer does. The
+  // canonical room-connection projection owns this truth: 'idle' is roomless,
+  // 'waiting-first-join' is exactly a room still looking for its first peer —
+  // everything else means the rendezvous already happened (or ended).
+  const rendezvousOpen = roomConnection.state === 'idle' || roomConnection.state === 'waiting-first-join';
+  const rendezvousOpenRef = useRef(rendezvousOpen);
+  rendezvousOpenRef.current = rendezvousOpen;
   const [overlayMode, setOverlayMode] = useState<'detected' | 'incoming'>('detected');
   const [overlayBusy, setOverlayBusy] = useState(false);
   /* A device that is simply VISIBLE, shown as a line in the page rather than
@@ -226,12 +235,25 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
      effect below attaches immediately afterwards, so writing the deadline
      here prevents a hidden first attach followed by a corrective second one. */
   useLayoutEffect(() => {
-    if (!idle) return;
-    if (ensureAutomaticVisibility()) {
+    if (!rendezvousOpen) return;
+    if (idle) {
+      if (ensureAutomaticVisibility()) {
+        setPresenceHiddenState(false);
+        setVisitTick(Date.now());
+      }
+      return;
+    }
+    // Entering the waiting send screen is an EXPLICIT rendezvous gesture —
+    // stronger than merely opening the app — so it opens visibility even for
+    // a tab that arrived here directly (share-sheet / fragment deep links),
+    // where the passive once-per-visit window never ran. An explicit Nearby
+    // opt-out always wins; an already-open window is left untouched.
+    if (!isPresenceOptedOut() && !isPresenceVisible()) {
+      startVisibleFor();
       setPresenceHiddenState(false);
       setVisitTick(Date.now());
     }
-  }, [idle]);
+  }, [idle, rendezvousOpen]);
   useEffect(() => {
     if (presenceHidden) return;
     const tick = setInterval(() => {
@@ -263,19 +285,22 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   }, []);
 
   /* --- presence lifecycle --------------------------------------------- */
-  // Attach only while the landing page is truly idle (roomless). Any state
-  // that seats us in a room (create/join/nearby flow itself) withdraws us.
+  // Attach while rendezvous is open — roomless, OR waiting in a room that
+  // has no partner yet. The send screen creates its room up front and then
+  // waits; withdrawing presence at creation made that screen invisible to
+  // nearby devices at the exact moment discovery matters most. Withdrawal
+  // happens when the peer arrives, because then rendezvous is over.
   useEffect(() => {
     // Both transports speak presence now — the socket.io server has the
     // in-process pool and the Cloudflare worker has the Lobby DO.
     const socket = getSocket();
-    if (idle) {
+    if (rendezvousOpen) {
       nearbyPresence.attach(socket, session.deviceName);
     } else {
       nearbyPresence.stop(socket);
     }
     return () => nearbyPresence.stop(socket);
-  }, [idle, session.deviceName, presenceHidden]);
+  }, [rendezvousOpen, session.deviceName, presenceHidden]);
 
   // Subscribe once; presence updates arrive over the existing socket.
   useEffect(() => nearbyPresence.subscribe((list, selfToken) => {
@@ -439,7 +464,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     // device already connected (the race when BOTH sides tap Yes at once, or
     // a redelivered invite from a churned socket) must NOT pop an overlay on
     // top of an active room — and must not be accepted.
-    if (inRoomRef.current) {
+    if (inRoomRef.current && !rendezvousOpenRef.current) {
       nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
@@ -643,26 +668,41 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
       return;
     }
-    if (inRoom || phaseRef.current.kind === 'connecting') return;
+    const waitingRoom = inRoom && rendezvousOpen;
+    if ((inRoom && !waitingRoom) || phaseRef.current.kind === 'connecting') return;
     const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
     phaseRef.current = { kind: 'connecting', device };
     try {
-      // The invitee creates the room (it holds the secret), then hands the
-      // inviter the credentials through the server relay. The inviter runs
-      // the ordinary join_with_link — the standard, already-secure path.
-      if (isLandingPreview) abandonSession();
-      const { roomId, secret, linkSecret } = await createSession();
+      // The invitee holds the room and hands the inviter the credentials
+      // through the server relay; the inviter runs the ordinary
+      // join_with_link — the standard, already-secure path. When a waiting
+      // room already exists — the send screen creates one up front and waits
+      // in it — the invite CONVERGES into that room instead of creating a
+      // second one: nearby discovery becomes a zero-code way into the very
+      // room the code would have opened, and anything already prepared there
+      // survives untouched. Otherwise the invitee creates a fresh room.
+      const converged = !!(waitingRoom && session.roomId && session.secret);
+      let creds: { roomId: string; secret: string; linkSecret?: string };
+      if (converged) {
+        creds = { roomId: session.roomId!, secret: session.secret!, linkSecret: session.linkSecret };
+      } else {
+        if (isLandingPreview) abandonSession();
+        creds = await createSession();
+      }
+      const { roomId, secret, linkSecret } = creds;
       // v2 rooms: the wire field carries the enrolment ticket, never the
       // content secret — the joiner's ack delivers contentSecret over the
       // authenticated channel instead (docs/paul-room-v2.md:49).
       const answered = await nearbyPresence.answerInvite(inv.from, true, { roomId, secret: linkSecret ?? secret }, inv.nonce);
       if (answered === false) {
         // A definite refusal means the server consumed/expired the pairing
-        // offer BEFORE relaying these credentials. Leaving the fresh room
-        // open would strand the invitee in a room nobody can join. Ambiguity
-        // (undefined) is different: the answer may have landed, so the room
-        // stays alive and the ordinary connection state tells the truth.
-        abandonSession();
+        // offer BEFORE relaying these credentials. Leaving a FRESH room open
+        // would strand the invitee in a room nobody can join — but a converged
+        // waiting room predates the invite and still has its code/QR/link
+        // paths open, so it must survive with its prepared content intact.
+        // Ambiguity (undefined) is different: the answer may have landed, so
+        // the room stays alive either way and connection state tells the truth.
+        if (!converged) abandonSession();
         setOverlayTarget(null);
         setOverlayBusy(false);
         setFailedDevice(device);
@@ -679,7 +719,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       setFailedDevice({ id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model });
       setPhase({ kind: 'error', text: t('err.connectFailed') });
     }
-  }, [abandonSession, createSession, inRoom, isLandingPreview, t]);
+  }, [abandonSession, createSession, inRoom, isLandingPreview, rendezvousOpen, session, t]);
   const answerInviteRef = useRef(answerInvite);
   answerInviteRef.current = answerInvite;
 
@@ -752,9 +792,29 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   // holds a stay room, the detection overlay says so with the ∞ badge.
   const stayBadgeForOverlay = !!session.lastStayRoom;
 
+  /* The consent overlay is NOT section content: it is the answer surface for
+     incoming invitations, and it portals to document.body — independent of
+     where this component sits. It must escape the in-room null-return below,
+     because the waiting send screen is exactly where a nearby invite deserves
+     an answer now: discovery no longer withdraws while the room waits for its
+     peer, so the invite that arrives there must be able to ask its question. */
+  const overlayNode = (
+    <NearbyDetectOverlay
+      mode={overlayMode}
+      device={overlayTarget}
+      expiresAt={overlayTarget?.expiresAt}
+      busy={overlayBusy || phase.kind === 'inviting'}
+      stayBadge={stayBadgeForOverlay}
+      onConnect={() => { if (overlayTarget) void handleOverlayConnect(overlayTarget); }}
+      onCancel={closeOverlay}
+      onDecline={declineOverlay}
+      onFindMore={closeOverlay}
+    />
+  );
+
   // The section hides while seated in a room; the connecting phase keeps it
   // mounted so the status line stays honest until the room takes over.
-  if (!idle || phase.kind === 'connecting') return null;
+  if (!idle || phase.kind === 'connecting') return overlayNode;
 
   const lastSeenLabel = (ts: number) => {
     const { unit, n } = lastSeenParts(ts);
@@ -1025,17 +1085,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       )}
 
       {/* Incoming requests use the same image-led card as discovery. */}
-      <NearbyDetectOverlay
-        mode={overlayMode}
-        device={overlayTarget}
-        expiresAt={overlayTarget?.expiresAt}
-        busy={overlayBusy || phase.kind === 'inviting'}
-        stayBadge={stayBadgeForOverlay}
-        onConnect={() => { if (overlayTarget) void handleOverlayConnect(overlayTarget); }}
-        onCancel={closeOverlay}
-        onDecline={declineOverlay}
-        onFindMore={closeOverlay}
-      />
+      {overlayNode}
     </div>
   );
 }
