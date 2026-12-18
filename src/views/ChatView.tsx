@@ -383,6 +383,16 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     }
     return map;
   }, [attachments]);
+  /* Previews that failed to decode. `image/*` typing is a claim, not a
+     guarantee: HEIC from a phone, an unsupported video codec, a corrupted
+     file, or a non-image that slipped past the picker's accept filter all
+     type as media but never decode — and an <img> that cannot decode paints
+     the browser's broken-image glyph, the classic tell of an unhandled
+     error. A failed preview falls back to the honest file tile instead. */
+  const [brokenPreviews, setBrokenPreviews] = useState<ReadonlySet<string>>(new Set());
+  const markPreviewBroken = useCallback((id: string) => {
+    setBrokenPreviews(prev => prev.has(id) ? prev : new Set(prev).add(id));
+  }, []);
   useEffect(() => {
     return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
   }, [previewUrls]);
@@ -1968,18 +1978,18 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                           data-testid="staged-attachment"
                           className="relative shrink-0"
                         >
-                          {a.type === 'video' && a.file && previewUrls.has(a.id) ? (
+                          {a.type === 'video' && a.file && previewUrls.has(a.id) && !brokenPreviews.has(a.id) ? (
                             <div className="relative w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] overflow-hidden bg-black border border-apple-divider dark:border-apple-tile-3 shadow-sm">
-                              <video src={previewUrls.get(a.id)} muted playsInline preload="metadata" className="w-full h-full object-cover" />
+                              <video src={previewUrls.get(a.id)} muted playsInline preload="metadata" className="w-full h-full object-cover" onError={() => markPreviewBroken(a.id)} />
                               <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
                                 <span className="w-6 h-6 rounded-full bg-black/60 flex items-center justify-center">
                                   <Play className="w-3 h-3 text-white ml-0.5" />
                                 </span>
                               </span>
                             </div>
-                          ) : a.type === 'image' && a.file && previewUrls.has(a.id) ? (
+                          ) : a.type === 'image' && a.file && previewUrls.has(a.id) && !brokenPreviews.has(a.id) ? (
                             <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] overflow-hidden bg-apple-canvas dark:bg-black border border-apple-divider dark:border-apple-tile-3 shadow-sm">
-                              <img src={previewUrls.get(a.id)!} alt={a.name} draggable={false} className="w-full h-full object-cover" />
+                              <img src={previewUrls.get(a.id)!} alt={a.name} draggable={false} className="w-full h-full object-cover" onError={() => markPreviewBroken(a.id)} />
                             </div>
                           ) : (
                             <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] bg-apple-parchment dark:bg-surface-dark-2 border border-apple-divider dark:border-apple-tile-3 flex flex-col items-center justify-center gap-0.5 p-1.5">
