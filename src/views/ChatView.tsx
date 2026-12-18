@@ -20,13 +20,13 @@ import { OfflineBanner } from '../components/AnnouncementBar';
 // lucide icons under the local names this file already uses (all icons are
 // lucide since Phase 3; the shared app default supplies strokeWidth 1.5).
 import {
-  X as X, Plus, Copy, Check, Play, CircleAlert as AlertCircle,
+  X as X, Plus, Copy, Check, CircleAlert as AlertCircle,
   ChevronDown, ArrowUp, ShieldCheck, Pencil,
   ArrowLeftRight as ArrowRightLeft, Info,
   RefreshCw, Link as Link2, FileText, Download,
 } from 'lucide-react';
 import { ClipboardPaste } from 'lucide-react';
-import { FileTypeIcon } from '../components/FileTypeIcon';
+import { StagedAttachmentStrip } from '../components/composer/StagedAttachmentStrip';
 import { isInternalDragActive, onDragSessionReset } from '../lib/dragOut';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { DisconnectGlyph } from '../components/TransferIcons';
@@ -371,21 +371,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const folderBuildRunningRef = useRef(false);
   useEffect(() => { folderJobRef.current = folderJob; }, [folderJob]);
   useEffect(() => () => { folderJobRef.current?.controller?.abort(); }, []);
-  // Object URLs for staged image previews, keyed by attachment id; revoked
-  // when the set changes (or on unmount) so we never leak blob URLs.
-  const previewUrls = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const a of attachments) {
-      // Images preview as a thumbnail; videos get a metadata frame (the
-      // browser decodes the first frame without loading the whole file) so
-      // the composer shows what you're about to send, not a generic tile.
-      if ((a.type === 'image' || a.type === 'video') && a.file) map.set(a.id, URL.createObjectURL(a.file));
-    }
-    return map;
-  }, [attachments]);
-  useEffect(() => {
-    return () => { previewUrls.forEach((u) => URL.revokeObjectURL(u)); };
-  }, [previewUrls]);
   // ONE canonical connection projection. The scoped projection answers the
   // composer/banner question for the selected conversation; the aggregate
   // projection owns the room header. Neither re-interprets socket flags here.
@@ -1941,68 +1926,17 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             <m.div className="relative flex-1 min-w-0 rounded-[24px] st-lens st-lens-quiet overflow-visible focus-within:outline-2 focus-within:outline-focus focus-within:outline-offset-2 transition-shadow">
             <ShortcutHints />
 
-            {/* Multi-attachment preview strip — up to 20 files, each with a
-                circular remove button that's always visible and tappable. */}
-            <AnimatePresence key={draftKey}>
-              {attachments.length > 0 && (
-                <MotionSurface
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0, transition: { duration: 0 } }}
-                  transition={{ duration: DUR.short / 1000, ease: EASE.out }}
-                  data-testid="composer-attachments"
-                  className="px-3 origin-bottom overflow-hidden"
-                >
-                  {/* Headroom belongs INSIDE the scroller: overflow-x-auto
-                      also clips vertically, even with space outside it. */}
-                  <div className="relative flex gap-2 overflow-x-auto overscroll-x-contain pt-5 pb-1 -mx-1 pl-1 pr-5">
-                    <AnimatePresence initial={false} mode="popLayout">
-                      {attachments.map(a => (
-                        <MotionSurface
-                          key={a.id}
-                          layout={quietMotion ? false : 'position'}
-                          initial={false}
-                          animate={{ opacity: 1 }}
-                          exit={{ opacity: 0 }}
-                          transition={{ duration: quietMotion ? 0 : DUR.micro / 1000, ease: EASE.out }}
-                          data-testid="staged-attachment"
-                          className="relative shrink-0"
-                        >
-                          {a.type === 'video' && a.file && previewUrls.has(a.id) ? (
-                            <div className="relative w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] overflow-hidden bg-black border border-apple-divider dark:border-apple-tile-3 shadow-sm">
-                              <video src={previewUrls.get(a.id)} muted playsInline preload="metadata" className="w-full h-full object-cover" />
-                              <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                                <span className="w-6 h-6 rounded-full bg-black/60 flex items-center justify-center">
-                                  <Play className="w-3 h-3 text-white ml-0.5" />
-                                </span>
-                              </span>
-                            </div>
-                          ) : a.type === 'image' && a.file && previewUrls.has(a.id) ? (
-                            <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] overflow-hidden bg-apple-canvas dark:bg-black border border-apple-divider dark:border-apple-tile-3 shadow-sm">
-                              <img src={previewUrls.get(a.id)!} alt={a.name} draggable={false} className="w-full h-full object-cover" />
-                            </div>
-                          ) : (
-                            <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] bg-apple-parchment dark:bg-surface-dark-2 border border-apple-divider dark:border-apple-tile-3 flex flex-col items-center justify-center gap-0.5 p-1.5">
-                              <FileTypeIcon name={a.name} mimeType={a.mimeType} size={15} />
-                              <span className="text-[12px] font-medium text-apple-ink dark:text-white truncate max-w-full">{a.name}</span>
-                              <span className="text-[9px] text-apple-ink-muted">{formatBytes(a.size)}</span>
-                            </div>
-                          )}
-                          <RemoveAttachmentButton onClick={() => {
-                            discardDraftArchives([a]);
-                            setAttachments(prev => prev.filter(x => x.id !== a.id));
-                            if (!pointerIntent) plusButtonRef.current?.focus({ preventScroll: true });
-                          }} />
-                        </MotionSurface>
-                      ))}
-                    </AnimatePresence>
-                  </div>
-                  <p className="text-[12px] font-normal text-apple-ink-muted mt-1">
-                    {t('attach.count', { count: attachments.length, max: MAX_ATTACHMENTS })}
-                  </p>
-                </MotionSurface>
-              )}
-            </AnimatePresence>
+            <StagedAttachmentStrip
+              attachments={attachments}
+              quietMotion={quietMotion}
+              draftKey={draftKey}
+              max={MAX_ATTACHMENTS}
+              onRemove={(a) => {
+                discardDraftArchives([a]);
+                setAttachments(prev => prev.filter(x => x.id !== a.id));
+                if (!pointerIntent) plusButtonRef.current?.focus({ preventScroll: true });
+              }}
+            />
             {/* One centerline: the pill row is items-center and the textarea's
                 padding is symmetric, so +, input, and send all share an exact
                 optical center at every height (1 line or grown) — and the
@@ -2234,22 +2168,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         onCancel={() => setConfirmDisconnect(false)}
       />
     </div>
-  );
-}
-/** The circular ✕ that removes a staged attachment — always visible, tappable. */
-function RemoveAttachmentButton({ onClick }: { onClick: () => void }) {
-  const { t } = useI18n();
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={t('attach.remove')}
-      className="group absolute -top-4 -right-4 w-11 h-11 rounded-full flex items-center justify-center z-10 transition-transform active:scale-[0.97]"
-    >
-      <span className="w-7 h-7 rounded-full bg-black/75 text-white border border-white/25 shadow-md flex items-center justify-center group-hover:bg-black/90">
-        <X className="w-4 h-4" aria-hidden />
-      </span>
-    </button>
   );
 }
 /** Live rejoin code for the disconnect banner — same TOTP the connect screen

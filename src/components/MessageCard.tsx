@@ -1190,7 +1190,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                    something we can simply show. The receiver keeps the honest
                    placeholder: their bytes genuinely have not arrived yet. */
                 <div className="relative" data-testid="image-inflight-preview">
-                  <img src={a.url} alt="" className="w-full h-auto object-contain max-h-[60vh] block" />
+                  <img src={a.url} alt="" className="w-full h-auto object-contain max-h-[60vh] block" onError={() => setDecodeFailed(true)} />
                   <div className="absolute inset-x-0 bottom-0 flex items-center justify-center px-3 pb-2.5 pt-8 bg-gradient-to-t from-black/55 to-transparent pointer-events-none">
                     <span className="text-[12px] font-medium text-white/90">{transferStatusText(a, isMe, t, peerName, msg.synced)}</span>
                   </div>
