@@ -13,6 +13,7 @@ import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { nearbyPresence, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
 import { ensureAutomaticVisibility, isPresenceHidden, isPresenceOptedOut, isPresenceVisible, setPresenceHidden, startVisibleFor, visibleUntil } from '../lib/nearbyVisibility';
 import { getRecentDevices, recordRecentDevice, forgetRecentDevice, lastSeenParts } from '../lib/pairing';
+import { copyRoomDrafts, dropRoomDraftRecords } from '../lib/draftStore';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
@@ -134,9 +135,10 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, onOpenQuickShare, pickerHeader }: {
+export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, onOpenQuickShare, pickerHeader }: {
   homeHost?: HTMLElement | null;
   suggestHost?: HTMLElement | null;
+  sendHost?: HTMLElement | null;
   expanded?: boolean;
   onOpen?: () => void;
   onStatus?: (s: string | null) => void;
@@ -170,6 +172,8 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
   autoOnRef.current = autoOn;
   const inRoomRef = useRef(inRoom);
   inRoomRef.current = inRoom;
+  const sessionRoomRef = useRef(session.roomId);
+  sessionRoomRef.current = session.roomId;
   // Rendezvous stays open until a partner actually arrives: the waiting room
   // the send screen creates is still looking for its peer, so presence must
   // not withdraw when the room is created — only when the peer does. The
@@ -753,7 +757,23 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       // (docs/paul-room-v2.md:49): v1 inviters put the room secret in it,
       // v2 inviters the linkSecret. Passing it as both lets the worker
       // validate whichever generation the room actually is.
-      void joinWithLink(result.roomId, result.secret, result.secret);
+      // A nearby accept hands this device a DIFFERENT room than the waiting
+      // one the composer was staged in: the inviter (receiver-side accept)
+      // creates fresh, so the join switches rooms. The prepared text and
+      // files are keyed to the old room — they must follow the user into the
+      // room they actually land in. Copy first so neither a failed join nor a
+      // slow transaction can leave the draft invisible in both rooms; the
+      // losing side's records are dropped once the join resolves, WITHOUT
+      // discarding archives (the surviving copy owns them now).
+      const fromRoom = sessionRoomRef.current;
+      const switching = !!fromRoom && fromRoom !== result.roomId;
+      void (async () => {
+        if (switching) await copyRoomDrafts(fromRoom!, result.roomId!);
+        const joinResult = await joinWithLink(result.roomId!, result.secret!, result.secret!);
+        if (!switching) return;
+        if (joinResult?.success) void dropRoomDraftRecords(fromRoom!);
+        else void dropRoomDraftRecords(result.roomId!);
+      })();
     }
   }), [joinWithLink, t]);
 
@@ -811,10 +831,6 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
       onFindMore={closeOverlay}
     />
   );
-
-  // The section hides while seated in a room; the connecting phase keeps it
-  // mounted so the status line stays honest until the room takes over.
-  if (!idle || phase.kind === 'connecting') return overlayNode;
 
   const lastSeenLabel = (ts: number) => {
     const { unit, n } = lastSeenParts(ts);
@@ -895,6 +911,26 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     </section>
   );
 
+  /* The send-screen rows: the OUTGOING half of the unified rendezvous. While
+     the waiting send room is still looking for its peer, the devices already
+     discovered on this network are the zero-effort first option ON the send
+     screen itself — one tap invites them, and the acceptance joins whatever
+     room the answer carries (drafts follow — see the invite-result handler).
+     They portal into the send surface from THIS engine instance: a second
+     NearbyDevices would double the network presence. They render only when
+     devices actually exist — never an empty noise section — and only while
+     the rendezvous is still open: once the peer arrives, the room is the
+     whole story and the rows would be a lie about needing another. */
+  const sendRowsNode = sendHost && inRoom && rendezvousOpen
+    ? createPortal(deviceGrid, sendHost)
+    : null;
+
+  // The section hides while seated in a room; the connecting phase keeps it
+  // mounted so the status line stays honest until the room takes over. The
+  // send-screen rows escape with the overlay: they are exactly what the
+  // waiting send screen exists for.
+  if (!idle || phase.kind === 'connecting') return <>{overlayNode}{sendRowsNode}</>;
+
   const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 px-4 py-3 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">
       <button type="button" data-testid="home-nearby" onClick={onOpen}
@@ -929,6 +965,7 @@ export function NearbyDevices({ homeHost, suggestHost, expanded = true, onOpen, 
     <div className="w-full">
       {homeHost && createPortal(homePanel, homeHost)}
       {suggestHost ? createPortal(suggestStrip, suggestHost) : suggestStrip}
+      {sendRowsNode}
 
       {pickerHeader}
       <div className="mb-4 pr-9">

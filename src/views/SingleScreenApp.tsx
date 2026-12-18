@@ -300,6 +300,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [nearbySheet, setNearbySheet] = useState(false);
   const [nearbyHomeHost, setNearbyHomeHost] = useState<HTMLDivElement | null>(null);
   const [nearbySuggestHost, setNearbySuggestHost] = useState<HTMLDivElement | null>(null);
+  const [nearbySendHost, setNearbySendHost] = useState<HTMLDivElement | null>(null);
   // The portal host is empty for its first commit. Reserve the height the
   // automatic/hidden Nearby card will occupy so the hero does not move when
   // the portal arrives; once populated, the card itself owns the height.
@@ -1908,6 +1909,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {panelMode === 'sending' && (
             <Suspense key="sending" fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
             <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
+                {/* Nearby rows portal here from the single discovery engine —
+                    zero-effort first, the code card the honest fallback below.
+                    Empty host reserves nothing; the card stands as it always has. */}
+                <div ref={setNearbySendHost} className="mx-auto mb-5 w-full max-w-[420px]" data-testid="send-nearby-host" />
                 <SendScreen
                   secret={pairingSeedFor(session) ?? ''}
                   createdAt={session.createdAt}
@@ -2795,7 +2800,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
             <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />
