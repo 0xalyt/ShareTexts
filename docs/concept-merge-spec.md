@@ -54,12 +54,15 @@ Merge direction: the card shows only what helps a decision:
 - When searching: one quiet line. No countdown noise in the default state (the countdown is a privacy reassurance — it belongs in the expanded sheet/settings, or as a subtle treatment, per deliberate-copy caution: the countdown copy was deliberately scoped in campaign 2 S4 — review before touching).
 - The toggle stays (it's the privacy control).
 
-### Stage 3 — Unify rendezvous inside the pairing flow
+### Stage 3 — Unify rendezvous inside the pairing flow (COMPLETE — #254 and #255)
+STATUS 2026-12-18: shipped in two halves. Stage 3a (#254): the waiting send room stays discoverable — presence withdraws when the peer ARRIVES, not when the room is created; share-sheet/fragment deep links open visibility explicitly; incoming invites converge into the very room the code/QR would have opened; the consent overlay escapes the in-room null-return (it is an answer surface, not section content). Stage 3b (#255): the outgoing half — nearby device rows portal onto the send screen itself (sendHost from the single engine), and drafts follow the user across the room switch (copyRoomDrafts ahead of the join; losing-side cleanup via dropRoomDraftRecords never clearRoomDrafts — copies share archiveStorageId references).
+RECEIVE-SIDE VERDICT: 3c redundant — 3a's overlay architecture surfaces incoming invitations on EVERY surface including the receive screen already.
 RECON EVIDENCE (verified with two live browsers): with a nearby device present on the network, the send screen shows ONLY code/QR/link — zero mention of the discoverable device. The user is instructed "tap Receive" on a path they never needed, while the one-tap nearby connect sits invisible on a different surface. This is the structural heart of the merge gap: the two flows never acknowledge each other at the moment of intent.
 
 The send screen's hand-over surface gains the nearby-devices list as the first option: nearby device rows with one-tap Connect, then the code/QR/link card as the fallback below. Copy becomes truth-per-state: "Linux PC is nearby — or share the code." Infrastructure exists: `NearbyDevices` already supports picker embedding (`pickerHeader` variant, `t('picker.nearby')` copy). Key surgery points: embedding the picker variant in the send surface, wiring nearby-connect completion to the same room transition as code pairing, keeping the code card as honest fallback, all locales. The receive screen similarly surfaces incoming nearby invitations.
 
-### Stage 4 — Converge the two flow orders
+### Stage 4 — Converge the two flow orders (VERIFIED ALREADY-SATISFIED)
+STATUS 2026-12-18: the connect-first requirement is already met — the first-transfer gate proves the empty connected room says "Write a note, paste a link, or add a file below. Either device can send." with the kinds list. Compose-first is satisfied by stage 3b (the rendezvous surface IS on the send screen). Nothing left to build; retained here as the acceptance record.
 - Compose-first (today's Send path): after staging content, the rendezvous surface is already focused (stage 3 makes this natural).
 - Connect-first (today's Nearby path): after connect, the room opens with the composer focused and empty-state copy that says what to do ("Type or paste — it arrives on [device]"). Verify current behavior; tune copy if the room's empty state doesn't already carry this.
 
