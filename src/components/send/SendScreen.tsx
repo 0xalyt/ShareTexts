@@ -128,6 +128,19 @@ export function SendScreen({
   const [draftText, setDraftText] = useState(() => parked().text);
   const [draftFiles, setDraftFiles] = useState<File[]>(() => parked().files);
   const draftFileInput = useRef<HTMLInputElement>(null);
+  const draftTextAreaRef = useRef<HTMLTextAreaElement>(null);
+  /* The composer grows with the message instead of hiding it: a one-line
+     field truncates anything past the edge, and the sender cannot review
+     what the other device is about to receive. It caps at five lines —
+     beyond that the field scrolls inside itself rather than pushing the
+     code off the screen. Height is reset before measuring so shrinking
+     text shrinks the field too. */
+  useEffect(() => {
+    const el = draftTextAreaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 132)}px`;
+  }, [draftText]);
   const syncDraft = useCallback((text: string, files: File[]) => {
     stageComposerIntent({ text, files });
   }, []);
@@ -425,13 +438,14 @@ export function SendScreen({
           {t('intent.label')}
         </label>
         <div className="send-draft-row">
-          <input
+          <textarea
             id="send-draft-input"
+            ref={draftTextAreaRef}
+            rows={1}
             value={draftText}
             onChange={event => changeDraftText(event.target.value)}
             placeholder={t('composer.placeholderShort')}
             autoComplete="off"
-            enterKeyHint="done"
             data-testid="send-draft-input"
             className="send-draft-input"
           />
