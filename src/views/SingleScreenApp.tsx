@@ -1611,7 +1611,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
                   onSaved={trigger => openSaved(trigger)}
                   onSpaces={(trigger) => { spaceReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
-                  onQuickShare={(trigger) => { qsPanel.openPanel(trigger); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(null); }}
                   onSettings={() => setShowSettings(true)}
                 />
               </div>
@@ -2796,7 +2795,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
             <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />

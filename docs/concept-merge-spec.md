@@ -38,12 +38,10 @@ Design consequences:
 
 ## Staged implementation (each stage independently shippable, no big-bang)
 
-### Stage 1 — De-duplicate Quick Share (smallest, safest)
-Remove the Quick Share row from the Nearby card (`src/components/NearbyDevices.tsx` homePanel, `onOpenQuickShare` block). The accordion row in HomeTools survives as the single canonical entry.
+### Stage 1 — De-duplicate Quick Share (shipped, corrected by evidence)
+REMOVED the accordion row in HomeTools; the Nearby card row survives as the single canonical entry.
 
-Rationale: same destination, same copy, same screen = pure noise (Hick's law — every extra choice slows the decision that matters). The Nearby card's job is rendezvous; input-setup merchandising there is a non-sequitur. The row also only appears while `waiting` (searching), so it flickers in and out — a presence that comes and goes is worse than an honest permanent home.
-
-Guard: verify Quick Share setup completion rate isn't harmed — the sheet is still reachable from the accordion AND from the Android-contextual surfaces. If the Nearby row was the primary discovery path, stage 1b re-introduces setup as a contextual card ONLY for Android users who haven't completed setup, never for anyone else.
+The direction reversed mid-flight on hard evidence: the founder-reachability gate encodes Quick Share receiving as a 1-tap invariant (the card row IS that tap; the accordion path costs 2). Re-baselining the gate to fit a change is forbidden, so the card row stays. Conceptually this is also correct IA: Quick Share IS Android's nearby-sharing technology — it belongs in the discovery surface, not a generic tools directory. The row's waiting-state-only rendering is deliberate: it occupies the device-row slot while searching (height-stabilizing placeholder) and swaps for the device grid when discovery lands — a meaningful state swap, not flicker.
 
 ### Stage 1b finding — the suggestion strip / device row duplication
 A discovered device renders in BOTH the suggestion strip (orange, prominent, aria-live) and the card's device grid simultaneously. Investigation verdict: the strip is deliberate documented design ("the row it points at is right there; the strip only saves the person from having to work out which row to press") — it is the attention-direction moment, aria-live polite because it is the only unsolicited arrival. Not noise to remove. Refinement candidate (marginal): suppress the duplicate grid row for the device while its strip is showing, reveal on dismiss/connect. Deferred — low value, some risk.
