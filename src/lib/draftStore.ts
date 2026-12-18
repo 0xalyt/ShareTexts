@@ -84,6 +84,66 @@ export async function clearDraft(roomId: string): Promise<void> {
   }
 }
 
+/**
+ * Copies every draft record of one room under another room's keys. Used when
+ * a nearby pairing hands the session to a DIFFERENT room than the one the
+ * composer was staged in: the prepared text and files must follow the user
+ * into the room they actually land in. The copies share archive references
+ * with the originals — ownership transfers with whichever copy survives, so
+ * cleanup of the losing side must use dropRoomDraftRecords (key deletion
+ * only), never clearRoomDrafts (which discards the shared archives).
+ */
+export async function copyRoomDrafts(fromRoomId: string, toRoomId: string): Promise<void> {
+  if (!fromRoomId || !toRoomId || fromRoomId === toRoomId) return;
+  try {
+    const fromKey = KEY_PREFIX + fromRoomId;
+    const toKey = KEY_PREFIX + toRoomId;
+    const prefix = `${fromKey}:device:`;
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE, 'readwrite');
+      const store = transaction.objectStore(STORE);
+      const request = store.openCursor(IDBKeyRange.bound(fromKey, `${prefix}\uffff`));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        const sourceKey = String(cursor.key);
+        if (sourceKey === fromKey || sourceKey.startsWith(prefix)) {
+          store.put(cursor.value, toKey + sourceKey.slice(fromKey.length));
+        }
+        cursor.continue();
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+  } catch { /* best-effort — draft migration must never block a pairing */ }
+}
+
+/**
+ * Deletes a room's draft records WITHOUT discarding their file archives.
+ * Only correct when the archives are owned by a surviving copy — see
+ * copyRoomDrafts. A deliberate room exit uses clearRoomDrafts instead.
+ */
+export async function dropRoomDraftRecords(roomId: string): Promise<void> {
+  try {
+    const key = KEY_PREFIX + roomId;
+    const prefix = `${key}:device:`;
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction(STORE, 'readwrite');
+      const request = transaction.objectStore(STORE).openCursor(IDBKeyRange.bound(key, `${prefix}\uffff`));
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (cursor.key === key || String(cursor.key).startsWith(prefix)) cursor.delete();
+        cursor.continue();
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+  } catch { /* best-effort */ }
+}
+
 /** A deliberate room exit also discards each device's private composer. */
 export async function clearRoomDrafts(roomId: string): Promise<void> {
   try {
