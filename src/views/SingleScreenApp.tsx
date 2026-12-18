@@ -1611,7 +1611,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
                   onSaved={trigger => openSaved(trigger)}
                   onSpaces={(trigger) => { spaceReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
-                  onQuickShare={(trigger) => { qsPanel.openPanel(trigger); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(null); }}
                   onSettings={() => setShowSettings(true)}
                 />
               </div>

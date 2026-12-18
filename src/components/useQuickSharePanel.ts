@@ -6,7 +6,7 @@ export function useQuickSharePanel() {
   const mounted = useRef(false);
   if (open) mounted.current = true;
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const returnFocus = useCallback(() => returnFocusRef.current ?? visibleByTestId('home-quickshare'), []);
+  const returnFocus = useCallback(() => returnFocusRef.current ?? visibleByTestId('home-nearby-quickshare'), []);
   const openPanel = useCallback((trigger: HTMLElement | null) => {
     returnFocusRef.current = trigger;
     setOpen(true);
