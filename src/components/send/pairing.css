@@ -87,11 +87,11 @@
 /* ── Height-constrained single-column screens: the plate yields a little so
    the whole invitation stays on one screen. EC-M art decodes confidently far
    below these sizes (measured down to 132px), so scanning is unaffected. */
-@media (max-height: 860px) and (max-width: 1023px) {
+@media (max-height: 860px) {
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] { width: 216px; }
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] svg { width: 216px; height: 216px; }
 }
-@media (max-height: 760px) and (max-width: 1023px) {
+@media (max-height: 760px) {
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] { width: 188px; }
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] svg { width: 188px; height: 188px; }
 }
@@ -100,7 +100,7 @@
    more and the rhythm tightens around it — the invitation must fit whole,
    because a scan you have to scroll to frame is a scan that fails. The art
    still decodes with wide margin at this size. */
-@media (max-height: 700px) and (max-width: 1023px) {
+@media (max-height: 700px) {
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] { width: 172px; }
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] svg { width: 172px; height: 172px; }
   [data-testid='send-screen'] .st-send-qr p { margin-top: 6px; }
@@ -113,7 +113,7 @@
    across a desk (44px is still display type) while the column gives back the
    last few pixels it needs to fit whole on a 667px phone. Touch targets keep
    their 44px minimum — the savings come from type and rhythm, not hit area. */
-@media (max-height: 700px) and (max-width: 1023px) {
+@media (max-height: 700px) {
   [data-testid='send-screen'] [data-testid='pairing-code'] { font-size: 42px; line-height: 1.1; }
   [data-testid='send-screen'] .st-send-methods .mt-5 { margin-top: 10px; }
   [data-testid='send-screen'] .segmented { margin-top: 12px; }
@@ -137,8 +137,12 @@
    arm's length or farther — size is function, not vanity. The art still
    decodes with margin at every size, and the bigger presence anchors the
    composition so the whitespace reads as intent, not void. */
-@media (min-width: 1024px) and (min-height: 760px) {
+@media (min-width: 1024px) and (min-height: 900px) {
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] { width: 300px; }
   [data-testid='send-screen'] .st-send-qr [data-testid='qr-plate'] svg { width: 300px; height: 300px; }
   [data-testid='send-screen'] [data-testid='pairing-code'] { font-size: 72px; }
 }
+/* Below 900px of height the plate steps down with the viewport, width aside:
+   the composition must fit whole because a scan you have to scroll to frame
+   is a scan that fails — and an overflowing centred grid bleeds out of its
+   shell in both directions, overlapping whatever sits above it. */
