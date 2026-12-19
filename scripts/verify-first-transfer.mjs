@@ -29,11 +29,16 @@ for (const [tag, page] of [['A', A], ['B', B]]) page.on('pageerror', e => errors
 
 try {
   await gotoPage(A, URL, { waitUntil: 'domcontentloaded' });
-  await A.getByTestId('trust-marks').scrollIntoViewIfNeeded();
-  const trust = (await A.getByTestId('trust-marks').innerText()).replace(/\s+/g, ' ');
+  // The storage-model comparison lives in the docs, where a visitor looks for
+  // it — the landing carries the product, not the spec sheet.
+  await gotoPage(A, URL + '/docs', { waitUntil: 'domcontentloaded' });
+  await A.waitForTimeout(1200);
+  const trust = (await A.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
   out('privacy: live rooms, Spaces, linked devices, and Saved Items are distinguished',
-    /Live rooms/.test(trust) && /Spaces/.test(trust) && /My devices/.test(trust) && /Saved Items/.test(trust),
-    trust.slice(0, 220));
+    /Live rooms/.test(trust) && /Temporary Spaces/.test(trust) && /linked devices/.test(trust) && /Saved Items/.test(trust),
+    trust.slice(0, 120));
+  await gotoPage(A, URL, { waitUntil: 'domcontentloaded' });
+  await A.waitForTimeout(800);
 
   await A.getByTestId('home-send').click();
   await A.getByTestId('send-screen').waitFor({ timeout: 25000 });
