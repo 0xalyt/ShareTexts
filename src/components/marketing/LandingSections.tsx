@@ -2,8 +2,6 @@ import { lazy, Suspense } from 'react';
 import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
 import { FaqSection, type QA } from './FaqSection';
-import { WebsiteHandoff } from '../landing/BrowserCompatibility';
-import { DeviceTabsPreview } from './DeviceTabsPreview';
 export { BrowserCompatibility } from '../landing/BrowserCompatibility';
 
 // Decorative below-fold artwork must not weigh down the first-use entry.
@@ -42,8 +40,7 @@ export function ThreeThings() {
   const { t, lang } = useI18n();
   return (
     <section aria-labelledby="how-title" className="landing-story w-full py-16">
-      <SectionHead id="how-title" heading={t('home.three.heading')} />
-      <WebsiteHandoff />
+      <SectionHead id="how-title" heading={t('home.how.eyebrow')} />
       <ol className="landing-proof" aria-label={t('home.how.eyebrow')}>
         {STEPS.map((step, i) => (
           <li key={step} data-testid={`landing-proof-${step}`}>
@@ -55,7 +52,6 @@ export function ThreeThings() {
           </li>
         ))}
       </ol>
-      <DeviceTabsPreview />
       <p className="landing-privacy-line">{t('home.privacyLine')} <a href="/privacy">{t('nav.privacy')}</a></p>
     </section>
   );
