@@ -66,6 +66,14 @@ export interface MessageEngineDeps {
    *  flow, which keeps its exact existing behavior. */
   getRecipients?: () => string[];
   ensureLink?: (participantId: string) => Promise<boolean>;
+  /** Stay Connected promise state of the current room — the mailbox lane
+   *  for offline members exists only while the promise does. */
+  getStayConnected?: () => boolean;
+  /** Build the per-recipient link WITHOUT opening it — the lane to a member
+   *  whose screen is dark. Relay frames written into it are stored by the
+   *  worker and handed over when the member returns; an offer cycle would
+   *  be signaling into nobody. */
+  ensureLane?: (participantId: string) => Promise<boolean>;
 }
 
 /** Apply one reaction delta to a message's tally. `mine` is our own state
@@ -230,6 +238,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    *  reorder or starve another; rows themselves are durable in IndexedDB. */
   const outboxLanes = useRef(new Set<string>());
   const outboxActiveSends = useRef(new Set<string>());
+  /** Rows already handed to a dormant Stay Connected mailbox lane. The worker
+   *  holds those frames durably — handing them again before the member returns
+   *  would only photocopy duplicates into the worker's capped mailbox. Cleared
+   *  when the row retires; memory-only by design, so a reload re-hands once,
+   *  which durable id dedupe absorbs. */
+  const outboxMailboxedKeys = { current: new Set<string>() };
   const outboxTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   /** Receipts for newly accepted reliable text are deliberately delayed past
    *  the room-history persistence debounce. ACKing earlier would let the
@@ -1931,7 +1945,70 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             ? openedPeer
             : getPeerForRecipient(recipientId);
           if (!pm || pm.isDestroyed()) {
+            // Stay Connected mailbox lane: the room promised this member may
+            // return, so the frame must travel NOW — the worker stores it and
+            // hands it over on their resume. Build the lane without opening it
+            // (nobody is there to answer an offer), then flush again against it.
+            const member = deps.getStayConnected?.() === true && roomRoster.otherEntries().some(e => e.id === recipientId);
+            if (member && deps.ensureLane && !outboxActiveSends.current.has(row.key + ':lane')) {
+              outboxActiveSends.current.add(row.key + ':lane');
+              void deps.ensureLane(recipientId).then(ok => {
+                outboxActiveSends.current.delete(row.key + ':lane');
+                if (ok && runtimeGeneration.current === generation) void flushOutboxRecipient(recipientId);
+              });
+            }
             setTextRecipientState(row.messageId, recipientId, { state: 'waiting' });
+            return;
+          }
+
+          // Dormant mailbox drain. A lane whose member is offline cannot wait
+          // on an acknowledgement only the return can produce — the strict
+          // one-row FIFO would mean exactly ONE message per absence. The
+          // worker's mailbox preserves handoff order end to end, so draining
+          // the queue in one in-order pass keeps the exact ordering the FIFO
+          // exists for. No retry ladder either: a successful handoff here is
+          // durable server-side, and retries would photocopy duplicates into
+          // the worker's capped mailbox, evicting real frames.
+          const linkStateNow = roomRoster.linkState(recipientId);
+          const dormant = deps.getStayConnected?.() === true && !pm.isReady() &&
+            (linkStateNow === 'offline' || linkStateNow === 'none');
+          if (dormant) {
+            for (const item of rows) {
+              if (item.expiresAt <= Date.now() || outboxActiveSends.current.has(item.key) || outboxMailboxedKeys.current.has(item.key)) continue;
+              outboxActiveSends.current.add(item.key);
+              let itemFailed = false;
+              try {
+                const updatedItem = await writeMessageOutboxState(item.key, {
+                  state: 'sending',
+                  attempts: item.attempts + 1,
+                  lastAttemptAt: Date.now(),
+                });
+                if (!updatedItem || generation !== runtimeGeneration.current) return;
+                setTextRecipientState(updatedItem.messageId, recipientId, { state: 'sending', error: undefined, startedAt: Date.now() });
+                let itemPayload = updatedItem.payload;
+                try {
+                  const plain = JSON.parse(updatedItem.payload) as Record<string, unknown>;
+                  const reliability = plain.reliability as Record<string, unknown> | undefined;
+                  if (reliability && typeof reliability === 'object') {
+                    reliability.baseSeq = Math.max(Number(reliability.baseSeq) || 1, streamBase);
+                    itemPayload = JSON.stringify(plain);
+                  }
+                } catch { /* generated by us; send unchanged if somehow malformed */ }
+                const plane = await pm.send(itemPayload, { preferRelay: true });
+                if (plane === 'none') itemFailed = true;
+              } catch {
+                itemFailed = true;
+              } finally {
+                outboxActiveSends.current.delete(item.key);
+              }
+              if (itemFailed) {
+                await writeMessageOutboxState(item.key, { state: 'queued' });
+                setTextRecipientState(item.messageId, recipientId, { state: 'waiting' });
+                scheduleOutboxRetry(item, recipientId, TEXT_ACK_FIRST_TIMEOUT_MS);
+                break; // ordering: nothing may overtake a row that did not travel
+              }
+              outboxMailboxedKeys.current.add(item.key);
+            }
             return;
           }
           const updated = await writeMessageOutboxState(row.key, {
@@ -2033,6 +2110,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }
       if (!row) return;
       clearOutboxTimer(row.key);
+      outboxMailboxedKeys.current.delete(row.key);
       await deleteMessageOutbox(row.key, roomId, recipientId);
       // FIFO: only the ACK opens the lane for the next sequence.
       void flushOutboxRecipient(recipientId);
@@ -2265,7 +2343,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const multiRoom = roomRoster.size > 2;
     if ((multiRoom || !pm || pm.isDestroyed()) && rids.length === 0) {
       for (const e of roomRoster.otherEntries()) {
-        if (e.link !== 'offline') rids.push(e.id);
+        // Stay Connected: an offline member is a recipient, not an exclusion —
+        // the worker holds the frame until their return. That IS the promise.
+        if (e.link !== 'offline' || deps.getStayConnected?.()) rids.push(e.id);
       }
     }
     if (rids.length >= 1) {

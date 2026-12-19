@@ -271,6 +271,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // Routed through a ref: ensureLink is defined below (it closes over the
     // room manager refs), and useMessageEngine must not capture a TDZ binding.
     ensureLink: (pid: string) => ensureLinkRef.current(pid),
+    getStayConnected: () => sessionRef.current.stayConnected === true,
+    ensureLane: (pid: string) => ensureLaneRef.current(pid),
   });
   const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
 
@@ -606,6 +608,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         } else {
           if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
+          // A mailbox lane to this participant may sit in the room manager
+          // (Stay Connected). The fresh classic link takes over the routing —
+          // retire the lane so it cannot zombie-hold the registration.
+          if (peerId) pcmRef.current?.destroyLink(peerId);
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
             if (gen !== pmGenerationRef.current) { pm.destroy(); return; } // superseded
@@ -661,6 +667,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         } else {
           if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
+          // A mailbox lane to this participant may sit in the room manager
+          // (Stay Connected). The fresh classic link takes over the routing —
+          // retire the lane so it cannot zombie-hold the registration.
+          if (peerId) pcmRef.current?.destroyLink(peerId);
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
             if (gen !== pmGenerationRef.current) { pm.destroy(); return; } // superseded
@@ -2105,6 +2115,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [session.roomId]);
 
   const ensureLinkRef = useRef<(participantId: string) => Promise<boolean>>(async () => false);
+  const ensureLaneRef = useRef<(participantId: string) => Promise<boolean>>(async () => false);
   const ensureLink = useCallback((participantId: string): Promise<boolean> => {
     return ensureLinkFor(participantId).then(pm => {
       if (!pm) return false;
@@ -2113,6 +2124,38 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   ensureLinkRef.current = ensureLink;
+  // The mailbox lane: same per-recipient link, minus the offer cycle — there
+  // is nobody awake to answer it. Relay frames written into the lane are
+  // stored by the worker and handed over when the member returns.
+  ensureLaneRef.current = (participantId: string) => ensureLinkFor(participantId).then(pm => !!pm);
+
+  // Stay Connected rooms keep their never-opened lanes — they ARE the mailbox.
+  useEffect(() => {
+    if (pcmRef.current) pcmRef.current.keepOfflineLanes = session.stayConnected === true;
+  }, [session.stayConnected]);
+
+  // The mailbox sweep: the moment the roster knows a member nobody can reach,
+  // the lane to them must already exist. Inbound — the worker flushes what was
+  // sent while we were away the instant our socket resumes, long before any
+  // offer could arrive; only a registered lane catches those frames (otherwise
+  // they park in the early-relay buffer forever). Outbound — the outbox flush
+  // writes into the same lane. No offer cycle ever starts: there is nobody
+  // awake to answer it, and the lane upgrades in place when the member returns.
+  useEffect(() => {
+    const sweep = () => {
+      const s = sessionRef.current;
+      if (!s.stayConnected || !s.roomId) return;
+      for (const e of roomRoster.otherEntries()) {
+        if (e.link === 'connected' || e.link === 'connecting' || e.link === 'reconnecting') continue;
+        if (!roomRoster.canConnect(e.id)) continue;
+        void ensureLaneRef.current(e.id);
+      }
+    };
+    const unsub = roomRoster.subscribe(sweep);
+    sweep();
+    return unsub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.stayConnected, session.roomId]);
 
   // Mirror roster + recipients into the session snapshot the UI reads.
   useEffect(() => {
