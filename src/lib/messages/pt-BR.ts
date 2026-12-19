@@ -390,6 +390,7 @@ const pt: Dict = {
 
   'details.started': "Iniciado {when}",
   'details.encryptedNote': 'Criptografado de ponta a ponta. Some quando a sala fecha.',
+  'details.encryptedNoteTransit': 'Criptografado no caminho. Some quando a sala fecha.',
   'details.rejoinLabel': 'Código de reconexão',
   'details.rejoinNote': 'Se o outro dispositivo cair, ele pode voltar com este código.',
   'end.body': 'Os dois dispositivos serão desconectados. Não dá para desfazer.',

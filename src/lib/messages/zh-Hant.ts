@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const zhHant: Partial<Record<MsgKey, string>> = {
+  'details.encryptedNoteTransit': '傳輸全程加密。房間關閉後即消失。',
   "home.trust.modes.heading": "你的內容會如何保存",
   "home.trust.mode.live.name": "即時房間",
   "home.trust.mode.live.body": "端對端加密。條件允許時，直接傳輸不經過中繼伺服器。金鑰永遠不會到達伺服器，因此 ShareTexts 無法讀取中繼的內容。",

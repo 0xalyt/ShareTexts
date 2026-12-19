@@ -15,6 +15,7 @@ import type { MsgKey } from './types';
 export const STATUS = 'draft' as const;
 
 const ptPT: Partial<Record<MsgKey, string>> = {
+  'details.encryptedNoteTransit': 'Cifrado no caminho. Some quando a sala fecha.',
   "home.trust.modes.heading": "O que acontece ao seu conteúdo",
   "home.trust.mode.live.name": "Salas em direto",
   "home.trust.mode.live.body": "Cifrado de ponta a ponta. As transferências diretas evitam o nosso intermediário quando possível. As chaves nunca chegam ao servidor, por isso o ShareTexts não consegue ler o conteúdo retransmitido.",

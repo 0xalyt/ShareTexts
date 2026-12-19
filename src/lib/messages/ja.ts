@@ -390,6 +390,7 @@ const ja: Dict = {
 
   'details.started': "{when} に開始",
   'details.encryptedNote': 'エンドツーエンドで暗号化。ルームが閉じると消えます。',
+  'details.encryptedNoteTransit': '転送中は暗号化。ルームが閉じると消えます。',
   'details.rejoinLabel': '再接続コード',
   'details.rejoinNote': '相手のデバイスが切断しても、このコードで再接続できます。',
   'end.body': '両方のデバイスが切断されます。この操作は元に戻せません。',

@@ -390,6 +390,7 @@ const de: Dict = {
 
   'details.started': "Gestartet {when}",
   'details.encryptedNote': 'Ende-zu-Ende-verschlüsselt. Verschwindet, wenn der Raum geschlossen wird.',
+  'details.encryptedNoteTransit': 'Unterwegs verschlüsselt. Verschwindet, wenn der Raum geschlossen wird.',
   'details.rejoinLabel': 'Wiedereinstiegscode',
   'details.rejoinNote': 'Falls das andere Gerät abbricht, kann es sich mit diesem Code wieder verbinden.',
   'end.body': 'Beide Geräte werden getrennt. Das lässt sich nicht rückgängig machen.',
