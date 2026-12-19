@@ -672,7 +672,7 @@ const en = {
   'stay.error': 'Couldn’t change this setting. Check your connection and try again.',
   'stay.badge': 'Stay connected is on',
   'stay.rejoinTitle': 'Rejoin your room',
-  'stay.rejoinHint': 'Your last room is waiting, with your history.',
+  'stay.rejoinHint': 'Everything waits for you — even what arrives while you’re away.',
   'stay.rejoinMsgs': '{n} messages',
   'stay.rejoining': 'Rejoining…',
   'stay.goneTitle': 'That room is gone.',

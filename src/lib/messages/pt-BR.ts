@@ -603,7 +603,7 @@ const pt: Dict = {
   'stay.error': 'Não foi possível alterar esta configuração. Verifique sua conexão e tente novamente.',
   'stay.badge': 'Manter ligado está ativado',
   'stay.rejoinTitle': 'Voltar à sua sala',
-  'stay.rejoinHint': 'Sua última sala está esperando, com seu histórico.',
+  'stay.rejoinHint': 'Tudo espera por você — até o que chegar enquanto você estiver fora.',
   'stay.rejoinMsgs': '{n} mensagens',
   'stay.rejoining': 'A reconectar…',
   'stay.goneTitle': 'Essa sala não existe mais.',

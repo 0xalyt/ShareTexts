@@ -603,7 +603,7 @@ const de: Dict = {
   'stay.error': 'Diese Einstellung konnte nicht geändert werden. Prüfe deine Verbindung und versuche es erneut.',
   'stay.badge': 'Verbunden bleiben ist aktiv',
   'stay.rejoinTitle': 'Zurück in deinen Raum',
-  'stay.rejoinHint': 'Dein letzter Raum wartet – mit deinem Verlauf.',
+  'stay.rejoinHint': 'Alles wartet auf dich — sogar das, was ankommt, während du weg bist.',
   'stay.rejoinMsgs': '{n} Nachrichten',
   'stay.rejoining': 'Verbinde erneut…',
   'stay.goneTitle': 'Dieser Raum ist nicht mehr da.',
