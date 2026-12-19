@@ -340,6 +340,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.err.already": "Este dispositivo já está associado. Para adicionar o outro, mostre um código aqui e leia-o a partir de lá.",
   "hop.err.tooBig": "Esse ficheiro ultrapassa {size}. Para ficheiros grandes use Enviar, com os dois dispositivos abertos.",
   "rail.newRoomError": "Não foi possível iniciar uma sala. Tente de novo.",
+  "rail.closeRoom": "Fechar sala",
   "hop.room.offer": "Manter estes dois dispositivos associados?",
   "hop.room.hint": "Da próxima vez envia sem código, mesmo com o outro fechado.",
   "hop.room.keep": "Manter associados",

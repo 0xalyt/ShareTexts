@@ -432,6 +432,7 @@ const en = {
   'rail.rooms': 'Rooms',
   'rail.title': 'Rooms',
   'rail.newRoom': 'New room',
+  'rail.closeRoom': 'Close room',
   'rail.newRoomError': "Couldn't start a room. Try again.",
   'chat.typing': 'typing…',
   'chat.typingName': '{name} is typing…',

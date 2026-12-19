@@ -66,6 +66,7 @@ interface Workspace {
   createError: boolean;
   selectRoom: (id: string) => void;
   createRoom: () => void;
+  closeRoom: (id: string) => void;
   report: (id: string, room: Omit<WorkspaceRoom, 'id' | 'fresh'>) => void;
   created: (id: string, failed: boolean) => void;
 }
@@ -107,10 +108,19 @@ function RoomView({ id, fresh, active, children }: { id: string; fresh?: boolean
   return <>{children}</>;
 }
 
+// Runtimes register by room id so closing a workspace entry can tear its
+// socket down from outside the slot — the runtime is built to outlive its
+// view, so nothing else ever calls dispose for it.
+const runtimeRegistry = new Map<string, ReturnType<typeof createRoomRuntime>>();
+
 const RoomSlot = React.memo(function RoomSlot({ room, active, children }: { room: WorkspaceRoom; active: boolean; children: ReactNode }) {
   const activeRef = useRef(active);
   activeRef.current = active;
-  const runtime = useMemo(() => createRoomRuntime(room.id, () => activeRef.current), [room.id]);
+  const runtime = useMemo(() => {
+    const r = createRoomRuntime(room.id, () => activeRef.current);
+    runtimeRegistry.set(room.id, r);
+    return r;
+  }, [room.id]);
   return <RoomRuntimeContext.Provider value={runtime}>
     <SessionProvider><RoomView id={room.id} fresh={room.fresh} active={active}>{children}</RoomView></SessionProvider>
   </RoomRuntimeContext.Provider>;
@@ -118,6 +128,8 @@ const RoomSlot = React.memo(function RoomSlot({ room, active, children }: { room
 
 export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(restoreWorkspace);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const [creatingId, setCreatingId] = useState<string | null>(null);
   const pending = useRef(false);
   const [createError, setCreateError] = useState(false);
@@ -158,6 +170,20 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
     setCreateError(false);
     setState(previous => ({ rooms: [...previous.rooms, { ...emptyRoom(id), fresh: true }], activeId: id }));
   }, []);
+  // Closing is dropping the workspace entry, never ending the room for the
+  // people in it: a stay-connected room outlives the list row, exactly like
+  // the browser tab closing does. The active room has no cross — leaving the
+  // room you sit in stays behind the end-session sheet and its confirmation.
+  const closeRoom = useCallback((id: string) => {
+    // The guard runs against live state, not the updater's eventual one: a
+    // close that does not remove the row must not tear the engine down.
+    if (id === stateRef.current.activeId || stateRef.current.rooms.length <= 1) return;
+    if (!stateRef.current.rooms.some(room => room.id === id)) return;
+    setState(previous => ({ ...previous, rooms: previous.rooms.filter(room => room.id !== id) }));
+    const runtime = runtimeRegistry.get(id);
+    runtimeRegistry.delete(id);
+    runtime?.dispose();
+  }, []);
   const created = useCallback((id: string, failed: boolean) => {
     pending.current = false;
     setCreatingId(null);
@@ -168,7 +194,7 @@ export function RoomWorkspaceProvider({ children }: { children: ReactNode }) {
       return { rooms, activeId: previous.activeId === id ? rooms[0].id : previous.activeId };
     });
   }, []);
-  const value = useMemo(() => ({ ...state, creatingId, createError, selectRoom, createRoom, report, created }), [state, creatingId, createError, selectRoom, createRoom, report, created]);
+  const value = useMemo(() => ({ ...state, creatingId, createError, selectRoom, createRoom, closeRoom, report, created }), [state, creatingId, createError, selectRoom, createRoom, closeRoom, report, created]);
   return <WorkspaceContext.Provider value={value}>
     {state.rooms.map(room => <RoomSlot key={room.id} room={room} active={room.id === state.activeId}>{children}</RoomSlot>)}
   </WorkspaceContext.Provider>;

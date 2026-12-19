@@ -375,6 +375,7 @@ const ar: Dict = {
   'rail.rooms': 'الغرف',
   'rail.title': 'الغرف',
   'rail.newRoom': 'غرفة جديدة',
+  'rail.closeRoom': 'إغلاق الغرفة',
   'rail.newRoomError': 'تعذّر إنشاء غرفة. حاول مرة أخرى.',
   'chat.typing': 'يكتب الآن…',
   'chat.typingName': '{name} يكتب الآن…',
