@@ -410,11 +410,25 @@ export function Sheet({
 
     if (raw < 0) {
       // Pull up: the top edge rises until the ceiling, then resists, so the
-      // gesture never dead-ends hard against a limit.
+      // gesture never dead-ends hard against a limit. The resistance is extra
+      // HEIGHT, never a negative translate: lifting the whole panel tore the
+      // bottom edge off the screen bottom (the owner's "bottom lifts up and
+      // content cuts" bug) — a sheet's bottom edge stays planted, always.
       const limit = fullMax();
       const want = g.startMax - raw;
-      if (want <= limit) paint(0, want);
-      else paint(-rubberBand(want - limit, vh()), limit);
+      const el = panelRef.current;
+      if (want <= limit) {
+        if (el) el.style.minHeight = '';
+        paint(0, want);
+      } else {
+        // The rubber is the sheet STRETCHING, not floating: pin its height to
+        // the rubbered ceiling so the resistance is visible even when the
+        // content is shorter than the panel — the empty band reads as elastic
+        // material, exactly what a native sheet does past its last detent.
+        const stretched = limit + rubberBand(want - limit, vh());
+        if (el) el.style.minHeight = `${Math.round(stretched)}px`;
+        paint(0, stretched);
+      }
       return;
     }
 
@@ -461,6 +475,7 @@ export function Sheet({
         pill.style.opacity = '';
       }
     }
+    if (el) el.style.minHeight = '';
     if (!g.decided) return;
 
     const raw = e.clientY - g.startY;
