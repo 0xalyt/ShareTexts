@@ -115,6 +115,7 @@ import { XProfileLink } from '../components/XProfileLink';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
 import { ConfirmSheet } from '../components/ConfirmSheet';
+import { PairingMini } from '../components/PairingMini';
 const SettingsOverlay = lazy(() => import('../components/SettingsOverlay').then(m => ({ default: m.SettingsOverlay })));
 const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
 import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
@@ -140,7 +141,7 @@ import {
   Info, Pencil,
   RefreshCw as RotateCcw, Settings as SettingsIcon, Clock as Clock3,
   ChevronRight, File as FileIcon, Bookmark,
-  Compass, ShieldCheck, FileText,
+  Compass, ShieldCheck, FileText, Plus,
 } from 'lucide-react';
 import { Wifi, WifiOff, ServerOff, Infinity as InfinityIcon, Image as ImageIcon, Languages } from 'lucide-react';
 import { HOP_EVENT, HOP_OPEN_EVENT, parseHopLink, readHopCache, readSharedText, type HopLink, type HopOpenDetail } from '../lib/hop/flag';
@@ -267,6 +268,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return { id: q.get('share_id'), error: q.has('share_error') };
   });
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   // Settings — one overlay for theme / language / stay connected / reconnect.
   const [showSettings, setShowSettings] = useState(false);
   const [settingsEditName, setSettingsEditName] = useState(false);
@@ -2079,6 +2081,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   </span>
                 </button>
                 <div className="h-px bg-apple-divider/50 dark:bg-white/[0.07]" aria-hidden />
+                {/* Add a device — the ask Copy join link never answers: the
+                    other device is right here and nobody wants to dictate a
+                    link to it. Opens the live room code. */}
+                <button
+                  type="button"
+                  onClick={() => setInviteOpen(true)}
+                  data-testid="rail-add-device"
+                  className="w-full flex items-center gap-3 px-1 py-3 hover:bg-black/[0.02] dark:hover:bg-white/[0.03] transition-colors text-left"
+                >
+                  <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-black/[0.055] text-apple-ink-muted dark:bg-white/[0.07] dark:text-white/65">
+                    <Plus className="w-4 h-4" />
+                  </span>
+                  <span className="flex flex-col min-w-0 flex-1">
+                    <span className="text-[13px] font-semibold text-apple-ink dark:text-white">{t('tabs.add')}</span>
+                  </span>
+                </button>
+                <div className="h-px bg-apple-divider/50 dark:bg-white/[0.07]" aria-hidden />
                 {/* The trust sentence, in plain language, where the desktop
                     room can actually read it: the embedded room has no
                     details sheet, so the rail carries the same words the
@@ -2800,6 +2819,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       </Suspense>
       )}
       {/* Apple-style bottom-sheet confirmation before really ending the session. */}
+      <OverlaySheet open={inviteOpen} onClose={() => setInviteOpen(false)} label={t('tabs.add')} maxWidth={420} testId="add-device-sheet">
+        <h2 className="text-[20px] font-medium tracking-[-0.02em] pr-9 text-apple-ink dark:text-white">{t('tabs.add')}</h2>
+        <p className="mt-2 text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>
+        {qrValue && (
+          <div className="mt-5 flex justify-center">
+            <Suspense fallback={null}>
+              <QrArt value={qrValue} size={180} label={t('qr.art.label')} />
+            </Suspense>
+          </div>
+        )}
+        {pairingSeedFor(session) && <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-5" />}
+      </OverlaySheet>
       <ConfirmSheet
         open={confirmDisconnect}
         title={t('common.disconnect')}
