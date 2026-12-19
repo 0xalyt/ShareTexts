@@ -109,6 +109,10 @@ const en = {
   'app.ended.body.closed': 'The other device closed this room. Anything still sending was not kept.',
   'app.ended.sub': 'No account needed. Saved items stay in this browser.',
   'app.ended.draftKept': 'Your unsent draft is safe — it moves into your next room.',
+  'app.ended.heading.stayLeave': 'You\'re out.',
+  'app.ended.body.stayLeave': 'The room stays alive with everything in it — rejoin right here anytime.',
+  'end.bodyStayLeave': 'You leave the room, but Stay Connected keeps it alive — everything stays in it, and you can rejoin from the home screen. To end the room for everyone, turn Stay Connected off first.',
+
 
   // ── brand / nav / landing ──────────────────────────────────────────
   'nav.docs': 'Docs',

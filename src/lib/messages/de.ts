@@ -149,6 +149,10 @@ const de: Dict = {
   'app.ended.body.closed': 'Das andere Gerät hat diesen Raum geschlossen. Unvollständige Übertragungen wurden nicht behalten.',
   'app.ended.sub': 'Kein Konto nötig. Gespeicherte Elemente bleiben in diesem Browser.',
   'app.ended.draftKept': 'Dein ungesendeter Entwurf ist sicher — er wandert in deinen nächsten Raum.',
+  'app.ended.heading.stayLeave': 'Du bist raus.',
+  'app.ended.body.stayLeave': 'Der Raum bleibt mit allem darin am Leben — hier jederzeit wieder beitreten.',
+  'end.bodyStayLeave': 'Du verlässt den Raum, aber Stay Connected hält ihn am Leben — alles bleibt darin, und du kannst vom Startbildschirm zurückkehren. Um den Raum für alle zu beenden, schalte zuerst Stay Connected aus.',
+
   'nav.docs': 'Dokumentation',
   'nav.more': 'Mehr',
   'nav.search': 'Suchen',

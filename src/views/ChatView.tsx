@@ -106,7 +106,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   // lands later still speaks the CURRENT language.
   const tRef = useRef(t);
   tRef.current = t;
-  const { session, roomConnection, connectionForTargets, sendMessage, closeSession, cancelTransfer, requestReconnect, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, pauseTransfer, resumeTransferById, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
+  const { session, roomConnection, connectionForTargets, sendMessage, closeSession, cancelTransfer, requestReconnect, flushPendingOutbox, setDeviceName, registerRoomViewer, claimSeen, peers, recipients, toggleRecipient, selectAllRecipients, clearRecipients, retryRecipient, cancelRecipient, pauseTransfer, resumeTransferById, sendTyping, activeDeviceId, selectDeviceTab, isRestoringSession } = useSession();
   const messages = useMemo(() => session.messages.filter(message => messageInDeviceTab(message, activeDeviceId)), [session.messages, activeDeviceId]);
   // A receive is not complete when an attachment tile first appears: the
   // bytes still have to land. Text is complete on arrival; files count only
@@ -1163,16 +1163,22 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     void requestReconnect().catch(() => {});
   };
   useEffect(() => () => { if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current); }, []);
-  // Pull to refresh in the thread does what the reconnect button does — the
-  // same handshake, in place — instead of reloading the page, which threw away
-  // the scroll position and anything half-typed. Bounded like the button: an
-  // ack that never lands must not leave the ring spinning forever.
+  // Pull to refresh in the thread is the thread's CATCH-UP: it re-seats the
+  // connection (which is what makes the worker hand over everything stored
+  // for this device) AND drains this device's own queued sends into their
+  // lanes — new messages both ways, in place, instead of reloading the page,
+  // which threw away the scroll position and anything half-typed. Bounded
+  // like the button: an ack that never lands must not spin the ring forever.
   const pullRefresh = useCallback(async () => {
+    flushPendingOutbox();
     await Promise.race([
       requestReconnect().catch(() => {}),
       new Promise<void>((resolve) => { setTimeout(resolve, 8000); }),
     ]);
-  }, [requestReconnect]);
+    // A second drain after the handshake: lanes that only re-seated during
+    // the reconnect can now carry what was queued while everything was down.
+    flushPendingOutbox();
+  }, [requestReconnect, flushPendingOutbox]);
   // Double-submit guard: the send handler clears state synchronously, but
   // Enter keydown + button click can land in the same tick before the
   // textarea empties — a guard ref makes the second call a no-op. Content
@@ -1589,7 +1595,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   onPointerDown={startReconnectFeedback}
                   onClick={(e) => { if (e.detail === 0) startReconnectFeedback(); }}
                   disabled={reconnecting}
-                  className="min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] disabled:opacity-60 transition-colors active:scale-[0.96] shrink-0 flex items-center gap-1.5"
+                  /* One way per hand, never two: on touch the stretch-to-refresh
+                      in the thread IS the reconnect (it also catches messages up),
+                      so the button would be a second control for one job. On a
+                      mouse there is no stretch, so the button stays — hidden on
+                      coarse pointers, present on fine ones, keyboard always. */
+                  className="hidden min-h-[44px] px-3 py-1.5 rounded-full text-[13px] font-medium text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] hover:bg-black/[0.07] dark:hover:bg-white/[0.1] disabled:opacity-60 transition-colors active:scale-[0.96] shrink-0 items-center gap-1.5 [@media(pointer:fine)]:flex"
                 >
                   {/* In-flight acknowledgment: the arrow spins while the
                       handshake runs and the label says so — a tap always
@@ -2161,7 +2172,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       <ConfirmSheet
         open={confirmDisconnect}
         title={t('common.disconnect')}
-        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : t('end.body')}
+        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : session.stayConnected ? t('end.bodyStayLeave') : t('end.body')}
         confirmLabel={t('common.disconnect')}
         cancelLabel={t('cancel')}
         onConfirm={() => { setConfirmDisconnect(false); closeSession(); }}

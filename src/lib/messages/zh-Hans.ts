@@ -149,6 +149,10 @@ const zh: Dict = {
   'app.ended.body.closed': '另一台设备关闭了房间。正在发送的内容没有被保留。',
   'app.ended.sub': '无需账号。已保存的项目保留在此浏览器中。',
   'app.ended.draftKept': '未发送的草稿已保留——它会带入你的下一个房间。',
+  'app.ended.heading.stayLeave': '你已离开。',
+  'app.ended.body.stayLeave': '房间连同其中的一切继续保留 — 随时从这里重新加入。',
+  'end.bodyStayLeave': '你将离开房间，但 Stay Connected 会让它继续存在 — 所有内容都保留，你可以从主屏幕重新加入。要为所有人结束房间，请先关闭 Stay Connected。',
+
   'nav.docs': '文档',
   'nav.more': '更多',
   'nav.search': '搜索',

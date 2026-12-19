@@ -149,6 +149,10 @@ const ja: Dict = {
   'app.ended.body.closed': '相手のデバイスがこのルームを閉じました。送信中だった内容は保存されていません。',
   'app.ended.sub': 'アカウントは不要です。保存した項目はこのブラウザに残ります。',
   'app.ended.draftKept': '未送信の下書きは保持されています。次のルームに引き継がれます。',
+  'app.ended.heading.stayLeave': '退出しました。',
+  'app.ended.body.stayLeave': 'ルームはすべてそのまま残っています — いつでもここから再参加できます。',
+  'end.bodyStayLeave': 'ルームから退出しますが、Stay Connected がルームを生かし続けます — すべて残ったままで、ホーム画面からいつでも戻れます。全員のためにルームを終了するには、先に Stay Connected をオフにしてください。',
+
   'nav.docs': 'ドキュメント',
   'nav.more': 'その他',
   'nav.search': '検索',

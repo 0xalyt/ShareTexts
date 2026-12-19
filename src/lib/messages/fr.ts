@@ -149,6 +149,10 @@ const fr: Dict = {
   'app.ended.body.closed': 'L’autre appareil a fermé ce salon. Ce qui était encore en cours d’envoi n’a pas été conservé.',
   'app.ended.sub': 'Aucun compte nécessaire. Les éléments enregistrés restent dans ce navigateur.',
   'app.ended.draftKept': 'Votre brouillon non envoyé est conservé — il suivra dans votre prochain salon.',
+  'app.ended.heading.stayLeave': 'Vous êtes sorti·e.',
+  'app.ended.body.stayLeave': 'La pièce reste vivante avec tout son contenu — revenez ici quand vous voulez.',
+  'end.bodyStayLeave': 'Vous quittez la pièce, mais Stay Connected la garde vivante : tout y reste et vous pouvez revenir depuis l\'écran d\'accueil. Pour la fermer pour tout le monde, désactivez d\'abord Stay Connected.',
+
   'nav.docs': 'Documentation',
   'nav.more': 'Plus',
   'nav.search': 'Rechercher',

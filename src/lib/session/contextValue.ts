@@ -70,6 +70,9 @@ export interface SessionContextValue {
    *  when nothing is moving yet. Read by MessageCard for the live readout. */
   transferSpeedFor: (transferId: string) => { bytesPerSec: number; etaSec: number | null } | null;
   requestReconnect: () => Promise<void>;
+  /** Drains the durable outbox into whatever lanes exist — the pull-to-refresh
+   *  catch-up flushes queued messages, not just the connection. */
+  flushPendingOutbox: () => void;
   refreshCode: () => Promise<void>;
   rotateLink: () => Promise<{ success: boolean; error?: string }>;
   closeSession: () => void;

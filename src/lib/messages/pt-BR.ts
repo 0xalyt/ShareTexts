@@ -149,6 +149,10 @@ const pt: Dict = {
   'app.ended.body.closed': 'O outro dispositivo fechou esta sala. O que ainda estava sendo enviado não foi mantido.',
   'app.ended.sub': 'Não precisa de conta. Os itens salvos ficam neste navegador.',
   'app.ended.draftKept': 'Seu rascunho não enviado está seguro — ele segue para a sua próxima sala.',
+  'app.ended.heading.stayLeave': 'Você saiu.',
+  'app.ended.body.stayLeave': 'A sala continua viva com tudo dentro — reentre aqui mesmo quando quiser.',
+  'end.bodyStayLeave': 'Você sai da sala, mas o Stay Connected a mantém viva — tudo permanece nela, e você pode voltar pela tela inicial. Para encerrar a sala para todos, desligue o Stay Connected primeiro.',
+
   'nav.docs': 'Documentação',
   'nav.more': 'Mais',
   'nav.search': 'Buscar',
