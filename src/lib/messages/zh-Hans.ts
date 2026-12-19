@@ -222,6 +222,7 @@ const zh: Dict = {
   'picker.away': '暂时离开',
   'picker.reconnecting': '正在重新连接',
   'room.oneConnected': '已连接 1 台设备',
+  'room.onlySelf': '只有你',
   'room.connectedCount': '已连接 {count} 台设备',
   'room.connectedCompact': '已连接 {count} 台',
   'room.deviceCount': '{count} 台设备',

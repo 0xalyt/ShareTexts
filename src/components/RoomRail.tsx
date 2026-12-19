@@ -77,7 +77,7 @@ export function RoomRail({ className = '' }: { className?: string }) {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14px] font-medium text-apple-ink dark:text-white">
-                  {hasMultiple ? room.label || `${t('room.title')} ${index + 1}` : t(room.connectedCount === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: room.connectedCount })}
+                  {hasMultiple ? room.label || `${t('room.title')} ${index + 1}` : t(room.connectedCount === 0 ? 'room.onlySelf' : room.connectedCount === 1 ? 'room.oneConnected' : 'room.connectedCount', { count: room.connectedCount })}
                 </span>
                 <span className="block st-meta text-apple-ink-muted dark:text-white/65">{hasMultiple ? `${stateLabel} · ${t('room.connectedCompact', { count: room.connectedCount })}` : stateLabel}</span>
               </span>
@@ -89,12 +89,14 @@ export function RoomRail({ className = '' }: { className?: string }) {
                   {room.transfer.percent}%
                 </span>
               )}
+              {/* Decorative: the state is already visible text in the row, so
+                  the dot is aria-hidden — an sr-only copy here made screen
+                  readers speak the state twice. */}
               <span
+                aria-hidden="true"
                 className={cn('h-1.5 w-1.5 shrink-0 rounded-full', roomConnectionDotClass[room.connectionState])}
                 title={stateLabel}
-              >
-                <span className="sr-only">{stateLabel}</span>
-              </span>
+              />
             </button>
           </li>
           );

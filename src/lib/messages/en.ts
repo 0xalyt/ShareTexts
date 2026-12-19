@@ -191,6 +191,7 @@ const en = {
   'picker.away': 'Away for a moment',
   'picker.reconnecting': 'Reconnecting',
   'room.oneConnected': '1 device connected',
+  'room.onlySelf': 'Just you',
   'room.connectedCount': '{count} devices connected',
   'room.connectedCompact': '{count} connected',
   'room.deviceCount': '{count} devices',

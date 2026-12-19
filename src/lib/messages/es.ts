@@ -222,6 +222,7 @@ const es: Dict = {
   'picker.away': 'Ausente un momento',
   'picker.reconnecting': 'Reconectando',
   'room.oneConnected': '1 dispositivo conectado',
+  'room.onlySelf': 'Solo tú',
   'room.connectedCount': '{count} dispositivos conectados',
   'room.connectedCompact': 'En línea: {count}',
   'room.deviceCount': '{count} dispositivos',

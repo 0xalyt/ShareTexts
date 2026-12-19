@@ -89,6 +89,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'picker.away': '暫時離開',
   'picker.reconnecting': '正在重新連線',
   'room.oneConnected': '已連線 1 台裝置',
+  'room.onlySelf': '隻有你',
   'room.connectedCount': '已連線 {count} 台裝置',
   'room.connectedCompact': '已連線 {count} 台',
   "tabs.all": "所有裝置",
