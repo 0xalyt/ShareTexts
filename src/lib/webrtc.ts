@@ -941,14 +941,6 @@ function makeSignalRouter(getTransport: () => SignalingSocket) { return {
 }; }
 
 const signalRouter = makeSignalRouter(getSocket);
-// Install the transport listeners at module evaluation, not at first-link
-// registration. The gapless-relay flush arrives within milliseconds of the
-// resume ack — in a room where every other member is offline NO link may ever
-// register, and the lazy install meant the frames hit a transport with zero
-// listeners and died before even reaching the early-relay buffer. The
-// subscription costs nothing for visitors who never enter a room: no room,
-// no frames.
-signalRouter.ensure();
 const roomRouters = new WeakMap<() => SignalingSocket, ReturnType<typeof makeSignalRouter>>([[getSocket, signalRouter]]);
 
 export class PeerManager {

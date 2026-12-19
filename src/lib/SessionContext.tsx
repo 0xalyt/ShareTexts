@@ -38,6 +38,8 @@ import type { SessionContextValue } from './session/contextValue';
 import { prepareV2Create, prepareV2Join, routeCreateAck, routeJoinAck, settleEnrolmentAck, buildResumePayload, mintV2Proof, hasV2Credentials, dropV2Enrolment, loadRoomCredentialsV2, type V2CreatePreparation, executeLinkRotation } from './session/roomEnrolmentV2Lazy';
 import { fragmentLinkSecret } from './session/urlFragment';
 import { signalingTransportMode } from './socket';
+import { useStayMailboxLanes } from './session/useStayMailbox';
+import { installSharetextDebug } from './session/installDebug';
 
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -407,33 +409,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // route it through a ref to avoid a stale mount-time closure.
   const requestReconnectRef = useRef<() => Promise<void>>(() => Promise.resolve());
   useEffect(() => {
-    if (import.meta.env.DEV) {
-      (window as any).__sharetextDebug = {
-        peerManager: () => peerManagerRef.current,
-        requestReconnect: () => requestReconnectRef.current(),
-        getMessages: () => messagesRef.current,
-        getPartialInfo,
-        pcmLinks: () => pcmRef.current?.linked() ?? [],
-        pcmLink: (pid: string) => {
-          const pm = pcmRef.current?.get(pid);
-          return pm ? { bound: pm.boundId, dc: pm.getDataChannel()?.readyState ?? null } : null;
-        },
-        // The live mesh link itself, for tests that must observe or adjust
-        // what summaries cannot carry (capability negotiation, wire state).
-        pcmPeer: (pid: string) => pcmRef.current?.get(pid) ?? null,
-        recipients: () => recipientsRef.current,
-        peers: () => peersRef.current,
-        session: () => sessionRef.current,
-        roomConnection: () => roomConnectionRef.current,
-        roomConnectionFor: (targetIds?: readonly string[]) => deriveRoomConnection({
-          ...connectionSignalsRef.current,
-          targetIds,
-          queueDepth: countQueuedOutgoing(sessionRef.current.messages, targetIds),
-        }),
-        connectionSignals: () => connectionSignalsRef.current,
-        roomConnectionStates: () => [...roomConnectionStatesRef.current],
-      };
-    }
+    if (import.meta.env.DEV) installSharetextDebug({ peerManagerRef, requestReconnectRef, messagesRef, getPartialInfo, pcmRef, recipientsRef, peersRef, sessionRef, roomConnectionRef, connectionSignalsRef, roomConnectionStatesRef });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -608,9 +584,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         } else {
           if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
-          // A mailbox lane to this participant may sit in the room manager
-          // (Stay Connected). The fresh classic link takes over the routing —
-          // retire the lane so it cannot zombie-hold the registration.
+          // The fresh classic link takes over routing — retire any mailbox lane.
           if (peerId) pcmRef.current?.destroyLink(peerId);
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
@@ -667,9 +641,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         } else {
           if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
-          // A mailbox lane to this participant may sit in the room manager
-          // (Stay Connected). The fresh classic link takes over the routing —
-          // retire the lane so it cannot zombie-hold the registration.
+          // The fresh classic link takes over routing — retire any mailbox lane.
           if (peerId) pcmRef.current?.destroyLink(peerId);
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
@@ -2124,38 +2096,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   ensureLinkRef.current = ensureLink;
-  // The mailbox lane: same per-recipient link, minus the offer cycle — there
-  // is nobody awake to answer it. Relay frames written into the lane are
-  // stored by the worker and handed over when the member returns.
+  // The mailbox lane: the same per-recipient link minus the offer cycle.
   ensureLaneRef.current = (participantId: string) => ensureLinkFor(participantId).then(pm => !!pm);
 
-  // Stay Connected rooms keep their never-opened lanes — they ARE the mailbox.
-  useEffect(() => {
-    if (pcmRef.current) pcmRef.current.keepOfflineLanes = session.stayConnected === true;
-  }, [session.stayConnected]);
-
-  // The mailbox sweep: the moment the roster knows a member nobody can reach,
-  // the lane to them must already exist. Inbound — the worker flushes what was
-  // sent while we were away the instant our socket resumes, long before any
-  // offer could arrive; only a registered lane catches those frames (otherwise
-  // they park in the early-relay buffer forever). Outbound — the outbox flush
-  // writes into the same lane. No offer cycle ever starts: there is nobody
-  // awake to answer it, and the lane upgrades in place when the member returns.
-  useEffect(() => {
-    const sweep = () => {
-      const s = sessionRef.current;
-      if (!s.stayConnected || !s.roomId) return;
-      for (const e of roomRoster.otherEntries()) {
-        if (e.link === 'connected' || e.link === 'connecting' || e.link === 'reconnecting') continue;
-        if (!roomRoster.canConnect(e.id)) continue;
-        void ensureLaneRef.current(e.id);
-      }
-    };
-    const unsub = roomRoster.subscribe(sweep);
-    sweep();
-    return unsub;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.stayConnected, session.roomId]);
+  const ensureLaneStable = useCallback((pid: string) => ensureLaneRef.current(pid), []);
+  useStayMailboxLanes({ stayConnected: session.stayConnected === true, roomId: session.roomId, roomRoster, pcmRef, sessionRef, ensureLane: ensureLaneStable });
 
   // Mirror roster + recipients into the session snapshot the UI reads.
   useEffect(() => {
