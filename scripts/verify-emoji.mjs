@@ -17,8 +17,13 @@ async function verifyPalette(page) {
     return Number(style.opacity) === 1 && Math.abs(matrix.a - 1) < .001 && Math.abs(matrix.f) < .5;
   });
   const menu = await page.locator('[data-reaction-palette] [role="menu"]').boundingBox();
+  // Measure the same box the placement anchors to: the palette positions
+  // against [data-reaction-anchor] (see MessageCard openActions), so measuring
+  // the inner text wrapper here compared two different boxes — the geometric
+  // mismatch that made this assertion flaky under CI font-timing races.
   const message = await page.locator('.st-verbatim').filter({ hasText: 'Emoji rendering check' }).evaluate(node => {
-    const r = node.parentElement.getBoundingClientRect();
+    const anchor = node.closest('[data-reaction-anchor]') ?? node.parentElement;
+    const r = anchor.getBoundingClientRect();
     return { x: r.left, y: r.top, width: r.width, height: r.height };
   });
   const outgoing = await page.locator('[data-slot="emoji-reaction"]').first().evaluate(node =>
