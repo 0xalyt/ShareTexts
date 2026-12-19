@@ -243,7 +243,9 @@ jobs:
           BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-landing-qr.mjs
 
       - name: Room trust note honesty (v1 degradation)
-        run: BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-room-trust-note.mjs
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-room-trust-note.mjs
 
       - name: Browser E2E (create → join → transfer → reconnect → rejoin)
         id: browser_e2e
