@@ -792,13 +792,24 @@ async function push(request: Request, env: Env, cors: Record<string, string>): P
 }
 
 /** Best-effort client IP: Cloudflare always sets cf-connecting-ip in
- *  production; local/dev requests fall back to x-forwarded-for. */
+ *  production; local/dev requests fall back to x-forwarded-for. Loopback is
+ *  reported as 'unknown': workerd hands every local request a real loopback
+ *  address, which made every browser gate on one machine share a single
+ *  30-connection-per-minute ws budget — the 429 starvation that flaked CI.
+ *  A loopback client can never be real traffic at the Cloudflare edge, and
+ *  rate-limit gates spoof explicit non-loopback IPs, so nothing protective
+ *  is lost. */
 function clientIp(request: Request): string {
   const cf = (request.headers.get('cf-connecting-ip') || '').trim();
-  if (cf) return cf.slice(0, 64);
+  if (cf) return isLoopback(cf) ? 'unknown' : cf.slice(0, 64);
   const xff = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
-  if (xff) return xff.slice(0, 64);
+  if (xff) return isLoopback(xff) ? 'unknown' : xff.slice(0, 64);
   return 'unknown';
+}
+
+function isLoopback(ip: string): boolean {
+  const clean = ip.replace(/^\[|\]$/g, '').trim().toLowerCase();
+  return clean === '::1' || clean.startsWith('127.') || clean === 'localhost';
 }
 
 /** Bounded per-IP rate limit via the current-day Registry shard. Skipped when
