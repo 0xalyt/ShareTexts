@@ -637,7 +637,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     return () => window.removeEventListener('sharetexts:edit-message', onExternalEdit);
   }, [msg.id]);
   const [actionsAnchor, setActionsAnchor] = useState<{ x: number; y: number } | null>(null);
-  const [actionsSubject, setActionsSubject] = useState<{ top: number; bottom: number } | null>(null);
+  const [actionsSubject, setActionsSubject] = useState<{ top: number; bottom: number; left: number; right: number } | null>(null);
   const rowElRef = useRef<HTMLElement | null>(null);
   const openActions = (e?: { clientX: number; clientY: number }) => {
     if (selectMode) return;
@@ -648,7 +648,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     // bubble that a surface hanging from the press intrudes within pixels.
     const bubble = rowElRef.current?.querySelector('[data-reaction-anchor]');
     const r = bubble?.getBoundingClientRect();
-    setActionsSubject(r ? { top: r.top, bottom: r.bottom } : null);
+    setActionsSubject(r ? { top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null);
     setActionsOpen(true);
     // Android only; iOS Safari has no vibrate, and nothing pretends it does.
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {

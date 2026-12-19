@@ -24,10 +24,14 @@ export interface MessageActionsProps {
   onClose: () => void;
   /** Where the press happened, for the enter animation's origin. */
   anchor: { x: number; y: number } | null;
-  /** The bubble's vertical extent in viewport coordinates, measured when the
-   *  surface opens. The surface must never intrude within 15px of it — the
-   *  message stays the subject. */
-  subject?: { top: number; bottom: number } | null;
+  /** The bubble's extent in viewport coordinates, measured when the surface
+   *  opens. Vertical: the surface must never intrude within 15px of it — the
+   *  message stays the subject. Horizontal: the surface hangs from the bubble
+   *  itself, because the press point is not always there — a long-press that
+   *  fires without coordinates, a keyboard entry, a selection-mode open all
+   *  used to fall back to x=16, which is how the tray ended up glued to the
+   *  far left edge of the screen. */
+  subject?: { top: number; bottom: number; left: number; right: number } | null;
   onReact: (emoji: string) => void;
   onCopy: () => void;
   /** Present only for the author's own text messages — edit in place. */
@@ -65,6 +69,7 @@ export function MessageActions({
   const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [measuredTop, setMeasuredTop] = useState<number | null>(null);
+  const [measuredLeft, setMeasuredLeft] = useState<number | null>(null);
 
   // Escape closes, and a tap anywhere outside closes. Both are the same
   // promise a sheet makes, and this surface is a sheet in spirit.
@@ -137,10 +142,27 @@ export function MessageActions({
   // message by as little as 0.2px at phone widths: a geometric accident that
   // any font or scroll variation broke.
   useLayoutEffect(() => {
-    if (!open) { setMeasuredTop(null); return; }
+    if (!open) { setMeasuredTop(null); setMeasuredLeft(null); return; }
     const el = rootRef.current;
     if (!el) return;
-    const height = el.getBoundingClientRect().height;
+    const rect = el.getBoundingClientRect();
+    const height = rect.height;
+    const width = rect.width;
+    const viewportW = window.innerWidth;
+    // Horizontal: hang from the bubble when we know where it is. Own messages
+    // (right-aligned) get a surface whose right edge meets the bubble's right
+    // edge; a partner's bubble anchors the left. The press point only matters
+    // when the bubble is unmeasured, and the old x=16 fallback is gone — the
+    // surface never opens glued to the screen's edge unless the bubble is.
+    if (subject) {
+      let left = align === 'right' ? subject.right - width : subject.left;
+      left = Math.max(8, Math.min(left, viewportW - width - 8));
+      setMeasuredLeft(left);
+    } else {
+      const fallback = align === 'right' ? viewportW - width - 16 : 16;
+      const left = Math.max(8, Math.min(anchor?.x ?? fallback, viewportW - width - 8));
+      setMeasuredLeft(left);
+    }
     const viewportH = window.innerHeight;
     let top = (anchor?.y ?? 120) + 8;
     if (top + height > viewportH - 8) top = Math.max(8, viewportH - 8 - height);
@@ -189,7 +211,7 @@ export function MessageActions({
       style={{
         // Anchored to the press, clamped so it can never leave the screen on
         // a 320px phone. The strip sits above the menu by stacking order.
-        left: Math.max(8, Math.min(anchor?.x ?? 16, (typeof window !== 'undefined' ? window.innerWidth : 390) - 300)),
+        left: measuredLeft ?? Math.max(8, Math.min(anchor?.x ?? 16, (typeof window !== 'undefined' ? window.innerWidth : 390) - 300)),
         top: measuredTop ?? Math.max(8, Math.min((anchor?.y ?? 120) + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 260)),
         transformOrigin: origin,
       }}
