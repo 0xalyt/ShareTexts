@@ -179,3 +179,23 @@ must cover: static t() calls, key arrays/objects, template construction
 (the live families are enumerated — `home.proof.${step}`,
 `demo.handoff.${name}`), and scripts/worker/public. A key is dead only
 when ALL four come back empty.
+
+## Sheet over-stretch lifted the panel off the screen bottom (2026-12-19)
+
+**Mistake**: the pull-up over-stretch branch expressed rubber resistance as a
+negative translateY on the whole panel. Because the panel is bottom-anchored,
+any negative translate detaches the bottom edge from the viewport floor —
+the owner watched the sheet "lift up" with a gap beneath it and read the
+content as cut off. The component's own doc contract ("the bottom edge stays
+planted") was written in the header comment and violated in the same file.
+Additionally, the harness probe initially reported "the drag never engages"
+because CDP touch-drag started above the handle rect and the sheet's content
+was shorter than its ceiling — nothing visibly moved even when the gesture
+worked. Measuring `maxHeight`/computed transform instead of only bounding
+boxes separated the two facts.
+**Mechanical prevention**: rule — a bottom sheet's translateY must never go
+negative; resistance past a detent is always expressed in the dimension the
+gesture is changing (here: height). Added as a code comment at the branch.
+For gesture verification: measure the style the physics actually writes
+(inline maxHeight, computed transform), not just layout boxes, before
+concluding a gesture is dead.
