@@ -344,7 +344,6 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-browser-list { display: flex; flex: 0 0 auto; align-items: center; gap: 48px; padding-inline-end: 48px; margin: 0; list-style: none; }
 .landing-browser-list li { display: grid; place-items: center; flex: 0 0 128px; width: 128px; height: 136px; }
 .landing-browser-list img { display: block; width: 104px; height: 104px; object-fit: contain; }
-.landing-browser-note { max-width: 68ch; margin: 16px auto 0; color: var(--color-apple-ink-muted); font-size: 13px; line-height: 1.5; text-align: center; text-wrap: pretty; }
 .landing-devices { display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr); align-items: center; gap: 24px; margin-top: 40px; padding-top: 32px; border-top: 1px solid var(--color-apple-divider); }
 .landing-devices-copy { min-width: 0; }
 .landing-devices-copy h3 { font-size: 20px; line-height: 1.35; letter-spacing: -.015em; font-weight: 500; text-wrap: balance; }

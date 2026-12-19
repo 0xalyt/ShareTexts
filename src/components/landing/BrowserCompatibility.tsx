@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId } from 'react';
+import { useId } from 'react';
 import { useI18n } from '../../lib/i18n';
 
 // Desktop shows a website QR without creating a room or a Worker request.
