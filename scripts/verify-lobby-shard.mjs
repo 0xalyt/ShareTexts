@@ -123,11 +123,15 @@ class Harness {
     return { lobby, ctx, shard, cid, res, ws };
   }
   async announce(conn, name) {
+    const before = conn.ws.sent.length;
     await conn.lobby.webSocketMessage(conn.ws, JSON.stringify({
       v: 1, id: crypto.randomUUID(), event: 'presence_announce',
       payload: { deviceId: crypto.randomUUID(), name, kind: 'phone', browser: 'Chrome' },
     }));
-    return conn.ws.sent.at(-1);
+    // The ack is one of the frames this write produced — not necessarily the
+    // last, since the now-immediate presence broadcast can land right behind
+    // it on the same socket.
+    return conn.ws.sent.slice(before).find((f) => f.includes('"type":"ack"')) ?? conn.ws.sent.at(-1);
   }
 }
 

@@ -32,7 +32,6 @@ const PRESENCE_MAX_DEVICES = 64;    // pool cap PER NETWORK SHARD (see shard.ts)
 const PRESENCE_NAME_MAX = 32;
 const SECRET_MAX = 64;
 const SECRET_MIN = 16;
-const BROADCAST_COALESCE_MS = 500;  // coalesce list broadcasts (no per-announce spam)
 const INVITE_TTL_MS = 30_000;       // an unanswered invitation dies after 30s
 /** Test-only override: browser gates need real expiry in seconds, not half a
  *  minute. Never set in production (wrangler.toml does not define it). */
@@ -143,7 +142,6 @@ export class Lobby extends DurableObject<Env> {
    *  anyway, so rotation here is harmless). */
   private salt: string | null = null;
   private conns: Map<string, LobbyConnMeta> | null = null;
-  private broadcastTimer: number | ReturnType<typeof setTimeout> | null = null;
 
   async fetch(request: Request): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -220,13 +218,23 @@ export class Lobby extends DurableObject<Env> {
 
   /** Push the current device list to visible devices only. Hidden sockets
    *  stay connected for control frames, but reciprocal discovery means they
-   *  neither appear nor receive the list. Coalesced. */
+   *  neither appear nor receive the list. Immediate, inside the current
+   *  invocation: the old coalescing setTimeout could be evicted with the
+   *  hibernating Durable Object before it ever fired — the broadcast was
+   *  lost silently and discovery died until the next unrelated event, the
+   *  production "nearby never finds anyone" flake. waitUntil extends the
+   *  invocation so the write completes even if the isolate is reaped after
+   *  the triggering frame answered. */
   private scheduleBroadcast() {
-    if (this.broadcastTimer) return;
-    this.broadcastTimer = setTimeout(() => {
-      this.broadcastTimer = null;
-      void this.broadcastNow();
-    }, BROADCAST_COALESCE_MS);
+    this.ctx.waitUntil(this.broadcastNow());
+  }
+
+  private async currentList() {
+    const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
+    return [...entries.values()]
+      .sort((a, b) => a.announcedAt - b.announcedAt)
+      .slice(0, PRESENCE_MAX_DEVICES)
+      .map(e => ({ id: e.token, name: e.name, kind: e.kind, browser: e.browser, model: e.model, ...(e.trust ? { trust: e.trust } : {}) }));
   }
 
   private async broadcastNow() {
@@ -317,7 +325,11 @@ export class Lobby extends DurableObject<Env> {
     conns.set(cid, { deviceId });
     await this.ctx.storage.put('conn:' + cid, { deviceId } satisfies LobbyConnMeta);
     await this.ensureAlarm();
-    this.ackOk(cid, id, { success: true, token });
+    // The ack carries the whole current pool: the announcer renders everyone
+    // in the same reliable invocation instead of waiting on a broadcast that
+    // hibernation can still cost other sockets. The client filters its own
+    // token out, exactly like the broadcast path.
+    this.ackOk(cid, id, { success: true, token, devices: await this.currentList() });
     this.scheduleBroadcast();
   }
 
