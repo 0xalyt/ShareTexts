@@ -2100,7 +2100,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     <ShieldCheck className="w-4 h-4" aria-hidden />
                   </span>
                   <span className="flex flex-col min-w-0 flex-1">
-                    <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 leading-snug">{t('details.encryptedNote')}</span>
+                    <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 leading-snug">{session.credentialVersion === 2 ? t('details.encryptedNote') : t('details.encryptedNoteTransit')}</span>
                   </span>
                 </div>
               </div>

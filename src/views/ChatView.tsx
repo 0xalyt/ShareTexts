@@ -1539,7 +1539,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </div>
               )}
               <div className="text-[12px] text-apple-ink-muted dark:text-white/65 mt-2 pt-2 border-t border-apple-divider/50 dark:border-apple-tile-3">
-                {t('details.encryptedNote')}
+                {session.credentialVersion === 2 ? t('details.encryptedNote') : t('details.encryptedNoteTransit')}
               </div>
               {/* One-time auto-rename explanation (mobile joiners never see
                   the desktop summary) — dismissible. */}

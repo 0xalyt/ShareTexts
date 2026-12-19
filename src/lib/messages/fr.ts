@@ -389,6 +389,7 @@ const fr: Dict = {
 
   'details.started': "Démarré {when}",
   'details.encryptedNote': 'Chiffré de bout en bout. Disparaît à la fermeture du salon.',
+  'details.encryptedNoteTransit': 'Chiffré pendant le transfert. Disparaît à la fermeture du salon.',
   'details.rejoinLabel': 'Code de reconnexion',
   'details.rejoinNote': 'Si l’autre appareil se déconnecte, il peut revenir avec ce code.',
   'end.body': 'Les deux appareils seront déconnectés. Impossible de revenir en arrière.',

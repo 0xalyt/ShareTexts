@@ -389,6 +389,7 @@ const ar: Dict = {
 
   'details.started': "بدأ {when}",
   'details.encryptedNote': 'مشفّر من الطرف إلى الطرف. يختفي عند إغلاق الغرفة.',
+  'details.encryptedNoteTransit': 'مشفّر أثناء النقل. يختفي عند إغلاق الغرفة.',
   'details.rejoinLabel': 'رمز إعادة الانضمام',
   'details.rejoinNote': 'إذا انقطع الجهاز الآخر، يمكنه العودة بهذا الرمز.',
   'end.body': 'سينقطع الاتصال بالجهازين. لا يمكن التراجع عن ذلك.',

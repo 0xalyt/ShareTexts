@@ -445,6 +445,7 @@ const en = {
   'details.connecting': 'Connecting…',
   'details.started': "Started {when}",
   'details.encryptedNote': 'End-to-end encrypted. Gone when the room closes.',
+  'details.encryptedNoteTransit': 'Encrypted in transit. Gone when the room closes.', // claims-ok: renders ONLY when the room settled v1 (pre-v2 worker ack) — the honest-degradation path; v2 rooms keep the end-to-end note above
   'details.rejoinLabel': 'Rejoin code',
   'details.rejoinNote': 'If the other device drops, it can rejoin with this code.',
   'end.body': "Both devices disconnect. This can't be undone.",

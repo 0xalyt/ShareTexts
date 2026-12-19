@@ -35,8 +35,9 @@ const warn = [];
 function parseDict(file) {
   const src = readFileSync(`${DIR}/${file}`, 'utf8');
   const out = new Map();
-  // Entries are single-line: key, colon, a quoted value, optional trailing comma.
-  const re = /^\s*(['"])([A-Za-z0-9_.]+)\1\s*:\s*(['"])((?:\\.|(?!\3).)*)\3\s*,?\s*$/gm;
+  // Entries are single-line: key, colon, a quoted value, optional trailing comma,
+  // optional trailing line comment (e.g. a claims-ok exemption reason).
+  const re = /^\s*(['"])([A-Za-z0-9_.]+)\1\s*:\s*(['"])((?:\\.|(?!\3).)*)\3\s*,?\s*(?:\/\/.*)?$/gm;
   let m;
   while ((m = re.exec(src))) {
     const value = m[4]

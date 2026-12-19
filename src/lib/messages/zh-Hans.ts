@@ -389,6 +389,7 @@ const zh: Dict = {
 
   'details.started': "开始于 {when}",
   'details.encryptedNote': '端到端加密。房间关闭后即消失。',
+  'details.encryptedNoteTransit': '传输全程加密。房间关闭后即消失。',
   'details.rejoinLabel': '重新加入代码',
   'details.rejoinNote': '如果另一台设备断开，可用此代码重新加入。',
   'end.body': '两台设备都会断开连接，且无法恢复。',

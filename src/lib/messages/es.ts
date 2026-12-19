@@ -389,6 +389,7 @@ const es: Dict = {
 
   'details.started': "Iniciado {when}",
   'details.encryptedNote': 'Cifrado de extremo a extremo. Desaparece al cerrar la sala.',
+  'details.encryptedNoteTransit': 'Cifrado durante el envío. Desaparece al cerrar la sala.',
   'details.rejoinLabel': 'Código de reconexión',
   'details.rejoinNote': 'Si el otro dispositivo se desconecta, puede volver con este código.',
   'end.body': 'Los dos dispositivos quedarán desconectados. No se puede deshacer.',

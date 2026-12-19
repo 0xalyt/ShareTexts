@@ -61,6 +61,7 @@
         "scripts/verify-space-sharing.mjs",
         "scripts/verify-stale-room.mjs",
         "scripts/verify-polish-audit.mjs",
+        "scripts/verify-room-trust-note.mjs",
         "scripts/verify-transfer-honesty.mjs",
         "scripts/verify-value-copy.mjs",
         "scripts/verify-gates-parallel.mjs",

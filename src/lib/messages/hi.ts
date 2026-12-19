@@ -389,6 +389,7 @@ const hi: Dict = {
 
   'details.started': "{when} शुरू हुआ",
   'details.encryptedNote': 'एंड-टू-एंड एन्क्रिप्टेड। रूम बंद होते ही मिट जाता है।',
+  'details.encryptedNoteTransit': 'रास्ते में एन्क्रिप्टेड। रूम बंद होते ही मिट जाता है।',
   'details.rejoinLabel': 'फिर जुड़ने का कोड',
   'details.rejoinNote': 'अगर दूसरा डिवाइस डिस्कनेक्ट हो जाए, तो वह इस कोड से फिर जुड़ सकता है।',
   'end.body': 'दोनों डिवाइस अलग हो जाएँगे। इसे वापस नहीं किया जा सकता।',
