@@ -427,7 +427,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'shortcut.paste': '在房間任意位置貼上到輸入框',
   'shortcut.thread': '在訊息之間移動',
   'shortcut.messageActions': '開啟目前訊息的操作',
-  "home.browser.tor": "Tor Browser 可能因其隱私保護而限制部分功能。",
   "home.browser.devices.heading": "使用你已有的裝置",
   "home.browser.devices.body": "這些平台都可以透過現代瀏覽器開啟 ShareTexts。",
   "home.browser.device.tablets": "平板電腦",

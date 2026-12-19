@@ -1026,7 +1026,6 @@ const ja: Dict = {
   "hop.room.accept": "リンクする",
   "hop.room.sentTitle": "もう一方のデバイスを確認",
   "hop.room.sentBody": "リンクを保つかどうか尋ねています。そちらで承認するか、このコードをスキャンしてください。",
-  "home.browser.tor": "Tor Browserでは、プライバシー保護により一部機能が制限される場合があります。",
   "home.browser.devices.heading": "お持ちのデバイスをそのまま使う",
   "home.browser.devices.body": "これらのプラットフォームでは、最新のブラウザーでShareTextsを開けます。",
   "home.browser.device.tablets": "タブレット",

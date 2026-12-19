@@ -1026,7 +1026,6 @@ const zh: Dict = {
   "hop.room.accept": "关联",
   "hop.room.sentTitle": "看看另一台设备",
   "hop.room.sentBody": "它正在询问是否保持关联。请在那台设备上接受，或用它扫描这个二维码。",
-  "home.browser.tor": "Tor Browser 可能因其隐私保护而限制部分功能。",
   "home.browser.devices.heading": "使用你已有的设备",
   "home.browser.devices.body": "这些平台都可以通过现代浏览器打开 ShareTexts。",
   "home.browser.device.tablets": "平板电脑",

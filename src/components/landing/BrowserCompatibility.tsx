@@ -1,5 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
-import { Pause, Play } from 'lucide-react';
+import { lazy, Suspense, useId } from 'react';
 import { useI18n } from '../../lib/i18n';
 
 // Desktop shows a website QR without creating a room or a Worker request.
@@ -15,37 +14,17 @@ const BROWSERS = [
 export function BrowserCompatibility() {
   const { t } = useI18n();
   const trackId = useId();
-  const viewport = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(false);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const element = viewport.current;
-    if (!element) return;
-    let inView = true;
-    const sync = () => setVisible(inView && !document.hidden);
-    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
-      inView = entry.isIntersecting;
-      sync();
-    });
-    if (observer) observer.observe(element);
-    else sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => {
-      observer?.disconnect();
-      document.removeEventListener('visibilitychange', sync);
-    };
-  }, []);
   return (
     <section className="landing-browsers w-full" aria-labelledby="browsers-title">
       <div className="landing-browser-head">
         <h2 id="browsers-title">{t('home.browser.heading')}</h2>
-        <button type="button" className="landing-quiet-button landing-marquee-toggle" data-testid="browser-marquee-toggle"
-          aria-label={t(paused ? 'action.resume' : 'action.pause')} title={t(paused ? 'action.resume' : 'action.pause')}
-          aria-controls={trackId} onClick={() => setPaused(value => !value)}>
-          {paused ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-        </button>
       </div>
-      <div ref={viewport} className="landing-browser-marquee" dir="ltr" data-running={visible && !paused} tabIndex={0}>
+      {/* Owner decision (2026-12-19): the marquee never stops and never pauses —
+          no toggle, no hover freeze, no reduced-motion static mode. The scroll
+          IS the content here: a slow constant drift carries no vestibular risk,
+          and a row of browser marks nobody watches move reads as a dead wall
+          of icons. */}
+      <div className="landing-browser-marquee" dir="ltr">
         <div id={trackId} className="landing-browser-track">
           {/* Three sets cover the widest lane even at the last loop frame:
               two sets alone leave a gap when one set is narrower than it. */}
@@ -58,7 +37,6 @@ export function BrowserCompatibility() {
           ))}
         </div>
       </div>
-      <p className="landing-browser-note">{t('home.browser.tor')}</p>
           </section>
   );
 }

@@ -1029,7 +1029,6 @@ const de: Dict = {
   "hop.room.accept": "Verbinden",
   "hop.room.sentTitle": "Sieh auf dein anderes Gerät",
   "hop.room.sentBody": "Es fragt, ob die Geräte verbunden bleiben sollen. Bestätige dort oder scanne diesen Code damit.",
-  "home.browser.tor": "Der Tor Browser kann wegen seiner Datenschutzfunktionen einige Funktionen einschränken.",
   "home.browser.devices.heading": "Nutze das Gerät, das du bereits hast",
   "home.browser.devices.body": "Diese Plattformen können ShareTexts in einem modernen Browser öffnen.",
   "home.browser.device.tablets": "Tablets",

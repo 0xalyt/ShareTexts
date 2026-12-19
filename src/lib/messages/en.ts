@@ -1067,7 +1067,6 @@ const en = {
   "home.trust.pill.noInstall": "Nothing to install",
   "home.trust.pill.nearbyOptIn": "Nearby turns itself off",
   "home.trust.pill.spaceExpiry": "Spaces expire within 30 days",
-  "home.browser.tor": "Tor Browser may restrict some features because of its privacy protections.",
   "home.browser.devices.heading": "Use the device you already have",
   "home.browser.devices.body": "These platforms can open ShareTexts in a modern browser.",
   "home.browser.device.tablets": "Tablets",
