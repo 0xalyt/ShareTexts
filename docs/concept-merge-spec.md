@@ -46,7 +46,13 @@ The direction reversed mid-flight on hard evidence: the founder-reachability gat
 ### Stage 1b finding — the suggestion strip / device row duplication
 A discovered device renders in BOTH the suggestion strip (orange, prominent, aria-live) and the card's device grid simultaneously. Investigation verdict: the strip is deliberate documented design ("the row it points at is right there; the strip only saves the person from having to work out which row to press") — it is the attention-direction moment, aria-live polite because it is the only unsolicited arrival. Not noise to remove. Refinement candidate (marginal): suppress the duplicate grid row for the device while its strip is showing, reveal on dismiss/connect. Deferred — low value, some risk.
 
-### Stage 2 — Quiet the home Nearby card
+### Stage 2 — Quiet the home Nearby card (SHIPPED 2026-12-19, with verdicts)
+STATUS: trimmed and shipped. What was cut: the count half of the status line when devices are present ("Available · 1 device") — the rows directly below already say exactly which devices, so the line stated the same fact twice within a hundred pixels. What was deliberately KEPT, with reasoning:
+- The countdown stays in the default state. It is not noise — it is the only place a first-time user learns the privacy model (you are broadcasting to this network, and it ends). Moving it into a sheet means most users never learn the broadcast ends; that trades honesty for aesthetics. The deliberate-copy caution is honored by keeping the copy exactly as campaign 2 S4 scoped it.
+- The suggestion strip stays even though it duplicates the card row on the home surface. It is the arrival interruption — aria-live, one-tap ember Connect, dismissable — the zero-code path's one moment of unmissable attention, and the product's core differentiator. The card row is the quiet persistent layer beneath it; the duplication is time-limited (connect or dismiss resolves it). Verdict: the interruption earns its cost.
+- The searching-state activity signal ("Looking for nearby devices…") stays: the instruction above it says what to do, this says the app is alive and hunting — cutting it leaves a first-timer unsure whether anything is happening.
+Measured after the trim: no dead band — searching-state content 177px against the 179px reserve; present state sizes naturally to its rows.
+
 The card currently broadcasts: title, visibility toggle, searching hint, quickshare row, countdown "Visible on this network for 9:25 · Looking for nearby devices…", device grid, "Can't see your device?" — status noise before the user has any intent.
 
 Merge direction: the card shows only what helps a decision:
