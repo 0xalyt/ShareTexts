@@ -373,8 +373,9 @@ export function SendScreen({
   );
 
   return (
-    <div className="st-task w-full max-w-[480px] mx-auto flex flex-col h-[calc(100dvh-82px)]" data-testid="send-screen" aria-busy={isCreating}>
+    <div className="st-task send-shell w-full max-w-[480px] mx-auto flex flex-col h-[calc(100dvh-82px)]" data-testid="send-screen" aria-busy={isCreating}>
       <div className="st-pairing-content st-send-content min-h-0 flex-1 overflow-y-auto overscroll-contain room-scroll">
+      <div className="send-lead">
       <h1 className="shrink-0 text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
         {t('send.title')}
       </h1>
@@ -383,6 +384,7 @@ export function SendScreen({
           opens the room by itself, and saying "tap Receive" there sends the
           other person down a path they never needed. */}
       <p className="st-task-intro">{t(segment === 'qr' ? 'send.subtitleQr' : segment === 'link' ? 'send.subtitleLink' : 'send.subtitle')}</p>
+      </div>
       <div className="st-send-methods">
 
       {isCreating && !secret ? (

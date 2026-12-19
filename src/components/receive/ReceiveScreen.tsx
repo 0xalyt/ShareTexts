@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, QrCode } from 'lucide-react';
 import { OtpInput } from '../spaceui/OtpInput';
 import { QuickShareBridgeCard } from '../QuickShareBridgeCard';
+import { InlineDisclosure } from '../ui/InlineDisclosure';
 import { haptic } from '../../lib/haptics';
 import { useI18n } from '../../lib/i18n';
 import { cn } from '../../lib/utils';
@@ -242,8 +243,17 @@ export function ReceiveScreen({
           <QrCode className="w-4 h-4 text-apple-ink-muted dark:text-white/70" aria-hidden /> {t('receive.scan')}
         </button>
 
-        <div className="mt-5 border-t border-apple-divider/70 pt-4 dark:border-white/[0.08]">
-          <QuickShareBridgeCard headingLevel={2} />
+        {/* The bridge setup is a specialist instrument, not the reason this
+            screen exists: the code field is. It arrives collapsed — one quiet
+            row that names what it opens — instead of four hundred pixels of
+            checklist pushing the Join button off the bottom of the phone.
+            Nobody scrolls to receive a text. */}
+        <div className="mt-5 border-t border-apple-divider/70 pt-1 dark:border-white/[0.08]">
+          <InlineDisclosure label={t('quickshare.title')} testId="receive-quickshare-disclosure">
+            <div className="pt-2">
+              <QuickShareBridgeCard headingLevel={2} />
+            </div>
+          </InlineDisclosure>
         </div>
 
         {accepted && <p role="status" className="sr-only">{t('code.accepted')}</p>}
