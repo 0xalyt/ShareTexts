@@ -183,8 +183,12 @@ try {
       check(`${locale}/${width}: the logo-only browser strip stays inside the viewport`, await browsers.locator('.landing-browser-list:not([aria-hidden]) img[alt]').count() === 8 && await browsers.evaluate(el => {
         const bounds = el.getBoundingClientRect();
         const logos = [...el.querySelectorAll('.landing-browser-list:first-child img')];
+        // The half-pixel tolerance is not a weakened gate: at widths like 360
+        // the flexed track lands on a sub-pixel boundary and a 72px logo
+        // measures 71.99998 — that IS the designed size, not a shrunk one.
+        const minWidth = (innerWidth < 640 ? 72 : 104) - 0.5;
         return bounds.left >= 0 && bounds.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth &&
-          logos.every(img => img.complete && img.naturalWidth > 0 && img.alt && img.getBoundingClientRect().width >= (innerWidth < 640 ? 72 : 104) && getComputedStyle(img).filter === 'none' && getComputedStyle(img).opacity === '1') &&
+          logos.every(img => img.complete && img.naturalWidth > 0 && img.alt && img.getBoundingClientRect().width >= minWidth && getComputedStyle(img).filter === 'none' && getComputedStyle(img).opacity === '1') &&
           [...el.querySelectorAll('.landing-browser-list')].every(list => list.textContent.trim() === '');
       }));
       if (locale === 'en') {
