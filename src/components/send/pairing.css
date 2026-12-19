@@ -66,7 +66,11 @@
        centres as a single unit — no fragments scattered across the viewport
        height. The lead sits beside the art's optical middle, the draft and
        status close below both columns. */
-    align-content: center;
+    /* safe: when the composition is taller than the shell — a short window,
+       the rail and the nearby rows all spending the same height — the overflow
+       must align to the START so the scroller can reach it, never bleed
+       symmetrically out both ends of the shell into whatever sits above. */
+    align-content: safe center;
     align-items: center;
     padding-top: 0;
   }
