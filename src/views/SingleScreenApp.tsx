@@ -487,6 +487,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // the pairing story is actually seen, not swapped away mid-breath. The
   // joiner already watched the handshake complete on their connecting
   // screen, so only the creator gets the beat.
+  const [celebrateConnected, setCelebrateConnected] = useState(false);
   const celebratedRoomRef = useRef<string | null>(null);
   // Perceived speed: prewarm the lazily-loaded surfaces while the landing
   // page is idle, so tapping Receive (scanner), Show QR (renderer), or
@@ -598,10 +599,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     void attemptLinkJoin(code, method);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [window.location.pathname]);
+  // Set when the creator deliberately backs out of the connecting screen.
   // While set (until the link opens or the room changes) the auto-sync must
   // not bounce them straight back to 'connecting' — that would make the
   // escape hatch a lie. The sending panel still shows the live handshake in
   // place of the code, so nothing is hidden; it just stops taking over.
+  const creatorLeftConnectingRef = useRef(false);
 
   /* --- device name editing --- */
   const startEditName = () => {
@@ -626,14 +629,36 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }
   const everConnectedRoomRef = useRef<string | null>(resumedLinked.current.linked ? resumedLinked.current.roomId : null);
   const everConnectedRef = useRef(resumedLinked.current.linked);
+  /* --- stuck-handshake honesty ------------------------------------------- */
+  // A connecting screen that spins forever teaches users the app is broken.
+  // Two thresholds, one message each: 15s "still trying, hang on" (with a
+  // creator-side retry), 40s "the other device may have left" (the truth).
+  const [stuckConnecting, setStuckConnecting] = useState(false);
+  const [longStuckConnecting, setLongStuckConnecting] = useState(false);
+  // Creator-side retry: re-seat the session and re-offer. The joiner side has
+  // no such button — its only honest exit is cancel + fresh code, because
+  // the joiner cannot re-offer (only the initiator can).
+  const handleStuckRetry = useCallback(() => { void requestReconnect(); }, [requestReconnect]);
+  useEffect(() => {
+    if (panelMode !== 'connecting') {
+      setStuckConnecting(false);
+      setLongStuckConnecting(false);
+      return;
+    }
+    const t1 = setTimeout(() => setStuckConnecting(true), 15_000);
+    const t2 = setTimeout(() => setLongStuckConnecting(true), 40_000);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [panelMode, session.roomId, session.partnerConnecting]);
   /* --- panel mode sync --- */
   useEffect(() => {
     if (session.roomId !== everConnectedRoomRef.current) {
       everConnectedRoomRef.current = session.roomId;
       everConnectedRef.current = false;
+      creatorLeftConnectingRef.current = false;
     }
     if (partnerLinkHealthy) {
       everConnectedRef.current = true;
+      creatorLeftConnectingRef.current = false;
     }
     // A SETTLED room is never re-derived away while its seat exists. Drops,
     // stalls, reseats, grace windows and renegotiation are recoverable states
@@ -656,20 +681,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // Once the channel has opened for this room, a later partnerConnecting is
     // a reconnect (handled above), never a first connect.
     else if (session.roomId && everConnectedRef.current) setPanelMode('connected');
-    // A peer joining never takes the screen over: the creator's pairing
-    // screen already narrates the handshake inline in its status pill, and
-    // the joiner lands directly in the room, whose header tells the same
-    // truth. One journey, one screen each — no intermediate theatre.
+    // A peer joined (either side) and the channel isn't open yet — the
+    // connecting screen takes over until it is. The creator can opt out of
+    // this takeover by backing out (creatorLeftConnectingRef); the handshake
+    // still renders inline on their pairing screen.
+    else if (session.partnerConnecting && session.roomId && !creatorLeftConnectingRef.current) setPanelMode('connecting');
     // Transient drop (peer lost the link, tab reloaded, network blip): stay
     // in the room so the reconnect banner + retry live where the transfer
     // was, instead of bouncing the creator back to the pairing screen and
     // hiding the in-flight messages.
     else if (session.roomId && roomConnection.state === 'offline-terminal') setPanelMode('connected');
     else if (session.roomId && session.isCreator) setPanelMode('sending');
-    // The joiner goes straight into the room the moment the code is accepted:
-    // the room's own header, banner and outbox narrate the handshake that is
-    // still finishing — the typed word is never hostage to a spinner screen.
-    else if (session.roomId && !session.isCreator) setPanelMode('connected');
+    else if (session.roomId && !session.isCreator) setPanelMode(p => (p === 'connecting' ? 'connecting' : 'receiving'));
     else if (session.pendingRoomId) setPanelMode('sending');
     else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
   }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
@@ -736,12 +759,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // first-pairing moment in an earlier visit (or in a build that
     // pre-dates the record) — restoring it is not a first pairing.
     if (resumedLinked.current?.linked && resumedLinked.current.roomId === session.roomId) return;
-    // The channel opening is felt, not staged: a haptic inside the room the
-    // person is already looking at. The full-screen celebration beat is gone —
-    // the room itself is the payoff, and a screen that exists for 600 ms is
-    // a hiccup, not a moment.
+    // The same one-off connection moment belongs to both devices.
+    // Reduced motion keeps the announcement and skips the waiting scene.
     hapticSuccess();
-  }, [partnerLinkHealthy, session.roomId]);
+    setCelebrateConnected(!reduceMotion);
+    const timer = setTimeout(() => setCelebrateConnected(false), reduceMotion ? 0 : devBeat || 600);
+    return () => { clearTimeout(timer); setCelebrateConnected(false); };
+  }, [partnerLinkHealthy, session.roomId, reduceMotion]);
 
   // Keep panelMode honest when session flags move without a panel action:
   //  · creator: peer starts joining → handshake replaces the code screen
@@ -750,6 +774,17 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   //             restore) → handshake until the channel actually opens
   // A settled 'connected' panel is never bounced by this effect — transient
   // drops keep the room visible with its reconnect banner.
+  useEffect(() => {
+    if (!session.roomId) return;
+    if (session.isCreator) {
+      if (session.partnerConnecting && !creatorLeftConnectingRef.current) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
+      else if (!partnerLinkHealthy) setPanelMode(p => (p === 'connecting' ? 'sending' : p));
+    } else {
+      const linking = session.partnerConnecting || roomConnection.state === 'connecting';
+      if (linking) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
+    }
+  }, [session.roomId, session.isCreator, partnerLinkHealthy, session.partnerConnecting, roomConnection.state]);
+
   // Focus traps for QR overlays
   const qrScanTrapRef = useFocusTrap(showQRScan, () => setShowQRScan(false), () => {
     if (!returnToCodeRef.current) return null;
@@ -1073,19 +1108,25 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         setIsJoining(false);
         setJoinError(res.error || t('err.codeInactive'));
       } else {
-        // ACCEPTED: green beat, then the room itself takes over — the panel
-        // machine seats the joiner inside it the moment the room exists, and
-        // the room's own header narrates the finishing handshake. isJoining
-        // stays true through the beat so the capsule cannot fire a second join.
+        // ACCEPTED: green beat, then the existing success transition — the
+        // connecting panel with the handshake — takes over. isJoining stays
+        // true through the beat so the capsule cannot fire a second join.
         setCodeAccepted(true);
         const beat = reduceMotion ? 0 : devBeat || 220;
         acceptBeatRef.current = window.setTimeout(() => {
           acceptBeatRef.current = null;
           setCodeAccepted(false);
-          // The beat is over: unlock the entry UI. If the transition away
-          // from the receiving panel is ever interrupted (Esc, route change)
-          // the capsule must not be left permanently disabled.
+          // The beat is over: unlock the entry UI. The receiving panel is
+          // unmounting for the connecting panel, but if that transition is
+          // ever interrupted (Esc, route change) the capsule must not be
+          // left permanently disabled.
           setIsJoining(false);
+          // The channel can open FASTER than the beat (same-machine links
+          // do). The panel-sync effect has already moved us to 'connected'
+          // by then, and stomping it back to 'connecting' would strand the
+          // joiner on the handshake screen forever — so only take over if
+          // the room hasn't already arrived.
+          setPanelMode(p => (p === 'connected' ? p : 'connecting'));
         }, beat);
       }
     } catch (e: unknown) {
@@ -1255,6 +1296,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [handleCancel]);
+
+  const dismissConnecting = useCallback(() => {
+    if (session.isCreator) { creatorLeftConnectingRef.current = true; setPanelMode('sending'); return; }
+    createAbortRef.current++;
+    joinAbortRef.current++;
+    clearAcceptBeat();
+    setIsJoining(false);
+    restoreTaskOpenerRef.current = taskOpenerRef.current;
+    setPanelMode('idle'); abandonSession(); setJoinError(null);
+  }, [session.isCreator, abandonSession, clearAcceptBeat]);
 
   /* --- derived --- */
   const invitationRoomId = session.roomId || session.pendingRoomId;
@@ -1889,8 +1940,50 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           )}
 
           {/* ── CONNECTING: code accepted, channel opening ────────── */}
+          {panelMode === 'connecting' && (
+            <m.div key="connecting" data-testid="connecting-panel" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="max-w-md mx-auto text-center">
+              <div className="flex flex-col items-center py-6">
+                {/* The handshake IS the connecting screen — and the first
+                    beat of it is watched here on the joiner side, including
+                    the moment the tiles settle into the room's own pair
+                    visual (same tiles, same gap, same story). */}
+                <ConnectHandshake route={connectRoute}
+                  phase={partnerLinkHealthy ? 'connected' : 'connecting'}
+                  localIcon={isMobileDevice ? 'phone' : 'monitor'}
+                  partnerName={session.partnerName}
+                />
+                {/* Honest escalation, never an infinite spinner: at 15s the
+                    link is slow (say so + offer retry); at 40s the other
+                    device most likely left (say THAT, and hand back cleanly).
+                    Psychology: uncertainty is the pain — naming the likely
+                    cause with an action beats a spinner that outlives hope. */}
+                {stuckConnecting ? (
+                  <div className="mt-5 flex flex-col items-center gap-3">
+                    <p className="text-[13px] font-normal text-apple-ink-muted dark:text-white/65 max-w-[280px] leading-relaxed">
+                      {longStuckConnecting ? t('connect.stuckLong') : t('connect.stuck')}
+                    </p>
+                    {!longStuckConnecting && session.isCreator && (
+                      <button
+                        onClick={handleStuckRetry}
+                        className="flex min-h-[44px] min-w-[44px] items-center gap-1.5 px-4 py-2 bg-white dark:bg-white/[0.06] border border-apple-divider/60 dark:border-white/10 rounded-full text-[13px] font-medium text-apple-ink dark:text-white active:scale-[0.97] transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> {t('common.tryAgain')}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+                {/* Escape hatch: the creator returns to their pairing screen
+                    (the room stays open); the joiner abandons and can enter a
+                    fresh code. Never a trap. */}
+                <button onClick={dismissConnecting} className="mt-6 flex items-center gap-1 text-[13px] font-medium text-status-danger hover:bg-status-danger/10 px-3 py-2 min-h-[44px] min-w-[44px] rounded-full active:scale-[0.97] transition-colors">
+                  <AlloSymbol name="close" size={14} /> {t('cancel')}
+                </button>
+              </div>
+            </m.div>
+          )}
+
           {/* ── CONNECTED: device pair + ready to transfer ───────── */}
-          {panelMode === 'connected' && (
+          {panelMode === 'connected' && !celebrateConnected && (
             <m.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: EASE }} className="max-w-md 2xl:max-w-lg mx-auto w-full">
               {/* Desktop connected rail — decluttered. The room header already
                   carries identity (this ⇄ partner + live status) and the room
@@ -2007,6 +2100,30 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               </div>
               {/* A quiet action; the confirmation sheet protects the room. */}
               <button type="button" onClick={() => setConfirmDisconnect(true)} data-testid="end-session" className="press mt-3 min-h-11 px-3 text-[13px] text-apple-ink-muted hover:text-status-danger dark:text-white/60">{t('common.disconnect')}</button>
+            </m.div>
+          )}
+          {/* ── CONNECTED: the payoff beat — the handshake the user just
+              watched completes, visibly, before the room takes over. Same
+              scene, same tiles: the relationship finishes, THEN the
+              workspace arrives. Reduced-motion users skip the wait (the
+              beat is a reveal, not information). */}
+          {panelMode === 'connected' && celebrateConnected && (
+            <m.div
+              key="connected-celebrate"
+              data-testid="connected-celebration"
+              initial={{ opacity: 1 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="max-w-md mx-auto text-center"
+            >
+              <div className="flex flex-col items-center py-6">
+                <ConnectHandshake route={connectRoute}
+                  phase="connected"
+                  localIcon={isMobileDevice ? 'phone' : 'monitor'}
+                  partnerName={session.partnerName}
+                />
+              </div>
             </m.div>
           )}
     </AnimatePresence>
@@ -2189,7 +2306,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
       {/* Room content */}
       <div className="flex-1 min-h-0 flex flex-col">
-        {panelMode === 'connected' ? (
+        {panelMode === 'connected' && !celebrateConnected ? (
           <Suspense fallback={<SkeletonScreen variant="room" />}>
             {/* Definite-height flex wrapper: keeps ChatView's h-full resolved on
                 the desktop two-pane layout (Suspense itself is not a flex item). */}
@@ -2416,7 +2533,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
           onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
-          composerAvailable={panelMode === 'connected'}
+          composerAvailable={panelMode === 'connected' && !celebrateConnected}
         />
       </Suspense>
       )}
@@ -2457,7 +2574,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             · Connected: the transfer room takes over the entire screen — a
               full-bleed ChatView with its own device bar and composer. No
               stacked summary card above the chat, no second scroll surface. */
-        panelMode === 'connected' ? (
+        panelMode === 'connected' && celebrateConnected ? (
+          <div data-testid="connected-moment" role="status" className="flex h-full items-center justify-center px-6">
+            <ConnectHandshake phase="connected" localIcon={isMobileDevice ? 'phone' : 'monitor'} partnerName={session.partnerName} />
+          </div>
+        ) : panelMode === 'connected' ? (
           <Suspense fallback={<SkeletonScreen variant="room" />}>
             <MotionSurface
               key="room-fullscreen"
