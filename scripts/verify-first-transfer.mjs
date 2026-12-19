@@ -31,7 +31,7 @@ try {
   await gotoPage(A, URL, { waitUntil: 'domcontentloaded' });
   // The storage-model comparison lives in the docs, where a visitor looks for
   // it — the landing carries the product, not the spec sheet.
-  await gotoPage(A, URL + '/docs', { waitUntil: 'domcontentloaded' });
+  await gotoPage(A, URL + '/docs#privacy', { waitUntil: 'domcontentloaded' });
   await A.waitForTimeout(1200);
   const trust = (await A.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
   out('privacy: live rooms, Spaces, linked devices, and Saved Items are distinguished',
