@@ -131,6 +131,13 @@ try {
     await studio.getByTestId('rail-room').first().click();
     await studio.getByTestId('stay-connected-toggle').click();
     await laptop.waitForFunction(() => document.querySelector('[data-testid="stay-connected-toggle"]')?.getAttribute('aria-checked') === 'true');
+    // The destruction scenario below needs the room to actually close. Since
+    // the Stay Connected leave-semantics change, disconnecting with stay ON
+    // is a leave — the room survives its members leaving (covered by the
+    // stay-continuity gates). Turn stay back off so the explicit Disconnect
+    // ends the room and the remote-closure workspace behavior stays tested.
+    await studio.getByTestId('stay-connected-toggle').click();
+    await laptop.waitForFunction(() => document.querySelector('[data-testid="stay-connected-toggle"]')?.getAttribute('aria-checked') === 'false');
     await studio.getByTestId('end-session').click();
     await laptop.getByTestId('rail-room').nth(1).click();
     // The click can return while the previous room's enabled editor is still mounted.
