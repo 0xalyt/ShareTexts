@@ -153,10 +153,13 @@ try {
           const content = el.querySelector(':scope > div').getBoundingClientRect();
           return content.top >= heading.bottom && Math.abs(content.width - el.getBoundingClientRect().width) < 1;
         })));
-      check(`${locale}/${width}: the hero keeps one Send/Receive pair; code shortcuts follow the proof`,
+      /* Owner directive (2026-12-19): the ways to share moved ABOVE the proof —
+         the action surface answers the first question a visitor asks, and the
+         three-step explanation follows it. */
+      check(`${locale}/${width}: the hero keeps one Send/Receive pair; the ways to share precede the proof`,
         await page.locator('.landing-intro .landing-actions button').count() === 2 &&
         await page.locator('.landing-intro [data-testid="intent-input"], .landing-intro [data-testid="home-rows"]').count() === 0 &&
-        await page.locator('.landing-more').evaluate(el => Boolean(document.querySelector('.landing-proof').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
+        await page.locator('.landing-proof').evaluate(el => Boolean(document.querySelector('.landing-more').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
       const browsers = page.locator('.landing-browsers');
       /* The handoff card this gate once exercised (copy-the-website, the promo
          QR) was removed from the landing on the owner's instruction — a promo
