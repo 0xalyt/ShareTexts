@@ -94,7 +94,20 @@ try {
   await gotoPage(C, URL, { waitUntil: 'domcontentloaded' });
   await C.getByTestId('home-receive').click();
   await C.getByTestId('join-code-input').locator('input').first().fill('000000');
-  await C.waitForTimeout(4000);
+  // Condition-based, not a fixed nap: the honest error only renders after the
+  // discovery-guard roundtrip genuinely processes — which now takes real time
+  // since loopback traffic stopped fast-failing into vacuous 429 copy that
+  // this regex used to match for the wrong reason.
+  const honestErrorRe = /expired|invalid|not found|check|try again|no longer|didn't work/i;
+  await C.waitForFunction(
+    re => {
+      const copy = document.body.innerText;
+      return new RegExp(re, 'i').test(copy);
+    },
+    honestErrorRe.source,
+    { timeout: 15000 },
+  ).catch(() => {});
+  await C.waitForTimeout(300);
   const errCopy = await C.evaluate(() => document.body.innerText.slice(0, 500));
   const hasHonestError = /expired|invalid|not found|check|try again|no longer|didn't work/i.test(errCopy);
   const stuckSpinner = /connecting|joining/i.test(errCopy) && !hasHonestError;
