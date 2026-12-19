@@ -1720,6 +1720,14 @@ body:has(.st-room) .st-offline-floating {
   border: 1px solid rgba(0, 0, 0, 0.08);
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.10);
+  transition: transform 140ms ease-out, box-shadow 140ms ease-out;
+}
+.space-duration-slider:hover::-webkit-slider-thumb {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), 0 6px 16px rgba(0, 0, 0, 0.14);
+}
+.dark .space-duration-slider::-webkit-slider-thumb {
+  background: #2c2c2e;
+  border-color: rgba(255, 255, 255, 0.14);
 }
 .space-duration-slider::-moz-range-track {
   height: 6px;
