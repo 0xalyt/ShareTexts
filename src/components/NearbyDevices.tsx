@@ -399,7 +399,17 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
     // the receiver auto-accepts only a freshly proven paired key (see the
     // onInvitation trust ladder). New or unproven devices still need a human
     // decision, and manual recovery is the rekey path after browser-data loss.
-    if (autoOn) {
+    // Zero-tap stays silent right after the person deliberately left a room:
+    // otherwise closing a room with a trusted device instantly re-pairs it —
+    // the zombie room the owner reported. Five minutes is long enough for the
+    // leave to mean something, short enough that a genuinely-wanted device is
+    // not punished. Manual invites and the suggestion strip are unaffected.
+    let deliberateLeaveRecently = false;
+    try {
+      const stamp = Number(localStorage.getItem('sharetext.lastDeliberateLeave') ?? '0');
+      deliberateLeaveRecently = stamp > 0 && Date.now() - stamp < 5 * 60_000;
+    } catch { /* private mode */ }
+    if (autoOn && !deliberateLeaveRecently) {
       const now = Date.now();
       const trustedTarget = candidates.find(d => d.trusted && (autoCooldownRef.current.get(d.id) ?? 0) < now);
       // Every side that recognizes a trusted peer may try. When both do,
@@ -516,7 +526,16 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
     // confirmation remains the path whenever proof, memory or consent is absent.
     // Crossing invitations are resolved FIRST: without that tiebreak two
     // trusted automatic devices could accept each other into two lonely rooms.
-    if (autoOnRef.current && inv.trust?.trusted) {
+    // The deliberate-leave window applies on this side of the handshake too:
+    // after the person closes a room on purpose, a zero-tap re-acceptance
+    // would recreate exactly what they just ended. The invitation still
+    // surfaces as a manual popup — the human can always say yes themselves.
+    let deliberateLeaveRecently = false;
+    try {
+      const stamp = Number(localStorage.getItem('sharetext.lastDeliberateLeave') ?? '0');
+      deliberateLeaveRecently = stamp > 0 && Date.now() - stamp < 5 * 60_000;
+    } catch { /* private mode */ }
+    if (!deliberateLeaveRecently && autoOnRef.current && inv.trust?.trusted) {
       // The smaller token leads whenever it can make the reciprocal proof.
       // Without this rule a fast invitation can be auto-accepted before the
       // smaller side has even started its own automatic invite; both sides
