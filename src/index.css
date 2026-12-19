@@ -1667,7 +1667,7 @@ body:has(.st-room) .st-offline-floating {
   border-radius: 999px;
 }
 .space-duration-slider::-webkit-slider-runnable-track {
-  height: 6px;
+  height: 8px;
   border-radius: 999px;
   background: linear-gradient(to right, var(--color-brand) 0 var(--space-duration-progress, 0%), rgba(120, 120, 128, 0.22) var(--space-duration-progress, 0%) 100%);
 }
@@ -1677,13 +1677,46 @@ body:has(.st-room) .st-offline-floating {
 .space-duration-slider::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   margin-top: -10px;
   border-radius: 50%;
   border: 1px solid rgba(0, 0, 0, 0.08);
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 4px 12px rgba(0, 0, 0, 0.10);
+  transition: transform var(--motion-micro, 160ms) cubic-bezier(.2,.8,.2,1);
+}
+.space-duration-slider:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16), 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+/* The detent ticks sit on the track, aligned to the same 13px insets the
+   thumb travels between: first and last stop centers land on the padding
+   edge + half a thumb width, exactly where the thumb center rests. */
+.space-duration-wrap { position: relative; }
+.space-duration-ticks {
+  position: absolute;
+  inset-inline: 13px;
+  top: 50%;
+  height: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-inline: 13px;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.space-duration-tick {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.45);
+}
+.space-duration-tick[data-filled="true"] {
+  background: rgba(255, 255, 255, 0.85);
+}
+@media (prefers-reduced-motion: reduce) {
+  .space-duration-slider::-webkit-slider-thumb { transition: none; }
 }
 .space-duration-slider::-moz-range-track {
   height: 6px;
