@@ -1969,9 +1969,17 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           // exists for. No retry ladder either: a successful handoff here is
           // durable server-side, and retries would photocopy duplicates into
           // the worker's capped mailbox, evicting real frames.
-          const linkStateNow = roomRoster.linkState(recipientId);
-          const dormant = deps.getStayConnected?.() === true && !pm.isReady() &&
-            (linkStateNow === 'offline' || linkStateNow === 'none');
+          // Dormant means: this handoff will travel the worker's relay plane,
+          // not a confident direct channel. The seat-grace window makes roster
+          // link state useless for the decision — a member whose screen went
+          // dark ten seconds ago still reads 'connected', but their socket is
+          // closed and the worker is already storing their frames. What the
+          // relay plane does with a frame is the worker's correct domain in
+          // both cases: live-deliver or store durably. Either way a successful
+          // handoff no longer needs the retry ladder, and the queue may drain
+          // in order. Direct-channel lanes keep the strict FIFO exactly as it
+          // was — there the acknowledgement really is the only proof.
+          const dormant = deps.getStayConnected?.() === true && !pm.hasConfidentDirectChannel();
           if (dormant) {
             for (const item of rows) {
               if (item.expiresAt <= Date.now() || outboxActiveSends.current.has(item.key) || outboxMailboxedKeys.current.has(item.key)) continue;
