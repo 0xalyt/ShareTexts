@@ -666,6 +666,7 @@ const en = {
   // ── stay connected ────────────────────────────────────────────────
   'stay.title': 'Stay connected',
   'stay.hint': 'Keeps this room ready when you come back. If every device leaves, it waits up to 30 days.',
+  'stay.hintOn': 'On — the room waits even if every device leaves, up to 30 days. Come back from the home screen.',
   'stay.updating': 'Updating…',
   'stay.error': 'Couldn’t change this setting. Check your connection and try again.',
   'stay.badge': 'Stay connected is on',

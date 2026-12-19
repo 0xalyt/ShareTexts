@@ -597,6 +597,7 @@ const de: Dict = {
   // ── stay connected ────────────────────────────────────────────────
   'stay.title': 'Verbunden bleiben',
   'stay.hint': 'Hält diesen Raum bereit, wenn du zurückkommst. Wenn alle Geräte weg sind, wartet er bis zu 30 Tage.',
+  'stay.hintOn': 'Ein — der Raum wartet, selbst wenn alle Geräte gehen, bis zu 30 Tage. Kehre über den Startbildschirm zurück.',
   'stay.updating': 'Wird aktualisiert…',
   'stay.error': 'Diese Einstellung konnte nicht geändert werden. Prüfe deine Verbindung und versuche es erneut.',
   'stay.badge': 'Verbunden bleiben ist aktiv',
