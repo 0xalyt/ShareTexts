@@ -207,11 +207,14 @@ try {
           await page.screenshot({ path: 'audit/tmp/landing-story-1440.png', fullPage: false });
         }
       } else {
-        check(`${locale}/${width}: draft locale falls back to the reviewed English headline`,
-          await page.locator('h1').textContent() === englishHeadlines.get(width));
-        check(`${locale}/${width}: fallback has English language and writing direction`,
-          await page.locator('html').getAttribute('lang') === 'en' &&
-          await page.locator('html').getAttribute('dir') === 'ltr');
+        // es and ar are reviewed languages now: the headline must be the
+        // locale's own, never a fallback — and the document must carry the
+        // right language and writing direction (Arabic reads right-to-left).
+        check(`${locale}/${width}: reviewed locale renders its own headline`,
+          await page.locator('h1').textContent() !== englishHeadlines.get(width));
+        check(`${locale}/${width}: document language and direction match the locale`,
+          await page.locator('html').getAttribute('lang') === locale &&
+          await page.locator('html').getAttribute('dir') === (locale === 'ar' ? 'rtl' : 'ltr'));
       }
       if (width >= 768) {
         const languagePopup = page.locator('.landing-nav button[aria-haspopup="listbox"]');

@@ -1,6 +1,6 @@
 import type { Dict } from './types';
 
-export const STATUS = 'draft' as const;
+export const STATUS = 'reviewed' as const;
 
 const pt: Dict = {
   "activity.complete": "Transferência concluída",
@@ -1043,7 +1043,7 @@ const pt: Dict = {
   "footer.allGuides": "Todos os guias",
   "footer.navigation": "Navegação do rodapé",
   "footer.externalHint": "abre em uma nova guia",
-  "quickshare.title": "Quick Share",
+  "quickshare.title": "Quick Share (Android)",
   'quickshare.rowHint': 'Compartilhe do Android para cá',
   "quickshare.setup.body": "O Android pode compartilhar diretamente com este computador. Um pequeno auxiliar torna este computador visível; um navegador não consegue fazer isso sozinho.",
   "quickshare.connect": "Configurar Quick Share",

@@ -2,8 +2,7 @@
   "es": [
     "attach.audio",
     "settings.themeMode",
-    "footer.legal",
-    "quickshare.title"
+    "footer.legal"
   ],
   "fr": [
     "batch.photos",
@@ -11,9 +10,6 @@
     "home.trust.layer.transport.name",
     "nav.guides",
     "send.tab.code",
-    "send.tab.link",
-    "conn.stats.messages",
-    "conn.stats.message",
     "attach.photos",
     "attach.audio",
     "composer.aria",
@@ -25,8 +21,7 @@
     "space.pause",
     "demo.placeholder",
     "edit.code",
-    "saved.typeImage",
-    "quickshare.title"
+    "saved.typeImage"
   ],
   "de": [
     "tabs.computer",
@@ -38,13 +33,9 @@
     "send.tab.code",
     "send.tab.link",
     "conn.relay",
-    "room.transfer",
-    "chat.online",
-    "chat.offline",
     "attach.video",
     "attach.audio",
     "settings.version",
-    "settings.system",
     "settings.feedback",
     "space.title",
     "space.entryTitle",
@@ -53,46 +44,32 @@
     "edit.code",
     "saved.typeText",
     "saved.typeLink",
-    "home.browser.device.tablets",
-    "quickshare.title"
+    "home.browser.device.tablets"
   ],
   "pt-BR": [
     "picker.offline",
     "room.offlineCount",
     "send.tab.link",
-    "chat.online",
-    "chat.offline",
     "settings.themeMode",
     "settings.feedback",
     "saved.countOne",
-    "saved.typeLink",
-    "quickshare.title"
+    "saved.typeLink"
   ],
   "pt-PT": [
     "picker.offline",
     "room.offlineCount",
     "send.tab.link",
-    "chat.online",
-    "chat.offline",
     "settings.themeMode",
     "settings.feedback",
     "saved.countOne",
     "saved.typeLink",
     "quickshare.title"
   ],
-  "hi": [
-    "quickshare.title"
-  ],
-  "ja": [
-    "quickshare.title"
-  ],
-  "zh-Hans": [
-    "quickshare.title"
-  ],
+  "hi": [],
+  "ja": [],
+  "zh-Hans": [],
   "zh-Hant": [
     "quickshare.title"
   ],
-  "ar": [
-    "quickshare.title"
-  ]
+  "ar": []
 }

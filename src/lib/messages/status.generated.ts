@@ -8,14 +8,14 @@ import type { Lang } from './registry';
 
 export const LOCALE_STATUS: Record<Lang, 'draft' | 'reviewed'> = {
   "en": "reviewed",
-  "es": "draft",
-  "fr": "draft",
-  "de": "draft",
-  "pt-BR": "draft",
+  "es": "reviewed",
+  "fr": "reviewed",
+  "de": "reviewed",
+  "pt-BR": "reviewed",
   "pt-PT": "draft",
-  "hi": "draft",
-  "ja": "draft",
-  "zh-Hans": "draft",
+  "hi": "reviewed",
+  "ja": "reviewed",
+  "zh-Hans": "reviewed",
   "zh-Hant": "draft",
-  "ar": "draft",
+  "ar": "reviewed",
 };
