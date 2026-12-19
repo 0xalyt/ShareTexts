@@ -409,6 +409,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "hop.err.storage": "這台裝置的空間不足。",
   "hop.err.unknown": "沒有成功。請重試。",
   "rail.newRoomError": "無法建立房間。請再試一次。",
+  "rail.closeRoom": "關閉房間",
   "hop.room.offer": "讓這兩台裝置保持連結嗎？",
   "hop.room.hint": "下次不需要代碼就能傳送，即使另一台已關閉。",
   "hop.room.keep": "保持連結",

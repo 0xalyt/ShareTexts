@@ -656,21 +656,31 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
                   <output htmlFor="space-duration" className="text-[22px] font-medium tracking-[-0.02em] tabular-nums text-apple-ink dark:text-white">{selected}</output>
                   <span className="pb-0.5 text-[12px] tabular-nums text-apple-ink-muted dark:text-white/55">{closingWhen(lang, closesAt)}</span>
                 </div>
-                <input
-                  id="space-duration"
-                  aria-label={t('space.durationLabel')}
-                  aria-valuetext={`${selected} — ${closingWhen(lang, closesAt)}`}
-                  name="space-duration"
-                  type="range"
-                  min={0}
-                  max={SPACE_DURATIONS.length - 1}
-                  step={1}
-                  value={index}
-                  onChange={e => setDuration(SPACE_DURATIONS[Number(e.target.value)] ?? duration)}
-                  className="space-duration-slider mt-1 w-full"
-                  style={{ '--space-duration-progress': `${progress}%` } as CSSProperties}
-                  data-testid="space-duration-slider"
-                />
+                <div className="space-duration-wrap">
+                  <input
+                    id="space-duration"
+                    aria-label={t('space.durationLabel')}
+                    aria-valuetext={`${selected} — ${closingWhen(lang, closesAt)}`}
+                    name="space-duration"
+                    type="range"
+                    min={0}
+                    max={SPACE_DURATIONS.length - 1}
+                    step={1}
+                    value={index}
+                    onChange={e => setDuration(SPACE_DURATIONS[Number(e.target.value)] ?? duration)}
+                    className="space-duration-slider mt-1 w-full"
+                    style={{ '--space-duration-progress': `${progress}%` } as CSSProperties}
+                    data-testid="space-duration-slider"
+                  />
+                  {/* Detent ticks: ten stops, not a vague continuum. Filled
+                      stops ride the ember side of the thumb, empty stops sit
+                      on the grey — the track itself explains the control. */}
+                  <div className="space-duration-ticks" aria-hidden="true">
+                    {SPACE_DURATIONS.map((ms, i) => (
+                      <span key={ms} className="space-duration-tick" data-filled={i <= index ? 'true' : 'false'} />
+                    ))}
+                  </div>
+                </div>
                 <div className="flex justify-between text-[11px] font-medium text-apple-ink-muted dark:text-white/50" aria-hidden="true">
                   <span>{unitFor(SPACE_DURATIONS[0])}</span>
                   <span>{unitFor(SPACE_DURATIONS[SPACE_DURATIONS.length - 1])}</span>

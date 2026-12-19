@@ -929,42 +929,6 @@ html.dark .st-dotfield::after {
 }
 
 
-/* ── Platform marquee ────────────────────────────────────────────────────
-   One transform-only loop on a duplicated track (half the distance, then
-   repeat). Paused on hover/focus so a reader can stop it by looking at it,
-   masked at both ends so items dissolve rather than being cut, and frozen
-   into a wrapped, centred list for reduced motion — the fact stays, the
-   movement goes. */
-.st-marquee-mask {
-  mask-image: linear-gradient(90deg, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%);
-}
-.st-marquee {
-  animation: st-marquee 48s linear infinite;
-}
-.st-marquee:focus-within,
-.st-marquee:active {
-  animation-play-state: paused;
-}
-@media (hover: hover) and (pointer: fine) {
-  .st-marquee:hover {
-    animation-play-state: paused;
-  }
-}
-@keyframes st-marquee {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(-50%, 0, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .st-marquee {
-    animation: none;
-    width: auto !important;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .st-reduced-hidden { display: none; }
-}
-
 /* ── Tooltip: one 8px rise, 140ms ────────────────────────────────────────
    The bubble is positioned with left:50% and centered INSIDE the keyframe
    (both fill keeps translate(-50%, 0) afterwards), so the animation owns
@@ -1703,7 +1667,7 @@ body:has(.st-room) .st-offline-floating {
   border-radius: 999px;
 }
 .space-duration-slider::-webkit-slider-runnable-track {
-  height: 6px;
+  height: 8px;
   border-radius: 999px;
   background: linear-gradient(to right, var(--color-brand) 0 var(--space-duration-progress, 0%), rgba(120, 120, 128, 0.22) var(--space-duration-progress, 0%) 100%);
 }
@@ -1713,8 +1677,8 @@ body:has(.st-room) .st-offline-floating {
 .space-duration-slider::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   margin-top: -10px;
   border-radius: 50%;
   border: 1px solid rgba(0, 0, 0, 0.08);
@@ -1728,6 +1692,31 @@ body:has(.st-room) .st-offline-floating {
 .dark .space-duration-slider::-webkit-slider-thumb {
   background: #2c2c2e;
   border-color: rgba(255, 255, 255, 0.14);
+/* The detent ticks sit on the track, aligned to the same 13px insets the
+   thumb travels between: first and last stop centers land on the padding
+   edge + half a thumb width, exactly where the thumb center rests. */
+.space-duration-wrap { position: relative; }
+.space-duration-ticks {
+  position: absolute;
+  inset-inline: 13px;
+  top: 50%;
+  height: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-inline: 13px;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+.space-duration-tick {
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.45);
+}
+.space-duration-tick[data-filled="true"] {
+  background: rgba(255, 255, 255, 0.85);
+}
 }
 .space-duration-slider::-moz-range-track {
   height: 6px;

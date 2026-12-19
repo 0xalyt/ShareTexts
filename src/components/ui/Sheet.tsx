@@ -125,6 +125,12 @@ function clearLockStyles() {
 
 const vh = () => (typeof window === 'undefined' ? 800 : window.innerHeight);
 
+// iOS rubber band: distance past the limit compresses asymptotically — the
+// harder you pull, the less each extra pixel moves. c=0.55 is the classic
+// UIScrollView constant; dim normalises by viewport so small screens feel
+// the same resistance as large ones.
+const rubberBand = (over: number, dim: number) => Math.round((0.55 * over * dim) / (dim + 0.55 * over));
+
 /**
  * Where the sheet's top edge starts, and how tall it may become.
  *
@@ -410,16 +416,25 @@ export function Sheet({
 
     if (raw < 0) {
       // Pull up: the top edge rises until the ceiling, then resists, so the
-      // gesture never dead-ends hard against a limit.
+      // gesture never dead-ends hard against a limit. The resistance is extra
+      // HEIGHT, never a negative translate: lifting the whole panel tore the
+      // bottom edge off the screen bottom (the owner's "bottom lifts up and
+      // content cuts" bug) — a sheet's bottom edge stays planted, always.
       const limit = fullMax();
       const want = g.startMax - raw;
-      // Over-stretch used to translate the panel negative — but the panel is
-      // bottom-anchored, so shifting it up lifted the bottom edge off the
-      // screen and cut the content at the fold (owner-reported). A bottom
-      // sheet's ceiling is a hard stop: the top edge never passes the
-      // viewport top and the bottom edge never leaves the screen bottom.
-      if (want <= limit) paint(0, want);
-      else paint(0, limit);
+      const el = panelRef.current;
+      if (want <= limit) {
+        if (el) el.style.minHeight = '';
+        paint(0, want);
+      } else {
+        // The rubber is the sheet STRETCHING, not floating: pin its height to
+        // the rubbered ceiling so the resistance is visible even when the
+        // content is shorter than the panel — the empty band reads as elastic
+        // material, exactly what a native sheet does past its last detent.
+        const stretched = limit + rubberBand(want - limit, vh());
+        if (el) el.style.minHeight = `${Math.round(stretched)}px`;
+        paint(0, stretched);
+      }
       return;
     }
 
@@ -466,6 +481,7 @@ export function Sheet({
         pill.style.opacity = '';
       }
     }
+    if (el) el.style.minHeight = '';
     if (!g.decided) return;
 
     const raw = e.clientY - g.startY;

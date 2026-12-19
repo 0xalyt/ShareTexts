@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, X } from 'lucide-react';
 import { AlloSymbol } from './AlloSymbol';
 import { useI18n } from '../lib/i18n';
 import { useRoomList } from '../lib/useRoomList';
@@ -19,7 +19,7 @@ import { roomConnectionDotClass, roomConnectionLabelKey } from '../lib/roomConne
  */
 export function RoomRail({ className = '' }: { className?: string }) {
   const { t } = useI18n();
-  const { rooms, hasMultiple, selectRoom, createRoom, creatingId, createError } = useRoomList();
+  const { rooms, hasMultiple, selectRoom, createRoom, closeRoom, creatingId, createError } = useRoomList();
   // The rail is a vertical list, so it gets the same roving-stop contract as
   // the thread and tabs: one room in the tab order, arrows move within it,
   // Enter/Space still activate the focused native button.
@@ -52,7 +52,7 @@ export function RoomRail({ className = '' }: { className?: string }) {
         {rooms.map((room, index) => {
           const stateLabel = t(roomConnectionLabelKey[room.connectionState]);
           return (
-          <li key={room.id}>
+          <li key={room.id} className="group/railroom relative flex items-center">
             <button
               type="button"
               ref={element => { buttonRefs.current[index] = element; }}
@@ -66,7 +66,7 @@ export function RoomRail({ className = '' }: { className?: string }) {
               aria-current={room.active ? 'true' : undefined}
               className={cn(
                 'flex w-full min-h-11 items-center gap-2.5 rounded-[12px] px-2.5 py-2 text-start',
-                room.active ? 'bg-interaction' : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05]',
+                room.active ? 'bg-interaction' : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.05] pe-9',
               )}
             >
               {/* A 36 px leading slot, like the device row below it, so both
@@ -92,12 +92,33 @@ export function RoomRail({ className = '' }: { className?: string }) {
               {/* Decorative: the state is already visible text in the row, so
                   the dot is aria-hidden — an sr-only copy here made screen
                   readers speak the state twice. */}
-              <span
-                aria-hidden="true"
-                className={cn('h-1.5 w-1.5 shrink-0 rounded-full', roomConnectionDotClass[room.connectionState])}
-                title={stateLabel}
-              />
+              {/* The dot yields to the close cross: both sit at the row's
+                  trailing edge, the state already reads in the row text, and
+                  two marks touching is worse than either alone. */}
+              {(room.active || (room.transfer && room.transfer.pending > 0)) && (
+                <span
+                  aria-hidden="true"
+                  className={cn('h-1.5 w-1.5 shrink-0 rounded-full', roomConnectionDotClass[room.connectionState])}
+                  title={stateLabel}
+                />
+              )}
             </button>
+            {/* The cross drops this device out of the room's workspace row —
+                the room itself outlives the list exactly like a closed tab
+                does. The active room keeps its leaving inside the end-session
+                sheet, and a mid-transfer row keeps its cross hidden rather
+                than promising a cancel it cannot honour cleanly. */}
+            {!room.active && !(room.transfer && room.transfer.pending > 0) && (
+              <button
+                type="button"
+                data-testid="rail-room-close"
+                aria-label={t('rail.closeRoom')}
+                onClick={() => closeRoom(room.id)}
+                className="absolute end-1.5 flex h-8 w-8 items-center justify-center rounded-[8px] text-apple-ink-muted opacity-45 transition-opacity hover:bg-black/[0.05] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 group-hover/railroom:opacity-100 dark:text-white/60 dark:hover:bg-white/[0.08]"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden />
+              </button>
+            )}
           </li>
           );
         })}

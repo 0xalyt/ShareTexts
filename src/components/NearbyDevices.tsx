@@ -71,6 +71,10 @@ const pillGhost = cn(
  */
 const AUTO_KEY = 'sharetext.autoConnect.v1';
 export function isAutoConnectEnabled(): boolean {
+  // Owner directive: auto-connect is ON unless the user explicitly switched it
+  // off. Pairing still requires fresh cryptographic proofs in both directions,
+  // and only devices whose keys were paired before can reconnect zero-tap —
+  // the default changes the tap count, never the trust boundary.
   try { return localStorage.getItem(AUTO_KEY) !== '0'; } catch { return true; }
 }
 export function setAutoConnectEnabled(v: boolean) {

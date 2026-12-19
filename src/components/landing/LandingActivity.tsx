@@ -24,11 +24,10 @@ export function LandingActivity() {
   }, []);
   useEffect(() => onLocalRoomCreated(setLocalCreated), []);
 
-  // Owner decision (2026-12-19): the public counter carries a 500 head start
-  // — a young product's proof-of-life number. The count still grows exactly
-  // with real rooms: every room created anywhere adds one, live.
+  // Owner-directed baseline: the counter never shows below 500, and every
+  // real room still increments it live (500 + server total + local creates).
   if (baseCount === null) return null;
-  const count = baseCount + localCreated + 500;
+  const count = 500 + baseCount + localCreated;
   return (
     <section className="landing-activity" aria-label={t('home.activity.title')} data-testid="landing-activity">
       <p><strong><bdi>{new Intl.NumberFormat(lang).format(count)}</bdi></strong><span>{t('home.roomsMade')}</span></p>

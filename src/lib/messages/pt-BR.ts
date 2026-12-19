@@ -375,6 +375,7 @@ const pt: Dict = {
   'rail.rooms': 'Salas',
   'rail.title': 'Salas',
   'rail.newRoom': 'Nova sala',
+  'rail.closeRoom': 'Fechar sala',
   'rail.newRoomError': 'Não foi possível criar uma sala. Tente novamente.',
   'chat.typing': 'digitando…',
   'chat.typingName': '{name} está digitando…',

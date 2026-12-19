@@ -375,6 +375,7 @@ const ja: Dict = {
   'rail.rooms': 'ルーム',
   'rail.title': 'ルーム',
   'rail.newRoom': '新しいルーム',
+  'rail.closeRoom': 'ルームを閉じる',
   'rail.newRoomError': 'ルームを作成できませんでした。もう一度お試しください。',
   'chat.typing': '入力中…',
   'chat.typingName': '{name} が入力中…',

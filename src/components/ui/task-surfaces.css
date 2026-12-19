@@ -143,11 +143,17 @@
   @keyframes st-linked-close { from { transform: translateX(var(--join-offset)); } to { transform: none; } }
   @keyframes st-linked-mark { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: none; } }
   .st-room .st-send-button:active:not(:disabled):not(:focus-visible) { transform: scale(var(--st-press-scale)); }
+  /* The wake: the first character turns the dead grey circle into the live
+     ember action, and that moment is the composer's only job ad. A quick
+     scale-in reads as the button arriving, not flashing — it re-fires each
+     time the draft goes empty -> non-empty, never while typing. */
+  .st-room .st-send-button:not(:disabled) { animation: st-send-wake var(--st-dur-short) var(--ease-out); }
+  @keyframes st-send-wake { from { transform: scale(.72); } to { transform: none; } }
   @media (hover: hover) and (pointer: fine) {
     .st-room .st-send-button:hover:not(:disabled):not(:focus-visible) > svg { transform: translateY(-2px); }
   }
 }
-:root[data-motion-intent='keyboard'] .st-room .st-send-button { transform: none; transition: none; }
+:root[data-motion-intent='keyboard'] .st-room .st-send-button { transform: none; transition: none; animation: none; }
 :root[data-motion-intent='keyboard'] [data-testid='add-attachment'] > svg { transition: none; }
 
 @media (prefers-reduced-motion: reduce) {
@@ -223,3 +229,7 @@
 
 /* Shared primary treatment, including empty-state actions. */
 .st-task-sheet [data-testid='saved-empty-cta'] { min-width: 44px; padding-inline: 16px; background: var(--color-ember-ink); color: var(--color-on-ember-ink); border-radius: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .st-room .st-send-button:not(:disabled) { animation: none; }
+}

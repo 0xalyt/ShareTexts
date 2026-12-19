@@ -1,4 +1,3 @@
-import { useId } from 'react';
 import { useI18n } from '../../lib/i18n';
 
 // Desktop shows a website QR without creating a room or a Worker request.
@@ -13,19 +12,18 @@ const BROWSERS = [
  * reduced motion keeps one manually scrollable line, never an animated grid. */
 export function BrowserCompatibility() {
   const { t } = useI18n();
-  const trackId = useId();
   return (
     <section className="landing-browsers w-full" aria-labelledby="browsers-title">
       <div className="landing-browser-head">
         <h2 id="browsers-title">{t('home.browser.heading')}</h2>
       </div>
       {/* Owner decision (2026-12-19): the marquee never stops and never pauses —
-          no toggle, no hover freeze, no reduced-motion static mode. The scroll
-          IS the content here: a slow constant drift carries no vestibular risk,
-          and a row of browser marks nobody watches move reads as a dead wall
-          of icons. */}
+          no toggle, no hover freeze, no visibility pause, no reduced-motion
+          static mode. The scroll IS the content here: a slow constant drift
+          carries no vestibular risk, and a row of browser marks nobody watches
+          move reads as a dead wall of icons. */}
       <div className="landing-browser-marquee" dir="ltr">
-        <div id={trackId} className="landing-browser-track">
+        <div className="landing-browser-track">
           {/* Three sets cover the widest lane even at the last loop frame:
               two sets alone leave a gap when one set is narrower than it. */}
           {[0, 1, 2].map(copy => (
