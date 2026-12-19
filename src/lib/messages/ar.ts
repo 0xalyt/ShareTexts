@@ -1027,7 +1027,6 @@ const ar: Dict = {
   "hop.room.accept": "ربط",
   "hop.room.sentTitle": "انظر إلى جهازك الآخر",
   "hop.room.sentBody": "يسألك إن كنت تريد إبقاء الربط. وافق من هناك، أو امسح هذا الرمز به.",
-  "home.browser.tor": "قد يقيّد Tor Browser بعض الميزات بسبب حمايات الخصوصية فيه.",
   "home.browser.devices.heading": "استخدم الجهاز الذي لديك بالفعل",
   "home.browser.devices.body": "يمكن لهذه المنصات فتح ShareTexts في متصفح حديث.",
   "home.browser.device.tablets": "الأجهزة اللوحية",

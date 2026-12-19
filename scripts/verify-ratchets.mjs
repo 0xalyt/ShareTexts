@@ -40,7 +40,7 @@ const GOD_FILE_CEILINGS = {
   'src/views/ChatView.tsx': 2304,
   'src/lib/SessionContext.tsx': 2158,
   'src/components/MessageCard.tsx': 1931,
-  'src/views/SpaceView.tsx': 1548,
+  'src/views/SpaceView.tsx': 1461,
 };
 
 // Any src file NOT listed above may still never exceed the smallest god-file

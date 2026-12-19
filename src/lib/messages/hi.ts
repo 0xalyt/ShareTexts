@@ -1027,7 +1027,6 @@ const hi: Dict = {
   "hop.room.accept": "जोड़ें",
   "hop.room.sentTitle": "अपना दूसरा डिवाइस देखें",
   "hop.room.sentBody": "वह पूछ रहा है कि जुड़े रहना है या नहीं। वहाँ स्वीकार करें, या उससे यह कोड स्कैन करें।",
-  "home.browser.tor": "Tor Browser अपनी गोपनीयता सुरक्षा के कारण कुछ सुविधाएँ सीमित कर सकता है.",
   "home.browser.devices.heading": "अपने मौजूदा डिवाइस का इस्तेमाल करें",
   "home.browser.devices.body": "ये प्लेटफ़ॉर्म आधुनिक ब्राउज़र में ShareTexts खोल सकते हैं.",
   "home.browser.device.tablets": "टैबलेट",

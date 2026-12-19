@@ -350,7 +350,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "hop.room.sentTitle": "Olhe para o seu outro dispositivo",
   "hop.room.sentBody": "Ele pergunta se deve continuar associado. Aceite lá ou leia este código com ele.",
   'msg.enterForActions': 'Prima Enter para ver as ações da mensagem',
-  "home.browser.tor": "O Tor Browser pode limitar algumas funcionalidades por causa das suas proteções de privacidade.",
   "home.browser.devices.heading": "Use o dispositivo que já tem",
   "home.browser.devices.body": "Estas plataformas podem abrir o ShareTexts num navegador moderno.",
   "home.browser.device.tablets": "Tablets e iPads",

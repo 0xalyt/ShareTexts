@@ -1030,7 +1030,6 @@ const fr: Dict = {
   "hop.room.accept": "Associer",
   "hop.room.sentTitle": "Regardez votre autre appareil",
   "hop.room.sentBody": "Il demande s’il faut rester associé. Acceptez là-bas, ou scannez ce code avec lui.",
-  "home.browser.tor": "Tor Browser peut limiter certaines fonctions à cause de ses protections de la vie privée.",
   "home.browser.devices.heading": "Utilisez l’appareil que vous avez déjà",
   "home.browser.devices.body": "Ces plateformes peuvent ouvrir ShareTexts dans un navigateur moderne.",
   "home.browser.device.tablets": "Tablettes",

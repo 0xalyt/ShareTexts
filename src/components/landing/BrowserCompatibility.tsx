@@ -1,4 +1,3 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState } from 'react';
 import { useI18n } from '../../lib/i18n';
 
 // Desktop shows a website QR without creating a room or a Worker request.
@@ -13,38 +12,29 @@ const BROWSERS = [
  * reduced motion keeps one manually scrollable line, never an animated grid. */
 export function BrowserCompatibility() {
   const { t } = useI18n();
-  const viewport = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const element = viewport.current;
-    if (!element) return;
-    let inView = true;
-    const sync = () => setVisible(inView && !document.hidden);
-    const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => {
-      inView = entry.isIntersecting;
-      sync();
-    });
-    if (observer) observer.observe(element);
-    else sync();
-    document.addEventListener('visibilitychange', sync);
-    return () => {
-      observer?.disconnect();
-      document.removeEventListener('visibilitychange', sync);
-    };
-  }, []);
   return (
     <section className="landing-browsers w-full" aria-labelledby="browsers-title">
       <div className="landing-browser-head">
         <h2 id="browsers-title">{t('home.browser.heading')}</h2>
       </div>
-      <div ref={viewport} className="landing-browser-marquee" dir="ltr" data-running={visible} tabIndex={0}>
+      {/* Owner decision (2026-12-19): the marquee never stops and never pauses —
+          no toggle, no hover freeze, no visibility pause, no reduced-motion
+          static mode. The scroll IS the content here: a slow constant drift
+          carries no vestibular risk, and a row of browser marks nobody watches
+          move reads as a dead wall of icons. */}
+      <div className="landing-browser-marquee" dir="ltr">
         <div className="landing-browser-track">
           {/* Three sets cover the widest lane even at the last loop frame:
               two sets alone leave a gap when one set is narrower than it. */}
           {[0, 1, 2].map(copy => (
             <ul key={copy} className="landing-browser-list" aria-label={copy ? undefined : t('home.browsers')} aria-hidden={copy > 0 || undefined}>
               {BROWSERS.map(([slug, name]) => <li key={slug}>
-                <img src={`/browsers/${slug}.svg`} width="104" height="104" loading="lazy" decoding="async" alt={copy ? '' : name} />
+                <img src={`/browsers/${slug}.svg`} width="104" height="104" decoding="async" alt={copy ? '' : name} />
+                {/* No loading="lazy" here on purpose: the track never stops
+                    moving, and Chrome's lazy-load intersection does not
+                    re-evaluate on transform-only animation — the tail logos
+                    would stay unloaded forever. The whole set is ~21 KB of
+                    SVG, fetched once and shared by all three copies. */}
               </li>)}
             </ul>
           ))}

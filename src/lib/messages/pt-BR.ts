@@ -1030,7 +1030,6 @@ const pt: Dict = {
   "hop.room.accept": "Vincular",
   "hop.room.sentTitle": "Olhe seu outro dispositivo",
   "hop.room.sentBody": "Ele pergunta se deve continuar vinculado. Aceite por lá ou escaneie este código com ele.",
-  "home.browser.tor": "O Tor Browser pode limitar alguns recursos por causa de suas proteções de privacidade.",
   "home.browser.devices.heading": "Use o dispositivo que você já tem",
   "home.browser.devices.body": "Essas plataformas podem abrir o ShareTexts em um navegador moderno.",
   "home.browser.device.tablets": "Tablets e iPads",
