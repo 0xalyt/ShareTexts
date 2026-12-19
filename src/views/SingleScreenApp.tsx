@@ -487,7 +487,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // the pairing story is actually seen, not swapped away mid-breath. The
   // joiner already watched the handshake complete on their connecting
   // screen, so only the creator gets the beat.
-  const [celebrateConnected, setCelebrateConnected] = useState(false);
   const celebratedRoomRef = useRef<string | null>(null);
   // Perceived speed: prewarm the lazily-loaded surfaces while the landing
   // page is idle, so tapping Receive (scanner), Show QR (renderer), or
@@ -762,10 +761,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // The same one-off connection moment belongs to both devices.
     // Reduced motion keeps the announcement and skips the waiting scene.
     hapticSuccess();
-    setCelebrateConnected(!reduceMotion);
-    const timer = setTimeout(() => setCelebrateConnected(false), reduceMotion ? 0 : devBeat || 600);
-    return () => { clearTimeout(timer); setCelebrateConnected(false); };
-  }, [partnerLinkHealthy, session.roomId, reduceMotion]);
+  }, [partnerLinkHealthy, session.roomId]);
 
   // Keep panelMode honest when session flags move without a panel action:
   //  · creator: peer starts joining → handshake replaces the code screen
@@ -1984,7 +1980,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           )}
 
           {/* ── CONNECTED: device pair + ready to transfer ───────── */}
-          {panelMode === 'connected' && !celebrateConnected && (
+          {panelMode === 'connected' && (
             <m.div key="connected" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.18, ease: EASE }} className="max-w-md 2xl:max-w-lg mx-auto w-full">
               {/* Desktop connected rail — decluttered. The room header already
                   carries identity (this ⇄ partner + live status) and the room
@@ -2101,30 +2097,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               </div>
               {/* A quiet action; the confirmation sheet protects the room. */}
               <button type="button" onClick={() => setConfirmDisconnect(true)} data-testid="end-session" className="press mt-3 min-h-11 px-3 text-[13px] text-apple-ink-muted hover:text-status-danger dark:text-white/60">{t('common.disconnect')}</button>
-            </m.div>
-          )}
-          {/* ── CONNECTED: the payoff beat — the handshake the user just
-              watched completes, visibly, before the room takes over. Same
-              scene, same tiles: the relationship finishes, THEN the
-              workspace arrives. Reduced-motion users skip the wait (the
-              beat is a reveal, not information). */}
-          {panelMode === 'connected' && celebrateConnected && (
-            <m.div
-              key="connected-celebrate"
-              data-testid="connected-celebration"
-              initial={{ opacity: 1 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="max-w-md mx-auto text-center"
-            >
-              <div className="flex flex-col items-center py-6">
-                <ConnectHandshake route={connectRoute}
-                  phase="connected"
-                  localIcon={isMobileDevice ? 'phone' : 'monitor'}
-                  partnerName={session.partnerName}
-                />
-              </div>
             </m.div>
           )}
     </AnimatePresence>
@@ -2307,7 +2279,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
 
       {/* Room content */}
       <div className="flex-1 min-h-0 flex flex-col">
-        {panelMode === 'connected' && !celebrateConnected ? (
+        {panelMode === 'connected' ? (
           <Suspense fallback={<SkeletonScreen variant="room" />}>
             {/* Definite-height flex wrapper: keeps ChatView's h-full resolved on
                 the desktop two-pane layout (Suspense itself is not a flex item). */}
@@ -2534,7 +2506,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
           onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
-          composerAvailable={panelMode === 'connected' && !celebrateConnected}
+          composerAvailable={panelMode === 'connected'}
         />
       </Suspense>
       )}
@@ -2575,11 +2547,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             · Connected: the transfer room takes over the entire screen — a
               full-bleed ChatView with its own device bar and composer. No
               stacked summary card above the chat, no second scroll surface. */
-        panelMode === 'connected' && celebrateConnected ? (
-          <div data-testid="connected-moment" role="status" className="flex h-full items-center justify-center px-6">
-            <ConnectHandshake phase="connected" localIcon={isMobileDevice ? 'phone' : 'monitor'} partnerName={session.partnerName} />
-          </div>
-        ) : panelMode === 'connected' ? (
+        panelMode === 'connected' ? (
           <Suspense fallback={<SkeletonScreen variant="room" />}>
             <MotionSurface
               key="room-fullscreen"
