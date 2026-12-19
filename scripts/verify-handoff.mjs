@@ -170,11 +170,15 @@ try {
       // loading only fetches logos near its viewport, so reveal each mark
       // before checking it rather than waiting for offscreen requests.
       await browsers.scrollIntoViewIfNeeded();
+      // The marquee never stops (owner decision 2026-12-19) — and Playwright's
+      // scrollIntoViewIfNeeded waits for the target to hold still across two
+      // frames, which a constantly drifting logo never does. The drift itself
+      // carries every mark through the viewport, so waiting for decode is the
+      // whole job now: no scrolling, no scrollLeft reset (the lane is not a
+      // scroller anymore either).
       for (const logo of await browsers.locator('.landing-browser-list:first-child img').all()) {
-        await logo.scrollIntoViewIfNeeded();
         await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await logo.elementHandle());
       }
-      await browsers.locator('.landing-browser-marquee').evaluate(el => { el.scrollLeft = 0; });
       await page.waitForFunction(() => [...document.querySelectorAll('.landing-browser-list:first-child img')].every(img => img.complete && img.naturalWidth > 0));
       check(`${locale}/${width}: the logo-only browser strip stays inside the viewport`, await browsers.locator('.landing-browser-list:not([aria-hidden]) img[alt]').count() === 8 && await browsers.evaluate(el => {
         const bounds = el.getBoundingClientRect();
