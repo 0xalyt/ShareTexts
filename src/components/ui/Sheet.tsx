@@ -125,6 +125,12 @@ function clearLockStyles() {
 
 const vh = () => (typeof window === 'undefined' ? 800 : window.innerHeight);
 
+// iOS rubber band: distance past the limit compresses asymptotically — the
+// harder you pull, the less each extra pixel moves. c=0.55 is the classic
+// UIScrollView constant; dim normalises by viewport so small screens feel
+// the same resistance as large ones.
+const rubberBand = (over: number, dim: number) => Math.round((0.55 * over * dim) / (dim + 0.55 * over));
+
 /**
  * Where the sheet's top edge starts, and how tall it may become.
  *
