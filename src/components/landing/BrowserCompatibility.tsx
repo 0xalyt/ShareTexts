@@ -29,7 +29,12 @@ export function BrowserCompatibility() {
           {[0, 1, 2].map(copy => (
             <ul key={copy} className="landing-browser-list" aria-label={copy ? undefined : t('home.browsers')} aria-hidden={copy > 0 || undefined}>
               {BROWSERS.map(([slug, name]) => <li key={slug}>
-                <img src={`/browsers/${slug}.svg`} width="104" height="104" loading="lazy" decoding="async" alt={copy ? '' : name} />
+                <img src={`/browsers/${slug}.svg`} width="104" height="104" decoding="async" alt={copy ? '' : name} />
+                {/* No loading="lazy" here on purpose: the track never stops
+                    moving, and Chrome's lazy-load intersection does not
+                    re-evaluate on transform-only animation — the tail logos
+                    would stay unloaded forever. The whole set is ~21 KB of
+                    SVG, fetched once and shared by all three copies. */}
               </li>)}
             </ul>
           ))}
