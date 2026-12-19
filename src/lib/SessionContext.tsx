@@ -1778,38 +1778,37 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // One leave-vs-close decision for EVERY exit path: leaving never destroys
+  // a Stay Connected room — the credential stays, the rejoin card waits on
+  // the landing. Ending for everyone: stay off first, then leave.
+  const emitRoomExit = (roomId: string) => {
+    if (sessionRef.current.stayConnected) getSocket().emit('leave_room', { roomId });
+    else getSocket().emit('close_room', { roomId });
+  };
+
   const closeSession = () => {
-    // Say goodbye over the still-open channel: the peer sees the true
-    // disconnected state immediately instead of a 60s "maybe they're coming
-    // back" window. Must run BEFORE the channel is destroyed.
+    // Say goodbye over the still-open channel: the peer sees the truth now,
+    // not a 60s "maybe they're back" window.
     peerManagerRef.current?.notifyLeaving();
-    if (session.roomId) {
-      getSocket().emit('close_room', { roomId: session.roomId });
-    }
-    // An explicit close ends even a Stay Connected room for both devices.
-    // The re-entry credential is dropped too — the user chose to end it.
-    if (session.stayConnected) saveLastStayRoom(null);
-    resetSession('manual_close');
+    if (session.roomId) emitRoomExit(session.roomId);
+    resetSession(sessionRef.current.stayConnected ? 'stay_leave' : 'manual_close');
   };
 
   const leaveView = () => {
     resetSession();
   };
 
-  /**
-   * Leave the pairing screen for the landing page: close the room on the
-   * server (so a waiting joiner isn't stranded) and drop the local session
-   * WITHOUT the "Session ended" screen — a plain, silent exit.
-   */
+  /** Leave the pairing screen for the landing page: close the room server-
+   *  side (no stranded joiner) and drop the local session silently. */
   const abandonSession = () => {
     // Set abandoned BEFORE close_room: the server echoes room_closed back
     // to this socket; suppress it so the user lands on the landing page.
     abandonedRef.current = true;
     resetRoomsBumpLatch(); // a fresh pairing may count again on this page
     const roomId = sessionRef.current.roomId || sessionRef.current.pendingRoomId;
-    if (roomId) {
-      getSocket().emit('close_room', { roomId });
-    }
+    // A waiting room still closes (a stranded joiner must not wait forever);
+    // a Stay Connected room only ever gets a leave, via the same primitive.
+    if (roomId) emitRoomExit(roomId);
     resetSession();
   };
 
@@ -2148,7 +2147,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }), [connectionSignals]);
 
   return (
-    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, refreshCode, rotateLink, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
+    <SessionContext.Provider value={{ session: { ...session, peers, recipients }, roomConnection, connectionForTargets, transferActivity: activityRoom.current === session.roomId ? transferActivity : [], dismissTransferActivity, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, createSession, isLandingPreview, promoteLandingPreview, joinWithCode, joinWithLink, joinWithShortCode, sendMessage, updateMessageAttachment, retryTransfer, retryText, cancelTransfer, pauseTransfer, resumeTransferById, setDeviceName, transferSpeedFor, requestReconnect, flushPendingOutbox, refreshCode, rotateLink, closeSession, leaveView, abandonSession, setStayConnected, registerRoomViewer, claimSeen, rejoinStayRoom, peers, selfParticipantId: selfPidRef.current, recipients, activeDeviceId, readMessageIds, markDeviceMessagesRead, selectDeviceTab, toggleRecipient, selectAllRecipients, clearRecipients, ensureLink, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping }}>
       {children}
     </SessionContext.Provider>
   );

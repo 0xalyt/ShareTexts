@@ -109,6 +109,10 @@ const en = {
   'app.ended.body.closed': 'The other device closed this room. Anything still sending was not kept.',
   'app.ended.sub': 'No account needed. Saved items stay in this browser.',
   'app.ended.draftKept': 'Your unsent draft is safe — it moves into your next room.',
+  'app.ended.heading.stayLeave': 'You\'re out.',
+  'app.ended.body.stayLeave': 'The room stays alive with everything in it — rejoin right here anytime.',
+  'end.bodyStayLeave': 'You leave the room, but Stay Connected keeps it alive — everything stays in it, and you can rejoin from the home screen. To end the room for everyone, turn Stay Connected off first.',
+
 
   // ── brand / nav / landing ──────────────────────────────────────────
   'nav.docs': 'Docs',
@@ -448,8 +452,8 @@ const en = {
   'details.started': "Started {when}",
   'details.encryptedNote': 'End-to-end encrypted. Gone when the room closes.',
   'details.encryptedNoteTransit': 'Encrypted in transit. Gone when the room closes.', // claims-ok: renders ONLY when the room settled v1 (pre-v2 worker ack) — the honest-degradation path; v2 rooms keep the end-to-end note above
-  'details.rejoinLabel': 'Rejoin code',
-  'details.rejoinNote': 'If the other device drops, it can rejoin with this code.',
+  'details.rejoinLabel': 'Room code',
+  'details.rejoinNote': 'Any device can join this room with this code.',
   'end.body': "Both devices disconnect. This can't be undone.",
   'end.activeBody': "Transfers are unfinished. Disconnecting both devices stops them and can't be undone.",
   'transfer.bytesOf': '{received} / {total}',

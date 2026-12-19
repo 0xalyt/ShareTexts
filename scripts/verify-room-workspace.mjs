@@ -131,6 +131,13 @@ try {
     await studio.getByTestId('rail-room').first().click();
     await studio.getByTestId('stay-connected-toggle').click();
     await laptop.waitForFunction(() => document.querySelector('[data-testid="stay-connected-toggle"]')?.getAttribute('aria-checked') === 'true');
+    // The destruction scenario below needs the room to actually close. Since
+    // the Stay Connected leave-semantics change, disconnecting with stay ON
+    // is a leave — the room survives its members leaving (covered by the
+    // stay-continuity gates). Turn stay back off so the explicit Disconnect
+    // ends the room and the remote-closure workspace behavior stays tested.
+    await studio.getByTestId('stay-connected-toggle').click();
+    await laptop.waitForFunction(() => document.querySelector('[data-testid="stay-connected-toggle"]')?.getAttribute('aria-checked') === 'false');
     await studio.getByTestId('end-session').click();
     await laptop.getByTestId('rail-room').nth(1).click();
     // The click can return while the previous room's enabled editor is still mounted.
@@ -154,7 +161,19 @@ try {
     await gotoPage(laptop, new URL(`/s/${original.slice(0, 8)}`, base).href, { waitUntil: 'domcontentloaded' });
     await laptop.getByTestId('dead-link').waitFor({ timeout: 20000 });
     assert.equal(await laptop.getByTestId('dead-link').getAttribute('data-kind'), 'dead');
-    await laptop.getByTestId('rail-room').nth(1).click();
+    // After the reload the rail order is not the pre-reload order: the dead
+    // first room restores without its roomId, and the dead-link visit itself
+    // appends a fresh join slot at the end — positional indexing here clicks
+    // the wrong slot. The surviving room is the one carrying Connected
+    // devices, so pick it by content rather than position.
+    await laptop.getByTestId('rail-room').first().click();
+    // The dead-link visit was a full navigation: every connection rejoins
+    // from scratch, and a plain room relays live frames only — a message
+    // sent before the rejoin lands is gone by design. Prove the link is
+    // truly back in the laptop → tablet direction before measuring the
+    // other one; the assertion is survival, not rejoin latency.
+    await send(laptop, 'Laptop back in the second room');
+    await received(tablet, 'Laptop back in the second room');
     await send(tablet, 'Other room survives remote closure and expired link');
     await received(laptop, 'Other room survives remote closure and expired link');
     console.log('PASS separate live rooms, background delivery, isolation, drafts and refresh');

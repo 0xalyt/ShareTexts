@@ -66,12 +66,16 @@ function DisconnectToast({ reason, onDone }: { reason: string, onDone: () => voi
     ? t('app.ended.heading.expired')
     : reason === 'manual_close'
       ? t('app.ended.heading.manual')
-      : t('app.ended.heading.closed');
+      : reason === 'stay_leave'
+        ? t('app.ended.heading.stayLeave')
+        : t('app.ended.heading.closed');
   const copy = reason === 'expired'
     ? t('app.ended.body.expired')
     : reason === 'manual_close'
       ? t('app.ended.body.manual')
-      : t('app.ended.body.closed');
+      : reason === 'stay_leave'
+        ? t('app.ended.body.stayLeave')
+        : t('app.ended.body.closed');
   // Auto-fade: the message is auxiliary, it must never trap attention.
   useEffect(() => {
     const timer = setTimeout(onDone, 5500);
