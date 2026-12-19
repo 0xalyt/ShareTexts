@@ -4,7 +4,6 @@ import { mkdirSync } from 'node:fs';
 import { get as getHTTP } from 'node:http';
 import { get as getHTTPS } from 'node:https';
 import { launchBrowser, clickStable, resolveEngine, gotoPage } from './lib.mjs';
-import jsQR from 'jsqr';
 import { browserDiagnostics } from './browser-diagnostics.mjs';
 import { verifyHeroPoster } from './verify-hero-poster.mjs';
 import { verifyLandingActivity } from './verify-landing-activity.mjs';
@@ -13,22 +12,6 @@ const BASE = process.env.BASE_URL || 'http://localhost:3010';
 const browser = await launchBrowser();
 const diagnostics = browserDiagnostics(browser, 'handoff');
 const check = (name, condition) => { assert.ok(condition, name); console.log(`PASS ${name}`); };
-async function decodeWebsiteQr(page) {
-  const pixels = await page.locator('.landing-browser-qr svg').evaluate(async svg => {
-    const clone = svg.cloneNode(true);
-    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-    const img = new Image();
-    const loaded = new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; });
-    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
-    await loaded;
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 288;
-    const context = canvas.getContext('2d');
-    context.drawImage(img, 0, 0, 288, 288);
-    return Array.from(context.getImageData(0, 0, 288, 288).data);
-  });
-  return jsQR(Uint8ClampedArray.from(pixels), 288, 288)?.data;
-}
 const policy = (headers = {}) => new Promise((resolve, reject) => {
   const get = BASE.startsWith('https:') ? getHTTPS : getHTTP;
   get(BASE, { headers }, response => {
@@ -175,33 +158,11 @@ try {
         await page.locator('.landing-intro [data-testid="intent-input"], .landing-intro [data-testid="home-rows"]').count() === 0 &&
         await page.locator('.landing-more').evaluate(el => Boolean(document.querySelector('.landing-proof').compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)));
       const browsers = page.locator('.landing-browsers');
-      const handoff = page.locator('.landing-browser-utility');
-      const copyAddress = page.getByTestId('landing-copy-address');
-      const defaultCopyLabel = await copyAddress.innerText();
-      await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { window.__copiedWebsite = value; } } }));
-      await copyAddress.click();
-      await page.waitForFunction(() => Boolean(window.__copiedWebsite));
-      check(`${locale}/${width}: copying the website uses the real origin without room credentials`, await page.evaluate(() => window.__copiedWebsite) === new URL(BASE).origin && await copyAddress.innerText() !== defaultCopyLabel);
-      const successFeedback = await handoff.getByRole('status').innerText();
-      await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('permission denied'); }; });
-      await copyAddress.click();
-      check(`${locale}/${width}: clipboard denial never reports success and leaves a fallback`, await copyAddress.innerText() === defaultCopyLabel && (await handoff.getByRole('status').innerText()).length > 12 && await handoff.getByRole('status').innerText() !== successFeedback);
-      const websiteQr = page.getByTestId('landing-website-qr');
-      if (width < 768) {
-        const closedQrLabel = await websiteQr.innerText();
-        await websiteQr.click();
-        await handoff.getByTestId('qr-art').waitFor();
-        check(`${locale}/${width}: the website QR has a named Hide action`, await websiteQr.getAttribute('aria-expanded') === 'true' && await websiteQr.innerText() !== closedQrLabel);
-        if (locale === 'en' && width === 320) check('phone QR decodes to the homepage, not a fake room', await decodeWebsiteQr(page) === new URL(BASE).origin);
-        await websiteQr.focus();
-        await page.keyboard.press('Escape');
-        check(`${locale}/${width}: Escape closes QR and restores focus`, await websiteQr.getAttribute('aria-expanded') === 'false' && await websiteQr.evaluate(el => el === document.activeElement));
-      } else if (width >= 1024) {
-        check(`${locale}/${width}: desktop uses the hero room QR without a duplicate website QR`, await handoff.getByTestId('qr-art').count() === 0 && await websiteQr.count() === 0);
-      } else {
-        check(`${locale}/${width}: desktop QR is visible without a click`, await handoff.getByTestId('qr-art').isVisible() && !await websiteQr.isVisible());
-        if (locale === 'en') check('desktop QR opens this website without room credentials', await decodeWebsiteQr(page) === new URL(BASE).origin);
-      }
+      /* The handoff card this gate once exercised (copy-the-website, the promo
+         QR) was removed from the landing on the owner's instruction — a promo
+         block is not a sharing feature, and the landing's job is the sharing
+         surface. The hero room QR carries the real scan journey and keeps its
+         own gate in verify-landing-qr. */
       // Reduced motion keeps one horizontally scrollable line. Native lazy
       // loading only fetches logos near its viewport, so reveal each mark
       // before checking it rather than waiting for offscreen requests.
