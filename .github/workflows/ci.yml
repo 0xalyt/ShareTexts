@@ -242,6 +242,11 @@ jobs:
           node scripts/start-ci-worker.mjs --restart
           BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-landing-qr.mjs
 
+      - name: QR scannability — every surface decodes at real render sizes
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-qr.mjs
+
       - name: Room trust note honesty (v1 degradation)
         run: |
           node scripts/start-ci-worker.mjs --restart
