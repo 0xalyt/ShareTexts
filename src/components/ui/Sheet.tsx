@@ -7,7 +7,7 @@ import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { hapticTick } from '../../lib/haptics';
-import { DUR, SPRING, rubberBand } from '../../lib/motion/tokens';
+import { DUR, SPRING } from '../../lib/motion/tokens';
 import { MotionSurface } from './MotionSurface';
 import { cn } from '../../lib/utils';
 
@@ -413,8 +413,13 @@ export function Sheet({
       // gesture never dead-ends hard against a limit.
       const limit = fullMax();
       const want = g.startMax - raw;
+      // Over-stretch used to translate the panel negative — but the panel is
+      // bottom-anchored, so shifting it up lifted the bottom edge off the
+      // screen and cut the content at the fold (owner-reported). A bottom
+      // sheet's ceiling is a hard stop: the top edge never passes the
+      // viewport top and the bottom edge never leaves the screen bottom.
       if (want <= limit) paint(0, want);
-      else paint(-rubberBand(want - limit, vh()), limit);
+      else paint(0, limit);
       return;
     }
 

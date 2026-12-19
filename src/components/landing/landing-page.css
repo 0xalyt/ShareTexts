@@ -260,32 +260,6 @@ html[st-theme-vt]:has(.landing-header) {
   line-height: 1.5;
   text-wrap: pretty;
 }
-.landing-trust-facts {
-  display: grid;
-  grid-template-columns: repeat(4,minmax(0,1fr));
-  gap: 1px;
-  margin: 24px 0 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--color-apple-divider);
-  border-radius: var(--radius-md);
-  background: var(--color-apple-divider);
-  list-style: none;
-}
-.landing-trust-facts li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px 12px;
-  background: var(--color-apple-parchment);
-  color: var(--color-apple-ink);
-  font-size: var(--text-ui);
-  line-height: 1.35;
-  font-weight: 600;
-  text-wrap: balance;
-}
 /* Localized fact rows stay sentence-case: uppercase tracking is a Latin
    display treatment, and it can harm Arabic and Indic shaping. Long German
    or Hindi copy may take a second line inside its segment instead of forcing

@@ -221,6 +221,33 @@ html.dark .segmented [role='tab'][aria-selected='true'] {
   grid-area: stack;
   min-width: 0;
 }
+
+/* ── Full-screen task chain ─────────────────────────────────────────────
+   The send/receive shells size themselves to the space REMAINING below the
+   room rail — but flex-1 inside them only works if every wrapper between
+   the main column and the shell passes the constraint down. The route
+   wrappers are display:block by nature, so the shell used to compute its
+   height from the viewport alone (100dvh-82px) as if the rail did not
+   exist: the whole screen started ~150px too low and its bottom fell off
+   the viewport — the scattered, clipped desktop composition. :has() scopes
+   the constraint so the tall landing page keeps its natural document flow. */
+.route-stack:has([data-testid='send-screen'], [data-testid='receive-screen']),
+.route-screen:has([data-testid='send-screen'], [data-testid='receive-screen']) {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0%;
+  min-height: 0;
+}
+.st-swap:has([data-testid='send-screen'], [data-testid='receive-screen']) {
+  flex: 1 1 0%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+}
+.st-swap:has([data-testid='send-screen'], [data-testid='receive-screen']) > * {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 /* Only while a screen is actually moving. Every screen used to hold a
    compositor layer for its whole life — on a phone that meant a layer the
    size of the landing page, kept around to animate for 300 ms, once. */

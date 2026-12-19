@@ -66,15 +66,6 @@ export const EASE = {
 } as const;
 
 /**
- * iOS-like edge resistance: increasing pull gives diminishing travel.
- * Approximation documented at preetsuthar.me/writing/the-maths-of-ios-scrolling.
- * Unlike multiplying by a constant, it can never escape the view's extent. */
-export function rubberBand(distance: number, dimension: number): number {
-  if (dimension <= 0) return 0;
-  return Math.sign(distance) * dimension * (1 - 1 / (Math.abs(distance) * 0.55 / dimension + 1));
-}
-
-/**
  * Named spring presets — physical, interruptible, bounded (no overshoot
  * circus). motion/react retargets these on state change, so a sheet that
  * is dismissed mid-open leaves instantly instead of finishing first.

@@ -2,7 +2,6 @@ import { IntentField } from '../IntentField';
 import { RecentDevicesRow } from '../RecentDevicesRow';
 import { BrowserCompatibility, LandingFaq, ThreeThings } from '../marketing/LandingSections';
 import { LandingActivity } from './LandingActivity';
-import { TrustPills } from './TrustMarks';
 import { LandingFooter } from './LandingFooter';
 import { useI18n } from '../../lib/i18n';
 
@@ -26,13 +25,12 @@ export function LandingBelowFold({
   return (
     <>
       {/* The scroll order follows the questions a first visit actually asks:
-          does this work (the film just showed it) → how (three steps, one
-          glance) → let me try it (the action surface, no longer buried under
-          the proof) → is it safe and does it run here (pills, browsers) →
-          the remaining doubts (FAQ). The architecture stack and the platform
-          lists moved to the docs, where the people who look for them look. */}
+          what can I do here (the ways to share, right after the proof) →
+          how does it work (three steps, one glance) → does it run here
+          (browsers) → the remaining doubts (FAQ). The architecture stack and
+          the platform lists moved to the docs, where the people who look
+          for them look. */}
       <LandingActivity />
-      <ThreeThings />
       <section className="landing-more w-full" aria-labelledby="more-ways-title">
         <h2 id="more-ways-title" className="st-h2">{t('home.moreWays')}</h2>
         <div>
@@ -44,8 +42,8 @@ export function LandingBelowFold({
           </div>
         </div>
       </section>
+      <ThreeThings />
       <BrowserCompatibility />
-      <TrustPills />
       <LandingFaq />
     </>
   );
