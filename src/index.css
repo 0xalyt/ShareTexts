@@ -929,42 +929,6 @@ html.dark .st-dotfield::after {
 }
 
 
-/* ── Platform marquee ────────────────────────────────────────────────────
-   One transform-only loop on a duplicated track (half the distance, then
-   repeat). Paused on hover/focus so a reader can stop it by looking at it,
-   masked at both ends so items dissolve rather than being cut, and frozen
-   into a wrapped, centred list for reduced motion — the fact stays, the
-   movement goes. */
-.st-marquee-mask {
-  mask-image: linear-gradient(90deg, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 44px, #000 calc(100% - 44px), transparent 100%);
-}
-.st-marquee {
-  animation: st-marquee 48s linear infinite;
-}
-.st-marquee:focus-within,
-.st-marquee:active {
-  animation-play-state: paused;
-}
-@media (hover: hover) and (pointer: fine) {
-  .st-marquee:hover {
-    animation-play-state: paused;
-  }
-}
-@keyframes st-marquee {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(-50%, 0, 0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .st-marquee {
-    animation: none;
-    width: auto !important;
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .st-reduced-hidden { display: none; }
-}
-
 /* ── Tooltip: one 8px rise, 140ms ────────────────────────────────────────
    The bubble is positioned with left:50% and centered INSIDE the keyframe
    (both fill keeps translate(-50%, 0) afterwards), so the animation owns
