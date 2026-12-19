@@ -90,22 +90,6 @@ html[st-theme-vt]:has(.landing-header) {
   text-shadow: none;
   transition: transform 120ms cubic-bezier(.2,.8,.2,1), box-shadow 180ms cubic-bezier(.2,.8,.2,1);
 }
-.landing-intro .landing-actions [data-testid="home-receive"] {
-  /* ONE colour owns the hero: Send. Receive is the ghost companion — same
-     geometry, same press, but no fill at all, so the eye never weighs two
-     coloured actions against each other. The hairline ring is what remains
-     of the box; the label is quiet ink. */
-  --gloss-fill: transparent;
-  --gloss-ring: var(--color-apple-divider);
-  --gloss-shell: 0 0 0 transparent;
-  --gloss-inner: inset 0 0 0 transparent;
-  --gloss-light: 0;
-  color: var(--color-apple-ink-muted);
-}
-.landing-intro .landing-actions [data-testid="home-receive"]:hover:not(:disabled) {
-  --gloss-fill: var(--color-apple-parchment);
-  color: var(--color-apple-ink);
-}
 .landing-intro .landing-actions .glossy-btn:hover:not(:disabled) { --gloss-light: .12; }
 .landing-shortcut { margin-top: 32px; }
 .landing-shortcut .intent-surface {
@@ -455,8 +439,6 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-faq-list p { max-width: 72ch; padding-inline: 0 32px; font-size: 16px; }
 
 .dark .landing-lede, .dark .landing-story p, .dark .landing-guide-body, .dark .landing-guide-index, .dark .landing-space-label { color: var(--color-landing-copy-muted-dark); }
-.dark .landing-intro .landing-actions [data-testid="home-receive"] { --gloss-fill: transparent; --gloss-inner: inset 0 1px 0 rgb(255 255 255 / .06); color: var(--color-landing-copy-muted-dark); }
-.dark .landing-intro .landing-actions [data-testid="home-receive"]:hover:not(:disabled) { --gloss-fill: var(--color-night-800); color: var(--color-apple-ink); }
 .dark .landing-shortcut .intent-surface { background: transparent; box-shadow: none; }
 .dark .landing-shortcut input::placeholder { color: var(--color-landing-copy-muted-dark); }
 .dark .landing-text-action, .dark .landing-pair-link, .dark .landing-file-paper { color: var(--color-apple-ink); }

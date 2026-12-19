@@ -1586,9 +1586,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {t('home.subtitle')}
               </p>
               <div className="landing-actions order-3 grid w-full grid-cols-2 gap-3">
-                {/* One tactile family, with Send as the filled primary and
-                    Receive as its quieter surface companion. Both retain
-                    immediate press feedback and the same target geometry. */}
+                {/* Both actions share one look: the owner wants zero visual
+                    hierarchy games between them — same colour, same fill,
+                    same press. Symmetry IS the design here. */}
                 <GlossyButton onClick={handleSend} onPointerEnter={warmSendScreen} onFocus={warmSendScreen} onPointerDown={warmSendScreen} data-testid="home-send" className="w-full" icon={<AlloSymbol name="right" size={20} style={{ transform: 'rotate(-45deg)' }} />} disabled={isCreating}>{t('home.send')}</GlossyButton>
                 <GlossyButton
                   onClick={handleReceive}
