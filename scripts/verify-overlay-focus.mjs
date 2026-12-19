@@ -48,11 +48,15 @@ try {
       await language.waitFor({ state: 'detached' });
       assert.ok(await more.isVisible(), 'immediate Escape closes only the child');
 
-      // Launch exposes reviewed languages only; draft options never appear.
+      // Reviewed languages are offered; drafts (pt-PT, zh-Hant — partial
+      // coverage) never appear. The count is the reviewed set exactly:
+      // en, es, fr, de, pt-BR, hi, ja, zh-Hans, ar.
       for (const locale of ['en']) {
         await trigger.click();
         await focusInside('language-sheet');
-        assert.equal(await language.locator('button[lang]').count(), 1, 'only reviewed English is offered');
+        assert.equal(await language.locator('button[lang]').count(), 9, 'the nine reviewed languages are offered, drafts stay hidden');
+        assert.equal(await language.locator('button[lang="pt-PT"]').count(), 0, 'pt-PT is a draft and must not appear');
+        assert.equal(await language.locator('button[lang="zh-Hant"]').count(), 0, 'zh-Hant is a draft and must not appear');
         await language.locator(`button[lang="${locale}"]`).click();
         await language.waitFor({ state: 'detached' });
         assert.equal(await page.locator('html').getAttribute('lang'), locale);
