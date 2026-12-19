@@ -1620,7 +1620,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <div className="landing-hero-film st-hide-landscape order-7 w-full">
                 <HeroLaunchFilm playback={filmPlayback} />
               </div>
-
               {/* Stale re-entry: a disconnected room from hours ago is NOT
                   this visit's room — the user chooses. "Resume handoff"
                   re-enters with its history; "Start new" is right beside it,

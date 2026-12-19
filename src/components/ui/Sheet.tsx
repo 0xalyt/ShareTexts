@@ -7,7 +7,7 @@ import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { hapticTick } from '../../lib/haptics';
-import { DUR, SPRING, rubberBand } from '../../lib/motion/tokens';
+import { DUR, SPRING } from '../../lib/motion/tokens';
 import { MotionSurface } from './MotionSurface';
 import { cn } from '../../lib/utils';
 

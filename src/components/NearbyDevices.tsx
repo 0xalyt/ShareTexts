@@ -61,12 +61,13 @@ const pillGhost = cn(
  */
 
 /**
- * Auto-connect — OFF by default and remembered per device. New devices still
- * ask for a human decision. Devices whose public keys were paired before can
- * reconnect with zero taps, but only after fresh cryptographic proofs in both
- * directions and only when the receiving device also has Auto Connect ON.
- * Rotating presence tokens, names and recognition tags are never permission
- * by themselves.
+ * Auto-connect — ON by default (owner decision 2026-12-19) and remembered per
+ * device. New devices still ask for a human decision, always. Devices whose
+ * public keys were paired before can reconnect with zero taps, but only after
+ * fresh cryptographic proofs in both directions and only when the receiving
+ * device also has Auto Connect ON. Rotating presence tokens, names and
+ * recognition tags are never permission by themselves — so the default costs
+ * no security: it only saves trusted devices the tap they already earned.
  */
 const AUTO_KEY = 'sharetext.autoConnect.v1';
 export function isAutoConnectEnabled(): boolean {
@@ -844,9 +845,9 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
     return t('nearby.seenDay', { n });
   };
 
-  /* The suggestion strip: one device, one line, two answers. It sits in the
-     page flow above the list, so it never covers what the person came for and
-     it can be ignored without being dismissed. */
+  /* The suggestion strip: one device, one line, two answers. It only appears
+     where the device rows are NOT already visible — a strip pointing at a row
+     that is right there below it is the same surface twice. */
   const suggestStrip = (
       <AnimatePresence initial={false}>
         {suggest && !expanded && (

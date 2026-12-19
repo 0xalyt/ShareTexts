@@ -235,12 +235,36 @@ export function EmojiReaction({
     // message. Re-measure on the bar's own resize, not just the anchor's.
     if (barRef.current) observer.observe(barRef.current);
 
+    // ResizeObserver alone misses the shift that matters most: a font or a
+    // chip settling ABOVE the message translates it without resizing it —
+    // the observer never fires and the palette keeps the stale coordinates
+    // (the CI flake geometry: menu bottom 742 vs message top 708, a pure
+    // translation). Fonts report their own readiness; everything else gets
+    // a short rAF settle watch that re-measures while layout is moving and
+    // stops once the anchor holds still.
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      document.fonts.ready.then(() => requestAnimationFrame(reposition)).catch(() => {});
+    }
+    let settleFrames = 90;
+    let lastAnchorTop = Number.NaN;
+    const settle = () => {
+      if (!open || settleFrames-- <= 0) return;
+      const rect = anchor?.getBoundingClientRect();
+      if (rect && rect.top !== lastAnchorTop) {
+        lastAnchorTop = rect.top;
+        reposition();
+      }
+      requestAnimationFrame(settle);
+    };
+    requestAnimationFrame(settle);
+
     document.addEventListener('pointerdown', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', reposition);
     // A portaled menu must not outlive its message's place in the feed.
     window.addEventListener('scroll', close, { capture: true, passive: true });
     return () => {
+      settleFrames = 0;
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', reposition);
