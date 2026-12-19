@@ -1656,14 +1656,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                     >
                       <div
                         data-testid="stale-room-offer"
-                        className="w-full rounded-[16px] st-card px-3.5 py-3"
+                        className="w-full rounded-[16px] st-card border-ember/25 dark:border-ember/30 shadow-[0_2px_16px_-6px_rgba(240,100,19,0.16)] px-3.5 py-3"
                       >
                         <div className="flex items-center gap-3.5">
-                          <span className="shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
-                            <Clock3 className="w-4 h-4" strokeWidth={2} />
+                          <span className="shrink-0 w-9 h-9 rounded-full bg-ember/12 dark:bg-ember/20 flex items-center justify-center text-ember" aria-hidden>
+                            <Clock3 className="w-4 h-4" strokeWidth={2.25} />
                           </span>
                           <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
-                            <span className="text-[13px] font-medium text-apple-ink dark:text-white">
+                            <span className="text-[14px] font-semibold text-apple-ink dark:text-white">
                               {t('stale.title')}
                             </span>
                             {facts.length > 0 ? (
@@ -1802,16 +1802,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                         data-testid="stay-rejoin"
                         onClick={handleStayRejoin}
                         disabled={isRejoining}
-                        className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card hover:border-apple-ink-muted/45 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
+                        className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card border-ember/25 dark:border-ember/30 shadow-[0_2px_16px_-6px_rgba(240,100,19,0.16)] hover:border-ember/50 dark:hover:border-ember/55 hover:shadow-[0_4px_24px_-6px_rgba(240,100,19,0.26)] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
                       >
-                        <span className="relative shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
+                        <span className="relative shrink-0 w-9 h-9 rounded-full bg-ember/12 dark:bg-ember/20 flex items-center justify-center text-ember" aria-hidden>
                           {/* No live pulse here: this card is a local recovery
                               offer, and only the server can prove the room is
                               still available. The tap itself performs that check. */}
-                          <InfinityIcon className="relative w-4 h-4" strokeWidth={2} />
+                          <InfinityIcon className="relative w-4 h-4" strokeWidth={2.25} />
                         </span>
                         <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
-                          <span className="text-[13px] font-medium text-apple-ink dark:text-white">
+                          <span className="text-[14px] font-semibold text-apple-ink dark:text-white">
                             {isRejoining ? t('stay.rejoining') : t('stay.rejoinTitle')}
                           </span>
                           {stayUnreachable ? (

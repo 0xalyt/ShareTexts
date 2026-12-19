@@ -603,7 +603,7 @@ const fr: Dict = {
   'stay.error': 'Impossible de modifier ce réglage. Vérifiez votre connexion et réessayez.',
   'stay.badge': 'Rester connecté est activé',
   'stay.rejoinTitle': 'Revenir à votre salle',
-  'stay.rejoinHint': 'Votre dernière salle vous attend, avec votre historique.',
+  'stay.rejoinHint': 'Tout vous attend — même ce qui arrive en votre absence.',
   'stay.rejoinMsgs': '{n} messages',
   'stay.rejoining': 'Reconnexion…',
   'stay.goneTitle': 'Ce salon n’existe plus.',

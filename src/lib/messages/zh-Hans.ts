@@ -600,7 +600,7 @@ const zh: Dict = {
   'stay.error': '无法更改此设置。请检查连接后重试。',
   'stay.badge': '保持连接已开启',
   'stay.rejoinTitle': '回到你的房间',
-  'stay.rejoinHint': '你的上一个房间正在等待——保留历史记录。',
+  'stay.rejoinHint': '一切都在等你 — 包括你不在时收到的内容。',
   'stay.rejoinMsgs': '{n} 条消息',
   'stay.rejoining': '正在重新连接…',
   'stay.goneTitle': '该房间已不存在。',

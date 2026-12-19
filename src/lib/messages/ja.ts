@@ -600,7 +600,7 @@ const ja: Dict = {
   'stay.error': 'この設定を変更できませんでした。接続を確認してもう一度お試しください。',
   'stay.badge': '接続を維持はオンです',
   'stay.rejoinTitle': 'ルームに戻る',
-  'stay.rejoinHint': '前回のルームが履歴とともに待っています。',
+  'stay.rejoinHint': 'すべてがあなたを待っています — いない間に届いたものさえ。',
   'stay.rejoinMsgs': '{n} 件のメッセージ',
   'stay.rejoining': '再接続中…',
   'stay.goneTitle': 'このルームはもうありません。',

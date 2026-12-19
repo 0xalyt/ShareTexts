@@ -600,7 +600,7 @@ const ar: Dict = {
   'stay.error': 'تعذر تغيير هذا الإعداد. تحقق من اتصالك وحاول مرة أخرى.',
   'stay.badge': 'البقاء متصلًا مفعّل',
   'stay.rejoinTitle': 'العودة إلى غرفتك',
-  'stay.rejoinHint': 'غرفتك الأخيرة في الانتظار — مع سجلّك.',
+  'stay.rejoinHint': 'كل شيء في انتظارك — حتى ما يصل وأنت غائب.',
   'stay.rejoinMsgs': '{n} رسالة',
   'stay.rejoining': 'جارٍ إعادة الاتصال…',
   'stay.goneTitle': 'تلك الغرفة لم تعد موجودة.',
