@@ -119,7 +119,7 @@ export function ReceiveScreen({
   return (
     <div
       ref={rootRef}
-      className="st-task w-full max-w-[480px] mx-auto flex flex-col h-[calc(100dvh-82px)]"
+      className="st-task w-full max-w-[480px] mx-auto flex flex-col min-h-0 flex-1"
       style={keyboard ? { paddingBottom: keyboard } : undefined}
       data-testid="receive-screen"
     >

@@ -2,6 +2,10 @@ import assert from 'node:assert/strict';
 
 /** The landing must reuse the endpoint probe, never add counter traffic. */
 export async function verifyLandingActivity(browser, base) {
+  // Owner decision (2026-12-19): the public counter carries a 500 head start,
+  // so the expectation is always the probed total + 500 — a real zero still
+  // renders (as 500), and the count keeps growing exactly with real rooms.
+  const FLOOR = 500;
   for (const [name, value, visible] of [
     ['total', 12345678, true], ['zero', 0, true],
     ['negative', -4, false], ['fractional', 2.5, false],
@@ -32,7 +36,7 @@ export async function verifyLandingActivity(browser, base) {
       const activity = page.getByTestId('landing-activity');
       if (visible) {
         await activity.waitFor();
-        assert.equal(await activity.locator('strong').innerText(), new Intl.NumberFormat('en').format(value));
+        assert.equal(await activity.locator('strong').innerText(), new Intl.NumberFormat('en').format(value + FLOOR));
         assert.match(await activity.innerText(), /rooms created/);
         assert.equal(requests, 1, 'the total reuses the single boot probe');
       } else {
@@ -50,7 +54,7 @@ export async function verifyLandingActivity(browser, base) {
         await page.clock.fastForward(65_000);
         await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
         assert.equal(requests, 1, 'no resize, timer or visibility polling');
-        assert.equal(await activity.locator('strong').innerText(), '12,345,678', 'remount keeps the server snapshot');
+        assert.equal(await activity.locator('strong').innerText(), '12,346,178', 'remount keeps the server snapshot');
       }
       console.log(`PASS room activity: ${name}`);
     } finally {
