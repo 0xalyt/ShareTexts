@@ -1158,7 +1158,7 @@ export class NearbyPresence {
           browser: detectBrowser(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
           model: detectDeviceModel(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
           ...(trustAnnouncement ? { trust: trustAnnouncement } : {}),
-        }, (res: { success?: boolean; ok?: boolean; token?: string; error?: string; code?: string }) => {
+        }, (res: { success?: boolean; ok?: boolean; token?: string; devices?: unknown; error?: string; code?: string }) => {
           clearTimeout(timer);
           if (!latest()) { resolve(); return; }
           if (res?.success && res.token) {
@@ -1171,6 +1171,13 @@ export class NearbyPresence {
             this.announceRetries = 0;
             this.lastVisibleAnnounceAckAt = Date.now();
             this.selfToken = res.token;
+            // The ack itself carries the current pool: render it through the
+            // exact same path as a broadcast. Discovery no longer waits on a
+            // broadcast frame at all — the answer to the announce IS the
+            // first list, inside the same reliable round trip.
+            if (Array.isArray((res as { devices?: unknown }).devices)) {
+              this.onList({ devices: (res as { devices?: unknown }).devices });
+            }
             // A list broadcast may have raced ahead of this ack. It was
             // already parsed when parked; filtering the array directly avoids
             // treating that array as the wire envelope and losing every row.
