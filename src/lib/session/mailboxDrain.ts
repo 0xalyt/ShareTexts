@@ -24,9 +24,6 @@ import type { PeerManager } from '../webrtc';
 import type { MessageOutboxRecord } from '../transferStore';
 import { writeMessageOutboxState } from '../transferStoreLazy';
 
-export const laneIsDormant = (stayConnected: boolean, pm: PeerManager): boolean =>
-  stayConnected && !pm.hasConfidentDirectChannel();
-
 export async function drainMailboxLane(params: {
   pm: PeerManager;
   recipientId: string;

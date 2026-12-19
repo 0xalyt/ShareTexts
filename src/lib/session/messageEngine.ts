@@ -45,7 +45,6 @@ import { TransferScheduler } from '../transferScheduler';
 import { roomRoster as defaultRoster, type RoomRoster } from '../roomRoster';
 import { withRecipientReceipt, withRecipientState } from '../recipientState';
 import { applyReaction, reliableMetaOf, derivedNextSeqFor, type ReliableTextMeta } from './reliableMeta';
-import { laneIsDormant, drainMailboxLane } from './mailboxDrain';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
 import { HOP_OFFER_EVENT, setRoomHopSender } from '../hop/flag';
@@ -1939,7 +1938,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
 
           // Stay Connected dormant lanes drain the whole queue in one in-order
           // pass instead of the strict FIFO — the why lives with the drain.
-          if (laneIsDormant(deps.getStayConnected?.() === true, pm)) {
+          // Dormant: the relay plane decides, not the roster — the seat-grace
+          // window makes link state useless for the decision.
+          const dormant = deps.getStayConnected?.() === true && !pm.hasConfidentDirectChannel();
+          if (dormant) {
+            // Lazy: dormancy is the rare path — it must not cost first-load bytes.
+            const { drainMailboxLane } = await import('./mailboxDrain');
             const outcome = await drainMailboxLane({
               pm, recipientId, rows, streamBase, generation,
               generationNow: () => runtimeGeneration.current,

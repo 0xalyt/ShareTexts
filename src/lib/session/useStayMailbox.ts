@@ -1,6 +1,8 @@
 /**
  * Stay Connected mailbox-lane lifecycle, extracted from SessionContext.tsx
- * under the shrink-only ratchet. One concern, two parts:
+ * under the shrink-only ratchet — and lazy-loaded under the bundle budget:
+ * the sweep only matters once a stay-connected room exists, so none of this
+ * may cost first-load bytes. Two parts, one concern:
  *
  * 1. The sweep — the moment the roster knows a member nobody can reach, the
  *    lane to them must already exist. Inbound: the worker flushes what was
@@ -14,38 +16,29 @@
  * 2. The keep — stay-connected rooms exempt never-opened lanes from the idle
  *    reaper, because the lane IS the mailbox while the promise holds.
  */
-import { useEffect } from 'react';
 import type { RoomRoster } from '../roomRoster';
 import type { PeerConnectionManager } from '../peerConnections';
 
-export function useStayMailboxLanes(params: {
-  stayConnected: boolean;
-  roomId: string | null;
+export function startMailboxSweep(params: {
   roomRoster: RoomRoster;
-  pcmRef: { current: PeerConnectionManager | null };
   sessionRef: { current: { stayConnected?: boolean; roomId: string | null } };
   ensureLane: (participantId: string) => Promise<boolean>;
-}): void {
-  const { stayConnected, roomId, roomRoster, pcmRef, sessionRef, ensureLane } = params;
-  const isReachableStateKnownLive = (link: string) => link === 'connected' || link === 'connecting' || link === 'reconnecting';
+}): () => void {
+  const { roomRoster, sessionRef, ensureLane } = params;
+  const sweep = () => {
+    const s = sessionRef.current;
+    if (!s.stayConnected || !s.roomId) return;
+    for (const e of roomRoster.otherEntries()) {
+      if (e.link === 'connected' || e.link === 'connecting' || e.link === 'reconnecting') continue;
+      if (!roomRoster.canConnect(e.id)) continue;
+      void ensureLane(e.id);
+    }
+  };
+  const unsub = roomRoster.subscribe(sweep);
+  sweep();
+  return unsub;
+}
 
-  useEffect(() => {
-    if (pcmRef.current) pcmRef.current.keepOfflineLanes = stayConnected === true;
-  }, [stayConnected, pcmRef]);
-
-  useEffect(() => {
-    const sweep = () => {
-      const s = sessionRef.current;
-      if (!s.stayConnected || !s.roomId) return;
-      for (const e of roomRoster.otherEntries()) {
-        if (isReachableStateKnownLive(e.link)) continue;
-        if (!roomRoster.canConnect(e.id)) continue;
-        void ensureLane(e.id);
-      }
-    };
-    const unsub = roomRoster.subscribe(sweep);
-    sweep();
-    return unsub;
-    // roomId re-keys the sweep for each room; the roster and lane factory are stable refs.
-  }, [stayConnected, roomId, roomRoster, sessionRef, ensureLane]);
+export function applyStayLaneKeep(pcmRef: { current: PeerConnectionManager | null }, stayConnected: boolean): void {
+  if (pcmRef.current) pcmRef.current.keepOfflineLanes = stayConnected === true;
 }

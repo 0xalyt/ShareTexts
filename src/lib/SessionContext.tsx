@@ -38,8 +38,6 @@ import type { SessionContextValue } from './session/contextValue';
 import { prepareV2Create, prepareV2Join, routeCreateAck, routeJoinAck, settleEnrolmentAck, buildResumePayload, mintV2Proof, hasV2Credentials, dropV2Enrolment, loadRoomCredentialsV2, type V2CreatePreparation, executeLinkRotation } from './session/roomEnrolmentV2Lazy';
 import { fragmentLinkSecret } from './session/urlFragment';
 import { signalingTransportMode } from './socket';
-import { useStayMailboxLanes } from './session/useStayMailbox';
-import { installSharetextDebug } from './session/installDebug';
 
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -409,7 +407,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // route it through a ref to avoid a stale mount-time closure.
   const requestReconnectRef = useRef<() => Promise<void>>(() => Promise.resolve());
   useEffect(() => {
-    if (import.meta.env.DEV) installSharetextDebug({ peerManagerRef, requestReconnectRef, messagesRef, getPartialInfo, pcmRef, recipientsRef, peersRef, sessionRef, roomConnectionRef, connectionSignalsRef, roomConnectionStatesRef });
+    // Lazy: the hook surface must never ship in production bytes.
+    if (import.meta.env.DEV) void import('./session/installDebug').then(m => m.installSharetextDebug({ peerManagerRef, requestReconnectRef, messagesRef, getPartialInfo, pcmRef, recipientsRef, peersRef, sessionRef, roomConnectionRef, connectionSignalsRef, roomConnectionStatesRef }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -2099,8 +2098,24 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // The mailbox lane: the same per-recipient link minus the offer cycle.
   ensureLaneRef.current = (participantId: string) => ensureLinkFor(participantId).then(pm => !!pm);
 
+  // Stay Connected mailbox lanes — lazy: the sweep only matters once a stay
+  // room exists, so it must not cost first-load bytes.
   const ensureLaneStable = useCallback((pid: string) => ensureLaneRef.current(pid), []);
-  useStayMailboxLanes({ stayConnected: session.stayConnected === true, roomId: session.roomId, roomRoster, pcmRef, sessionRef, ensureLane: ensureLaneStable });
+  useEffect(() => {
+    if (session.stayConnected !== true) return;
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import('./session/useStayMailbox').then(m => {
+      if (cancelled) return;
+      dispose = m.startMailboxSweep({ roomRoster, sessionRef, ensureLane: ensureLaneStable });
+    });
+    return () => { cancelled = true; dispose?.(); };
+  }, [session.stayConnected, session.roomId, roomRoster, ensureLaneStable]);
+  useEffect(() => {
+    if (session.stayConnected !== true) return;
+    void import('./session/useStayMailbox').then(m => m.applyStayLaneKeep(pcmRef, true));
+    return () => { if (pcmRef.current) pcmRef.current.keepOfflineLanes = false; };
+  }, [session.stayConnected, pcmRef]);
 
   // Mirror roster + recipients into the session snapshot the UI reads.
   useEffect(() => {
