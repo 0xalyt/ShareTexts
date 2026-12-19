@@ -143,8 +143,12 @@ for (const locale of locales) {
         `first: ${fresh.slice(0, 5).map((k) => `"${k}"`).join(', ')}`,
     );
   }
-  if (status === 'reviewed' && englishKeys.length > 0) {
-    problems.push(`${file}: claims STATUS reviewed but ${englishKeys.length} key(s) are still English`);
+  // Reviewed means no LAZY English. True cognates (Audio, Offline, Mode —
+  // words the language genuinely writes identically) live on the allow-list
+  // by deliberate act; the ratchet still forbids the list growing casually.
+  const nonCognate = englishKeys.filter((k) => !allowed.has(k));
+  if (status === 'reviewed' && nonCognate.length > 0) {
+    problems.push(`${file}: claims STATUS reviewed but ${nonCognate.length} key(s) are still English`);
   }
 
   const own = [...keys.keys()].filter((k) => en.keys.has(k)).length;

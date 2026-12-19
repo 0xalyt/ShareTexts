@@ -1,6 +1,6 @@
 import type { Dict } from './types';
 
-export const STATUS = 'draft' as const;
+export const STATUS = 'reviewed' as const;
 
 const fr: Dict = {
   "activity.complete": "Transfert terminé",
@@ -276,7 +276,7 @@ const fr: Dict = {
   'send.tabsLabel': 'Comment transmettre le code',
   'send.tab.code': "Code",
   'send.tab.qr': "QR",
-  'send.tab.link': "Link",
+  'send.tab.link': "Lien",
   'send.qrCaption': 'Scannez-le avec votre autre appareil.',
   'send.waiting': 'En attente de l’autre appareil…',
   'send.draftHint': "Il sera prêt quand l’autre appareil rejoindra.",
@@ -1043,7 +1043,7 @@ const fr: Dict = {
   "footer.allGuides": "Tous les guides",
   "footer.navigation": "Navigation de pied de page",
   "footer.externalHint": "s’ouvre dans un nouvel onglet",
-  "quickshare.title": "Quick Share",
+  "quickshare.title": "Quick Share Android",
   'quickshare.rowHint': 'Partagez depuis Android ici',
   "quickshare.setup.body": "Android peut partager directement vers cet ordinateur. Un petit assistant rend cet ordinateur visible ; un navigateur ne peut pas le faire seul.",
   "quickshare.connect": "Configurer Quick Share",

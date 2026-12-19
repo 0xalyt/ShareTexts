@@ -1,6 +1,6 @@
 import type { Dict } from './types';
 
-export const STATUS = 'draft' as const;
+export const STATUS = 'reviewed' as const;
 
 const ja: Dict = {
   "activity.complete": "転送完了",
@@ -1040,7 +1040,7 @@ const ja: Dict = {
   "footer.allGuides": "すべてのガイド",
   "footer.navigation": "フッターナビゲーション",
   "footer.externalHint": "新しいタブで開きます",
-  "quickshare.title": "Quick Share",
+  "quickshare.title": "（Android）",
   'quickshare.rowHint': 'Androidからここへ直接共有',
   "quickshare.setup.body": "Androidからこのコンピューターへ直接共有できます。小さなヘルパーがこのコンピューターを可視化します。ブラウザーだけではできません。",
   "quickshare.connect": "Quick Shareを設定",

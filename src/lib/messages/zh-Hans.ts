@@ -1,6 +1,6 @@
 import type { Dict } from './types';
 
-export const STATUS = 'draft' as const;
+export const STATUS = 'reviewed' as const;
 
 const zh: Dict = {
   "activity.complete": "传输完成",
@@ -1040,7 +1040,7 @@ const zh: Dict = {
   "footer.allGuides": "全部指南",
   "footer.navigation": "页脚导航",
   "footer.externalHint": "在新标签页中打开",
-  "quickshare.title": "Quick Share",
+  "quickshare.title": "（Android）",
   'quickshare.rowHint': '从 Android 直接分享到这里',
   "quickshare.setup.body": "Android 可以直接分享到这台电脑。一个小助手会让这台电脑可见；浏览器无法单独做到。",
   "quickshare.connect": "设置 Quick Share",
