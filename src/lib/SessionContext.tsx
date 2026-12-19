@@ -1778,39 +1778,37 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // One leave-vs-close decision for EVERY exit path: leaving never destroys
+  // a Stay Connected room — the credential stays, the rejoin card waits on
+  // the landing. Ending for everyone: stay off first, then leave.
+  const emitRoomExit = (roomId: string) => {
+    if (sessionRef.current.stayConnected) getSocket().emit('leave_room', { roomId });
+    else getSocket().emit('close_room', { roomId });
+  };
+
   const closeSession = () => {
-    // Say goodbye over the still-open channel: the peer sees the true
-    // disconnected state immediately, not a 60s "maybe they're back" window.
+    // Say goodbye over the still-open channel: the peer sees the truth now,
+    // not a 60s "maybe they're back" window.
     peerManagerRef.current?.notifyLeaving();
-    // Stay Connected changes what the button MEANS: the user already chose
-    // persistence, so leaving must not destroy what they asked to keep — a
-    // LEAVE, not a close_room: the credential stays, the rejoin card waits on
-    // the landing. Ending for good is the two-step its weight deserves.
-    if (session.stayConnected) return resetSession('stay_leave');
-    if (session.roomId) {
-      getSocket().emit('close_room', { roomId: session.roomId });
-    }
-    resetSession('manual_close');
+    if (session.roomId) emitRoomExit(session.roomId);
+    resetSession(sessionRef.current.stayConnected ? 'stay_leave' : 'manual_close');
   };
 
   const leaveView = () => {
     resetSession();
   };
 
-  /**
-   * Leave the pairing screen for the landing page: close the room on the
-   * server (so a waiting joiner isn't stranded) and drop the local session
-   * WITHOUT the "Session ended" screen — a plain, silent exit.
-   */
+  /** Leave the pairing screen for the landing page: close the room server-
+   *  side (no stranded joiner) and drop the local session silently. */
   const abandonSession = () => {
     // Set abandoned BEFORE close_room: the server echoes room_closed back
     // to this socket; suppress it so the user lands on the landing page.
     abandonedRef.current = true;
     resetRoomsBumpLatch(); // a fresh pairing may count again on this page
     const roomId = sessionRef.current.roomId || sessionRef.current.pendingRoomId;
-    if (roomId) {
-      getSocket().emit('close_room', { roomId });
-    }
+    // A waiting room still closes (a stranded joiner must not wait forever);
+    // a Stay Connected room only ever gets a leave, via the same primitive.
+    if (roomId) emitRoomExit(roomId);
     resetSession();
   };
 

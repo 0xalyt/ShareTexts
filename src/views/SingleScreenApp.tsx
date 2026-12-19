@@ -221,7 +221,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const { loadStoredSession } = useRoomRuntime();
   const { rooms: workspaceRooms, hasMultiple } = useRoomList();
   const { t, lang } = useI18n();
-  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode, rotateLink } = useSession();
+  const { session, roomConnection, isRestoringSession, staleRoom, resumeStaleRoom, discardStaleRoom, abandonSession, closeSession, joinWithCode, joinWithShortCode, setDeviceName, rejoinStayRoom, requestReconnect, refreshCode, rotateLink } = useSession();
   const isDesktopLayout = useIsDesktopLayout();
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
@@ -1199,7 +1199,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return () => document.removeEventListener('paste', paste);
   }, [panelMode, showSaved, showSettings, showMore, cmdOpen, hopSheet, nearbySheet, spaceSheet, showQROverlay, showQRScan, handleSend]);
 
-  const handleDisconnect = useCallback(() => { createAbortRef.current++; joinAbortRef.current++; discardComposerIntent(); if (homeDropTimer.current) clearTimeout(homeDropTimer.current); setPanelMode('idle'); abandonSession(); setCreateError(null); setIsCreating(false); setJoinError(null); clearAcceptBeat(); setIsJoining(false); }, [abandonSession, clearAcceptBeat]);
   const handleCancel = useCallback(() => {
     createAbortRef.current++;
     joinAbortRef.current++;
@@ -2804,10 +2803,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       <ConfirmSheet
         open={confirmDisconnect}
         title={t('common.disconnect')}
-        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : t('end.body')}
+        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : session.stayConnected ? t('end.bodyStayLeave') : t('end.body')}
         confirmLabel={t('common.disconnect')}
         cancelLabel={t('cancel')}
-        onConfirm={() => { setConfirmDisconnect(false); handleDisconnect(); }}
+        onConfirm={() => { setConfirmDisconnect(false); closeSession(); }}
         onCancel={() => setConfirmDisconnect(false)}
       />
     </div>

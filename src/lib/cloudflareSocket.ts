@@ -223,6 +223,8 @@ export class CloudflareSocket implements SignalingSocket {
       void this.sendRelay(payload).catch(() => { /* legacy fire-and-forget API */ });
     } else if (event === 'close_room') {
       void this.sendClose();
+    } else if (event === 'leave_room') {
+      void this.leaveSilently();
     } else if (event === 'stay_connected_enable' || event === 'stay_connected_disable') {
       // Stay Connected rides the room socket; the worker acknowledges the
       // command and echoes the room-wide state back as stay_connected_state.
@@ -810,6 +812,25 @@ export class CloudflareSocket implements SignalingSocket {
         this.lastParticipantId = null;
       }
     }
+  }
+
+  /** Stay Connected leave: tear the room session down WITHOUT the close_room
+   *  frame — the room must survive for everyone still in it. To the server
+   *  this reads exactly like an accidental tab-close: the seat disconnects,
+   *  the promise keeps the room alive, and the rejoin card can bring this
+   *  device back. Joining another room afterwards re-arms the transport
+   *  (stopped resets on join), same as after a close. */
+  private leaveSilently() {
+    this.stopped = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.closeWs();
+    this.currentRoom = null;
+    this.confirmedRoom = null;
+    this.lastSecret = null;
+    this.lastParticipantId = null;
   }
 
   /** Stay Connected: the worker acknowledges the flip on the room socket and
