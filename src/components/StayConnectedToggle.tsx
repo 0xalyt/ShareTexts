@@ -44,7 +44,7 @@ export function StayConnectedToggle({ className, compact = false }: { className?
       .then(ok => { if (!ok) setFailed(true); })
       .finally(() => setPending(false));
   };
-  const hint = failed ? t('stay.error') : pending ? t('stay.updating') : t('stay.hint');
+  const hint = failed ? t('stay.error') : pending ? t('stay.updating') : on ? t('stay.hintOn') : t('stay.hint');
 
   return (
     /* A SETTINGS ROW, not a card: it lives inside the details card, and a
@@ -82,7 +82,12 @@ export function StayConnectedToggle({ className, compact = false }: { className?
         </span>
         <span className="flex flex-col min-w-0 leading-tight">
           <span className="st-label text-apple-ink dark:text-white">{t('stay.title')}</span>
-          {(!compact || failed) && <span
+          {/* The hint never hides: this line IS the comprehension of what the
+              switch does — the compact rail is exactly where a first-time user
+              meets the toggle, and a bare switch with no words is precisely the
+              "what does this even do" failure the owner hit. State-aware copy:
+              off explains the promise, on confirms it and says where to return. */}
+          <span
             role={failed || pending ? 'status' : undefined}
             data-testid={failed ? 'stay-error' : undefined}
             className={cn(
@@ -91,7 +96,7 @@ export function StayConnectedToggle({ className, compact = false }: { className?
             )}
           >
             {hint}
-          </span>}
+          </span>
         </span>
       </button>
       {/* THE standard switch — ThemeToggle's geometry, one silhouette app-wide.

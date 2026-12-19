@@ -597,6 +597,7 @@ const fr: Dict = {
   // ── stay connected ────────────────────────────────────────────────
   'stay.title': 'Rester connecté',
   'stay.hint': 'Garde cette salle prête pour votre retour. Si tous les appareils quittent, elle attend jusqu’à 30 jours.',
+  'stay.hintOn': 'Activé — la salle vous attend même si tous les appareils partent, jusqu’à 30 jours. Revenez depuis l’écran d’accueil.',
   'stay.updating': 'Mise à jour…',
   'stay.error': 'Impossible de modifier ce réglage. Vérifiez votre connexion et réessayez.',
   'stay.badge': 'Rester connecté est activé',

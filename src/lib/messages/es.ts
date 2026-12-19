@@ -597,6 +597,7 @@ const es: Dict = {
   // ── stay connected ────────────────────────────────────────────────
   'stay.title': 'Mantener conexión',
   'stay.hint': 'Mantiene esta sala lista para cuando vuelvas. Si todos los dispositivos salen, espera hasta 30 días.',
+  'stay.hintOn': 'Activado — la sala te espera aunque todos los dispositivos salgan, hasta 30 días. Vuelve desde la pantalla de inicio.',
   'stay.updating': 'Actualizando…',
   'stay.error': 'No se pudo cambiar este ajuste. Comprueba tu conexión e inténtalo de nuevo.',
   'stay.badge': 'Mantener conexión está activado',
