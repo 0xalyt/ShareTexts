@@ -57,19 +57,29 @@
    height now runs in parallel instead of adding to the stack. The shell
    widens to fit the pair; narrow screens keep the single column untouched. */
 @media (min-width: 1024px) {
-  [data-testid='send-screen'].send-shell { max-width: 880px; }
+  [data-testid='send-screen'].send-shell { max-width: 920px; }
   [data-testid='send-screen'] .st-pairing-content {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: 56px;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: 64px;
+    /* One invitation, composed: the whole grid packs at natural height and
+       centres as a single unit — no fragments scattered across the viewport
+       height. The lead sits beside the art's optical middle, the draft and
+       status close below both columns. */
     align-content: center;
-    align-items: start;
-    padding-top: 20px;
+    align-items: center;
+    padding-top: 0;
   }
   [data-testid='send-screen'] .send-lead { min-width: 0; }
-  [data-testid='send-screen'] .st-send-methods { min-width: 0; }
-  /* The instrument reads as one unit: tabs and art share the right column's
-     measure, and the art centres itself inside it. */
+  [data-testid='send-screen'] .st-send-methods {
+    min-width: 0;
+    /* The instrument column must stay a tight stack itself: a stretched
+       flex column was scattering the tabs far above the art. */
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
   [data-testid='send-screen'] .st-send-methods [role='tabpanel'] { max-width: 380px; margin-inline: auto; }
   [data-testid='send-screen'] .st-send-methods .mt-5:has([role='tabpanel']) { margin-top: 20px; }
 }
