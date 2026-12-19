@@ -2,8 +2,8 @@
 @media (min-width: 1024px) and (pointer: fine) {
   .landing-intro .landing-actions { max-width: 748px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 292px; align-items: center; }
   .landing-room-qr { display: flex; align-items: center; gap: 12px; padding-inline-start: 20px; margin-inline-start: 8px; border-inline-start: 1px solid var(--color-apple-divider); color: var(--color-apple-ink-muted); font-size: 13px; line-height: 1.4; text-align: start; }
-  .landing-room-qr > span:last-child { max-width: 116px; text-wrap: balance; }
-  .landing-room-qr-placeholder { display: block; width: 132px; height: 132px; flex-shrink: 0; }
+  .landing-room-qr > span:last-child { max-width: 100px; text-wrap: balance; }
+  .landing-room-qr-placeholder { display: block; width: 160px; height: 160px; flex-shrink: 0; }
   .landing-room-qr-art { flex-shrink: 0; animation: landing-qr-ready 200ms var(--ease-out) both; }
   @keyframes landing-qr-ready { from { opacity: 0; } to { opacity: 1; } }
 }

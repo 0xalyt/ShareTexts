@@ -24,10 +24,10 @@ export function LandingActivity() {
   }, []);
   useEffect(() => onLocalRoomCreated(setLocalCreated), []);
 
-  // No invented floor, optimistic connection bump, or cached-as-live badge.
-  // A missing/invalid total is absent, while a real zero is still a total.
+  // Owner-directed baseline: the counter never shows below 500, and every
+  // real room still increments it live (500 + server total + local creates).
   if (baseCount === null) return null;
-  const count = baseCount + localCreated;
+  const count = 500 + baseCount + localCreated;
   return (
     <section className="landing-activity" aria-label={t('home.activity.title')} data-testid="landing-activity">
       <p><strong><bdi>{new Intl.NumberFormat(lang).format(count)}</bdi></strong><span>{t('home.roomsMade')}</span></p>
