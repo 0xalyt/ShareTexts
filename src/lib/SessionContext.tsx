@@ -1791,10 +1791,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // not a 60s "maybe they're back" window.
     peerManagerRef.current?.notifyLeaving();
     if (session.roomId) emitRoomExit(session.roomId);
-    // A deliberate leave must not become an instant zero-tap zombie re-pair:
-    // the auto-connect lane reads this stamp and stays silent for a few
-    // minutes. Manual reconnection is untouched — the person can always
-    // choose the row themselves.
+    // A deliberate leave must not become a zero-tap zombie re-pair: the
+    // auto-connect lane reads this stamp and stays silent for a few minutes.
     try { localStorage.setItem('sharetext.lastDeliberateLeave', String(Date.now())); } catch { /* private mode */ }
     resetSession(sessionRef.current.stayConnected ? 'stay_leave' : 'manual_close');
   };
