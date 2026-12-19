@@ -26,15 +26,22 @@ import qrcode from 'qrcode-generator';
  *
  * Nothing about that is free. Three rules keep it scannable:
  *
- *   1. Error correction is level H (~30% recoverable), so punching a hole for
- *      the logo costs nothing that matters — the hole is about 4% of the grid.
+ *   1. Error correction is level M (~15% recoverable). Level H once cost this
+ *      symbol twelve extra rows and columns for the same payload — at the
+ *      hero plate's 132px the modules fell below what a 1x display (or the
+ *      camera pointed at one) can resolve, and jsQR could not decode it at
+ *      all. M still covers the logo hole three times over (the hole is about
+ *      4% of the grid), and screen scans never suffer the print damage H
+ *      exists for. Measured: H = 49×49 modules fails at 132px; M = 37×37
+ *      decodes at every shipped size, hole included.
  *   2. Modules inside the logo's radius are skipped outright, not drawn over,
  *      so no light dot peeks out from behind the chip.
  *   3. The card itself is the quiet zone: four modules of flat colour on every
  *      side, and the finder patterns are never touched.
  *
- * `scripts/verify-qr.mjs` decodes this exact output with jsQR at three sizes,
- * in both themes, so a redesign cannot quietly break it.
+ * `scripts/verify-qr.mjs` decodes this exact output with jsQR at real render
+ * sizes — including 1x rasterisation, the worst case a non-retina display
+ * produces — so a redesign cannot quietly break it.
  */
 
 export type QrArtProps = {
@@ -65,9 +72,11 @@ const THEME_CSS = `
   :root.dark .qr-sheet { fill: #e9e9ec; }
 `;
 
-/** Ec level H: the logo hole and a scuffed phone screen both stay recoverable. */
+/** Ec level M: the logo hole (~4% of modules) stays recoverable with room to
+ *  spare, while the grid stays coarse enough for a camera pointed at a small,
+ *  non-retina render — the failure level H measured into at 132px. */
 function encode(value: string): boolean[][] {
-  const qr = qrcode(0, 'H');
+  const qr = qrcode(0, 'M');
   qr.addData(value);
   qr.make();
   const n = qr.getModuleCount();

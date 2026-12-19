@@ -14,7 +14,7 @@
 import { chromium } from 'playwright';
 import jsQR from 'jsqr';
 
-const BASE = process.env.URL || 'http://localhost:3010';
+const BASE = process.env.URL || process.env.BASE_URL || 'http://localhost:3010';
 let failures = 0;
 const check = (name, ok, detail) => {
   if (!ok) failures++;
@@ -22,9 +22,10 @@ const check = (name, ok, detail) => {
 };
 
 /** Rasterise the first [data-testid="qr-art"] and decode it. */
-async function decodeQrArt(page, scale = 2) {
-  const pixels = await page.evaluate(async (scale) => {
-    const svg = document.querySelector('[data-testid="qr-art"]');
+async function decodeQrArt(page, scale = 1, scope) {
+  const pixels = await page.evaluate(async ({ scale, scope }) => {
+    const root = scope ? document.querySelector(scope) : document;
+    const svg = root?.querySelector('[data-testid="qr-art"]') ?? null;
     if (!svg) return null;
     const clone = svg.cloneNode(true);
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -49,7 +50,7 @@ async function decodeQrArt(page, scale = 2) {
     c.drawImage(img, 0, 0, px, px);
     const data = c.getImageData(0, 0, px, px);
     return { width: px, height: px, data: Array.from(data.data) };
-  }, scale);
+  }, { scale, scope });
   if (!pixels) return null;
   const result = jsQR(Uint8ClampedArray.from(pixels.data), pixels.width, pixels.height);
   return { text: result?.data ?? null, size: pixels.width };
@@ -106,6 +107,26 @@ async function roomSurface() {
   await ctx.close();
 }
 
+
+/** The landing hero plate — the thing a phone camera actually gets pointed at
+ *  on a desktop. Only renders on wide viewports; the scan is live once the
+ *  registration mint lands. This leg exists because the hero render is the
+ *  smallest the app ships: it is where density failures bite first. */
+async function heroSurface() {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('[data-testid="landing-room-qr"] [data-testid="qr-art"]', { timeout: 25000 });
+  await page.waitForTimeout(400);
+  for (const scale of [1, 2]) {
+    const got = await decodeQrArt(page, scale, '[data-testid="landing-room-qr"]');
+    const ok = !!got?.text && got.text.includes(expectedHost) && got.text.includes('/s/');
+    check(`Hero QR decodes at ${Math.round((got?.size ?? 0) / scale)}px @${scale}x — the size a camera really meets`, ok, got?.text ?? 'no decode');
+  }
+  await ctx.close();
+}
+
+await heroSurface();
 await sendSurface('light');
 await sendSurface('dark');
 await roomSurface();
