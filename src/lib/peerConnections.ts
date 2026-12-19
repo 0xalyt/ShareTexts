@@ -34,6 +34,12 @@ export class PeerConnectionManager {
    *  uses this to keep `partnerConnected` truthful without polling. */
   public onAnyLinkChange: ((participantId: string) => void) | null = null;
 
+  /** Stay Connected rooms keep their never-opened lanes: a link to a member
+   *  whose screen is dark IS the mailbox lane — relay frames written into it
+   *  are stored by the worker and flushed when the member returns. Reaping it
+   *  would silently close the lane the promise depends on. */
+  public keepOfflineLanes = false;
+
   constructor(
     private roomId: string,
     private secret: string,
@@ -167,6 +173,7 @@ export class PeerConnectionManager {
       const pc = pm.getPeerConnection();
       const state = pc?.connectionState ?? 'closed';
       if ((state === 'failed' || state === 'closed') && pm.idleSince() > PeerConnectionManager.IDLE_REAP_MS) {
+        if (this.keepOfflineLanes && pm.openSince() === 0) continue; // mailbox lane, not a stalled link
         devLog('room.reap idle link', id.slice(0, 8));
         this.destroyLink(id);
       }

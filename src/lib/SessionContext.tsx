@@ -271,6 +271,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // Routed through a ref: ensureLink is defined below (it closes over the
     // room manager refs), and useMessageEngine must not capture a TDZ binding.
     ensureLink: (pid: string) => ensureLinkRef.current(pid),
+    getStayConnected: () => sessionRef.current.stayConnected === true,
+    ensureLane: (pid: string) => ensureLaneRef.current(pid),
   });
   const { updateMessageAttachment, sendMessage, retryText, retryTransfer, cancelTransfer, pauseTransfer, resumeTransferById, transferSpeedFor, wirePeerHandlers, handleChannelOpen, handlePushMessage, clearRuntimeState, flushPendingOutbox, setPcm, retryRecipient, cancelRecipient, reactToMessage, editMessage, deleteLocalMessage, sendTyping, onTyping } = messageEngine;
 
@@ -405,33 +407,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // route it through a ref to avoid a stale mount-time closure.
   const requestReconnectRef = useRef<() => Promise<void>>(() => Promise.resolve());
   useEffect(() => {
-    if (import.meta.env.DEV) {
-      (window as any).__sharetextDebug = {
-        peerManager: () => peerManagerRef.current,
-        requestReconnect: () => requestReconnectRef.current(),
-        getMessages: () => messagesRef.current,
-        getPartialInfo,
-        pcmLinks: () => pcmRef.current?.linked() ?? [],
-        pcmLink: (pid: string) => {
-          const pm = pcmRef.current?.get(pid);
-          return pm ? { bound: pm.boundId, dc: pm.getDataChannel()?.readyState ?? null } : null;
-        },
-        // The live mesh link itself, for tests that must observe or adjust
-        // what summaries cannot carry (capability negotiation, wire state).
-        pcmPeer: (pid: string) => pcmRef.current?.get(pid) ?? null,
-        recipients: () => recipientsRef.current,
-        peers: () => peersRef.current,
-        session: () => sessionRef.current,
-        roomConnection: () => roomConnectionRef.current,
-        roomConnectionFor: (targetIds?: readonly string[]) => deriveRoomConnection({
-          ...connectionSignalsRef.current,
-          targetIds,
-          queueDepth: countQueuedOutgoing(sessionRef.current.messages, targetIds),
-        }),
-        connectionSignals: () => connectionSignalsRef.current,
-        roomConnectionStates: () => [...roomConnectionStatesRef.current],
-      };
-    }
+    if (import.meta.env.DEV) void import('./session/installDebug').then(m => m.installSharetextDebug({ peerManagerRef, requestReconnectRef, messagesRef, getPartialInfo, pcmRef, recipientsRef, peersRef, sessionRef, roomConnectionRef, connectionSignalsRef, roomConnectionStatesRef }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -606,6 +582,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         } else {
           if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
+          // The fresh classic link takes over routing — retire any mailbox lane.
+          if (peerId) pcmRef.current?.destroyLink(peerId);
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
             if (gen !== pmGenerationRef.current) { pm.destroy(); return; } // superseded
@@ -661,6 +639,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         } else {
           if (peerId) roomRoster.setLink(peerId, 'connecting');
           if (peerManagerRef.current) peerManagerRef.current.destroy();
+          // The fresh classic link takes over routing — retire any mailbox lane.
+          if (peerId) pcmRef.current?.destroyLink(peerId);
           const gen = ++pmGenerationRef.current;
           void createPeerManager(s.roomId, s.secret, true).then(pm => {
             if (gen !== pmGenerationRef.current) { pm.destroy(); return; } // superseded
@@ -2105,6 +2085,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [session.roomId]);
 
   const ensureLinkRef = useRef<(participantId: string) => Promise<boolean>>(async () => false);
+  const ensureLaneRef = useRef<(participantId: string) => Promise<boolean>>(async () => false);
   const ensureLink = useCallback((participantId: string): Promise<boolean> => {
     return ensureLinkFor(participantId).then(pm => {
       if (!pm) return false;
@@ -2113,6 +2094,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   ensureLinkRef.current = ensureLink;
+  // The mailbox lane: the same per-recipient link minus the offer cycle.
+  ensureLaneRef.current = (participantId: string) => ensureLinkFor(participantId).then(pm => !!pm);
+
+  // Stay Connected mailbox lanes — lazy: they must not cost first-load bytes.
+  const ensureLaneStable = useCallback((pid: string) => ensureLaneRef.current(pid), []);
+  useEffect(() => {
+    if (session.stayConnected !== true) return;
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import('./session/useStayMailbox').then(m => {
+      if (cancelled) return;
+      dispose = m.startMailboxSweep({ roomRoster, sessionRef, ensureLane: ensureLaneStable });
+      m.applyStayLaneKeep(pcmRef, true);
+    });
+    return () => { cancelled = true; dispose?.(); if (pcmRef.current) pcmRef.current.keepOfflineLanes = false; };
+  }, [session.stayConnected, session.roomId, roomRoster, ensureLaneStable, pcmRef]);
 
   // Mirror roster + recipients into the session snapshot the UI reads.
   useEffect(() => {

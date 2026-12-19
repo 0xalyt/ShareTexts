@@ -44,6 +44,7 @@ import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../objectUrlBlob
 import { TransferScheduler } from '../transferScheduler';
 import { roomRoster as defaultRoster, type RoomRoster } from '../roomRoster';
 import { withRecipientReceipt, withRecipientState } from '../recipientState';
+import { applyReaction, reliableMetaOf, derivedNextSeqFor, type ReliableTextMeta } from './reliableMeta';
 import { messagePeerIds } from '../roomTabs';
 import type { RecipientTransfer } from '../../types';
 import { HOP_OFFER_EVENT, setRoomHopSender } from '../hop/flag';
@@ -66,27 +67,15 @@ export interface MessageEngineDeps {
    *  flow, which keeps its exact existing behavior. */
   getRecipients?: () => string[];
   ensureLink?: (participantId: string) => Promise<boolean>;
+  /** Stay Connected promise state of the current room — the mailbox lane
+   *  for offline members exists only while the promise does. */
+  getStayConnected?: () => boolean;
+  /** Build the per-recipient link WITHOUT opening it — the lane to a member
+   *  whose screen is dark. Relay frames written into it are stored by the
+   *  worker and handed over when the member returns; an offer cycle would
+   *  be signaling into nobody. */
+  ensureLane?: (participantId: string) => Promise<boolean>;
 }
-
-/** Apply one reaction delta to a message's tally. `mine` is our own state
- *  (toggled locally, never accepted from the wire); `delta` moves the count
- *  of OTHER devices — the two are independent so a room where both sides
- *  tapped the same emoji shows 1 + 1 rather than collapsing into one.
- *  A tally that reaches zero/off is deleted, so the row only exists while
- *  somebody means it. */
-const applyReaction = (
-  reactions: ChatMessage['reactions'],
-  emoji: string,
-  patch: { mine?: boolean; delta?: number }
-): ChatMessage['reactions'] => {
-  const next: NonNullable<ChatMessage['reactions']> = { ...(reactions ?? {}) };
-  const entry = next[emoji] ?? { count: 0, mine: false };
-  const count = Math.max(0, entry.count + (patch.delta ?? 0));
-  const mine = patch.mine ?? entry.mine;
-  if (count === 0 && !mine) delete next[emoji];
-  else next[emoji] = { count, mine };
-  return Object.keys(next).length ? next : undefined;
-};
 
 const TYPING_TTL_MS = 6000;
 /** First proof timeout is short because a dead-but-open SCTP pipe accepts
@@ -103,12 +92,6 @@ const RELIABLE_REORDER_CAP = 64;
  *  delay affects both timers, but this ordering strongly favors retransmission
  *  over retiring the sender's durable copy too early. */
 const RELIABLE_ACCEPTANCE_ACK_DELAY_MS = 1_200;
-
-interface ReliableTextMeta {
-  seq: number;
-  baseSeq: number;
-  from?: string;
-}
 
 
 export interface MessageEngine {
@@ -230,6 +213,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
    *  reorder or starve another; rows themselves are durable in IndexedDB. */
   const outboxLanes = useRef(new Set<string>());
   const outboxActiveSends = useRef(new Set<string>());
+  /** Rows already handed to a dormant Stay Connected mailbox lane. The worker
+   *  holds those frames durably — handing them again before the member returns
+   *  would only photocopy duplicates into the worker's capped mailbox. Cleared
+   *  when the row retires; memory-only by design, so a reload re-hands once,
+   *  which durable id dedupe absorbs. */
+  const outboxMailboxedKeys = { current: new Set<string>() };
   const outboxTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   /** Receipts for newly accepted reliable text are deliberately delayed past
    *  the room-history persistence debounce. ACKing earlier would let the
@@ -1931,7 +1920,40 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             ? openedPeer
             : getPeerForRecipient(recipientId);
           if (!pm || pm.isDestroyed()) {
+            // Stay Connected mailbox lane: the room promised this member may
+            // return, so the frame must travel NOW — the worker stores it and
+            // hands it over on their resume. Build the lane without opening it
+            // (nobody is there to answer an offer), then flush again against it.
+            const member = deps.getStayConnected?.() === true && roomRoster.otherEntries().some(e => e.id === recipientId);
+            if (member && deps.ensureLane && !outboxActiveSends.current.has(row.key + ':lane')) {
+              outboxActiveSends.current.add(row.key + ':lane');
+              void deps.ensureLane(recipientId).then(ok => {
+                outboxActiveSends.current.delete(row.key + ':lane');
+                if (ok && runtimeGeneration.current === generation) void flushOutboxRecipient(recipientId);
+              });
+            }
             setTextRecipientState(row.messageId, recipientId, { state: 'waiting' });
+            return;
+          }
+
+          // Stay Connected dormant lanes drain the whole queue in one in-order
+          // pass instead of the strict FIFO — the why lives with the drain.
+          // Dormant: the relay plane decides, not the roster — the seat-grace
+          // window makes link state useless for the decision.
+          const dormant = deps.getStayConnected?.() === true && !pm.hasConfidentDirectChannel();
+          if (dormant) {
+            // Lazy: dormancy is the rare path — it must not cost first-load bytes.
+            const { drainMailboxLane } = await import('./mailboxDrain');
+            const outcome = await drainMailboxLane({
+              pm, recipientId, rows, streamBase, generation,
+              generationNow: () => runtimeGeneration.current,
+              activeSends: outboxActiveSends.current,
+              mailboxedKeys: outboxMailboxedKeys.current,
+              setTextRecipientState,
+              scheduleRetry: scheduleOutboxRetry,
+              firstTimeoutMs: TEXT_ACK_FIRST_TIMEOUT_MS,
+            });
+            if (outcome === 'aborted') return;
             return;
           }
           const updated = await writeMessageOutboxState(row.key, {
@@ -2033,6 +2055,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       }
       if (!row) return;
       clearOutboxTimer(row.key);
+      outboxMailboxedKeys.current.delete(row.key);
       await deleteMessageOutbox(row.key, roomId, recipientId);
       // FIFO: only the ACK opens the lane for the next sequence.
       void flushOutboxRecipient(recipientId);
@@ -2087,41 +2110,6 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     return () => { stopped = true; clearInterval(interval); };
   }, []);
 
-  const reliableMetaOf = (parsed: unknown): ReliableTextMeta | null => {
-    if (!parsed || typeof parsed !== 'object') return null;
-    const raw = (parsed as { reliability?: unknown }).reliability;
-    if (!raw || typeof raw !== 'object') return null;
-    const meta = raw as Record<string, unknown>;
-    if (meta.v !== 1) return null;
-    if (!Number.isSafeInteger(meta.seq) || (meta.seq as number) < 1 || (meta.seq as number) > 1_000_000_000) return null;
-    const baseSeq = Number.isSafeInteger(meta.baseSeq) && (meta.baseSeq as number) >= 1 ? meta.baseSeq as number : 1;
-    if (baseSeq > (meta.seq as number)) return null;
-    return {
-      seq: meta.seq as number,
-      baseSeq,
-      ...(typeof meta.from === 'string' ? { from: meta.from } : {}),
-    };
-  };
-
-  /** Rebuild ordering after a reload from the persisted stream cursor. If the
-   *  cursor itself is unavailable (older profile/cleared site data), visible
-   *  history gives a conservative continuation point; durable id dedupe still
-   *  prevents a replay from rendering twice. */
-  const derivedNextSeqFor = (senderId: string): number => {
-    const metas = getMessages().flatMap(message => {
-      if (message.sender !== 'partner' || message.senderParticipantId !== senderId) return [];
-      const meta = reliableMetaOf(message);
-      return meta ? [meta] : [];
-    }).sort((a, b) => a.seq - b.seq);
-    if (!metas.length) return 1;
-    let next = Math.max(1, ...metas.map(meta => meta.baseSeq));
-    for (const meta of metas) {
-      if (meta.seq === next) next++;
-      else if (meta.seq > next) break;
-    }
-    return next;
-  };
-
   const sendAcceptanceReceipt = (pm: PeerManager, messageId: string) => {
     const timer = setTimeout(() => {
       acceptanceReceiptTimers.current.delete(timer);
@@ -2161,7 +2149,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     let stream = incomingReliable.current.get(senderParticipantId);
     if (!stream) {
       const storedNext = await getMessageInboxCursor(roomId, senderParticipantId);
-      stream = { next: Math.max(storedNext, derivedNextSeqFor(senderParticipantId)), buffered: new Map() };
+      stream = { next: Math.max(storedNext, derivedNextSeqFor(getMessages(), senderParticipantId)), buffered: new Map() };
       incomingReliable.current.set(senderParticipantId, stream);
     }
 
@@ -2265,7 +2253,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const multiRoom = roomRoster.size > 2;
     if ((multiRoom || !pm || pm.isDestroyed()) && rids.length === 0) {
       for (const e of roomRoster.otherEntries()) {
-        if (e.link !== 'offline') rids.push(e.id);
+        // Stay Connected: an offline member is a recipient, not an exclusion —
+        // the worker holds the frame until their return. That IS the promise.
+        if (e.link !== 'offline' || deps.getStayConnected?.()) rids.push(e.id);
       }
     }
     if (rids.length >= 1) {

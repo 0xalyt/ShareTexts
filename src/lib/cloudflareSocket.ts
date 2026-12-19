@@ -172,6 +172,16 @@ export class CloudflareSocket implements SignalingSocket {
   on(event: string, listener: Handler): this {
     if (!this.listeners.has(event)) this.listeners.set(event, new Set());
     this.listeners.get(event)!.add(listener);
+    // Replay what arrived before anybody was listening. The gapless-relay
+    // flush lands within milliseconds of the resume ack — long before the
+    // link machinery hydrates — and the worker DELETES what it flushes, so a
+    // frame dropped here is gone forever. The backlog holds them exactly once
+    // and in order; the router's own sequence dedupe absorbs any overlap with
+    // a live re-delivery.
+    if (event === 'relay_message' && this.relayBacklog.length) {
+      const pending = this.relayBacklog.splice(0, this.relayBacklog.length);
+      queueMicrotask(() => { for (const frame of pending) this.emitLocal('relay_message', frame); });
+    }
     return this;
   }
 
@@ -497,9 +507,19 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
+  /** Frames nobody is listening for yet — see the replay note in on().
+   *  Bounded like the worker's own mailbox: an overflow means the link layer
+   *  never came up at all, and the oldest frames are the least re-requestable. */
+  private relayBacklog: unknown[] = [];
+
   private emitLocal(event: string, payload?: unknown) {
     const set = this.listeners.get(event);
-    if (!set) return;
+    if (!set || set.size === 0) {
+      if (event === 'relay_message' && payload !== undefined) {
+        if (this.relayBacklog.length < 512) this.relayBacklog.push(payload);
+      }
+      return;
+    }
     for (const h of [...set]) h(payload);
   }
 

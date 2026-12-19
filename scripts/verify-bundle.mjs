@@ -51,7 +51,15 @@ const arg = (flag, def) => {
 // cryptography itself stays lazy in its own chunk. The next payback candidate
 // is the locale source-of-truth refactor (en.ts is 58 KB raw eager weight).
 // Raise this number only with a written reason in this comment.
-const CRITICAL_BUDGET = Number(arg('--budget', '197'));
+// Recalibrated 197 → 198 for the Stay Connected async mailbox: the wiring
+// must live in the entry because the layers it threads through
+// (cloudflareSocket's relay backlog, messageEngine's outbox flush,
+// SessionContext's lane wiring) are themselves entry — the same class as the
+// #195 rotate wiring above. Everything that can leave the entry already has:
+// the dormant-lane drain and the mailbox sweep lazy-load in their own chunks
+// and only ever fetch when a stay-connected room exists. Measured entry cost
+// ~0.8 KB gzip after those splits.
+const CRITICAL_BUDGET = Number(arg('--budget', '198'));
 
 let failures = 0;
 const out = (ok, label, detail = '') => {
