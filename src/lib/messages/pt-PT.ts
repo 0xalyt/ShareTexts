@@ -85,6 +85,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'picker.away': 'Ausente por um momento',
   'picker.reconnecting': 'A religar',
   'room.oneConnected': '1 dispositivo ligado',
+  'room.onlySelf': 'Só você',
   'room.connectedCount': '{count} dispositivos ligados',
   'room.connectedCompact': 'Ligados: {count}',
   "tabs.all": "Todos os dispositivos",

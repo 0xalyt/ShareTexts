@@ -222,6 +222,7 @@ const ja: Dict = {
   'picker.away': 'しばらく離席中',
   'picker.reconnecting': '再接続中',
   'room.oneConnected': '1 台のデバイスが接続中',
+  'room.onlySelf': 'あなただけ',
   'room.connectedCount': '{count} 台のデバイスが接続中',
   'room.connectedCompact': '{count} 台が接続中',
   'room.deviceCount': '{count} 台のデバイス',

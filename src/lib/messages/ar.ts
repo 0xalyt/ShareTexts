@@ -222,6 +222,7 @@ const ar: Dict = {
   'picker.away': 'بعيد لحظة',
   'picker.reconnecting': 'جارٍ إعادة الاتصال',
   'room.oneConnected': 'جهاز واحد متصل',
+  'room.onlySelf': 'أنت فقط',
   'room.connectedCount': 'الأجهزة المتصلة: {count}',
   'room.connectedCompact': 'متصل: {count}',
   'room.deviceCount': '{count} أجهزة',

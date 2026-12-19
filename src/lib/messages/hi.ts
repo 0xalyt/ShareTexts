@@ -222,6 +222,7 @@ const hi: Dict = {
   'picker.away': 'थोड़ी देर के लिए दूर',
   'picker.reconnecting': 'फिर से जुड़ रहा है',
   'room.oneConnected': '1 डिवाइस जुड़ा है',
+  'room.onlySelf': 'सिर्फ़ आप',
   'room.connectedCount': '{count} डिवाइस जुड़े हैं',
   'room.connectedCompact': 'जुड़े: {count}',
   'room.deviceCount': '{count} डिवाइस',
