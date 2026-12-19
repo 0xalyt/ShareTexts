@@ -954,7 +954,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
       </button>
     )}
     <p className="text-[13px] leading-snug tabular-nums text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
-      {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : `${t('nearby.visibleFor', { time: countdown })} · ${devices.length > 0 ? (devices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: devices.length })) : t('nearby.searching')}`}
+      {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : devices.length > 0 ? t('nearby.visibleFor', { time: countdown }) : `${t('nearby.visibleFor', { time: countdown })} · ${t('nearby.searching')}`}
     </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}
     {!expanded && online && deviceGrid}
