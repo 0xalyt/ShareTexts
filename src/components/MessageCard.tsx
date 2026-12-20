@@ -508,7 +508,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, animateDisclosure
   const [copyFailed, setCopyFailed] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
-  const disclosureButton = useRef<HTMLButtonElement>(null);
   const disclosureAnchor = useRef<{ button: HTMLButtonElement; scroller: HTMLElement; top: number; scrollTop: number } | null>(null);
   useLayoutEffect(() => {
     const anchor = disclosureAnchor.current;
@@ -684,14 +683,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, animateDisclosure
     onFocus: () => onRovingFocus?.(),
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
       if (e.target !== e.currentTarget) return;
-      // Expansion parks focus at the note's first action without scrolling
-      // the long toggle offscreen. Repeated activation still means Collapse;
-      // Shift+F10 / ContextMenu continue to open the message actions.
-      if (expanded && disclosureButton.current && (e.key === 'Enter' || e.key === ' ')) {
-        e.preventDefault();
-        disclosureButton.current.click();
-        return;
-      }
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'Home' || e.key === 'End') {
         if (!onRovingNavigate) return;
         e.preventDefault();
@@ -710,7 +701,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, animateDisclosure
   // pattern (the device tabs build theirs the same way).
   const rowA11yLabel = `${t('chat.messageFrom', {
     name: isMe ? t('chat.you') : peerName ?? t('chat.otherDevice'),
-  })}${a ? `, ${a.name}` : ''}, ${fmtTime(lang, msg.timestamp)}. ${t(expanded ? 'msg.collapse' : 'msg.enterForActions')}`;
+  })}${a ? `, ${a.name}` : ''}, ${fmtTime(lang, msg.timestamp)}. ${t('msg.enterForActions')}`;
   const longPress = useLongPress(selectMode ? undefined : () => openActions(), msg.id);
   const handleBubbleTap = (e: React.MouseEvent) => {
     if (!selectMode) return;
@@ -913,8 +904,31 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, animateDisclosure
             layout={isLargeText ? 'position' : false}
             layoutDependency={disclosureLayout}
             transition={disclosureTransition}
+            className="flex flex-col"
           >
-          <div id={textContentId}>
+            {isLargeText && (
+              <button
+                type="button"
+                tabIndex={innerTab}
+                aria-expanded={expanded}
+                aria-controls={textContentId}
+                onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
+                  const button = event.currentTarget;
+                  const scroller = button.closest<HTMLElement>('.room-scroll');
+                  if (scroller) disclosureAnchor.current = { button, scroller, top: button.getBoundingClientRect().top, scrollTop: scroller.scrollTop };
+                  onDisclosureToggle?.(event.detail > 0);
+                  button.focus({ preventScroll: true });
+                  setExpanded(value => !value);
+                }}
+                className="order-2 mt-1.5 flex min-h-11 items-center gap-1 self-start text-[14px] font-medium active:opacity-70 text-apple-blue"
+              >
+                {expanded ? <ChevronUp className="w-4 h-4" aria-hidden /> : <ChevronDown className="w-4 h-4" aria-hidden />}
+                {t(expanded ? 'msg.collapse' : 'msg.showFull')}
+              </button>
+            )}
+          {/* The mounted toggle precedes revealed actions in keyboard order,
+              while the visual layout keeps it beneath the note. */}
+          <div id={textContentId} className="order-1 min-w-0">
           {codeDetection.isCode ? <div dir="ltr"><CodeBubble text={preview} /></div> : (
           <div
             dir={isRtl ? 'rtl' : undefined}
@@ -942,28 +956,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, animateDisclosure
           </div>
           )}
           </div>
-            {isLargeText && (
-              <button
-                ref={disclosureButton}
-                type="button"
-                tabIndex={innerTab}
-                aria-expanded={expanded}
-                aria-controls={textContentId}
-                onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
-                  const button = event.currentTarget;
-                  const scroller = button.closest<HTMLElement>('.room-scroll');
-                  if (scroller) disclosureAnchor.current = { button, scroller, top: button.getBoundingClientRect().top, scrollTop: scroller.scrollTop };
-                  onDisclosureToggle?.(event.detail > 0);
-                  if (!expanded && !selectMode) event.currentTarget.closest<HTMLElement>('[data-message-row]')?.focus({ preventScroll: true });
-                  else event.currentTarget.focus({ preventScroll: true });
-                  setExpanded(value => !value);
-                }}
-                className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
-              >
-                {expanded ? <ChevronUp className="w-4 h-4" aria-hidden /> : <ChevronDown className="w-4 h-4" aria-hidden />}
-                {t(expanded ? 'msg.collapse' : 'msg.showFull')}
-              </button>
-            )}
           </m.div>
           )}
           {/* Footer: status line + copy, optically flush with the bubble's

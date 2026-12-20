@@ -147,7 +147,7 @@ for (const viewport of [{ width: 1400, height: 950 }, { width: 375, height: 800 
     await b.keyboard.press('Enter');
     const expanded = await note.getByRole('button', { name: 'Collapse', exact: true }).getAttribute('aria-expanded');
     const controlled = await note.getByRole('button', { name: 'Collapse', exact: true }).evaluate(el => !!document.getElementById(el.getAttribute('aria-controls')));
-    const stayedInNote = await note.evaluate(el => document.activeElement === el);
+    const stayedInNote = await handle.evaluate(el => document.activeElement === el);
     if (expanded === 'true' && controlled && stayedInNote && await handle.evaluate(el => el.isConnected)) pass(`disclosure expands accessibly: ${label}`);
     else fail(`disclosure expands accessibly: ${label}`, JSON.stringify({ expanded, controlled, stayedInNote }));
     const endScroll = await note.evaluate(el => el.closest('.room-scroll').scrollTop);
@@ -170,6 +170,15 @@ for (const viewport of [{ width: 1400, height: 950 }, { width: 375, height: 800 
     await b.keyboard.press('Tab');
     if (await note.getByTestId('copy-text-part').first().evaluate(el => document.activeElement === el)) pass(`first revealed Copy is one Tab away: ${label}`);
     else fail(`first revealed Copy is one Tab away: ${label}`, 'focus left the opened note');
+    await note.focus();
+    await b.keyboard.press('ArrowDown');
+    await b.keyboard.press('ArrowUp');
+    await b.keyboard.press('Enter');
+    if (await b.getByRole('menuitem', { name: 'Reply', exact: true }).count()) pass(`returning to an expanded row retains Enter actions: ${label}`);
+    else fail(`returning to an expanded row retains Enter actions: ${label}`, 'row collapsed instead of opening its menu');
+    await b.keyboard.press('Escape');
+    const reopened = note.getByRole('button', { name: 'Show full text', exact: true });
+    if (await reopened.count()) await reopened.click();
     const collapse = note.getByRole('button', { name: 'Collapse', exact: true });
     await collapse.focus();
     await b.keyboard.press('Space');
