@@ -1259,7 +1259,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             >
               <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming' || a.status === 'preparing'} progress={a.progress} />
               <div className="flex flex-col flex-1 truncate min-w-0">
-                <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white">{a.name}</span>
+                <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white" title={a.name}>{a.name}</span>
                 {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
                   {formatBytes(a.size)}
                   {a.type === 'image' && decodeFailed && (
@@ -1821,7 +1821,7 @@ function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: strin
         <X className="w-5 h-5" />
       </button>
       <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 rounded-full bg-black/60 border border-white/15 text-white/90 text-[13px] font-medium max-w-[90vw]">
-        <span className="truncate max-w-[220px]">{name}</span>
+        <span className="truncate max-w-[220px]" title={name}>{name}</span>
         <span className="w-px h-3.5 bg-white/25" />
         <span className="flex items-center gap-1 whitespace-nowrap">
           <ZoomIn className="w-3.5 h-3.5" /> {Math.round(scale * 100)}% · {t('viewer.zoomHint')}
