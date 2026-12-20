@@ -1,7 +1,15 @@
 import type { SignalingSocket } from './socket';
 import { devLog } from './devlog';
 import { diag } from './diag';
-import { currentDeviceKind } from './deviceKind';
+import {
+  DEVICE_KINDS,
+  detectBrowserFromSignals,
+  detectLocalDeviceProfileAsync,
+  onDeviceProfileChange,
+  parseModelFromUA,
+  resolvePeerDeviceKind,
+  type DeviceKind,
+} from './deviceProfile';
 import { setNearbyPresenceActive } from './nearbyActivity';
 import { getRecentDevices } from './pairing';
 import type { TrustAnnouncementWire, TrustInviteWire, TrustResultWire, TrustedPresenceMatch } from './nearbyTrust';
@@ -72,8 +80,8 @@ export function getOrCreateDeviceId(): string {
 export interface NearbyDevice {
   id: string;
   name: string;
-  /** Coarse device kind: drives the tile glyph. */
-  kind: 'phone' | 'tablet' | 'desktop';
+  /** Coarse device kind: drives the tile illustration. */
+  kind: DeviceKind;
   /** Short browser label for the overlay ("Chrome", "Safari", "Firefox"…). */
   browser: string;
   /** Exact model when the platform exposes one (Android builds); otherwise
@@ -94,7 +102,7 @@ const BROWSER_MAX = 20;
 const MODEL_MAX = 40;
 const MAX_DEVICES = 24;
 
-const KINDS = new Set(['phone', 'tablet', 'desktop']);
+const KINDS = new Set<string>(DEVICE_KINDS);
 const TRUST_HEX32_RE = /^[0-9a-f]{32}$/;
 const TRUST_TAG_RE = /^[A-Za-z0-9_-]{43}$/;
 function parseTrustAnnouncement(value: unknown): TrustAnnouncementWire | undefined {
@@ -106,16 +114,7 @@ function parseTrustAnnouncement(value: unknown): TrustAnnouncementWire | undefin
 
 /** Short browser label from the user agent — display hint only. */
 export function detectBrowser(ua: string): string {
-  // First match wins; each branch already produces the display label.
-  if (/Edg\//.test(ua)) return 'Edge';
-  if (/OPR\//.test(ua)) return 'Opera';
-  if (/SamsungBrowser\//.test(ua)) return 'Samsung Internet';
-  if (/Firefox\//.test(ua)) return 'Firefox';
-  if (/CriOS\//.test(ua)) return 'Chrome';
-  if (/FxiOS\//.test(ua)) return 'Firefox';
-  if (/Chrome\//.test(ua)) return 'Chrome';
-  if (/Safari\//.test(ua)) return 'Safari';
-  return '';
+  return detectBrowserFromSignals(ua);
 }
 
 /**
@@ -126,16 +125,7 @@ export function detectBrowser(ua: string): string {
  * platform art instead of pretending.
  */
 export function detectDeviceModel(ua: string): string {
-  if (!/Android/i.test(ua)) return '';
-  // "…; Android 13; SM-S918B Build/TP1A…" → "SM-S918B" (newer UAs append Build)
-  // "…; Android 13; SM-S918B)" → "SM-S918B" (older form ends the UA)
-  const m = ua.match(/Android[^;)]*;\s*([^;)]+?)\s+Build\//i)
-    || ua.match(/Android[^;)]*;\s*([^;)]+?)\)(?:\s|$)/);
-  let model = (m?.[1] ?? '').trim();
-  // WebView markers and generic placeholders are not models ("wv", "K").
-  if (!model || /^(wv|k)$/i.test(model)) return '';
-  model = model.replace(/[\x00-\x1F\x7F<>]/g, '').slice(0, 40);
-  return model.length >= 2 ? model : '';
+  return parseModelFromUA(ua);
 }
 
 /** Server → UI validation. Strips control characters, caps lengths, drops
@@ -156,7 +146,7 @@ export function parsePresenceList(payload: unknown): NearbyDevice[] {
     if (!clean) continue;
     const kindRaw = (item as { kind?: unknown }).kind;
     const browserRaw = (item as { browser?: unknown }).browser;
-    const kind = typeof kindRaw === 'string' && KINDS.has(kindRaw) ? (kindRaw as NearbyDevice['kind']) : 'desktop';
+    const rawKind = typeof kindRaw === 'string' && KINDS.has(kindRaw) ? (kindRaw as DeviceKind) : 'desktop';
     const browser = typeof browserRaw === 'string'
       ? browserRaw.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, BROWSER_MAX)
       : '';
@@ -164,6 +154,7 @@ export function parsePresenceList(payload: unknown): NearbyDevice[] {
     const model = typeof modelRaw === 'string'
       ? modelRaw.replace(/[\p{Cc}\p{Bidi_Control}<>]/gu, '').trim().slice(0, MODEL_MAX)
       : '';
+    const kind = resolvePeerDeviceKind(rawKind, model, clean);
     seen.add(id);
     const trust = parseTrustAnnouncement((item as { trust?: unknown }).trust);
     out.push({ id, name: clean, kind, browser, model: model || undefined, ...(trust ? { trust } : {}) });
@@ -310,6 +301,12 @@ export class NearbyPresence {
         void this.announce('foreground');
       };
       document.addEventListener('visibilitychange', this.visHandler);
+    }
+    if (!this.profileUnsub) {
+      this.profileUnsub = onDeviceProfileChange(() => {
+        if (!this.socket || this.unsupported) return;
+        void this.announce('profile-change');
+      });
     }
   }
 
@@ -701,6 +698,10 @@ export class NearbyPresence {
       document.removeEventListener('visibilitychange', this.visHandler);
       this.visHandler = null;
     }
+    if (this.profileUnsub) {
+      this.profileUnsub();
+      this.profileUnsub = null;
+    }
     if (!socket) return;
     socket.off('presence_list', this.onList);
     socket.off('presence_invitation', this.handleIncoming);
@@ -1001,6 +1002,7 @@ export class NearbyPresence {
   private controlSeq = 0;
   private announceRetries = 0;
   private visHandler: (() => void) | null = null;
+  private profileUnsub: (() => void) | null = null;
 
   /** Withdraw exactly when the visibility window ends, rather than at the next
    *  45s keepalive (which would keep us findable for up to 45s too long). */
@@ -1138,6 +1140,8 @@ export class NearbyPresence {
       const trust = await import('./nearbyTrust');
       trustAnnouncement = await trust.createTrustAnnouncement(getOrCreateDeviceId());
     } catch { /* presence remains useful without trust recognition */ }
+    const profile = await detectLocalDeviceProfileAsync();
+    if (!latest()) return;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         // A frame can be written while its acknowledgement dies with the
@@ -1154,9 +1158,9 @@ export class NearbyPresence {
           deviceId: getOrCreateDeviceId(),
           name: this.name,
           // Display hints for the detection overlay — servers validate+strip.
-          kind: currentDeviceKind(),
-          browser: detectBrowser(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
-          model: detectDeviceModel(typeof navigator !== 'undefined' ? navigator.userAgent : ''),
+          kind: profile.kind,
+          browser: profile.browser,
+          model: profile.model,
           ...(trustAnnouncement ? { trust: trustAnnouncement } : {}),
         }, (res: { success?: boolean; ok?: boolean; token?: string; devices?: unknown; error?: string; code?: string }) => {
           clearTimeout(timer);

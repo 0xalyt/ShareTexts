@@ -86,8 +86,6 @@ try {
     { name: 'report:2026.png', mimeType: 'image/png', buffer: PNG_BYTES },
   ]);
   await clickStable(pageA, pageA.getByTestId(IDS.send).first(), 8);
-  await pageB.getByTestId('incoming-file-accept').waitFor({ timeout: 20000 });
-  await pageB.getByTestId('incoming-file-accept').click();
   const receivedImg = pageB.locator('img[data-drag-state]').first();
   await receivedImg.waitFor({ timeout: 30000 });
 
