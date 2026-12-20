@@ -99,6 +99,7 @@ function SavedImageViewer({ item, onClose, focusRef }: {
     <ImageViewer
       src={url}
       name={item.filename || t('saved.typeImage')}
+      ariaLabel={item.filename || t('saved.typeImage')}
       size={item.size}
       mimeType={item.mimeType}
       onDownload={() => triggerDownload(item)}

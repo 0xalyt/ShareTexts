@@ -16,6 +16,7 @@ const clampViewerScale = (s: number) => Math.min(6, Math.max(1, s));
 export interface ImageViewerProps {
   src: string | null;
   name: string;
+  ariaLabel?: string;
   onClose: () => void;
   trapRef?: React.Ref<HTMLDivElement>;
   size?: number;
@@ -27,6 +28,7 @@ export interface ImageViewerProps {
 export function ImageViewer({
   src,
   name,
+  ariaLabel,
   onClose,
   trapRef,
   size,
@@ -193,7 +195,7 @@ export function ImageViewer({
       onPointerDown={(e) => { e.stopPropagation(); onClose(); }}
       role="dialog"
       aria-modal="true"
-      aria-label={t('viewer.title', { name })}
+      aria-label={ariaLabel ?? t('viewer.title', { name })}
       aria-describedby={keyboardHelpId}
     >
       <div
