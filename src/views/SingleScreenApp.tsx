@@ -86,7 +86,7 @@ import { InlineConfirm } from '../components/InlineConfirm';
    frame or two after the layout, under a `Suspense fallback={null}`, and a
    ~500 ms measure saw a 1024 px line with no rail, no rooms and no way out.
    A first-paint surface is not lazy-loadable, whatever it saves. */
-const RoomRail = lazy(() => import('../components/RoomRail').then(m => ({ default: m.RoomRail })));
+import { RoomRail } from '../components/RoomRail';
 import { useRoomList } from '../lib/useRoomList';
 import { PresenceDock } from '../components/PresenceDock';
 import { deriveDeviceConnection, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
@@ -116,7 +116,7 @@ import { XProfileLink } from '../components/XProfileLink';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
 import { ConfirmSheet } from '../components/ConfirmSheet';
-import { PairingMini } from '../components/PairingMini';
+const PairingMini = lazy(() => import('../components/PairingMini').then(m => ({ default: m.PairingMini })));
 const SettingsOverlay = lazy(() => import('../components/SettingsOverlay').then(m => ({ default: m.SettingsOverlay })));
 const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
 const StayConnectedToggle = lazy(() => import('../components/StayConnectedToggle').then(m => ({ default: m.StayConnectedToggle })));
@@ -2195,7 +2195,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         className={`flex-1 flex flex-col px-6 lg:px-8 pb-6 min-h-0 overflow-y-auto overscroll-contain room-scroll focus:outline-none ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-7 lg:pt-10'}`}
       >
         {/* Room tools align with the thread instead of floating mid-pane. */}
-        {(session.roomId || hasMultiple) && <Suspense fallback={null}><RoomRail className="mx-auto mb-5 w-full max-w-md 2xl:max-w-lg" /></Suspense>}
+        {(session.roomId || hasMultiple) && <RoomRail className="mx-auto mb-5 w-full max-w-md 2xl:max-w-lg" />}
         <div className={panelMode === 'connected' ? "w-full" : isTaskScreen ? "w-full flex-1 flex flex-col min-h-0" : "w-full"}>
           {/* Hierarchy pushes (§18): Send/Receive slide in over Home; the
               room entry crossfades because it is a mode, not a level. */}
@@ -2450,7 +2450,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         tabIndex={-1}
         className="relative z-10 flex flex-col"
       >
-        {hasMultiple && <Suspense fallback={null}><RoomRail className="mx-auto w-full max-w-md px-6 py-4" /></Suspense>}
+        {hasMultiple && <RoomRail className="mx-auto w-full max-w-md px-6 py-4" />}
         {/* min-h-full (not h-full): the hero fills the first screen and the
             footer lives at the END of this scroll — below the fold, revealed
             by scrolling, never pinned over the hero (design owner: the footer
@@ -2591,7 +2591,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   tabIndex={-1}
                   className={`flex-1 flex flex-col justify-start px-5 sm:px-6 pb-8 min-h-0 ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-8'}`}
                 >
-                  {hasMultiple && <Suspense fallback={null}><RoomRail className="mb-5" /></Suspense>}
+                  {hasMultiple && <RoomRail className="mb-5" />}
                   <ScreenStack screen={panelMode} mode={panelMode === 'connected' ? 'mode' : 'push'}>
                     {heroContent}
                   </ScreenStack>
@@ -2828,7 +2828,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             </Suspense>
           </div>
         )}
-        {pairingSeedFor(session) && <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-5" />}
+        {inviteOpen && pairingSeedFor(session) && <Suspense fallback={null}><PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-5" /></Suspense>}
       </OverlaySheet>
       <ConfirmSheet
         open={confirmDisconnect}
