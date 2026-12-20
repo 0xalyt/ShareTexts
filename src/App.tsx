@@ -18,7 +18,7 @@ import { BrandLockup } from './components/BrandLockup';
 import { TactileButton } from './components/TactileButton';
 import { markAppUsed } from './lib/rating';
 import { logError } from './lib/logRedaction';
-import { InstallNudge } from './components/InstallNudge';
+const InstallNudge = lazy(() => import('./components/InstallNudge'));
 // iOS share activation can only ever appear after an earned transfer —
 // it is lazy so non-iOS devices never download a byte of it, and the first
 // paint never pays for it either.
@@ -420,8 +420,8 @@ function AppContent() {
     content = (
       <>
         <SingleScreenApp />
-        <InstallNudge />
         <Suspense fallback={null}>
+          <InstallNudge />
           <IosShareActivation />
         </Suspense>
         {disconnectToast && <DisconnectToast reason={disconnectToast} onDone={() => setDisconnectToast(null)} />}
