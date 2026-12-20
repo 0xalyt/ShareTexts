@@ -22,7 +22,12 @@ export function sharedLinkUrls(text: string): string[] {
   const pure = pureLinkUrl(text);
   if (pure) return pure.length <= 2048 ? [pure] : [];
   const urls = new Set<string>();
-  const prose = text.slice(0, 32_000).replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, '');
+  const prose = text.slice(0, 32_000)
+    .replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`/g, '')
+    // A URL used as a Markdown label is not the destination. Strip only
+    // matched formatting wrappers, never literal stars inside a web address.
+    .replace(/\[[^\]\n]+\]\(([^)\s]+)\)/g, ' $1 ')
+    .replace(/(^|[\s(\[])(\*\*|~~|\*)(\S(?:[^\n]*?\S)?)\2/g, '$1$3');
   for (const match of prose.matchAll(/(?:https?:\/\/|www\.)[^\s<>"'`]+/gi)) {
     let raw = match[0].replace(/[.,!?;:]+$/, '');
     while (/[)\]}]$/.test(raw)) {

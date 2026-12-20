@@ -25,6 +25,11 @@ for (const url of ['javascript:alert(1)', 'data:text/html,hello', 'vbscript:msgb
 }
 
 assert.deepEqual(sharedLinkUrls('Read https://example.com/a, then [this](https://example.org/b).'), ['https://example.com/a', 'https://example.org/b']);
+assert.deepEqual(sharedLinkUrls('Read **https://example.com/article**.'), ['https://example.com/article']);
+assert.deepEqual(sharedLinkUrls('Read **this https://example.com/article**.'), ['https://example.com/article']);
+assert.deepEqual(sharedLinkUrls('See *https://example.com/italic* and ~~https://example.com/strike~~.'), ['https://example.com/italic', 'https://example.com/strike']);
+assert.deepEqual(sharedLinkUrls('[https://label.example/](https://target.example/article)'), ['https://target.example/article']);
+assert.deepEqual(sharedLinkUrls('Read https://example.com/a*b*c.'), ['https://example.com/a*b*c']);
 assert.deepEqual(sharedLinkUrls('www.example.com'), ['https://www.example.com/']);
 assert.deepEqual(sharedLinkUrls('https://example.com/a_(b)'), ['https://example.com/a_(b)']);
 assert.deepEqual(sharedLinkUrls('`https://example.com` and ```https://example.org``` javascript:alert(1)'), []);
