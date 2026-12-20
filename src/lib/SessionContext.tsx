@@ -1302,25 +1302,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     productEvent(method === 'qr' ? 'product.method_qr' : 'product.method_code');
     const requestId = crypto.randomUUID();
     roomCreateDiagStart(requestId, 'join');
+    const pid = crypto.randomUUID();
     await ensureSocketConnected();
-    // v2 enrolment identity: generated ONCE per join flow — retries reuse the
-    // same keypair because the keypair IS the device identity; minting a fresh
-    // one per attempt would present a different device to the room each time.
+    // v2 enrolment identity: generated once per join flow so retries keep the same device keypair.
     const joinV2Prep = signalingTransportMode() === 'cloudflare' ? await prepareV2Join().catch(() => undefined) : undefined;
     const joinOnce = async (): Promise<{ success: boolean; error?: string; code?: string }> => {
     await ensureSocketConnected();
     return new Promise<{ success: boolean; error?: string; code?: string }>((resolve) => {
+      let settled = false;
       const timeout = setTimeout(() => {
+        settled = true;
         roomCreateDiagEnd(requestId, 'failure', 'SIGNALING_TIMEOUT', 'join timed out');
-        // Kick the transport like createRoomOnce does — the next attempt
-        // then starts from a fresh connection, not a stale backoff.
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
-      // join_with_code has no roomId yet (the code IS the address) — mint a
-      // provisional pid; the server echoes the authoritative one back and
-      // setupJoiner persists it under the real room.
-      getSocket().emit('join_with_code', { code, pid: crypto.randomUUID(), ...(joinV2Prep?.payloadFields ?? {}) }, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
+      getSocket().emit('join_with_code', { code, pid, ...(joinV2Prep?.payloadFields ?? {}) }, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
+        if (settled) return; settled = true;
         clearTimeout(timeout);
         if (generation !== creationGeneration.current) return resolve({ success: false });
         diag('room.join', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
@@ -1336,9 +1333,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       });
     });
   };
-  // Same resilience as Send: one silent retry when the failure looks like a
-  // transport problem (slow handshake, dead socket) — a correct code should
-  // NEVER die to a flaky first connection.
+  // One silent retry when the failure looks like a transport problem.
   const MAX_JOIN_ATTEMPTS = 2;
   let lastJoin: { success: boolean; error?: string } = { success: false };
   for (let attempt = 1; attempt <= MAX_JOIN_ATTEMPTS; attempt++) {
@@ -1364,27 +1359,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const joinResolvedRoom = async (roomId: string, secret: string | undefined, linkSecret?: string) => {
     if (landingPreviewRef.current) abandonSession();
+    const generation = creationGeneration.current;
     productEvent('product.first_interaction');
-    // v2 enrolment identity: one keypair per join flow — retries reuse it, the
-    // keypair IS the device. Uniform payload covers both generations: v1 rooms
-    // validate `secret` and ignore the v2 fields; v2 rooms validate
-    // `linkSecret`+`signPub` and never look at `secret`.
     const linkV2Prep = signalingTransportMode() === 'cloudflare' ? await prepareV2Join().catch(() => undefined) : undefined;
-    const linkPayload = {
-      roomId,
-      ...(secret ? { secret } : {}),
-      ...(linkSecret ? { linkSecret } : {}),
-      ...(linkV2Prep?.payloadFields ?? {}),
-      pid: participantIdFor(roomId),
-    };
+    const linkPayload = { roomId, ...(secret ? { secret } : {}), ...(linkSecret ? { linkSecret } : {}), ...(linkV2Prep?.payloadFields ?? {}), pid: participantIdFor(roomId) };
     const linkOnce = () => new Promise<{ success: boolean; error?: string }>((resolve) => {
+      let settled = false;
       const timeout = setTimeout(() => {
-        // Kick the transport so a retry starts from a fresh connection.
+        settled = true;
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts." });
       }, 12000);
       getSocket().emit('join_with_link', linkPayload, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
+        if (settled) return; settled = true;
         clearTimeout(timeout);
+        if (generation !== creationGeneration.current) return resolve({ success: false });
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
           void settleEnrolmentAck(res.roomId!, res, routeJoinAck(res.roomId!, res, linkV2Prep, linkSecret),

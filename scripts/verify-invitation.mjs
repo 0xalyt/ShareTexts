@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
 const { waitForInvitation } = await tsImport('../src/lib/invitation.ts', import.meta.url);
+const { membershipDenialTracker } = await tsImport('../src/lib/hop/membershipDenials.ts', import.meta.url);
+const denials = membershipDenialTracker();
+assert.deepEqual([true, true, false, true, true, true, true].map(value => denials.record('first', value)),
+  [false, false, false, false, false, true, false], 'reconcile only on the third uninterrupted rejection and only once');
+assert.equal(denials.record('second', true), false, 'another circle must not inherit denials');
+denials.clear('first');
+assert.equal(denials.record('first', true), false, 'a forgotten circle must not inherit prior denials');
+console.log('PASS Hop reconciliation: three consecutive membership denials, independent circles, one escalation');
 const originalTimer = globalThis.setTimeout;
 const waits = [];
 globalThis.setTimeout = (callback, ms) => { waits.push(ms); queueMicrotask(callback); return 0; };
