@@ -401,6 +401,16 @@ try {
   await editor.waitFor();
   const originalName = await editor.inputValue();
   await editor.fill('Discard this name');
+  for (const [kind, isComposing, keyCode] of [['composition', true, 27], ['legacy IME', false, 229]]) {
+    const defaultAllowed = await editor.evaluate((input, init) => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init });
+      input.dispatchEvent(event);
+      return !event.defaultPrevented;
+    }, { isComposing, keyCode });
+    const intact = await editor.isVisible();
+    out(`${kind} Escape keeps the editor/draft and allows native cancellation`, defaultAllowed && intact && await editor.inputValue() === 'Discard this name');
+    if (!intact) throw new Error('IME Escape discarded the name editor');
+  }
   await editor.press('Escape');
   await pb.waitForFunction(() => document.activeElement instanceof HTMLButtonElement && document.activeElement.closest('[data-testid="settings-overlay"]'));
   out('first Escape discards the name draft and keeps button focus inside Settings', await pb.evaluate(original => {
