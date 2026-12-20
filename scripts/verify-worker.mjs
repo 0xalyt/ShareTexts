@@ -3322,6 +3322,179 @@ await runOrdinaryStaggeredGraceSurvival();
 await runStayEmptyExpiry();
 await runFreshCidRejoin();
 await runPush();
+async function runRegistryRevocationAndExpiryGC() {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    // Shared real Registry shards wired into Room + worker entrypoint.
+    const shards = new Map();
+    const getShard = (name) => {
+      if (!shards.has(name)) {
+        const ctx = new FakeCtx();
+        shards.set(name, { ctx, reg: new Registry(ctx, {}) });
+      }
+      return shards.get(name);
+    };
+    let failUnregister = false;
+    const makeRegistryEnv = () => ({
+      REGISTRY: {
+        idFromName: (name) => name,
+        get: (name) => ({
+          fetch: async (request) => {
+            if (failUnregister && new URL(request.url).pathname === '/unregister') {
+              return new Response('unavailable', { status: 503 });
+            }
+            return getShard(String(name)).reg.fetch(request);
+          },
+        }),
+      },
+    });
+
+    // 1. Manual close revokes Registry secret, short alias, and TOTP lookup.
+    const env = makeRegistryEnv();
+    const roomId = uuid();
+    const roomCtx = new FakeCtx();
+    const room = new Room(roomCtx, env);
+    const creator = await connect(room, roomId);
+    const created = await creator.send('create_room', { pid: 'pid-close-revocation-000001' });
+    check('close-revocation: room created', created.success === true && created.roomId === roomId);
+    const secret = created.secret;
+    const createdAt = created.createdAt;
+
+    const shortCode = roomId.replace(/-/g, '').slice(0, 8);
+    const totpCode = codeFor(secret, createdAt);
+    const beforeShort = await worker.fetch(new Request('https://worker.test/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: shortCode }),
+    }), env);
+    const beforeShortBody = await beforeShort.json();
+    check('close-revocation: /resolve-short returns secret before close', beforeShort.status === 200 && beforeShortBody.roomId === roomId && beforeShortBody.secret === secret);
+    const beforeLookup = await worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST', body: JSON.stringify({ code: totpCode }),
+    }), env);
+    check('close-revocation: /lookup finds room before close', beforeLookup.status === 200 && (await beforeLookup.json()).roomId === roomId);
+
+    await creator.send('close_room', {});
+    const closedEvent = creator.server.sent
+      .filter((frame) => typeof frame === 'string')
+      .map((frame) => JSON.parse(frame))
+      .find((m) => m.event === 'room_closed');
+    check('close-revocation: creator receives room_closed', !!closedEvent && closedEvent.payload.reason === 'manual_close');
+
+    const afterShort = await worker.fetch(new Request('https://worker.test/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: shortCode }),
+    }), env);
+    check('close-revocation: /resolve-short returns 404 after close_room', afterShort.status === 404);
+    const afterLookup = await worker.fetch(new Request('https://worker.test/lookup', {
+      method: 'POST', body: JSON.stringify({ code: totpCode }),
+    }), env);
+    check('close-revocation: /lookup returns 404 after close_room', afterLookup.status === 404);
+
+    // 2. Idle expiry (live peer AND empty room) revokes Registry entries.
+    const liveExpId = uuid();
+    const liveExpCtx = new FakeCtx();
+    const liveExpRoom = new Room(liveExpCtx, env);
+    const liveCreator = await connect(liveExpRoom, liveExpId);
+    await liveCreator.send('create_room', { pid: 'pid-live-expiry-0000000001' });
+    const liveExpShort = liveExpId.replace(/-/g, '').slice(0, 8);
+    now += 5 * 60 * 60 * 1000 + 60_000;
+    await liveExpRoom.alarm();
+    const afterLiveExp = await worker.fetch(new Request('https://worker.test/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: liveExpShort }),
+    }), env);
+    check('expiry-revocation: live idle expiry revokes /resolve-short', afterLiveExp.status === 404);
+
+    const emptyExpId = uuid();
+    const emptyExpCtx = new FakeCtx();
+    const emptyExpRoom = new Room(emptyExpCtx, env);
+    const emptyCreator = await connect(emptyExpRoom, emptyExpId);
+    await emptyCreator.send('create_room', { pid: 'pid-empty-expiry-000000001' });
+    const emptyExpShort = emptyExpId.replace(/-/g, '').slice(0, 8);
+    await emptyCreator.close();
+    now += 5 * 60 * 60 * 1000 + 60_000;
+    await emptyExpRoom.alarm();
+    const afterEmptyExp = await worker.fetch(new Request('https://worker.test/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: emptyExpShort }),
+    }), env);
+    check('expiry-revocation: empty room expiry revokes /resolve-short', afterEmptyExp.status === 404);
+
+    // 3. Transient Registry failure during close_room schedules retryable alarm.
+    const retryId = uuid();
+    const retryCtx = new FakeCtx();
+    const retryRoom = new Room(retryCtx, env);
+    const retryCreator = await connect(retryRoom, retryId);
+    await retryCreator.send('create_room', { pid: 'pid-retry-unregister-00001' });
+    const retryShort = retryId.replace(/-/g, '').slice(0, 8);
+    failUnregister = true;
+    await retryCreator.send('close_room', {});
+    check('retry-unregister: failed immediate unregister arms retry alarm', retryCtx.storage.alarm !== null && retryCtx.storage.map.has('pendingUnregister'));
+    failUnregister = false;
+    now += 6_000;
+    await retryRoom.alarm();
+    const afterRetry = await worker.fetch(new Request('https://worker.test/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: retryShort }),
+    }), env);
+    check('retry-unregister: alarm retry revokes Registry and clears Room storage', afterRetry.status === 404 && retryCtx.storage.map.size === 0);
+
+    // 4. Conditional unregister: wrong secret and colliding short alias are protected.
+    const condCtx = new FakeCtx();
+    const condReg = new Registry(condCtx, {});
+    const condA = '11223344-aaaa-4bbb-8ccc-111111111111';
+    const condB = '11223344-dddd-4eee-8fff-222222222222';
+    const secretA = new OTPAuth.Secret({ size: 16 }).base32;
+    const secretB = new OTPAuth.Secret({ size: 16 }).base32;
+    await condReg.fetch(new Request('http://x/register', {
+      method: 'POST', body: JSON.stringify({ roomId: condA, secret: secretA, createdAt: now, expiresAt: now + 3600e3 }),
+    }));
+    const wrongUnreg = await condReg.fetch(new Request('http://x/unregister', {
+      method: 'POST', body: JSON.stringify({ roomId: condA, secret: secretB }),
+    }));
+    check('conditional-unregister: wrong secret is a no-op', wrongUnreg.status === 200 && (await wrongUnreg.json()).removed === false);
+    const stillA = await condReg.fetch(new Request('http://x/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: '11223344' }),
+    }));
+    check('conditional-unregister: room survives wrong-secret unregister', stillA.status === 200 && (await stillA.json()).roomId === condA);
+
+    await condReg.fetch(new Request('http://x/register', {
+      method: 'POST', body: JSON.stringify({ roomId: condB, secret: secretB, createdAt: now, expiresAt: now + 3600e3 }),
+    }));
+    const unregA = await condReg.fetch(new Request('http://x/unregister', {
+      method: 'POST', body: JSON.stringify({ roomId: condA, secret: secretA }),
+    }));
+    check('conditional-unregister: matching secret removes room A', unregA.status === 200 && (await unregA.json()).removed === true && !condCtx.storage.map.has(`room:${condA}`));
+    const stillB = await condReg.fetch(new Request('http://x/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: '11223344' }),
+    }));
+    check('conditional-unregister: unregistering room A preserves colliding short alias owned by room B', stillB.status === 200 && (await stillB.json()).roomId === condB);
+    const repeatUnregA = await condReg.fetch(new Request('http://x/unregister', {
+      method: 'POST', body: JSON.stringify({ roomId: condA, secret: secretA }),
+    }));
+    check('conditional-unregister: repeat unregister is idempotent', repeatUnregA.status === 200 && (await repeatUnregA.json()).removed === false);
+
+    // 5. Alarm-driven expiry GC cleans old day shards (including legacy rows without rexp:).
+    const gcCtx = new FakeCtx();
+    const gcReg = new Registry(gcCtx, {});
+    const gcRoom1 = uuid();
+    const gcSecret1 = new OTPAuth.Secret({ size: 16 }).base32;
+    const gcExpiry1 = now + 60_000;
+    await gcReg.fetch(new Request('http://x/register', {
+      method: 'POST', body: JSON.stringify({ roomId: gcRoom1, secret: gcSecret1, createdAt: now, expiresAt: gcExpiry1 }),
+    }));
+    check('expiry-gc: registering room arms shard alarm at expiresAt', gcCtx.storage.alarm === gcExpiry1);
+    // Seed a legacy room + short alias written without an rexp: key.
+    const legacyId = uuid();
+    const legacySecret = new OTPAuth.Secret({ size: 16 }).base32;
+    await gcCtx.storage.put(`room:${legacyId}`, { secret: legacySecret, createdAt: now - 120_000, expiresAt: now - 1_000 });
+    await gcCtx.storage.put(`short:${legacyId.replace(/-/g, '').slice(0, 8)}`, { roomId: legacyId, expiresAt: now - 1_000 });
+    // Advance past expiry (simulating an old UTC day shard that gets no more lookups) and fire alarm.
+    now = gcExpiry1 + 1_000;
+    await gcReg.alarm();
+    check('expiry-gc: old day shard alarm purges expired room, short, rexp, and legacy rows', gcCtx.storage.map.size === 0 && gcCtx.storage.alarm === null);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 await runLiveIdleExpiry();
 await runDisconnectedState();
 await runGraceHeartbeat();
@@ -3338,6 +3511,7 @@ await runRegistryColdPagination();
 await runRegistryRegistrationRaces();
 await runRateLease();
 await runRegistryDayRollover();
+await runRegistryRevocationAndExpiryGC();
 await runRateLeaseIsolates();
 await runDiscoveryProofOfWork();
 await runDiscoveryEdgeProofOfWork();

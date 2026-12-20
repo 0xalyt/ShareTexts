@@ -112,6 +112,16 @@ function graceMs(env: Env): number {
 /** How long an empty Stay Connected room survives with both devices gone
  *  (matches the server-side stay-registry prune: 30 idle days). */
 const STAY_EMPTY_MS = 30 * 24 * 60 * 60 * 1000;
+const PENDING_UNREGISTER_KEY = 'pendingUnregister';
+const UNREGISTER_RETRY_MS = 5_000;
+const UNREGISTER_MAX_ATTEMPTS = 6;
+
+interface PendingRegistryUnregister {
+  roomId: string;
+  secret: string;
+  createdAt: number;
+  attempts: number;
+}
 
 /** Explicit room lifecycle. No scattered booleans. */
 export type RoomPhase =
@@ -890,12 +900,44 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  private async unregisterFromRegistry(roomId: string, secret: string, createdAt: number): Promise<boolean> {
+    const stub = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-' + dayKey(createdAt)));
+    const body = JSON.stringify({ roomId, secret });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await stub.fetch(
+          new Request('https://internal/unregister', { method: 'POST', body })
+        );
+        if (res.ok) return true;
+        log('registry unregister rejected', roomId.slice(0, 8), res.status);
+      } catch {
+        log('registry unregister failed', roomId.slice(0, 8));
+      }
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    return false;
+  }
+
+  private async schedulePendingUnregister(roomId: string, secret: string, createdAt: number, attempts: number): Promise<void> {
+    await this.ctx.storage.put(PENDING_UNREGISTER_KEY, {
+      roomId,
+      secret,
+      createdAt,
+      attempts,
+    } satisfies PendingRegistryUnregister);
+    await this.ctx.storage.setAlarm(Date.now() + UNREGISTER_RETRY_MS);
+  }
+
   private async destroyRoom(reason: 'manual_close' | 'idle_timeout') {
     const r = this.room;
+    let unregistered = true;
     if (r) {
       r.state = reason === 'idle_timeout' ? 'EXPIRED' : 'CLOSING';
       log('room terminal', r.roomId.slice(0, 8), r.state);
       await this.metric('rooms.closed:' + reason);
+      // Revoke the room's Registry credentials before signaling room_closed so
+      // /resolve-short and 6-digit /lookup fail immediately once closed.
+      unregistered = await this.unregisterFromRegistry(r.roomId, r.secret, r.createdAt);
       // The room is gone — zero its presence so the live counter can't hold
       // a stale positive for a destroyed room (webSocketClose may race this).
       await reportPresence(this.env, r.roomId, 0);
@@ -909,6 +951,9 @@ export class Room extends DurableObject<Env> {
       try { ws.close(1000, 'room_closed'); } catch { /* noop */ }
     }
     await this.ctx.storage.deleteAll();
+    if (r && !unregistered) {
+      await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+    }
     this.room = null;
   }
 
@@ -1091,6 +1136,20 @@ export class Room extends DurableObject<Env> {
     await this.flushMetrics();
     const r = await this.loadRoom();
     if (!r) {
+      const pending = await this.ctx.storage.get<PendingRegistryUnregister>(PENDING_UNREGISTER_KEY);
+      if (
+        pending
+        && typeof pending.roomId === 'string'
+        && typeof pending.secret === 'string'
+        && typeof pending.createdAt === 'number'
+      ) {
+        const unregistered = await this.unregisterFromRegistry(pending.roomId, pending.secret, pending.createdAt);
+        const attempts = (typeof pending.attempts === 'number' ? pending.attempts : 1) + 1;
+        if (!unregistered && attempts <= UNREGISTER_MAX_ATTEMPTS) {
+          await this.schedulePendingUnregister(pending.roomId, pending.secret, pending.createdAt, attempts);
+          return;
+        }
+      }
       await this.ctx.storage.deleteAll();
       this.room = null;
       return;
@@ -1145,7 +1204,13 @@ export class Room extends DurableObject<Env> {
         return;
       }
       if (live.length > 0) await this.destroyRoom('idle_timeout');
-      else await this.ctx.storage.deleteAll();
+      else {
+        const unregistered = await this.unregisterFromRegistry(r.roomId, r.secret, r.createdAt);
+        await this.ctx.storage.deleteAll();
+        if (!unregistered) {
+          await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+        }
+      }
       this.room = null;
       log('room expired', r.roomId.slice(0, 8));
     } else {
