@@ -2,6 +2,27 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { tsImport } from 'tsx/esm/api';
 
+const { protectUnsentDraft, restoreDraftFields } = await tsImport('../src/lib/roomDraftFields.ts', import.meta.url);
+const emptyDraft = { text: '', attachments: [], pendingShares: [] };
+const pendingFile = { id: 'draft-file', type: 'file', name: 'empty.txt', size: 0, status: 'draft', file: new File([], 'empty.txt') };
+const restoredDraft = restoreDraftFields({ ...emptyDraft, attachments: [pendingFile], updatedAt: Date.now() });
+assert.deepEqual(restoredDraft.attachments.map(attachment => [attachment.file.name, attachment.file.size]), [['empty.txt', 0]], 'valid empty files must survive draft restoration');
+for (const [fields, shouldWarn] of [
+  [emptyDraft, false],
+  [{ ...emptyDraft, text: '  \n' }, false],
+  [{ ...emptyDraft, text: 'Unsent note' }, true],
+  [{ ...emptyDraft, attachments: [pendingFile] }, true],
+  [{ ...emptyDraft, pendingShares: [{ text: 'Waiting shared note', files: [] }] }, true],
+  [{ ...emptyDraft, pendingShares: [{ text: '', files: [pendingFile.file] }] }, true],
+  [{ ...emptyDraft, pendingShares: [{ text: '', files: [] }] }, false],
+]) {
+  const event = { prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } };
+  protectUnsentDraft(event, fields);
+  assert.equal(event.prevented, shouldWarn, 'only real unsent content should invoke the browser leave warning');
+  assert.equal(event.returnValue, shouldWarn ? '' : undefined, 'retain the native beforeunload contract without inventing custom browser copy');
+}
+console.log('PASS unsent-draft exit protection: text, zero-byte files, queued shares, empty drafts');
+
 // Regressions: another live room must not overwrite this room's history,
 // and closing either room must not clear the other's restore credentials.
 const values = new Map();

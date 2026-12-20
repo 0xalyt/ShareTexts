@@ -471,8 +471,8 @@ const en = {
   'details.encryptedNoteTransit': 'Encrypted in transit. Gone when the room closes.', // claims-ok: renders ONLY when the room settled v1 (pre-v2 worker ack) — the honest-degradation path; v2 rooms keep the end-to-end note above
   'details.rejoinLabel': 'Room code',
   'details.rejoinNote': 'Any device can join this room with this code.',
-  'end.body': "Both devices disconnect. This can't be undone.",
-  'end.activeBody': "Transfers are unfinished. Disconnecting both devices stops them and can't be undone.",
+  'end.body': 'Both devices disconnect. Unsent text and files are discarded.',
+  'end.activeBody': 'Transfers are unfinished. Disconnecting both devices stops them and discards unsent text and files.',
   'transfer.bytesOf': '{received} / {total}',
   'transfer.eta.few': 'a few seconds remaining',
   'transfer.eta.seconds': '~{sec} s remaining',

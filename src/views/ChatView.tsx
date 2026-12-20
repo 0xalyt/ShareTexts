@@ -1,6 +1,7 @@
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import '../components/ui/task-surfaces.css';
-import { DUR, EASE } from '../lib/motion/tokens';
+import '../components/room-disclosure.css';
+import { DUR, EASE, SPRING } from '../lib/motion/tokens';
 import { useMotionPreference } from '../lib/useMotionPreference';
 import { usePointerMotionIntent } from '../lib/motionIntent';
 import { MotionSurface } from '../components/ui/MotionSurface';
@@ -8,7 +9,7 @@ import { useSession } from '../lib/SessionContext';
 import { useOverscroll } from '../lib/useOverscroll';
 import { revealTransferCard, followIfAtBottom, cancelRevealNavigation } from '../lib/roomFollow';
 import { PullToRefresh } from '../components/PullToRefresh';
-import { m, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence, LayoutGroup } from 'motion/react';
 import { deviceIconFor } from '../components/deviceIcons';
 import { RoomRail } from '../components/RoomRail';
 import { currentDeviceKind } from '../lib/deviceKind';
@@ -101,6 +102,23 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const reducedMotion = useMotionPreference();
   const pointerIntent = usePointerMotionIntent();
   const quietMotion = reducedMotion || !pointerIntent;
+  const [disclosureMotion, setDisclosureMotion] = useState(false);
+  const disclosureTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(disclosureTimer.current), []);
+  const endDisclosureMotion = useCallback(() => setDisclosureMotion(false), []);
+  const beginDisclosureMotion = useCallback((pointer: boolean) => {
+    clearTimeout(disclosureTimer.current);
+    const animate = pointer && !quietMotion;
+    setDisclosureMotion(animate);
+    // Settle even when there was no geometric change or features failed to load.
+    if (animate) disclosureTimer.current = setTimeout(endDisclosureMotion, DUR.short + DUR.micro);
+  }, [quietMotion, endDisclosureMotion]);
+  const animateDisclosure = disclosureMotion && !quietMotion;
+  useLayoutEffect(() => {
+    if (!quietMotion) return;
+    clearTimeout(disclosureTimer.current);
+    setDisclosureMotion(false);
+  }, [quietMotion]);
   const { t, lang } = useI18n();
   const { transferActivity, dismissTransferActivity } = useSession();
   // Stable translator for effects: effects fire on session changes, not on
@@ -1300,6 +1318,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   return (
     <div
       data-app-state="connected"
+      data-disclosure-immediate={!animateDisclosure || undefined}
       className={cn("st-room relative flex flex-col bg-apple-canvas dark:bg-night-950 font-sans", panelMode === "embedded" ? "h-full" : "h-dvh")}
       style={visibleBottom == null ? undefined : { maxHeight: `max(0px, calc(100% - max(0px, 100dvh - ${visibleBottom}px)))` }}
     >
@@ -1595,7 +1614,8 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           history would have to push around — and it dismisses itself the
           moment the sync resolves either way. */}
       <HistorySyncIndicator sync={session.historySync} />
-      <div
+      <m.div
+        layoutScroll
         ref={(el) => {
           scrollRef.current = el;
           if (el && el !== pullEl) setPullEl(el);
@@ -1625,6 +1645,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           aria-labelledby={activeDeviceId ? `device-tabs-tab-${activeDeviceId}` : 'device-tabs-tab-all'}
         >
         <div className={cn("max-w-3xl 2xl:max-w-4xl mx-auto flex flex-col", messages.length === 0 ? "h-full" : "min-h-full", selectMode && "pb-24")}>
+        <LayoutGroup inherit={false}>
         <div
           className={cn("flex flex-1 flex-col", messages.length === 0 && "min-h-0")}
           role="log"
@@ -1666,13 +1687,13 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   return (
                   <React.Fragment key={first.id}>
                     {showSep && (
-                      <div aria-hidden="true" data-testid="room-day-separator" className="flex justify-center mt-4 mb-1">
+                      <m.div data-room-disclosure-motion initial={false} layout="position" layoutDependency={animateDisclosure} transition={{ layout: animateDisclosure ? SPRING.disclosure : { duration: 0 } }} aria-hidden="true" data-testid="room-day-separator" className="flex justify-center mt-4 mb-1">
                         <span className="px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] text-[12px] font-medium tracking-wide text-apple-ink-muted dark:text-white/60">
                           {sepLabel}
                         </span>
-                      </div>
+                      </m.div>
                     )}
-                  <RoomFileGroup messages={group.map(item => item.msg)}>
+                  <RoomFileGroup messages={group.map(item => item.msg)} animateDisclosure={animateDisclosure}>
                   {group.map(({ msg, idx }) => {
                   const prev = idx > 0 ? messages[idx - 1] : undefined;
                   // §19 grouping: a run of messages from one sender is one
@@ -1685,6 +1706,9 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                     <React.Fragment key={msg.id}>
                       <MessageCard
                         msg={msg}
+                        animateDisclosure={animateDisclosure}
+                        onDisclosureToggle={beginDisclosureMotion}
+                        onDisclosureMotionEnd={endDisclosureMotion}
                         isLatest={idx === messages.length - 1}
                         showMeta={showMeta}
                         showStateWord={isLastOwn}
@@ -1721,6 +1745,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             </>
           )}
         </div>
+        </LayoutGroup>
           {/* Typing changes in place; keep its live status outside the additions-only message log. */}
           <div className="min-h-10 shrink-0 flex items-center pt-2" data-testid="typing-slot" role="status" aria-live="polite" aria-atomic="true" aria-relevant="additions text">
             {peerTyping && <TypingGhostBubble align="left" label={peerTypingLabel} />}
@@ -1743,7 +1768,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           <div ref={messagesEndRef} />
         </div>
         </div>
-      </div>
+      </m.div>
         {/* Selection-mode floating bar (bencho selection list): count, copy,
             exit. Outside the scroller; the log reserves space beneath it. */}
         <AnimatePresence>
@@ -2137,4 +2162,3 @@ function LiveRejoinCode({ secret, createdAt }: { secret: string, createdAt?: num
   }, [secret, createdAt]);
   return <>{code.slice(0, 3)}&thinsp;{code.slice(3)}</>;
 }
-

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
-import { discardDraftArchives, loadDraft, saveDraft, type ComposerDraft } from './draftStore';
+import { discardDraftArchives, loadDraft, saveDraft } from './draftStore';
 import { composerIntentGeneration } from './composerIntent';
+import { restoreDraftFields, protectUnsentDraft } from './roomDraftFields';
 
-type Fields = Pick<ComposerDraft, 'text' | 'attachments'> & { pendingShares: NonNullable<ComposerDraft['pendingShares']> };
-const empty = (): Fields => ({ text: '', attachments: [], pendingShares: [] });
+type Fields = ReturnType<typeof restoreDraftFields>;
+const empty = () => restoreDraftFields(null);
 
 /** Each device has a composer of its own. Flush before switching, cancel a
  * stale restore, and never expose the previous device's draft for one frame. */
@@ -17,11 +18,7 @@ export function useRoomDraft(key: string | null) {
     setState({ key, ready: false, fields: empty() });
     if (key) void loadDraft(key).then(draft => {
       if (cancelled) return;
-      setState({ key, ready: true, fields: draft ? {
-        text: draft.text,
-        attachments: draft.attachments.filter(a => a.file && a.file.size > 0),
-        pendingShares: draft.pendingShares ?? [],
-      } : empty() });
+      setState({ key, ready: true, fields: restoreDraftFields(draft) });
     });
     return () => {
       cancelled = true;
@@ -36,10 +33,38 @@ export function useRoomDraft(key: string | null) {
     if (!key || state.key !== key || !state.ready) return;
     const generation = composerIntentGeneration();
     const timer = setTimeout(() => {
-      if (generation === composerIntentGeneration()) void saveDraft(key, { ...state.fields, updatedAt: Date.now() });
+      const current = latest.current;
+      if (current.key === key && current.ready && generation === composerIntentGeneration()) void saveDraft(key, { ...current.fields, updatedAt: Date.now() });
     }, 250);
     return () => clearTimeout(timer);
   }, [key, state]);
+  useEffect(() => {
+    if (!key) return;
+    const generation = composerIntentGeneration();
+    const currentDraft = () => {
+      const current = latest.current;
+      return current.key === key && current.ready && generation === composerIntentGeneration() ? current.fields : null;
+    };
+    const flush = () => {
+      const draft = currentDraft();
+      if (draft) void saveDraft(key, { ...draft, updatedAt: Date.now() });
+    };
+    const beforeLeave = (event: BeforeUnloadEvent) => {
+      const draft = currentDraft();
+      if (!draft) return;
+      flush();
+      protectUnsentDraft(event, draft);
+    };
+    const whenHidden = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('beforeunload', beforeLeave);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', whenHidden);
+    return () => {
+      window.removeEventListener('beforeunload', beforeLeave);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', whenHidden);
+    };
+  }, [key]);
   const setters = useMemo(() => {
   function setter<K extends keyof Fields>(field: K) {
     return (value: SetStateAction<Fields[K]>) => setState(previous => {
