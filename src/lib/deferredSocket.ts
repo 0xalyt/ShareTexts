@@ -76,6 +76,15 @@ export class DeferredSocket implements DeferredTransport {
     this.transport?.retarget?.(endpoint);
   }
 
+  cancelPendingJoin(): void {
+    this.transport?.cancelPendingJoin?.();
+    this.pending = this.pending.filter(command => {
+      if (command.event !== 'join_with_code') return true;
+      this.failAck(command.args);
+      return false;
+    });
+  }
+
   async relayBinaryFrameLimit(): Promise<number> {
     await this.ready;
     if (this.destroyed || this.failure || !this.transport) return 126 * 1024;

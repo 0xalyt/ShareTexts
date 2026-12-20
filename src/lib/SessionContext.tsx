@@ -6,7 +6,7 @@ import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
 import type { PeerManager } from './webrtc';
 import { clearTransferState, getPartialInfo } from './transferShared';
 import { setDeviceNameOverride } from './deviceNameOverride';
-import { humanizeError, ConnectError, describeConnectFailure } from './errors';
+import { humanizeError, ConnectError, describeConnectFailure, roomJoinFailureCode } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
 import { logError } from './logRedaction';
 import { mapToConnState } from './connectionState';
@@ -1314,8 +1314,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         settled = true;
         roomCreateDiagEnd(requestId, 'failure', 'SIGNALING_TIMEOUT', 'join timed out');
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
-        resolve({ success: false, error: "Couldn't reach ShareTexts." });
-      }, 12000);
+        resolve({ success: false, error: "Couldn't reach ShareTexts.", code: 'TIMEOUT' });
+      }, signalingTransportMode() === 'cloudflare' ? 140_000 : 12000); // discovery lifetime + the bounded room handshake
       getSocket().emit('join_with_code', { code, pid, ...(joinV2Prep?.payloadFields ?? {}) }, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         if (settled) return; settled = true;
         clearTimeout(timeout);
@@ -1329,23 +1329,24 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         roomCreateDiagEnd(requestId, 'failure', 'ROOM_CREATE_REJECTED', res.code);
-        resolve({ ...res, error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
+        resolve({ ...res, code: roomJoinFailureCode(res.code, res.error), error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
       });
     });
   };
   // One silent retry when the failure looks like a transport problem.
   const MAX_JOIN_ATTEMPTS = 2;
-  let lastJoin: { success: boolean; error?: string } = { success: false };
+  let lastJoin: { success: boolean; error?: string; code?: string } = { success: false };
   for (let attempt = 1; attempt <= MAX_JOIN_ATTEMPTS; attempt++) {
     try {
-      lastJoin = await waitForInvitation(joinOnce, result => generation === creationGeneration.current && result.code === 'INVITATION_PENDING');
+      // Retry registration once; repeated mistyped lookups only delay correction.
+      lastJoin = await waitForInvitation(joinOnce, result => generation === creationGeneration.current && result.code === 'INVITATION_PENDING', 2);
     } catch (e) {
       const reason = describeConnectFailure(e);
       if ((reason === 'TIMEOUT' || reason === 'UNREACHABLE' || reason === 'UNKNOWN') && attempt < MAX_JOIN_ATTEMPTS) {
         diag('room.join_retry', true, `attempt ${attempt + 1} after ${reason}`);
-        try { await ensureSocketConnected(6000); continue; } catch { lastJoin = { success: false, error: friendlyJoinCopy(e) }; break; }
+        try { await ensureSocketConnected(6000); continue; } catch { lastJoin = { success: false, error: friendlyJoinCopy(e), code: reason }; break; }
       }
-      lastJoin = { success: false, error: friendlyJoinCopy(e) };
+      lastJoin = { success: false, error: friendlyJoinCopy(e), code: reason };
       break;
     }
     if (lastJoin.success || !/Couldn't reach ShareTexts/.test(lastJoin.error || '')) break;
@@ -1354,7 +1355,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try { await ensureSocketConnected(6000); } catch { break; }
     }
   }
-  return lastJoin;
+  return lastJoin.code === 'INVITATION_PENDING' ? { ...lastJoin, code: 'INVALID_CODE' } : lastJoin;
 };
 
   const joinResolvedRoom = async (roomId: string, secret: string | undefined, linkSecret?: string) => {
@@ -1805,6 +1806,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   };
 
   const resetSession = (reason?: string, opts?: { involuntary?: boolean }) => {
+    getSocket().cancelPendingJoin?.();
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
     creationGeneration.current++;

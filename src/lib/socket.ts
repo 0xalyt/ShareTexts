@@ -13,6 +13,7 @@ export { devLog };
  * so SessionContext and the WebRTC layer never care which one is in use.
  */
 export interface SignalingSocket {
+  cancelPendingJoin?: () => void;
   dispose?(): void;
   disconnect?(): unknown;
   connected: boolean;
@@ -434,7 +435,8 @@ export async function resolveShortCode(code: string, getTransport = getSocket): 
     const httpBase = signalingHttpBase();
     if (!httpBase) return { success: false, reason: 'config' };
     try {
-      const res = await fetch(httpBase + '/resolve-short', {
+      const { discoveryFetch } = await import('./discoveryPow');
+      const res = await discoveryFetch('short-link', httpBase + '/resolve-short', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code: normalized }),

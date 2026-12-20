@@ -131,8 +131,8 @@ out('field error: focus is in the first invalid cell',
   fieldErr.focusInField === true,
   fieldErr.focusInField ? 'cell 1 has focus' : 'focus is somewhere else');
 
-out('field error: the rejected code is cleared, not left to retry blindly',
-  fieldErr.filled === 0, `${fieldErr.filled}/6 digits left`);
+out('field error: the rejected code stays visible for comparison and correction',
+  fieldErr.filled === 6, `${fieldErr.filled}/6 digits left`);
 
 /* ── server error ────────────────────────────────────────────────────────── */
 out('server error: the message is inline, next to the field, and announced',
@@ -143,7 +143,7 @@ out('server error: the typed code is kept, because the code was not the problem'
   server.filled === 6, `${server.filled}/6 digits kept`);
 
 out('server error: retry stays available',
-  server.button?.disabled === false && server.button?.text === 'Join',
+  server.button?.disabled === false && server.button?.text === 'Try again',
   `"${server.button?.text}" disabled=${server.button?.disabled}`);
 
 /* ── in flight ───────────────────────────────────────────────────────────── */
@@ -232,7 +232,7 @@ const back = await app.evaluate(() => {
   return { text: btn?.textContent?.trim() ?? '', busy: btn?.getAttribute('aria-busy') ?? null };
 });
 out('the action leaves the in-flight state once the answer arrives',
-  back.text === 'Join' && back.busy === null,
+  back.text === 'Try again' && back.busy === null,
   `"${back.text}" aria-busy=${back.busy}`);
 
 await appCtx.close();
