@@ -51,7 +51,7 @@ export async function fetchLinkPreview(url: string): Promise<LinkPreviewData | n
   const target = browserPreviewTarget(url);
   if (!target) return null;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  let timer = setTimeout(() => controller.abort(), 8000);
   try {
     const response = await postPreview(target, controller.signal);
     if (response.status !== 200) return null;
@@ -60,7 +60,12 @@ export async function fetchLinkPreview(url: string): Promise<LinkPreviewData | n
     const title = clean(data?.title);
     const description = clean(data?.description);
     const siteName = clean(data?.siteName);
-    const image = typeof data?.image === 'string' ? await fetchArtwork(data.image, controller.signal) : null;
+    let image: string | null = null;
+    if (typeof data?.image === 'string') {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(), 8000);
+      image = await fetchArtwork(data.image, controller.signal);
+    }
     return title || description || image ? { title, description, siteName, image } : null;
   } catch { return null; }
   finally { clearTimeout(timer); }

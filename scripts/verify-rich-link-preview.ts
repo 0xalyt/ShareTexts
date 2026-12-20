@@ -124,6 +124,45 @@ for (const url of ['https://example.com/?token=private', 'https://alice:password
 }
 assert.equal(browserRequests.length, 2, 'private links never leave the browser');
 
+// A five-second metadata response plus five-second artwork response must work;
+// neither may consume the other's bounded request window.
+for (const [metadataMs, artworkMs, hasArtwork] of [[5000, 5000, true], [9000, 0, false], [0, 9000, false]] as const) {
+  let now = 0;
+  let sequence = 0;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  const timedClient = { exports: {} as Record<string, any> };
+  runInNewContext(clientBundle.outputFiles[0].text, {
+    module: timedClient, exports: timedClient.exports, URL, AbortController,
+    window: { location: { hostname: 'sharetexts.example' } },
+    setTimeout: (run: () => void, delay: number) => {
+      const id = ++sequence;
+      timers.set(id, { at: now + delay, run });
+      return id;
+    },
+    clearTimeout: (id: number) => timers.delete(id),
+    FileReader: class {
+      result = 'data:image/png;base64,iVBORw0KGgo=';
+      onload?: () => void;
+      readAsDataURL() { this.onload?.(); }
+    },
+    fetch: async (_url: string, options: any) => {
+      now += JSON.parse(options.body).image ? artworkMs : metadataMs;
+      for (const [id, timer] of timers) {
+        if (timer.at <= now) { timers.delete(id); timer.run(); }
+      }
+      if (options.signal.aborted) throw new Error('Request timed out');
+      return {
+        status: 200,
+        json: async () => ({ image: 'https://cdn.example.com/cover.png' }),
+        blob: async () => ({ type: 'image/png', size: 68 }),
+      };
+    },
+  });
+  const result = await timedClient.exports.fetchLinkPreview('https://example.com/article');
+  assert.equal(Boolean(result?.image), hasArtwork, `${metadataMs}ms metadata / ${artworkMs}ms artwork: independent bounded requests`);
+  assert.equal(timers.size, 0, 'completed preview requests release their timers');
+}
+
 // Stub outbound networking only. Request validation, shared policy, rate and
 // concurrent-request limits, POST bodies, and response headers remain real.
 const handlerCode = await transform(readFileSync('server-preview-handler.ts', 'utf8'), { loader: 'ts', format: 'cjs' });
