@@ -88,6 +88,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return {
       roomId: stored?.roomId ?? null,
       secret: stored?.secret ?? null,
+      contentKeyPending: Boolean(stored?.roomId && !stored.secret),
       createdAt: stored?.createdAt,
       isCreator: stored?.isCreator ?? false,
       partnerConnected: false,
@@ -1015,20 +1016,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           }
         }
         pcmRef.current?.destroy();
+        if (!stored.secret) {
+          const cAt = typeof res.createdAt === 'number' ? res.createdAt : stored.createdAt;
+          const stay = !!(res as { stayConnected?: boolean }).stayConnected;
+          setSession(s => ({ ...s, roomId: stored.roomId, secret: '', contentKeyPending: true, createdAt: cAt, isCreator: false, partnerConnected: false, partnerConnecting: false, connectionType: 'waiting', stayConnected: stay }));
+          setIsRestoringSession(false); startSeatKeepalive();
+          if (peerManagerRef.current) peerManagerRef.current.destroy();
+          void import('./session/contentKeyBrokerage').then(m => { const unsub = m.onContentKeyReady(stored.roomId, realSecret => { unsub(); activatePendingKey(stored.roomId, realSecret, cAt, stay); }); }).catch(() => {});
+          return;
+        }
         pcmRef.current = new PeerConnectionManager(stored.roomId, stored.secret, id => roomRoster.canConnect(id));
         setPcm(pcmRef.current); // fan-out legs route through per-recipient links
-        setSession(s => ({
-          ...s,
-          roomId: stored.roomId,
-          secret: stored.secret,
-          createdAt: typeof res.createdAt === 'number' ? res.createdAt : stored.createdAt,
-          isCreator: stored.isCreator,
-          partnerConnected: false,
-          partnerConnecting: false,
-          connectionType: 'connecting',
-          // Server is the source of truth for the Stay Connected badge.
-          stayConnected: !!(res as { stayConnected?: boolean }).stayConnected
-        }));
+        setSession(s => ({ ...s, roomId: stored.roomId, secret: stored.secret, createdAt: typeof res.createdAt === 'number' ? res.createdAt : stored.createdAt, isCreator: stored.isCreator, partnerConnected: false, partnerConnecting: false, connectionType: 'connecting', stayConnected: !!(res as { stayConnected?: boolean }).stayConnected }));
         setIsRestoringSession(false);
         startSeatKeepalive();
         if (peerManagerRef.current) peerManagerRef.current.destroy();
@@ -1449,6 +1448,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return joined.success ? joined : { ...joined, reason: 'not_found' as const };
   };
 
+  const activatePendingKey = (rid: string, realSecret: string, cAt: number | undefined, stay: boolean) => {
+    if (sessionRef.current.roomId !== rid) return;
+    pcmRef.current?.destroy();
+    pcmRef.current = new PeerConnectionManager(rid, realSecret, id => roomRoster.canConnect(id));
+    setPcm(pcmRef.current);
+    saveStoredSession({ roomId: rid, secret: realSecret, isCreator: false, createdAt: cAt, stayConnected: stay, messages: sessionRef.current.messages });
+    sessionRef.current = { ...sessionRef.current, roomId: rid, secret: realSecret, contentKeyPending: false };
+    setSession(s => s.roomId === rid ? { ...s, secret: realSecret, contentKeyPending: false } : s);
+    if (peerManagerRef.current) peerManagerRef.current.destroy();
+    const live = roomRoster.otherEntries().filter(e => e.link !== 'offline');
+    if (live.length > 1) { void (async () => { for (const e of live) { roomRoster.setLink(e.id, 'connecting'); const pm = await ensureLinkFor(e.id).catch(() => null); if (pm) pm.initiateConnection(e.id); else roomRoster.setLink(e.id, 'none'); } })(); }
+    else { const gen = ++pmGenerationRef.current; const peerId = live[0]?.id; void createPeerManager(rid, realSecret, !!peerId).then(pm => { if (gen !== pmGenerationRef.current) { pm.destroy(); return; } peerManagerRef.current = pm; setupPeerManager(pm); if (peerId) pm.initiateConnection(peerId); }); }
+  };
+
   const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null, joinStayConnected = false, credRoute?: { pairingSeed: string | null; credentialVersion: 1 | 2; linkSecret?: string; contentKeyPending?: boolean }) => {
     abandonedRef.current = false;
     // Rejoining the SAME room (device dropped, re-entered the code): keep
@@ -1474,36 +1487,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setStaleRoom(null); // joining something new answers the offer
     connMachine.to('PAIRING');
     if (credRoute?.contentKeyPending && !secret) {
+      saveStoredSession({ roomId, secret: '', isCreator: false, createdAt, stayConnected: joinStayConnected, messages: keptMessages });
       setSession({ roomId, secret: '', pairingSeed: null, credentialVersion: 2, contentKeyPending: true, linkSecret: credRoute.linkSecret, createdAt, isCreator: false, partnerConnected: false, partnerConnecting: false, connectionType: 'waiting', messages: keptMessages, closedReason: null, deviceName: session.deviceName, partnerName: null, stayConnected: joinStayConnected, lastStayRoom: session.lastStayRoom });
       startSeatKeepalive();
       if (peerManagerRef.current) peerManagerRef.current.destroy();
-      void import('./session/contentKeyBrokerage').then(m => {
-        const unsub = m.onContentKeyReady(roomId, realSecret => { unsub(); if (sessionRef.current.roomId === roomId) setupJoiner(roomId, realSecret, createdAt, selfPidRef.current || myPid, null, joinStayConnected, { pairingSeed: null, credentialVersion: 2, linkSecret: credRoute.linkSecret, contentKeyPending: false }); });
-      }).catch(() => {});
+      void import('./session/contentKeyBrokerage').then(m => { const unsub = m.onContentKeyReady(roomId, realSecret => { unsub(); activatePendingKey(roomId, realSecret, createdAt, joinStayConnected); }); }).catch(() => {});
       return;
     }
     pcmRef.current = new PeerConnectionManager(roomId, secret, id => roomRoster.canConnect(id));
     setPcm(pcmRef.current); // fan-out legs route through per-recipient links
     saveStoredSession({ roomId, secret, isCreator: false, createdAt, stayConnected: joinStayConnected, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
-    setSession({
-      roomId,
-      secret,
-      pairingSeed: credRoute ? credRoute.pairingSeed : secret,
-      credentialVersion: credRoute ? credRoute.credentialVersion : 1,
-      contentKeyPending: false,
-      linkSecret: credRoute?.linkSecret,
-      createdAt,
-      isCreator: false,
-      partnerConnected: false,
-      partnerConnecting: false,
-      connectionType: 'waiting',
-      messages: keptMessages,
-      closedReason: null,
-      deviceName: session.deviceName,
-      partnerName: null,
-      stayConnected: joinStayConnected,
-      lastStayRoom: session.lastStayRoom
-    });
+    setSession({ roomId, secret, pairingSeed: credRoute ? credRoute.pairingSeed : secret, credentialVersion: credRoute ? credRoute.credentialVersion : 1, contentKeyPending: false, linkSecret: credRoute?.linkSecret, createdAt, isCreator: false, partnerConnected: false, partnerConnecting: false, connectionType: 'waiting', messages: keptMessages, closedReason: null, deviceName: session.deviceName, partnerName: null, stayConnected: joinStayConnected, lastStayRoom: session.lastStayRoom });
     startSeatKeepalive();
     if (peerManagerRef.current) peerManagerRef.current.destroy();
     const liveOthers = roomRoster.otherEntries().filter(e => e.link !== 'offline');
