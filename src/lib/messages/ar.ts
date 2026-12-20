@@ -100,7 +100,7 @@ const ar: Dict = {
   'film.to': "إلى أخرى.",
   'film.title': "فيلم ShareTexts التعريفي",
   'film.label': "صُمم للمشاركة.",
-  'film.summary': "يقترن ShareTexts برمز من ستة أرقام أو بلمسة على Nearby، ثم يرسل رابطًا وحزمة PDF وZIP وفيديو مباشرًا إلى حاسوبك المحمول.",
+  'film.summary': "يقترن ShareTexts برمز من ستة أرقام أو بلمسة على Nearby، ثم يرسل رابطًا وملف PDF وصورة بدقة 4K إلى حاسوبك المحمول.",
   'film.play': "تشغيل الفيلم",
   'film.pause': "إيقاف الفيلم مؤقتًا",
   'film.watch': "شاهد الفيلم",

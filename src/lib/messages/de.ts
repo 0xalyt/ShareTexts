@@ -100,7 +100,7 @@ const de: Dict = {
   'film.to': "zum anderen.",
   'film.title': "Der ShareTexts Produktfilm",
   'film.label': "Zum Teilen gemacht.",
-  'film.summary': "ShareTexts verbindet sich per sechsstelligem Code oder Tipp auf Nearby und sendet Link, PDF- und ZIP-Paket sowie laufendes Video direkt auf den Laptop.",
+  'film.summary': "ShareTexts verbindet sich per sechsstelligem Code oder Tipp auf Nearby und sendet Link, PDF und ein 4K-Foto direkt auf den Laptop.",
   'film.play': "Film abspielen",
   'film.pause': "Film pausieren",
   'film.watch': "Film ansehen",
