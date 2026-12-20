@@ -156,6 +156,9 @@ export class Lobby extends DurableObject<Env> {
     this.conns!.set(cid, { deviceId: null });
     await this.ctx.storage.put('conn:' + cid, { deviceId: null } satisfies LobbyConnMeta);
     await this.ensureAlarm();
+    // Hidden observers do not announce: give only this joining socket the
+    // current list, without publishing it or waiting for a peer's keepalive.
+    this.sendTo(cid, { type: 'event', event: 'presence_list', payload: { devices: await this.currentList() } });
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -315,10 +318,13 @@ export class Lobby extends DurableObject<Env> {
     // Pool cap — a pairing lobby, not a directory.
     if (!oldEntry) {
       const entries = await this.ctx.storage.list<LobbyEntry>({ prefix: 'dev:' });
-      if (entries.size >= PRESENCE_MAX_DEVICES) {
+      if (entries.size >= PRESENCE_MAX_DEVICES && !conns.get(cid)?.deviceId) {
         return this.ackErr(cid, id, 'LOBBY_FULL', 'Too many devices nearby right now.');
       }
     }
+
+    const previousId = conns.get(cid)?.deviceId;
+    if (previousId && previousId !== deviceId) await this.removeDevice(previousId);
 
     const token = await this.tokenFor(deviceId);
     await this.ctx.storage.put('dev:' + deviceId, { cid, name, token, announcedAt: now, kind: sanitizeKind(payload?.kind), browser: sanitizeBrowser(payload?.browser), model: sanitizeModel(payload?.model), trust: sanitizeTrustAnnouncement(payload?.trust) } satisfies LobbyEntry);

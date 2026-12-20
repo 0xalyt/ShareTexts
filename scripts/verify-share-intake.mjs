@@ -77,7 +77,7 @@ async function waitForDraft(page, roomId, predicate, message) {
 }
 
 const cases = {
-  async retry(page, context) {
+  async retry(page, context, handoff = '?') {
     await context.addInitScript(() => {
       const send = WebSocket.prototype.send;
       let rejectNext = true;
@@ -92,8 +92,9 @@ const cases = {
       };
     });
     const id = await seed(page);
-    await gotoPage(page, `${BASE}/?share_id=${id}`);
+    await gotoPage(page, `${BASE}/${handoff}share_id=${id}`);
     await page.getByTestId('create-retry').waitFor({ timeout: 25000 });
+    assert.equal(new URL(page.url()).hash + new URL(page.url()).search, '', 'the consumed handoff is removed from the URL');
     assert.deepEqual(await page.evaluate(() => ({ files: window.__stHomeDropFiles?.length, text: window.__stPendingIntentText })), { files: 1, text: 'shared text' });
     await page.getByTestId('create-retry').click();
     await page.getByTestId('pairing-code').waitFor({ timeout: 25000 });
@@ -101,6 +102,7 @@ const cases = {
     await page.getByTestId('task-back').click();
     assert.equal(await page.evaluate(() => window.__stHomeDropFiles), undefined, 'Cancel still discards the handoff');
   },
+  async fragment(page, context) { await cases.retry(page, context, '#'); },
   async expired(page, context, linked = false) {
     // Make Cache Storage win the race: a slow restoration verdict must not
     // strand a share that was already staged beside the old credentials.
