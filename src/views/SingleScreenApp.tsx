@@ -953,7 +953,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Parks the dropped files/text on window, then creates the room so ChatView
   // picks them up on mount (see __stHomeDropFiles / __stPendingIntentText).
   const homeDropState = useWindowDrop({
-    enabled: panelMode === 'idle',
+    enabled:
+      panelMode === 'idle'
+      && !spaceSheet
+      && !nearbySheet
+      && !hopSheet
+      && !showSaved
+      && !showSettings
+      && !showMore
+      && !showQRScan
+      && !cmdOpen,
     acceptFiles: true,
     acceptText: true,
     onDrop: ({ files, text }) => {
