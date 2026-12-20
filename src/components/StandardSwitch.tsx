@@ -19,7 +19,7 @@ import { useMotionPreference } from '../lib/useMotionPreference';
  *   keyboard (Enter/Space)       → toggle; role=switch + aria-checked
  *
  * The visible pill stays 56×26; an invisible padded wrapper keeps the
- * touch target comfortable (70×40) without changing the visual size.
+ * touch target comfortable (74×44) without changing the visual size.
  *
  * ON is success green in BOTH themes (DESIGN.md §17 — the owner's decision:
  * a switch that is on says "on", in the one colour this product already uses
@@ -90,9 +90,10 @@ export function StandardSwitch({
     return () => controls.stop();
   }, [checked, x, reducedMotion]);
 
-  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+  const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (disabled) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    x.stop(); // A new gesture takes over from an unfinished settle immediately.
     draggingRef.current = true;
     movedRef.current = false;
     startXRef.current = e.clientX;
@@ -100,7 +101,7 @@ export function StandardSwitch({
     e.currentTarget.setPointerCapture?.(e.pointerId);
   };
 
-  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!draggingRef.current) return;
     const dx = e.clientX - startXRef.current;
     if (Math.abs(dx) > 3) movedRef.current = true;
@@ -118,25 +119,31 @@ export function StandardSwitch({
   };
 
   const toggle = () => { if (!disabled) onChange(!checked); };
+  const cancel = () => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    // A vertical scroll cancels the pointer. It must never change a setting.
+    movedRef.current = true;
+    if (reducedMotion) x.set(checked ? X_ON : 0);
+    else animateWhenReady(x, checked ? X_ON : 0, SPRING);
+  };
 
   return (
-    <div
+    <button
+      type="button"
       role="switch"
       aria-checked={checked}
       aria-label={ariaLabel}
-      aria-disabled={disabled || undefined}
+      disabled={disabled}
       data-testid={testId}
-      tabIndex={disabled ? -1 : 0}
-      onClick={() => { if (!movedRef.current) toggle(); movedRef.current = false; }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
-      }}
+      data-no-press
+      onClick={(e) => { if (e.detail === 0 || !movedRef.current) toggle(); movedRef.current = false; }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={settle}
-      onPointerCancel={settle}
-      onLostPointerCapture={settle}
-      className={cn('inline-flex items-center justify-center', disabled && 'opacity-50 pointer-events-none', className)}
+      onPointerCancel={cancel}
+      onLostPointerCapture={cancel}
+      className={cn('inline-flex items-center justify-center', disabled && 'opacity-50 cursor-default', className)}
       style={{
         // Invisible comfort padding around the fixed 56×26 pill — hit
         // target 74×44 without enlarging the silhouette. The negative margin
@@ -201,6 +208,6 @@ export function StandardSwitch({
           {checked && <Check size={13} strokeWidth={2} style={{ color: GREEN_ON }} />}
         </m.div>
       </m.div>
-    </div>
+    </button>
   );
 }

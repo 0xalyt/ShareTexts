@@ -190,11 +190,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const [showAttachmentMenu, setShowAttachmentMenu] = useState(false);
   const [showConnectionDetails, setShowConnectionDetails] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  // Phone shares can be rejected while this restored room is already open.
-  // Reuse the visible composer's alert rather than an off-screen home alert.
-  useEffect(() => {
-    if (intakeError) setErrorMsg(intakeError);
-  }, [intakeError]);
   // Message selection (bencho selection-list): long-press a bubble to enter,
   // tap to toggle, floating bar copies or exits. Long-press keeps the copy
   // button free; a fresh selection always starts with the pressed message.
@@ -496,6 +491,11 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     setComposerTouched(false);
     setShowAttachmentMenu(false);
   }, [activeDeviceId]);
+  // Phone shares can be rejected while this restored room is already open.
+  // Reuse the visible composer's alert rather than an off-screen home alert.
+  useEffect(() => {
+    if (intakeError) setErrorMsg(intakeError);
+  }, [intakeError]);
   const lastOwnId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].sender === 'me') return messages[i].id;

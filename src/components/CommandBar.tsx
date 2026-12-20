@@ -14,7 +14,7 @@ import {
   RefreshCw, LogOut, Smartphone,
   Sun, Moon, FileText,
   Info, Clock, Keyboard, Paperclip, Bookmark,
-  MessageSquare, Zap,
+  MessageSquare, Zap, Settings,
 } from 'lucide-react';
 import { Gauge, Activity, Languages } from 'lucide-react';
 import { IconButton3D } from './IconButton3D';
@@ -72,6 +72,7 @@ export interface CommandBarProps {
   onEditDeviceName?: () => void;
   /** Personal/discovery surfaces are owned by the root screen; expose them
    *  through the same explicit callback contract as Spaces. */
+  onSettings?: () => void;
   onSaved?: () => void;
   onDevices?: () => void;
   onNearby?: () => void;
@@ -80,7 +81,7 @@ export interface CommandBarProps {
   composerAvailable?: boolean;
 }
 
-export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
+export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSettings, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
   const { t, lang, setLang } = useI18n();
   const { session, roomConnection, createSession, requestReconnect, abandonSession, retryText, retryTransfer } = useSession();
   const { rooms, hasMultiple, selectRoom } = useRoomList();
@@ -102,6 +103,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   const panelRef = useRef<HTMLDivElement>(null);
   // This frequent keyboard surface opens and closes without choreography.
   const prevFocusRef = useRef<HTMLElement | null>(null);
+  const pointerRef = useRef<{ x: number; y: number } | null>(null);
   const inRoom = !!session.roomId;
 
   // Command availability follows the canonical projection: temporary absence
@@ -121,6 +123,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       prevFocusRef.current = document.activeElement as HTMLElement;
       setQuery('');
       setIndex(0);
+      pointerRef.current = null;
       setSubOpen(false);
       setStatsOpen(false);
       setDiagOpen(false);
@@ -396,6 +399,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         opensSub: true,
         run: () => setDiagOpen(true),
       },
+      ...(onSettings ? [{
+        id: 'settings', label: t('settings.title'), group: t('command.group.settings'),
+        icon: <Settings className="w-4 h-4" />, keywords: 'preferences options theme language device name',
+        run: onSettings,
+      }] : []),
       {
         id: 'shortcuts', label: t('command.shortcuts'), group: t('command.group.settings'),
         icon: <Keyboard className="w-4 h-4" />, keywords: 'keyboard shortcuts keys hotkeys enter escape arrows help',
@@ -404,7 +412,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       },
     );
     return list;
-  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, abandonSession, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSaved, onDevices, onNearby, composerAvailable]);
+  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, abandonSession, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSettings, onSaved, onDevices, onNearby, composerAvailable]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -412,21 +420,27 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     return commands.filter(c => fuzzy(q, `${c.label} ${c.keywords ?? ''} ${c.group}`));
   }, [commands, query]);
 
-  // A new query is a new result list: keyboard activation starts at its first
-  // row instead of inheriting a position from the words the user just erased.
-  useEffect(() => { setIndex(0); }, [query]);
-  // Keep the selection inside bounds as the filter narrows.
-  useEffect(() => { setIndex(i => Math.min(i, Math.max(0, filtered.length - 1))); }, [filtered.length]);
+  // Group ordering for display; keyboard selection uses this exact painted order.
+  const groups = useMemo(() => {
+    const map = new Map<string, Cmd[]>();
+    for (const c of filtered) {
+      const arr = map.get(c.group) ?? [];
+      arr.push(c);
+      map.set(c.group, arr);
+    }
+    return [...map.entries()];
+  }, [filtered]);
+  const results = useMemo(() => groups.flatMap(([, cmds]) => cmds), [groups]);
 
-  // The active descendant must stay visible while arrowing through a list
-  // long enough to scroll — highlight without visibility is a keyboard-only
-  // dead end.
+  useEffect(() => { setIndex(0); }, [query]);
+  useEffect(() => { setIndex(i => Math.min(i, Math.max(0, results.length - 1))); }, [results.length]);
+
   useEffect(() => {
     if (!open) return;
-    const active = filtered[index];
+    const active = results[index];
     if (!active) return;
     document.getElementById(`commandbar-option-${active.id}`)?.scrollIntoView({ block: 'nearest' });
-  }, [open, filtered, index]);
+  }, [open, results, index]);
 
   // Edge-aware fades for the two list views (language menu + command list):
   // armed only while the view can actually scroll, never mid-list.
@@ -454,9 +468,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); setShortcutsOpen(false); }
       return; // submenu owns the keys while open
     }
-    if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % Math.max(1, filtered.length)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, filtered.length)) % Math.max(1, filtered.length)); }
-    else if (e.key === 'Enter') { e.preventDefault(); const cmd = filtered[index]; if (cmd) runCmd(cmd); }
+    if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % Math.max(1, results.length)); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, results.length)) % Math.max(1, results.length)); }
+    else if (e.key === 'Home') { e.preventDefault(); setIndex(0); }
+    else if (e.key === 'End') { e.preventDefault(); setIndex(Math.max(0, results.length - 1)); }
+    else if (e.key === 'Enter') { e.preventDefault(); const cmd = results[index]; if (cmd) runCmd(cmd); }
   };
 
   // Tab never leaves the open palette for the covered page: it wraps from
@@ -486,17 +502,6 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       first.focus();
     }
   };
-
-  // Group ordering for display.
-  const groups = useMemo(() => {
-    const map = new Map<string, Cmd[]>();
-    for (const c of filtered) {
-      const arr = map.get(c.group) ?? [];
-      arr.push(c);
-      map.set(c.group, arr);
-    }
-    return [...map.entries()];
-  }, [filtered]);
 
   // Flat index space for arrow keys across groups.
   let flatIdx = -1;
@@ -547,7 +552,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                     aria-haspopup="listbox"
                     aria-expanded="true"
                     aria-controls="commandbar-list"
-                    aria-activedescendant={filtered[index] ? `commandbar-option-${filtered[index].id}` : undefined}
+                    aria-activedescendant={results[index] ? `commandbar-option-${results[index].id}` : undefined}
                     className="w-full bg-transparent py-4 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted dark:placeholder:text-white/65 outline-none"
                   />
                   <kbd className="shrink-0 px-1.5 py-0.5 rounded-[8px] border border-black/[0.08] dark:border-white/[0.09] text-[12px] font-medium text-apple-ink-muted dark:text-white/65">Esc</kbd>
@@ -572,8 +577,12 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
                             // aria-activedescendant. Pointer activation still
                             // works with the option outside the tab order.
                             tabIndex={-1}
-                            onMouseEnter={() => setIndex(filtered.indexOf(cmd))}
-                            onMouseMove={() => setIndex(filtered.indexOf(cmd))}
+                            onPointerMove={(e) => {
+                              if (e.pointerType === 'touch') return;
+                              const last = pointerRef.current;
+                              pointerRef.current = { x: e.clientX, y: e.clientY };
+                              if (!last || last.x !== e.clientX || last.y !== e.clientY) setIndex(results.indexOf(cmd));
+                            }}
                             onClick={() => runCmd(cmd)}
                             className={cn(
                               'w-full flex items-center gap-3 px-3 py-2.5 rounded-[12px] text-[16px] text-left transition-colors duration-100',

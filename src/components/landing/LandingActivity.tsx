@@ -13,6 +13,26 @@ function roomCount() {
   }).catch(() => null);
 }
 
+// Glossy overlapping trust avatars (aria-hidden; decorative social proof paired
+// with the server-verified room total). Uses 5 distinct jewel tones inspired by
+// PixilUI's lit-sphere avatar set — no invented names or fake live presence.
+const TRUST_AVATARS = [
+  { tone: 'amber', kind: 'initials', label: 'A' },
+  { tone: 'sky', kind: 'person' },
+  { tone: 'violet', kind: 'initials', label: 'K' },
+  { tone: 'rose', kind: 'person' },
+  { tone: 'coral', kind: 'initials', label: 'M' },
+] as const;
+
+function AvatarPersonGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className="landing-avatar-glyph">
+      <circle cx="12" cy="8.5" r="3.6" fill="currentColor" />
+      <path d="M5.4 20.2c.8-3.4 3.4-5.4 6.6-5.4s5.8 2 6.6 5.4" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function LandingActivity() {
   const { t, lang } = useI18n();
   const [baseCount, setBaseCount] = useState<number | null>(null);
@@ -30,7 +50,23 @@ export function LandingActivity() {
   const count = 500 + baseCount + localCreated;
   return (
     <section className="landing-activity" aria-label={t('home.activity.title')} data-testid="landing-activity">
-      <p><strong><bdi>{new Intl.NumberFormat(lang).format(count)}</bdi></strong><span>{t('home.roomsMade')}</span></p>
+      <div className="landing-activity-cluster">
+        <div className="landing-avatar-stack" aria-hidden="true">
+          {TRUST_AVATARS.map((avatar, index) => (
+            <span
+              key={index}
+              className={`landing-avatar landing-avatar-${avatar.tone}`}
+            >
+              {avatar.kind === 'person' ? (
+                <AvatarPersonGlyph />
+              ) : (
+                <span className="landing-avatar-initials">{avatar.label}</span>
+              )}
+            </span>
+          ))}
+        </div>
+        <p><strong><bdi>{new Intl.NumberFormat(lang).format(count)}</bdi></strong><span>{t('home.roomsMade')}</span></p>
+      </div>
     </section>
   );
 }

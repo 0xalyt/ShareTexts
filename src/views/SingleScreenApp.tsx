@@ -19,6 +19,7 @@ import { pairingSeedFor } from '../types';
 import { shareLinkUrl, qrLinkUrl } from '../lib/session/urlFragment';
 import { useSession } from '../lib/SessionContext';
 import { copyText } from '../lib/clipboard';
+import { canSystemShare, trySystemShare } from '../lib/systemShare';
 import { useLandingInvitation } from '../lib/useLandingInvitation';
 import { expectsPresenceVisibleOnLanding } from '../lib/nearbyVisibility';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
@@ -266,7 +267,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
     const fragment = new URLSearchParams(window.location.hash.slice(1));
-    return { id: fragment.get('share_id') ?? q.get('share_id'), error: fragment.has('share_error') || q.has('share_error') };
+    const err = fragment.get('share_error') ?? q.get('share_error');
+    return { id: fragment.get('share_id') ?? q.get('share_id'), error: fragment.has('share_error') || q.has('share_error'), limit: err === 'limit' };
   });
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -387,7 +389,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     const alive = recent.filter(r => nowTick < r.expiresAt);
     if (alive.length !== recent.length) setRecent(alive);
   }, [nowTick, recent]);
-  const [createError, setCreateError] = useState<{ text: string; icon: 'offline' | 'server' | 'time' | 'info' } | null>(null);
+  const [createError, setCreateError] = useState<{ text: string; icon: 'offline' | 'server' | 'time' | 'info'; retry?: false } | null>(null);
   const [showQROverlay, setShowQROverlay] = useState(false);
   const reduceMotion = useReducedMotion();
   const [showQRScan, setShowQRScan] = useState(false);
@@ -1169,19 +1171,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     sharedArrivalStarted.current = true;
     const intakeAttempt = createAbortRef.current;
     if (sharedArrival.error) {
-      window.history.replaceState(null, '', window.location.pathname);
-      setCreateError({ text: t('shareTarget.failed'), icon: 'info' });
+      const url = new URL(window.location.href);
+      url.searchParams.delete('share_id'); url.searchParams.delete('share_error');
+      window.history.replaceState(window.history.state, '', url);
+      setCreateError({ text: t(sharedArrival.limit ? 'shareTarget.limit' : 'shareTarget.failed'), icon: 'info', retry: false });
       return;
     }
-    void import('../lib/shareTarget').then(m => m.intakeShare(
-      sharedArrival.id!, () => intakeAttempt === createAbortRef.current,
-    )).then(staged => {
-      // Staging, never auto-sending: the user still chooses the recipient
-      // and presses Send, exactly as with a file dropped on the landing.
-      // A restored room owns its history and received files. Reuse it rather
-      // than silently replacing it just because the phone opened a share.
+    void import('../lib/shareTarget').then(m => m.intakeShare(sharedArrival.id!, () => intakeAttempt === createAbortRef.current)).then(staged => {
       if (staged && !session.roomId && !loadStoredSession()?.roomId) void handleSend();
-    }).catch(() => setCreateError({ text: t('shareTarget.failed'), icon: 'info' }));
+    }).catch(() => setCreateError({ text: t('shareTarget.failed'), icon: 'info', retry: false }));
   }, [sharedArrival, handleSend, session.roomId, isRestoringSession, t]);
 
   // Body-level paste is a shortcut, never a clipboard read on page load.
@@ -1214,20 +1212,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     joinAbortRef.current++;
     discardComposerIntent();
     if (homeDropTimer.current) clearTimeout(homeDropTimer.current);
-    // Release the creation latch with the attempt. createSession() can still
-    // be in flight when the user cancels; the attempt's own `finally` only
-    // runs when that promise settles, so until then the NEXT Send was
-    // swallowed by the `creatingRef` guard — tap Send after Back and nothing
-    // happened (caught by verify-nav: Send → Back → Send). The abandoned
-    // attempt still closes its own room when it resolves (thisAttempt check).
     creatingRef.current = false;
     const pending = window as Window & { __stHomeDropFiles?: File[]; __stPendingIntentText?: string };
-    delete pending.__stHomeDropFiles;
-    delete pending.__stPendingIntentText;
+    delete pending.__stHomeDropFiles; delete pending.__stPendingIntentText;
     clearAcceptBeat();
-    if (panelMode === 'sending' || panelMode === 'receiving' || panelMode === 'connecting') {
-      restoreTaskOpenerRef.current = taskOpenerRef.current;
-    }
+    if (panelMode === 'sending' || panelMode === 'receiving' || panelMode === 'connecting') restoreTaskOpenerRef.current = taskOpenerRef.current;
     setPanelMode('idle'); abandonSession(); setCreateError(null); setIsCreating(false); setJoinError(null); setIsJoining(false);
   }, [panelMode, abandonSession, clearAcceptBeat]);
   // Dismiss the connecting overlay. The creator goes back to their pairing
@@ -1337,7 +1326,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       if (/^\d{6}$/.test(text.trim())) { setShowQRScan(false); handleCodeComplete(text.trim(), 'qr'); }
     }
   }, [handleCodeComplete]);
-  const shareLink = async () => { if (navigator.share) { try { await navigator.share({ title: 'ShareTexts', url: shareUrl }); return; } catch {} } await copyLink(); };
+  const shareLink = async () => {
+    if (!shareUrl) return;
+    setCopiedLink(false);
+    if (!await trySystemShare({ title: 'ShareTexts', url: shareUrl })) await copyLink();
+  };
 
   /* ---------------------------------------------------------------- */
   /*  LEFT / TOP PANEL                                                */
@@ -1864,7 +1857,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   className="mt-4"
                   tone="danger"
                   icon={createError.icon}
-                  action={{ label: t('home.retry'), onClick: handleSend, testId: 'create-retry' }}
+                  action={createError.retry === false ? undefined : { label: t('home.retry'), onClick: handleSend, testId: 'create-retry' }}
                 >
                   {createError.text}
                 </SystemAlert>
@@ -1918,12 +1911,14 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   error={createError}
                   partnerConnecting={session.partnerConnecting}
                   onRefreshCode={refreshCode}
-                  onRetry={handleSend}
+                  onRetry={createError?.retry === false ? undefined : handleSend}
                   onNewCode={handleSend}
                   onCopyCode={copyCode}
                   shareUrl={shareUrl}
                   onShareLink={shareLink}
                   onRotateLink={session.isCreator && session.credentialVersion === 2 ? rotateLink : undefined}
+                  canShareLink={!!shareUrl && canSystemShare({ title: 'ShareTexts', url: shareUrl })}
+                  copiedLink={copiedLink}
                 />
             </m.div>
             </Suspense>
@@ -2522,12 +2517,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       <Suspense fallback={null}>
         <CommandBar
           open={cmdOpen}
-          onOpenChange={(open) => {
-            if (open) openCommandBar();
-            else setCmdOpen(false);
-          }}
+          onOpenChange={(open) => { if (open) openCommandBar(); else setCmdOpen(false); }}
           onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
+          onSettings={() => { setCmdOpen(false); setSettingsEditName(false); setShowSettings(true); }}
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
           onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
@@ -2758,7 +2751,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               undifferentiated stack of eight. The split needs no words, so
               it survives every one of the nine locales unchanged. */}
           <ListRow title={t('nav.saved')} leading={<Bookmark className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => { setShowMore(false); openSaved(moreTriggerRef.current); }} testId="more-saved" />
-          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={openCommandBar} testId="more-search" />
+          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={() => { setShowMore(false); requestAnimationFrame(() => { moreTriggerRef.current?.focus({ preventScroll: true }); openCommandBar(); }); }} testId="more-search" />
           {/* aria-current marks where you already are, so the menu answers
               "which page is this?" without a visual badge. */}
           <ListRow title={t('nav.docs')} href="/docs" current={here === '/docs'} leading={<BookOpen className="h-4 w-4" strokeWidth={1.6} aria-hidden />} />
