@@ -955,11 +955,13 @@ export class Room extends DurableObject<Env> {
     const r = this.room;
     let unregistered = true;
     if (r) {
-      // Mark terminal and clear room state before awaiting Registry revocation
-      // so concurrent refresh_code / resume_room calls cannot resurrect the
-      // room or re-register its revoked secret while unregister is in flight.
+      // Mark terminal, persist the revocation backstop, and delete room state
+      // before awaiting Registry revocation so concurrent refresh_code /
+      // resume_room calls cannot resurrect the room and an isolate restart
+      // mid-close still retries /unregister from the armed alarm.
       r.state = reason === 'idle_timeout' ? 'EXPIRED' : 'CLOSING';
       this.room = null;
+      await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
       await this.ctx.storage.delete('room');
       log('room terminal', r.roomId.slice(0, 8), r.state);
       await this.metric('rooms.closed:' + reason);
@@ -981,6 +983,8 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     if (r && !unregistered) {
       await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+    } else {
+      await this.ctx.storage.deleteAlarm();
     }
     this.room = null;
   }
@@ -1235,11 +1239,14 @@ export class Room extends DurableObject<Env> {
       else {
         r.state = 'EXPIRED';
         this.room = null;
+        await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
         await this.ctx.storage.delete('room');
         const unregistered = await this.unregisterFromRegistry(r.roomId, r.secret, r.createdAt);
         await this.ctx.storage.deleteAll();
         if (!unregistered) {
           await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+        } else {
+          await this.ctx.storage.deleteAlarm();
         }
       }
       this.room = null;
