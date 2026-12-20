@@ -1666,13 +1666,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             )}
                           </span>
                         </div>
-                        <div className="mt-3.5 grid grid-cols-2 gap-2 sm:flex sm:items-center">
+                        <div className="mt-3.5 flex flex-wrap items-center gap-2">
                           <TactileButton
                             variant="primary"
                             size="md"
                             data-testid="stale-resume"
                             onClick={handleStaleResume}
-                            className="w-full sm:w-auto"
+                            className="flex-1 sm:flex-none"
                           >
                             {t('stale.resume')}
                           </TactileButton>
@@ -1681,7 +1681,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             size="md"
                             data-testid="stale-start-new"
                             onClick={handleStaleStartNew}
-                            className="w-full sm:w-auto"
+                            className="flex-1 sm:flex-none"
                           >
                             {t('stale.startNew')}
                           </TactileButton>
