@@ -43,10 +43,18 @@ export function LandingBelowFold({
           </div>
         </div>
       </section>
-      <ThreeThings />
-      <DeviceCompanies />
-      <BrowserCompatibility />
-      <LandingFaq />
+      <div className="st-cv-auto">
+        <ThreeThings />
+      </div>
+      <div className="st-cv-auto">
+        <DeviceCompanies />
+      </div>
+      <div className="st-cv-auto">
+        <BrowserCompatibility />
+      </div>
+      <div className="st-cv-auto">
+        <LandingFaq />
+      </div>
     </>
   );
 }

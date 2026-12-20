@@ -29,7 +29,7 @@ if (process.argv.includes('--restart')) {
       if (error.code !== 'ESRCH') throw error;
     }
   }
-  for (let i = 0; i < 30 && await health(); i++) await delay(1000);
+  for (let i = 0; i < 200 && await health(); i++) await delay(150);
   if (await health()) throw new Error('Previous CI Worker did not stop');
   // Health dying is not the process dying: a SIGTERMed worker goes on
   // flushing sqlite WAL for seconds after it stops answering. Spawning the
@@ -41,7 +41,7 @@ if (process.argv.includes('--restart')) {
       try { process.kill(pid, 0); return true; }
       catch { return false; }
     };
-    for (let i = 0; i < 30 && alive(); i++) await delay(500);
+    for (let i = 0; i < 100 && alive(); i++) await delay(150);
     if (alive()) throw new Error('Previous CI Worker process did not exit');
   }
 }
@@ -83,12 +83,12 @@ child.unref();
 // Cold miniflare under parallel shard load can take over a minute to answer
 // the first health probe — every shard boots its own worker at the same
 // moment and they compile the workerd bundle concurrently.
-for (let i = 0; i < 150; i++) {
+for (let i = 0; i < 600; i++) {
   if (await health()) {
     console.log(`PASS local signaling Worker ready on http://localhost:${PORT}`);
     process.exit(0);
   }
-  await delay(1000);
+  await delay(250);
 }
 console.error(readFileSync('audit/worker.log', 'utf8'));
 throw new Error('Local signaling Worker failed readiness');

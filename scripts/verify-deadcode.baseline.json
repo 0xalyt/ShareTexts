@@ -15,7 +15,7 @@
   ],
   "counts": {
     "files": 170,
-    "exports": 288,
+    "exports": 285,
     "types": 45,
     "duplicates": 36
   },
@@ -321,9 +321,6 @@
       ],
       "src/components/HeroTransferScene.tsx": [
         "HeroMockupScene"
-      ],
-      "src/components/InstallNudge.tsx": [
-        "default"
       ],
       "src/components/IntentField.tsx": [
         "default"

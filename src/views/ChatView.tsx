@@ -27,7 +27,8 @@ import {
 } from 'lucide-react';
 import { ClipboardPaste } from 'lucide-react';
 import { StagedAttachmentStrip } from '../components/composer/StagedAttachmentStrip';
-import { isInternalDragActive, onDragSessionReset } from '../lib/dragOut';
+import { useWindowDrop } from '../lib/useWindowDrop';
+import { GlobalDropOverlay } from '../components/GlobalDropOverlay';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { DisconnectGlyph } from '../components/TransferIcons';
 import { IconButton3D } from '../components/IconButton3D';
@@ -263,8 +264,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
     window.addEventListener('sharetexts:announce', onAnnounce);
     return () => window.removeEventListener('sharetexts:announce', onAnnounce);
   }, []);
-  const [dragOver, setDragOver] = useState(false);
-  const dragDepth = useRef(0);
+
   // Composer teaching: once the user has interacted with the composer in any
   // way (typed, pasted, dropped, attached), the hint row never returns.
   const [composerTouched, setComposerTouched] = useState(false);
@@ -1045,79 +1045,37 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       try { ta.setSelectionRange(pos, pos); } catch { /* detached */ }
     });
   };
-  // Drag & drop: classify the first dropped file and stage it like the menu.
-  // Text drags count too: dragging a selected snippet, a link, or a whole
-  // browser tab is "drop anything" — the composer takes it like a paste.
-  // Same-window drags (dragging a shared item OUT of ShareTexts to another app
-  // or window) are ignored so the room never hijacks its own drag or leaves
-  // the drop veil stuck open.
-  useEffect(() => onDragSessionReset(() => {
-    dragDepth.current = 0;
-    setDragOver(false);
-  }), []);
-  const dragHasText = (e: React.DragEvent) => {
-    const types = e.dataTransfer?.types;
-    if (!types) return false;
-    return types.includes('text/plain') || types.includes('text/uri-list');
-  };
-  const handleDrop = (e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    e.preventDefault();
-    dragDepth.current = 0;
-    setDragOver(false);
-    const dt = e.dataTransfer;
-    const files = dt?.files;
-    if (files && files.length > 0) {
-      const first = files[0];
-      const type = first.type.startsWith('image/')
-        ? 'image'
-        : first.type.startsWith('video/')
-          ? 'video'
-          : first.type.startsWith('audio/')
-            ? 'audio'
-            : 'file';
-      addFiles(files, type);
-      return;
-    }
-    // No files — dropped TEXT or a dragged link: land it in the composer so
-    // the user can edit before sending. A dragged link/tab arrives as
-    // text/uri-list (possibly with #-comment lines); text covers everything
-    // else. A bare URL pasted this way still gets the LINK card on send.
-    if (!dt) return;
-    const uri = dt.getData('text/uri-list').split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))[0] || '';
-    const text = dt.getData('text/plain').trim();
-    const dropped = uri || text;
-    if (!dropped) return;
-    const sep = inputText && !/\s$/.test(inputText) ? '\n' : '';
-    const next = inputText + sep + dropped;
-    setInputText(next);
-    requestAnimationFrame(() => {
-      textareaRef.current?.focus();
-      try { textareaRef.current?.setSelectionRange(next.length, next.length); } catch { /* detached */ }
-    });
-  };
-  // Single root-layer drop surface: covers header, thread, and composer
-  // without double-counting nested enter/leave pairs.
-  const handleRootDragEnter = (e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    if (!e.dataTransfer?.types.includes('Files') && !dragHasText(e)) return;
-    e.preventDefault();
-    dragDepth.current += 1;
-    setDragOver(true);
-  };
-  const handleRootDragOver = (e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    if (e.dataTransfer?.types.includes('Files') || dragHasText(e)) e.preventDefault();
-  };
-  const handleRootDragLeave = (e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-    dragDepth.current = 0;
-    setDragOver(false);
-  };
-  const handleRootDrop = (e: React.DragEvent) => {
-    handleDrop(e);
-  };
+  // Whole-screen drag & drop: release anywhere on the viewport (header,
+  // messages, composer, or desktop split left panel). Same-window drag-out is
+  // ignored inside useWindowDrop.
+  const roomDrop = useWindowDrop({
+    enabled: true,
+    acceptFiles: true,
+    acceptText: true,
+    onDrop: ({ files, text }) => {
+      if (files.length > 0) {
+        const first = files[0];
+        const type = first.type.startsWith('image/')
+          ? 'image'
+          : first.type.startsWith('video/')
+            ? 'video'
+            : first.type.startsWith('audio/')
+              ? 'audio'
+              : 'file';
+        addFiles(files, type);
+        return;
+      }
+      const dropped = text.trim();
+      if (!dropped) return;
+      const sep = inputText && !/\s$/.test(inputText) ? '\n' : '';
+      const next = inputText + sep + dropped;
+      setInputText(next);
+      requestAnimationFrame(() => {
+        textareaRef.current?.focus();
+        try { textareaRef.current?.setSelectionRange(next.length, next.length); } catch { /* detached */ }
+      });
+    },
+  });
   // The composer confirms contact, not delivery. Receipts and the file's
   // completion stamp own success; queueing locally must not earn a green tick.
   // Reconnect button feedback: true while the reconnect handshake is
@@ -1344,15 +1302,6 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
       data-app-state="connected"
       className={cn("st-room relative flex flex-col bg-apple-canvas dark:bg-night-950 font-sans", panelMode === "embedded" ? "h-full" : "h-dvh")}
       style={visibleBottom == null ? undefined : { maxHeight: `max(0px, calc(100% - max(0px, 100dvh - ${visibleBottom}px)))` }}
-      // The WHOLE room is the drop surface: header, messages, composer —
-      // release anywhere. The messages list keeps its own handlers too;
-      // the outer ones catch everything they miss (bubbling makes both
-      // fire for drops inside the list, so depth bookkeeping lives on a
-      // shared ref and stopPropagation keeps the two layers honest).
-      onDragEnter={handleRootDragEnter}
-      onDragOver={handleRootDragOver}
-      onDragLeave={handleRootDragLeave}
-      onDrop={handleRootDrop}
     >
       {/* Screen-reader live region — invisible, announced on state changes */}
       <div aria-live="polite" role="status" className="sr-only">{announcement}</div>
@@ -1831,17 +1780,12 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
             </m.div>
           )}
         </AnimatePresence>
-        {dragOver && (
-          <div className="absolute inset-0 z-20 m-2 rounded-[24px] border-2 border-dashed border-ember dark:border-azure-400 bg-interaction pointer-events-none flex items-center justify-center">
-            <div className="flex flex-col items-center gap-2 px-8 py-6 bg-white dark:bg-surface-dark rounded-[24px] border border-apple-divider dark:border-white/10">
-              <div className="w-12 h-12 rounded-full bg-interaction flex items-center justify-center">
-                <ArrowUp className="w-5 h-5 text-apple-ink dark:text-white" />
-              </div>
-              <span className="text-[16px] font-medium text-apple-ink dark:text-white">{t('chat.drop.title')}</span>
-              <span className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('chat.drop.subtitle')}</span>
-            </div>
-          </div>
-        )}
+        <GlobalDropOverlay
+          open={roomDrop.active}
+          title={t('chat.drop.title')}
+          subtitle={t('chat.drop.subtitle')}
+          itemCount={roomDrop.itemCount}
+        />
       </div>
       {/* Input Area — on phones the composer floats just above the bottom
           edge (breathing room + safe area) instead of gluing to it, where
