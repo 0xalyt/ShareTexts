@@ -917,13 +917,13 @@ export function HopSheet({
                   </span>
                 </div>
               )}
-              {entries.length === 0 ? (
+              {entries.length === 0 && (
                 <div className="flex h-full flex-col items-center justify-center px-2 py-6 text-center">
                   {!justLinked && <p className="text-[15px] font-medium text-apple-ink-muted dark:text-white/65">{t('hop.empty.title')}</p>}
                 </div>
-              ) : (
-                <ul className="flex flex-col gap-4" role="log" aria-live="polite" aria-relevant="additions">
-                  {entries.map((e) => {
+              )}
+              <ul className={cn('flex flex-col gap-4', entries.length === 0 && 'sr-only')} role="log" aria-live="polite" aria-relevant="additions">
+                {entries.map((e) => {
                     const mine = e.dir === 'out';
                     const failed = e.state === 'failed' || e.state === 'paused' || e.state === 'expired';
                     const inFlight = mine && (e.state === 'queued' || e.state === 'sending');
@@ -1021,8 +1021,7 @@ export function HopSheet({
                       </li>
                     );
                   })}
-                </ul>
-              )}
+              </ul>
               {askAutoCopy && (
                 <div className="mt-4 rounded-[16px] bg-apple-parchment p-4 dark:bg-white/[0.06]" data-testid="hop-autocopy-ask">
                   <p className="text-pretty text-[14px] font-medium text-apple-ink dark:text-white">{t('hop.autocopy.ask')}</p>
