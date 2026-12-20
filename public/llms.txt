@@ -39,3 +39,4 @@ Live transfers are end-to-end encrypted: the room key is created on the devices 
 ## Developer reference
 
 - [Push API](https://sharetexts.online/docs#api): send text or a small file into an active room. Use the room credentials on the signaling service that owns the room. An accepted request does not confirm delivery.
+- Link previews: Rooms, Hop, Spaces and Saved Items show metadata and proxied raster artwork only after Load link preview. Express and Vercel share POST /api/preview. Query-bearing, credential-bearing, local, sensitive-path and ShareTexts URLs are excluded; fragments are removed. Redirects are refused and previews are not cached. Static hosts without this endpoint can disable the control with LINK_PREVIEW_AVAILABLE=0 at build time.

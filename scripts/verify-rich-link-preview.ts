@@ -1,59 +1,69 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
-import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { runInNewContext } from 'node:vm';
 import { build, transform } from 'esbuild';
 import { pureLinkUrl } from '../src/lib/linkUrl';
-import { sharedLinkUrls } from '../src/lib/sharedLinkUrls';
+import { sharedLinkUrls } from '../src/lib/linkUrl';
+import { previewTarget } from '../src/lib/previewTarget';
 import { startTextDragOut } from '../src/lib/dragOut';
 
-// Exercise the real card event handler and drag payload without mounting UI.
+// Exercise the actual card handlers without UI setup.
 const cardCode = await transform(readFileSync('src/components/LinkCard.tsx', 'utf8'), { loader: 'tsx', format: 'cjs', jsx: 'transform' });
 const cardModule = { exports: {} as Record<string, any> };
 let cardState: unknown[] = [];
+let loaded = 0;
 runInNewContext(cardCode.code, {
   module: cardModule, exports: cardModule.exports, URL,
   require: (name: string) => name === 'react' ? {
     createElement: (type: any, props: any, ...children: any[]) => ({ type, props: { ...props, children } }),
-    useEffect: () => {}, useRef: () => ({ current: null }), useState: () => [cardState.shift() ?? null, () => {}],
+    useState: () => [cardState.shift() ?? null, () => {}],
   } : name.endsWith('/i18n') ? { useI18n: () => ({ t: (key: string) => key }) }
     : name.endsWith('/utils') ? { sanitizeUrl: pureLinkUrl }
-      : name.endsWith('/dragOut') ? { startTextDragOut } : {},
+      : name.endsWith('/dragOut') ? { startTextDragOut }
+        : name.endsWith('/linkPreview') ? { canPreviewLink: () => true, fetchLinkPreview: async () => { loaded++; return null; } } : {},
 });
 for (const disabled of [false, true]) {
-  const url = 'https://example.com/caption';
+  const url = 'https://example.com/caption#private';
   const payload = new Map<string, string>();
   let propagates = true;
   let cancelled = false;
-  cardState = [{ url, data: { url, title: 'Example', image: '/api/preview?image=1' } }, null];
+  cardState = [{ url, status: 'shown', data: { title: 'Example', image: 'data:image/png;base64,iVBORw0KGgo=' } }, null];
   const card = cardModule.exports.LinkCard({ url, disabled });
-  assert.equal(card.props.draggable, !disabled);
-  assert.equal(card.props.children[0].props.children[0].props.draggable, false, 'artwork cannot start an independent native image drag');
-  card.props.onDragStart({
+  const anchor = card.props.children[0];
+  assert.equal(anchor.props.draggable, !disabled);
+  assert.equal(anchor.props.href, disabled ? undefined : url, 'navigation keeps the original fragment');
+  assert.equal(anchor.props.children[0].props.children[0].props.draggable, false, 'artwork has no independent native image drag');
+  assert.equal(card.props.children[1] === false, disabled, 'selection mode exposes no preview action');
+  anchor.props.onDragStart({
     currentTarget: null,
     dataTransfer: { getData: (type: string) => payload.get(type) || '', setData: (type: string, value: string) => payload.set(type, value), clearData: () => payload.clear() },
     stopPropagation: () => { propagates = false; }, preventDefault: () => { cancelled = true; },
   });
-  // SavedRow's enclosing attachment handler would otherwise replace the URL.
   if (propagates) { payload.clear(); payload.set('Files', 'attachment'); }
-  assert.equal(payload.get('text/uri-list'), disabled ? undefined : url, 'caption link drag exports the URL, not the enclosing file');
+  assert.equal(payload.get('text/uri-list'), disabled ? undefined : url, 'a saved caption drag exports its link, not the attachment');
   assert.equal(payload.has('Files'), false);
-  assert.equal(cancelled, false, 'do not cancel after capture-phase tracking marks the drag active');
+  assert.equal(cancelled, false, 'do not cancel after capture-phase drag tracking');
 }
+cardState = [null, null];
+const idle = cardModule.exports.LinkCard({ url: 'https://example.com/article' });
+assert.equal(loaded, 0, 'rendering must never fetch metadata or artwork');
+await idle.props.children[1].props.onClick({ stopPropagation() {} });
+assert.equal(loaded, 1, 'only the explicit preview action starts a request');
+cardState = [{ url: 'https://example.com/old', status: 'shown', data: { title: 'Old title' } }, null];
+const edited = cardModule.exports.LinkCard({ url: 'https://example.com/new' });
+assert.equal(edited.props.children[1].props['aria-disabled'], false, 'a changed destination requires new consent');
 
-// A temporary metadata failure must not become a permanent offline-shell entry.
 const swListeners = new Map<string, (event: any) => void>();
 runInNewContext(readFileSync('public/sw.js', 'utf8'), {
   URL,
   self: { location: { origin: 'https://sharetexts.example' }, addEventListener: (name: string, listener: (event: any) => void) => swListeners.set(name, listener) },
-  caches: { match: async () => ({ unavailable: true }) },
+  caches: { match: async () => ({ stale: true }) },
 });
-for (const path of ['/api/preview?url=https://example.com/', '/api/preview?image=1&url=https://example.com/art.png']) {
+for (const method of ['GET', 'POST']) {
   let intercepted = false;
-  swListeners.get('fetch')!({ request: new Request(`https://sharetexts.example${path}`), respondWith: () => { intercepted = true; } });
-  assert.equal(intercepted, false, 'preview metadata and images obey HTTP expiry, not CacheStorage');
+  swListeners.get('fetch')!({ request: new Request('https://sharetexts.example/api/preview', { method }), respondWith: () => { intercepted = true; } });
+  assert.equal(intercepted, false, 'the service worker never persists preview responses');
 }
 
 for (const url of ['javascript:alert(1)', 'data:text/html,hello', 'vbscript:msgbox(1)']) {
@@ -74,162 +84,116 @@ assert.deepEqual(sharedLinkUrls('https://example.com/a_(b)'), ['https://example.
 assert.deepEqual(sharedLinkUrls('`https://example.com` and ```https://example.org``` javascript:alert(1)'), []);
 assert.deepEqual(sharedLinkUrls('https://a.com https://a.com https://b.com https://c.com https://d.com'), ['https://a.com/', 'https://b.com/', 'https://c.com/']);
 
-// Browser-side privacy: fragments can contain room/enrolment secrets. They
-// must never enter the preview request URL, even before the server strips them.
-const clientBundle = await build({ entryPoints: ['src/lib/linkPreview.ts'], external: ['./socket'], bundle: true, platform: 'node', format: 'cjs', write: false });
+
+// The real browser helper strips fragments, refuses private links, and POSTs artwork.
+const clientBundle = await build({ entryPoints: ['src/lib/linkPreview.ts'], bundle: true, platform: 'node', format: 'cjs', write: false, define: { 'import.meta.env.VITE_LINK_PREVIEW_AVAILABLE': 'true' } });
 const client = { exports: {} as Record<string, any> };
-const browserRequests: string[] = [];
+const browserRequests: { url: string; body: unknown }[] = [];
 runInNewContext(clientBundle.outputFiles[0].text, {
   module: client, exports: client.exports, URL, setTimeout, clearTimeout, AbortController,
-  require: () => ({ signalingHttpBase: () => '' }),
-  window: { location: { origin: 'https://sharetexts.example' } },
+  window: { location: { hostname: 'sharetexts.example' } },
+  FileReader: class {
+    result = 'data:image/png;base64,iVBORw0KGgo=';
+    onload?: () => void;
+    readAsDataURL() { this.onload?.(); }
+  },
   fetch: async (url: string, options: any) => {
-    browserRequests.push(url);
+    const body = JSON.parse(options.body);
+    browserRequests.push({ url, body });
+    assert.equal(options.method, 'POST');
     assert.equal(options.credentials, 'omit');
     assert.equal(options.referrerPolicy, 'no-referrer');
-    return { ok: true, headers: { get: () => 'application/json' }, json: async () => ({ url: 'https://example.com/', title: 'Example' }) };
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    return {
+      status: 200,
+      json: async () => ({ title: 'Example', image: 'https://cdn.example.com/cover.png' }),
+      blob: async () => ({ type: 'image/png', size: 68 }),
+    };
   },
 });
-const original = 'https://example.com/?article=1#private-enrolment-secret';
-const preview = await client.exports.fetchLinkPreview(original);
-assert.equal(preview.url, original, 'navigation keeps the original fragment');
-assert.equal(new URL(browserRequests[0], 'https://sharetexts.example').searchParams.get('url'), 'https://example.com/?article=1', 'preview request excludes the fragment');
-await client.exports.fetchLinkPreview('https://alice:password@example.com/');
-assert.equal(browserRequests.length, 1, 'credential-bearing URLs never reach the preview service');
+const preview = await client.exports.fetchLinkPreview('https://example.com/article#private-enrolment-secret');
+assert.equal(preview.title, 'Example');
+assert.match(preview.image, /^data:image\/png;base64,/);
+assert.deepEqual(browserRequests, [
+  { url: '/api/preview', body: { url: 'https://example.com/article' } },
+  { url: '/api/preview', body: { url: 'https://cdn.example.com/cover.png', image: true } },
+]);
+for (const url of ['https://example.com/?token=private', 'https://alice:password@example.com/', 'https://sharetexts.online/s/private', 'https://sharetexts.example/room/private', 'https://example.com/reset/private']) {
+  assert.equal(await client.exports.fetchLinkPreview(url), null);
+}
+assert.equal(browserRequests.length, 2, 'private links never leave the browser');
 
-// Stub only the external DNS/HTTP boundary. The handler, URL/range checks,
-// redirect loop, parser, stream limits, cache and response headers are real.
-const nativeRequire = createRequire(import.meta.url);
-const fixtures = new Map<string, { status?: number; type?: string; location?: string; chunks?: Buffer[] }>();
+// Stub outbound networking only. Request validation, shared policy, rate and
+// concurrent-request limits, POST bodies, and response headers remain real.
+const handlerCode = await transform(readFileSync('server-preview-handler.ts', 'utf8'), { loader: 'ts', format: 'cjs' });
+const handlerModule = { exports: {} as Record<string, any> };
 const calls: string[] = [];
-const dns: string[] = [];
-let pins = 0;
-const request = (url: URL, options: any, ready: (response: Readable) => void) => {
-  calls.push(url.href);
-  assert.equal(options.headers.Cookie, undefined);
-  assert.equal(options.headers.Authorization, undefined);
-  options.lookup(url.hostname, {}, (error: unknown, address: string, family: number) => {
-    assert.equal(error, null);
-    assert.equal(address, '93.184.215.14');
-    assert.equal(family, 4);
-    pins++;
-  });
-  const fixture = fixtures.get(url.href) ?? { type: 'text/html', chunks: [Buffer.from('<title>Fallback &amp; title</title>')] };
-  const outgoing = new EventEmitter() as EventEmitter & { end(): void };
-  outgoing.end = () => {
-    const incoming = Readable.from(fixture.chunks || []);
-    Object.assign(incoming, { statusCode: fixture.status || 200, headers: { 'content-type': fixture.type || 'text/html', location: fixture.location } });
-    queueMicrotask(() => ready(incoming));
-  };
-  return outgoing;
-};
-const bundled = await build({ entryPoints: ['src/lib/server/linkPreview.ts'], bundle: true, platform: 'node', format: 'cjs', write: false });
-const module = { exports: {} as Record<string, any> };
-runInNewContext(bundled.outputFiles[0].text, {
-  module, exports: module.exports, Buffer, URL, setTimeout, clearTimeout, AbortController, process: { env: {} },
-  require: (name: string) => name === 'node:dns/promises' ? { lookup: async (host: string) => {
-    dns.push(host);
-    if (host === 'timeout.example.com') return new Promise(() => {});
-    if (host === 'private.example.com') return [{ address: '127.0.0.1', family: 4 }];
-    if (host === 'mixed.example.com') return [{ address: '93.184.215.14', family: 4 }, { address: '10.0.0.1', family: 4 }];
-    if (host === 'mapped.example.com') return [{ address: '::ffff:7f00:1', family: 6 }];
-    return [{ address: '93.184.215.14', family: 4 }];
-  } } : name === 'node:http' || name === 'node:https' ? { request } : nativeRequire(name),
+let release!: () => void;
+const held = new Promise<void>(resolve => { release = resolve; });
+runInNewContext(handlerCode.code, {
+  module: handlerModule, exports: handlerModule.exports, URL, Buffer, process,
+  require: (name: string) => name.includes('previewTarget') ? { previewTarget } : {
+    fetchPreview: async (url: URL) => {
+      calls.push(url.href);
+      if (url.pathname === '/held') await held;
+      return { title: 'Fresh title', description: null };
+    },
+    fetchPreviewImage: async (url: URL) => {
+      calls.push(url.href);
+      return { body: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), type: 'image/png' };
+    },
+  },
 });
-let sequence = 0;
-const handle = module.exports.handleLinkPreview;
-async function query(url: string, image = false, method = 'GET', ip = `test-${sequence++}`, trustedClientIp?: string) {
-  const headers: Record<string, string> = {};
+async function query(raw: string, options: { image?: boolean; method?: string; ip?: string; url?: string; body?: string; parsed?: boolean; host?: string } = {}) {
+  const body = options.body ?? JSON.stringify(options.image ? { url: raw, image: true } : { url: raw });
+  const req = Object.assign(Readable.from([body]), {
+    method: options.method || 'POST', url: options.url || '/api/preview',
+    headers: { host: options.host || 'localhost:3000', 'content-type': 'application/json' },
+    socket: { remoteAddress: 'shared-proxy' },
+    ...(options.parsed ? { body: JSON.parse(body) } : {}),
+  });
   const res = {
-    status: 200, body: Buffer.alloc(0),
-    setHeader(key: string, value: string) { headers[key.toLowerCase()] = value; },
+    status: 200, headers: {} as Record<string, string>, body: undefined as unknown,
+    setHeader(name: string, value: string) { this.headers[name] = value; },
     writeHead(status: number) { this.status = status; return this; },
-    end(body?: string | Buffer) { this.body = Buffer.from(body || ''); return this; },
+    end(value?: unknown) { this.body = value; return this; },
   };
-  await handle({ method, url: `/api/preview?url=${encodeURIComponent(url)}${image ? '&image=1' : ''}`, headers: { cookie: 'must-not-forward' }, socket: { remoteAddress: ip } }, res, trustedClientIp);
-  return { ...res, headers, json: () => JSON.parse(res.body.toString()) };
+  await handlerModule.exports.handleLinkPreview(req, res, options.ip || 'default-client');
+  return res;
 }
+assert.equal((await query('https://example.com/', { method: 'GET' })).status, 405);
+for (const raw of ['file:///private', 'https://example.com/article?token=private', 'https://example.com/article#private', 'https://user:password@example.com/', 'https://example.com/reset/private', 'https://sharetexts.online/s/private', 'http://localhost:3000/article']) {
+  assert.equal((await query(raw)).status, 400);
+}
+assert.equal(calls.length, 0, 'invalid/private POST bodies cannot trigger outbound work');
+assert.equal((await query('https://example.com/article', { url: '/api/preview?url=private' })).status, 400);
+assert.equal((await query('', { body: '{invalid' })).status, 400);
+assert.equal((await query('', { body: JSON.stringify({ url: 'x'.repeat(8193) }) })).status, 400);
+for (const parsed of [false, true]) {
+  const result = await query('https://example.com/article', { parsed });
+  assert.equal(result.status, 200);
+  assert.equal(result.headers['Cache-Control'], 'no-store');
+  assert.equal(JSON.parse(String(result.body)).title, 'Fresh title');
+}
+assert.equal(calls.length, 2, 'repeated requests fetch fresh metadata rather than retaining URLs');
+const artwork = await query('https://cdn.example.com/cover.png', { image: true });
+assert.equal(artwork.headers['Content-Type'], 'image/png');
+assert.equal(artwork.headers['Cache-Control'], 'no-store');
+assert.equal(artwork.headers['X-Content-Type-Options'], 'nosniff');
+for (let n = 0; n < 30; n++) {
+  assert.equal((await query('https://example.com/article', { ip: 'client-a' })).status, 200);
+  assert.equal((await query('https://example.com/article', { ip: 'client-b' })).status, 200);
+}
+assert.equal((await query('https://example.com/article', { ip: 'client-a' })).status, 429);
+assert.equal((await query('https://example.com/article', { ip: 'client-c' })).status, 200, 'trusted proxy clients retain separate budgets');
 
-for (const url of [
-  'http://127.0.0.1', 'http://2130706433', 'http://0177.0.0.1', 'http://0x7f000001',
-  'http://10.1.2.3', 'http://172.16.0.1', 'http://192.168.1.1', 'http://169.254.169.254',
-  'http://100.64.0.1', 'http://0.0.0.0', 'http://224.0.0.1', 'http://198.18.0.1',
-  'http://[::1]', 'http://[::]', 'http://[fd00::1]', 'http://[fe80::1]',
-  'http://[::ffff:127.0.0.1]', 'http://[::ffff:7f00:1]', 'http://[2002:7f00:1::]',
-  'http://localhost.', 'http://printer.local', 'http://host.internal', 'http://singlelabel',
-  'https://user:password@example.com', 'https://example.com:8443',
-  'file:///etc/passwd', 'data:text/html,hello', 'javascript:alert(1)', 'https://example.com/\nprivate',
-]) assert.equal((await query(url)).status, 400, url);
-assert.equal(calls.length, 0, 'literal/local targets never reach HTTP');
-for (const host of ['private', 'mixed', 'mapped']) {
-  assert.equal((await query(`https://${host}.example.com/`)).json().unavailable, true);
+const concurrent = Array.from({ length: 9 }, (_, index) => query('https://example.com/held', { parsed: true, ip: 'concurrent-' + index }));
+try {
+  const ninth = await Promise.race([concurrent[8], new Promise<null>(resolve => setTimeout(() => resolve(null), 300))]);
+  assert.equal(ninth?.status, 429, 'enforce the outbound concurrency cap after asynchronous body parsing');
+} finally {
+  release();
+  await Promise.all(concurrent);
 }
-assert.equal(calls.length, 0, 'private or mixed DNS answers never connect');
-
-fixtures.set('https://example.com/article', { chunks: [Buffer.from(`
-  <!-- <meta property="og:title" content="Fake comment"> -->
-  <script>const fake = '<meta property="og:title" content="Fake script">';</script>
-  <META content="An &quot;OG&quot; title" PROPERTY="og:title">
-  <meta name=description content="It's readable &amp; safe">
-  <meta property='og:image' content='/cover.png'>
-  <meta property=og:site_name content=Example></HEAD><p>Body</p>`)] });
-const article = await query('https://example.com/article');
-assert.deepEqual(article.json(), { url: 'https://example.com/article', title: 'An "OG" title', description: "It's readable & safe", image: 'https://example.com/cover.png', siteName: 'Example' });
-assert.equal(article.headers['cache-control'], 'private, no-store');
-assert.equal(article.headers['x-content-type-options'], 'nosniff');
-const count = calls.length;
-await query('https://example.com/article');
-assert.equal(calls.length, count, 'metadata cache avoids repeated upstream fetches');
-assert.equal((await query('https://example.com/fallback')).json().title, 'Fallback & title');
-
-for (const location of ['http://127.0.0.1/secret', 'http://169.254.169.254/', 'file:///etc/passwd', 'http://private.example.com/', 'https://user:pass@example.com/']) {
-  const url = `https://example.com/redirect-${sequence}`;
-  fixtures.set(url, { status: 302, location });
-  const before = calls.length;
-  assert.equal((await query(url)).json().unavailable, true);
-  assert.equal(calls.length, before + 1, 'redirect never connects to the blocked destination');
-}
-fixtures.set('https://example.com/loop', { status: 302, location: '/loop' });
-const beforeLoop = calls.length;
-assert.equal((await query('https://example.com/loop')).json().unavailable, true);
-assert.equal(calls.length, beforeLoop + 4, 'redirect loop is bounded');
-fixtures.set('https://example.com/large', { chunks: [Buffer.alloc(1024 * 1024, ' '), Buffer.from('<title>Past the cap</title>')] });
-assert.equal((await query('https://example.com/large')).json().title, null, 'HTML parser never reads past the byte cap');
-
-// Unclosed tags must not rescan a whole document for every opening bracket.
-for (const tag of ['meta', 'script', 'title']) {
-  fixtures.set(`https://example.com/malformed-${tag}`, { chunks: [Buffer.from(`<${tag} `.repeat(30000))] });
-  const start = Date.now();
-  assert.equal((await query(`https://example.com/malformed-${tag}`)).json().title, null);
-  assert.ok(Date.now() - start < 1000, `malformed ${tag} parsing stays bounded`);
-}
-
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/9E0AAAAASUVORK5CYII=', 'base64');
-fixtures.set('https://example.com/cover.png', { type: 'image/png', chunks: [png] });
-const image = await query('https://example.com/cover.png', true);
-assert.equal(image.status, 200);
-assert.equal(image.headers['content-type'], 'image/png');
-assert.deepEqual(image.body, png);
-for (const [path, type, chunks] of [
-  ['svg', 'image/svg+xml', [Buffer.from('<svg onload="alert(1)"/>')]],
-  ['fake', 'image/png', [Buffer.from('<html>not an image</html>')]],
-  ['big', 'image/png', [png, Buffer.alloc(2 * 1024 * 1024)]],
-] as const) {
-  fixtures.set(`https://example.com/${path}`, { type, chunks: [...chunks] });
-  assert.equal((await query(`https://example.com/${path}`, true)).status, 404, path);
-}
-assert.equal((await query('https://example.com/', false, 'POST')).status, 405);
-for (let n = 0; n < 60; n++) assert.equal((await query('https://example.com/article', false, 'GET', 'limited')).status, 200);
-assert.equal((await query('https://example.com/article', false, 'GET', 'limited')).status, 429);
-for (let n = 0; n < 60; n++) {
-  assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-a')).status, 200);
-  assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-b')).status, 200);
-}
-assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-a')).status, 429);
-assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-c')).status, 200);
-const began = Date.now();
-assert.equal((await query('https://timeout.example.com/')).json().unavailable, true);
-assert.ok(Date.now() - began < 7500, 'the deadline also covers DNS');
-assert.equal(pins, calls.length, 'every HTTP connection uses the validated address');
-assert.ok(dns.includes('mixed.example.com'));
-console.log('[verify-link-preview] GREEN — URL extraction, public-IP pinning, private/mixed DNS, redirects, metadata, image safety, byte/time budgets, cache and rate limits');
+console.log('[verify-link-preview] GREEN — prose, card consent and drag behavior, private URL guards, POST-only artwork, fresh responses, rate and concurrency limits');

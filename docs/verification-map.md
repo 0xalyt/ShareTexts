@@ -47,7 +47,7 @@ the CSP is production-pinned only through the npm script).
 | Invisible-first-paint regression | MotionSurface degradation (#180) | no-flash lane in pre-push | Content visible before motion chunk arrives |
 | Gesture malfunction | swipe/long-press `src/components/MessageCard.tsx` | gesture contracts lane (13 assertions, both motion modes) | Pixel-measured clearances |
 | Copy/claims dishonesty | all locale files, guides | `verify:claims` | FAQ parity, forbidden phrases, privacy contract |
-| Shared link previews / unsafe preview fetch | `LinkCard`, `src/lib/server/linkPreview.ts` | `npm run verify:link-preview` (CI static lane) | URL extraction, fragment privacy, DNS pinning, redirects, bounded metadata/images, rate limits |
+| Shared link previews / unsafe preview fetch | `LinkCard`, `server-preview-handler.ts`, `server-link-preview.ts` | `npm run verify:link-preview` (CI static lane), `npm run worker:test` | Opt-in consent, POST-only bodies, private URL/fragment guards, DNS pinning, refused redirects, bounded metadata/artwork, rate and concurrency limits |
 
 ## Bundle / architecture hygiene
 

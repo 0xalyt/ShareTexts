@@ -58,17 +58,21 @@ paragraph true.
 
 ## Link preview boundary
 
-Visible web links in rooms, Hop, Spaces and Saved Items request metadata from
-`/api/preview` on the frontend host. The preview service sees the URL, including
-its query string but excluding its fragment, independently of the transfer's
-encryption or local storage. It fetches titles/descriptions and raster artwork
-without visitor cookies or headers. Metadata is cached in bounded process
-memory for up to ten minutes; it is not added to room or Hop payloads.
+Web links in rooms, Hop, Spaces and Saved Items remain plain until the person
+chooses **Load link preview**. Only then does the browser POST to `/api/preview`
+on the frontend host. Query-bearing, credential-bearing, local, ShareTexts and
+sensitive-path links are not previewed. Fragments stay on the navigable link
+but are removed before the POST; the endpoint rejects fragment-bearing bodies.
+The preview service sees the permitted public URL independently of transfer
+encryption or local storage. Metadata and raster artwork use POST bodies,
+never URL query strings, visitor cookies or headers. The browser displays
+validated artwork as a bounded raster data URL, not a third-party image request.
+Previews are not persisted, cached, or added to room, Hop or saved-item payloads.
 
 The Node endpoint is shared by Express and a Vercel Function; the Worker is
-unchanged. Each redirect is revalidated, all DNS answers must be public, and
+unchanged. Redirects are refused, all DNS answers must be public, and
 the selected answer is pinned to the connection while TLS checks the original
-hostname. One six-second deadline covers DNS, redirects and body reads; HTML
+hostname. Each upstream request has a six-second DNS/body deadline; HTML
 is capped at 1 MiB and raster images at 2 MiB. SVG/HTML image responses are not
 served. A missing endpoint, blocked address, or failed fetch leaves a usable
 plain link. Previews never require a Worker deployment or a protocol upgrade.

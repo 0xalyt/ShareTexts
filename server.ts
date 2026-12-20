@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import helmet, { type HelmetOptions } from 'helmet';
 import compression from 'compression';
 import { redactLogArgs } from './src/lib/logRedaction';
-import { handleLinkPreview } from './src/lib/server/linkPreview';
+import { handleLinkPreview } from './server-preview-handler';
 
 const app = express();
 
@@ -1150,7 +1150,7 @@ function limited(ip: string, map: Map<string, { count: number, resetAt: number }
 }
 
 // Same bounded, DNS-pinned endpoint as the Vercel function.
-app.get('/api/preview', (req, res) => handleLinkPreview(req, res, clientIpFrom(req)));
+app.all('/api/preview', (req, res) => handleLinkPreview(req, res, clientIpFrom(req)));
 
 // --- Temporary Spaces (F14) — dev backend ----------------------------------
 
