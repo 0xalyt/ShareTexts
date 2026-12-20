@@ -43,7 +43,7 @@ import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
 import type { CSSProperties } from 'react';
 import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
-import { spaceShareLink, localCreds, localCode, isV2Creds, joinSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
+import { spaceShareLink, localCreds, localCode, isV2Creds, joinSpace, joinByCode, checkCode, createSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
 import { normalizeSpaceCode, formatSpaceCode, isValidSpaceCode, generateSpaceCode, CODE_LENGTH } from '../lib/space/spaceCode';
 import type { SpaceItem } from '../lib/space/types';
 import { closingWhen, remainingShort, urgencyTier } from '../lib/space/time';
@@ -233,8 +233,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
     setCodeState('checking');
     let dead = false;
     const timer = setTimeout(() => {
-      import('../lib/space/api')
-        .then(({ checkCode }) => checkCode(code))
+      checkCode(code)
         .then(out => { if (!dead) setCodeState(out.available ? 'available' : 'taken'); })
         .catch(() => { if (!dead) setCodeState('idle'); }); // network shy — let create() decide
     }, 350);
@@ -253,7 +252,6 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
     setBusy(true); setError(null);
     const reminderPermission = remind && support === 'supported' ? requestReminderPermission() : Promise.resolve(false);
     try {
-      const { createSpace } = await import('../lib/space/api');
       const out = await createSpace({ name: name.trim() || t('space.defaultName'), durationMs: duration, code: code || undefined });
       productEvent('product.space_created');
       if (remind && support === 'supported') {
@@ -479,7 +477,6 @@ export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { 
     setError(null);
     try {
       if (isValidSpaceCode(normalizeSpaceCode(raw))) {
-        const { joinByCode } = await import('../lib/space/api');
         const out = await joinByCode(raw);
         // Same in-place handoff as create: the URL becomes the deep link and
         // the router switches to the space surface in the same commit — no
