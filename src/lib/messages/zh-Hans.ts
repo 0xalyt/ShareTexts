@@ -395,7 +395,7 @@ const zh: Dict = {
 
   'details.started': "开始于 {when}",
   'details.encryptedNote': '端到端加密。房间关闭后即消失。',
-  'details.encryptedNoteTransit': '端到端加密。房间关闭后即消失。',
+  'details.encryptedNoteTransit': '传输全程加密。房间关闭后即消失。',
   'details.rejoinLabel': '房间代码',
   'details.rejoinNote': '任何设备都可以使用此代码加入此房间。',
   'end.body': '两台设备都会断开连接，且无法恢复。',
@@ -912,7 +912,7 @@ const zh: Dict = {
   'home.devices.lead': 'ShareTexts 直接在浏览器中运行——无需安装应用，即可在这些品牌的手机、平板和电脑之间互传。',
   'home.devices.listLabel': '支持的设备品牌',
   'home.how.room.title': '实时房间',
-  'home.how.room.body': '打开房间，用 6 位代码或二维码配对，直接发送文字、链接、照片和文件——传输全程加密。',
+  'home.how.room.body': '打开房间，用 6 位代码或二维码配对，直接发送文字、链接、照片和文件——端到端加密。',
   'home.how.nearby.title': '附近设备',
   'home.how.nearby.body': '同一 Wi-Fi 下的设备会自动显示 10 分钟，轻点即可连接，无需输入代码。',
   'home.how.spaces.title': '临时空间',
