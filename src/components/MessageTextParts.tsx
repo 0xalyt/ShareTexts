@@ -16,10 +16,10 @@ const TextPart: React.FC<{ part: MessageTextPart; tabIndex?: number; selecting: 
     timer.current = setTimeout(() => setStatus(null), 2000);
   };
   const label = status === 'failed' ? t('composer.copyFailed') : status === 'copied' ? t('action.copied') : t('action.copy');
-  return <li data-testid="message-text-part" className="flex min-w-0 items-start gap-1 py-2 first:pt-0 last:pb-0" onContextMenu={event => event.stopPropagation()}>
+  return <li data-testid="message-text-part" className="flex min-w-0 items-start gap-1 py-2 first:pt-0 last:pb-0">
     <div className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]" style={{ unicodeBidi: 'plaintext' }}>
       {part.url && !selecting
-        ? <a href={part.url} target="_blank" rel="noopener noreferrer" tabIndex={tabIndex} className="block min-h-11 py-2 underline underline-offset-2">{part.text}</a>
+        ? <a href={part.url} target="_blank" rel="noopener noreferrer" tabIndex={tabIndex} onContextMenu={event => event.stopPropagation()} className="block min-h-11 py-2 underline underline-offset-2">{part.text}</a>
         : part.text}
       <span role="status" className="sr-only">{status === 'failed' ? t('composer.copyFailed') : status === 'copied' ? label : ''}</span>
     </div>
