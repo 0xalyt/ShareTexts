@@ -13,6 +13,7 @@ import {
   isPreviewableAudioMime, isPreviewableImageMime, isPreviewableVideoMime, shortMediaFormat,
 } from '../../lib/mediaMeta';
 import { revokeTrackedObjectUrl } from '../../lib/objectUrlBlobs';
+import { fetchItemBlobUrl } from '../../lib/space/api';
 import type { SpaceItem } from '../../lib/space/types';
 import { useFocusTrap } from '../../lib/useFocusTrap';
 import { fmtSize } from './smallAtoms';
@@ -66,8 +67,7 @@ export function SpaceItemCard({
     let dead = false;
     let url: string | null = null;
     setPreview('loading');
-    import('../../lib/space/api')
-      .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
+    fetchItemBlobUrl(spaceId, item)
       .then((blobUrl) => {
         if (dead) { revokeTrackedObjectUrl(blobUrl); return; }
         url = blobUrl;
@@ -110,8 +110,7 @@ export function SpaceItemCard({
       return;
     }
     if (item.kind === 'file' && !isImage) {
-      import('../../lib/space/api')
-        .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
+      fetchItemBlobUrl(spaceId, item)
         .then((blobUrl) => {
           triggerLocalDownload(blobUrl);
           if (!mountedRef.current) {
