@@ -87,11 +87,11 @@ const flatCellState = (
   status: 'idle' | 'success' | 'error',
 ) => {
   if (status === 'success') return 'bg-status-success';
-  if (status === 'error') return 'bg-status-danger-soft dark:bg-status-danger/[0.12]';
+  if (status === 'error') return 'bg-status-danger-soft dark:bg-status-danger/[0.12] ring-1 ring-inset ring-status-danger/30';
   if (active)
     return 'bg-white dark:bg-white/[0.12] shadow-[inset_0_0_0_2px_var(--color-focus)]';
-  // The band: one step off the canvas, no border, no shadow.
-  return 'bg-apple-parchment dark:bg-white/[0.08]';
+  // Crisp hairline framing on idle cells in both light and dark modes.
+  return 'bg-apple-parchment dark:bg-white/[0.08] ring-1 ring-inset ring-black/[0.06] hover:ring-black/[0.14] dark:ring-white/[0.10] dark:hover:ring-white/[0.20]';
 };
 
 const ROLL_SPRING = { type: 'spring', stiffness: 500, damping: 34 } as const;
@@ -328,6 +328,12 @@ export function OtpInput({
       data-testid="join-code-input"
       role="group"
       dir="ltr"
+      onClick={(event) => {
+        if (disabled) return;
+        if ((event.target as HTMLElement).tagName !== 'INPUT') {
+          focusAt(entryIndex);
+        }
+      }}
       className={cn('relative w-full flex justify-center', className)}
       {...props}
     >
@@ -376,17 +382,22 @@ export function OtpInput({
           className={cn('relative flex w-full items-center', scale.gap)}
         >
           {slots.map((slot, index) => (
-            <div
-              key={index}
-              data-slot="otp-input-cell"
-              data-filled={Boolean(slot)}
-              className={cn(
-                'relative',
-                'min-w-0 flex-1',
-                flat && 'max-w-[44px] min-[360px]:max-w-12',
-                flat && index === 3 && 'ml-2',
+            <React.Fragment key={index}>
+              {flat && index === 3 && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none mx-0.5 h-1.5 w-1.5 shrink-0 rounded-full bg-apple-ink/20 dark:bg-white/25"
+                />
               )}
-            >
+              <div
+                data-slot="otp-input-cell"
+                data-filled={Boolean(slot)}
+                className={cn(
+                  'relative',
+                  'min-w-0 flex-1',
+                  flat && 'max-w-[44px] min-[360px]:max-w-12',
+                )}
+              >
               <input
                 ref={(el) => {
                   inputs.current[index] = el;
@@ -482,6 +493,7 @@ export function OtpInput({
                   )}
               </span>
             </div>
+            </React.Fragment>
           ))}
         </m.div>
       </m.div>

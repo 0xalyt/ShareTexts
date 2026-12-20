@@ -8,7 +8,7 @@ import { useTheme } from '../lib/theme';
 import { useSession } from '../lib/SessionContext';
 import { isApplePlatform, readNoGlassPreference, setNoGlass } from '../lib/device';
 import { HAPTICS_IOS, HAPTICS_STORE, haptic } from '../lib/haptics';
-import { isPresenceHidden, setPresenceHidden } from '../lib/nearbyVisibility';
+import { ensureAutomaticVisibility, isPresenceHidden, setPresenceHidden } from '../lib/nearbyVisibility';
 import { copyText } from '../lib/clipboard';
 import { isAutoConnectEnabled, setAutoConnectEnabled } from './NearbyDevices';
 import { typingIndicatorEnabled, setTypingIndicatorEnabled } from '../lib/typing';
@@ -136,13 +136,18 @@ export function SettingsOverlay({
   useEffect(() => {
     const sync = () => setVisible(!isPresenceHidden());
     window.addEventListener('sharetext:nearby-visibility', sync);
-    return () => window.removeEventListener('sharetext:nearby-visibility', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('sharetext:nearby-visibility', sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
   // Mobile and desktop keep separate Settings instances mounted. Read the
   // current preferences on entry, before painting another instance's defaults.
   useLayoutEffect(() => {
     if (!open) return;
+    ensureAutomaticVisibility();
     setNoGlassState(readNoGlassPreference());
     setHapticsOn(readHapticsPreference());
     setVisible(!isPresenceHidden());

@@ -1141,7 +1141,7 @@ export class NearbyPresence {
       trustAnnouncement = await trust.createTrustAnnouncement(getOrCreateDeviceId());
     } catch { /* presence remains useful without trust recognition */ }
     const profile = await detectLocalDeviceProfileAsync();
-    if (!latest()) return;
+    if (this.socket !== socket) return;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         // A frame can be written while its acknowledgement dies with the

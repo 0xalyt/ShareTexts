@@ -2,14 +2,16 @@
 [data-testid='send-screen'] .st-pairing-content,
 [data-testid='receive-screen'] .st-pairing-content { justify-content: flex-start; padding-block: 20px; }
 [data-testid='send-screen'] [data-testid='send-code-card'] {
-  background: transparent; border: 0; box-shadow: none; border-radius: 16px; padding-block: 12px;
+  border-radius: 20px; padding-block: 16px;
 }
-[data-testid='send-screen'] [data-testid='pairing-code'] { margin-block: 16px; }
+[data-testid='send-screen'] [data-testid='pairing-code'] { margin-block: 14px; }
 [data-testid='send-screen'] [data-testid='send-status'] > div { background: transparent; border-color: transparent; }
 @media (prefers-reduced-motion: no-preference) {
   [data-testid='send-screen'] .st-task-status-dot[data-state='waiting'] { animation: st-waiting-breath 2.8s ease-in-out infinite; }
+  [data-testid='send-screen'] .st-task-status-dot[data-state='connecting'] { animation: st-connecting-pulse 1.1s ease-in-out infinite; }
 }
 @keyframes st-waiting-breath { 0%, 100% { opacity: .4; transform: scale(.85); } 50% { opacity: 1; transform: scale(1); } }
+@keyframes st-connecting-pulse { 0%, 100% { opacity: .55; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.15); } }
 @media (min-width: 1024px) { [data-testid='send-screen'] .st-pairing-content { padding-top: 32px; } }
 
 /* The pre-pairing draft is a quiet instrument, not a second pairing method. */
@@ -24,7 +26,8 @@
   transition: border-color 160ms ease-out, box-shadow 160ms ease-out;
 }
 .dark .send-draft-row { background: rgb(255 255 255 / .055); border-color: rgb(255 255 255 / .1); }
-.send-draft-row:focus-within { border-color: var(--color-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus) 15%, transparent); }
+.send-draft-row:focus-within,
+.send-draft-row[data-dragging='true'] { border-color: var(--color-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-focus) 15%, transparent); }
 .send-draft-input { min-width: 0; flex: 1; min-height: 40px; max-height: 132px; padding: 9px 0; background: transparent; border: 0; outline: 0; resize: none; overflow-y: auto; font-family: inherit; font-size: 16px; line-height: 22px; color: var(--color-apple-ink); }
 .dark .send-draft-input { color: white; }
 .send-draft-input::placeholder { color: color-mix(in srgb, var(--color-apple-ink-muted) 72%, transparent); }
@@ -40,10 +43,11 @@
 .send-draft-files { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; padding-bottom: 2px; }
 .send-draft-files li {
   display: flex; align-items: center; gap: 6px; max-width: 210px; min-height: 40px;
-  padding: 4px 5px 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 500;
+  padding: 4px 5px 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
   color: var(--color-apple-ink); background: var(--color-apple-parchment);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / .06);
 }
-.dark .send-draft-files li { color: white; background: rgb(255 255 255 / .08); }
+.dark .send-draft-files li { color: white; background: rgb(255 255 255 / .08); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .09); }
 .send-draft-remove { width: 40px; height: 40px; flex: none; margin: -4px -5px -4px 0; display: grid; place-items: center; border-radius: 999px; color: var(--color-apple-ink-muted); }
 .send-draft-remove:hover { color: var(--color-apple-ink); background: rgb(0 0 0 / .05); }
 .dark .send-draft-remove:hover { color: white; background: rgb(255 255 255 / .09); }
