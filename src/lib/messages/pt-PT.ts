@@ -215,7 +215,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'film.to': "para o outro.",
   'film.title': "O filme do ShareTexts",
   'film.label': "Feito para partilhar.",
-  'film.summary': "Uma fotografia, texto e uma ligação, um PDF, um ficheiro ZIP e um vídeo passam do telemóvel para o portátil no ShareTexts.",
+  'film.summary': "O ShareTexts emparelha com um código de seis dígitos ou um toque em Nearby e larga uma mensagem e um PDF no seu portátil.",
   'film.play': "Reproduzir filme",
   'film.pause': "Pausar filme",
   'film.watch': "Ver o filme",

@@ -260,7 +260,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'film.to': "到另一個螢幕。",
   'film.title': "ShareTexts 產品短片",
   'film.label': "為分享而生。",
-  'film.summary': "在 ShareTexts 中，照片、文字、連結、PDF、ZIP 檔案和影片從手機傳到筆記型電腦。",
+  'film.summary': "ShareTexts 透過六位代碼或輕點 Nearby 配對，再將訊息與 PDF 直接拖放到筆記型電腦上。",
   'film.play': "播放短片",
   'film.pause': "暫停短片",
   'film.watch': "觀看短片",
