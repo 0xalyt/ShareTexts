@@ -15,7 +15,7 @@
   ],
   "counts": {
     "files": 170,
-    "exports": 289,
+    "exports": 288,
     "types": 45,
     "duplicates": 36
   },
@@ -514,7 +514,6 @@
         "canTransition"
       ],
       "src/lib/device.ts": [
-        "isApplePlatform",
         "NO_GLASS_KEY",
         "prefersNoGlass"
       ],
