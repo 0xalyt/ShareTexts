@@ -2362,6 +2362,8 @@ export class PeerManager {
           // instead of permanently stalling the receive.
           if (opfs.bitmap[sequence] === 2) opfs.bitmap[sequence] = 0;
           logError('Failed to write binary chunk to OPFS', e);
+          // A full disk never heals by retransmitting: stop both sides now.
+          if ((e as Error)?.name === 'QuotaExceededError' && partialReceives.get(transferId) === transfer) { this.cancelTransfer(transferId); this.onCancel?.(transferId, 'no-space'); }
         }
         return;
       }

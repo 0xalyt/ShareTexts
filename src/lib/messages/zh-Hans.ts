@@ -537,6 +537,7 @@ const zh: Dict = {
   'status.offerExpired.sender': '未收到回应',
   'status.offerExpired.receiver': '邀请已过期',
   'status.offerDeclined': '已拒绝',
+  'status.noSpace': '这台设备的空间不足',
   'status.paused': '已暂停',
   'status.waiting': '等待中…',
   'status.waiting.answer.sender': '等待{name}接受…',
