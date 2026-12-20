@@ -79,7 +79,8 @@ export function useWindowDrop({
       const uri = acceptText && dt
         ? (dt.getData('text/uri-list').split(/\r?\n/).map(l => l.trim()).find(l => l && !l.startsWith('#')) || '')
         : '';
-      const text = acceptText && dt ? (uri || dt.getData('text/plain').trim()) : '';
+      const rawPlain = acceptText && dt ? dt.getData('text/plain') : '';
+      const text = acceptText && dt ? (uri || (rawPlain.trim() ? rawPlain : '')) : '';
       if (files.length || text) onDropRef.current({ files, text });
     };
 
