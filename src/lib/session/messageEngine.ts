@@ -1750,8 +1750,15 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           const pm = await getOrCreateLink(rid);
           if (generation !== runtimeGeneration.current) return;
           if (cancelledRecipients.current.has(msgId + ':' + rid)) return;
+          const stay = deps.getStayConnected?.() === true;
+          const ridLink = roomRoster.get(rid)?.link;
+          const stayOffline = stay && (!pm || (!pm.hasConfidentDirectChannel() && (ridLink === 'offline' || ridLink === 'failed')));
           if (!pm) {
-            setRecipientState(rid, { state: 'failed', error: 'unavailable', completedAt: Date.now(), retryable: true });
+            if (stay) {
+              setRecipientState(rid, { state: 'waiting' });
+            } else {
+              setRecipientState(rid, { state: 'failed', error: 'unavailable', completedAt: Date.now(), retryable: true });
+            }
             return;
           }
           const wireId = transferIds[rid];
@@ -1760,8 +1767,15 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             : undefined;
           const payloadMsg: ChatMessage = { ...msg, id: msgId, sender: 'partner', attachment: myAttachment, textRecipients: undefined };
           try {
-            await pm.send(JSON.stringify(payloadMsg));
+            await pm.send(JSON.stringify(payloadMsg), stayOffline ? { preferRelay: true } : undefined);
             if (cancelledRecipients.current.has(msgId + ':' + rid)) { pm.cancelTransfer(wireId); return; }
+            if (stayOffline && file && attachment) {
+              // Peer is currently offline in a Stay Connected room: metadata is
+              // queued in the relay gap buffer and bytes stay durable locally;
+              // resumeInterruptedTransfers() finishes delivery when they return.
+              setRecipientState(rid, { state: 'waiting' });
+              return;
+            }
             if (file && attachment) {
               // The receiver registers by attachment.id — which is now the
               // recipient's fresh wire id.
