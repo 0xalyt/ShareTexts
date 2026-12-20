@@ -6,8 +6,8 @@
  * The card owns nothing about the transport: it renders `ChatMessage` state
  * and calls back into SessionContext for retry/cancel/send actions.
  */
-import { EASE } from '../lib/motion/tokens';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { EASE, SPRING } from '../lib/motion/tokens';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo, useId } from 'react';
 import { m } from 'motion/react';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useSession } from '../lib/SessionContext';
@@ -19,6 +19,9 @@ import { SwipeableRow, type SwipeAction } from './chat/SwipeableRow';
 import { useLongPress } from './chat/useLongPress';
 import { MessageEditor } from './MessageEditor';
 import { CodeBubble } from './CodeBubble';
+import { MessageTextParts } from './MessageTextParts';
+import { messageTextParts } from '../lib/messageTextParts';
+import { copyText } from '../lib/clipboard';
 import { detectCode } from '../lib/codeDetect';
 type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
 // lucide icons under the local names this file already uses (all icons are
@@ -459,6 +462,9 @@ export function useRowInnerTabIndex(): number | undefined {
 }
 
 export interface MessageCardProps {
+  animateDisclosure?: boolean;
+  onDisclosureToggle?: (pointer: boolean) => void;
+  onDisclosureMotionEnd?: () => void;
   msg: ChatMessage;
   isLatest?: boolean;
   isGroupStart?: boolean;
@@ -486,7 +492,7 @@ export interface MessageCardProps {
   onRovingFocus?: () => void;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt, rovingTabIndex = 0, onRovingNavigate, onRovingFocus }) => {
+export const MessageCard: React.FC<MessageCardProps> = ({ msg, animateDisclosure = false, onDisclosureToggle, onDisclosureMotionEnd, isLatest = false, isGroupStart = true, isGroupEnd = true, selectMode = false, selected = false, onToggleSelect, onLongPressStart, showMeta = true, showStateWord = true, receipt, rovingTabIndex = 0, onRovingNavigate, onRovingFocus }) => {
   const { t, lang } = useI18n();
   const savesPhotos = /iPad|iPhone|iPod/.test(navigator.userAgent)
     || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -499,8 +505,32 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     ? targetIds?.length === 1 ? peers.find(peer => peer.id === targetIds[0])?.name : !targetIds ? session.partnerName : null
     : msg.senderDeviceName || peers.find(peer => peer.id === msg.senderParticipantId)?.name || (!msg.senderParticipantId ? session.partnerName : null);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const [saved, setSaved] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const disclosureAnchor = useRef<{ button: HTMLButtonElement; scroller: HTMLElement; top: number; scrollTop: number } | null>(null);
+  useLayoutEffect(() => {
+    const anchor = disclosureAnchor.current;
+    disclosureAnchor.current = null;
+    if (!anchor) return;
+    if (expanded) {
+      // Replacing a preview with actionable parts can make the browser pick
+      // a later file as its scroll anchor. Opening must not move the reader.
+      anchor.scroller.scrollTo({ top: anchor.scrollTop, behavior: 'instant' });
+      return;
+    }
+    // Clamping follows the entire feed, not the note. Keep the clicked
+    // control at the same viewport position after shrinking, before paint.
+    const button = anchor.button.getBoundingClientRect();
+    const feed = anchor.scroller.getBoundingClientRect();
+    const top = Math.max(feed.top, Math.min(anchor.top, feed.bottom - button.height));
+    // scrollTop's setter inherits .room-scroll's smooth CSS. A correction
+    // must be atomic, including when focus was still scrolling into view.
+    anchor.scroller.scrollTo({ top: anchor.scroller.scrollTop + button.top - top, behavior: 'instant' });
+  }, [expanded]);
+  const textContentId = useId();
+  const disclosureLayout = `${expanded}-${animateDisclosure}`;
+  const disclosureTransition = { layout: animateDisclosure ? SPRING.disclosure : { duration: 0 } };
   const [viewerOpen, setViewerOpen] = useState(false);
   const suppressImageClickRef = useRef(false);
   const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
@@ -524,6 +554,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   //   - the >8k-char preview cuts at a grapheme boundary, never mid-emoji
   const isStructured = useMemo(() => looksLikeStructuredText(msg.text), [msg.text]);
   const codeDetection = useMemo(() => detectCode(msg.text), [msg.text]);
+  const textParts = useMemo(() => messageTextParts(msg.text), [msg.text]);
   const isWide = useMemo(() => maxLineLength(msg.text) > 80, [msg.text]);
   const isRtl = useMemo(() => hasStrongRtl(msg.text), [msg.text]);
   const isLargeText = msg.text.length > LARGE_TEXT_THRESHOLD;
@@ -537,17 +568,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     [a?.url, a?.name, a?.mimeType],
   );
   const handleCopy = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
-    setCopied(true);
+    const ok = await copyText(text);
+    setCopyFailed(!ok);
+    setCopied(ok);
+    if (!ok) return;
     setTimeout(() => setCopied(false), 2000);
   };
   // Copy on a received image puts the actual image bytes on the clipboard so
@@ -778,7 +802,12 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
     return (
       <MessageRowTabContext.Provider value={innerTab}>
     <SwipeableRow start={swipeStart} end={swipeEnd} enabled={!selectMode}>
-      <div
+      <m.div
+        data-room-disclosure-motion
+        initial={false}
+        layout="position"
+        layoutDependency={disclosureLayout}
+        transition={disclosureTransition}
         data-message-row={msg.id}
         data-latest-message={isLatest || undefined}
         role="group"
@@ -823,7 +852,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
       {/* Reserve 44px for the reaction control and a 4px gap on phones. */}
       <div className={cn("flex flex-col min-w-0", isMe ? "items-end max-w-[82%]" : "items-start max-w-[calc(100%_-_3rem)] sm:max-w-[82%]")}>
         <div data-reaction-anchor className="relative min-w-0 max-w-full">
-        <div
+        <m.div
+          data-room-disclosure-motion
+          initial={false}
+          layout={isLargeText}
+          layoutDependency={disclosureLayout}
+          transition={disclosureTransition}
+          onLayoutAnimationComplete={onDisclosureMotionEnd}
+          style={isLargeText ? { borderRadius: 16, borderBottomLeftRadius: isMe ? 16 : isGroupEnd ? 4 : 14, borderBottomRightRadius: isMe ? isGroupEnd ? 4 : 14 : 16 } : undefined}
           onDragStart={(e) => {
             if (selectMode || !msg.text || isInteractiveDragTarget(e.target)) return;
             startTextDragOut(e, { text: msg.text, url: linkUrl });
@@ -834,6 +870,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
           // URL, an unbroken word) sets its width from max-content and blows
           // past the 82% column — measured at 1022 px inside a 390 px phone.
           "px-[15px] py-[10px] rounded-[16px] transition-shadow min-w-0 max-w-full",
+          isLargeText && "overflow-clip pb-[14px]",
           selected && "outline-2 outline-focus outline-offset-[-2px]",
           isMe
             /* Sent: a distinct neutral tone; alignment and the corner tail
@@ -861,29 +898,38 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             />
           ) : linkUrl ? (
             <React.Fragment key={linkUrl}><LinkCard url={linkUrl} onBlue={isMe} canLoadPreview={!selectMode} /></React.Fragment>
-          ) : codeDetection.isCode ? (
-            <div dir="ltr">
-              <CodeBubble text={preview} />
-              {isLargeText && !expanded && (
-                <button
-                  tabIndex={innerTab}
-                  onClick={() => setExpanded(true)}
-                  className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
-                >
-                  <ChevronDown className="w-4 h-4" /> {t('msg.showFull')}
-                </button>
-              )}
-              {isLargeText && expanded && (
-                <button
-                  tabIndex={innerTab}
-                  onClick={() => setExpanded(false)}
-                  className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
-                >
-                  <ChevronUp className="w-4 h-4" /> {t('msg.collapse')}
-                </button>
-              )}
-            </div>
           ) : (
+          <m.div
+            data-room-disclosure-motion
+            layout={isLargeText ? 'position' : false}
+            layoutDependency={disclosureLayout}
+            transition={disclosureTransition}
+            className="flex flex-col"
+          >
+            {isLargeText && (
+              <button
+                type="button"
+                tabIndex={innerTab}
+                aria-expanded={expanded}
+                aria-controls={textContentId}
+                onClick={(event: React.MouseEvent<HTMLButtonElement>) => {
+                  const button = event.currentTarget;
+                  const scroller = button.closest<HTMLElement>('.room-scroll');
+                  if (scroller) disclosureAnchor.current = { button, scroller, top: button.getBoundingClientRect().top, scrollTop: scroller.scrollTop };
+                  onDisclosureToggle?.(event.detail > 0);
+                  button.focus({ preventScroll: true });
+                  setExpanded(value => !value);
+                }}
+                className="order-2 mt-1.5 flex min-h-11 items-center gap-1 self-start text-[14px] font-medium active:opacity-70 text-apple-blue"
+              >
+                {expanded ? <ChevronUp className="w-4 h-4" aria-hidden /> : <ChevronDown className="w-4 h-4" aria-hidden />}
+                {t(expanded ? 'msg.collapse' : 'msg.showFull')}
+              </button>
+            )}
+          {/* The mounted toggle precedes revealed actions in keyboard order,
+              while the visual layout keeps it beneath the note. */}
+          <div id={textContentId} className="order-1 min-w-0">
+          {codeDetection.isCode ? <div dir="ltr"><CodeBubble text={preview} /></div> : (
           <div
             dir={isRtl ? 'rtl' : undefined}
             style={{ unicodeBidi: 'plaintext' }}
@@ -904,26 +950,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             {/* Formatted text renders through an allowlist renderer (no HTML
                 path): structured pastes stay literal, everything else gets
                 the tiny markdown subset the composer's buttons produce. */}
-            {isStructured ? preview : renderRichText(preview)}
-            {isLargeText && !expanded && (
-              <button
-                tabIndex={innerTab}
-                onClick={() => setExpanded(true)}
-                className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
-              >
-                <ChevronDown className="w-4 h-4" /> {t('msg.showFull')}
-              </button>
-            )}
-            {isLargeText && expanded && (
-              <button
-                tabIndex={innerTab}
-                onClick={() => setExpanded(false)}
-                className="mt-1.5 flex min-h-11 items-center gap-1 text-[14px] font-medium active:opacity-70 text-apple-blue"
-              >
-                <ChevronUp className="w-4 h-4" /> {t('msg.collapse')}
-              </button>
-            )}
+            {textParts.length > 1 && (!isLargeText || expanded)
+              ? <MessageTextParts parts={textParts} tabIndex={innerTab} selecting={selectMode} />
+              : isStructured ? preview : renderRichText(preview)}
           </div>
+          )}
+          </div>
+          </m.div>
           )}
           {/* Footer: status line + copy, optically flush with the bubble's
               right content edge. The copy button keeps its 44px hit box but
@@ -932,7 +965,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               old -6px left the icon floating ~7px inside the bubble. Below
               340px the utility icons take a second row instead of squeezing
               the sender's device name into an ellipsis. */}
-          <div className="mt-1 flex items-center justify-end gap-1 max-[340px]:flex-wrap sm:gap-1.5">
+          <m.div data-room-disclosure-motion layout={isLargeText ? 'position' : false} layoutDependency={disclosureLayout} transition={disclosureTransition} className="mt-1 flex items-center justify-end gap-1 max-[340px]:flex-wrap sm:gap-1.5">
             {msg.delivery === 'failed' ? (
               <>
                 <span className="text-[12px] font-medium flex items-center gap-1 text-status-danger">
@@ -983,11 +1016,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 <button
                   tabIndex={innerTab}
                   onClick={() => handleCopy(msg.text)}
-                  aria-label={t('msg.copyMessage')}
-                  title={t('msg.copy')}
+                  aria-label={copyFailed ? t('composer.copyFailed') : t('msg.copyMessage')}
+                  title={copyFailed ? t('composer.copyFailed') : t('msg.copy')}
                   className={cn(
                     "st-message-utility relative flex shrink-0 items-center justify-center min-w-11 min-h-11 -my-[15px] -mr-[15px] rounded-full transition-motion active:scale-[0.97]",
-                    copied
+                    copyFailed ? 'text-status-danger' : copied
                       ? "text-status-success"
                       : "text-apple-ink-muted hover:text-apple-ink dark:hover:text-white hover:bg-apple-divider/60 dark:hover:bg-apple-tile-3"
                   )}
@@ -1002,21 +1035,21 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     aria-hidden="true"
                     className={cn(
                       "pointer-events-none absolute -top-7 right-0 whitespace-nowrap rounded-full bg-apple-ink px-2 py-0.5 text-[11px] font-medium text-white shadow-sm transition-motion dark:bg-white dark:text-apple-ink",
-                      copied ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1"
+                      copied || copyFailed ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1"
                     )}
-                  >{t('action.copied')}</span>
-                  <span className="sr-only" role="status">{copied ? t('action.copied') : ''}</span>
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  >{t(copyFailed ? 'composer.copyFailed' : 'action.copied')}</span>
+                  <span className="sr-only" role="status">{copyFailed ? t('composer.copyFailed') : copied ? t('action.copied') : ''}</span>
+                  {copyFailed ? <AlertCircle className="w-3.5 h-3.5" /> : copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
               </>
             )}
-          </div>
-        </div>
+          </m.div>
+        </m.div>
         <ReactionBar msg={msg} disabled={selectMode} />
         </div>
         {receipt}
         </div>
-      </div>
+      </m.div>
       </SwipeableRow>
       </MessageRowTabContext.Provider>
     );

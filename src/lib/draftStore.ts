@@ -54,16 +54,19 @@ function tx<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBReque
   return openDb().then((db) => new Promise<T>((resolve, reject) => {
     const t = db.transaction(STORE, mode);
     const req = fn(t.objectStore(STORE));
-    req.onsuccess = () => resolve(req.result);
+    t.oncomplete = () => resolve(req.result);
+    t.onabort = () => reject(t.error ?? new Error('Draft transaction aborted'));
     req.onerror = () => reject(req.error);
   }));
 }
 
-export async function saveDraft(roomId: string, draft: ComposerDraft): Promise<void> {
+export async function saveDraft(roomId: string, draft: ComposerDraft): Promise<boolean> {
   try {
     await tx('readwrite', (s) => s.put(draft, KEY_PREFIX + roomId));
+    return true;
   } catch {
     // Draft saving is best-effort; never let storage failures block typing.
+    return false;
   }
 }
 

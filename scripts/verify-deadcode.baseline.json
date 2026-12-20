@@ -15,7 +15,7 @@
   ],
   "counts": {
     "files": 170,
-    "exports": 285,
+    "exports": 284,
     "types": 45,
     "duplicates": 36
   },
@@ -567,9 +567,6 @@
         "initialRatingState",
         "RATING_SEED",
         "silenceRating"
-      ],
-      "src/lib/richText.ts": [
-        "hasRichMarkup"
       ],
       "src/lib/roomBadge.ts": [
         "resetRoomBadgeCache"

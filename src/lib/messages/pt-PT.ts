@@ -409,7 +409,8 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "quickshare.copyText": "Copiar texto",
   "quickshare.senderUnknown": "Um dispositivo próximo",
 
-  'end.activeBody': 'Há transferências por concluir. Desligar os dois dispositivos interrompe-as e não é possível anular.',
+  'end.body': 'A ligação entre os dois dispositivos será terminada. O texto e os ficheiros não enviados serão descartados.',
+  'end.activeBody': 'A ligação entre os dois dispositivos será terminada. As transferências por concluir serão interrompidas e o texto e os ficheiros não enviados serão descartados.',
   'transfer.bytesOf': '{received} de {total}',
   'transfer.eta.few': 'faltam alguns segundos',
   'transfer.eta.seconds': 'faltam ~{sec} s',

@@ -12,6 +12,7 @@
 .st-photo-grid .st-message-reactions { position: absolute; inset: 8px 8px auto auto; width: auto; max-width: calc(100% - 16px); min-height: 44px; justify-content: flex-end; z-index: 1; }
 .st-photo-grid [data-testid='transfer-download'] { width: 100%; min-height: 52px; justify-content: center; }
 .st-file-more { display: none; }
+.st-file-group .st-file-more { display: block; }
 .st-photo-grid .st-file-more { display: block; }
 .st-photo-grid [data-testid='transfer-copy'], .st-photo-grid [data-testid='transfer-share'] { display: none; }
 .st-photo-grid .st-file-utilities { width: 100%; flex-wrap: nowrap; justify-content: space-between; }

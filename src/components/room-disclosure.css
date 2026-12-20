@@ -1,0 +1,9 @@
+/* Native CSS settles live layout projection before React's media-query
+   subscriber runs. Keyboard interactions never animate the reading surface. */
+@media (prefers-reduced-motion: reduce) {
+  [data-room-disclosure-motion] { transform: none !important; }
+}
+html[data-motion-intent='keyboard'] [data-room-disclosure-motion],
+[data-disclosure-immediate] [data-room-disclosure-motion] {
+  transform: none !important;
+}

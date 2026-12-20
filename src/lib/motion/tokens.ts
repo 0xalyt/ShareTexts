@@ -71,6 +71,8 @@ export const EASE = {
  * is dismissed mid-open leaves instantly instead of finishing first.
  */
 export const SPRING = {
+  /** Intentional disclosure only: bounded, with no content-sized overshoot. */
+  disclosure: { type: 'spring', bounce: 0, duration: DUR.short / 1000 } as const,
   /** Sheets and structural surfaces: the existing OverlaySheet feel. */
   sheet: { stiffness: 400, damping: 31 },
   /** Command palette / popovers: duration-bounded spring, no drift. */

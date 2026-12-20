@@ -491,7 +491,8 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "quickshare.copyText": "複製文字",
   "quickshare.senderUnknown": "附近的裝置",
 
-  'end.activeBody': '仍有未完成的傳輸。中斷兩台裝置的連線會停止這些傳輸，且無法復原。',
+  'end.body': '兩台裝置都會中斷連線，尚未傳送的文字和檔案將被捨棄。',
+  'end.activeBody': '兩台裝置都會中斷連線，未完成的傳輸將停止，尚未傳送的文字和檔案將被捨棄。',
   'transfer.bytesOf': '{received}（共 {total}）',
   'transfer.eta.few': '還剩幾秒鐘',
   'transfer.eta.seconds': '還剩約 {sec} 秒',

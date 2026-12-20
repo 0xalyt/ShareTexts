@@ -119,6 +119,97 @@ const noisy = await b.evaluate(() => {
 if (noisy.length === 0) pass('no percentage in a live region');
 else fail('no percentage in a live region', noisy.join(', '));
 
+/* 6. Long-note disclosure never strands keyboard users in the page header. */
+const longNote = `Disclosure focus check\n${'A note keeps its original words and spacing. '.repeat(75)}\n\nhttps://example.org/first\n\n${'Another paragraph stays independently copyable. '.repeat(125)}\n\nhttps://example.org/second`;
+await send(a, longNote);
+const note = b.locator('[data-message-row]').filter({ hasText: 'Disclosure focus check' });
+await note.getByRole('button', { name: 'Show full text', exact: true }).waitFor({ timeout: 25000 });
+// Later content makes native scrollTop clamping expose an offscreen focused
+// toggle after collapse. This must work without a spring too.
+for (let i = 0; i < 8; i++) await send(a, `Later item ${i}: ${'Keep the following item in this room. '.repeat(10)}`);
+await b.getByText(/^Later item 7:/).waitFor();
+for (const viewport of [{ width: 1400, height: 950 }, { width: 375, height: 800 }]) {
+  await b.setViewportSize(viewport);
+  for (const colorScheme of ['light', 'dark']) {
+    await b.emulateMedia({ colorScheme });
+    await b.waitForFunction(scheme => document.documentElement.classList.contains('dark') === (scheme === 'dark'), colorScheme);
+    const label = `${viewport.width}px ${colorScheme}`;
+    const toggle = note.getByRole('button', { name: 'Show full text', exact: true });
+    const handle = await toggle.elementHandle();
+    await toggle.focus();
+    // A note partly above the viewport plus later items reproduces Chrome
+    // choosing a later row as its native anchor when preview DOM is replaced.
+    const startScroll = await note.evaluate(el => {
+      const scroller = el.closest('.room-scroll');
+      scroller.scrollTo({ top: scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 100, behavior: 'instant' });
+      return scroller.scrollTop;
+    });
+    await b.keyboard.press('Enter');
+    const expanded = await note.getByRole('button', { name: 'Collapse', exact: true }).getAttribute('aria-expanded');
+    const controlled = await note.getByRole('button', { name: 'Collapse', exact: true }).evaluate(el => !!document.getElementById(el.getAttribute('aria-controls')));
+    const stayedInNote = await handle.evaluate(el => document.activeElement === el);
+    if (expanded === 'true' && controlled && stayedInNote && await handle.evaluate(el => el.isConnected)) pass(`disclosure expands accessibly: ${label}`);
+    else fail(`disclosure expands accessibly: ${label}`, JSON.stringify({ expanded, controlled, stayedInNote }));
+    const endScroll = await note.evaluate(el => el.closest('.room-scroll').scrollTop);
+    if (Math.abs(endScroll - startScroll) <= 1) pass(`disclosure expansion keeps reading position: ${label}`);
+    else fail(`disclosure expansion keeps reading position: ${label}`, `${startScroll} → ${endScroll}`);
+    // Do not refocus Collapse: the next activation must undo expansion,
+    // not open the row's message menu after focus moves into the note.
+    for (const key of ['Enter', 'Space']) {
+      await b.keyboard.press(key);
+      const closed = note.getByRole('button', { name: 'Show full text', exact: true });
+      if (await closed.count() && await b.getByRole('menu').count() === 0) pass(`same ${key} collapses without a focus reset: ${label}`);
+      else {
+        fail(`same ${key} collapses without a focus reset: ${label}`, 'note stayed open or opened message actions');
+        await b.keyboard.press('Escape');
+        await note.getByRole('button', { name: 'Collapse', exact: true }).click();
+      }
+      await closed.focus();
+      await b.keyboard.press(key);
+    }
+    await b.keyboard.press('Tab');
+    if (await note.getByTestId('copy-text-part').first().evaluate(el => document.activeElement === el)) pass(`first revealed Copy is one Tab away: ${label}`);
+    else fail(`first revealed Copy is one Tab away: ${label}`, 'focus left the opened note');
+    await note.focus();
+    await b.keyboard.press('ArrowDown');
+    await b.keyboard.press('ArrowUp');
+    await b.keyboard.press('Enter');
+    if (await b.getByRole('menuitem', { name: 'Reply', exact: true }).count()) pass(`returning to an expanded row retains Enter actions: ${label}`);
+    else fail(`returning to an expanded row retains Enter actions: ${label}`, 'row collapsed instead of opening its menu');
+    await b.keyboard.press('Escape');
+    const reopened = note.getByRole('button', { name: 'Show full text', exact: true });
+    if (await reopened.count()) await reopened.click();
+    const collapse = note.getByRole('button', { name: 'Collapse', exact: true });
+    await collapse.focus();
+    await b.keyboard.press('Space');
+    const collapsed = note.getByRole('button', { name: 'Show full text', exact: true });
+    const collapseState = await collapsed.evaluate(el => {
+      const bounds = el.closest('.room-scroll').getBoundingClientRect();
+      const rect = el.getBoundingClientRect();
+      return { visible: rect.top >= bounds.top && rect.bottom <= bounds.bottom, top: rect.top, bottom: rect.bottom, feedTop: bounds.top, feedBottom: bounds.bottom, scrollTop: el.closest('.room-scroll').scrollTop, focused: document.activeElement === el };
+    });
+    if (await collapsed.getAttribute('aria-expanded') === 'false' && collapseState.visible && await handle.evaluate(el => el.isConnected && document.activeElement === el)) pass(`disclosure collapse retains visible focus: ${label}`);
+    else fail(`disclosure collapse retains visible focus: ${label}`, JSON.stringify(collapseState));
+    await handle.dispose();
+  }
+}
+
+await send(a, 'Context paragraph first\n\nContext paragraph second\n\nhttps://example.org/context');
+const split = b.locator('[data-message-row]').filter({ hasText: 'Context paragraph first' });
+await split.getByTestId('message-text-part').first().locator('div').first().click({ button: 'right' });
+try {
+  await b.getByRole('menuitem', { name: 'Reply', exact: true }).waitFor({ timeout: 3000 });
+  pass('plain split paragraphs retain message context actions');
+} catch { fail('plain split paragraphs retain message context actions', 'Reply menu was not opened'); }
+await b.keyboard.press('Escape');
+const nativeLinkMenu = await split.getByRole('link').evaluate(el => {
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  el.dispatchEvent(event);
+  return !event.defaultPrevented;
+});
+if (nativeLinkMenu && await b.getByRole('menu').count() === 0) pass('standalone links retain native context actions');
+else fail('standalone links retain native context actions', 'the room intercepted the link menu');
+
 await ctxA.close();
 await ctxB.close();
 await browser.close();

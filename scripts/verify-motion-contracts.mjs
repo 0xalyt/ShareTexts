@@ -37,6 +37,8 @@ import { saveItem } from '/src/lib/savedStore';
 import { initMotionIntent } from '/src/lib/motionIntent';
 import motionFeatures from '/src/lib/motionFeatures';
 import { loadMotionFeatures } from '/src/lib/motionFeatureLoader';
+import { useRoomDraft } from '/src/lib/useRoomDraft';
+import { loadDraft } from '/src/lib/draftStore';
 import '/src/index.css';
 import '/src/styles/apple-dna.css';
 initMotionIntent();
@@ -47,6 +49,9 @@ initMotionIntent();
 // through the loader, where the flag reflects reality.
 loadMotionFeatures();
 function Fixture() {
+  const [draftKey, setDraftKey] = useState('contract-draft');
+  const draft = useRoomDraft(draftKey);
+  window.draftContracts = { ...draft, setDraftKey, read: () => loadDraft('contract-draft') };
   const [number, setNumber] = useState(209);
   const [progress, setProgress] = useState(0);
   const [open, setOpen] = useState(false);
@@ -163,6 +168,62 @@ try {
         page.on('pageerror', error => errors.push(error.message));
         await page.goto(url);
         await page.waitForSelector('#ticker');
+        if (reducedMotion === 'no-preference') {
+          await page.waitForFunction(() => window.draftContracts?.draftReady);
+          const idle = await context.newPage();
+          await idle.goto(url);
+          await idle.waitForFunction(() => window.draftContracts?.draftReady);
+          await page.evaluate(() => window.draftContracts.setInputText('A newer persisted draft'));
+          await until(() => page.evaluate(async () => (await window.draftContracts.read())?.text), text => text === 'A newer persisted draft', 'Edited draft must save');
+          const afterIdleEvents = await idle.evaluate(async () => {
+            Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+            document.dispatchEvent(new Event('visibilitychange'));
+            window.dispatchEvent(new Event('pagehide'));
+            window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+            return (await window.draftContracts.read())?.text;
+          });
+          assert.equal(afterIdleEvents, 'A newer persisted draft', 'Idle lifecycle events must not overwrite another tab');
+          await idle.evaluate(() => window.draftContracts.setDraftKey('another-draft'));
+          await idle.waitForFunction(() => window.draftContracts.draftReady);
+          assert.equal(await idle.evaluate(async () => (await window.draftContracts.read())?.text), 'A newer persisted draft', 'Idle key cleanup must not overwrite another tab');
+          await page.evaluate(() => window.draftContracts.setInputText('Latest unsent edit'));
+          await page.waitForFunction(() => window.draftContracts.inputText === 'Latest unsent edit');
+          assert.equal(await page.evaluate(async () => {
+            window.dispatchEvent(new Event('pagehide'));
+            return (await window.draftContracts.read())?.text;
+          }), 'Latest unsent edit', 'Pagehide must still flush a local edit');
+          await idle.close();
+          console.log('PASS ' + engine + ': idle draft lifecycle/key cleanup preserves newer tab edits; local edits flush');
+          for (const failure of ['throw', 'abort']) {
+            const text = 'Retry after ' + failure;
+            await page.evaluate(({ text, failure }) => {
+              const put = IDBObjectStore.prototype.put;
+              window.failedDraftWrites = 0;
+              window.restoreDraftWrites = () => { IDBObjectStore.prototype.put = put; };
+              IDBObjectStore.prototype.put = function (...args) {
+                if (failure === 'throw') {
+                  window.failedDraftWrites++;
+                  throw new DOMException('Temporary test quota failure', 'QuotaExceededError');
+                }
+                const request = put.apply(this, args);
+                request.addEventListener('success', () => {
+                  window.failedDraftWrites++;
+                  this.transaction.abort();
+                }, { once: true });
+                return request;
+              };
+              window.draftContracts.setInputText(text);
+            }, { text, failure });
+            await page.waitForFunction(() => window.failedDraftWrites > 0);
+            assert.notEqual(await page.evaluate(async () => (await window.draftContracts.read())?.text), text, failure + ': injected failure must not commit');
+            assert.equal(await page.evaluate(async () => {
+              window.restoreDraftWrites();
+              window.dispatchEvent(new Event('pagehide'));
+              return (await window.draftContracts.read())?.text;
+            }), text, failure + ': failed edits must retry after storage recovers');
+          }
+          console.log('PASS ' + engine + ': failed and aborted draft writes remain retryable');
+        }
         if (reducedMotion === 'reduce') {
           assert.equal(await page.locator('#ticker > span > [aria-hidden]').innerText(), '209');
           assert.equal(await page.locator('.num-ticker__strip').count(), 0);
