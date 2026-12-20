@@ -710,9 +710,6 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if ((inRoom && !waitingRoom) || phaseRef.current.kind === 'connecting') return;
     const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
     phaseRef.current = { kind: 'connecting', device };
-    // Publish before room creation re-renders: idle would permit a second
-    // automatic invite and reopen discovery during this handoff.
-    setPhase(phaseRef.current);
     try {
       // The invitee holds the room and hands the inviter the credentials
       // through the server relay; the inviter runs the ordinary
