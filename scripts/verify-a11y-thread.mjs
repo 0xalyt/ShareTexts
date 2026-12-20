@@ -270,6 +270,14 @@ try {
   await pb.waitForTimeout(350);
   const querySelection = await pb.evaluate(() => document.querySelector('input[role="combobox"]')?.getAttribute('aria-activedescendant'));
   out('typing a query resets the active descendant to the first result', querySelection === 'commandbar-option-write', querySelection || 'none');
+  for (const [name, event] of [
+    ['composition confirmation', { key: 'Enter', isComposing: true }],
+    ['legacy IME confirmation', { key: 'Enter', keyCode: 229 }],
+    ['held Enter', { key: 'Enter', repeat: true }],
+  ]) {
+    await pb.locator('input[role="combobox"]').dispatchEvent('keydown', event);
+    out(`${name} does not run the selected command`, await pb.locator('input[role="combobox"]').isVisible());
+  }
   await pb.keyboard.press('Enter');
   await pb.waitForTimeout(500);
   out('Write command focuses the composer', await pb.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'composer'));
@@ -340,6 +348,24 @@ try {
   await pb.waitForTimeout(300);
 
   out('palette stays closed after command handoffs', await pb.evaluate(() => !document.querySelector('input[role="combobox"]')));
+
+  await pb.keyboard.press('Control+k');
+  await pb.locator('input[role="combobox"]').fill('device name');
+  await pb.keyboard.press('Enter');
+  const editor = pb.getByTestId('settings-device-input');
+  await editor.waitFor();
+  const originalName = await editor.inputValue();
+  await editor.fill('Discard this name');
+  await editor.press('Escape');
+  await pb.waitForFunction(() => document.activeElement instanceof HTMLButtonElement && document.activeElement.closest('[data-testid="settings-overlay"]'));
+  out('first Escape discards the name draft and keeps button focus inside Settings', await pb.evaluate(original => {
+    const sheet = document.querySelector('[data-testid="settings-overlay"]');
+    const active = document.activeElement;
+    return !!sheet && !sheet.querySelector('input') && active instanceof HTMLButtonElement && sheet.contains(active) && active.textContent.includes(original) && !sheet.textContent.includes('Discard this name');
+  }, originalName));
+  await pb.keyboard.press('Escape');
+  await pb.waitForTimeout(350);
+  out('second Escape closes Settings and restores a mounted control', await pb.evaluate(() => !document.querySelector('[data-testid="settings-overlay"]') && document.activeElement instanceof HTMLElement && document.activeElement !== document.body && document.activeElement.isConnected));
 
   const failed = results.filter(r => !r).length;
   console.log(failed === 0 ? '\nSMOKE GREEN' : `\nSMOKE RED — ${failed} failure(s)`);
