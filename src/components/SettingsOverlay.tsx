@@ -122,6 +122,7 @@ export function SettingsOverlay({
   const { session, setDeviceName } = useSession();
   // Sheet owns the trap. Follow the actual column only for its focus handoff.
   const columnRef = useRef<HTMLDivElement>(null);
+  const nameButtonRef = useRef<HTMLButtonElement>(null);
 
   const [languageOpen, setLanguageOpen] = useState(false);
   const [editingName, setEditingName] = useState(false);
@@ -324,18 +325,27 @@ export function SettingsOverlay({
                           autoFocus
                           value={draftName}
                           onChange={(e) => setDraftName(e.target.value)}
-                          onBlur={commitName}
+                          onBlur={() => commitName()}
                           onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+                            if (e.key !== 'Enter' && e.key !== 'Escape') return;
+                            e.preventDefault();
+                            e.stopPropagation();
                             if (e.key === 'Enter') commitName(true);
-                            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingName(false); }
+                            else {
+                              setEditingName(false);
+                              // The editor unmounts; keep focus in this dialog.
+                              requestAnimationFrame(() => nameButtonRef.current?.focus({ preventScroll: true }));
+                            }
                           }}
                           maxLength={40}
                           aria-label={t('settings.deviceName')}
-                          className="min-w-0 flex-1 bg-transparent text-right text-[16px] font-medium text-apple-ink dark:text-white outline-none"
+                          className="min-w-0 flex-1 rounded bg-transparent text-right text-[16px] font-medium text-apple-ink dark:text-white outline-none focus-visible:ring-2 focus-visible:ring-focus"
                           data-testid="settings-device-input"
                         />
                       ) : (
                         <button
+                          ref={nameButtonRef}
                           type="button"
                           onClick={() => {
                             setDraftName(session.deviceName || '');

@@ -151,7 +151,8 @@ export function useFocusTrap(
         }
       }
 
-      if (e.key === 'Escape') {
+      // Escape may cancel an IME candidate without dismissing its editor.
+      if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current?.();

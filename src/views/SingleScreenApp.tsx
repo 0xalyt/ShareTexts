@@ -24,6 +24,7 @@ import { useLandingInvitation } from '../lib/useLandingInvitation';
 import { expectsPresenceVisibleOnLanding } from '../lib/nearbyVisibility';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
+import { useCommandShortcuts } from '../lib/useCommandShortcuts';
 import { visibleByTestId, captureTaskOpener, visibleActiveElement } from '../lib/visibleByTestId';
 import type { TaskOpener } from '../lib/visibleByTestId';
 import { useQuickSharePanel } from '../components/useQuickSharePanel';
@@ -155,9 +156,8 @@ const HopSheet = lazy(() => import('../components/hop/HopSheet').then(m => ({ de
 // the sheets statically dragged the WHOLE view (10.7 KB gzip) into the entry.
 const SpaceCreateSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceCreateSheet })));
 const SpaceJoinSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceJoinSheet })));
-import { recentSpaces } from '../lib/space/recent';
+const SpaceChooserSheet = lazy(() => import('../components/SpaceChooserSheet').then(m => ({ default: m.SpaceChooserSheet })));
 import { Bar } from '../components/SkeletonScreen';
-import { remainingShort as remainingShortOf } from '../lib/space/time';
 import { generateTOTP } from '../lib/totp';
 import { useFocusTrap } from '../lib/useFocusTrap';
 const QRScanner = lazy(() => import('../components/QRScanner').then(m => ({ default: m.QRScanner })));
@@ -308,7 +308,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // automatic/hidden Nearby card will occupy so the hero does not move when
   // the portal arrives; once populated, the card itself owns the height.
   const nearbyHomeInitiallyVisible = React.useMemo(() => expectsPresenceVisibleOnLanding(), []);
-  const openNearbySheet = useCallback(() => setNearbySheet(true), []);
+  // Keep the opener across Nearby → Hop → Back; Hop's Back button disappears
+  // before the next Nearby dismissal can return focus.
+  const nearbyReturnFocusRef = useRef<HTMLElement | null>(null);
+  const nearbyReturnFocus = useCallback(() => { const target = nearbyReturnFocusRef.current; return target?.isConnected && target.getClientRects().length ? target : visibleByTestId('home-nearby') ?? visibleByTestId('composer'); }, []);
+  const openNearbySheet = useCallback(() => { nearbyReturnFocusRef.current = visibleActiveElement(); setNearbySheet(true); }, []);
   const closeNearbySheet = useCallback(() => setNearbySheet(false), []);
   // Hop: a `#hop=` link (a scanned code) or text from the OS share sheet
   // opens My devices on arrival. Both are read once and then removed from
@@ -374,20 +378,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
-  const [recent, setRecent] = useState(() => { try { return recentSpaces(); } catch { return []; } });
-  // Rows tick with a shared clock so the countdowns stay truthful while the
-  // landing stays open, and a row whose space has expired prunes itself (§9-B):
-  // recentSpaces() only prunes at mount, so without this a stale row offers
-  // "Open" on a space the server has already closed.
-  const [nowTick, setNowTick] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNowTick(Date.now()), 15_000); // ms resolution not needed at row level
-    return () => clearInterval(t);
-  }, []);
-  useEffect(() => {
-    const alive = recent.filter(r => nowTick < r.expiresAt);
-    if (alive.length !== recent.length) setRecent(alive);
-  }, [nowTick, recent]);
   const [createError, setCreateError] = useState<{ text: string; icon: 'offline' | 'server' | 'time' | 'info'; retry?: false } | null>(null);
   const [showQROverlay, setShowQROverlay] = useState(false);
   const reduceMotion = useReducedMotion();
@@ -440,8 +430,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState('');
   const [dismissedNameNotice, setDismissedNameNotice] = useState(false);
-  // ⌘K command bar — shared open state between the global hotkey (inside
-  // CommandBar) and the header chip (here). Every entry point uses the same
+  // ⌘K command bar — shared open state between the global hotkey and header
+  // chip. Every entry point uses the same
   // layer replacement: the palette never becomes a second dialog stacked over
   // the sheet the user was already inside.
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -463,23 +453,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setConfirmDisconnect(false);
     setCmdOpen(true);
   }, []);
-  // The ⌘K/Ctrl+K listener must live HERE, not inside the palette: the
-  // palette mounts lazily on first open, so a hotkey listener inside it can
-  // never fire the first time — the shortcut was dead until someone opened
-  // the palette with the mouse, which is exactly backwards. Palettes capture
-  // the chord even while typing (GitHub/Slack grammar); it never conflicts
-  // with text entry.
-  useEffect(() => {
-    const onHotkey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        if (cmdOpen) setCmdOpen(false);
-        else openCommandBar();
-      }
-    };
-    window.addEventListener('keydown', onHotkey);
-    return () => window.removeEventListener('keydown', onHotkey);
-  }, [cmdOpen, openCommandBar]);
+  const openSettings = useCallback(() => {
+    setCmdOpen(false);
+    setSettingsEditName(false);
+    setShowSettings(true);
+  }, []);
+  useCommandShortcuts({ cmdOpen, showSettings, openCommandBar, setCmdOpen, openSettings });
   const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
@@ -2423,7 +2402,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 onCreate={handleIntentCreate}
                 onJoin={handleIntentJoin}
                 busy={isCreating || isJoining}
-                onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+                onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); openNearbySheet(); }}
               />
             </Suspense>
           )}
@@ -2470,10 +2449,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           onOpenChange={(open) => { if (open) openCommandBar(); else setCmdOpen(false); }}
           onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
-          onSettings={() => { setCmdOpen(false); setSettingsEditName(false); setShowSettings(true); }}
+          onSettings={openSettings}
+          onDisconnect={() => setConfirmDisconnect(true)}
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
-          onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
+          onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); openNearbySheet(); }}
           composerAvailable={panelMode === 'connected'}
         />
       </Suspense>
@@ -2555,7 +2535,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             onCreate={handleIntentCreate}
                             onJoin={handleIntentJoin}
                             busy={isCreating || isJoining}
-                            onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+                            onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); openNearbySheet(); }}
                           />
                         </Suspense>
                       )}
@@ -2728,35 +2708,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           unmounting it when the list closes would stop presence, auto-connect
           and the AirDrop-style detect popup (which portals out on its own and
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
-      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
+      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" returnFocusTo={nearbyReturnFocus} keepMounted>
+        <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
+        <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
-            <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
-            <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
-          </>} />
+          {/* The host owns the header; retain the engine's nested section heading. */}
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<></>} />
         </Suspense>
-      </OverlaySheet>
-      {/* Temporary Space chooser — the two verbs and the recents that used to
-          live in the hero, one level down. */}
-      <OverlaySheet open={spaceSheet === 'choose'} onClose={() => setSpaceSheet(null)} label={t('space.entryTitle')} labelledBy="space-sheet-title" maxWidth={420} testId="space-sheet" returnFocusTo={spaceReturnFocus}>
-        <div className="flex flex-col">
-          {/* Every sheet says what it is. This one used to start straight into
-              two rows under a floating ✕, which read as a stray popover. */}
-          <div className="mb-1 flex items-center justify-between gap-3 pr-9">
-            <h2 id="space-sheet-title" className="text-[20px] font-medium tracking-[-0.01em] text-apple-ink dark:text-white">{t('space.entryTitle')}</h2>
-          </div>
-          <ListRow title={t('space.createCta')} subtitle={t('space.entryHint')} leading={<AlloSymbol name="plus" size={16} />} onClick={() => setSpaceSheet('create')} testId="space-sheet-create" />
-          <ListRow title={t('space.joinTitle')} leading={<Link2 className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => setSpaceSheet('join')} testId="space-sheet-join" />
-          {recent.map(r => (
-            <ListRow
-              key={r.spaceId}
-              title={r.name}
-              subtitle={t('space.closesIn', { time: remainingShortOf(r.expiresAt - nowTick, lang) })}
-              leading={<Clock3 className="h-4 w-4" strokeWidth={1.6} aria-hidden />}
-              onClick={() => { window.location.href = `/space/${r.spaceId}`; }}
-            />
-          ))}
-        </div>
       </OverlaySheet>
       {qsPanel.mounted.current && (
       <Suspense fallback={null}>
@@ -2764,12 +2722,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       </Suspense>
       )}
       {spaceFlowMounted && (
+      <>
+      <Suspense fallback={null}>
+        <SpaceChooserSheet open={spaceSheet === 'choose'} onClose={() => setSpaceSheet(null)} onChoose={setSpaceSheet} returnFocusTo={spaceReturnFocus} />
+      </Suspense>
       <Suspense fallback={null}>
         <SpaceCreateSheet open={spaceSheet === 'create'} onClose={() => setSpaceSheet(null)} returnFocusTo={spaceReturnFocus} />
         <SpaceJoinSheet open={spaceSheet === 'join'} onClose={() => setSpaceSheet(null)} initialCode={initialSpaceCode} returnFocusTo={spaceReturnFocus} />
       </Suspense>
+      </>
       )}
-      {/* Apple-style bottom-sheet confirmation before really ending the session. */}
       <OverlaySheet open={inviteOpen} onClose={() => setInviteOpen(false)} label={t('tabs.add')} maxWidth={420} testId="add-device-sheet">
         <h2 className="text-[20px] font-medium tracking-[-0.02em] pr-9 text-apple-ink dark:text-white">{t('tabs.add')}</h2>
         <p className="mt-2 text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>

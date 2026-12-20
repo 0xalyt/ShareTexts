@@ -70,6 +70,8 @@ export interface CommandBarProps {
    *  the DOM (the file's contract: every action is a real handler). */
   onSpace?: (which: 'create' | 'join') => void;
   onEditDeviceName?: () => void;
+  /** Open the root's Cancel-first confirmation; never disconnect directly. */
+  onDisconnect?: () => void;
   /** Personal/discovery surfaces are owned by the root screen; expose them
    *  through the same explicit callback contract as Spaces. */
   onSettings?: () => void;
@@ -81,9 +83,9 @@ export interface CommandBarProps {
   composerAvailable?: boolean;
 }
 
-export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSettings, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
+export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDeviceName, onSettings, onDisconnect, onSaved, onDevices, onNearby, composerAvailable = false }: CommandBarProps = {}) {
   const { t, lang, setLang } = useI18n();
-  const { session, roomConnection, createSession, requestReconnect, abandonSession, retryText, retryTransfer } = useSession();
+  const { session, roomConnection, createSession, requestReconnect, retryText, retryTransfer } = useSession();
   const { rooms, hasMultiple, selectRoom } = useRoomList();
   const { resolved, setChoice } = useTheme();
   const [internalOpen, setInternalOpen] = useState(false);
@@ -311,11 +313,11 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
             void copyText(generateTOTP(seed, session.createdAt));
           },
         },
-        {
+        ...(onDisconnect ? [{
           id: 'disconnect', label: t('common.disconnect'), group: t('command.group.room'),
           icon: <LogOut className="w-4 h-4" />, keywords: 'close end leave session',
-          run: () => { abandonSession(); },
-        },
+          run: onDisconnect,
+        }] : []),
       );
     }
     list.push(
@@ -412,7 +414,7 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
       },
     );
     return list;
-  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, abandonSession, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSettings, onSaved, onDevices, onNearby, composerAvailable]);
+  }, [inRoom, connected, roomConnection.hasDestination, t, lang, resolved, createSession, requestReconnect, retryText, retryTransfer, setChoice, session.roomId, session.messages, session.deviceName, rooms, hasMultiple, selectRoom, onSpace, onEditDeviceName, onSettings, onDisconnect, onSaved, onDevices, onNearby, composerAvailable]);
 
   const filtered = useMemo(() => {
     const q = query.trim();
@@ -464,6 +466,8 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.defaultPrevented || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (e.key === 'Enter' && e.repeat) { e.preventDefault(); return; }
     if (subOpen || statsOpen || diagOpen || shortcutsOpen) {
       if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); setSubOpen(false); setStatsOpen(false); setDiagOpen(false); setShortcutsOpen(false); }
       return; // submenu owns the keys while open

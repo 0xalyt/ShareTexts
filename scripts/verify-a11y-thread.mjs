@@ -18,6 +18,67 @@ try {
 
   await pa.goto(BASE, { waitUntil: 'domcontentloaded' });
   await pa.waitForSelector('[data-testid]', { timeout: 20000 }).catch(() => {});
+  await pa.getByTestId('home-send').waitFor();
+  await pa.keyboard.press('Control+k');
+  await pa.locator('input[role="combobox"]').waitFor();
+  out('first Ctrl+K opens the lazy palette before any pointer entry', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
+  await pa.keyboard.press('Escape');
+  await pa.keyboard.press('Control+,');
+  await pa.getByTestId('settings-overlay').waitFor();
+  await pa.waitForFunction(() => document.querySelector('[data-testid="settings-overlay"]')?.contains(document.activeElement));
+  out('Ctrl+comma opens Settings with focus inside', await pa.getByTestId('settings-overlay').evaluate(el => el.contains(document.activeElement)));
+  await pa.keyboard.press('Escape');
+  await pa.getByTestId('settings-overlay').waitFor({ state: 'hidden' });
+  await pa.keyboard.press('?');
+  await pa.locator('input[role="combobox"]').waitFor();
+  out('question mark opens the palette outside text inputs', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
+  await pa.keyboard.press('Escape');
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  let releaseMotion;
+  let motionUrl;
+  const motionGate = new Promise(resolve => { releaseMotion = resolve; });
+  await mobile.route(/\/(?:src\/lib\/motionFeatures\.ts|assets\/motionFeatures-[^/]+\.js)(?:\?|$)/, async route => {
+    motionUrl = route.request().url();
+    await motionGate;
+    await route.continue();
+  });
+  const pm = await mobile.newPage();
+  await pm.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await pm.locator('[data-testid="home-nearby"]:visible').first().click();
+  const coldSheet = pm.getByTestId('nearby-sheet');
+  await coldSheet.waitFor({ state: 'attached' });
+  const painted = await pm.waitForFunction(() => {
+    const sheet = document.querySelector('[data-testid="nearby-sheet"]');
+    const style = sheet && getComputedStyle(sheet.parentElement);
+    return style?.visibility === 'visible' && Number(style.opacity) > 0.95 && sheet.contains(document.activeElement);
+  }, null, { timeout: 1500 }).then(() => true).catch(() => false);
+  out('cold Nearby is painted and owns focus before Motion arrives', !!motionUrl && painted);
+  const coldTop = await coldSheet.evaluate(sheet => sheet.getBoundingClientRect().top);
+  releaseMotion();
+  if (!motionUrl) throw new Error('Cold-sheet test did not intercept the Motion feature chunk');
+  await pm.evaluate(async url => {
+    await import(url);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, motionUrl);
+  out('late Motion does not reset the open Nearby pose or focus', painted && await coldSheet.evaluate((sheet, top) => Math.abs(sheet.getBoundingClientRect().top - top) < 1 && getComputedStyle(sheet).visibility === 'visible' && sheet.contains(document.activeElement), coldTop));
+  await pm.keyboard.press('Escape');
+  await coldSheet.waitFor({ state: 'hidden' });
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    await pm.emulateMedia({ reducedMotion });
+    const nearby = pm.getByTestId('nearby-sheet');
+    const opener = pm.locator('[data-testid="home-nearby"]:visible').first();
+    await opener.click();
+    await nearby.waitFor();
+    await pm.getByTestId('picker-my-devices').click();
+    await pm.getByTestId('picker-back').click();
+    await pm.getByTestId('hop-sheet').waitFor({ state: 'hidden' });
+    await pm.waitForFunction(() => document.querySelector('[data-testid="nearby-sheet"]')?.contains(document.activeElement));
+    await pm.keyboard.press('Escape');
+    await nearby.waitFor({ state: 'hidden' });
+    const restored = await pm.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'home-nearby', null, { timeout: 1500 }).then(() => true).catch(() => false);
+    out(`Nearby → Hop → Back → Escape restores the original opener (${reducedMotion})`, restored);
+  }
+  await mobile.close();
   await pa.getByTestId('home-send').click();
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'), null, { timeout: 20000 });
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
@@ -36,6 +97,22 @@ try {
     await pb.waitForSelector(`text=${text}`, { timeout: 15000 });
   }
   await pa.waitForTimeout(600);
+
+  await pa.keyboard.press('Control+k');
+  await pa.locator('input[role="combobox"]').fill('Nearby');
+  await pa.locator('#commandbar-option-nearby').click();
+  await pa.getByTestId('nearby-sheet').waitFor();
+  const roomPickerHasHop = await pa.getByTestId('picker-my-devices').isVisible();
+  out('connected-room Nearby keeps its heading and Hop entry', roomPickerHasHop && await pa.locator('#picker-title').isVisible());
+  if (!roomPickerHasHop) throw new Error('Connected-room Nearby has no Hop entry');
+  await pa.getByTestId('picker-my-devices').click();
+  await pa.getByTestId('picker-back').click();
+  await pa.getByTestId('hop-sheet').waitFor({ state: 'hidden' });
+  await pa.waitForFunction(() => document.querySelector('[data-testid="nearby-sheet"]')?.contains(document.activeElement));
+  await pa.keyboard.press('Escape');
+  await pa.getByTestId('nearby-sheet').waitFor({ state: 'hidden' });
+  await pa.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'composer');
+  out('room Nearby → Hop → Back → Escape returns to the visible composer', true);
 
   // --- Roving tabindex shape on B ---
   const shape = await pb.evaluate(() => {
@@ -225,6 +302,15 @@ try {
     return { active: input?.getAttribute('aria-activedescendant'), focusOnInput: document.activeElement === input };
   });
   out('ArrowDown changes the active descendant', moved.active !== palette.active, `${palette.active} -> ${moved.active}`);
+  let selectionMatches = true;
+  for (let step = 0; step < palette.optionCount; step++) {
+    selectionMatches &&= await pb.evaluate(() => {
+      const active = document.querySelector('input[role="combobox"]')?.getAttribute('aria-activedescendant');
+      return active === document.querySelector('[role="option"][aria-selected="true"]')?.id;
+    });
+    await pb.keyboard.press('ArrowDown');
+  }
+  out('every grouped highlight matches the keyboard action and active descendant', selectionMatches);
   out('focus stays on the input while arrows move', moved.focusOnInput === true);
 
   // Tab must not escape into the covered page.
@@ -256,6 +342,14 @@ try {
   await pb.waitForTimeout(350);
   const querySelection = await pb.evaluate(() => document.querySelector('input[role="combobox"]')?.getAttribute('aria-activedescendant'));
   out('typing a query resets the active descendant to the first result', querySelection === 'commandbar-option-write', querySelection || 'none');
+  for (const [name, event] of [
+    ['composition confirmation', { key: 'Enter', isComposing: true }],
+    ['legacy IME confirmation', { key: 'Enter', keyCode: 229 }],
+    ['held Enter', { key: 'Enter', repeat: true }],
+  ]) {
+    await pb.locator('input[role="combobox"]').dispatchEvent('keydown', event);
+    out(`${name} does not run the selected command`, await pb.locator('input[role="combobox"]').isVisible());
+  }
   await pb.keyboard.press('Enter');
   await pb.waitForTimeout(500);
   out('Write command focuses the composer', await pb.evaluate(() => document.activeElement?.getAttribute('data-testid') === 'composer'));
@@ -326,6 +420,34 @@ try {
   await pb.waitForTimeout(300);
 
   out('palette stays closed after command handoffs', await pb.evaluate(() => !document.querySelector('input[role="combobox"]')));
+
+  await pb.keyboard.press('Control+k');
+  await pb.locator('input[role="combobox"]').fill('device name');
+  await pb.keyboard.press('Enter');
+  const editor = pb.getByTestId('settings-device-input');
+  await editor.waitFor();
+  const originalName = await editor.inputValue();
+  await editor.fill('Discard this name');
+  for (const [kind, isComposing, keyCode] of [['composition', true, 27], ['legacy IME', false, 229]]) {
+    const defaultAllowed = await editor.evaluate((input, init) => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, ...init });
+      input.dispatchEvent(event);
+      return !event.defaultPrevented;
+    }, { isComposing, keyCode });
+    const intact = await editor.isVisible();
+    out(`${kind} Escape keeps the editor/draft and allows native cancellation`, defaultAllowed && intact && await editor.inputValue() === 'Discard this name');
+    if (!intact) throw new Error('IME Escape discarded the name editor');
+  }
+  await editor.press('Escape');
+  await pb.waitForFunction(() => document.activeElement instanceof HTMLButtonElement && document.activeElement.closest('[data-testid="settings-overlay"]'));
+  out('first Escape discards the name draft and keeps button focus inside Settings', await pb.evaluate(original => {
+    const sheet = document.querySelector('[data-testid="settings-overlay"]');
+    const active = document.activeElement;
+    return !!sheet && !sheet.querySelector('input') && active instanceof HTMLButtonElement && sheet.contains(active) && active.textContent.includes(original) && !sheet.textContent.includes('Discard this name');
+  }, originalName));
+  await pb.keyboard.press('Escape');
+  await pb.waitForTimeout(350);
+  out('second Escape closes Settings and restores a mounted control', await pb.evaluate(() => !document.querySelector('[data-testid="settings-overlay"]') && document.activeElement instanceof HTMLElement && document.activeElement !== document.body && document.activeElement.isConnected));
 
   const failed = results.filter(r => !r).length;
   console.log(failed === 0 ? '\nSMOKE GREEN' : `\nSMOKE RED — ${failed} failure(s)`);

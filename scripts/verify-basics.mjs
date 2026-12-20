@@ -37,6 +37,7 @@ const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await page.goto(BASE, { waitUntil: 'domcontentloaded' });
 await page.locator('h1').first().waitFor({ timeout: 20000 });
+await page.getByTestId('intent-input').waitFor();
 await page.waitForTimeout(600);
 
 const facts = await page.evaluate(() => {
