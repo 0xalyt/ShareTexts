@@ -334,6 +334,47 @@ try {
   console.log('PASS registration failure is quiet and explicit Send can retry');
   await closeScenario(failed);
 
+  // S10 regression: clicking Receive while the desktop preview's create_room
+  // ack is in flight must never let the late ack hijack Receive onto SendScreen
+  // or persist a ghost room.
+  const receiveRace = await device();
+  let releaseRaceAck;
+  let raceCreateId;
+  await receiveRace.context().routeWebSocket(url => url.searchParams.has('room'), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(raw => {
+      try {
+        const frame = JSON.parse(String(raw));
+        if (frame.event === 'create_room') raceCreateId = frame.id;
+      } catch { /* binary frame */ }
+      server.send(raw);
+    });
+    server.onMessage(raw => {
+      try {
+        const frame = JSON.parse(String(raw));
+        if (frame.type === 'ack' && frame.id === raceCreateId && !releaseRaceAck) {
+          releaseRaceAck = () => socket.send(raw);
+          return;
+        }
+      } catch { /* binary frame */ }
+      socket.send(raw);
+    });
+  });
+  await receiveRace.goto(base);
+  await receiveRace.getByTestId('home-receive').waitFor();
+  for (let i = 0; i < 60 && !releaseRaceAck; i++) await receiveRace.waitForTimeout(100);
+  assert.ok(releaseRaceAck, 'preview create_room ack intercepted for S10 Receive race');
+  await receiveRace.getByTestId('home-receive').click();
+  await receiveRace.getByTestId('receive-screen').waitFor({ timeout: 5000 });
+  releaseRaceAck();
+  await receiveRace.waitForTimeout(600);
+  assert.ok(await receiveRace.getByTestId('receive-screen').isVisible(), 'Receive stays visible after late preview ack');
+  assert.equal(await receiveRace.getByTestId('send-screen').count(), 0, 'late preview ack never opens SendScreen');
+  assert.equal(await receiveRace.getByTestId('room-rail').count(), 0, 'late preview ack never renders a phantom RoomRail');
+  assert.equal(await receiveRace.evaluate(() => localStorage.getItem('sharetext.session.v1')), null, 'late preview ack never persists a ghost room');
+  console.log('PASS S10: desktop Receive during held preview ack stays on Receive with zero ghost room');
+  await closeScenario(receiveRace);
+
   const mobile = await device({ width: 390, height: 844 });
   await mobile.goto(base);
   await mobile.getByTestId('home-send').waitFor();

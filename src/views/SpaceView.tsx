@@ -13,7 +13,6 @@
 
 import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import '../components/ui/task-surfaces.css';
-import { PullToRefresh } from '../components/PullToRefresh';
 import { AnimatePresence, m } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import {
@@ -681,12 +680,9 @@ function ShareSheet({ open, spaceId, token, code, onClose }: { open: boolean; sp
 // ── the space itself ──────────────────────────────────────────────────────
 
 export function SpaceView({ spaceId, token }: { spaceId: string; token: string }) {
-  // The page scrolls the document, so that is what the pull listens to.
-  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
-  useEffect(() => { setScrollEl(document.documentElement); }, []);
   const { t } = useI18n();
   const client = useSpaceClient(spaceId, token);
-  const { snapshot, items, uploads, conn, nowMs, resync } = client;
+  const { snapshot, items, uploads, conn, nowMs } = client;
 
   // Two ways to leave. When this space was reached through the in-app
   // handoff, enterSpace marked the history entry — stepping back unwinds to
@@ -944,11 +940,6 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
 
       {/* ── content ── */}
       <main className="relative flex-1 flex flex-col w-full max-w-3xl lg:max-w-4xl mx-auto px-4 sm:px-6 py-5">
-        {/* A Host is the other place where something new can land while you
-            are looking at it; pulling down at the top re-reads it — one fresh
-            snapshot, applied in place, so the rows that changed glide and the
-            new ones are built in under the ring. */}
-        <PullToRefresh scroller={scrollEl} onRefresh={resync} />
         {conn === 'offline' && (
           <p className="mb-3 text-[12px] font-normal text-amber-600 dark:text-amber-400" role="status">{t('space.reconnecting')}</p>
         )}

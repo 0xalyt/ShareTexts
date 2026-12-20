@@ -583,8 +583,17 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   useEffect(() => { if (session.lastStayRoom) { setStayGone(false); setStayUnreachable(false); } }, [session.lastStayRoom]);
   useEffect(() => { prewarmSignaling(); }, []);
   useEffect(() => {
+    const raw = window.location.pathname.match(/^\/s\/(.+)$/i);
+    if (!raw) return;
     const m = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i);
-    if (!m) return;
+    if (!m) {
+      // Malformed / truncated / invalid short-link path (e.g. /s/dead00#invalid):
+      // never silently drop to a cold landing page with no explanation.
+      window.history.replaceState({}, '', '/');
+      landingInvitation.cancel();
+      setDeadLink('dead');
+      return;
+    }
     const code = m[1].toLowerCase();
     if (joinedShortCodeRef.current?.code === code) return;
     const method = new URLSearchParams(window.location.search).has('c') ? 'qr' : 'link';
@@ -676,7 +685,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // clears the seat first, so this pin never fights the user.
     if (session.roomId && panelMode === 'connected') return;
     if (landingInvitation.isPreview && !partnerLinkHealthy && !session.partnerConnecting) {
-      setPanelMode('idle');
+      setPanelMode(p => (p === 'receiving' ? p : 'idle'));
       return;
     }
     if (partnerLinkHealthy) setPanelMode('connected');
@@ -1502,27 +1511,40 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 <div
                   data-testid="dead-link"
                   data-kind={deadLink}
-                  role="status"
-                  className="order-0 mb-4 flex items-start gap-3 rounded-[12px] bg-apple-parchment dark:bg-white/[0.06] px-3.5 py-3"
+                  role="alert"
+                  className="order-0 mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] bg-apple-parchment dark:bg-white/[0.06] px-3.5 py-3"
                 >
-                  <span className="text-[13px] font-medium leading-snug text-apple-ink-muted dark:text-white/70">
+                  <span className="flex-1 min-w-[200px] text-[13px] font-medium leading-snug text-apple-ink-muted dark:text-white/75">
                     {deadLink === 'dead' ? t('link.dead') : t('link.unreachable')}
                   </span>
-                  {/* One action, and it is a way forward rather than "dismiss":
-                      the old Close left the person exactly where they started. */}
-                  <button
-                    type="button"
-                    data-testid="dead-link-action"
-                    onClick={() => {
-                      const invitation = joinedShortCodeRef.current;
-                      setDeadLink(null);
-                      if (deadLink === 'unreachable' && invitation) void attemptLinkJoin(invitation.code, invitation.method);
-                      else handleReceive();
-                    }}
-                    className="press ms-auto shrink-0 min-h-[44px] min-w-[44px] text-[13px] font-medium text-ember-ink dark:text-azure-400 underline decoration-ember-ink/30 dark:decoration-azure-400/30 underline-offset-2 motion-reduce:transition-none"
-                  >
-                    {deadLink === 'unreachable' ? t('common.tryAgain') : t('link.tryCode')}
-                  </button>
+                  <div className="ms-auto flex items-center gap-3 shrink-0">
+                    {deadLink === 'dead' && (
+                      <button
+                        type="button"
+                        data-testid="dead-link-new-room"
+                        onClick={() => {
+                          setDeadLink(null);
+                          void handleSend();
+                        }}
+                        className="press shrink-0 min-h-[44px] px-3 rounded-[10px] bg-apple-ink text-apple-canvas dark:bg-white dark:text-night-900 text-[13px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
+                      >
+                        {t('rail.newRoom')}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="dead-link-action"
+                      onClick={() => {
+                        const invitation = joinedShortCodeRef.current;
+                        setDeadLink(null);
+                        if (deadLink === 'unreachable' && invitation) void attemptLinkJoin(invitation.code, invitation.method);
+                        else handleReceive();
+                      }}
+                      className="press shrink-0 min-h-[44px] min-w-[44px] px-1 text-[13px] font-medium text-ember-ink dark:text-azure-400 underline decoration-ember-ink/30 dark:decoration-azure-400/30 underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus rounded-md motion-reduce:transition-none"
+                    >
+                      {deadLink === 'unreachable' ? t('common.tryAgain') : t('link.tryCode')}
+                    </button>
+                  </div>
                 </div>
               )}
               {showInAppNotice && (
@@ -2096,7 +2118,15 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 </div>
               </div>
               {/* A quiet action; the confirmation sheet protects the room. */}
-              <button type="button" onClick={() => setConfirmDisconnect(true)} data-testid="end-session" className="press mt-3 min-h-11 px-3 text-[13px] text-apple-ink-muted hover:text-status-danger dark:text-white/60">{t('common.disconnect')}</button>
+              <button
+                type="button"
+                onClick={() => setConfirmDisconnect(true)}
+                data-testid="end-session"
+                aria-label={t('common.disconnectAria')}
+                className="press mt-3 min-h-11 px-3 rounded-lg text-[13px] font-medium text-apple-ink-muted hover:text-status-danger dark:text-white/70 dark:hover:text-status-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                {t('common.disconnect')}
+              </button>
             </m.div>
           )}
     </AnimatePresence>
@@ -2160,7 +2190,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         className={`flex-1 flex flex-col px-6 lg:px-8 pb-6 min-h-0 overflow-y-auto overscroll-contain room-scroll focus:outline-none ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-7 lg:pt-10'}`}
       >
         {/* Room tools align with the thread instead of floating mid-pane. */}
-        {(session.roomId || hasMultiple) && <RoomRail className="mx-auto mb-5 w-full max-w-md 2xl:max-w-lg" />}
+        {((session.roomId && !landingInvitation.isPreview) || hasMultiple) && <RoomRail className="mx-auto mb-5 w-full max-w-md 2xl:max-w-lg" />}
         <div className={panelMode === 'connected' ? "w-full" : isTaskScreen ? "w-full flex-1 flex flex-col min-h-0" : "w-full"}>
           {/* Hierarchy pushes (§18): Send/Receive slide in over Home; the
               room entry crossfades because it is a mode, not a level. */}

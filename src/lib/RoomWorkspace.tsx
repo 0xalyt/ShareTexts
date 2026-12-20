@@ -81,16 +81,18 @@ export function useRoomWorkspace() {
 function RoomView({ id, fresh, active, children }: { id: string; fresh?: boolean; active: boolean; children: ReactNode }) {
   const { t } = useI18n();
   const { dispose } = useRoomRuntime();
-  const { session, peers, createSession, roomConnection } = useSession();
+  const { session, peers, createSession, roomConnection, isLandingPreview } = useSession();
   const { report, created } = useRoomWorkspace();
   const started = useRef(false);
   const [starting, setStarting] = useState(!!fresh);
-  const connectedCount = roomConnection.hasLiveDestination ? Math.max(1, roomConnection.liveCount) : 0;
-  const label = peers.filter(peer => !peer.isSelf).map(peer => peer.name).join(', ');
-  const transfer = useMemo(() => summarizeActiveTransfers(session.messages), [session.messages]);
+  const connectedCount = !isLandingPreview && roomConnection.hasLiveDestination ? Math.max(1, roomConnection.liveCount) : 0;
+  const label = isLandingPreview ? '' : peers.filter(peer => !peer.isSelf).map(peer => peer.name).join(', ');
+  const transfer = useMemo(() => (isLandingPreview ? null : summarizeActiveTransfers(session.messages)), [isLandingPreview, session.messages]);
   useEffect(() => {
-    report(id, { roomId: session.roomId, label, connectedCount, connectionState: roomConnection.state, messageCount: session.messages.length, transfer });
-  }, [id, session.roomId, session.messages.length, label, connectedCount, roomConnection.state, transfer, report]);
+    report(id, isLandingPreview
+      ? { roomId: null, label: '', connectedCount: 0, connectionState: 'idle', messageCount: 0, transfer: null }
+      : { roomId: session.roomId, label, connectedCount, connectionState: roomConnection.state, messageCount: session.messages.length, transfer });
+  }, [id, isLandingPreview, session.roomId, session.messages.length, label, connectedCount, roomConnection.state, transfer, report]);
   useEffect(() => {
     if (!fresh || started.current) return;
     started.current = true;

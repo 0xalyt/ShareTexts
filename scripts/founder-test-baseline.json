@@ -38,8 +38,8 @@
       "taps": 99
     },
     "desktop/recovery": {
-      "reached": false,
-      "taps": 99
+      "reached": true,
+      "taps": 0
     },
     "desktop/circles": {
       "reached": false,
@@ -82,8 +82,8 @@
       "taps": 99
     },
     "phone/recovery": {
-      "reached": false,
-      "taps": 99
+      "reached": true,
+      "taps": 0
     },
     "phone/circles": {
       "reached": false,

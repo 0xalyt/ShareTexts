@@ -132,7 +132,7 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
   if (!connected && !onAndroid && !onIos && bridge.permission !== 'denied' && !browserBlocked) {
     if (awaitingPermission || permissionIdle) statusLine = t('quickshare.status.allowPermission');
     else if (checking) statusLine = t('quickshare.status.lookingForHelper');
-    else if (bridge.phase === 'missing' && downloadStarted) statusLine = t('quickshare.status.openStartFile');
+    else if (bridge.phase === 'missing') statusLine = t('quickshare.status.openStartFile');
   }
 
   const downloadDone = downloadStarted || connected;
