@@ -1,4 +1,3 @@
-import React from 'react';
 import { Bookmark, Clock3, MonitorSmartphone, Settings } from 'lucide-react';
 import { InlineDisclosure } from './InlineDisclosure';
 import { ListRow } from './ListRow';
@@ -14,7 +13,7 @@ export function HomeTools({ deviceHint, unread, savedLabel, onDevices, onSaved, 
 }) {
   const { t } = useI18n();
   return <nav aria-label={t('home.moreWays')} data-testid="home-tools" className="mt-4 w-full rounded-2xl bg-black/[0.035] px-4 dark:bg-white/[0.045]">
-    <InlineDisclosure label={<span className="flex flex-wrap items-center gap-x-2 gap-y-1"><span>{t('hop.title')}</span><span aria-hidden className="text-apple-ink-muted dark:text-white/60">·</span><span>{t('nav.saved')}</span><span aria-hidden className="text-apple-ink-muted dark:text-white/60">·</span><span>{t('space.entryTitle')}</span>{unread > 0 && <span className="text-[12px] tabular-nums text-ember-ink dark:text-ember" data-testid="home-hop-new">{t('hop.row.new', { count: unread })}</span>}</span>} testId="home-tools-toggle" defaultOpen={unread > 0}>
+    <InlineDisclosure label={<span className="flex flex-wrap items-center gap-x-2 gap-y-1">{`${t('hop.title')} · ${t('nav.saved')} · ${t('space.entryTitle')} · ${t('settings.title')}`}{unread > 0 && <span className="text-[12px] tabular-nums text-ember-ink dark:text-ember" data-testid="home-hop-new">{t('hop.row.new', { count: unread })}</span>}</span>} testId="home-tools-toggle" defaultOpen={unread > 0}>
       <div className="pb-2" data-testid="home-tools-rows">
         <ListRow title={t('hop.title')} subtitle={deviceHint} leading={<MonitorSmartphone className="h-4 w-4" aria-hidden />}
           onClick={onDevices} testId="home-hop" />
