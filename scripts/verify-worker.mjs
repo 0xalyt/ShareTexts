@@ -3337,13 +3337,17 @@ async function runRegistryRevocationAndExpiryGC() {
       return shards.get(name);
     };
     let failUnregister = false;
+    let holdUnregister = null;
+    let onUnregisterEnter = null;
     const makeRegistryEnv = () => ({
       REGISTRY: {
         idFromName: (name) => name,
         get: (name) => ({
           fetch: async (request) => {
-            if (failUnregister && new URL(request.url).pathname === '/unregister') {
-              return new Response('unavailable', { status: 503 });
+            if (new URL(request.url).pathname === '/unregister') {
+              if (onUnregisterEnter) onUnregisterEnter();
+              if (holdUnregister) await holdUnregister;
+              if (failUnregister) return new Response('unavailable', { status: 503 });
             }
             return getShard(String(name)).reg.fetch(request);
           },
@@ -3410,7 +3414,8 @@ async function runRegistryRevocationAndExpiryGC() {
     const emptyCreator = await connect(emptyExpRoom, emptyExpId);
     await emptyCreator.send('create_room', { pid: 'pid-empty-expiry-000000001' });
     const emptyExpShort = emptyExpId.replace(/-/g, '').slice(0, 8);
-    await emptyCreator.close();
+    emptyCreator.client.close(1000, 'test');
+    await emptyExpRoom.webSocketClose(emptyCreator.server);
     now += 5 * 60 * 60 * 1000 + 60_000;
     await emptyExpRoom.alarm();
     const afterEmptyExp = await worker.fetch(new Request('https://worker.test/resolve-short', {
@@ -3490,6 +3495,53 @@ async function runRegistryRevocationAndExpiryGC() {
     now = gcExpiry1 + 1_000;
     await gcReg.alarm();
     check('expiry-gc: old day shard alarm purges expired room, short, rexp, and legacy rows', gcCtx.storage.map.size === 0 && gcCtx.storage.alarm === null);
+
+    // 6. Concurrent refresh_code during close_room cannot re-register a revoked secret.
+    const raceCloseId = uuid();
+    const raceCloseCtx = new FakeCtx();
+    const raceCloseRoom = new Room(raceCloseCtx, env);
+    const raceCreator = await connect(raceCloseRoom, raceCloseId);
+    const raceCreated = await raceCreator.send('create_room', { pid: 'pid-race-close-0000000001' });
+    let releaseCloseUnreg;
+    let markCloseUnregEntered;
+    const closeUnregEntered = new Promise((resolve) => { markCloseUnregEntered = resolve; });
+    onUnregisterEnter = markCloseUnregEntered;
+    holdUnregister = new Promise((resolve) => { releaseCloseUnreg = resolve; });
+    const closingPromise = raceCreator.send('close_room', {});
+    await closeUnregEntered;
+    onUnregisterEnter = null;
+    const refreshAck = await raceCreator.send('refresh_code', { secret: raceCreated.secret });
+    releaseCloseUnreg();
+    holdUnregister = null;
+    await closingPromise;
+    const afterRaceRefresh = await worker.fetch(new Request('https://worker.test/resolve-short', {
+      method: 'POST', body: JSON.stringify({ code: raceCloseId.replace(/-/g, '').slice(0, 8) }),
+    }), env);
+    check('close-race: refresh_code during close_room is rejected and cannot restore Registry', refreshAck.success === false && afterRaceRefresh.status === 404);
+
+    // 7. Concurrent resume_room during empty-room expiry is rejected with SESSION_EXPIRED.
+    const raceExpId = uuid();
+    const raceExpCtx = new FakeCtx();
+    const raceExpRoom = new Room(raceExpCtx, env);
+    const raceExpCreator = await connect(raceExpRoom, raceExpId);
+    const raceExpCreated = await raceExpCreator.send('create_room', { pid: 'pid-race-expiry-000000001' });
+    raceExpCreator.client.close(1000, 'test');
+    await raceExpRoom.webSocketClose(raceExpCreator.server);
+    now += 5 * 60 * 60 * 1000 + 60_000;
+    let releaseExpUnreg;
+    let markExpUnregEntered;
+    const expUnregEntered = new Promise((resolve) => { markExpUnregEntered = resolve; });
+    onUnregisterEnter = markExpUnregEntered;
+    holdUnregister = new Promise((resolve) => { releaseExpUnreg = resolve; });
+    const expiringPromise = raceExpRoom.alarm();
+    await expUnregEntered;
+    onUnregisterEnter = null;
+    const returningPeer = await connect(raceExpRoom, raceExpId);
+    const resumeAck = await returningPeer.send('resume_room', { secret: raceExpCreated.secret, pid: 'pid-race-expiry-000000001' });
+    releaseExpUnreg();
+    holdUnregister = null;
+    await expiringPromise;
+    check('expiry-race: resume_room during empty-room expiry is rejected', resumeAck.success === false && resumeAck.code === 'SESSION_EXPIRED');
   } finally {
     Date.now = realNow;
   }
