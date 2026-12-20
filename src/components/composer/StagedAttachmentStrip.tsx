@@ -100,7 +100,7 @@ export function StagedAttachmentStrip({
                 >
                   {a.type === 'video' && a.file && previewUrls.has(a.id) && !brokenPreviews.has(a.id) ? (
                     <div className="relative w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] overflow-hidden bg-black border border-apple-divider dark:border-apple-tile-3 shadow-sm">
-                      <video src={previewUrls.get(a.id)} muted playsInline preload="metadata" className="w-full h-full object-cover" onError={() => markPreviewBroken(a.id)} />
+                      <video src={previewUrls.get(a.id)} muted playsInline preload="metadata" className="w-full h-full object-contain" onError={() => markPreviewBroken(a.id)} />
                       <span className="absolute inset-0 flex items-center justify-center pointer-events-none">
                         <span className="w-6 h-6 rounded-full bg-black/60 flex items-center justify-center">
                           <Play className="w-3 h-3 text-white ml-0.5" />
@@ -109,7 +109,7 @@ export function StagedAttachmentStrip({
                     </div>
                   ) : a.type === 'image' && a.file && previewUrls.has(a.id) && !brokenPreviews.has(a.id) ? (
                     <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] overflow-hidden bg-apple-canvas dark:bg-black border border-apple-divider dark:border-apple-tile-3 shadow-sm">
-                      <img src={previewUrls.get(a.id)!} alt={a.name} draggable={false} className="w-full h-full object-cover" onError={() => markPreviewBroken(a.id)} />
+                      <img src={previewUrls.get(a.id)!} alt={a.name} draggable={false} className="w-full h-full object-contain" onError={() => markPreviewBroken(a.id)} />
                     </div>
                   ) : (
                     <div className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] rounded-[12px] bg-apple-parchment dark:bg-surface-dark-2 border border-apple-divider dark:border-apple-tile-3 flex flex-col items-center justify-center gap-0.5 p-1.5">
