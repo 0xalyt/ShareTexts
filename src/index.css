@@ -1742,3 +1742,10 @@ body:has(.st-room) .st-offline-floating {
 @media (prefers-reduced-motion: reduce) {
   .space-duration-slider:active::-webkit-slider-thumb { transform: none; }
 }
+
+/* Defer layout and paint for below-the-fold landing sections until they
+   approach the viewport, keeping initial paint and interactions responsive. */
+.st-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
