@@ -59,6 +59,7 @@ export class CloudflareSocket implements SignalingSocket {
   private binaryFrameBytes = LEGACY_RELAY_BINARY_FRAME_LIMIT;
 
   private httpBase: string; // https://host (for POST /lookup)
+  private discoveryAbort: AbortController | null = null;
   private wsBase: string;   // wss://host/ws (for the room socket)
   private ws: WebSocket | null = null;
   private openingRoom: { roomId: string; promise: Promise<WebSocket> } | null = null;
@@ -554,17 +555,25 @@ export class CloudflareSocket implements SignalingSocket {
   }
 
   private async joinWithCode(payload: { code?: string; pid?: string } | undefined, cb?: (r: any) => void) {
+    this.cancelPendingJoin();
+    const controller = new AbortController();
+    this.discoveryAbort = controller;
     try {
       await this.settleProbe();
       const code = payload?.code;
       if (typeof code !== 'string') return cb?.({ success: false, error: 'Invalid or expired code' });
-      const res = await fetch(`${this.httpBase}/lookup`, {
+      const { discoveryFetch } = await import('./discoveryPow');
+      const res = await discoveryFetch('room-code', `${this.httpBase}/lookup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ code }),
+        signal: controller.signal,
       });
       if (!res.ok) {
-        return cb?.({ success: false, code: res.status === 404 ? 'INVITATION_PENDING' : 'INVALID_CODE', error: 'Invalid or expired code' });
+        const reason = res.status === 404 ? 'INVITATION_PENDING'
+          : res.status === 429 ? 'RATE_LIMITED'
+            : res.status === 428 || res.status >= 500 ? 'UNREACHABLE' : 'INVALID_CODE';
+        return cb?.({ success: false, code: reason, error: reason === 'UNREACHABLE' ? "Couldn't reach ShareTexts." : 'Invalid or expired code' });
       }
       const found = (await res.json()) as { roomId?: string };
       if (!found.roomId) return cb?.({ success: false, error: 'Invalid or expired code' });
@@ -575,7 +584,9 @@ export class CloudflareSocket implements SignalingSocket {
       else if (this.confirmedRoom === found.roomId) { this.confirmedRoom = null; }
       cb?.(joined);
     } catch {
-      cb?.({ success: false, error: "Couldn't reach ShareTexts." });
+      cb?.({ success: false, code: 'UNREACHABLE', error: "Couldn't reach ShareTexts." });
+    } finally {
+      if (this.discoveryAbort === controller) this.discoveryAbort = null;
     }
   }
 
@@ -847,8 +858,11 @@ export class CloudflareSocket implements SignalingSocket {
     }
   }
 
+  cancelPendingJoin() { this.discoveryAbort?.abort(); }
+
   /** For tests / hard teardown. */
   destroy() {
+    this.cancelPendingJoin();
     this.stopped = true;
     this.currentRoom = null;
     this.confirmedRoom = null;

@@ -11,10 +11,20 @@
  */
 import type { MsgKey } from './messages/types';
 
+/** The older Node service rejects a mistyped code without a machine code. */
+export function roomJoinFailureCode(code?: string, message?: string): string | undefined {
+  return code || (message === 'Invalid or expired code' ? 'INVALID_CODE' : undefined);
+}
+
 /** Server error code → locale key for the REJECTED path. Returns null for
  *  codes the UI phrases its own way. */
 export function errCodeToKey(code: string | undefined): MsgKey | null {
   switch (code) {
+    case 'INVALID_CODE': return 'receive.wrongCode';
+    case 'RATE_LIMITED': return 'err.ratelimited';
+    case 'OFFLINE': return 'err.offline';
+    case 'UNREACHABLE': return 'err.unreachable';
+    case 'TIMEOUT': return 'err.timeout2';
     case 'SESSION_EXPIRED':
     case 'INVALID_SESSION':
     case 'ROOM_NOT_FOUND': return 'err.roomGone';

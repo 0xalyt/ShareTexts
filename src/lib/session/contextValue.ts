@@ -37,7 +37,7 @@ export interface SessionContextValue {
   createSession: (invitation?: ReturnType<typeof makeInvitation>, preview?: boolean, preparedV2?: import('./roomEnrolmentV2').V2CreatePreparation) => Promise<{ roomId: string; secret: string; linkSecret?: string }>;
   isLandingPreview: boolean;
   promoteLandingPreview: () => void;
-  joinWithCode: (code: string, method?: 'code' | 'qr') => Promise<{ success: boolean; error?: string }>;
+  joinWithCode: (code: string, method?: 'code' | 'qr') => Promise<{ success: boolean; error?: string; code?: string }>;
   joinWithLink: (roomId: string, secret: string | undefined, linkSecret?: string) => Promise<{ success: boolean; error?: string }>;
   joinWithShortCode: (code: string, method?: 'link' | 'qr') => Promise<{
     success: boolean;
