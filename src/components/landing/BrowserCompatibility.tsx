@@ -231,6 +231,7 @@ export function BrowserCompatibility() {
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
     const track = trackRef.current;
     const firstList = firstListRef.current;
     if (!track || !firstList) return;
