@@ -146,9 +146,10 @@ try {
         })));
       const devices = page.locator('.landing-device-companies');
       await devices.scrollIntoViewIfNeeded();
-      check(`${locale}/${width}: the 3x3 device-companies logo grid renders 9 official brand marks`,
-        await devices.locator('.landing-device-cell').count() === 9 &&
-        await devices.locator('.landing-device-cell img[alt]').count() === 9);
+      check(`${locale}/${width}: the borderless device-companies showcase renders 18 official brand marks`,
+        await devices.locator('.landing-device-cell').count() === 18 &&
+        await devices.locator('.landing-device-cell img[alt]').count() === 18 &&
+        await devices.locator('.landing-device-grid').evaluate(el => getComputedStyle(el).borderTopWidth === '0px'));
       check(`${locale}/${width}: privacy belongs to the whole guide, not only its first step`,
         await page.locator('.landing-privacy-line').evaluate(el =>
           Math.abs(el.getBoundingClientRect().width - document.querySelector('.landing-proof').getBoundingClientRect().width) < 1));
@@ -185,7 +186,7 @@ try {
         await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await logo.elementHandle());
       }
       await page.waitForFunction(() => [...document.querySelectorAll('.landing-browser-list:first-child img')].every(img => img.complete && img.naturalWidth > 0));
-      check(`${locale}/${width}: the logo-only browser strip stays inside the viewport`, await browsers.locator('.landing-browser-list:not([aria-hidden]) img[alt]').count() === 16 && await browsers.evaluate(el => {
+      check(`${locale}/${width}: the logo-only browser strip stays inside the viewport`, await browsers.locator('.landing-browser-list:not([aria-hidden]) img[alt]').count() === 17 && await browsers.evaluate(el => {
         const bounds = el.getBoundingClientRect();
         const logos = [...el.querySelectorAll('.landing-browser-list:first-child img')];
         // The half-pixel tolerance is not a weakened gate: at widths like 360
