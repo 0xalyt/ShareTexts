@@ -158,7 +158,12 @@ function parseMetadata(html: string, url: URL) {
       if (name !== 'meta') return;
       const key = (attrs.property ?? attrs.name)?.toLowerCase();
       if (!key || !previewKeys.has(key) || metadata.has(key)) return;
-      const value = imageKeys.includes(key) ? attrs.content?.trim().slice(0, 2049) : clean(attrs.content ?? null);
+      const isImage = imageKeys.includes(key);
+      let value = isImage ? attrs.content?.trim().slice(0, 2049) : clean(attrs.content ?? null);
+      if (value && isImage) {
+        try { value = previewTarget(new URL(value, url).href)?.href; }
+        catch { value = undefined; }
+      }
       if (value) metadata.set(key, value);
     },
     ontext(value) {
@@ -175,11 +180,7 @@ function parseMetadata(html: string, url: URL) {
     },
   });
   parser.end(html);
-  let image: string | null = null;
-  try {
-    const raw = imageKeys.map(key => metadata.get(key)).find(Boolean);
-    if (raw) image = previewTarget(new URL(raw, url).href)?.href ?? null;
-  } catch { /* Invalid or private artwork leaves a useful text preview. */ }
+  const image = imageKeys.map(key => metadata.get(key)).find(Boolean);
   const siteName = metadata.get('og:site_name');
   return {
     title: metadata.get(titleKeys[0]) ?? metadata.get(titleKeys[1]) ?? title,

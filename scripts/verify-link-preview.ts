@@ -68,6 +68,18 @@ for (const currentTitle of ['First title', 'Changed title']) {
 assert.equal(lookups, 2, 'each preview has one validation lookup and no DNS connect lookup');
 assert.equal(dials, 2, 'a repeated preview fetches fresh metadata');
 
+for (const excluded of ['https://cdn.example.com/cover.png?token=private', 'http://[', 'https://host.internal/cover.png']) {
+  for (const firstKey of ['og:image:secure_url', 'og:image']) {
+    const result = await fetchPreview(link, async () => [publicAnswer], async () =>
+      page(200, { 'content-type': 'text/html' }, `<head>
+        <meta property="${firstKey}" content="${excluded}">
+        <meta property="og:image" content="/cover.png#unused-fragment">
+        <meta name="twitter:image" content="https://cdn.example.com/twitter.png">
+      </head>`));
+    assert.equal(result?.image, 'https://example.com/cover.png', `${firstKey}: excluded artwork must not hide a later eligible image`);
+  }
+}
+
 const malformed = `<head><meta property=og:title content="Bounded metadata">${' '.repeat(1024 * 1024)}<meta name="description" content="Outside cap">`;
 const started = performance.now();
 assert.deepEqual(await fetchPreview(link, async () => [publicAnswer], async () =>
