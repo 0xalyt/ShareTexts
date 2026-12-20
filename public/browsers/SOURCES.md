@@ -1,5 +1,13 @@
 # Browser marks
 
-Unmodified SVGs from [Browser Logos](https://github.com/alrra/browser-logos/tree/58881b84c4d73adc03c06fa2c275a7abee02d935/src), pinned to commit `58881b84c4d73adc03c06fa2c275a7abee02d935`. Includes Chrome, Safari, Firefox, Edge, Brave, Samsung Internet, Opera and Vivaldi. Opera GX (`opera-gx.svg`), Chromium (`chromium.svg`), and Tor Browser (`tor.png`, resized to 128px) are from the same collection's `main` branch — no full-color Tor SVG exists in any license-clean collection, so the PNG ships instead. Arc (`arc.svg`), Zen Browser (`zen-browser.svg`), DuckDuckGo (`duckduckgo.svg`), LibreWolf (`librewolf.svg`), and Floorp (`floorp.svg`) are official brand marks from [Simple Icons](https://github.com/simple-icons/simple-icons) (CC0 1.0 Universal) with balanced neutral gray fill (`#66666b`) to match the CSS grayscale luminance in light and dark modes.
+All browser marks render in their true official brand colors (no monochrome/gray overrides).
 
-Chrome, Safari, Firefox, Edge, Brave, Samsung Internet, Opera, Opera GX, Vivaldi, Tor Browser, Arc, Zen Browser, DuckDuckGo, LibreWolf, Floorp, and Chromium logos and trademarks belong to their respective owners. They identify compatible browsers, not endorsements. The Browser Logos collection's MIT license is included alongside the assets.
+- Chrome, Safari, Firefox, Edge, Brave, Samsung Internet, Opera, Opera GX, Vivaldi, Chromium, and Tor Browser (`tor.png`, 128px): from [Browser Logos](https://github.com/alrra/browser-logos) (MIT license included alongside the assets).
+- Dia (`dia.svg`): official full-color brand mark from [diabrowser.com](https://www.diabrowser.com/favicon.svg).
+- Zen Browser (`zen-browser.svg`): official full-color brand mark from [zen-browser/www](https://github.com/zen-browser/www/blob/main/public/favicon.svg).
+- Orion (`orion.svg`): official full-color brand mark from [Kagi Orion](https://media.kagi.com/orion-logo.svg).
+- DuckDuckGo (`duckduckgo.svg`): official full-color brand mark from [duckduckgo/duckduckgo-privacy-extension](https://github.com/duckduckgo/duckduckgo-privacy-extension/blob/main/shared/img/logo-small.svg).
+- LibreWolf (`librewolf.svg`): official full-color brand mark from [librewolf.net](https://librewolf.net/icon.svg).
+- Floorp (`floorp.svg`): official full-color brand mark from [floorp.app](https://floorp.app/icon.svg).
+
+All logos and trademarks belong to their respective owners. They identify compatible browsers, not endorsements.

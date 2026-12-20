@@ -7,8 +7,7 @@
  * and calls back into SessionContext for retry/cancel/send actions.
  */
 import { EASE } from '../lib/motion/tokens';
-import React, { useState, useRef, useEffect, useMemo, useId } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { m } from 'motion/react';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { useSession } from '../lib/SessionContext';
@@ -38,6 +37,8 @@ import { REACTIONS } from '../lib/emoji';
 import { AnnotatedHint } from './AnnotatedHint';
 import { TransferStamp } from './TransferStamp';
 import { DraggableImage } from './DraggableImage';
+import { ImageViewer } from './ImageViewer';
+import { formatMediaDimensions, formatMediaDuration, shortMediaFormat } from '../lib/mediaMeta';
 import { cn, formatBytes, sanitizeFilename } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { fmtTime } from '../lib/format';
@@ -289,21 +290,6 @@ const ReactionBar: React.FC<{ msg: ChatMessage; disabled?: boolean }> = ({ msg, 
  *  palette anchors right; the partner's anchor left, like their bubble. */
 const isMeSide = (msg: ChatMessage) => msg.sender === 'me';
 
-/** Human short format from a MIME type, for the "Original · …" metadata chip. */
-function shortFormat(mime?: string): string {
-  const map: Record<string, string> = {
-    'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WebP', 'image/gif': 'GIF',
-    'image/heic': 'HEIC', 'image/heif': 'HEIF', 'image/avif': 'AVIF', 'image/svg+xml': 'SVG',
-    'video/mp4': 'MP4', 'video/quicktime': 'MOV', 'video/webm': 'WebM',
-    'audio/mpeg': 'MP3', 'audio/mp4': 'M4A', 'audio/wav': 'WAV', 'audio/ogg': 'OGG',
-  };
-  if (!mime) return '';
-  const base = mime.split(';')[0].trim();
-  if (map[base]) return map[base];
-  const m = base.match(/^\w+\/(.+)$/);
-  return m ? m[1].toUpperCase() : base.toUpperCase();
-}
-
 /** In-flight byte progress, falling back to a percent when size is unknown. */
 function byteProgress(a: Attachment, t: I18nApi['t']): string {
   const progress = Number.isFinite(a.progress) ? Math.max(0, Math.min(1, a.progress!)) : 0;
@@ -525,6 +511,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // preview box.
   const [imgMeta, setImgMeta] = useState<{ w: number; h: number } | null>(null);
   const [decodeFailed, setDecodeFailed] = useState(false);
+  const [videoMeta, setVideoMeta] = useState<{ w: number; h: number; duration: number } | null>(null);
+  const [videoDecodeFailed, setVideoDecodeFailed] = useState(false);
+  const [audioDuration, setAudioDuration] = useState<number | null>(null);
+  const [audioDecodeFailed, setAudioDecodeFailed] = useState(false);
   // Text fidelity: the text is transferred byte-for-byte (AES-GCM over UTF-8,
   // no server rewrite). The choices here are DISPLAY-only — nothing ever
   // rewrites msg.text:
@@ -1041,11 +1031,20 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // An image whose bytes failed to decode (HEIC on Chrome, truncated file…)
   // is NOT an inline image anymore: it flips to the file row below.
   const isImage = a.type === 'image' && !unsafePreview && !decodeFailed;
-  const isVideo = a.type === 'video' && !unsafePreview;
+  const isVideo = a.type === 'video' && !unsafePreview && !videoDecodeFailed;
   const complete = a.status === 'complete' && a.url;
-  // "Original" proof chip for decoded images — exact pixels, exact format.
-  const fmtShort = isImage || a.type === 'image' ? shortFormat(a.mimeType) : '';
-  const dimsTxt = imgMeta && a.type === 'image' && !decodeFailed ? `${imgMeta.w} × ${imgMeta.h}` : '';
+  // "Original" proof chip for decoded media — exact pixels, duration, and format.
+  const fmtShort = a.type === 'image' || a.type === 'video' || a.type === 'audio' ? shortMediaFormat(a.mimeType) : '';
+  const dimsTxt = imgMeta && a.type === 'image' && !decodeFailed
+    ? formatMediaDimensions(imgMeta.w, imgMeta.h)
+    : videoMeta && a.type === 'video' && !videoDecodeFailed
+      ? formatMediaDimensions(videoMeta.w, videoMeta.h)
+      : '';
+  const durationTxt = a.type === 'video' && videoMeta && !videoDecodeFailed
+    ? formatMediaDuration(videoMeta.duration)
+    : a.type === 'audio' && audioDuration !== null && !audioDecodeFailed
+      ? formatMediaDuration(audioDuration)
+      : '';
   // Restored after a reload with no bytes: own sends keep 'complete' (the
   // other device holds the file — "Sent" is truthful), partner files we
   // received become 'restoring' (re-requested from the peer on reconnect).
@@ -1054,14 +1053,15 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
   // reload-restored partner files. The action is never automatic — the card
   // waits for a person to say the bytes are worth fetching.
   const canRetrieve = a.status === 'restoring' && (!isMe || !!msg.synced);
-  const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || (a.type === 'image' && decodeFailed);
+  const mediaDecodeFailed = (a.type === 'image' && decodeFailed) || (a.type === 'video' && videoDecodeFailed) || (a.type === 'audio' && audioDecodeFailed);
+  const fileRowVisible = a.type === 'file' || a.type === 'audio' || unsafePreview || lost || mediaDecodeFailed;
   // The live byte readout already owns the total in these states.
   const liveTransfer = a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming';
   const sizeInStatus = a.size > 0 && liveTransfer;
   // Media cards render the live status INSIDE the image/video placeholder;
   // the footer must not say it a second time on the same card.
   const mediaPlaceholderVisible = !complete
-    && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !lost));
+    && ((a.type === 'image' && !unsafePreview && !decodeFailed && !lost) || (a.type === 'video' && !unsafePreview && !videoDecodeFailed && !lost));
   // iOS's Photos target is reached through the prepared Web Share file path.
   // If the real bytes are not already in hand — or canShare says this file
   // cannot go to the sheet — the primary action stays honestly named Download
@@ -1177,7 +1177,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     />
                   </div>
                   <span className="absolute bottom-2.5 right-2.5 flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-black/60 text-white text-[12px] font-medium opacity-90 group-hover:opacity-100 transition-opacity pointer-events-none">
-                    <ZoomIn className="w-3.5 h-3.5" /> View
+                    <ZoomIn className="w-3.5 h-3.5" /> {t('saved.view')}
                   </span>
                 </button>
               ) : isMe && a.url ? (
@@ -1200,7 +1200,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               )}
             </div>
           )}
-          {/* Video — plays inline */}
+          {/* Video — plays inline from original bytes at its natural aspect ratio */}
           {isVideo && !lost && (
             <div
               draggable={Boolean(complete && !selectMode)}
@@ -1208,18 +1208,28 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                 if (!complete || selectMode || !a.url || isInteractiveDragTarget(e.target)) return;
                 startFileDragOut(e, { url: a.url, name: a.name, mimeType: a.mimeType });
               }}
-              className="relative w-full aspect-video bg-black/90 flex items-center justify-center overflow-hidden"
+              className={cn(
+                "relative w-full bg-black/90 flex items-center justify-center overflow-hidden",
+                (!complete || !videoMeta) && "aspect-video",
+                msg.text && "border-t border-white/10 dark:border-apple-tile-3/50"
+              )}
             >
               {complete ? (
                 <m.video
                   src={a.url}
                   controls
+                  playsInline
                   tabIndex={innerTab}
                   preload="metadata"
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   transition={{ duration: 0.25, ease: 'easeOut' }}
-                  className="w-full h-full object-contain bg-black"
+                  onLoadedMetadata={(e) => {
+                    const el = e.currentTarget;
+                    setVideoMeta({ w: el.videoWidth, h: el.videoHeight, duration: el.duration });
+                  }}
+                  onError={() => setVideoDecodeFailed(true)}
+                  className="w-full h-auto max-h-[60vh] object-contain bg-black block"
                 />
               ) : isMe && a.url ? (
                 /* Sender-side, same grammar as the image: the object itself —
@@ -1257,19 +1267,32 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               <TransferStamp name={a.name} mimeType={a.mimeType} complete={Boolean(complete)} active={a.status === 'sending' || a.status === 'receiving' || a.status === 'resuming' || a.status === 'preparing'} progress={a.progress} />
               <div className="flex flex-col flex-1 truncate min-w-0">
                 <span className="text-[16px] font-medium truncate text-apple-ink dark:text-white" title={a.name}>{a.name}</span>
-                {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted">
+                {!sizeInStatus && <span className="text-[12px] font-medium text-apple-ink-muted st-numeric">
                   {formatBytes(a.size)}
-                  {a.type === 'image' && decodeFailed && (
+                  {a.type === 'audio' && !audioDecodeFailed && durationTxt ? ` · ${durationTxt}` : ''}
+                  {a.type === 'audio' && !audioDecodeFailed && fmtShort ? ` · ${fmtShort}` : ''}
+                  {mediaDecodeFailed && (
                     <span className="hidden sm:inline"> · {t('msg.noPreview')}</span>
                   )}
                 </span>}
               </div>
             </div>
           )}
-          {/* Audio playback — plays once the transfer completes */}
-          {a.type === 'audio' && complete && (
+          {/* Audio playback — plays original bytes once the transfer completes */}
+          {a.type === 'audio' && !unsafePreview && !audioDecodeFailed && complete && (
             <div className="px-4 pb-4 bg-apple-parchment/50 dark:bg-black/20">
-              <audio src={a.url} controls tabIndex={innerTab} className="w-full" preload="metadata" />
+              <audio
+                src={a.url}
+                controls
+                tabIndex={innerTab}
+                className="w-full"
+                preload="metadata"
+                onLoadedMetadata={(e) => {
+                  const d = e.currentTarget.duration;
+                  if (Number.isFinite(d) && d > 0) setAudioDuration(d);
+                }}
+                onError={() => setAudioDecodeFailed(true)}
+              />
             </div>
           )}
           {/* Footer: status info on row 1, actions on row 2 */}
@@ -1316,7 +1339,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   <span className="hidden sm:inline">
                     {!fileRowVisible && !(a.startedAt && a.completedAt && a.completedAt > a.startedAt) && <>{' • '}{formatBytes(a.size)}</>}
                     {dimsTxt ? <span title={t('msg.verifiedTitle')}>{' • '}{dimsTxt}</span> : null}
-                    {a.type === 'image' && fmtShort && !decodeFailed ? ` • ${fmtShort}` : ''}
+                    {a.type === 'video' && durationTxt ? ` • ${durationTxt}` : ''}
+                    {(a.type === 'image' || a.type === 'video') && fmtShort && !mediaDecodeFailed ? ` • ${fmtShort}` : ''}
                     {' • '}{fmtTime(lang, msg.timestamp)}
                   </span>
                   {/* Mobile keeps time only — size already sits under the
@@ -1419,7 +1443,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
         <ReactionBar msg={msg} disabled={selectMode} />
         {receipt}
         {viewerOpen && complete && (
-          <ImageViewer src={a.url!} name={a.name} onClose={() => setViewerOpen(false)} trapRef={viewerTrap} />
+          <ImageViewer
+            src={a.url!}
+            name={a.name}
+            size={a.size}
+            mimeType={a.mimeType}
+            dims={imgMeta}
+            onDownload={() => handleDownload(a.url!, a.name)}
+            onClose={() => setViewerOpen(false)}
+            trapRef={viewerTrap}
+          />
         )}
       </div>
     </div>
@@ -1634,198 +1667,6 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
       </m.span>
       <span className={compact ? 'sr-only sm:not-sr-only' : 'min-w-0 break-words'}>{label}</span>
     </button>
-  );
-}
-
-const clampViewerScale = (s: number) => Math.min(6, Math.max(1, s));
-
-/**
- * Full-screen image viewer — same original quality, zoomable.
- * Wheel / pinch to zoom, drag to pan, double-tap or double-click to toggle,
- * Esc or backdrop to close. Touch-friendly and keyboard-friendly.
- */
-function ImageViewer({ src, name, onClose, trapRef }: { src: string; name: string; onClose: () => void; trapRef: React.Ref<HTMLDivElement> }) {
-  const { t } = useI18n();
-  const keyboardHelpId = useId();
-  const [scale, setScale] = useState(1);
-  const [pos, setPos] = useState({ x: 0, y: 0 });
-  // Swipe-to-dismiss: only when unzoomed (a zoomed photo owns drags for
-  // panning). Horizontal intent must dominate — accidental vertical movement
-  // never dismisses. The drag is 1:1; the release decides. Under reduced
-  // motion there is no drag interpolation at all — Close/Escape remain.
-  const [dismissX, setDismissX] = useState(0);
-  const dismiss = useRef<{ startX: number; startY: number; active: boolean; decided: boolean }>({ startX: 0, startY: 0, active: false, decided: false });
-  const [reducedMotion] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false);
-  const scaleRef = useRef(1);
-  const onCloseRef = useRef(onClose);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinchDist = useRef<number | null>(null);
-  const lastTap = useRef(0);
-  useEffect(() => { scaleRef.current = scale; }, [scale]);
-  useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
-  useEffect(() => {
-    if (scale === 1) setPos(p => (p.x === 0 && p.y === 0 ? p : { x: 0, y: 0 }));
-  }, [scale]);
-  useEffect(() => {
-    const resetView = () => { setScale(1); setPos({ x: 0, y: 0 }); };
-    const zoomBy = (factor: number) => setScale(s => clampViewerScale(s * factor));
-    const panBy = (dx: number, dy: number) => {
-      if (scaleRef.current <= 1) return;
-      setPos(pp => ({ x: pp.x + dx, y: pp.y + dy }));
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); resetView(); return; }
-      if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomBy(1.25); return; }
-      if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomBy(1 / 1.25); return; }
-      const step = 48;
-      if (e.key === 'ArrowLeft') { e.preventDefault(); panBy(-step, 0); return; }
-      if (e.key === 'ArrowRight') { e.preventDefault(); panBy(step, 0); return; }
-      if (e.key === 'ArrowUp') { e.preventDefault(); panBy(0, -step); return; }
-      if (e.key === 'ArrowDown') { e.preventDefault(); panBy(0, step); }
-    };
-    // A window-level flag so global Esc handlers (ChatView's disconnect
-    // guard) know a fullscreen viewer owns this Escape — the first press
-    // closes the photo, never the room.
-    (window as Window & { __stImageViewerOpen?: boolean }).__stImageViewerOpen = true;
-    window.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    return () => {
-      (window as Window & { __stImageViewerOpen?: boolean }).__stImageViewerOpen = false;
-      window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
-    };
-  // One listener for the viewer's lifetime. Rebinding it after every pan
-  // render opens a cleanup/setup gap that can swallow the next rapid key.
-  }, []);
-  const onWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
-    setScale(s => clampViewerScale(s * factor));
-  };
-  const onPointerDown = (e: React.PointerEvent) => {
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (scaleRef.current === 1 && !reducedMotion) {
-      dismiss.current = { startX: e.clientX, startY: e.clientY, active: true, decided: false };
-    }
-    const now = Date.now();
-    if (now - lastTap.current < 300) {
-      // Double tap — toggle zoom
-      setScale(s => (s > 1 ? 1 : 2.5));
-      setPos({ x: 0, y: 0 });
-      pointers.current.clear();
-      pinchDist.current = null;
-    }
-    lastTap.current = now;
-  };
-  const onPointerMove = (e: React.PointerEvent) => {
-    const p = pointers.current.get(e.pointerId);
-    if (!p) return;
-    const dx = e.clientX - p.x;
-    const dy = e.clientY - p.y;
-    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 1 && scale > 1) {
-      setPos(pp => ({ x: pp.x + dx, y: pp.y + dy }));
-    } else if (pointers.current.size === 1 && scale === 1 && dismiss.current.active) {
-      // Unzoomed: a horizontal-dominant drag is a dismiss-in-progress, not a
-      // pan. Vertical-dominant movement is never armed — scrolling the page
-      // behind or a sloppy finger must not throw the photo away.
-      const totalX = e.clientX - dismiss.current.startX;
-      const totalY = e.clientY - dismiss.current.startY;
-      if (!dismiss.current.decided) {
-        if (Math.abs(totalX) < 8 && Math.abs(totalY) < 8) return;
-        if (Math.abs(totalY) > Math.abs(totalX)) { dismiss.current.active = false; return; }
-        dismiss.current.decided = true;
-      }
-      setDismissX(totalX);
-    } else if (pointers.current.size === 2) {
-      dismiss.current.active = false;
-      setDismissX(0);
-      const [a, b] = [...pointers.current.values()];
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      const prev = pinchDist.current ?? dist;
-      pinchDist.current = dist;
-      if (prev > 0) setScale(s => clampViewerScale(s * (dist / prev)));
-    }
-  };
-  const onPointerUp = (e: React.PointerEvent) => {
-    pointers.current.delete(e.pointerId);
-    if (pointers.current.size < 2) pinchDist.current = null;
-    if (pointers.current.size === 0 && dismiss.current.active) {
-      const travel = e.clientX - dismiss.current.startX;
-      const wasDecided = dismiss.current.decided;
-      dismiss.current.active = false;
-      if (wasDecided && Math.abs(travel) >= 100) {
-        onCloseRef.current();
-        return;
-      }
-      if (wasDecided) setDismissX(0);
-    }
-  };
-  // Fixed overlays must escape the row's content-visibility paint containment
-  // and arrival transform, just like MessageActions does.
-  return createPortal(
-    <m.div
-      ref={trapRef}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 flex items-center justify-center"
-      onPointerDown={(e) => { e.stopPropagation(); onClose(); }}
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('viewer.title', { name })}
-      aria-describedby={keyboardHelpId}
-    >
-      <div
-        aria-hidden
-        className="absolute inset-0 bg-black"
-        style={{ opacity: 0.92 * Math.max(0, 1 - Math.abs(dismissX) / 260), transition: dismiss.current.active ? 'none' : 'opacity 0.25s ease' }}
-      />
-      <span id={keyboardHelpId} className="sr-only">{t('viewer.keyboardHint')}</span>
-      <div
-        className="relative max-w-full max-h-full overflow-hidden select-none touch-none cursor-grab active:cursor-grabbing"
-        onPointerDown={(e) => { e.stopPropagation(); onPointerDown(e); }}
-        onPointerMove={onPointerMove}
-        onPointerUp={(e) => { e.stopPropagation(); onPointerUp(e); }}
-        onPointerCancel={(e) => { e.stopPropagation(); onPointerUp(e); }}
-        onWheel={onWheel}
-      >
-        <img
-          src={src}
-          alt={name}
-          draggable={false}
-          className="max-h-[92vh] max-w-[95vw] object-contain select-none"
-          style={{
-            transform: `translate(${pos.x + dismissX}px, ${pos.y}px) scale(${scale})`,
-            // 1:1 while the finger is down; the transition only exists for
-            // the snap-back after release.
-            transition: dismiss.current.active ? 'none' : 'transform 0.25s ease',
-          }}
-        />
-      </div>
-      <button
-        onPointerDown={(e) => { e.stopPropagation(); onClose(); }}
-        onClick={(e) => { if (e.detail === 0) onClose(); }}
-        aria-label={t('common.close')}
-        className="absolute top-4 right-4 w-11 h-11 rounded-full bg-black/60 border border-white/20 text-white flex items-center justify-center hover:bg-black/75 transition-colors active:scale-[0.97]"
-      >
-        <X className="w-5 h-5" />
-      </button>
-      <div className="absolute bottom-5 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 rounded-full bg-black/60 border border-white/15 text-white/90 text-[13px] font-medium max-w-[90vw]">
-        <span className="truncate max-w-[220px]" title={name}>{name}</span>
-        <span className="w-px h-3.5 bg-white/25" />
-        <span className="flex items-center gap-1 whitespace-nowrap">
-          <ZoomIn className="w-3.5 h-3.5" /> {Math.round(scale * 100)}% · {t('viewer.zoomHint')}
-        </span>
-      </div>
-    </m.div>,
-    document.body,
   );
 }
 
