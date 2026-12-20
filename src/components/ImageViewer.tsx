@@ -108,6 +108,12 @@ export function ImageViewer({
   const onPointerDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size > 1) {
+      dismiss.current.active = false;
+      setDismissX(0);
+      lastTap.current = 0;
+      return;
+    }
     if (scaleRef.current === 1 && !reducedMotion) {
       dismiss.current = { startX: e.clientX, startY: e.clientY, active: true, decided: false };
     }
@@ -117,6 +123,8 @@ export function ImageViewer({
       setPos({ x: 0, y: 0 });
       pointers.current.clear();
       pinchDist.current = null;
+      lastTap.current = 0;
+      return;
     }
     lastTap.current = now;
   };
