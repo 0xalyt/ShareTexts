@@ -75,6 +75,9 @@ const freebuffMirror = path.resolve(__dirname, '.freebuff').replace(/\\/g, '/');
 
 export default defineConfig(() => {
   return {
+    define: {
+      'import.meta.env.VITE_LINK_PREVIEW_AVAILABLE': JSON.stringify(process.env.VERCEL !== '1'),
+    },
     plugins: [
       react(),
       tailwindcss(),
