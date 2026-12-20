@@ -2152,6 +2152,10 @@ export class PeerManager {
         if (transfer.received !== transfer.total) return;
         // The count only reaches total after every unique write has been
         // acknowledged, so there is no still-queued chunk behind this close.
+        // Flush explicitly first: the writer's close() gives up after a short
+        // teardown timeout, and on a large file an unflushed close can leave
+        // getFile() short of the bytes that were written.
+        if (opfs.flush) await opfs.flush();
         let file: File | null = null;
         let lastError: unknown = null;
         for (let attempt = 0; attempt < 2 && !file; attempt++) {
@@ -2164,6 +2168,15 @@ export class PeerManager {
           }
         }
         if (!file) throw lastError instanceof Error ? lastError : new Error('OPFS finalization failed');
+        // Never hand over a file shorter or longer than what was written.
+        for (let attempt = 0; attempt < 5 && file.size !== opfs.highWater; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+          file = await opfs.handle.getFile();
+        }
+        if (file.size !== opfs.highWater) {
+          diag('transfer.opfs_size_mismatch', false, `${transferId.slice(0, 8)} disk=${file.size} written=${opfs.highWater}`);
+          throw new Error(`OPFS file is ${file.size} bytes, expected ${opfs.highWater}`);
+        }
         opfs.closed = true;
         transfer.opfsPersistGeneration++;
         transfer.opfsPersistDirty = false;
