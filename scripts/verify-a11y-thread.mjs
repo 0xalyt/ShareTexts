@@ -34,8 +34,35 @@ try {
   out('question mark opens the palette outside text inputs', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
   await pa.keyboard.press('Escape');
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  let releaseMotion;
+  let motionUrl;
+  const motionGate = new Promise(resolve => { releaseMotion = resolve; });
+  await mobile.route(/\/(?:src\/lib\/motionFeatures\.ts|assets\/motionFeatures-[^/]+\.js)(?:\?|$)/, async route => {
+    motionUrl = route.request().url();
+    await motionGate;
+    await route.continue();
+  });
   const pm = await mobile.newPage();
   await pm.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await pm.locator('[data-testid="home-nearby"]:visible').first().click();
+  const coldSheet = pm.getByTestId('nearby-sheet');
+  await coldSheet.waitFor({ state: 'attached' });
+  const painted = await pm.waitForFunction(() => {
+    const sheet = document.querySelector('[data-testid="nearby-sheet"]');
+    const style = sheet && getComputedStyle(sheet.parentElement);
+    return style?.visibility === 'visible' && Number(style.opacity) > 0.95 && sheet.contains(document.activeElement);
+  }, null, { timeout: 1500 }).then(() => true).catch(() => false);
+  out('cold Nearby is painted and owns focus before Motion arrives', !!motionUrl && painted);
+  const coldTop = await coldSheet.evaluate(sheet => sheet.getBoundingClientRect().top);
+  releaseMotion();
+  if (!motionUrl) throw new Error('Cold-sheet test did not intercept the Motion feature chunk');
+  await pm.evaluate(async url => {
+    await import(url);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, motionUrl);
+  out('late Motion does not reset the open Nearby pose or focus', painted && await coldSheet.evaluate((sheet, top) => Math.abs(sheet.getBoundingClientRect().top - top) < 1 && getComputedStyle(sheet).visibility === 'visible' && sheet.contains(document.activeElement), coldTop));
+  await pm.keyboard.press('Escape');
+  await coldSheet.waitFor({ state: 'hidden' });
   for (const reducedMotion of ['no-preference', 'reduce']) {
     await pm.emulateMedia({ reducedMotion });
     const nearby = pm.getByTestId('nearby-sheet');

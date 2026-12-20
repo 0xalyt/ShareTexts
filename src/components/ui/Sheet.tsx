@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, m, type AnimationOptions } from 'motion/react';
-import { animateWhenReady } from '../../lib/motionFeatureLoader';
+import { animateWhenReady, motionFeaturesReadySync } from '../../lib/motionFeatureLoader';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
@@ -166,6 +166,7 @@ export function Sheet({
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');
+  const heldReady = motionFeaturesReadySync();
   // Override only this transition's mount-time OS snapshot. `quiet` tracks
   // the live OS/Settings preference; children keep their normal context.
   const heldTransition: AnimationOptions = quiet
@@ -675,14 +676,15 @@ export function Sheet({
         {backdrop}
         <m.div
           className="w-full flex justify-center sm:block"
-          initial={{ y: '100%', opacity: 0, visibility: 'hidden' }}
-          animate={{
+          initial={heldReady ? { y: '100%', opacity: 0, visibility: 'hidden' } : false}
+          animate={heldReady ? {
             y: open ? 0 : '100%', opacity: open ? 1 : 0, scale: 1,
             visibility: 'visible',
             transitionEnd: { visibility: open ? 'visible' : 'hidden' },
-          }}
+          } : undefined}
           transition={heldTransition}
-          style={{ maxWidth }}
+          // A cold held surface must not wait invisibly for its animator.
+          style={heldReady ? { maxWidth } : { maxWidth, transform: open ? 'none' : 'translateY(100%)', opacity: open ? 1 : 0, visibility: open ? 'visible' : 'hidden' }}
         >
           {panel(true)}
         </m.div>
