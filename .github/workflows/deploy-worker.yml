@@ -1,0 +1,48 @@
+name: Deploy worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:
+
+# The worker is half the product: when a server-side fix merges but nobody
+# runs wrangler deploy, production keeps the old behaviour while the client
+# already expects the new — the stale-worker class of bug (hit for real in
+# the nearby-discovery fix, December 2026). This workflow makes the deploy
+# automatic on every merge that touches worker/.
+#
+# One-time setup (repo owner), three small things in repo Settings:
+#   1. Secret  CLOUDFLARE_API_TOKEN  — a token with Workers Scripts:Edit
+#   2. Secret  CLOUDFLARE_ACCOUNT_ID — the account id from the dashboard
+#   3. Variable CLOUDFLARE_DEPLOY_ENABLED = 1  — the explicit go-live switch
+# Until the variable is set the job skips itself green, so merging this file
+# is safe and nothing about the current manual flow changes.
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # No secrets configured yet → skip green instead of failing every merge.
+    if: ${{ vars.CLOUDFLARE_DEPLOY_ENABLED == '1' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Deploy the signaling worker
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: worker
+          command: deploy
+
+      - name: Verify the deploy answers
+        run: |
+          sleep 5
+          curl -fsS --max-time 15 "https://sharetext-signaling.alighttt.workers.dev/health" && echo " — worker healthy after deploy"
