@@ -1338,9 +1338,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   let lastJoin: { success: boolean; error?: string; code?: string } = { success: false };
   for (let attempt = 1; attempt <= MAX_JOIN_ATTEMPTS; attempt++) {
     try {
-      // One retry covers an invitation that is still registering. Repeating
-      // a mistyped six-digit guess seven times only raises service pressure
-      // and delays the correction the person can make immediately instead.
+      // Retry registration once; repeated mistyped lookups only delay correction.
       lastJoin = await waitForInvitation(joinOnce, result => generation === creationGeneration.current && result.code === 'INVITATION_PENDING', 2);
     } catch (e) {
       const reason = describeConnectFailure(e);

@@ -129,6 +129,9 @@ jobs:
       - name: Nested overlay focus regression
         run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-overlay-focus.mjs
 
+      - name: Pairing code correction and retry
+        run: BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-pairing-recovery.mjs
+
       # Master Program §1.3: every capability reachable in <=2 taps by a
       # stranger. Ratchet baseline in scripts/founder-test-baseline.json.
       - name: Founder test — capability discoverability

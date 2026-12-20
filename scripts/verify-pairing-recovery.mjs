@@ -4,6 +4,9 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { launchBrowser, gotoPage, readLiveCode, URL } from './lib.mjs';
 
+assert.equal(process.env.VITE_CI_LOCAL_WORKER, '1', 'pairing recovery requires a private local Worker');
+const worker = new globalThis.URL(process.env.VITE_SIGNALING_URL);
+assert.ok(['localhost', '127.0.0.1'].includes(worker.hostname));
 const browser = await launchBrowser();
 try {
   for (const [width, colorScheme, reducedMotion] of [
@@ -11,19 +14,17 @@ try {
   ]) {
     // These are independent devices/scenarios, not one person repeatedly
     // guessing codes. Keep real limits and proofs enabled in every case.
-    if (process.env.VITE_CI_LOCAL_WORKER === '1') {
-      const worker = new globalThis.URL(process.env.VITE_SIGNALING_URL);
-      assert.ok(['localhost', '127.0.0.1'].includes(worker.hostname));
-      const restarted = spawnSync(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], {
-        stdio: 'inherit', env: {
-          ...process.env, CI_WORKER_PORT: worker.port,
-          CI_WORKER_PERSIST_TO: `${process.cwd()}/audit/tmp/pairing-${worker.port}-${width}-${Date.now()}`,
-        },
-      });
-      assert.equal(restarted.status, 0, 'fresh private Worker for the next independent viewport');
-    }
+    const restarted = spawnSync(process.execPath, ['scripts/start-ci-worker.mjs', '--restart'], {
+      stdio: 'inherit', env: { ...process.env, CI_WORKER_PORT: worker.port },
+    });
+    assert.equal(restarted.status, 0, 'fresh private Worker for the next independent viewport');
     const senderContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
     const receiverContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
+    // Wrangler reports loopback as unknown; a fixed documentation IP makes
+    // these local lookups exercise the unchanged real discovery requirements.
+    await receiverContext.route(`${worker.origin}/lookup`, route => route.continue({
+      headers: { ...route.request().headers(), 'cf-connecting-ip': '203.0.113.46' },
+    }));
     const sender = await senderContext.newPage();
     const receiver = await receiverContext.newPage();
     const errors = [];
@@ -82,7 +83,7 @@ try {
       console.error({ lookups, joins, difficulties, correctedCodeMatches: (await inputs.evaluateAll(els => els.map(el => el.value))).join('') === code });
       throw error;
     }
-    assert.ok(lookups.includes(428), 'the actual Worker challenge was solved, not bypassed');
+    assert.ok(lookups.includes(428), `the actual Worker challenge was solved, not bypassed: ${JSON.stringify(lookups)}`);
     assert.deepEqual(errors, [], 'no page errors');
     assert.ok(await receiver.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal overflow');
     console.log(`PASS pairing recovery ${width}px ${colorScheme} ${reducedMotion}`);

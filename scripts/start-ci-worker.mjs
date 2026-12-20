@@ -72,9 +72,6 @@ const child = spawn(process.execPath, [
   'node_modules/wrangler/bin/wrangler.js', 'dev', '--config', 'worker/wrangler.toml', '--local', '--ip', '127.0.0.1', '--port', PORT,
   '--persist-to', persistDir,
   '--var', 'ALLOWED_ORIGINS:http://localhost:3311',
-  // Independent protocol scenarios must not inherit another run's durable
-  // discovery pressure. This only selects local Wrangler storage.
-  ...(process.env.CI_WORKER_PERSIST_TO ? ['--persist-to', process.env.CI_WORKER_PERSIST_TO] : []),
   // Browser gates exercise the real grace-expiry eviction path, but a 60s
   // wait per run is not a gate anyone can afford. Production wrangler.toml
   // never defines this var, so the override only exists where a test asks.
