@@ -23,6 +23,16 @@ try {
   await pa.locator('input[role="combobox"]').waitFor();
   out('first Ctrl+K opens the lazy palette before any pointer entry', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
   await pa.keyboard.press('Escape');
+  await pa.keyboard.press('Control+,');
+  await pa.getByTestId('settings-overlay').waitFor();
+  await pa.waitForFunction(() => document.querySelector('[data-testid="settings-overlay"]')?.contains(document.activeElement));
+  out('Ctrl+comma opens Settings with focus inside', await pa.getByTestId('settings-overlay').evaluate(el => el.contains(document.activeElement)));
+  await pa.keyboard.press('Escape');
+  await pa.getByTestId('settings-overlay').waitFor({ state: 'hidden' });
+  await pa.keyboard.press('?');
+  await pa.locator('input[role="combobox"]').waitFor();
+  out('question mark opens the palette outside text inputs', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
+  await pa.keyboard.press('Escape');
   await pa.getByTestId('home-send').click();
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'), null, { timeout: 20000 });
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));

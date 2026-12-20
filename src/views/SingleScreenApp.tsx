@@ -24,6 +24,7 @@ import { useLandingInvitation } from '../lib/useLandingInvitation';
 import { expectsPresenceVisibleOnLanding } from '../lib/nearbyVisibility';
 import { LandingRoomQr } from '../components/landing/LandingRoomQr';
 import { hasOpenLayer } from '../lib/layers';
+import { useCommandShortcuts } from '../lib/useCommandShortcuts';
 import { visibleByTestId, captureTaskOpener, visibleActiveElement } from '../lib/visibleByTestId';
 import type { TaskOpener } from '../lib/visibleByTestId';
 import { useQuickSharePanel } from '../components/useQuickSharePanel';
@@ -463,31 +464,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     setConfirmDisconnect(false);
     setCmdOpen(true);
   }, []);
-  // The lazy palette cannot register its own first keyboard opener.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey) return;
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'k') {
-        // Preserve Settings → palette replacement; other modal flows own
-        // their keyboard until dismissed.
-        if (!cmdOpen && hasOpenLayer() && !showSettings) return;
-        e.preventDefault();
-        if (cmdOpen) setCmdOpen(false);
-        else openCommandBar();
-      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === ',' && !hasOpenLayer()) {
-        e.preventDefault();
-        setSettingsEditName(false);
-        setShowSettings(true);
-      } else if (e.key === '?' && !e.ctrlKey && !e.metaKey && !cmdOpen && !hasOpenLayer()) {
-        const target = e.target instanceof Element ? e.target : null;
-        if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')) return;
-        e.preventDefault();
-        openCommandBar();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [cmdOpen, openCommandBar, showSettings]);
+  const openSettings = useCallback(() => {
+    setCmdOpen(false);
+    setSettingsEditName(false);
+    setShowSettings(true);
+  }, []);
+  useCommandShortcuts({ cmdOpen, showSettings, openCommandBar, setCmdOpen, openSettings });
   const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
@@ -2486,7 +2468,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           onOpenChange={(open) => { if (open) openCommandBar(); else setCmdOpen(false); }}
           onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
-          onSettings={() => { setCmdOpen(false); setSettingsEditName(false); setShowSettings(true); }}
+          onSettings={openSettings}
           onDisconnect={() => setConfirmDisconnect(true)}
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
