@@ -185,7 +185,7 @@ export function SettingsOverlay({
     if (languageOpen) {
       wasLanguageOpen.current = true;
       const raf = requestAnimationFrame(() => {
-        columnRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+        columnRef.current?.querySelector<HTMLElement>('[data-testid="settings-language-back"]')?.focus();
       });
       return () => cancelAnimationFrame(raf);
     }
