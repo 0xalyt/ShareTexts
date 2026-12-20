@@ -246,9 +246,15 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
      effect below attaches immediately afterwards, so writing the deadline
      here prevents a hidden first attach followed by a corrective second one. */
   const wasInRoomRef = useRef(inRoom);
+  const wasReceivingRef = useRef(receiving);
   useLayoutEffect(() => {
     const returnedFromRoom = wasInRoomRef.current && idle;
+    const leftReceiving = wasReceivingRef.current && !receiving;
     wasInRoomRef.current = inRoom;
+    wasReceivingRef.current = receiving;
+    if (leftReceiving && idle && phaseRef.current.kind === 'inviting') {
+      nearbyPresence.cancelInvite(phaseRef.current.device.id);
+    }
     if (!rendezvousOpen) return;
     if (idle && !receiving && !returnedFromRoom) {
       if (ensureAutomaticVisibility()) {
