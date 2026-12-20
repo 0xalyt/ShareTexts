@@ -1,10 +1,24 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
 import { pureLinkUrl, sharedLinkUrls } from '../src/lib/linkUrl';
+
+// A temporary metadata failure must not become a permanent offline-shell entry.
+const swListeners = new Map<string, (event: any) => void>();
+runInNewContext(readFileSync('public/sw.js', 'utf8'), {
+  URL,
+  self: { location: { origin: 'https://sharetexts.example' }, addEventListener: (name: string, listener: (event: any) => void) => swListeners.set(name, listener) },
+  caches: { match: async () => ({ unavailable: true }) },
+});
+for (const path of ['/api/preview?url=https://example.com/', '/api/preview?image=1&url=https://example.com/art.png']) {
+  let intercepted = false;
+  swListeners.get('fetch')!({ request: new Request(`https://sharetexts.example${path}`), respondWith: () => { intercepted = true; } });
+  assert.equal(intercepted, false, 'preview metadata and images obey HTTP expiry, not CacheStorage');
+}
 
 for (const url of ['javascript:alert(1)', 'data:text/html,hello', 'vbscript:msgbox(1)']) {
   assert.equal(pureLinkUrl(url), null, 'untrusted text cannot become a non-web link');
