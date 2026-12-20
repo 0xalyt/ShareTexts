@@ -38,7 +38,11 @@ export function LinkCard({ url, tabIndex, disabled = false }: { key?: string; ur
       tabIndex={disabled ? -1 : tabIndex} dir="ltr" data-link-preview
       onClick={e => { if (!disabled) e.stopPropagation(); }}
       draggable={!disabled}
-      onDragStart={e => { if (!disabled) startTextDragOut(e, { text: url, url: safe }); }}
+      onDragStart={e => {
+        e.stopPropagation();
+        if (disabled) { e.preventDefault(); return; }
+        startTextDragOut(e, { text: url, url: safe });
+      }}
       className="block w-[300px] max-w-full min-w-0 overflow-hidden rounded-[8px] text-apple-ink transition-colors hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 dark:text-white dark:hover:bg-white/[0.06]"
     >
       {image && brokenImage !== image && (

@@ -4,9 +4,40 @@ import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { runInNewContext } from 'node:vm';
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { pureLinkUrl } from '../src/lib/linkUrl';
 import { sharedLinkUrls } from '../src/lib/sharedLinkUrls';
+import { startTextDragOut } from '../src/lib/dragOut';
+
+// Exercise the real card event handler and drag payload without mounting UI.
+const cardCode = await transform(readFileSync('src/components/LinkCard.tsx', 'utf8'), { loader: 'tsx', format: 'cjs', jsx: 'transform' });
+const cardModule = { exports: {} as Record<string, any> };
+runInNewContext(cardCode.code, {
+  module: cardModule, exports: cardModule.exports, URL,
+  require: (name: string) => name === 'react' ? {
+    createElement: (type: any, props: any, ...children: any[]) => ({ type, props: { ...props, children } }),
+    useEffect: () => {}, useRef: () => ({ current: null }), useState: () => [null, () => {}],
+  } : name.endsWith('/i18n') ? { useI18n: () => ({ t: (key: string) => key }) }
+    : name.endsWith('/utils') ? { sanitizeUrl: pureLinkUrl }
+      : name.endsWith('/dragOut') ? { startTextDragOut } : {},
+});
+for (const disabled of [false, true]) {
+  const url = 'https://example.com/caption';
+  const payload = new Map<string, string>();
+  let propagates = true;
+  let cancelled = false;
+  const card = cardModule.exports.LinkCard({ url, disabled });
+  card.props.onDragStart({
+    currentTarget: null,
+    dataTransfer: { getData: (type: string) => payload.get(type) || '', setData: (type: string, value: string) => payload.set(type, value), clearData: () => payload.clear() },
+    stopPropagation: () => { propagates = false; }, preventDefault: () => { cancelled = true; },
+  });
+  // SavedRow's enclosing attachment handler would otherwise replace the URL.
+  if (propagates) { payload.clear(); payload.set('Files', 'attachment'); }
+  assert.equal(payload.get('text/uri-list'), disabled ? undefined : url, 'caption link drag exports the URL, not the enclosing file');
+  assert.equal(payload.has('Files'), false);
+  assert.equal(cancelled, disabled, 'selection mode cancels even a child-image drag');
+}
 
 // A temporary metadata failure must not become a permanent offline-shell entry.
 const swListeners = new Map<string, (event: any) => void>();
