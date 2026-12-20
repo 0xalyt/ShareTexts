@@ -75,7 +75,7 @@ const clock = (ms: number) => {
 
 const HOP_THUMB_MAX_BYTES = 20 * 1024 * 1024;
 
-function HopPhotoThumb({ fileKey, size, alt }: { fileKey: string; size?: number; alt: string }) {
+function HopPhotoThumb({ fileKey, size, alt, onReady }: { fileKey: string; size?: number; alt: string; onReady?: () => void }) {
   const slotRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
@@ -122,6 +122,7 @@ function HopPhotoThumb({ fileKey, size, alt }: { fileKey: string; size?: number;
         <img
           src={url}
           alt={alt}
+          onLoad={onReady}
           className="mb-2 max-h-56 w-full rounded-[10px] object-cover st-img-edge"
           loading="lazy"
           decoding="async"
@@ -960,7 +961,15 @@ export function HopSheet({
                           ) : (
                             <div>
                               {!mine && isPhoto && e.key && (
-                                <HopPhotoThumb fileKey={e.key} size={e.size} alt={e.name || t('hop.composer.attach')} />
+                                <HopPhotoThumb
+                                  fileKey={e.key}
+                                  size={e.size}
+                                  alt={e.name || t('hop.composer.attach')}
+                                  onReady={() => {
+                                    const el = listRef.current;
+                                    if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
+                                  }}
+                                />
                               )}
                               <div className="flex items-center gap-3">
                                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-black/[0.05] dark:bg-white/10">
