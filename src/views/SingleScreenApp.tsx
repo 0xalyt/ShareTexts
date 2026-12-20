@@ -641,15 +641,20 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // the joiner cannot re-offer (only the initiator can).
   const handleStuckRetry = useCallback(() => { void requestReconnect(); }, [requestReconnect]);
   useEffect(() => {
-    if (panelMode !== 'connecting') {
+    const formHeldJoin = panelMode === 'receiving' && isJoining;
+    if (panelMode !== 'connecting' && !formHeldJoin) {
       setStuckConnecting(false);
       setLongStuckConnecting(false);
       return;
     }
-    const t1 = setTimeout(() => setStuckConnecting(true), 15_000);
+    const t1 = setTimeout(() => {
+      setStuckConnecting(true);
+      // A slow join escalates off the held form onto the island's honest copy.
+      if (formHeldJoin) setPanelMode('connecting');
+    }, 15_000);
     const t2 = setTimeout(() => setLongStuckConnecting(true), 40_000);
     return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, [panelMode, session.roomId, session.partnerConnecting]);
+  }, [panelMode, session.roomId, session.partnerConnecting, isJoining]);
   /* --- panel mode sync --- */
   useEffect(() => {
     if (session.roomId !== everConnectedRoomRef.current) {
@@ -682,11 +687,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // Once the channel has opened for this room, a later partnerConnecting is
     // a reconnect (handled above), never a first connect.
     else if (session.roomId && everConnectedRef.current) setPanelMode('connected');
-    // A peer joined (either side) and the channel isn't open yet — the
-    // connecting screen takes over until it is. The creator can opt out of
-    // this takeover by backing out (creatorLeftConnectingRef); the handshake
-    // still renders inline on their pairing screen.
-    else if (session.partnerConnecting && session.roomId && !creatorLeftConnectingRef.current) setPanelMode('connecting');
+    // A peer joined and the channel isn't open yet: never yank a surface
+    // that carries the handshake truth inline (the send screen's status
+    // line; the joiner's Joining… button) for the sparse island — that
+    // swap was the screen-flash reported as hallucinating.
+    else if (session.partnerConnecting && session.roomId && !creatorLeftConnectingRef.current) {
+      setPanelMode(p => (p === 'sending' || p === 'receiving') ? p : 'connecting');
+    }
     // Transient drop (peer lost the link, tab reloaded, network blip): stay
     // in the room so the reconnect banner + retry live where the transfer
     // was, instead of bouncing the creator back to the pairing screen and
@@ -744,6 +751,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       setShowQROverlay(false);
     }
   }, [partnerLinkHealthy, session.roomId]);
+  // The room arrived: without this reset the held-form join would block
+  // every later join as still in flight.
+  useEffect(() => { if (panelMode === 'connected') setIsJoining(false); }, [panelMode]);
+
   // One celebration per room PER BROWSER, at the true channel-open moment.
   // The page-lifetime ref alone replayed the beat on every reload; the
   // durable record (localStorage) is what makes restore silent. Reconnects
@@ -775,13 +786,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   useEffect(() => {
     if (!session.roomId) return;
     if (session.isCreator) {
-      if (session.partnerConnecting && !creatorLeftConnectingRef.current) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
+      // HOLD the send screen: its own status line already says "connecting".
+      if (session.partnerConnecting && !creatorLeftConnectingRef.current) {
+        setPanelMode(p => (p === 'connected' || p === 'sending') ? p : 'connecting');
+      }
       else if (!partnerLinkHealthy) setPanelMode(p => (p === 'connecting' ? 'sending' : p));
     } else {
       const linking = session.partnerConnecting || roomConnection.state === 'connecting';
-      if (linking) setPanelMode(p => (p === 'connected' ? p : 'connecting'));
+      if (linking) setPanelMode(p => (p === 'connected' || (p === 'receiving' && isJoining)) ? p : 'connecting');
     }
-  }, [session.roomId, session.isCreator, partnerLinkHealthy, session.partnerConnecting, roomConnection.state]);
+  }, [session.roomId, session.isCreator, partnerLinkHealthy, session.partnerConnecting, roomConnection.state, isJoining]);
 
   // Focus traps for QR overlays
   const qrScanTrapRef = useFocusTrap(showQRScan, () => setShowQRScan(false), () => {
@@ -1114,17 +1128,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         acceptBeatRef.current = window.setTimeout(() => {
           acceptBeatRef.current = null;
           setCodeAccepted(false);
-          // The beat is over: unlock the entry UI. The receiving panel is
-          // unmounting for the connecting panel, but if that transition is
-          // ever interrupted (Esc, route change) the capsule must not be
-          // left permanently disabled.
-          setIsJoining(false);
-          // The channel can open FASTER than the beat (same-machine links
-          // do). The panel-sync effect has already moved us to 'connected'
-          // by then, and stomping it back to 'connecting' would strand the
-          // joiner on the handshake screen forever — so only take over if
-          // the room hasn't already arrived.
-          setPanelMode(p => (p === 'connected' ? p : 'connecting'));
+          // The form HOLDS through the handshake: isJoining stays true and
+          // the button keeps telling the truth — no sparse island in the
+          // fast path. Every exit resets isJoining; a slow join still earns
+          // the island (the stuck effect flips long waits onto it).
         }, beat);
       }
     } catch (e: unknown) {
