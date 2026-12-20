@@ -5,7 +5,8 @@ import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import { runInNewContext } from 'node:vm';
 import { build } from 'esbuild';
-import { pureLinkUrl, sharedLinkUrls } from '../src/lib/linkUrl';
+import { pureLinkUrl } from '../src/lib/linkUrl';
+import { sharedLinkUrls } from '../src/lib/sharedLinkUrls';
 
 // A temporary metadata failure must not become a permanent offline-shell entry.
 const swListeners = new Map<string, (event: any) => void>();
@@ -29,6 +30,9 @@ assert.deepEqual(sharedLinkUrls('Read **https://example.com/article**.'), ['http
 assert.deepEqual(sharedLinkUrls('Read **this https://example.com/article**.'), ['https://example.com/article']);
 assert.deepEqual(sharedLinkUrls('See *https://example.com/italic* and ~~https://example.com/strike~~.'), ['https://example.com/italic', 'https://example.com/strike']);
 assert.deepEqual(sharedLinkUrls('[https://label.example/](https://target.example/article)'), ['https://target.example/article']);
+assert.deepEqual(sharedLinkUrls('[Wikipedia](https://en.wikipedia.org/wiki/Foo_(bar))'), ['https://en.wikipedia.org/wiki/Foo_(bar)']);
+assert.deepEqual(sharedLinkUrls('[https://label.example/](https://target.example/a_((b)))and [next](https://next.example/).'), ['https://target.example/a_((b))', 'https://next.example/']);
+assert.deepEqual(sharedLinkUrls('Read https://example.com/a)b.'), ['https://example.com/a)b']);
 assert.deepEqual(sharedLinkUrls('Read https://example.com/a*b*c.'), ['https://example.com/a*b*c']);
 assert.deepEqual(sharedLinkUrls('www.example.com'), ['https://www.example.com/']);
 assert.deepEqual(sharedLinkUrls('https://example.com/a_(b)'), ['https://example.com/a_(b)']);

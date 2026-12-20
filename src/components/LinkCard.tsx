@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Link2 } from 'lucide-react';
 import { fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
-import { sharedLinkUrls } from '../lib/linkUrl';
+import { sharedLinkUrls } from '../lib/sharedLinkUrls';
 import { sanitizeUrl } from '../lib/utils';
 import { useI18n } from '../lib/i18n';
 import { startTextDragOut } from '../lib/dragOut';
