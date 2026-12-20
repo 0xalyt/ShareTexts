@@ -42,7 +42,9 @@ const FEATURES: ReadonlyArray<{
 
 export function ThreeThings() {
   const { t } = useI18n();
-  const [paused, setPaused] = useState(false);
+  const [paused, setPaused] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
   return (
     <section aria-labelledby="how-title" className="landing-story w-full py-16">
       <div className="landing-section-head-row">
@@ -50,13 +52,12 @@ export function ThreeThings() {
         <button
           type="button"
           className="landing-demo-toggle"
-          aria-pressed={paused}
           onClick={() => setPaused(prev => !prev)}
         >
           {paused ? t('demo.handoff.play') : t('demo.handoff.pause')}
         </button>
       </div>
-      <ol className="landing-proof" aria-label={t('home.how.eyebrow')} data-paused={paused ? 'true' : undefined}>
+      <ol className="landing-proof" aria-label={t('home.how.eyebrow')} data-paused={paused ? 'true' : 'false'}>
         {FEATURES.map(({ key, titleKey, bodyKey, docsHref }) => (
           <li key={key} data-testid={`landing-proof-${key}`} className="landing-feature-card">
             <Suspense fallback={<div className="how-demo-stage" aria-hidden="true"><svg className="how-demo-svg" viewBox="0 0 360 220" aria-hidden="true" focusable="false" /></div>}>

@@ -257,15 +257,22 @@ html[st-theme-vt]:has(.landing-header) {
   .landing-feature-copy { padding: 16px 20px 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .landing-demo-toggle { display: none; }
-  .how-room-parcel, .how-room-arrive, .how-radar-1, .how-radar-2,
-  .how-nearby-card, .how-nearby-check, .how-space-1, .how-space-2,
-  .how-space-3, .how-hop-parcel, .how-hop-inbox {
+  .landing-proof:not([data-paused="false"]) .how-room-parcel,
+  .landing-proof:not([data-paused="false"]) .how-room-arrive,
+  .landing-proof:not([data-paused="false"]) .how-radar-1,
+  .landing-proof:not([data-paused="false"]) .how-radar-2,
+  .landing-proof:not([data-paused="false"]) .how-nearby-card,
+  .landing-proof:not([data-paused="false"]) .how-nearby-check,
+  .landing-proof:not([data-paused="false"]) .how-space-1,
+  .landing-proof:not([data-paused="false"]) .how-space-2,
+  .landing-proof:not([data-paused="false"]) .how-space-3,
+  .landing-proof:not([data-paused="false"]) .how-hop-parcel,
+  .landing-proof:not([data-paused="false"]) .how-hop-inbox {
     animation: none;
     opacity: 1;
     transform: none;
   }
-  .how-radar-2 { opacity: .35; transform: scale(1.65); }
+  .landing-proof:not([data-paused="false"]) .how-radar-2 { opacity: .35; transform: scale(1.65); }
   .landing-feature-link svg { transition: none; }
 }
 .landing-intro .landing-actions .glossy-btn {
