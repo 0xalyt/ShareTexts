@@ -40,14 +40,13 @@ export function LinkCard({ url, tabIndex, disabled = false }: { key?: string; ur
       draggable={!disabled}
       onDragStart={e => {
         e.stopPropagation();
-        if (disabled) { e.preventDefault(); return; }
-        startTextDragOut(e, { text: url, url: safe });
+        if (!disabled) startTextDragOut(e, { text: url, url: safe });
       }}
       className="block w-[300px] max-w-full min-w-0 overflow-hidden rounded-[8px] text-apple-ink transition-colors hover:bg-black/[0.04] focus-visible:outline-2 focus-visible:outline-focus focus-visible:outline-offset-2 dark:text-white dark:hover:bg-white/[0.06]"
     >
       {image && brokenImage !== image && (
         <span className="block aspect-video w-full overflow-hidden rounded-[8px] bg-black/[0.04] dark:bg-white/[0.05]">
-          <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+          <img src={image} alt="" draggable={false} loading="lazy" decoding="async" referrerPolicy="no-referrer"
             className="h-full w-full object-cover st-img-edge" onError={() => setBrokenImage(image)} />
         </span>
       )}

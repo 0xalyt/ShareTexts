@@ -12,11 +12,12 @@ import { startTextDragOut } from '../src/lib/dragOut';
 // Exercise the real card event handler and drag payload without mounting UI.
 const cardCode = await transform(readFileSync('src/components/LinkCard.tsx', 'utf8'), { loader: 'tsx', format: 'cjs', jsx: 'transform' });
 const cardModule = { exports: {} as Record<string, any> };
+let cardState: unknown[] = [];
 runInNewContext(cardCode.code, {
   module: cardModule, exports: cardModule.exports, URL,
   require: (name: string) => name === 'react' ? {
     createElement: (type: any, props: any, ...children: any[]) => ({ type, props: { ...props, children } }),
-    useEffect: () => {}, useRef: () => ({ current: null }), useState: () => [null, () => {}],
+    useEffect: () => {}, useRef: () => ({ current: null }), useState: () => [cardState.shift() ?? null, () => {}],
   } : name.endsWith('/i18n') ? { useI18n: () => ({ t: (key: string) => key }) }
     : name.endsWith('/utils') ? { sanitizeUrl: pureLinkUrl }
       : name.endsWith('/dragOut') ? { startTextDragOut } : {},
@@ -26,7 +27,10 @@ for (const disabled of [false, true]) {
   const payload = new Map<string, string>();
   let propagates = true;
   let cancelled = false;
+  cardState = [{ url, data: { url, title: 'Example', image: '/api/preview?image=1' } }, null];
   const card = cardModule.exports.LinkCard({ url, disabled });
+  assert.equal(card.props.draggable, !disabled);
+  assert.equal(card.props.children[0].props.children[0].props.draggable, false, 'artwork cannot start an independent native image drag');
   card.props.onDragStart({
     currentTarget: null,
     dataTransfer: { getData: (type: string) => payload.get(type) || '', setData: (type: string, value: string) => payload.set(type, value), clearData: () => payload.clear() },
@@ -36,7 +40,7 @@ for (const disabled of [false, true]) {
   if (propagates) { payload.clear(); payload.set('Files', 'attachment'); }
   assert.equal(payload.get('text/uri-list'), disabled ? undefined : url, 'caption link drag exports the URL, not the enclosing file');
   assert.equal(payload.has('Files'), false);
-  assert.equal(cancelled, disabled, 'selection mode cancels even a child-image drag');
+  assert.equal(cancelled, false, 'do not cancel after capture-phase tracking marks the drag active');
 }
 
 // A temporary metadata failure must not become a permanent offline-shell entry.
