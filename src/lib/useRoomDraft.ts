@@ -11,6 +11,9 @@ const empty = () => restoreDraftFields(null);
 export function useRoomDraft(key: string | null) {
   const [state, setState] = useState<{ key: string | null; ready: boolean; fields: Fields }>({ key, ready: false, fields: empty() });
   const latest = useRef(state);
+  // Loading or revisiting a draft is not an edit. An idle tab must never
+  // rewrite its old snapshot over a newer draft saved by another tab.
+  const persistedFields = useRef<Fields | null>(null);
   latest.current = state;
   useLayoutEffect(() => {
     let cancelled = false;
@@ -18,14 +21,19 @@ export function useRoomDraft(key: string | null) {
     setState({ key, ready: false, fields: empty() });
     if (key) void loadDraft(key).then(draft => {
       if (cancelled) return;
-      setState({ key, ready: true, fields: restoreDraftFields(draft) });
+      const fields = restoreDraftFields(draft);
+      persistedFields.current = fields;
+      setState({ key, ready: true, fields });
     });
     return () => {
       cancelled = true;
       const current = latest.current;
       if (key && current.key === key && current.ready) {
-        if (generation === composerIntentGeneration()) void saveDraft(key, { ...current.fields, updatedAt: Date.now() });
-        else discardDraftArchives(current.fields.attachments);
+        if (generation !== composerIntentGeneration()) discardDraftArchives(current.fields.attachments);
+        else if (current.fields !== persistedFields.current) {
+          persistedFields.current = current.fields;
+          void saveDraft(key, { ...current.fields, updatedAt: Date.now() });
+        }
       }
     };
   }, [key]);
@@ -34,7 +42,10 @@ export function useRoomDraft(key: string | null) {
     const generation = composerIntentGeneration();
     const timer = setTimeout(() => {
       const current = latest.current;
-      if (current.key === key && current.ready && generation === composerIntentGeneration()) void saveDraft(key, { ...current.fields, updatedAt: Date.now() });
+      if (current.key === key && current.ready && current.fields !== persistedFields.current && generation === composerIntentGeneration()) {
+        persistedFields.current = current.fields;
+        void saveDraft(key, { ...current.fields, updatedAt: Date.now() });
+      }
     }, 250);
     return () => clearTimeout(timer);
   }, [key, state]);
@@ -47,7 +58,10 @@ export function useRoomDraft(key: string | null) {
     };
     const flush = () => {
       const draft = currentDraft();
-      if (draft) void saveDraft(key, { ...draft, updatedAt: Date.now() });
+      if (draft && draft !== persistedFields.current) {
+        persistedFields.current = draft;
+        void saveDraft(key, { ...draft, updatedAt: Date.now() });
+      }
     };
     const beforeLeave = (event: BeforeUnloadEvent) => {
       const draft = currentDraft();
