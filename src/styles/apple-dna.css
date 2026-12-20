@@ -605,7 +605,7 @@ html.dark .glossy-btn {
 
 .glossy-btn:active:not(:disabled) {
   --gloss-light: 0.3;
-  transform: scale(0.97);
+  transform: scale(0.96);
   transition-duration: 90ms;
 }
 

@@ -1692,15 +1692,18 @@ body:has(.st-room) .st-offline-floating {
 .dark .space-duration-slider::-webkit-slider-thumb {
   background: #2c2c2e;
   border-color: rgba(255, 255, 255, 0.14);
+}
 /* The detent ticks sit on the track, aligned to the same 13px insets the
    thumb travels between: first and last stop centers land on the padding
    edge + half a thumb width, exactly where the thumb center rests. */
-.space-duration-wrap { position: relative; }
+.space-duration-wrap { position: relative; isolation: isolate; }
+.space-duration-slider { position: relative; z-index: 1; }
 .space-duration-ticks {
   position: absolute;
   inset-inline: 13px;
   top: 50%;
   height: 0;
+  z-index: 0;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1717,20 +1720,68 @@ body:has(.st-room) .st-offline-floating {
 .space-duration-tick[data-filled="true"] {
   background: rgba(255, 255, 255, 0.85);
 }
+.space-duration-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding-block: 2px;
+}
+.space-duration-presets::-webkit-scrollbar { display: none; }
+.space-duration-preset {
+  flex: 1 0 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--color-apple-divider);
+  background: transparent;
+  color: var(--color-apple-ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: color 140ms var(--ease-out), background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), transform 110ms var(--ease-out);
+}
+.space-duration-preset:hover {
+  color: var(--color-apple-ink);
+  border-color: color-mix(in srgb, var(--color-apple-ink) 22%, transparent);
+}
+.space-duration-preset:active {
+  transform: scale(0.96);
+}
+.space-duration-preset[data-active="true"] {
+  background: var(--color-ember);
+  border-color: var(--color-ember);
+  color: var(--color-night-900);
+}
+.dark .space-duration-preset {
+  border-color: rgb(255 255 255 / 0.12);
+  color: rgb(255 255 255 / 0.65);
+}
+.dark .space-duration-preset:hover {
+  color: #fff;
+  border-color: rgb(255 255 255 / 0.28);
+}
+.dark .space-duration-preset[data-active="true"] {
+  background: var(--color-ember);
+  border-color: var(--color-ember);
+  color: var(--color-night-900);
 }
 .space-duration-slider::-moz-range-track {
-  height: 6px;
+  height: 8px;
   border-radius: 999px;
   background: rgba(120, 120, 128, 0.22);
 }
 .space-duration-slider::-moz-range-progress {
-  height: 6px;
+  height: 8px;
   border-radius: 999px;
   background: var(--color-brand);
 }
 .space-duration-slider::-moz-range-thumb {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   border: 1px solid rgba(0, 0, 0, 0.08);
   background: #fff;
