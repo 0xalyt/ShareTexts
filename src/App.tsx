@@ -250,7 +250,7 @@ function ErrorFallback({ onReset }: { onReset: () => void }) {
           <a href="/docs" className="hover:text-apple-ink dark:hover:text-white transition-colors">Open docs</a>
         </div>
       </main>
-      <footer className="shrink-0 pb-6 text-center text-[12px] font-medium text-apple-ink-muted dark:text-white/30">
+      <footer className="shrink-0 pb-6 text-center text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
         {typeof navigator !== 'undefined' && !navigator.onLine
           ? 'A retry once you are back online clears this.'
           : 'If this keeps happening, the error is on our side — it usually clears with a retry.'}
@@ -411,7 +411,7 @@ function AppContent() {
             <TactileButton href="/docs" variant="secondary" size="lg">{t('nav.docs')}</TactileButton>
           </div>
         </main>
-        <footer className="shrink-0 pb-6 text-center text-[12px] font-medium text-apple-ink-muted dark:text-white/30">
+        <footer className="shrink-0 pb-6 text-center text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
           sharetexts.online
         </footer>
       </div>

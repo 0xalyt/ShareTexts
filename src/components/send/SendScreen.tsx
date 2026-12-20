@@ -484,7 +484,7 @@ export function SendScreen({
             {draftFiles.map((file, index) => (
               <li key={`${file.name}-${file.size}-${file.lastModified}-${index}`}>
                 <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                <span className="shrink-0 tabular-nums text-apple-ink-muted dark:text-white/55">{formatBytes(file.size)}</span>
+                <span className="shrink-0 tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(file.size)}</span>
                 <button
                   type="button"
                   aria-label={`${t('attach.remove')}: ${file.name}`}

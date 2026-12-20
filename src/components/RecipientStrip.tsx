@@ -128,7 +128,7 @@ export function RecipientStrip({
               <span className="min-w-0 flex-1 text-xs text-neutral-700 dark:text-neutral-200">
                 <span className="block truncate">{nameOf(r.recipientId)}</span>
                 {r.state === 'waiting' && (
-                  <span className="block truncate text-[11px] leading-snug text-apple-ink-muted dark:text-white/55">
+                  <span className="block truncate text-[11px] leading-snug text-apple-ink-muted dark:text-white/65">
                     {t(r.waitingReason === 'answer' ? 'status.waiting.answer.senderUnknown' : r.waitingReason === 'queue' ? 'status.waiting.queue' : 'status.waiting')}
                   </span>
                 )}
