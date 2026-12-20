@@ -73,9 +73,35 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-function HopPhotoThumb({ fileKey, alt }: { fileKey: string; alt: string }) {
+const HOP_THUMB_MAX_BYTES = 20 * 1024 * 1024;
+
+function HopPhotoThumb({ fileKey, size, alt }: { fileKey: string; size?: number; alt: string }) {
+  const slotRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
+  const tooLarge = typeof size === 'number' && size > HOP_THUMB_MAX_BYTES;
+
   useEffect(() => {
+    if (tooLarge) return;
+    const node = slotRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => { setVisible(entries.some((entry) => entry.isIntersecting)); },
+      { rootMargin: '200px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [tooLarge]);
+
+  useEffect(() => {
+    if (tooLarge || !visible) {
+      setUrl(null);
+      return;
+    }
     let alive = true;
     let objectUrl: string | null = null;
     void fileOf(fileKey).then((blob) => {
@@ -87,16 +113,21 @@ function HopPhotoThumb({ fileKey, alt }: { fileKey: string; alt: string }) {
       alive = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [fileKey]);
-  if (!url) return null;
+  }, [fileKey, tooLarge, visible]);
+
+  if (tooLarge) return null;
   return (
-    <img
-      src={url}
-      alt={alt}
-      className="mb-2 max-h-56 w-full rounded-[10px] object-cover st-img-edge"
-      loading="lazy"
-      decoding="async"
-    />
+    <div ref={slotRef}>
+      {url && (
+        <img
+          src={url}
+          alt={alt}
+          className="mb-2 max-h-56 w-full rounded-[10px] object-cover st-img-edge"
+          loading="lazy"
+          decoding="async"
+        />
+      )}
+    </div>
   );
 }
 
@@ -929,7 +960,7 @@ export function HopSheet({
                           ) : (
                             <div>
                               {!mine && isPhoto && e.key && (
-                                <HopPhotoThumb fileKey={e.key} alt={e.name || t('hop.composer.attach')} />
+                                <HopPhotoThumb fileKey={e.key} size={e.size} alt={e.name || t('hop.composer.attach')} />
                               )}
                               <div className="flex items-center gap-3">
                                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-black/[0.05] dark:bg-white/10">
