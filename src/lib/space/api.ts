@@ -14,7 +14,6 @@ import { signalingHttpBase } from '../socket';
 import { normalizeSpaceCode } from './spaceCode';
 import { hexOf } from '../binaryUtils';
 import { DEVICE_NAME_KEY, platformDefaultName } from '../session/deviceIdentity';
-import { discoveryFetch } from '../discoveryPow';
 import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../objectUrlBlobs';
 import type { CreateResult, FileInitResult, SpaceCreds, SpaceItem, SpaceSnapshot, UploadStatus } from './types';
 
@@ -325,6 +324,7 @@ export async function createSpace(opts: { name?: string; durationMs: number; cod
  *  server answers { available, suggestion? } — a taken code comes back with
  *  a fresh generated suggestion, so the fix is one tap. */
 export async function checkCode(code: string, signal?: AbortSignal): Promise<{ available: boolean; suggestion?: string; reason?: string }> {
+  const { discoveryFetch } = await import('../discoveryPow');
   const base = spaceApiBase();
   const res = await discoveryFetch('space-code', `${base}/space-code/check?code=${encodeURIComponent(code)}`, { signal });
   if (!res.ok) {
@@ -342,6 +342,7 @@ export async function checkCode(code: string, signal?: AbortSignal): Promise<{ a
  *  public signing key; for v1 Spaces, receives the shared token in
  *  x-space-token as before. */
 export async function joinByCode(rawCode: string): Promise<{ snapshot: SpaceSnapshot; spaceId: string; token: string; code: string }> {
+  const { discoveryFetch } = await import('../discoveryPow');
   const base = spaceApiBase();
   const identity = isSpaceV2Supported() ? await (await loadSpaceKeys()).getSpaceIdentity() : null;
   const res = await discoveryFetch('space-code', `${base}/space/join-code`, {

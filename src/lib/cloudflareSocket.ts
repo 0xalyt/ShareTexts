@@ -1,6 +1,5 @@
 import type { SignalingSocket } from './socket';
 import { devLog } from './devlog';
-import { discoveryFetch } from './discoveryPow';
 
 /** Must match PROTOCOL_VERSION in worker/src/room.ts. */
 const PROTOCOL_VERSION = 1;
@@ -563,6 +562,7 @@ export class CloudflareSocket implements SignalingSocket {
       await this.settleProbe();
       const code = payload?.code;
       if (typeof code !== 'string') return cb?.({ success: false, error: 'Invalid or expired code' });
+      const { discoveryFetch } = await import('./discoveryPow');
       const res = await discoveryFetch('room-code', `${this.httpBase}/lookup`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
