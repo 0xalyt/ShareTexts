@@ -94,7 +94,7 @@ const en = {
   'film.to': "to the other.",
   'film.title': "The ShareTexts launch film",
   'film.label': "Made to move.",
-  'film.summary': "In ShareTexts, a photo, text and a link, a PDF, a ZIP file and a video move from a phone to a laptop.",
+  'film.summary': "ShareTexts pairs with a six-digit code or Nearby tap, then drops a message and PDF onto your laptop.",
   'film.play': "Play film",
   'film.pause': "Pause film",
   'film.watch': "Watch the film",

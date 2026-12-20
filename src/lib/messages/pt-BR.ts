@@ -98,7 +98,7 @@ const pt: Dict = {
   'film.to': "para a outra.",
   'film.title': "O filme do ShareTexts",
   'film.label': "Feito para compartilhar.",
-  'film.summary': "Uma foto, texto e um link, um PDF, um arquivo ZIP e um vídeo passam do celular para o notebook no ShareTexts.",
+  'film.summary': "O ShareTexts pareia com um código de seis dígitos ou um toque em Nearby e solta uma mensagem e um PDF no seu notebook.",
   'film.play': "Reproduzir filme",
   'film.pause': "Pausar filme",
   'film.watch': "Assistir ao filme",

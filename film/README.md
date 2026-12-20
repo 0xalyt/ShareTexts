@@ -1,5 +1,18 @@
 # ShareTexts product film
 
+## V11 real-product Remotion landing film
+
+The landing hero plays a 12-second, 60 fps code-rendered Remotion film (`sharetexts-landing-v11-{light,dark}` and `-mobile` 4:3 phone cuts) anchored in real captured ShareTexts UI from two live clients against the local Worker:
+
+- **0.0–2.1 s (Pain):** rapid kinetic cuts through everyday transfer friction collapsing into a single restrained `#f06413` ember spark.
+- **2.1–4.8 s (Snap & Code):** real captured 6-digit pairing card (`One code.` -> `Or just tap.`).
+- **4.8–6.8 s (Real Nearby tap):** real captured Nearby discovery card (`Pixel 9 Pro · Chrome`) with a tactile tap on `Connect ↗`.
+- **6.8–8.4 s (Whole-screen drop):** frosted full-viewport drop target over the real connected room.
+- **8.4–10.1 s (Instant arrival):** real connected room (`MacBook Pro ⇄ Pixel 9 Pro`) showing the live message and verified `launch-brief.pdf` receipt (also used as the crisp light/dark WebP posters).
+- **10.1–12.0 s (Lockup):** ShareTexts icon + Allo wordmark (`Send anything between your devices.` · `sharetexts.online`).
+
+All four cuts include an original 48 kHz stereo AAC sound-design track synced frame-accurately to every beat while staying well under the 3 MB inline MP4 budget (1.3–1.5 MB per MP4, 17–21 KB per WebP poster). No stock nature photos, Apple artwork, or AirDrop wording are used.
+
 ## V9 landing film and V10 vertical launch edit
 
 The landing plays a 14-second, overlay-free film: a photo, text and a link,
