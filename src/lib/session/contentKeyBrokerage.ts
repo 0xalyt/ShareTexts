@@ -29,6 +29,19 @@ const wrapAttempts = new Set<string>();
  *  frames — public keys only, exactly what the wrap verification pins
  *  against. Memory-only, keyed roomId → pid → signPub. */
 const rosterKeys = new Map<string, Record<string, string>>();
+const keyReadyListeners = new Map<string, Set<(secret: string) => void>>();
+
+/** Subscribe to the moment a verified peer-brokered content key arrives for
+ *  a pending v2 room (Phase B slice B4). Returns an unsubscribe handle. */
+export function onContentKeyReady(roomId: string, cb: (secret: string) => void): () => void {
+  let set = keyReadyListeners.get(roomId);
+  if (!set) { set = new Set(); keyReadyListeners.set(roomId, set); }
+  set.add(cb);
+  return () => {
+    set?.delete(cb);
+    if (set && set.size === 0) keyReadyListeners.delete(roomId);
+  };
+}
 
 export function noteRosterKeys(roomId: string, entries: Iterable<{ id?: string; pid?: string; signPub?: string }>): void {
   const map = rosterKeys.get(roomId) ?? {};
@@ -148,5 +161,11 @@ export async function acceptKeyWrap(
     }
     markWrapEvent('wrap-accepted');
   } catch { /* vault write failure must not eat the proof */ }
+  const listeners = keyReadyListeners.get(wrap.roomId);
+  if (listeners) {
+    for (const cb of [...listeners]) {
+      try { cb(secret); } catch { /* listener errors must not eat the key */ }
+    }
+  }
   return secret;
 }

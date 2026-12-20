@@ -151,6 +151,8 @@ import { HOP_EVENT, HOP_OPEN_EVENT, parseHopLink, readHopCache, readSharedText, 
 // Hop (linked devices) carries WebCrypto and IndexedDB code: it loads when a
 // person opens it or already has linked devices, never for a first visit.
 const HopSheet = lazy(() => import('../components/hop/HopSheet').then(m => ({ default: m.HopSheet })));
+const CirclesSheet = lazy(() => import('../components/CirclesSheet').then(m => ({ default: m.CirclesSheet })));
+const ShareTargetSheet = lazy(() => import('../components/ShareTargetSheet').then(m => ({ default: m.ShareTargetSheet })));
 // The Space sheets live in SpaceView, which is already a lazy route. Importing
 // the sheets statically dragged the WHOLE view (10.7 KB gzip) into the entry.
 const SpaceCreateSheet = lazy(() => import('./SpaceView').then(m => ({ default: m.SpaceCreateSheet })));
@@ -324,6 +326,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const [hopShared, setHopShared] = useState(hopArrival.shared);
   const [hopSheet, setHopSheet] = useState(() => Boolean(hopArrival.link || hopArrival.shared));
   const [hopMounted, setHopMounted] = useState(hopSheet);
+  const [circlesSheet, setCirclesSheet] = useState(false);
+  const [circlesMounted, setCirclesMounted] = useState(false);
+  const [shareTargetSheet, setShareTargetSheet] = useState(false);
+  const [shareTargetMounted, setShareTargetMounted] = useState(false);
   const [hopFromPicker, setHopFromPicker] = useState(false);
   const [hop, setHop] = useState(readHopCache);
   useEffect(() => {
@@ -350,6 +356,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     return () => window.removeEventListener(HOP_EVENT, sync);
   }, []);
   const openHop = useCallback((fromPicker = false) => { setHopFromPicker(fromPicker); setHopMounted(true); setHopSheet(true); }, []);
+  const openCircles = useCallback(() => { setCirclesMounted(true); setCirclesSheet(true); }, []);
+  const openShareTarget = useCallback(() => { setShareTargetMounted(true); setShareTargetSheet(true); }, []);
   // A live room can ask for My devices: to accept a link the paired device
   // offered, or to offer one across the room's own channel.
   const [hopOverRoom, setHopOverRoom] = useState(false);
@@ -699,12 +707,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // in the room so the reconnect banner + retry live where the transfer
     // was, instead of bouncing the creator back to the pairing screen and
     // hiding the in-flight messages.
-    else if (session.roomId && roomConnection.state === 'offline-terminal') setPanelMode('connected');
+    else if (session.roomId && (roomConnection.state === 'offline-terminal' || session.contentKeyPending)) setPanelMode('connected');
     else if (session.roomId && session.isCreator) setPanelMode('sending');
     else if (session.roomId && !session.isCreator) setPanelMode(p => (p === 'connecting' ? 'connecting' : 'receiving'));
     else if (session.pendingRoomId) setPanelMode('sending');
     else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
-  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
+  }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, session.contentKeyPending, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
 
   /* --- tab status light (pill favicon + live title, room UI + active transfers) ---
      `connected` panel = the room UI is on screen. Landing, pairing and
@@ -1584,8 +1592,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   deviceHint={hop?.devices.length ? hop.devices.map(d => d.label || t('hop.devices.unnamed')).join(', ') : t('hop.row.hint')}
                   unread={hop?.unread ?? 0} savedLabel={savedNavLabel}
                   onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
+                  onCircles={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openCircles(); }}
                   onSaved={trigger => openSaved(trigger)}
                   onSpaces={(trigger) => { spaceReturnFocusRef.current = trigger; setCmdOpen(false); setNearbySheet(false); setSpaceSheet('choose'); }}
+                  onShareTarget={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openShareTarget(); }}
                   onSettings={() => setShowSettings(true)}
                 />
               </div>
@@ -2669,6 +2679,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         editDeviceName={settingsEditName}
         onClose={() => { setShowSettings(false); setSettingsEditName(false); }}
         onOpenSaved={() => { setSettingsEditName(false); openSaved(); }}
+        onOpenShareTarget={() => { setShowSettings(false); setSettingsEditName(false); openShareTarget(); }}
       />
       </Suspense>
       )}
@@ -2685,6 +2696,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           />
         </Suspense>
       )}
+      {circlesMounted && <Suspense fallback={null}><CirclesSheet open={circlesSheet} onClose={() => setCirclesSheet(false)} onOpenMailbox={() => openHop()} /></Suspense>}
+      {shareTargetMounted && <Suspense fallback={null}><ShareTargetSheet open={shareTargetSheet} onClose={() => setShareTargetSheet(false)} /></Suspense>}
       {/* The ONE Saved Items library — landing header and settings both open it. */}
       {savedMounted && (
       <Suspense fallback={null}>

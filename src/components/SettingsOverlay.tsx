@@ -110,11 +110,13 @@ export function SettingsOverlay({
   open,
   onClose,
   onOpenSaved,
+  onOpenShareTarget,
   editDeviceName = false,
 }: {
   open: boolean;
   onClose: () => void;
   onOpenSaved?: () => void;
+  onOpenShareTarget?: () => void;
   editDeviceName?: boolean;
 }) {
   const { t, lang, auto, setLang, useDeviceLanguage } = useI18n();
@@ -455,6 +457,13 @@ export function SettingsOverlay({
                         }}
                       />
                     </Row>
+                    {onOpenShareTarget && (
+                      <Row onClick={onOpenShareTarget} testId="settings-share-target">
+                        <Share2 className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/65" aria-hidden />
+                        <span className="min-w-0 flex-1">{t('shareTarget.navLabel')}</span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-apple-ink-muted dark:text-white/50" aria-hidden />
+                      </Row>
+                    )}
                   </Group>
 
                   <Group title={t('settings.shortcuts')} testId="settings-shortcuts">

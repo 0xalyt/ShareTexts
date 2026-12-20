@@ -53,8 +53,12 @@ honest remainders are exactly these: the pairing seed stays server-side for
 TOTP verification (authentication only — it cannot derive content keys), the
 relay sees pairing codes in flight, public key halves, timing and volume
 metadata, and rooms created before the cutover age out on v1 terms within
-30 days. `scripts/verify-relay-blindness.mjs` is the gate that keeps this
-paragraph true.
+30 days. If a joiner enrols in a v2 room while no other member is online, the
+room stays seated in an honest waiting state ("Waiting for the other device…")
+with sending paused until a keyed member comes online and delivers the wrapped
+content key. `scripts/verify-relay-blindness.mjs` and
+`scripts/verify-v2-memberless-wait.mjs` are the gates that keep this paragraph
+true.
 
 ## Object model
 
