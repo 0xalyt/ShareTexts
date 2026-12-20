@@ -887,10 +887,7 @@ export function HopSheet({
               )}
               {entries.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center px-2 py-6 text-center">
-                  {!justLinked && <p className="text-[15px] font-medium text-apple-ink dark:text-white">{t('hop.empty.title')}</p>}
-                  <p className={cn('max-w-[34ch] text-pretty text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/65', !justLinked && 'mt-1.5')}>
-                    {t('hop.empty.body')}
-                  </p>
+                  {!justLinked && <p className="text-[15px] font-medium text-apple-ink-muted dark:text-white/65">{t('hop.empty.title')}</p>}
                 </div>
               ) : (
                 <ul className="flex flex-col gap-4" role="log" aria-live="polite" aria-relevant="additions">
