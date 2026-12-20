@@ -6,7 +6,7 @@ import { emitRoomConnected, resetRoomsBumpLatch } from './useLiveStats';
 import type { PeerManager } from './webrtc';
 import { clearTransferState, getPartialInfo } from './transferShared';
 import { setDeviceNameOverride } from './deviceNameOverride';
-import { humanizeError, ConnectError, describeConnectFailure } from './errors';
+import { humanizeError, ConnectError, describeConnectFailure, roomJoinFailureCode } from './errors';
 import { diag, roomCreateDiagStart, roomCreateDiagEnd } from './diag';
 import { logError } from './logRedaction';
 import { mapToConnState } from './connectionState';
@@ -1329,7 +1329,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           return;
         }
         roomCreateDiagEnd(requestId, 'failure', 'ROOM_CREATE_REJECTED', res.code);
-        resolve({ ...res, error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
+        resolve({ ...res, code: roomJoinFailureCode(res.code, res.error), error: humanJoinError(res.code, humanizeError(res.code, res.error || "Couldn't reach ShareTexts. Check your internet and try again.")) });
       });
     });
   };

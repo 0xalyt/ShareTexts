@@ -11,6 +11,11 @@
  */
 import type { MsgKey } from './messages/types';
 
+/** The older Node service rejects a mistyped code without a machine code. */
+export function roomJoinFailureCode(code?: string, message?: string): string | undefined {
+  return code || (message === 'Invalid or expired code' ? 'INVALID_CODE' : undefined);
+}
+
 /** Server error code → locale key for the REJECTED path. Returns null for
  *  codes the UI phrases its own way. */
 export function errCodeToKey(code: string | undefined): MsgKey | null {
