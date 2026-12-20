@@ -2270,12 +2270,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // wire anyway) become a deterministic U+FFFD instead of differing
     // silently between devices.
     const text = normalizePastedText(rawText);
+    const inferredRecipients = pm.boundId ? [pm.boundId] : roomRoster.otherEntries().map(entry => entry.id);
     const msg: ChatMessage = {
       id: crypto.randomUUID(),
       sender: 'me',
       text,
       timestamp: Date.now(),
-      recipientParticipantIds: pm.boundId ? [pm.boundId] : roomRoster.otherEntries().map(entry => entry.id),
+      recipientParticipantIds: inferredRecipients.length ? inferredRecipients : undefined,
       // Even the classic fast path carries one explicit recipient row for
       // text. That row is the honest lifecycle surface: pending/waiting until
       // the peer's receipt, never instant-sent optimism.
@@ -2358,11 +2359,16 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // queue_wait/queued_start, or the first byte supplies the next truth.
       const partnerMsg = { ...msg, sender: 'partner', attachment: { ...msg.attachment!, status: 'waiting', waitingReason: undefined } };
       const payload = JSON.stringify(partnerMsg);
+      const stayOffline = deps.getStayConnected?.() === true && !pm.hasConfidentDirectChannel() && roomRoster.otherEntries().every(e => e.link === 'offline' || e.link === 'failed');
       try {
-        await pm.send(payload);
+        await pm.send(payload, stayOffline ? { preferRelay: true } : undefined);
       } catch (error) {
         if (error instanceof TransferInterruptedError) markTransferInterrupted(msg.id);
         else updateMessageAttachment(msg.id, { status: 'failed' });
+        return;
+      }
+      if (stayOffline) {
+        updateMessageAttachment(msg.id, { status: 'waiting' });
         return;
       }
 

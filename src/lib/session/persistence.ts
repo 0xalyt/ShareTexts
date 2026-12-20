@@ -143,7 +143,16 @@ export function saveStoredSession(s: StoredSession | null, scope = 'default') {
 // resetSession deliberately clears the MAIN stored session, so this key is
 // the only surviving copy of the room's history.
 export const LAST_STAY_KEY = 'sharetext.lastStayRoom.v1';
-export interface LastStayRoom { roomId: string; secret: string; messages?: ChatMessage[]; partnerName?: string | null; messageCount?: number; lastActiveAt?: number }
+export interface LastStayRoom {
+  roomId: string;
+  secret: string;
+  isCreator?: boolean;
+  messages?: ChatMessage[];
+  partnerName?: string | null;
+  peerLabels?: { id: string; name: string; platform: string }[];
+  messageCount?: number;
+  lastActiveAt?: number;
+}
 export function loadLastStayRoom(scope = 'default'): LastStayRoom | null {
   try {
     const raw = localStorage.getItem(scopedKey(LAST_STAY_KEY, scope));
@@ -176,10 +185,39 @@ function removeUnreferencedReceivedFiles(roomId: string | undefined) {
   void pruneReceivedFiles(roomId);
 }
 /** Refresh ONLY the credential half of the last-stay record, preserving any
- *  message snapshot already saved for that room. */
+ *  message snapshot and metadata already saved for that room. */
 export function saveLastStayCredentials(roomId: string, secret: string, scope = 'default') {
   const prev = loadLastStayRoom(scope);
-  saveLastStayRoom({ roomId, secret, messages: prev?.roomId === roomId ? prev.messages : undefined }, scope);
+  const same = prev?.roomId === roomId;
+  saveLastStayRoom({
+    ...(same ? prev : {}),
+    roomId,
+    secret,
+    lastActiveAt: same && prev.lastActiveAt ? prev.lastActiveAt : Date.now(),
+  }, scope);
+}
+
+/** Flush the full Stay Connected room snapshot synchronously so an immediate
+ *  disconnect never loses messages or peer metadata queued behind a debounce. */
+export function flushLastStaySnapshot(input: {
+  roomId: string;
+  secret: string;
+  isCreator: boolean;
+  partnerName?: string | null;
+  peerLabels?: { id: string; name: string; platform: string }[];
+  messages: ChatMessage[];
+}, scope = 'default') {
+  const sanitized = sanitizeStoredMessages(input.messages.slice(-100));
+  saveLastStayRoom({
+    roomId: input.roomId,
+    secret: input.secret,
+    isCreator: input.isCreator,
+    partnerName: input.partnerName ?? null,
+    peerLabels: input.peerLabels,
+    messages: sanitized,
+    messageCount: input.messages.length,
+    lastActiveAt: Date.now(),
+  }, scope);
 }
 
 /**

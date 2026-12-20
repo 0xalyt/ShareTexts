@@ -58,7 +58,7 @@ export function useSession() {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials, touchStoredSessionActivity } = useRoomRuntime();
+  const { getSocket, isActive, roster: roomRoster, connection: connMachine, loadStoredSession, saveStoredSession, loadLastStayRoom, saveLastStayRoom, saveLastStayCredentials, flushLastStaySnapshot, touchStoredSessionActivity } = useRoomRuntime();
   const ensureSocketConnected = (timeout?: number) => waitForSocket(timeout, getSocket());
   const [isLandingPreview, setIsLandingPreview] = useState(false);
   const landingPreviewRef = useRef(false);
@@ -92,8 +92,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       isCreator: stored?.isCreator ?? false,
       partnerConnected: false,
       partnerConnecting: false,
-      peerEverJoined: storedRoomWasLinked(stored),
-      linkEverConnected: storedRoomWasLinked(stored),
+      peerEverJoined: storedRoomWasLinked(stored) || !!stored?.stayConnected,
+      linkEverConnected: storedRoomWasLinked(stored) || !!stored?.stayConnected,
       connectionType: stored?.roomId ? 'waiting' : 'disconnected',
       messages: sanitizeStoredMessages(stored?.messages),
       deviceName: stored?.deviceName || guessDeviceName(),
@@ -442,17 +442,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       // there for any session that ended without an explicit close (refresh,
       // tab close, crash), or mobile users never see it. Rooms closed with
       // the button or ended via room_closed drop the record instead.
-      {
-        saveLastStayCredentials(session.roomId, session.secret);
-        const stay = loadLastStayRoom();
-        if (stay) saveLastStayRoom({
-          ...stay,
-          messages: payload.messages,
-          partnerName: session.partnerName,
-          messageCount: session.messages.length,
-          lastActiveAt: Date.now(),
-        });
-      }
+      flushLastStaySnapshot({
+        roomId: session.roomId,
+        secret: session.secret,
+        isCreator: session.isCreator,
+        partnerName: session.partnerName,
+        peerLabels: payload.peerLabels,
+        messages: session.messages,
+      });
       try {
         const serialized = JSON.stringify(payload);
         // Guard against overflowing localStorage with huge messages.
@@ -728,6 +725,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       socket.off('peer_recovered');
       socket.off('peer_disconnected');
       socket.off('room_closed');
+      socket.off('stay_connected_state');
       socket.off('push_message');
       socket.off('connect_error');
     };
@@ -1017,6 +1015,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         pcmRef.current?.destroy();
         pcmRef.current = new PeerConnectionManager(stored.roomId, stored.secret, id => roomRoster.canConnect(id));
         setPcm(pcmRef.current); // fan-out legs route through per-recipient links
+        const stayOn = !!(res as { stayConnected?: boolean }).stayConnected;
+        const wasLinked = stayOn || storedRoomWasLinked(stored);
         setSession(s => ({
           ...s,
           roomId: stored.roomId,
@@ -1025,9 +1025,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           isCreator: stored.isCreator,
           partnerConnected: false,
           partnerConnecting: false,
+          peerEverJoined: wasLinked || s.peerEverJoined,
+          linkEverConnected: wasLinked || s.linkEverConnected,
           connectionType: 'connecting',
-          // Server is the source of truth for the Stay Connected badge.
-          stayConnected: !!(res as { stayConnected?: boolean }).stayConnected
+          stayConnected: stayOn
         }));
         setIsRestoringSession(false);
         startSeatKeepalive();
@@ -1777,14 +1778,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   };
 
   const closeSession = () => {
-    // Say goodbye over the still-open channel: the peer sees the truth now,
-    // not a 60s "maybe they're back" window.
+    const cur = sessionRef.current;
+    if (cur.stayConnected && cur.roomId && cur.secret) {
+      flushLastStaySnapshot({
+        roomId: cur.roomId,
+        secret: cur.secret,
+        isCreator: cur.isCreator,
+        partnerName: cur.partnerName,
+        peerLabels: roomRoster.otherEntries().map(({ id, name, platform }) => ({ id, name, platform })),
+        messages: cur.messages,
+      });
+    }
     peerManagerRef.current?.notifyLeaving();
     if (session.roomId) emitRoomExit(session.roomId);
-    // A deliberate leave must not become a zero-tap zombie re-pair: the
-    // auto-connect lane reads this stamp and stays silent for a few minutes.
     try { localStorage.setItem('sharetext.lastDeliberateLeave', String(Date.now())); } catch { /* private mode */ }
-    resetSession(sessionRef.current.stayConnected ? 'stay_leave' : 'manual_close');
+    resetSession(cur.stayConnected ? 'stay_leave' : 'manual_close');
   };
 
   const leaveView = () => {
@@ -1941,19 +1949,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } catch {
       return 'unreachable';
     }
-    const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; stayConnected?: boolean }>((resolve) => {
+    const res = await new Promise<{ success: boolean; error?: string; createdAt?: number; stayConnected?: boolean; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }>((resolve) => {
       const socket = getSocket();
       const timer = setTimeout(() => resolve({ success: false, error: 'timeout' }), 12000);
-      void buildResumePayload(stay.roomId, stay.secret, participantIdFor(stay.roomId)).then(payload => socket.emit('resume_room', payload, (r: { success: boolean; error?: string; createdAt?: number; stayConnected?: boolean }) => {
+      void buildResumePayload(stay.roomId, stay.secret, participantIdFor(stay.roomId)).then(payload => socket.emit('resume_room', payload, (r: { success: boolean; error?: string; createdAt?: number; stayConnected?: boolean; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number } }) => {
         clearTimeout(timer);
         resolve(r);
       }));
     });
     diag('stay.rejoin', !!res.success, res.success ? 'ok' : (res.error || 'fail'));
     if (!res.success) {
-      // Only a definitive "room gone / bad secret" clears the re-entry card;
-      // a timeout or unreachable network is transient — the card must survive
-      // so the user can retry from a better connection.
       if (/not.?found|expired|invalid|denied|secret|gone|closed/i.test(res.error || '')) {
         deadRoomsRef.current.add(stay.roomId);
         saveLastStayRoom(null);
@@ -1962,42 +1967,43 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
       return 'unreachable';
     }
-    // History snapshot: the last-stay record keeps its own sanitized copy of
-    // the room's messages (mirrored live by the persist effect), because the
-    // main stored session was cleared when the device disconnected.
-    const history = sanitizeStoredMessages(loadLastStayRoom()?.messages || []);
+    const latestStay = loadLastStayRoom() ?? stay;
+    const history = sanitizeStoredMessages(latestStay.messages || []);
     const stayConnected = !!res.stayConnected;
-    saveStoredSession({
-      roomId: stay.roomId,
-      secret: stay.secret,
-      isCreator: false,
-      createdAt: res.createdAt,
-      stayConnected,
-      partnerName: stay.partnerName ?? null,
-      messages: history
-    });
-    setStaleRoom(null); // the stay rejoin IS the answer
+    const isCreator = !!latestStay.isCreator;
+    selfPidRef.current = res.myParticipantId || participantIdFor(stay.roomId);
+    saveParticipantId(stay.roomId, selfPidRef.current);
+    setRecipients([]);
+    roomRoster.reset(selfPidRef.current);
+    if (res.roster && Array.isArray(res.roster.participants)) {
+      roomRoster.applySnapshot(res.roster as never);
+      void import('./session/contentKeyBrokerage').then(m => m.onPeerJoinedBrokerage(stay.roomId, { roster: res.roster }, selfPidRef.current, (ev, pl) => getSocket()?.emit(ev, pl))).catch(() => {});
+    }
+    if (Array.isArray(latestStay.peerLabels)) for (const label of latestStay.peerLabels) {
+      if (label && typeof label.id === 'string' && typeof label.name === 'string') {
+        roomRoster.setDisplayName(label.id, sanitizeDeviceName(label.name), typeof label.platform === 'string' ? label.platform : undefined);
+      }
+    }
+    pcmRef.current?.destroy();
+    pcmRef.current = new PeerConnectionManager(stay.roomId, stay.secret, id => roomRoster.canConnect(id));
+    setPcm(pcmRef.current);
+    saveStoredSession({ roomId: stay.roomId, secret: stay.secret, isCreator, createdAt: res.createdAt, stayConnected, partnerName: latestStay.partnerName ?? null, peerLabels: latestStay.peerLabels, messages: history, lastActiveAt: Date.now() });
+    setStaleRoom(null);
     if (peerManagerRef.current) peerManagerRef.current.destroy();
     startSeatKeepalive();
-    const gen = ++pmGenerationRef.current;
-    void createPeerManager(stay.roomId, stay.secret, false).then(pm => {
-      if (gen !== pmGenerationRef.current) { pm.destroy(); return; } // superseded
-      peerManagerRef.current = pm;
-      setupPeerManager(pm);
-    });
-    setSession(s => ({
-      ...s,
-      roomId: stay.roomId,
-      secret: stay.secret,
-      createdAt: res.createdAt,
-      partnerConnected: false,
-      partnerConnecting: false,
-      partnerName: stay.partnerName ?? null,
-      connectionType: 'connecting',
-      closedReason: null,
-      messages: history,
-      stayConnected
-    }));
+    setSession(s => ({ ...s, roomId: stay.roomId, secret: stay.secret, isCreator, createdAt: res.createdAt, partnerConnected: false, partnerConnecting: false, peerEverJoined: true, linkEverConnected: true, partnerName: latestStay.partnerName ?? null, connectionType: 'connecting', closedReason: null, messages: history, stayConnected }));
+    const liveOthers = roomRoster.otherEntries().filter(e => e.link !== 'offline');
+    if (liveOthers.length > 1) {
+      sessionRef.current = { ...sessionRef.current, roomId: stay.roomId, secret: stay.secret };
+      for (const peer of liveOthers) void ensureLinkFor(peer.id).catch(() => {});
+    } else {
+      const gen = ++pmGenerationRef.current;
+      void createPeerManager(stay.roomId, stay.secret, false).then(pm => {
+        if (gen !== pmGenerationRef.current) { pm.destroy(); return; }
+        peerManagerRef.current = pm;
+        setupPeerManager(pm);
+      });
+    }
     return 'ok';
   };
 
