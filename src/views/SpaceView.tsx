@@ -207,7 +207,6 @@ function ItemCard({
               name={item.name || 'image'}
               mimeType={item.mime}
               className="w-full h-auto max-h-80 object-contain st-img-edge block cursor-grab active:cursor-grabbing"
-              loading="lazy"
               onDragStart={() => { suppressImageClickRef.current = true; }}
               onDragEnd={() => { window.setTimeout(() => { suppressImageClickRef.current = false; }, 0); }}
               onLoad={(e) => {
