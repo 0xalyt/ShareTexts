@@ -123,6 +123,72 @@ try {
     const backward = `stay backward ${Date.now()}`;
     await sendMessage(B2, backward);
     out('stay continuity: either device can send after reconnection', await waitForText(A2, backward, 25_000) !== null);
+
+    // Explicit Disconnect in a Stay Connected room:
+    //  1) Device B disconnects cleanly to Landing and sees the Rejoin card.
+    //  2) While Device B is offline, Device A sends BOTH a new text message
+    //     AND a new file.
+    //  3) Device B clicks Rejoin -> enters the room directly (zero flashes of
+    //     receive-screen or connecting-panel), keeps history + Stay Connected
+    //     badge, and automatically receives BOTH the offline text AND file.
+    await B2.getByTestId('end-session').click();
+    await B2.getByRole('dialog').getByRole('button', { name: /^disconnect$/i }).click();
+    const bRejoinVisible = await until(async () => (await B2.getByTestId('stay-rejoin').count()) > 0, 15_000);
+    out('stay continuity: explicit Disconnect returns cleanly to landing with Rejoin card', !!bRejoinVisible);
+
+    // Wait briefly so Device A observes Device B's departure before async sends.
+    await A2.waitForTimeout(800);
+    const asyncText = `stay async offline ${Date.now()}`;
+    await sendMessage(A2, asyncText);
+    const asyncFileName = `stay-async-${Date.now()}.txt`;
+    const fileInput = A2.locator('input[type="file"]').nth(3);
+    await fileInput.setInputFiles({
+      name: asyncFileName,
+      mimeType: 'text/plain',
+      buffer: Buffer.from(`async payload for ${asyncFileName}`, 'utf8'),
+    });
+    await A2.getByTestId('send').click();
+    const aQueuedFile = await until(async () => (await A2.locator('body').innerText().catch(() => '')).includes(asyncFileName), 10_000);
+    out('stay continuity: sending text + file while peer is offline succeeds locally', !!aQueuedFile);
+
+    if (bRejoinVisible) {
+      // Record every intermediate panel mounted during Rejoin to verify zero
+      // multi-screen flashes (direct landing -> room transition).
+      await B2.evaluate(() => {
+        const seen = [];
+        window.__stRejoinPanels = seen;
+        const sample = () => {
+          for (const id of ['receive-screen', 'send-screen', 'connecting-panel', 'composer']) {
+            if (document.querySelector(`[data-testid="${id}"]`) && seen[seen.length - 1] !== id) seen.push(id);
+          }
+        };
+        sample();
+        const obs = new MutationObserver(sample);
+        obs.observe(document.body, { childList: true, subtree: true });
+        window.__stRejoinObs = obs;
+      });
+      await B2.getByTestId('stay-rejoin').click();
+      const bRejoined = await until(async () => (await B2.getByTestId('composer').count()) > 0, 20_000);
+      const rejoinPanels = await B2.evaluate(() => {
+        window.__stRejoinObs?.disconnect();
+        return window.__stRejoinPanels || [];
+      });
+      out('stay continuity: Rejoin enters room directly with zero intermediate screen flashes',
+        !!bRejoined && !rejoinPanels.includes('receive-screen') && !rejoinPanels.includes('connecting-panel') && !rejoinPanels.includes('send-screen'),
+        `panels=${JSON.stringify(rejoinPanels)}`);
+      out('stay continuity: Rejoin preserves history and Stay Connected badge',
+        await waitForText(B2, firstText, 10_000) !== null && (await B2.getByTestId('stay-badge').count()) > 0);
+      out('stay continuity: offline text arrives automatically after peer rejoins',
+        await waitForText(B2, asyncText, 25_000) !== null);
+      // Accept file offer if consent prompt is shown on the returning peer.
+      const acceptOffer = B2.getByRole('button', { name: /^accept$/i }).first();
+      const fileAppeared = await until(async () => {
+        if (await acceptOffer.isVisible().catch(() => false)) await acceptOffer.click().catch(() => {});
+        const text = await B2.locator('body').innerText().catch(() => '');
+        return text.includes(asyncFileName);
+      }, 25_000);
+      out('stay continuity: offline shared file arrives automatically after peer rejoins', !!fileAppeared);
+    }
   }
 
   // Control pair: the stale gate still protects an ordinary room. The Stay

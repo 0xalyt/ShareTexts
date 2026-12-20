@@ -251,11 +251,12 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // resumes onto the connecting screen, which the sync effect holds
     // until the channel reopens — no state argues with the initial one.
     const stored = loadStoredSession();
-    if (!stored?.roomId || storedRoomIsStale(stored)) return 'idle';
-    // A room that already had its other device resumes AS the room: its
-    // messages are in storage and the reconnect banner tells the rest. The
-    // pairing screen here was a lie for a beat — a code nobody needs.
-    if (storedRoomWasLinked(stored)) return 'connected';
+    const sharePath = /^\/s\/([0-9a-f]{8})$/i.test(window.location.pathname);
+    if (!stored?.roomId || storedRoomIsStale(stored)) return sharePath ? 'connecting' : 'idle';
+    // A room that already had its other device (or has Stay Connected on)
+    // resumes AS the room: its messages are in storage and the reconnect
+    // banner tells the rest.
+    if (storedRoomWasLinked(stored) || stored.stayConnected) return 'connected';
     return stored.isCreator ? 'sending' : 'connecting';
   });
   const [isCreating, setIsCreating] = useState(false);
@@ -627,7 +628,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   if (resumedLinked.current === null) {
     const stored = loadStoredSession();
     const stale = storedRoomIsStale(stored);
-    resumedLinked.current = { roomId: stale ? null : stored?.roomId ?? null, linked: !stale && storedRoomWasLinked(stored) };
+    resumedLinked.current = { roomId: stale ? null : stored?.roomId ?? null, linked: !stale && (storedRoomWasLinked(stored) || !!stored?.stayConnected) };
   }
   const everConnectedRoomRef = useRef<string | null>(resumedLinked.current.linked ? resumedLinked.current.roomId : null);
   const everConnectedRef = useRef(resumedLinked.current.linked);
@@ -675,7 +676,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // recovery. Every intentional exit (Disconnect, room closed, leaveView)
     // clears the seat first, so this pin never fights the user.
     if (session.roomId && panelMode === 'connected') return;
-    if (landingInvitation.isPreview && !partnerLinkHealthy && !session.partnerConnecting) {
+    if (landingInvitation.isPreview && !partnerLinkHealthy) {
       setPanelMode('idle');
       return;
     }
@@ -701,7 +702,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // hiding the in-flight messages.
     else if (session.roomId && roomConnection.state === 'offline-terminal') setPanelMode('connected');
     else if (session.roomId && session.isCreator) setPanelMode('sending');
-    else if (session.roomId && !session.isCreator) setPanelMode(p => (p === 'connecting' ? 'connecting' : 'receiving'));
+    else if (session.roomId && !session.isCreator) setPanelMode(p => (p === 'receiving' ? 'receiving' : 'connecting'));
     else if (session.pendingRoomId) setPanelMode('sending');
     else if (!session.roomId) setPanelMode(p => p === 'receiving' ? p : 'idle');
   }, [session.roomId, session.pendingRoomId, session.isCreator, session.partnerConnecting, panelMode, partnerLinkHealthy, roomConnection.state, landingInvitation.isPreview]);
@@ -785,7 +786,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // A settled 'connected' panel is never bounced by this effect — transient
   // drops keep the room visible with its reconnect banner.
   useEffect(() => {
-    if (!session.roomId) return;
+    if (!session.roomId || everConnectedRef.current || landingInvitation.isPreview) return;
     if (session.isCreator) {
       // HOLD the send screen: its own status line already says "connecting".
       if (session.partnerConnecting && !creatorLeftConnectingRef.current) {
@@ -796,7 +797,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       const linking = session.partnerConnecting || roomConnection.state === 'connecting';
       if (linking) setPanelMode(p => (p === 'connected' || (p === 'receiving' && isJoining)) ? p : 'connecting');
     }
-  }, [session.roomId, session.isCreator, partnerLinkHealthy, session.partnerConnecting, roomConnection.state, isJoining]);
+  }, [session.roomId, session.isCreator, partnerLinkHealthy, session.partnerConnecting, roomConnection.state, isJoining, landingInvitation.isPreview]);
 
   // Focus traps for QR overlays
   const qrScanTrapRef = useFocusTrap(showQRScan, () => setShowQRScan(false), () => {
@@ -1018,10 +1019,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // the stale-resume path primes, or the panel ladder strands the restored
     // room on a connecting screen whenever the other device is still away.
     const stay = session.lastStayRoom;
-    if (stay?.roomId && (stay.partnerName || (stay.messageCount ?? 0) > 0)) {
+    if (stay?.roomId) {
       everConnectedRoomRef.current = stay.roomId;
       everConnectedRef.current = true;
     }
+    void import('./ChatView');
     setIsRejoining(true);
     setStayUnreachable(false);
     const verdict = await rejoinStayRoom();

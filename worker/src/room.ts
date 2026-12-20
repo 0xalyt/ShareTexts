@@ -1588,6 +1588,13 @@ export class Room extends DurableObject<Env> {
     await this.touch();
     await this.recomputeState();
     const self = this.participantOf(cid);
+    if (r.stayConnected && self) {
+      r.stayMembers = r.stayMembers ?? [];
+      if (!r.stayMembers.includes(self.pid)) {
+        r.stayMembers.push(self.pid);
+        await this.ctx.storage.put('room', r);
+      }
+    }
     await this.notifyOthers(cid, 'peer_joined', {
       peerId: self?.pid ?? cid,
       participant: self ? { id: self.pid, name: self.name, platform: self.platform, joinedAt: self.joinedAt } : undefined,

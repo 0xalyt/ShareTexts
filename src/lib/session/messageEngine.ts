@@ -1750,8 +1750,15 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           const pm = await getOrCreateLink(rid);
           if (generation !== runtimeGeneration.current) return;
           if (cancelledRecipients.current.has(msgId + ':' + rid)) return;
+          const stay = deps.getStayConnected?.() === true;
+          const ridLink = roomRoster.get(rid)?.link;
+          const stayOffline = stay && (!pm || (!pm.hasConfidentDirectChannel() && (ridLink === 'offline' || ridLink === 'failed')));
           if (!pm) {
-            setRecipientState(rid, { state: 'failed', error: 'unavailable', completedAt: Date.now(), retryable: true });
+            if (stay) {
+              setRecipientState(rid, { state: 'waiting' });
+            } else {
+              setRecipientState(rid, { state: 'failed', error: 'unavailable', completedAt: Date.now(), retryable: true });
+            }
             return;
           }
           const wireId = transferIds[rid];
@@ -1760,8 +1767,15 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
             : undefined;
           const payloadMsg: ChatMessage = { ...msg, id: msgId, sender: 'partner', attachment: myAttachment, textRecipients: undefined };
           try {
-            await pm.send(JSON.stringify(payloadMsg));
+            await pm.send(JSON.stringify(payloadMsg), stayOffline ? { preferRelay: true } : undefined);
             if (cancelledRecipients.current.has(msgId + ':' + rid)) { pm.cancelTransfer(wireId); return; }
+            if (stayOffline && file && attachment) {
+              // Peer is currently offline in a Stay Connected room: metadata is
+              // queued in the relay gap buffer and bytes stay durable locally;
+              // resumeInterruptedTransfers() finishes delivery when they return.
+              setRecipientState(rid, { state: 'waiting' });
+              return;
+            }
             if (file && attachment) {
               // The receiver registers by attachment.id — which is now the
               // recipient's fresh wire id.
@@ -2270,12 +2284,13 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // wire anyway) become a deterministic U+FFFD instead of differing
     // silently between devices.
     const text = normalizePastedText(rawText);
+    const inferredRecipients = pm.boundId ? [pm.boundId] : roomRoster.otherEntries().map(entry => entry.id);
     const msg: ChatMessage = {
       id: crypto.randomUUID(),
       sender: 'me',
       text,
       timestamp: Date.now(),
-      recipientParticipantIds: pm.boundId ? [pm.boundId] : roomRoster.otherEntries().map(entry => entry.id),
+      recipientParticipantIds: inferredRecipients.length ? inferredRecipients : undefined,
       // Even the classic fast path carries one explicit recipient row for
       // text. That row is the honest lifecycle surface: pending/waiting until
       // the peer's receipt, never instant-sent optimism.
@@ -2358,11 +2373,16 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // queue_wait/queued_start, or the first byte supplies the next truth.
       const partnerMsg = { ...msg, sender: 'partner', attachment: { ...msg.attachment!, status: 'waiting', waitingReason: undefined } };
       const payload = JSON.stringify(partnerMsg);
+      const stayOffline = deps.getStayConnected?.() === true && !pm.hasConfidentDirectChannel() && roomRoster.otherEntries().every(e => e.link === 'offline' || e.link === 'failed');
       try {
-        await pm.send(payload);
+        await pm.send(payload, stayOffline ? { preferRelay: true } : undefined);
       } catch (error) {
         if (error instanceof TransferInterruptedError) markTransferInterrupted(msg.id);
         else updateMessageAttachment(msg.id, { status: 'failed' });
+        return;
+      }
+      if (stayOffline) {
+        updateMessageAttachment(msg.id, { status: 'waiting' });
         return;
       }
 
