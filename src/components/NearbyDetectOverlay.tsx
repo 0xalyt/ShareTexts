@@ -8,7 +8,7 @@ import type { DeviceKind } from '../lib/deviceProfile';
 import { DUR, SPRING } from '../lib/motion/tokens';
 import { MotionSurface } from './ui/MotionSurface';
 import { DevicePortrait } from './DevicePortrait';
-import { BrowserBadge } from './BrowserBadge';
+import { BrowserBadge, hasBrowserLogo } from './BrowserBadge';
 import { LogoTraceLoader } from './LogoTraceLoader';
 
 export interface DetectOverlayDevice {
@@ -81,8 +81,13 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
             transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
             className="relative my-auto w-full max-w-[360px] rounded-[28px] border border-black/[0.08] bg-white p-3 shadow-[0_24px_80px_rgba(0,0,0,0.2)] dark:border-white/10 dark:bg-[#202123]"
           >
-            <div className="relative flex h-[180px] items-center justify-center rounded-[18px] bg-[#f3f4f6] p-5 ring-1 ring-inset ring-black/[0.04] dark:bg-[#2a2c30] dark:ring-white/[0.06]">
-              <DevicePortrait kind={shown.kind} model={shown.model} name={shown.name} className="h-full w-full max-w-[220px]" />
+            <div className="relative flex h-[184px] items-center justify-center rounded-[18px] bg-[radial-gradient(ellipse_at_50%_38%,#ffffff_0%,#f4f5f7_62%,#eaedf1_100%)] p-4 ring-1 ring-inset ring-black/[0.05] dark:bg-[radial-gradient(ellipse_at_50%_36%,#31343d_0%,#24262d_62%,#1b1d22_100%)] dark:ring-white/[0.07]">
+              <DevicePortrait kind={shown.kind} model={shown.model} name={shown.name} className="h-full w-full max-w-[230px]" />
+              {hasBrowserLogo(shown.browser) && (
+                <span className="absolute left-3 top-3 grid h-7 w-7 place-items-center rounded-full bg-white/92 shadow-[0_1px_4px_rgba(0,0,0,0.08)] ring-1 ring-black/[0.06] dark:bg-[#1a1c20]/90 dark:ring-white/[0.1]">
+                  <BrowserBadge browser={shown.browser} size={16} />
+                </span>
+              )}
               <button type="button" disabled={busy && mode === 'incoming'} onClick={dismiss} aria-label={t('common.close')}
                 className="absolute right-1.5 top-1.5 grid h-11 w-11 place-items-center rounded-full text-apple-ink-muted hover:bg-black/[0.06] focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40 dark:text-white/65 dark:hover:bg-white/10">
                 <X className="h-4 w-4" aria-hidden />
@@ -92,11 +97,10 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
               <p className="break-words text-[20px] font-medium leading-tight tracking-[-0.02em] text-apple-ink dark:text-white">
                 {mode === 'incoming' ? t('nearby.inviteTitle', { name: shown.name }) : shown.name}
               </p>
-              {(modelDistinct || shown.browser) && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px] text-apple-ink-muted dark:text-white/65">
-                  {shown.browser && <BrowserBadge browser={shown.browser} size={16} />}
-                  {modelDistinct && <span className="break-words">{modelDistinct}</span>}
-                </div>
+              {modelDistinct && (
+                <p className="mt-1.5 break-words text-[13px] text-apple-ink-muted dark:text-white/65">
+                  {modelDistinct}
+                </p>
               )}
               <p id={bodyId} className="mt-3 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('nearby.inviteBody')}</p>
               {mode === 'incoming' && expiresAt && <p id={expiryId} data-testid="nearby-invite-expiry" className="mt-2 text-[13px] font-medium text-apple-ink-muted dark:text-white/65"><span className="tnum">{t('nearby.inviteExpires', { time: expiryTime })}</span></p>}
