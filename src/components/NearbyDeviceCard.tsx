@@ -41,7 +41,10 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
         data-testid="nearby-device-row"
         onClick={onConnect}
         disabled={disabled || busy || !!error}
-        aria-label={t('nearby.connectAria', { name: device.name })}
+        // No aria-label: the row already speaks itself (name, model, browser,
+        // the Connect action). Overriding it hid visible words from the
+        // accessible name — voice control could not target what eyes could see
+        // (WCAG 2.5.3 label-in-name).
         aria-busy={busy}
         className="group flex min-h-[72px] w-full min-w-0 items-center gap-3 rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default dark:focus-visible:outline-white"
       >
