@@ -6,7 +6,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m } from 'motion/react';
-import { Download, X, ZoomIn } from 'lucide-react';
+import { Download, FileText, X, ZoomIn } from 'lucide-react';
 import { useI18n } from '../lib/i18n';
 import { formatBytes } from '../lib/utils';
 import { formatMediaDimensions, shortMediaFormat } from '../lib/mediaMeta';
@@ -14,7 +14,7 @@ import { formatMediaDimensions, shortMediaFormat } from '../lib/mediaMeta';
 const clampViewerScale = (s: number) => Math.min(6, Math.max(1, s));
 
 export interface ImageViewerProps {
-  src: string;
+  src: string | null;
   name: string;
   onClose: () => void;
   trapRef?: React.Ref<HTMLDivElement>;
@@ -58,6 +58,9 @@ export function ImageViewer({
 
   useEffect(() => { scaleRef.current = scale; }, [scale]);
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
+  useEffect(() => {
+    setDecodeFailed(false);
+  }, [src]);
   useEffect(() => {
     if (dims) setLoadedDims(dims);
   }, [dims]);
@@ -207,7 +210,7 @@ export function ImageViewer({
         onPointerCancel={(e) => { e.stopPropagation(); onPointerUp(e); }}
         onWheel={onWheel}
       >
-        {!decodeFailed && (
+        {src && !decodeFailed ? (
           <img
             src={src}
             alt={name}
@@ -223,7 +226,12 @@ export function ImageViewer({
             }}
             onError={() => setDecodeFailed(true)}
           />
-        )}
+        ) : decodeFailed ? (
+          <div role="status" className="flex flex-col items-center gap-3 px-5 text-center text-white/80">
+            <FileText className="h-10 w-10" aria-hidden />
+            <p>{t('saved.previewUnavailable')}</p>
+          </div>
+        ) : null}
       </div>
       <div className="absolute top-4 right-4 flex items-center gap-2">
         {onDownload && (
@@ -259,10 +267,14 @@ export function ImageViewer({
             <span className="hidden sm:inline whitespace-nowrap text-white/75 st-numeric">{detailParts}</span>
           </>
         )}
-        <span className="w-px h-3.5 bg-white/25 shrink-0" aria-hidden />
-        <span className="flex items-center gap-1 whitespace-nowrap st-numeric">
-          <ZoomIn className="w-3.5 h-3.5 shrink-0" /> {Math.round(scale * 100)}% · {t('viewer.zoomHint')}
-        </span>
+        {!decodeFailed && (
+          <>
+            <span className="w-px h-3.5 bg-white/25 shrink-0" aria-hidden />
+            <span className="flex items-center gap-1 whitespace-nowrap st-numeric">
+              <ZoomIn className="w-3.5 h-3.5 shrink-0" /> {Math.round(scale * 100)}% · {t('viewer.zoomHint')}
+            </span>
+          </>
+        )}
       </div>
     </m.div>,
     document.body,

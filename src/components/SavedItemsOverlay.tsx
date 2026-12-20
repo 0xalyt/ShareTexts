@@ -94,15 +94,7 @@ function SavedImageViewer({ item, onClose, focusRef }: {
   focusRef: React.RefObject<HTMLDivElement | null>;
 }) {
   const { t } = useI18n();
-  // Create synchronously so ImageViewer mounts on the very first render when
-  // the parent's focus trap activates (a useEffect state delay would cause
-  // useFocusTrap to miss the dialog node).
-  const url = useMemo(
-    () => (item.blob ? createTrackedObjectUrl(item.blob) : null),
-    [item.blob],
-  );
-  useEffect(() => () => { if (url) revokeTrackedObjectUrl(url); }, [url]);
-  if (!url) return null;
+  const url = useBlobUrl(item.blob);
   return (
     <ImageViewer
       src={url}
