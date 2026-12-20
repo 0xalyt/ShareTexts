@@ -45,7 +45,7 @@ export function useLandingInvitation(enabled: boolean) {
     if (previous.promoted) return;
     previous.cancelled = true;
     const ownsPreview = latest.current.isLandingPreview
-      || latest.current.session.pendingRoomId === previous.invitation.roomId
+      || (latest.current.session.roomId === null && latest.current.session.pendingRoomId === previous.invitation.roomId)
       || latest.current.session.roomId === previous.invitation.roomId;
     if (previous.started && ownsPreview) latest.current.abandonSession();
     const next = freshPreview();

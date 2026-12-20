@@ -1118,12 +1118,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // as idle landing forever, and the resumed room never comes forward.
     // (The orphaned empty preview expires server-side, exactly as it does
     // when a landing tab simply closes.)
+    creationGeneration.current += 1;
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
     setIsRestoringSession(true);
     setSession(s => ({
       ...s,
       roomId: stored.roomId,
+      pendingRoomId: null,
       secret: stored.secret,
       createdAt: stored.createdAt,
       isCreator: stored.isCreator,
