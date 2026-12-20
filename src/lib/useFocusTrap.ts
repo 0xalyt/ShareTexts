@@ -32,7 +32,7 @@ const topTrap = () => activeTraps[activeTraps.length - 1];
  */
 function focusablesIn(container: HTMLElement): HTMLElement[] {
   return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((el) => {
-    if (el.hasAttribute('disabled') || el.getAttribute('aria-hidden') === 'true') return false;
+    if (el.tabIndex < 0 || el.hasAttribute('disabled') || el.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
     const style = getComputedStyle(el);
     if (style.visibility === 'hidden' || style.display === 'none') return false;
     return el.getClientRects().length > 0;
@@ -135,7 +135,10 @@ export function useFocusTrap(
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
 
-        if (e.shiftKey) {
+        if (document.activeElement === container || !container.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        } else if (e.shiftKey) {
           if (document.activeElement === first) {
             e.preventDefault();
             last.focus();

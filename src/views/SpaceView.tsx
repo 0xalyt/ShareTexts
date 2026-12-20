@@ -411,6 +411,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [codeState, setCodeState] = useState<'idle' | 'checking' | 'available' | 'taken' | 'invalid'>('idle');
+  const codeRef = useRef<HTMLInputElement>(null);
   const [duration, setDuration] = useState(24 * HOUR);
   const [remind, setRemind] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -421,6 +422,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
   const setCodeTyped = (raw: string) => {
     const next = normalizeSpaceCode(raw).slice(0, CODE_LENGTH);
     setCode(next);
+    setError(null);
     if (!next) setCodeState('idle');
   };
 
@@ -442,15 +444,16 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
     return () => { dead = true; clearTimeout(timer); };
   }, [code, open]);
 
-  const generateCode = () => {
-    setCode(generateSpaceCode());
-    setCodeState('checking');
-  };
+  const generateCode = () => { setCode(generateSpaceCode()); setError(null); setCodeState('checking'); };
 
   const create = async () => {
     if (busy) return;
-    setBusy(true);
-    setError(null);
+    if (code && (!isValidSpaceCode(code) || codeState === 'taken')) {
+      setError(t(codeState === 'taken' ? 'space.codeTaken' : 'space.codeInvalid'));
+      codeRef.current?.focus(); codeRef.current?.select();
+      return;
+    }
+    setBusy(true); setError(null);
     const reminderPermission = remind && support === 'supported' ? requestReminderPermission() : Promise.resolve(false);
     try {
       const { createSpace } = await import('../lib/space/api');
@@ -463,29 +466,14 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
             reminderPermission.then(granted => granted ? enableReminder(out.spaceId) : undefined).catch(() => { /* countdown still works */ }),
             new Promise<void>(resolve => { timer = window.setTimeout(resolve, 2500); }),
           ]);
-        } finally {
-          window.clearTimeout(timer);
-        }
+        } finally { window.clearTimeout(timer); }
       }
-      // In-place handoff, not a navigation: the deep link goes onto history
-      // (shareable, refresh-safe) and the router switches to the real space
-      // surface in the same commit — no teardown, no blank. The sheet and
-      // the rest of the app shell unmount as part of that switch, so the
-      // form resets here for the next time it opens instead of wearing a
-      // stale spinner.
       enterSpace(out.spaceId, out.inviteSecret || out.token || '');
-      setBusy(false);
-      setName('');
-      setCode('');
-      setCodeState('idle');
-      onClose();
+      setBusy(false); setName(''); setCode(''); setCodeState('idle'); onClose();
     } catch (e) {
       if (e instanceof SpaceApiError && e.message.includes('already in use')) {
-        setError(t('space.codeTaken'));
-        setCodeState('taken');
-      } else {
-        setError(t('space.errCreate'));
-      }
+        setError(t('space.codeTaken')); setCodeState('taken'); codeRef.current?.focus();
+      } else setError(t('space.errCreate'));
       setBusy(false);
     }
   };
@@ -507,7 +495,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
             id="space-code"
             value={formatSpaceCode(code)}
             onChange={e => setCodeTyped(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}
+            onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void create(); } }}
             placeholder="ABCD-72QK"
             inputMode="text"
             autoCapitalize="characters"
@@ -515,7 +503,9 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
             spellCheck={false}
             maxLength={9}
             autoFocus
-            aria-describedby="space-code-hint"
+            ref={codeRef}
+            aria-invalid={codeState === 'invalid' || codeState === 'taken' || undefined}
+            aria-describedby="space-code-hint space-create-error"
             className="flex-1 min-w-0 rounded-[12px] border border-apple-divider dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-3.5 py-2.5 text-[16px] st-code font-sans font-medium tracking-[0.12em] uppercase text-apple-ink dark:text-white placeholder:text-apple-ink-muted/40 dark:placeholder:text-white/25 outline-none focus:ring-2 focus:ring-azure-500/40"
             data-testid="space-code-input"
           />
@@ -609,7 +599,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
           id="space-name"
           value={name}
           onChange={e => setName(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void create(); } }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); void create(); } }}
           placeholder={t('space.namePlaceholder')}
           maxLength={80}
           className="mt-1.5 w-full rounded-[12px] border border-apple-divider dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-3.5 py-2.5 text-[16px] text-apple-ink dark:text-white placeholder:text-apple-ink-muted/60 dark:placeholder:text-white/30 outline-none focus:ring-2 focus:ring-azure-500/40"
@@ -630,7 +620,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
           </div>
         </details>
 
-        {error && <p className="mt-3 text-[13px] text-red-600 dark:text-red-400" role="alert">{error}</p>}
+        <p id="space-create-error" className="mt-3 min-h-10 text-[13px] text-status-danger" role="alert">{error}</p>
 
         <TactileButton
           onClick={() => void create()}
@@ -708,6 +698,8 @@ export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { 
       if (!parsed) {
         setError(t('space.joinBadCode'));
         setBusy(false);
+        inputRef.current?.focus();
+        inputRef.current?.select();
         return;
       }
       await joinSpace(parsed.spaceId, parsed.token);
@@ -736,7 +728,7 @@ export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { 
           ref={inputRef}
           value={formatSpaceCode(code)}
           onChange={e => setCodeTyped(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && code.trim() && !busy) void go(); }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && code.trim() && !busy) { e.preventDefault(); void go(); } }}
           placeholder="ABCD-72QK"
           inputMode="text"
           autoCapitalize="characters"
@@ -744,12 +736,13 @@ export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { 
           spellCheck={false}
           maxLength={9}
           aria-label={t('space.codeLabel')}
+          aria-invalid={!!error || undefined}
           aria-describedby="space-join-status"
           className="mt-4 w-full rounded-[12px] border border-apple-divider dark:border-white/[0.12] bg-white dark:bg-white/[0.04] px-4 py-3.5 text-[20px] st-code font-sans font-medium tracking-[0.14em] uppercase text-center text-apple-ink dark:text-white placeholder:text-apple-ink-muted/40 dark:placeholder:text-white/25 outline-none focus:ring-2 focus:ring-azure-500/40"
           data-testid="space-join-code-input"
           autoFocus
         />
-        {error && <p className="mt-3 text-[13px] text-red-600 dark:text-red-400" role="alert">{error}</p>}
+        <p id="space-join-status" className="mt-3 min-h-10 text-[13px] text-status-danger" role="alert">{error}</p>
         <TactileButton
           onClick={() => void go()}
           disabled={!code.trim()}

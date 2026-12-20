@@ -48,6 +48,8 @@ import { cn } from '../../lib/utils';
 export type SheetProps = {
   open: boolean;
   onClose(): void;
+  /** Escape may go back a column; a swipe or scrim always dismisses. */
+  onEscape?: () => void;
   /** Persistent opener when this sheet replaces the menu that raised it. */
   returnFocusTo?: () => HTMLElement | null;
   /** Accessible name, or use `labelledBy` to point at a visible heading. */
@@ -146,6 +148,7 @@ const fullMax = () => Math.round(vh() * 0.94);
 export function Sheet({
   open,
   onClose,
+  onEscape,
   returnFocusTo,
   label,
   labelledBy,
@@ -163,7 +166,7 @@ export function Sheet({
   const { t } = useI18n();
   const reduced = useMotionPreference();
   const quiet = reduced || (typeof document !== 'undefined' && document.documentElement.dataset.motionIntent !== 'pointer');
-  const trapRef = useFocusTrap(open, dismissable ? onClose : undefined, returnFocusTo);
+  const trapRef = useFocusTrap(open, dismissable ? onEscape ?? onClose : undefined, returnFocusTo);
 
   const panelRef = useRef<HTMLDivElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
