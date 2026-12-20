@@ -149,6 +149,9 @@ interface OpfsSink {
    *  NOT persisted through it; underclaiming is safe, overclaiming is not. */
   persistProgress: boolean;
   flush?: () => Promise<void>;
+  /** Flush before the terminal close. Sync path only: the stream fallback's
+   *  flush() reopens a swap copy of the whole file just before finishing. */
+  finalFlush?: () => Promise<void>;
   /** Set after the terminal close; retransmitted late chunks must not write. */
   closed: boolean;
   /** Completion is triggered by the unique successful-write count exactly once. */
@@ -205,6 +208,7 @@ async function openOpfsSink(transferId: string, totalChunks: number, restored?: 
       highWater: restored?.fileSize ?? 0,
       persistProgress: true,
       flush: () => sync.flush(),
+      finalFlush: () => sync.flush(),
       closed: false,
       completeQueued: false,
     };
@@ -2155,7 +2159,7 @@ export class PeerManager {
         // Flush explicitly first: the writer's close() gives up after a short
         // teardown timeout, and on a large file an unflushed close can leave
         // getFile() short of the bytes that were written.
-        if (opfs.flush) await opfs.flush();
+        if (opfs.finalFlush) await opfs.finalFlush();
         let file: File | null = null;
         let lastError: unknown = null;
         for (let attempt = 0; attempt < 2 && !file; attempt++) {
