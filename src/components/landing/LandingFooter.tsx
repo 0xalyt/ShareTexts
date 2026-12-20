@@ -56,9 +56,6 @@ export function LandingFooter() {
         <div className="grid gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] lg:gap-16">
           <div className="flex min-w-0 flex-col gap-3.5">
             <BrandLockup className="self-start" />
-            <p className="max-w-[34ch] text-sm font-normal leading-relaxed text-apple-ink-muted dark:text-white/65">
-              {t('footer.trust')}
-            </p>
             <p className="flex items-center gap-2 text-xs font-medium text-apple-ink-muted dark:text-white/60">
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-success" aria-hidden="true" />
               <span>{t('footer.monthly')}</span>
