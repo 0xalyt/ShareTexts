@@ -357,6 +357,7 @@ try {
   await gotoPage(shortPage, BASE, { waitUntil: 'domcontentloaded' });
   await shortPage.getByTestId('hero-demo').waitFor();
   await shortPage.waitForFunction(() => document.fonts.status === 'loaded', null, { timeout: 10000 });
+  await shortPage.getByTestId('intent-input').waitFor();
   const shortLayout = await shortPage.evaluate(() => {
     const send = document.querySelector('[data-testid="home-send"]').getBoundingClientRect();
     const demo = document.querySelector('[data-testid="hero-demo"] .hero-film-picture').getBoundingClientRect();
