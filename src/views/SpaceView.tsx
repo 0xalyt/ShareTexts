@@ -38,7 +38,9 @@ import { TriLineGlyph } from '../components/TriLineGlyph';
 import { ShareMenu } from '../components/ShareMenu';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { DraggableImage } from '../components/DraggableImage';
-import { isInternalDragActive, onDragSessionReset, startFileDragOut, startTextDragOut } from '../lib/dragOut';
+import { startFileDragOut, startTextDragOut } from '../lib/dragOut';
+import { useWindowDrop } from '../lib/useWindowDrop';
+import { GlobalDropOverlay } from '../components/GlobalDropOverlay';
 import { revokeTrackedObjectUrl } from '../lib/objectUrlBlobs';
 import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
 import type { CSSProperties } from 'react';
@@ -914,8 +916,21 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   const [actionsOpen, setActionsOpen] = useState(false);
   const [closeConfirm, setCloseConfirm] = useState(false);
   const [removeId, setRemoveId] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState(false);
-  useEffect(() => onDragSessionReset(() => setDragOver(false)), []);
+  const spaceDrop = useWindowDrop({
+    enabled: true,
+    acceptFiles: FEATURE_SPACE_FILES,
+    acceptText: true,
+    onDrop: ({ files, text }) => {
+      if (files.length > 0 && FEATURE_SPACE_FILES) {
+        for (const f of files) client.startUpload(f);
+        return;
+      }
+      const dropped = text.trim();
+      if (!dropped) return;
+      setComposer(prev => (prev ? `${prev}${/\s$/.test(prev) ? '' : '\n'}${dropped}` : dropped));
+      requestAnimationFrame(() => composerRef.current?.focus());
+    },
+  });
   const [composer, setComposer] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1074,32 +1089,6 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   return (
     <div
       className="st-space min-h-dvh bg-apple-canvas dark:bg-night-900 font-sans flex flex-col"
-      onDragEnter={e => {
-        if (isInternalDragActive()) return;
-        if (canUploadFiles && e.dataTransfer.types.includes('Files')) {
-          e.preventDefault();
-          setDragOver(true);
-        }
-      }}
-      onDragOver={e => {
-        if (isInternalDragActive()) return;
-        if (canUploadFiles && e.dataTransfer.types.includes('Files')) {
-          e.preventDefault();
-          setDragOver(true);
-        }
-      }}
-      onDragLeave={e => {
-        if (isInternalDragActive()) return;
-        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-        setDragOver(false);
-      }}
-      onDrop={e => {
-        if (isInternalDragActive()) return;
-        if (!canUploadFiles || !e.dataTransfer.types.includes('Files')) return;
-        e.preventDefault();
-        setDragOver(false);
-        for (const f of e.dataTransfer.files) client.startUpload(f);
-      }}
     >
       {/* ── header ── */}
       <header className="shrink-0 sticky top-0 z-40 bg-apple-canvas dark:bg-night-900 border-b border-apple-divider/60 dark:border-white/[0.06]">
@@ -1338,15 +1327,13 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
         </div>
       </footer>
 
-      {/* drop overlay */}
-      {dragOver && canUploadFiles && (
-        <div className="fixed inset-0 z-[70] pointer-events-none flex items-center justify-center">
-          <div className="absolute inset-0 bg-azure-600/[0.06] dark:bg-azure-400/[0.08] border-2 border-dashed border-azure-500/50 rounded-none" />
-          <span className="relative rounded-full bg-white dark:bg-surface-dark shadow-lg px-5 py-2.5 text-[16px] font-medium text-apple-ink dark:text-white">
-            {t('space.dropToAdd')}
-          </span>
-        </div>
-      )}
+      {/* whole-screen drop overlay */}
+      <GlobalDropOverlay
+        open={spaceDrop.active}
+        title={t('space.dropToAdd')}
+        subtitle={t('chat.drop.subtitle')}
+        itemCount={spaceDrop.itemCount}
+      />
 
       <ShareSheet open={shareOpen} spaceId={spaceId} token={localToken} code={spaceCode} onClose={() => setShareOpen(false)} />
       <OverlaySheet open={actionsOpen} onClose={() => setActionsOpen(false)} label={t('nav.more')} testId="space-actions-sheet" maxWidth={380}>

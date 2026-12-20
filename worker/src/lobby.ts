@@ -97,7 +97,7 @@ function sanitizeName(raw: unknown): string {
 
 /** Display-hint validation: device kind + browser label ride the announce
  *  payload purely for the detection overlay. Everything else is stripped. */
-const PRESENCE_KINDS = new Set(['phone', 'tablet', 'desktop']);
+const PRESENCE_KINDS = new Set(['phone', 'tablet', 'laptop', 'desktop', 'tv', 'projector']);
 const PRESENCE_BROWSER_MAX = 20;
 const PRESENCE_MODEL_MAX = 40;
 function sanitizeKind(raw: unknown): string {
