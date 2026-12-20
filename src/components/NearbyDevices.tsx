@@ -255,6 +255,11 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if (leftReceiving && idle && phaseRef.current.kind === 'inviting') {
       nearbyPresence.cancelInvite(phaseRef.current.device.id);
     }
+    if ((leftReceiving || returnedFromRoom) && idle && phaseRef.current.kind === 'error') {
+      phaseRef.current = { kind: 'idle' };
+      setPhase(phaseRef.current);
+      setFailedDevice(null);
+    }
     if (!rendezvousOpen) return;
     if (idle && !receiving && !returnedFromRoom) {
       if (ensureAutomaticVisibility()) {
