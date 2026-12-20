@@ -99,7 +99,7 @@ runInNewContext(bundled.outputFiles[0].text, {
 });
 let sequence = 0;
 const handle = module.exports.handleLinkPreview;
-async function query(url: string, image = false, method = 'GET', ip = `test-${sequence++}`) {
+async function query(url: string, image = false, method = 'GET', ip = `test-${sequence++}`, trustedClientIp?: string) {
   const headers: Record<string, string> = {};
   const res = {
     status: 200, body: Buffer.alloc(0),
@@ -107,7 +107,7 @@ async function query(url: string, image = false, method = 'GET', ip = `test-${se
     writeHead(status: number) { this.status = status; return this; },
     end(body?: string | Buffer) { this.body = Buffer.from(body || ''); return this; },
   };
-  await handle({ method, url: `/api/preview?url=${encodeURIComponent(url)}${image ? '&image=1' : ''}`, headers: { cookie: 'must-not-forward' }, socket: { remoteAddress: ip } }, res);
+  await handle({ method, url: `/api/preview?url=${encodeURIComponent(url)}${image ? '&image=1' : ''}`, headers: { cookie: 'must-not-forward' }, socket: { remoteAddress: ip } }, res, trustedClientIp);
   return { ...res, headers, json: () => JSON.parse(res.body.toString()) };
 }
 
@@ -182,6 +182,12 @@ for (const [path, type, chunks] of [
 assert.equal((await query('https://example.com/', false, 'POST')).status, 405);
 for (let n = 0; n < 60; n++) assert.equal((await query('https://example.com/article', false, 'GET', 'limited')).status, 200);
 assert.equal((await query('https://example.com/article', false, 'GET', 'limited')).status, 429);
+for (let n = 0; n < 60; n++) {
+  assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-a')).status, 200);
+  assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-b')).status, 200);
+}
+assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-a')).status, 429);
+assert.equal((await query('https://example.com/article', false, 'GET', 'shared-proxy', 'client-c')).status, 200);
 const began = Date.now();
 assert.equal((await query('https://timeout.example.com/')).json().unavailable, true);
 assert.ok(Date.now() - began < 7500, 'the deadline also covers DNS');

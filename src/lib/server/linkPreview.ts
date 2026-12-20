@@ -160,7 +160,7 @@ const attempts = new Map<string, { count: number; until: number }>();
 let active = 0;
 
 /** Shared by Express and Vercel. Never forwards the visitor's cookies, headers or IP. */
-export async function handleLinkPreview(req: IncomingMessage, res: ServerResponse) {
+export async function handleLinkPreview(req: IncomingMessage, res: ServerResponse, trustedClientIp?: string) {
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -171,8 +171,9 @@ export async function handleLinkPreview(req: IncomingMessage, res: ServerRespons
   const url = publicUrl(raw);
   if (!url) { res.writeHead(400).end(); return; }
   const now = Date.now();
-  // Vercel replaces x-forwarded-for; self-hosted Express uses the socket address.
-  const ip = process.env.VERCEL ? String(req.headers['x-forwarded-for'] || '').split(',')[0] : req.socket.remoteAddress || '';
+  // Express supplies its configured proxy-aware identity. The standalone
+  // Vercel function uses the platform-replaced header; never trust it on bare Node.
+  const ip = trustedClientIp ?? (process.env.VERCEL ? String(req.headers['x-forwarded-for'] || '').split(',')[0] : req.socket.remoteAddress || '');
   let limit = attempts.get(ip);
   if (!limit || now >= limit.until) { limit = { count: 0, until: now + 60_000 }; attempts.delete(ip); attempts.set(ip, limit); }
   if (attempts.size > 1000) attempts.delete(attempts.keys().next().value!);

@@ -1150,7 +1150,7 @@ function limited(ip: string, map: Map<string, { count: number, resetAt: number }
 }
 
 // Same bounded, DNS-pinned endpoint as the Vercel function.
-app.get('/api/preview', handleLinkPreview);
+app.get('/api/preview', (req, res) => handleLinkPreview(req, res, clientIpFrom(req)));
 
 // --- Temporary Spaces (F14) — dev backend ----------------------------------
 
