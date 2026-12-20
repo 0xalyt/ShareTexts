@@ -2,26 +2,20 @@ import { lazy, Suspense } from 'react';
 import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
 import { FaqSection, type QA } from './FaqSection';
+import type { FeatureDemoKind } from '../landing/FeatureLoopDemo';
 export { BrowserCompatibility } from '../landing/BrowserCompatibility';
 
-// Decorative below-fold artwork must not weigh down the first-use entry.
-const HandoffIllustration = lazy(() => import('../landing/HandoffIllustration').then(module => ({ default: module.HandoffIllustration })));
+// Decorative below-fold micro-demos must not weigh down the first-use entry.
+const FeatureLoopDemo = lazy(() => import('../landing/FeatureLoopDemo').then(module => ({ default: module.FeatureLoopDemo })));
 
 /* ---------------------------------------------------------------------------
  * LandingSections — the scroll tail of the front door.
  *
- * Hero → illustrated handoff guide → the separate Spaces story → FAQ → footer.
- * The guide's examples are explicitly labelled illustrations, never live
- * rooms or pretend controls. Both instructions stay readable at every step.
- *
- * Copy rules: short sentences, verbs, no marketing slop, no "!", every claim
- * backed by docs/redesign/claims.md. Strings live in messages/en.ts.
+ * Hero → four looping feature micro-demos with deep docs links → device
+ * companies grid → browser marquee → FAQ → footer.
+ * Every claim stays backed by PROTOCOL.md and docs/redesign/claims.md.
  * ------------------------------------------------------------------------- */
 
-/* No eyebrow. A section's heading is its own label; "What it does" over
- * "Three things it does." said the same thing twice in two sizes, and it is
- * the kind of second label that makes a page feel annotated rather than
- * designed. The heading alone carries the rank. */
 function SectionHead({ heading, id }: { heading: string; id?: string }) {
   return (
     <div className="landing-section-head mb-8 max-w-[560px]">
@@ -32,23 +26,39 @@ function SectionHead({ heading, id }: { heading: string; id?: string }) {
   );
 }
 
-/* ── Handoff guide — one idea at a time, with no automatic progression ───── */
+/* ── How it works — looping visual micro-demos + deep docs links ─────────── */
 
-const STEPS = ['open', 'pair', 'arrive'] as const;
+const FEATURES: ReadonlyArray<{
+  key: FeatureDemoKind;
+  titleKey: 'home.how.room.title' | 'home.how.nearby.title' | 'home.how.spaces.title' | 'home.how.hop.title';
+  bodyKey: 'home.how.room.body' | 'home.how.nearby.body' | 'home.how.spaces.body' | 'home.how.hop.body';
+  docsHref: string;
+}> = [
+  { key: 'room', titleKey: 'home.how.room.title', bodyKey: 'home.how.room.body', docsHref: '/docs#transfer' },
+  { key: 'nearby', titleKey: 'home.how.nearby.title', bodyKey: 'home.how.nearby.body', docsHref: '/docs#nearby' },
+  { key: 'spaces', titleKey: 'home.how.spaces.title', bodyKey: 'home.how.spaces.body', docsHref: '/docs#spaces' },
+  { key: 'hop', titleKey: 'home.how.hop.title', bodyKey: 'home.how.hop.body', docsHref: '/docs#hop' },
+];
 
 export function ThreeThings() {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   return (
     <section aria-labelledby="how-title" className="landing-story w-full py-16">
       <SectionHead id="how-title" heading={t('home.how.eyebrow')} />
       <ol className="landing-proof" aria-label={t('home.how.eyebrow')}>
-        {STEPS.map((step, i) => (
-          <li key={step} data-testid={`landing-proof-${step}`}>
-            <Suspense fallback={<svg className="handoff-art" viewBox="0 0 320 240" aria-hidden="true" focusable="false" />}>
-              <HandoffIllustration step={step} />
+        {FEATURES.map(({ key, titleKey, bodyKey, docsHref }) => (
+          <li key={key} data-testid={`landing-proof-${key}`} className="landing-feature-card">
+            <Suspense fallback={<div className="how-demo-stage" aria-hidden="true"><svg className="how-demo-svg" viewBox="0 0 360 220" aria-hidden="true" focusable="false" /></div>}>
+              <FeatureLoopDemo feature={key} />
             </Suspense>
-            <h3><bdi>{new Intl.NumberFormat(lang).format(i + 1)}.</bdi> {t(`home.proof.${step}.title`)}</h3>
-            <p>{t(`home.proof.${step}.body`)}</p>
+            <div className="landing-feature-copy">
+              <h3>{t(titleKey)}</h3>
+              <p>{t(bodyKey)}</p>
+              <a href={docsHref} className="landing-feature-link">
+                <span>{t('home.how.readDocs')}</span>
+                <AlloSymbol name="right" />
+              </a>
+            </div>
           </li>
         ))}
       </ol>

@@ -438,6 +438,19 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   'settings.nearby': 'Por perto',
   'settings.about': 'Sobre',
   'settings.version': 'Versão',
+  'home.devices.heading': 'Funciona em dispositivos de todas as marcas',
+  'home.devices.lead': 'O ShareTexts corre no navegador — envie entre telemóveis, tablets e portáteis destas marcas sem instalar nenhuma aplicação.',
+  'home.devices.listLabel': 'Fabricantes de dispositivos suportados',
+  'home.how.room.title': 'Salas em direto',
+  'home.how.room.body': 'Abra uma sala, emparelhe com um código de 6 dígitos ou QR e envie texto, ligações, fotos e ficheiros diretamente, cifrados ponto a ponto.',
+  'home.how.nearby.title': 'Dispositivos próximos',
+  'home.how.nearby.body': 'Os dispositivos na mesma rede Wi-Fi aparecem automaticamente durante 10 minutos. Toque num para ligar sem digitar código.',
+  'home.how.spaces.title': 'Espaços temporários',
+  'home.how.spaces.body': 'Deixe notas, ligações e ficheiros numa prateleira partilhada aberta de 6 horas a 30 dias para quem tiver o código.',
+  'home.how.hop.title': 'Dispositivos ligados',
+  'home.how.hop.body': 'Ligue os seus dispositivos uma vez com 4 emojis para que itens cifrados no navegador aguardem até 30 dias mesmo offline.',
+  'home.how.readDocs': 'Ler o guia',
+  'footer.monthly': 'Usado por aprox. centenas de pessoas por mês.',
 };
 
 export default ptPT;

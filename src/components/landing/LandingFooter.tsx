@@ -54,10 +54,14 @@ export function LandingFooter() {
     <footer data-testid="landing-footer" className="shrink-0 mt-4 overflow-hidden border-t border-black/[0.06] px-6 pt-16 pb-[max(env(safe-area-inset-bottom),24px)] dark:border-white/[0.08] sm:pb-8 lg:px-8 2xl:px-12">
       <div className="mx-auto flex w-full max-w-[1200px] flex-col">
         <div className="grid gap-12 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)] lg:gap-16">
-          <div className="flex min-w-0 flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-3.5">
             <BrandLockup className="self-start" />
             <p className="max-w-[34ch] text-sm font-normal leading-relaxed text-apple-ink-muted dark:text-white/65">
               {t('footer.trust')}
+            </p>
+            <p className="flex items-center gap-2 text-xs font-medium text-apple-ink-muted dark:text-white/60">
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-success" aria-hidden="true" />
+              <span>{t('footer.monthly')}</span>
             </p>
           </div>
           <nav aria-label={t('footer.navigation')} className="grid grid-cols-2 gap-x-6 gap-y-10 sm:grid-cols-4">
