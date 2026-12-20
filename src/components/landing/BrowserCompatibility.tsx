@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { useI18n } from '../../lib/i18n';
 
 // Every mark renders in its true official brand colors (no monochrome/gray fill).
@@ -230,18 +230,43 @@ export function BrowserCompatibility() {
     }
   };
 
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const track = trackRef.current;
+    const firstList = firstListRef.current;
+    if (!track || !firstList) return;
+    let delta = 0;
+    if (event.key === 'ArrowRight') delta = 176;
+    else if (event.key === 'ArrowLeft') delta = -176;
+    else if (event.key === 'Home') delta = -offsetRef.current;
+    else return;
+
+    event.preventDefault();
+    const cycle = cycleRef.current || firstList.getBoundingClientRect().width;
+    if (cycle <= 0) return;
+    cycleRef.current = cycle;
+    offsetRef.current = event.key === 'Home' ? 0 : wrapOffset(offsetRef.current + delta, cycle);
+    velocityRef.current = reducedMotionRef.current
+      ? 0
+      : (window.innerWidth < 640 ? MOBILE_SPEED_PX_PER_MS : DESKTOP_SPEED_PX_PER_MS);
+    track.style.transform = `translate3d(${-offsetRef.current}px, 0, 0)`;
+  };
+
   return (
     <section className="landing-browsers w-full" aria-labelledby="browsers-title">
       <div className="landing-browser-head">
         <h2 id="browsers-title">{t('home.browser.heading')}</h2>
       </div>
       {/* Always-looping AND interactive: drag/flick with mouse or touch, or
-          scrub horizontally with a trackpad; releasing glides back into the
-          endless loop from the exact release point with zero jump back. */}
+          scrub horizontally with a trackpad or arrow keys; releasing glides back
+          into the endless loop from the exact release point with zero jump back. */}
       <div
         ref={marqueeRef}
         className="landing-browser-marquee"
         dir="ltr"
+        role="region"
+        aria-label={t('home.browsers')}
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={endDrag}
