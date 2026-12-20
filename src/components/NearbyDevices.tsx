@@ -400,7 +400,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     // Discovery itself never depends on Auto Connect: that switch governs
     // zero-tap trusted reconnection only. A visible device still gets the
     // passive one-tap suggestion even when zero-tap recovery is off.
-    if (!['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
+    if (!idle || !['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
     // An unresolved decline belongs to that device, not to all discovery.
     // Other devices can still be offered; only explicit Retry may re-invite
     // this target, even after its normal auto-connect cooldown has elapsed.
@@ -434,7 +434,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     // saves the person from having to work out which row to press.
     setSuggest((prev) => (prev?.id === target.id ? prev : target));
     productEvent('product.method_nearby');
-  }, [autoOn, phase.kind, overlayTarget, devices, failedDevice, startAutomaticInvite]);
+  }, [idle, autoOn, phase.kind, overlayTarget, devices, failedDevice, startAutomaticInvite]);
 
   // The device the overlay is about went away (tab closed, withdrew): the
   // overlay follows reality instead of pointing at a ghost.
@@ -821,13 +821,23 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     }
   }, [phase.kind, roomConnection.hasLiveDestination, roomConnection.state]);
 
+  // Clear any pre-room Nearby invite/error once a live room takes over so a
+  // late-failing invite can never re-open the discovery sheet over the room.
+  useEffect(() => {
+    if (!rendezvousOpen && phase.kind !== 'idle') {
+      phaseRef.current = { kind: 'idle' };
+      setPhase(phaseRef.current);
+      setFailedDevice(null);
+    }
+  }, [rendezvousOpen, phase.kind]);
+
   // Recovery stays until the person acts. A timer must not take Retry away
   // from someone reading the explanation or using a keyboard.
   // A landing-strip invitation has the sheet closed; bring its recovery
   // into view too, rather than stranding the sender in an invisible error.
   useEffect(() => {
-    if (phase.kind === 'error') onRecovery();
-  }, [phase.kind, onRecovery]);
+    if (phase.kind === 'error' && rendezvousOpen) onRecovery();
+  }, [phase.kind, rendezvousOpen, onRecovery]);
 
   /* --- derived ------------------------------------------------------------ */
   // Live recents already have a Nearby row. A matching display name is not
