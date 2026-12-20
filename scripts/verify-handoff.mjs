@@ -356,6 +356,8 @@ try {
   const shortPage = await laptop.newPage();
   await gotoPage(shortPage, BASE, { waitUntil: 'domcontentloaded' });
   await shortPage.getByTestId('hero-demo').waitFor();
+  // The shortcut is in a deferred chunk; font readiness does not mount it.
+  await shortPage.getByTestId('intent-input').waitFor();
   await shortPage.waitForFunction(() => document.fonts.status === 'loaded', null, { timeout: 10000 });
   const shortLayout = await shortPage.evaluate(() => {
     const send = document.querySelector('[data-testid="home-send"]').getBoundingClientRect();
