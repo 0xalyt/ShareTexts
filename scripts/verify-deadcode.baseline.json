@@ -15,8 +15,8 @@
   ],
   "counts": {
     "files": 170,
-    "exports": 288,
-    "types": 45,
+    "exports": 286,
+    "types": 44,
     "duplicates": 36
   },
   "issues": {
@@ -776,7 +776,6 @@
         "RoomConnectionTone"
       ],
       "src/lib/savedStore.ts": [
-        "SavedItemDraft",
         "SavedKind"
       ],
       "src/lib/shareTarget.ts": [
