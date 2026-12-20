@@ -70,7 +70,6 @@ export interface CommandBarProps {
    *  the DOM (the file's contract: every action is a real handler). */
   onSpace?: (which: 'create' | 'join') => void;
   onEditDeviceName?: () => void;
-  onSettings?: () => void;
   /** Open the root's Cancel-first confirmation; never disconnect directly. */
   onDisconnect?: () => void;
   /** Personal/discovery surfaces are owned by the root screen; expose them
@@ -346,11 +345,6 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
         id: 'nearby', label: t('nearby.title'), group: t('command.group.actions'),
         icon: <Zap className="w-4 h-4" />, keywords: 'nearby devices local network discover airdrop quick share',
         run: onNearby,
-      }] : []),
-      ...(onSettings ? [{
-        id: 'settings', label: t('settings.title'), group: t('command.group.settings'),
-        icon: <Settings className="w-4 h-4" />, keywords: 'preferences options accessibility',
-        run: onSettings,
       }] : []),
       ...(onEditDeviceName ? [{
         id: 'devicename', label: t('command.deviceName'), group: t('command.group.settings'),
