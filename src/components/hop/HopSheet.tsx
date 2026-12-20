@@ -27,6 +27,9 @@ import { fmtTime } from '../../lib/format';
 import { cn, formatBytes } from '../../lib/utils';
 import { hapticSuccess, hapticTap } from '../../lib/haptics';
 import { useMotionPreference } from '../../lib/useMotionPreference';
+import { useFocusTrap } from '../../lib/useFocusTrap';
+import { ImageViewer } from '../ImageViewer';
+import { isPreviewableAudioMime, isPreviewableImageMime, isPreviewableVideoMime } from '../../lib/mediaMeta';
 import { DUR, EASE } from '../../lib/motion/tokens';
 import './HopSheet.css';
 import { HOP_EVENT, parseHopLink, readHopCache, sendHopOverRoom, type HopDevice, type HopLink } from '../../lib/hop/flag';
@@ -39,6 +42,147 @@ import {
 } from '../../lib/hop/hop';
 
 const QRScanner = lazy(() => import('../QRScanner').then((m) => ({ default: m.QRScanner })));
+
+const HOP_AUTO_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+
+function HopMediaPreview({
+  entry,
+  onSave,
+  onReady,
+}: {
+  entry: HopEntry;
+  onSave: (entry: HopEntry) => void;
+  onReady?: () => void;
+}) {
+  const { t } = useI18n();
+  const isImage = isPreviewableImageMime(entry.mime);
+  const isVideo = isPreviewableVideoMime(entry.mime);
+  const isAudio = isPreviewableAudioMime(entry.mime);
+  const previewable = Boolean(entry.key) && (isImage || isVideo || isAudio);
+  const needsTapToLoad = previewable && (entry.size ?? 0) > HOP_AUTO_PREVIEW_MAX_BYTES;
+  const [inView, setInView] = useState(false);
+  const [requested, setRequested] = useState(false);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const slotRef = useRef<HTMLDivElement | null>(null);
+  const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
+
+  useEffect(() => {
+    if (!previewable || inView) return;
+    const node = slotRef.current;
+    if (!node || typeof IntersectionObserver !== 'function') {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '120px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [previewable, inView]);
+
+  const shouldLoad = previewable && inView && (!needsTapToLoad || requested);
+
+  useEffect(() => {
+    if (!shouldLoad || !entry.key) return;
+    let dead = false;
+    let objectUrl: string | null = null;
+    void fileOf(entry.key).then((blob) => {
+      if (dead || !blob) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    }).catch(() => { if (!dead) setFailed(true); });
+    return () => {
+      dead = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [shouldLoad, entry.key]);
+
+  if (!previewable || failed) return null;
+
+  if (!url) {
+    return (
+      <div ref={slotRef} className={isAudio ? 'mt-2' : 'mb-2'}>
+        {needsTapToLoad && !requested && (
+          <button
+            type="button"
+            onClick={() => setRequested(true)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-black/[0.05] px-3 text-[13px] font-medium text-apple-ink hover:bg-black/[0.09] dark:bg-white/[0.08] dark:text-white dark:hover:bg-white/[0.14] transition-colors"
+          >
+            {t('saved.view')}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (isImage) {
+    return (
+      <>
+        <button
+          type="button"
+          onClick={() => setViewerOpen(true)}
+          aria-label={t('viewer.open', { name: entry.name || t('hop.composer.attach') })}
+          className="mb-2.5 block w-full overflow-hidden rounded-[12px] bg-black/5 dark:bg-white/5 cursor-zoom-in"
+        >
+          <img
+            src={url}
+            alt={entry.name || ''}
+            draggable={false}
+            onLoad={onReady}
+            className="w-full h-auto max-h-60 object-contain st-img-edge block"
+            onError={() => setFailed(true)}
+          />
+        </button>
+        {viewerOpen && (
+          <ImageViewer
+            src={url}
+            name={entry.name || t('hop.composer.attach')}
+            size={entry.size}
+            mimeType={entry.mime}
+            onDownload={() => onSave(entry)}
+            onClose={() => setViewerOpen(false)}
+            trapRef={viewerTrap}
+          />
+        )}
+      </>
+    );
+  }
+
+  if (isVideo) {
+    return (
+      <div className="mb-2.5 overflow-hidden rounded-[12px] bg-black">
+        <video
+          src={url}
+          controls
+          playsInline
+          preload="metadata"
+          className="w-full h-auto max-h-60 object-contain bg-black block"
+          onError={() => setFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2.5">
+      <audio
+        src={url}
+        controls
+        preload="metadata"
+        className="w-full"
+        onError={() => setFailed(true)}
+      />
+    </div>
+  );
+}
 
 type View = 'intro' | 'invite' | 'confirm' | 'joining' | 'scan' | 'home';
 type DictKey = Parameters<ReturnType<typeof useI18n>['t']>[0];
@@ -74,65 +218,6 @@ const clock = (ms: number) => {
   const s = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
-
-const HOP_THUMB_MAX_BYTES = 20 * 1024 * 1024;
-
-function HopPhotoThumb({ fileKey, size, alt, onReady }: { fileKey: string; size?: number; alt: string; onReady?: () => void }) {
-  const slotRef = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
-  const [url, setUrl] = useState<string | null>(null);
-  const tooLarge = typeof size === 'number' && size > HOP_THUMB_MAX_BYTES;
-
-  useEffect(() => {
-    if (tooLarge) return;
-    const node = slotRef.current;
-    if (!node) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => { setVisible(entries.some((entry) => entry.isIntersecting)); },
-      { rootMargin: '200px 0px' },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [tooLarge]);
-
-  useEffect(() => {
-    if (tooLarge || !visible) {
-      setUrl(null);
-      return;
-    }
-    let alive = true;
-    let objectUrl: string | null = null;
-    void fileOf(fileKey).then((blob) => {
-      if (!alive || !blob) return;
-      objectUrl = URL.createObjectURL(blob);
-      setUrl(objectUrl);
-    });
-    return () => {
-      alive = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [fileKey, tooLarge, visible]);
-
-  if (tooLarge) return null;
-  return (
-    <div ref={slotRef}>
-      {url && (
-        <img
-          src={url}
-          alt={alt}
-          onLoad={onReady}
-          className="mb-2 max-h-56 w-full rounded-[10px] object-cover st-img-edge"
-          loading="lazy"
-          decoding="async"
-        />
-      )}
-    </div>
-  );
-}
 
 export function HopSheet({
   open,
@@ -962,11 +1047,10 @@ export function HopSheet({
                               : <><p className="st-verbatim whitespace-pre-wrap break-words" dir="auto">{e.text}</p><LinkPreviews text={e.text || ''} /></>
                           ) : (
                             <div>
-                              {!mine && isPhoto && e.key && (
-                                <HopPhotoThumb
-                                  fileKey={e.key}
-                                  size={e.size}
-                                  alt={e.name || t('hop.composer.attach')}
+                              {!mine && (isPreviewableImageMime(e.mime) || isPreviewableVideoMime(e.mime)) && (
+                                <HopMediaPreview
+                                  entry={e}
+                                  onSave={(item) => { void save(item); }}
                                   onReady={() => {
                                     const el = listRef.current;
                                     if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
@@ -982,6 +1066,7 @@ export function HopSheet({
                                   <span className="block text-[12px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(e.size)}</span>
                                 </span>
                               </div>
+                              {!mine && isPreviewableAudioMime(e.mime) && <HopMediaPreview entry={e} onSave={(item) => { void save(item); }} />}
                             </div>
                           )}
                         </div>

@@ -16,7 +16,6 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
-import { MotionSurface } from './ui/MotionSurface';
 import {
   X, Search, Trash2, Copy, Check, Download,
   FileText, Link as Link2, ChevronDown, ChevronUp,
@@ -27,13 +26,13 @@ import { fmtDateTime } from '../lib/format';
 import type { I18nApi } from '../lib/i18n';
 import { useScrollFade } from '../lib/useScrollFade';
 import { useFocusTrap } from '../lib/useFocusTrap';
-import { DUR } from '../lib/motion/tokens';
+import { ImageViewer } from './ImageViewer';
+import { isPreviewableAudioMime, isPreviewableVideoMime } from '../lib/mediaMeta';
 import { Sheet } from './ui/Sheet';
 import { StatePanel, StateSkeletonRow } from './ui/StatePanel';
 import { FileBox } from './art/FileBox';
 import { cn, formatBytes } from '../lib/utils';
 import { FileTypeIcon } from './FileTypeIcon';
-import { DraggableImage } from './DraggableImage';
 import { LinkCard, LinkPreviews } from './LinkCard';
 import { ConfirmSheet } from './ConfirmSheet';
 import { FitWidth, Expandable } from './Expandable';
@@ -97,60 +96,17 @@ function SavedImageViewer({ item, onClose, focusRef }: {
 }) {
   const { t } = useI18n();
   const url = useBlobUrl(item.blob);
-  const [previewFailed, setPreviewFailed] = useState(false);
-  useEffect(() => setPreviewFailed(false), [url]);
-
-  // Same contract as the chat's ImageViewer: while a photo owns the screen,
-  // the app's Escape handler must not fire its own layer (disconnect confirm).
-  useEffect(() => {
-    const w = window as Window & { __stImageViewerOpen?: boolean };
-    w.__stImageViewerOpen = true;
-    return () => {
-      w.__stImageViewerOpen = false;
-    };
-  }, []);
-
   return (
-    <MotionSurface
-      ref={focusRef}
-      tabIndex={-1}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: DUR.short / 1000 }} /* motion takes SECONDS; DUR is ms */
-      className="fixed inset-0 z-[100] bg-black/88 flex flex-col items-center justify-center p-4 sm:p-8"
-      role="dialog"
-      aria-modal="true"
-      aria-label={item.filename || t('saved.typeImage')}
-      onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
-    >
-      {url && !previewFailed ? (
-        <DraggableImage
-          src={url}
-          name={item.filename || item.text || 'image'}
-          mimeType={item.mimeType || item.blob?.type}
-          blob={item.blob}
-          className="max-h-[78vh] max-w-full rounded-[12px] object-contain shadow-[0_24px_70px_-12px_rgba(0,0,0,0.6)] cursor-grab active:cursor-grabbing"
-          onError={() => setPreviewFailed(true)}
-        />
-      ) : previewFailed ? (
-        <div role="status" className="flex flex-col items-center gap-3 px-5 text-center text-white/80">
-          <FileText className="h-10 w-10" aria-hidden />
-          <p>{t('saved.previewUnavailable')}</p>
-        </div>
-      ) : null}
-      <div className="mt-3 flex items-center gap-3 max-w-full">
-        <span className="text-[13px] text-white/70 truncate">{item.filename || ''}</span>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t('common.close')}
-          className="shrink-0 min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-white/10 active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity]"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
-    </MotionSurface>
+    <ImageViewer
+      src={url}
+      name={item.filename || t('saved.typeImage')}
+      ariaLabel={item.filename || t('saved.typeImage')}
+      size={item.size}
+      mimeType={item.mimeType}
+      onDownload={() => triggerDownload(item)}
+      onClose={onClose}
+      trapRef={focusRef}
+    />
   );
 }
 
@@ -167,7 +123,7 @@ function KindThumb({ item }: { item: SavedItem }) {
           src={url}
           alt=""
           draggable={false}
-          className="w-full h-full object-cover st-img-edge"
+          className="w-full h-full object-contain st-img-edge"
           onError={() => setPreviewFailed(true)}
         />
       </span>
@@ -247,6 +203,10 @@ function SavedRow({
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [mediaDecodeFailed, setMediaDecodeFailed] = useState(false);
+  const isSavedVideo = item.kind === 'file' && Boolean(item.blob) && isPreviewableVideoMime(item.mimeType);
+  const isSavedAudio = item.kind === 'file' && Boolean(item.blob) && isPreviewableAudioMime(item.mimeType);
+  const mediaUrl = useBlobUrl((isSavedVideo || isSavedAudio) && !mediaDecodeFailed ? item.blob : undefined);
 
   const kindLabel = t(
     item.kind === 'text' ? 'saved.typeText'
@@ -358,18 +318,42 @@ function SavedRow({
           </div>
         ) : (
           <>
-          <span className="block text-[16px] font-medium text-apple-ink dark:text-white break-words line-clamp-2">
-            {item.kind === 'image' && (item.text || item.filename) ? (item.text || item.filename) : item.filename || kindLabel}
-          </span>
-          {item.text && <>
-            {item.kind !== 'image' && <p className="text-[16px] text-apple-ink dark:text-white whitespace-pre-wrap break-words line-clamp-3">{item.text}</p>}
-            <LinkPreviews text={item.text} />
-          </>}
+            <span className="block text-[16px] font-medium text-apple-ink dark:text-white break-words line-clamp-2">
+              {item.kind === 'image' && (item.text || item.filename) ? (item.text || item.filename) : item.filename || kindLabel}
+            </span>
+            {item.text && <>
+              {item.kind !== 'image' && <p className="text-[16px] text-apple-ink dark:text-white whitespace-pre-wrap break-words line-clamp-3">{item.text}</p>}
+              <LinkPreviews text={item.text} />
+            </>}
           </>
         )}
 
         <span className="text-[13px] text-apple-ink-muted dark:text-white/65 tnum">{meta}</span>
       </div>
+
+        {isSavedVideo && mediaUrl && !mediaDecodeFailed && (
+          <div className="col-span-2 overflow-hidden rounded-[12px] bg-black">
+            <video
+              src={mediaUrl}
+              controls
+              playsInline
+              preload="metadata"
+              className="w-full h-auto max-h-56 object-contain bg-black block"
+              onError={() => setMediaDecodeFailed(true)}
+            />
+          </div>
+        )}
+        {isSavedAudio && mediaUrl && !mediaDecodeFailed && (
+          <div className="col-span-2">
+            <audio
+              src={mediaUrl}
+              controls
+              preload="metadata"
+              className="w-full"
+              onError={() => setMediaDecodeFailed(true)}
+            />
+          </div>
+        )}
 
         {/* Actions — only what can actually work for this kind. */}
         <div className="col-span-2 flex items-center gap-2 flex-wrap">
@@ -382,13 +366,13 @@ function SavedRow({
             />
           )}
           {item.kind === 'link' && safeUrl && (
-              <RowAction
-                icon={copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                label={copied ? t('action.copied') : t('saved.copyUrl')}
-                compact
-                onClick={() => { void copy(safeUrl); }}
-                testId="saved-copy"
-              />
+            <RowAction
+              icon={copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              label={copied ? t('action.copied') : t('saved.copyUrl')}
+              compact
+              onClick={() => { void copy(safeUrl); }}
+              testId="saved-copy"
+            />
           )}
           {item.kind === 'image' && (
             <>
