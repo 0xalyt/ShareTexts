@@ -41,6 +41,9 @@ const CAPABILITIES = [
   { id: 'nearby', label: 'Nearby sharing', entries: [/\bnearby\b/i], arrival: async page => !!(await page.getByTestId('nearby-sheet').isVisible().catch(() => false)) },
   { id: 'saved', label: 'Saved items', entries: [/\bsaved items\b/i], arrival: async page => !!(await page.getByTestId('saved-overlay').isVisible().catch(() => false)) },
   { id: 'quickshare-receiving', label: 'Quick Share receiving', entries: [/\bquick share\b/i], arrival: async page => !!(await page.locator('[data-testid="quickshare-panel"], [data-testid="quickshare-incoming"]').first().isVisible().catch(() => false)) },
+  { id: 'settings', label: 'Settings', entries: [/\bsettings\b/i], arrival: async page => !!(await page.getByTestId('settings-overlay').isVisible().catch(() => false)) },
+  { id: 'share-target', label: 'Share target (OS share sheet)', entries: [/\b(share sheet|share target|add to home|install app)\b/i], arrival: async page => !!(await page.locator('[data-testid="ios-share-activation"], [data-testid="install-nudge"]').first().isVisible().catch(() => false)) },
+  { id: 'recovery', label: 'Dead-room recovery', urlPath: '/s/dead00#invalid', entries: [/\b(expired|new room|try again|reconnect|recover|start over)\b/i], arrival: async page => !!(await page.locator('[role="alert"], [data-testid="invalid-link"], [data-testid="room-expired"], [data-testid="stay-rejoin"]').first().isVisible().catch(() => false)) },
   { id: 'circles', label: 'Circles', entries: [/\bcircles?\b/i], arrival: async page => !!(await page.locator('[data-testid="circle-sheet"], [data-testid="circles-panel"]').first().isVisible().catch(() => false)) },
 ];
 
@@ -125,7 +128,8 @@ try {
       const page = await context.newPage();
       page.on('pageerror', error => errors.push(`${capability.id}: ${error.message}`));
       const startedAt = Date.now();
-      await gotoPage(page, APP_URL, { waitUntil: 'domcontentloaded' });
+      const targetUrl = capability.urlPath ? `${APP_URL.replace(/\/$/, '')}${capability.urlPath}` : APP_URL;
+      await gotoPage(page, targetUrl, { waitUntil: 'domcontentloaded' });
       // A stranger waits for the page to become usable — measure honestly.
       await page.getByTestId('home-send').waitFor({ timeout: 25000 }).catch(() => {});
       const homeReadyMs = Date.now() - startedAt;

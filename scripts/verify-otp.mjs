@@ -1,14 +1,14 @@
 /**
  * verify-otp.mjs — the join-code contract (P3: six flat cells).
  *
- * "Flat cells on the canvas; a wrong code shakes, clears and refocuses; a
+ * "Flat cells on the canvas; a wrong code stays visible and refocuses; a
  * right one turns green."
  *
  * Static checks (source contracts) + browser E2E against the real signaling
  * worker: expansion beat, rolling digits, active outline, typing, backspace,
  * paste fill-forward, SMS-autofill fill-forward, incomplete code (no
  * submission), exactly one submission per complete code, pending lock,
- * rejected → shake + clear + refocus + accessible message + ready retry,
+ * rejected → retained code + refocus + accessible message + ready retry,
  * accepted → green beat → connecting panel, screen-reader surfaces, dark
  * mode, 360px mobile, reduced motion. Never hard-codes an accepted code:
  * the accepted path joins a REAL room created by a second page.
@@ -48,12 +48,12 @@ ok('flat cell geometry: 48×56 (44×52 under 360px), radius 12, 8px gap, wider a
   && otp.includes('rounded-[12px]')
   && otp.includes("'justify-center gap-2'")
   && /index === 3 (?:\?|&&) 'ml-2'/.test(otp));
-ok('flat cells wear the band, and the focus cell a 2px accent border',
+ok('flat cells wear the band, and the focus cell a 2px outline',
   otp.includes("return 'bg-apple-parchment dark:bg-white/[0.08]';")
-  && otp.includes('inset_0_0_0_2px_#f06413'));
+  && otp.includes('inset_0_0_0_2px_var(--color-focus)'));
 ok('the capsule is not used on Receive', !/variant="capsule"/.test(lci));
 ok('digit roll variants present', otp.includes('y: \'110%\'') && otp.includes('ROLL_SPRING'));
-ok('error beat: shake + clear + refocus', otp.includes('SHAKE') && otp.includes('focusAt(0)'));
+ok('error beat: shake + refocus', otp.includes('SHAKE') && otp.includes('focusAt(0)'));
 ok('success beat: green cells', otp.includes("status === 'success' &&") || otp.includes("if (status === 'success') return 'bg-status-success'"));
 ok('OtpInput is used by ReceiveScreen only (no second OTP field anywhere)',
   !ssa.includes('<OtpInput') && !readFileSync('src/views/SpaceView.tsx', 'utf8').includes('<OtpInput'));
@@ -67,10 +67,9 @@ const B = await ctxB.newPage();
 let pageErrors = 0;
 for (const p of [A, B]) p.on('pageerror', (e) => { pageErrors++; console.log('  pageerror:', e.message); });
 
-// Every completed code triggers exactly one server join — SessionContext
-// logs `room.join` once per attempt (✓ accepted / ✗ rejected). Counting the
-// diag lines proves "one submission per complete code" without stubbing the
-// server: both the rejection and the acceptance below are REAL.
+// SessionContext logs each lookup, including its one registration-race
+// retry on a missing code. Two missing lookups and one accepted lookup are
+// the bounded wire work for one rejected entry followed by one correction.
 let joins = 0;
 let joinsOk = 0;
 B.on('console', (m) => {
@@ -82,7 +81,7 @@ console.log('\n── entry mount ──');
 await A.goto(URL, { waitUntil: 'domcontentloaded' });
 await A.waitForTimeout(1500);
 await A.getByTestId('home-send').click();
-await A.getByTestId('pairing-code').waitFor({ timeout: 15000 });
+await readLiveCode(A); // Desktop starts on QR; choose the code tab first.
 
 await B.goto(URL, { waitUntil: 'domcontentloaded' });
 await B.waitForTimeout(1200);
@@ -156,17 +155,17 @@ ok('Backspace steps back one cell',
   (await inputs.nth(4).inputValue()) === '' &&
   (await inputs.nth(4).evaluate((el) => el === document.activeElement)));
 
-console.log('\n── paste → rejected: shake + clear + refocus ──');
+console.log('\n── paste → rejected: retain + refocus ──');
 // Wrong code, REAL server rejection (the dev transport's join validates
 // against the live signaling service — nothing is stubbed or faked).
 await B.evaluate(() => navigator.clipboard.writeText('999999'));
 await inputs.nth(0).click();
 await B.keyboard.press('Control+V'); // real paste fill-forward
 await B.locator('[data-testid="join-code-input"][data-status="error"]').waitFor({ timeout: 15000 });
-ok('exactly ONE submission for the complete code', joins === 1, `joins=${joins}`);
-await sleep(450); // shake (0.32s) + clear
+ok('the rejected code has exactly one bounded registration retry', joins === 2, `lookups=${joins}`);
+await sleep(450); // shake (0.32s)
 const vals = await inputs.evaluateAll((els) => els.map((e) => e.value));
-ok('rejected → every cell cleared', vals.every((v) => v === ''), JSON.stringify(vals));
+ok('rejected → every digit remains available for correction', vals.join('') === '999999', JSON.stringify(vals));
 ok('rejected → focus back on cell 1',
   await inputs.nth(0).evaluate((el) => el === document.activeElement));
 const alert = B.locator('[role="alert"]');
@@ -179,13 +178,12 @@ const ticks = await B.evaluate(() =>
 ok('rejected → no old tick strip anywhere', ticks === 0);
 
 console.log('\n── retry → pending → green ──');
-await B.keyboard.type('9');
+await B.keyboard.press('Backspace');
 await sleep(150);
 ok('retry typing returns the entry to ready (no sticky danger tint)',
   (await capsule.getAttribute('data-status')) === 'idle');
 ok('error message stays announced until the next attempt',
   (await alert.count()) === 1);
-await B.keyboard.press('Backspace'); // undo the probe digit, back to empty
 
 const code = await readLiveCode(A);
 console.log('  room code:', code);
@@ -203,9 +201,9 @@ ok('pending → "Joining…" replaces the Join label in place', verifyingShown);
 // `room.join` diag line — can still be in flight when "Verifying" paints
 // (the ack lands whenever the worker answers), so an exact count here
 // races the network and flakes. What pending MUST not do is fire a SECOND
-// submission; the exact 2-joins/1-accepted count is asserted post-outcome
+// submission; the exact 3-lookups/1-accepted count is asserted post-outcome
 // below, once the connecting panel proves the ack landed.
-ok('pending → no extra submission while the join is in flight', joins <= 2, `joins=${joins}`);
+ok('pending → no extra submission while the join is in flight', joins <= 3, `lookups=${joins}`);
 
 await Promise.race([
   B.locator('[data-testid="connecting-panel"]').waitFor({ timeout: 15000 }),
@@ -217,8 +215,8 @@ const saw = await B.evaluate(() => ({ s: window.__sawSuccess, a: window.__sawAcc
 ok('accepted → cells turned GREEN (observed via mutation watcher)', saw.s);
 ok('accepted → sr-only "Code accepted" announced', saw.a);
 ok('accepted → the success transition took over (connect moment or the room)', true);
-ok('exactly one submission per code (2 joins = 1 rejected + 1 accepted, exactly 1 accepted)',
-  joins === 2 && joinsOk === 1, `joins=${joins} ok=${joinsOk}`);
+ok('bounded lookup count (2 missing + 1 accepted, exactly 1 accepted)',
+  joins === 3 && joinsOk === 1, `lookups=${joins} ok=${joinsOk}`);
 
 /* ─── dark mode (structural) ─── */
 console.log('\n── dark mode ──');

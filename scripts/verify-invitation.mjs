@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { tsImport } from 'tsx/esm/api';
 const { waitForInvitation } = await tsImport('../src/lib/invitation.ts', import.meta.url);
+const { roomJoinFailureCode } = await tsImport('../src/lib/errors.ts', import.meta.url);
+assert.equal(roomJoinFailureCode(undefined, 'Invalid or expired code'), 'INVALID_CODE', 'legacy Node rejection must use the same correction path as a coded rejection');
+assert.equal(roomJoinFailureCode('ROOM_FULL', 'Invalid or expired code'), 'ROOM_FULL', 'an explicit code wins over legacy copy');
+assert.equal(roomJoinFailureCode(undefined, 'Network error'), undefined, 'network failures must not mark the code invalid');
+assert.equal(roomJoinFailureCode(undefined, undefined), undefined);
+console.log('PASS legacy Node join: rejected-code classification without reclassifying transport failures');
 const { membershipDenialTracker } = await tsImport('../src/lib/hop/membershipDenials.ts', import.meta.url);
 const denials = membershipDenialTracker();
 assert.deepEqual([true, true, false, true, true, true, true].map(value => denials.record('first', value)),
@@ -22,6 +28,10 @@ try {
   assert.equal(attempts, 7, 'dead invitations have a firm retry bound');
   assert.equal(waits.reduce((sum, value) => sum + value, 0), 10_500);
   waits.length = 0;
+  attempts = 0;
+  await waitForInvitation(async () => { attempts++; return 'not_found'; }, result => result === 'not_found', 2);
+  assert.equal(attempts, 2, 'a typed code gets one registration-race retry, not seven charged misses');
+  assert.deepEqual(waits.splice(0), [500]);
   attempts = 0;
   await waitForInvitation(async () => { attempts++; return 'room_full'; }, result => result === 'not_found');
   assert.equal(attempts, 1, 'real refusals do not retry');

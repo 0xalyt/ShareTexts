@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, QrCode } from 'lucide-react';
+import { AlloSymbol } from '../AlloSymbol';
 import { OtpInput } from '../spaceui/OtpInput';
 import { QuickShareBridgeCard } from '../QuickShareBridgeCard';
 import { InlineDisclosure } from '../ui/InlineDisclosure';
@@ -18,8 +19,7 @@ import '../send/pairing.css';
  *
  * The screen never submits on its own twice: `OtpInput` fires once on the
  * sixth digit and the parent's joining guard owns the rest. A rejected code
- * shakes (280 ms), wipes and refocuses — the field is ready for the retry, so
- * the words explain instead of adding a button to press.
+ * stays visible and refocuses so a person can compare and correct it.
  */
 
 export type ReceiveError = { text: string; kind: 'code' | 'expired' | 'offline' };
@@ -45,7 +45,7 @@ export function ReceiveScreen({
 
   // A new rejection retires the "already editing" flag, so the shake and the
   // message fire again for the next attempt.
-  useEffect(() => setEditingRetry(false), [error]);
+  useEffect(() => setEditingRetry(false), [error?.kind, error?.text]);
 
   // Honest escalation during slow joins: a v2 joiner in a memberless room
   // waits for a member to come online and broker the content key — that
@@ -91,14 +91,15 @@ export function ReceiveScreen({
   const handleChange = useCallback(
     (value: string) => {
       setCode(value);
+      setPasteError(false);
       if (error) setEditingRetry(true);
     },
     [error],
   );
 
   const submit = useCallback(() => {
-    if (code.length === 6 && !isJoining) onComplete(code);
-  }, [code, isJoining, onComplete]);
+    if (code.length === 6 && !isJoining && !accepted) onComplete(code);
+  }, [code, isJoining, accepted, onComplete]);
 
   const full = code.length === 6;
 
@@ -113,8 +114,8 @@ export function ReceiveScreen({
   }, []);
   useEffect(() => {
     if (!error || error.kind === 'offline') return;
-    focusCodeInput();
-  }, [error, focusCodeInput]);
+    fieldRef.current?.querySelector<HTMLInputElement>('[data-slot="otp-input-slot"]')?.focus();
+  }, [error]);
 
   return (
     <div
@@ -124,7 +125,7 @@ export function ReceiveScreen({
       data-testid="receive-screen"
     >
       <div className="st-pairing-content min-h-0 flex-1 overflow-y-auto overscroll-contain room-scroll">
-        <h1 className="text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
+        <h1 className="text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [text-wrap:balance] [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
           {t('receive.titleShort')}
         </h1>
         <p className="st-task-intro">
@@ -132,22 +133,41 @@ export function ReceiveScreen({
         </p>
 
         {/* The cells sit on the canvas by themselves — no card around them. */}
-        <div className="mt-6 [@media(max-height:520px)]:mt-3" ref={fieldRef}>
+        <div className="mt-6 [@media(max-height:520px)]:mt-3" ref={fieldRef} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); submit(); }
+        }}>
           {/* A label that is always on screen. Six empty cells say "type" but
               never what to type; the heading above is the screen's name, not
               the field's. */}
-          <label
-            id="receive-code-label"
-            // A label that cannot be clicked is a lost hit area. Six cells look
-            // tappable, the words above them are the biggest thing on the
-            // screen, and people reach for the words. htmlFor cannot point at a
-            // group of inputs, so the label forwards focus to the group's
-            // roving tab stop.
-            onClick={focusCodeInput}
-            className="mb-2 block cursor-text text-[13px] font-medium text-apple-ink-muted dark:text-white/70 [@media(max-height:520px)]:mb-1"
-          >
-            {t('receive.codeLabel')}
-          </label>
+          <div className="mb-2 flex items-center justify-between gap-2 [@media(max-height:520px)]:mb-1">
+            <label
+              id="receive-code-label"
+              // A label that cannot be clicked is a lost hit area. Six cells look
+              // tappable, the words above them are the biggest thing on the
+              // screen, and people reach for the words. htmlFor cannot point at a
+              // group of inputs, so the label forwards focus to the group's
+              // roving tab stop.
+              onClick={focusCodeInput}
+              className="block cursor-text text-[13px] font-medium text-apple-ink-muted dark:text-white/70"
+            >
+              {t('receive.codeLabel')}
+            </label>
+            {code.length > 0 && !isJoining && !accepted && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCode('');
+                  setPasteError(false);
+                  fieldRef.current?.querySelector<HTMLInputElement>('input[data-slot-index="0"]')?.focus();
+                }}
+                aria-label={t('attach.remove')}
+                data-testid="receive-clear-code"
+                className="press -my-2 inline-flex min-h-[44px] min-w-[44px] items-center justify-end gap-1 px-1 text-[12.5px] font-medium text-apple-ink-muted hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 rounded-lg dark:text-white/60 dark:hover:text-white"
+              >
+                <AlloSymbol name="close" size={13} />
+              </button>
+            )}
+          </div>
           {/* The instruction a sighted user gets from the layout, in words for
               a screen reader that lands straight in the first cell. */}
           <span id="receive-code-hint" className="sr-only">{t('receive.hint')}</span>
@@ -160,7 +180,7 @@ export function ReceiveScreen({
             disabled={isJoining || accepted}
             autoFocus
             status={accepted ? 'success' : wrong ? 'error' : 'idle'}
-            invalid={Boolean(error)}
+            invalid={Boolean(error && error.kind !== 'offline' && !editingRetry)}
             describedBy={error ? 'receive-code-hint receive-code-error' : 'receive-code-hint'}
             aria-labelledby="receive-code-label"
             slotLabel={(index) => t('code.digitOf', { n: index + 1 })}
@@ -195,13 +215,13 @@ export function ReceiveScreen({
         {/* One action, visible from the start, disabled until the code is
             whole — the field's own auto-submit is the fast path, this is the
             explicable one. While joining, the label stays in place. */}
-        {error?.kind === 'offline' ? <button
+        {full || error?.kind === 'offline' ? <button
           type="button"
           onClick={submit}
           disabled={!full || isJoining || accepted}
           aria-busy={isJoining || undefined}
           className={cn(
-            'press w-full min-h-[52px] rounded-[16px] text-[16px] font-medium transition-colors [@media(max-height:520px)]:min-h-[44px]',
+            'press inline-flex w-full min-h-[52px] items-center justify-center gap-2 rounded-[16px] text-[16px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 focus-visible:ring-offset-2 [@media(max-height:520px)]:min-h-[44px]',
             // Disabled is a NEUTRAL fill, not a faded ember: white on 40% orange
             // measured 3.21:1, and a grey button is unmistakably not tappable.
             full && !isJoining
@@ -210,12 +230,14 @@ export function ReceiveScreen({
           )}
           data-testid="receive-join"
         >
-          {isJoining ? t('receive.joining') : t('common.tryAgain')}
+          {isJoining && <span aria-hidden className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin motion-reduce:animate-none" />}
+          {isJoining ? t('receive.joining') : error ? t('common.tryAgain') : t('receive.join')}
         </button> : <button
           type="button"
           disabled={isJoining || accepted}
+          aria-busy={isJoining || undefined}
           data-testid="receive-paste"
-          className="press w-full min-h-[48px] rounded-[16px] bg-ember-ink text-white font-medium disabled:opacity-50"
+          className="press inline-flex w-full min-h-[52px] items-center justify-center gap-2 rounded-[16px] bg-ember-ink text-white font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 focus-visible:ring-offset-2 disabled:opacity-50 [@media(max-height:520px)]:min-h-[44px]"
           onClick={async () => {
             try {
               const text = (await navigator.clipboard.readText()).replace(/[\s-]/g, '');
@@ -225,8 +247,16 @@ export function ReceiveScreen({
               onComplete(text);
             } catch { setPasteError(true); focusCodeInput(); }
           }}
-        >{isJoining ? t('receive.joining') : t('receive.paste')}</button>}
-        {pasteError && <p role="status" className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/70">{t('receive.pasteHint')}</p>}
+        >
+          {isJoining && <span aria-hidden className="h-4 w-4 rounded-full border-2 border-current border-t-transparent animate-spin motion-reduce:animate-none" />}
+          {isJoining ? t('receive.joining') : t('receive.paste')}
+        </button>}
+        {pasteError && (
+          <p role="status" className="mt-2.5 flex items-center gap-1.5 text-[13px] text-apple-ink-muted dark:text-white/70">
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span>{t('receive.pasteHint')}</span>
+          </p>
+        )}
         {isJoining && joinSlow > 0 && (
           <p role="status" className="mt-3 text-[13px] font-normal text-apple-ink-muted dark:text-white/65 leading-relaxed">
             {joinSlow === 2 ? t('connect.stuckLong') : t('connect.stuck')}
@@ -237,7 +267,7 @@ export function ReceiveScreen({
           type="button"
           onClick={onScan}
           disabled={isJoining || accepted}
-          className="press mt-4 w-full min-h-[48px] flex items-center justify-center gap-2 rounded-full bg-white dark:bg-white/[0.06] border border-apple-divider/60 dark:border-white/10 text-[15px] font-medium text-apple-ink dark:text-white"
+          className="press mt-3.5 w-full min-h-[48px] flex items-center justify-center gap-2 rounded-full bg-white dark:bg-white/[0.06] border border-apple-divider/60 dark:border-white/10 text-[15px] font-medium text-apple-ink dark:text-white hover:bg-apple-parchment/70 dark:hover:bg-white/[0.10] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 focus-visible:ring-offset-2 transition-colors disabled:opacity-50"
           data-testid="receive-scan"
         >
           <QrCode className="w-4 h-4 text-apple-ink-muted dark:text-white/70" aria-hidden /> {t('receive.scan')}

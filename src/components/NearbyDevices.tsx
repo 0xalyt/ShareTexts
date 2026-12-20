@@ -19,6 +19,8 @@ import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
 import { DeviceArt } from './DeviceArt';
 import { NearbyDeviceCard } from './NearbyDeviceCard';
+import { DeviceModelSelector } from './DeviceModelSelector';
+import { resolvePeerDeviceKind, type DeviceKind } from '../lib/deviceProfile';
 import { InlineDisclosure } from './ui/InlineDisclosure';
 import { hapticTick } from '../lib/haptics';
 import { StandardSwitch } from './StandardSwitch';
@@ -97,9 +99,8 @@ type OverlayTarget = NearbyDevice & { expiresAt?: number };
 
 /** Remembered devices store a name, not a kind — the same honest heuristic
  *  the old glyph used picks phone vs desktop for the recents art. */
-function kindFromName(name: string): 'phone' | 'tablet' | 'desktop' {
-  if (/ipad|tablet/i.test(name)) return 'tablet';
-  return /iphone|android|phone|mobile/i.test(name) ? 'phone' : 'desktop';
+function kindFromName(name: string): DeviceKind {
+  return resolvePeerDeviceKind('desktop', undefined, name);
 }
 
 /** A settings row with a switch — the compact shape the visibility and
@@ -140,10 +141,11 @@ function ToggleRow({ icon, active, title, hint, onClick, ariaLabel, testId, rowT
   );
 }
 
-export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, onOpenQuickShare, pickerHeader }: {
+export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = false, expanded = true, onOpen, onStatus, onPairingStart, onUseCode, onRecovery, onOpenQuickShare, pickerHeader }: {
   homeHost?: HTMLElement | null;
   suggestHost?: HTMLElement | null;
   sendHost?: HTMLElement | null;
+  receiving?: boolean;
   expanded?: boolean;
   onOpen?: () => void;
   onStatus?: (s: string | null) => void;
@@ -243,26 +245,34 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
      turned Nearby off. This must be a layout effect: the passive presence
      effect below attaches immediately afterwards, so writing the deadline
      here prevents a hidden first attach followed by a corrective second one. */
+  const wasInRoomRef = useRef(inRoom);
+  const wasReceivingRef = useRef(receiving);
   useLayoutEffect(() => {
+    const returnedFromRoom = wasInRoomRef.current && idle;
+    const leftReceiving = wasReceivingRef.current && !receiving;
+    wasInRoomRef.current = inRoom;
+    wasReceivingRef.current = receiving;
+    if (leftReceiving && idle && phaseRef.current.kind === 'inviting') {
+      nearbyPresence.cancelInvite(phaseRef.current.device.id);
+    }
     if (!rendezvousOpen) return;
-    if (idle) {
+    if (idle && !receiving && !returnedFromRoom) {
       if (ensureAutomaticVisibility()) {
         setPresenceHiddenState(false);
         setVisitTick(Date.now());
       }
       return;
     }
-    // Entering the waiting send screen is an EXPLICIT rendezvous gesture —
-    // stronger than merely opening the app — so it opens visibility even for
-    // a tab that arrived here directly (share-sheet / fragment deep links),
-    // where the passive once-per-visit window never ran. An explicit Nearby
-    // opt-out always wins; an already-open window is left untouched.
+    // Entering Send, entering Receive, or returning from a room to Home are
+    // explicit rendezvous moments — open visibility automatically unless the
+    // person explicitly opted out. An already-open window is left untouched.
     if (!isPresenceOptedOut() && !isPresenceVisible()) {
       startVisibleFor();
       setPresenceHiddenState(false);
       setVisitTick(Date.now());
+      window.dispatchEvent(new Event('sharetext:nearby-visibility'));
     }
-  }, [idle, rendezvousOpen]);
+  }, [idle, inRoom, receiving, rendezvousOpen]);
   useEffect(() => {
     if (presenceHidden) return;
     const tick = setInterval(() => {
@@ -945,8 +955,23 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
      devices actually exist — never an empty noise section — and only while
      the rendezvous is still open: once the peer arrives, the room is the
      whole story and the rows would be a lie about needing another. */
-  const sendRowsNode = sendHost && inRoom && rendezvousOpen
-    ? createPortal(deviceGrid, sendHost)
+  const pairingNearbyBlock = shownDevices.length > 0 && (
+    <div className="rounded-2xl border border-black/[0.07] bg-white/70 px-3.5 pt-3 pb-1.5 dark:border-white/[0.09] dark:bg-white/[0.03]">
+      <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
+        <span className="flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-[0.04em] text-apple-ink-muted dark:text-white/65">
+          <Wifi className="h-3.5 w-3.5 text-ember" aria-hidden />
+          {t('nearby.sectionTitle')}
+        </span>
+        <span className="text-[12px] font-medium tabular-nums text-apple-ink-muted dark:text-white/60">
+          {shownDevices.length === 1 ? t('nearby.countOne') : t('nearby.countMany', { n: shownDevices.length })}
+        </span>
+      </div>
+      {deviceGrid}
+    </div>
+  );
+
+  const sendRowsNode = sendHost && (inRoom || receiving) && rendezvousOpen && pairingNearbyBlock
+    ? createPortal(pairingNearbyBlock, sendHost)
     : null;
 
   // The section hides while seated in a room; the connecting phase keeps it
@@ -1119,6 +1144,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
               ariaLabel={t('nearby.autoTitle')}
               onClick={() => { setAutoOn(v => { setAutoConnectEnabled(!v); return !v; }); }}
             />
+            <DeviceModelSelector />
           </MotionSurface>
         )}
       </AnimatePresence>

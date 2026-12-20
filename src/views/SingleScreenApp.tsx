@@ -14,7 +14,7 @@
  *
  * The experience: DEVICE → CONNECT → TRANSFER → RECEIVED
  */
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, startTransition } from 'react';
 import { pairingSeedFor } from '../types';
 import { shareLinkUrl, qrLinkUrl } from '../lib/session/urlFragment';
 import { useSession } from '../lib/SessionContext';
@@ -32,7 +32,8 @@ const QuickShareSheetLazy = lazy(() => import('../components/QuickShareSheet').t
 import { diag } from '../lib/diag';
 import { hapticSuccess } from '../lib/haptics';
 import { updateRoomBadge, setRoomBadgeActive } from '../lib/roomBadge';
-import { isInternalDragActive, onDragSessionReset } from '../lib/dragOut';
+import { useWindowDrop } from '../lib/useWindowDrop';
+const GlobalDropOverlay = lazy(() => import('../components/GlobalDropOverlay').then(m => ({ default: m.GlobalDropOverlay })));
 import { m, AnimatePresence, useReducedMotion } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import { DUR, SPRING } from '../lib/motion/tokens';
@@ -115,11 +116,12 @@ import '../components/landing/landing-page.css';
 import { XProfileLink } from '../components/XProfileLink';
 import { useSavedCount } from '../lib/savedItems';
 import { useOverscroll } from '../lib/useOverscroll';
-import { ConfirmSheet } from '../components/ConfirmSheet';
-import { PairingMini } from '../components/PairingMini';
+const ConfirmSheet = lazy(() => import('../components/ConfirmSheet').then(m => ({ default: m.ConfirmSheet })));
+const PairingMini = lazy(() => import('../components/PairingMini').then(m => ({ default: m.PairingMini })));
 const SettingsOverlay = lazy(() => import('../components/SettingsOverlay').then(m => ({ default: m.SettingsOverlay })));
 const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
-import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
+const StayConnectedToggle = lazy(() => import('../components/StayConnectedToggle').then(m => ({ default: m.StayConnectedToggle })));
+const StayBadge = lazy(() => import('../components/StayConnectedToggle').then(m => ({ default: m.StayBadge })));
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
 const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
@@ -228,12 +230,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
   useEffect(() => {
-    setShowLandingBelowFold(true);
-    const warmPairing = window.setTimeout(() => {
-      void loadSendScreen();
-      void loadReceiveScreen();
-    }, 700);
-    return () => window.clearTimeout(warmPairing);
+    const raf = requestAnimationFrame(() => startTransition(() => setShowLandingBelowFold(true)));
+    const warmPairing = window.setTimeout(() => { void loadSendScreen(); void loadReceiveScreen(); }, 700);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(warmPairing); };
   }, []);
   // Canonical room truth. `partnerLinkHealthy` is only a readability alias
   // for the few pairing effects below; it is never a second derivation.
@@ -394,7 +393,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const reduceMotion = useReducedMotion();
   const [showQRScan, setShowQRScan] = useState(false);
   const returnToCodeRef = useRef(false);
-  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<ReceiveError | null>(null);
   useEffect(() => {
     if (joinError) void import('../lib/insights').then(m => m.noteInsightAction('code_error')).catch(() => {});
   }, [joinError]);
@@ -435,8 +434,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Desktop drop-to-send: files released anywhere over the idle home screen
   // stage instantly and create the room in one motion — the fastest path
   // from "I have this file" to "it's moving". No state? No dialog first.
-  const [homeDrop, setHomeDrop] = useState(false);
-  const homeDropDepth = useRef(0);
+  const homeDropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Device-name editing in the connected pair visual (tap your name to
   // rename — the other device sees the change immediately).
   const [editingName, setEditingName] = useState(false);
@@ -652,8 +650,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     }
     const t1 = setTimeout(() => {
       setStuckConnecting(true);
-      // A slow join escalates off the held form onto the island's honest copy.
-      if (formHeldJoin) setPanelMode('connecting');
+      // Discovery stays on its form; only a joined room has a handshake island.
+      if (formHeldJoin && session.roomId) setPanelMode('connecting');
     }, 15_000);
     const t2 = setTimeout(() => setLongStuckConnecting(true), 40_000);
     return () => { clearTimeout(t1); clearTimeout(t2); };
@@ -951,52 +949,33 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     // call through a ref keeps this callback dependency-clean.
   }, [session.roomId, landingInvitation.isPreview, handleSend]);
 
-  // Drop-to-send handlers live after handleSend so the dep array can reference
-  // it. The drop parks the FileList on window, then creates the room; the
-  // parked bytes are picked up on mount by ChatView (see __stHomeDropFiles).
-  useEffect(() => onDragSessionReset(() => {
-    homeDropDepth.current = 0;
-    setHomeDrop(false);
-  }), []);
-  const homeDropTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const onHomeDragEnter = useCallback((e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
-    e.preventDefault();
-    homeDropDepth.current += 1;
-    setHomeDrop(true);
-  }, []);
-  const onHomeDragOver = useCallback((e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-  }, []);
-  const onHomeDragLeave = useCallback((e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-    homeDropDepth.current = 0;
-    setHomeDrop(false);
-  }, []);
-  const onHomeDrop = useCallback((e: React.DragEvent) => {
-    if (isInternalDragActive()) return;
-    if (!e.dataTransfer?.types.some(type => ['Files', 'text/plain', 'text/uri-list'].includes(type))) return;
-    e.preventDefault();
-    homeDropDepth.current = 0;
-    setHomeDrop(false);
-    const files = e.dataTransfer?.files;
-    const text = e.dataTransfer.getData('text/plain') || e.dataTransfer.getData('text/uri-list').split(/\r?\n/).find(line => line && !line.startsWith('#')) || '';
-    if ((!files || files.length === 0) && !text.trim()) return;
-    // Park the FileList: createSession() must finish before ChatView mounts,
-    // and a synthetic event's FileList dies with it.
-    const parked: File[] = Array.from(files);
-    if (homeDropTimer.current) clearTimeout(homeDropTimer.current);
-    homeDropTimer.current = setTimeout(() => {
-      (window as Window & { __stHomeDropFiles?: File[] }).__stHomeDropFiles = parked;
-      (window as Window & { __stPendingIntentText?: string }).__stPendingIntentText = parked.length ? undefined : text;
-      void handleSend();
-    }, 0);
-  }, [handleSend]);
+  // Whole-screen drop-to-send when idle: release anywhere on the viewport.
+  // Parks the dropped files/text on window, then creates the room so ChatView
+  // picks them up on mount (see __stHomeDropFiles / __stPendingIntentText).
+  const homeDropState = useWindowDrop({
+    enabled:
+      panelMode === 'idle'
+      && !spaceSheet
+      && !nearbySheet
+      && !hopSheet
+      && !showSaved
+      && !showSettings
+      && !showMore
+      && !showQRScan
+      && !cmdOpen,
+    acceptFiles: true,
+    acceptText: true,
+    onDrop: ({ files, text }) => {
+      if (files.length === 0 && !text.trim()) return;
+      if (homeDropTimer.current) clearTimeout(homeDropTimer.current);
+      homeDropTimer.current = setTimeout(() => {
+        (window as Window & { __stHomeDropFiles?: File[] }).__stHomeDropFiles = files;
+        (window as Window & { __stPendingIntentText?: string }).__stPendingIntentText = files.length ? undefined : text;
+        void handleSend();
+      }, 0);
+    },
+  });
+  const homeDrop = homeDropState.active;
   // The nearby section's fallback ("Can't see your device? → Use another
   // way") reaches straight into the hero's Receive flow — one window-level
   // hook, set here where the state lives, so the discovery area never needs
@@ -1118,10 +1097,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       const res = await joinWithCode(code, method);
       if (thisJoin !== joinAbortRef.current) return; // user backed out mid-join; the newer flow owns the UI
       if (!res.success) {
-        // REJECTED: the capsule takes over the telling — OtpInput shakes,
-        // wipes every digit and refocuses slot 0; these words say why.
         setIsJoining(false);
-        setJoinError(res.error || t('err.codeInactive'));
+        const messageKey = errCodeToKey(res.code);
+        setJoinError({
+          text: messageKey ? t(messageKey) : res.error || t('err.generic'),
+          kind: res.code === 'INVALID_CODE' ? 'code'
+            : ['SESSION_EXPIRED', 'INVALID_SESSION', 'ROOM_NOT_FOUND'].includes(res.code ?? '') ? 'expired' : 'offline',
+        });
       } else {
         // ACCEPTED: green beat, then the existing success transition — the
         // connecting panel with the handshake — takes over. isJoining stays
@@ -1142,7 +1124,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       setIsJoining(false);
       // Same honest classification as the Send path: no more generic
       // "check your internet" for what might be a dead service.
-      setJoinError(friendlyConnectError(e).text);
+      setJoinError({ text: friendlyConnectError(e).text, kind: 'offline' });
     } finally {
       joiningRef.current = false;
     }
@@ -1875,17 +1857,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         ? 'direct'
         : undefined;
 
-  const receiveError: ReceiveError | null = joinError
-    ? {
-        text: joinError,
-        kind: /has expired|code expired|no longer valid|no longer active|too old/i.test(joinError)
-          ? 'expired'
-          : /reach|connection|internet|network|offline|timed out/i.test(joinError)
-            ? 'offline'
-            : 'code',
-      }
-    : null;
-
   const heroContent = (
     /* .st-swap stacks every panel in ONE grid cell: the outgoing and the
        incoming screen occupy the same rectangle for the length of the
@@ -1903,7 +1874,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 {/* Nearby rows portal here from the single discovery engine —
                     zero-effort first, the code card the honest fallback below.
                     Empty host reserves nothing; the card stands as it always has. */}
-                <div ref={setNearbySendHost} className="mx-auto mb-5 w-full max-w-[420px]" data-testid="send-nearby-host" />
+                <div ref={setNearbySendHost} className="mx-auto mb-5 w-full max-w-[480px] empty:hidden" data-testid="send-nearby-host" />
                 <SendScreen
                   secret={pairingSeedFor(session) ?? ''}
                   createdAt={session.createdAt}
@@ -1928,10 +1899,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           {panelMode === 'receiving' && (
             <Suspense key="receiving" fallback={<SkeletonGate min="320px"><SkeletonScreen variant="pairing" /></SkeletonGate>}>
             <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="w-full">
+                <div ref={setNearbySendHost} className="mx-auto mb-5 w-full max-w-[480px] empty:hidden" data-testid="receive-nearby-host" />
                 <ReceiveScreen
                   onComplete={handleCodeComplete}
                   isJoining={isJoining}
-                  error={receiveError}
+                  error={joinError}
                   accepted={codeAccepted}
                   onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
                 />
@@ -2064,7 +2036,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   already shows live link state, and the rail doesn't need a
                   second voice saying it. */}
               <div className="st-card overflow-hidden">
-                <StayConnectedToggle compact className="rounded-none" />
+                <Suspense fallback={null}><StayConnectedToggle compact className="rounded-none" /></Suspense>
                 <div className="h-px bg-apple-divider/50 dark:bg-white/[0.07]" aria-hidden />
                 {/* Same row template as the Stay Connected setting above it:
                     px-1, a 36 px leading slot, gap-3. The link glyph moved
@@ -2150,42 +2122,25 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       screen landing; the pane answers the drag immediately, so the user
       knows releasing HERE is the action. pointer-events-none keeps
       dragleave/drop flowing to the surface beneath. */
-  const homeDropVeil = (
-    <AnimatePresence>
-      {homeDrop && panelMode === 'idle' && (
-        <m.div
-          key="home-drop"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
-          aria-hidden
-          className="fixed inset-0 z-50 flex items-center justify-center pointer-events-none bg-apple-canvas/95 dark:bg-night-900/95"
-        >
-          <div className="flex flex-col items-center gap-3 px-10 py-8 rounded-[24px] border-2 border-dashed border-ember/50 dark:border-azure-400/50">
-            <p className="text-[17px] font-normal text-apple-ink dark:text-white">{t('drop.send')}</p>
-          </div>
-        </m.div>
-      )}
-    </AnimatePresence>
-  );
+  const homeDropVeil = homeDrop && panelMode === 'idle' ? (
+    <Suspense fallback={null}>
+      <GlobalDropOverlay
+        open
+        title={t('drop.send')}
+        subtitle={t('chat.drop.subtitle')}
+        itemCount={homeDropState.itemCount}
+      />
+    </Suspense>
+  ) : null;
 
   const leftPanel = (
     <div
-      // Drop-to-send lives on the whole idle home pane: release anywhere.
-      onDragEnter={panelMode === 'idle' ? onHomeDragEnter : undefined}
-      onDragOver={panelMode === 'idle' ? onHomeDragOver : undefined}
-      onDragLeave={panelMode === 'idle' ? onHomeDragLeave : undefined}
-      onDrop={panelMode === 'idle' ? onHomeDrop : undefined}
       className="relative isolate flex flex-col h-full overflow-hidden bg-apple-canvas dark:bg-night-900"
     >
       {ambientGlow}
       {/* Soft top ambience — a wide, low-alpha ember/violet breath that keeps
           the canvas from reading as flat, in both themes. Decorative. */}
-      {/* Drop-to-send veil — the pane answers the drag immediately, so the
-          user knows releasing HERE is the action. pointer-events-none keeps
-          dragleave/drop flowing to the pane beneath. */}
-      {homeDropVeil}
+      {/* Drop-to-send veil lives once at root so every layout branch gets it. */}
       {!isTaskScreen && headerNode}
       {taskChrome}
       {/* Hero area — the H1 lives INSIDE the hero column (restored): one
@@ -2259,7 +2214,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <span className="md:hidden w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" aria-hidden>
                 <span className={cn("block w-1.5 h-1.5 rounded-full", roomConnectionDotClass[roomHeaderState])} />
               </span>
-              <StayBadge />
+              <Suspense fallback={null}><StayBadge /></Suspense>
             </>
           ) : (
             <>
@@ -2437,15 +2392,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   /* ---------------------------------------------------------------- */
   const landingNode = (
     <div
-      onDragEnter={onHomeDragEnter}
-      onDragOver={onHomeDragOver}
-      onDragLeave={onHomeDragLeave}
-      onDrop={onHomeDrop}
       className="relative isolate flex flex-col min-h-full bg-apple-canvas dark:bg-night-900 st-landing"
     >
       {/* No page wash and no dot field. Both were decoration behind a product
           that already has a film; the paper canvas is the background. */}
-      {homeDropVeil}
       {headerNode}
       <main
         id="main-content"
@@ -2780,7 +2730,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
             <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />
@@ -2830,17 +2780,22 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             </Suspense>
           </div>
         )}
-        {pairingSeedFor(session) && <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-5" />}
+        {inviteOpen && pairingSeedFor(session) && <Suspense fallback={null}><PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-5" /></Suspense>}
       </OverlaySheet>
-      <ConfirmSheet
-        open={confirmDisconnect}
-        title={t('common.disconnect')}
-        body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : session.stayConnected ? t('end.bodyStayLeave') : t('end.body')}
-        confirmLabel={t('common.disconnect')}
-        cancelLabel={t('cancel')}
-        onConfirm={() => { setConfirmDisconnect(false); closeSession(); }}
-        onCancel={() => setConfirmDisconnect(false)}
-      />
+      {homeDropVeil}
+      {confirmDisconnect && (
+        <Suspense fallback={null}>
+          <ConfirmSheet
+            open={confirmDisconnect}
+            title={t('common.disconnect')}
+            body={session.messages.some(isActiveTransfer) ? t('end.activeBody') : session.stayConnected ? t('end.bodyStayLeave') : t('end.body')}
+            confirmLabel={t('common.disconnect')}
+            cancelLabel={t('cancel')}
+            onConfirm={() => { setConfirmDisconnect(false); closeSession(); }}
+            onCancel={() => setConfirmDisconnect(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -1,72 +1,82 @@
 # Discovery audit — Campaign 0: SEE THE TRUTH
 
-Method: browser-automated stranger drives (`scripts/verify-founder-test.mjs`) — truly fresh profiles (no localStorage, no device name, no seeded state), desktop 1280×900 and phone 390×844, capabilities located by accessible name as rendered, never by testid. Every click counted as a tap; disclosure expansion costs a tap. Measured 2026-12-16 against the vite dev build on main post-#199. Evidence screenshots in `docs/discovery/`. The gate is in CI with the ratchet baseline at `scripts/founder-test-baseline.json` — this document is the analysis behind the numbers.
+Method: browser-automated stranger drives (`scripts/verify-founder-test.mjs`) — truly fresh profiles (no `localStorage`, no device name, no seeded state, service workers blocked), desktop 1280×900 and phone 390×844, capabilities located by accessible name as rendered, never by `data-testid`. Every click counts as a tap; disclosure expansion costs a tap. Re-audited 2026-12-20 against latest `main` (post-#294) on a local Wrangler Worker + Vite dev server. Evidence screenshots in `docs/discovery/`. The gate runs in CI with the shrink-only ratchet baseline at `scripts/founder-test-baseline.json`.
 
-## The reachability matrix (stranger truth)
+## The reachability matrix (stranger truth, 2026-12-20)
 
-| Capability | Desktop | Phone | Path |
-|---|---|---|---|
-| Send (start room) | **1 tap** | **1 tap** | → Send |
-| Receive (join room) | **1 tap** | **1 tap** | ← Receive |
-| Nearby sharing | **1 tap** | **1 tap** | Nearby ↗ |
-| Saved items | **1 tap** | 2 taps | desktop: direct button; phone: disclosure → row |
-| Spaces | 2 taps | 2 taps | disclosure → Spaces row |
-| My devices (Hop) | 2 taps | 2 taps | disclosure → My devices row |
-| Quick Share receiving | 2 taps | 2 taps | disclosure → Quick Share row — CLOSED |
-| **Circles** | **UNREACHABLE** | **UNREACHABLE** | no entry exists anywhere |
+| Capability | Desktop taps | Phone taps | Home-ready / discover time | Path | Status |
+|---|---|---|---|---|---|
+| Send (start room) | **1 tap** | **1 tap** | 0.5–0.9s load → immediate | `→ Send` | PASS |
+| Receive (join room) | **1 tap** | **1 tap** | 0.5–1.1s load → immediate | `← Receive` | PASS |
+| Nearby sharing | **1 tap** | **1 tap** | 0.5–0.8s load → immediate | `Nearby ↗` | PASS |
+| Quick Share receiving | **1 tap** | **1 tap** | 0.6–0.9s load → immediate | `Quick Share — Share from Android straight here ›` | PASS (S1 closed #211) |
+| Saved items | **1 tap** | 2 taps | 0.5–0.9s load → 1–2s scan | Desktop: header `Saved items`; Phone: disclosure → `Saved items` | PASS |
+| Spaces | 2 taps | 2 taps | 0.6–1.1s load → 2–4s scan | Disclosure → `Spaces` row | PASS |
+| My devices (Hop) | 2 taps | 2 taps | 0.6–0.8s load → 2–4s scan | Disclosure → `My devices` row | PASS |
+| Settings | 2 taps | 2 taps | 0.6–0.8s load → 2–4s scan | Disclosure → `Settings` row | PASS (S7 closed 2026-12-20) |
+| **Share target (OS share sheet)** | **UNREACHABLE** | **UNREACHABLE** | 0 taps on `#share=` arrival; ∞ from cold home | No home/settings entry to set up PWA/iOS share sheet | GAP (S8) |
+| **Dead-room recovery** | **UNREACHABLE** | **UNREACHABLE** | 3.0s load → silent drop to home | `/s/dead00#invalid` silently shows cold home with no alert | GAP (S9) |
+| **Circles** | **UNREACHABLE** | **UNREACHABLE** | ∞ | No entry exists anywhere (`src/lib/circle/` is plumbing only) | GAP (S2) |
 
-Finish line §1.3 requires every capability in ≤2 taps. Six of eight pass today; two have no path at all.
+Finish line §1.3 requires every capability in ≤2 taps. Eight of eleven pass today; three (`share-target`, `recovery`, `circles`) remain honestly gated as known gaps in `scripts/founder-test-baseline.json`.
 
 ## Findings, severe first
 
-### S1 — Quick Share receiving is invisible (severe, conceptual) — CLOSED 2026-12-16
+### S1 — Quick Share receiving was invisible (severe, conceptual) — CLOSED 2026-12-16 (#211)
 
-Resolution: the capability surface already existed (the bridge card inside the Receive flow) but nothing led a stranger to it. Now a first-class row in the home tools disclosure opens the Quick Share panel with the full honest onboarding — 2 taps on both viewports, gate-confirmed, baseline tightened in the same PR. Original finding kept below as the record of the gap.
+Quick Share receiving moved from unreachable to **1 tap on both viewports** via the Nearby card's waiting-state row ("Quick Share — Share from Android straight here ›"), opening `QuickShareSheet` (`docs/discovery/desktop-quickshare-sheet.png`, `docs/discovery/phone-quickshare-sheet.png`).
 
-The product HAS Quick Share receiving — `QuickShareIncoming` mounts in the app shell and surfaces incoming shares ambiently. But nowhere can a stranger discover that this capability exists: no entry point, no settings surface, no mention on home. If a stranger's goal is "receive from Android's native share sheet," the product gives them nothing to find, verify, or control. The capability works only as a surprise.
+### S2 — "Circles" does not exist as a user-facing concept (severe, definitional) — OPEN
 
-This is worse than absence: a feature the user can't discover doesn't exist for them. Campaign 2's job: decide the honest surface — a Nearby-sheet section ("Receive from Quick Share"), a settings entry, or ambient-only with a first-arrival teaching moment — and make the founder-test row green.
+The circle cryptography (`src/lib/circle/` — pairing, seal, inbox, outbox, items, push, pqc) is a complete trusted-circle fabric, and Hop ("My devices") exposes the pairing half in 2 taps. However, no surface names Circles, no entry reaches a circle inbox/outbox, and no copy explains trusted-circle zero-tap receiving. Scoped in `docs/rauchg-principles-audit.md` and Campaign 4.4; honestly remains `unreachable` in the Founder Test baseline.
 
-### S2 — "Circles" does not exist as a user-facing concept (severe, definitional)
+### S7 — Settings was hidden inside an unlabeled disclosure on Home (moderate, fixable) — CLOSED 2026-12-20
 
-The circle cryptography (ZK-paired multi-device identity) exists as the substrate of Hop, but no surface names it, no entry reaches it, and no copy explains the trusted-circle idea. The master program lists Circles as a first-class capability — today it is invisible plumbing. Campaign 4.4 (trusted-circle zero friction) will build the real surface; until then this row honestly fails.
+Before this audit, `HomeTools` rendered four rows when expanded (`My devices`, `Saved items`, `Spaces`, `Settings` — see `docs/discovery/desktop-tools-expanded.png`), but the collapsed disclosure label read only `My devices · Saved items · Spaces`. A fresh stranger looking for Settings on desktop or phone home saw zero mention of Settings anywhere above the fold (`phone-settings-sheet.png` was reachable only by guessing to expand the disclosure).
 
-### S3 — The three-in-one disclosure label (moderate)
+**Fix shipped in this PR:** added `Settings` to the `HomeTools` disclosure label (`My devices · Saved items · Spaces · Settings`) and pinned `desktop/settings` and `phone/settings` at 2 taps in `scripts/verify-founder-test.mjs` and `scripts/founder-test-baseline.json` (red-proven before the edit: both viewports failed `NOT reachable`; green after at 2 taps).
 
-Spaces, Hop, and Saved share one collapsed disclosure whose label is the concatenation "My devices · Saved items · Spaces". Findings from the drives:
+### S8 — Share target setup is undiscoverable from cold home (moderate) — OPEN
 
-- The label telegraphs contents honestly (good — this is why 2-tap discovery works at all).
-- But it is visually one quiet row under two large primary buttons — the chevron is the only affordance. On the phone screenshot it reads as metadata, not as a menu.
-- The grouping is incoherent as a concept: a device-linking system, a personal library, and a collaboration feature share a row only because they're all "secondary." A stranger looking for "leave a file for later" must parse three unrelated words and guess.
+Arriving via a fragment share (`/#share=hello%20from%20share%20sheet`) works cleanly in ~2.9s and lands directly in `send-screen` with the content staged (0 taps). However, from a fresh cold home screen on desktop or phone, there is **no discoverable entry** teaching a stranger how to add ShareTexts to the Android PWA share sheet or iOS Shortcuts (`IosShareActivation` only triggers 6 seconds after a completed transfer on iOS, and Settings has no "Add to Share Sheet" row). Pinned as a known gap in `verify-founder-test.mjs` (`share-target`).
 
-### S4 — Nearby card: prominent but cryptic (moderate)
+### S9 — Dead/expired room links silently fall back to cold home (moderate) — OPEN
 
-The Nearby card is the third most prominent element on home (good for a core capability) but its content is insider vocabulary: "Visible for 9:57 · Looking for nearby devices…" — a stranger doesn't know what they're visible *as*, to whom, or why there's a countdown. The countdown creates urgency without explaining consequence (what happens at 0:00?). "Open ShareTexts on your other device" is the right instruction — it should lead.
+Navigating to an expired or invalid room link (`/s/dead00#invalid`) on both desktop and phone (`docs/discovery/desktop-recovery-dead-room.png`, `docs/discovery/phone-recovery-dead-room.png`) settles in ~3.0s directly onto the cold home screen with **zero explanation** that the link expired or failed, and no one-tap "Start a new room" recovery prompt. A stranger who clicked a shared link thinks the site ignored their link. Pinned as a known gap in `verify-founder-test.mjs` (`recovery`).
 
-### S5 — Phone home is otherwise strong (positive)
+### S10 — Intermittent desktop Receive hijacked by preview-room race (moderate) — OPEN
 
-The cold phone home (`docs/discovery/phone-home-cold.png`) is close to the vision: hero line states the outcome in plain words, Send/Receive are unmissable and visually primary, no account wall, no instructions needed for the core loop. The ordering is correct: pairing-first, tools second, marketing film below.
+When a desktop stranger (`1280×900`) pauses ~1.5–2s on home before clicking `← Receive`, `useLandingInvitation`'s 1500ms preview-room registration can intermittently race with `handleReceive`'s `cancel()`, causing the cancelled preview room's `createSession` ack to settle after cancellation and bounce the user onto `SendScreen`. Noted for the Send/Receive & Room UX slice (`docs/campaigns-0-9-gap-audit.md` Slice C) so it can be fixed with a dedicated regression test.
 
-### S6 — Desktop home exposes Saved directly but buries it on phone (minor)
+### S3 — The four-in-one disclosure label (moderate) — OPEN
 
-Desktop renders a standalone "Saved items" button in the header nav; phone requires disclosure → row (2 taps). Asymmetric but within budget. Noted because Saved is the only personal-persistence feature and returning users will look for it on phones.
+`My devices · Saved items · Spaces · Settings` groups four distinct jobs into one quiet collapsed row under two large primary buttons (`docs/discovery/desktop-home-cold.png`, `docs/discovery/phone-home-cold.png`). While telegraphing every label makes 2-tap discovery pass, a stranger looking to "leave a file for later" still has to parse unrelated nouns. Campaign 2's unified surface should surface Spaces and Hop contextually rather than relying on one catch-all disclosure.
 
-### Self-contamination artifact (environment note, not a product defect)
+### S4 — Nearby card copy & countdown (moderate) — OPEN
 
-Early harness runs were poisoned by the nearby discovery network: every harness page advertises presence, so later strangers saw phantom devices ("Connect to Linux PC") covering the canonical home. Fixed in the harness (contexts close immediately after each drive). Documented here because it revealed real behavior: when devices are present, the nearby surface interrupts home completely — correct AirDrop semantics, but it means the "cold home" experience only exists when nothing is discovered. Worth a deliberate design decision about what interrupts what.
+The Nearby card leads with "Open ShareTexts on your other device." (improved since #199), but still shows a bare countdown at the bottom: "Visible on this network for 9:58 · Looking for nearby devices…" without explaining what happens at 0:00 or what device name other devices will see.
+
+### S5 — Cold home visual hierarchy (positive + one note)
+
+Cold phone and desktop home (`docs/discovery/phone-home-cold.png`, `docs/discovery/desktop-home-cold.png`) load home-ready in 512–1124ms with Send and Receive immediately above the fold, no account wall, and no instructions needed for the core loop. Note: both `→ Send` and `← Receive` currently carry identical solid orange weight, and the desktop hero QR code sits beside them without an obvious expand affordance — both are queued in the landing polish slice.
+
+### S6 — Desktop exposes Saved directly; phone nests it (minor)
+
+Desktop header nav renders a standalone `Saved items` button (1 tap); phone places it inside the disclosure (2 taps). Within the 2-tap budget, noted for returning mobile users.
 
 ## Seconds-to-discover
 
-Harness drives are machine-paced, not human-paced; the honest translation: every reachable capability's entry is visible within the first viewport within ~700ms of load (measured home-ready 540-850ms across 16 drives), so discovery time is bounded by reading, not loading. The unreadable-at-a-glance costs are the disclosure label (S3) and the nearby card copy (S4) — both measured qualitatively above.
+Across 22 fresh-profile drives (11 capabilities × 2 viewports), home-ready measured **512–1124ms** (median ~680ms) on local dev. Every reachable capability's entry is visible in the first viewport immediately after load; discovery time for a human stranger is bounded by scanning the hero (~1–2s for 1-tap primary actions, ~2–4s to read and expand the secondary disclosure). Unreachable capabilities (`share-target`, `recovery`, `circles`) are honestly ∞ until surfaced.
 
 ## What the gate now pins
 
-`verify-founder-test` fails CI if any currently-reachable capability becomes less reachable (more taps or unreachable). The two unreachable capabilities are recorded in the baseline as gaps — turning either green requires the product work AND the baseline tightening in the same PR, which is exactly the shrink-only ratchet discipline. The gate was red-proven per §2.2: evidence in the PR that introduced it.
+`scripts/verify-founder-test.mjs` runs in CI across both desktop (1280×900) and phone (390×844) for all 11 capabilities (22 drives + zero page-error assertion). Any regression in tap count or reachability fails CI; the 3 known gaps (`share-target`, `recovery`, `circles`) are pinned in `scripts/founder-test-baseline.json` so closing each one tightens the baseline in the same PR.
 
-## S1 CLOSED — 2026-12-16 (#211)
+## Evidence screenshots (`docs/discovery/`)
 
-Quick Share receiving: unreachable → **1 tap both viewports**. The row lives in the nearby card's waiting-state dead space ("Quick Share — Share from Android straight here ›"), opening the honest onboarding panel (QuickShareBridgeCard in an OverlaySheet with focus return). Also reachable via the tools capsule row. Geometry cost: zero — content compressed inside the card's existing 179px floor, verify-first-paint 0.000px at every breakpoint. Founder-test verification 16/16 green post-refactor.
-
-## S2 SCOPED — 2026-12-16
-
-Circles: the plumbing is a complete trusted-circle fabric (pairing/seal/inbox/outbox/items/push/pqc in `src/lib/circle/`). Hop exposes the pairing half (2 taps). The inbox/outbox sharing surface is a product-design program — scoped in `docs/rauchg-principles-audit.md`, not half-shipped.
+- `desktop-home-cold.png`, `phone-home-cold.png` — fresh unseeded home screens
+- `desktop-tools-expanded.png`, `phone-tools-expanded.png` — expanded `HomeTools` disclosure
+- `desktop-spaces-sheet.png`, `phone-spaces-sheet.png` — Spaces arrival (2 taps)
+- `desktop-settings-sheet.png`, `phone-settings-sheet.png` — Settings arrival (2 taps)
+- `desktop-quickshare-sheet.png`, `phone-quickshare-sheet.png` — Quick Share arrival (1 tap)
+- `desktop-recovery-dead-room.png`, `phone-recovery-dead-room.png` — `/s/dead00#invalid` silent fallback to cold home

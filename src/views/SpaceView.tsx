@@ -17,8 +17,8 @@ import { PullToRefresh } from '../components/PullToRefresh';
 import { AnimatePresence, m } from 'motion/react';
 import { MotionSurface } from '../components/ui/MotionSurface';
 import {
-  ArrowUp, ChevronDown, Clock, Copy, Download, File as FileIcon, FileText, MoreHorizontal,
-  Image as ImageIcon, Link2, QrCode, Share2, Trash2, UploadCloud,
+  ArrowUp, ChevronDown, Clock, Copy, FileText, Link2, MoreHorizontal,
+  QrCode, Share2, UploadCloud,
   XCircle,
 } from 'lucide-react';
 import { AlloSymbol } from '../components/AlloSymbol';
@@ -38,14 +38,13 @@ import { TriLineGlyph } from '../components/TriLineGlyph';
 import { ShareMenu } from '../components/ShareMenu';
 import { canSystemShare, trySystemShare } from '../lib/systemShare';
 import { ConfirmSheet } from '../components/ConfirmSheet';
-import { DraggableImage } from '../components/DraggableImage';
-import { isInternalDragActive, onDragSessionReset, startFileDragOut, startTextDragOut } from '../lib/dragOut';
-import { revokeTrackedObjectUrl } from '../lib/objectUrlBlobs';
+import { useWindowDrop } from '../lib/useWindowDrop';
+import { GlobalDropOverlay } from '../components/GlobalDropOverlay';
 import { useSpaceClient, type LocalUpload } from '../lib/space/useSpaceClient';
 import type { CSSProperties } from 'react';
 import { SkeletonScreen, SkeletonGate } from '../components/SkeletonScreen';
 import { productEvent } from '../lib/telemetry';
-import { spaceShareLink, localCreds, localCode, isV2Creds, joinSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
+import { spaceShareLink, localCreds, localCode, isV2Creds, joinSpace, joinByCode, checkCode, createSpace, parseSpaceShare, SpaceApiError } from '../lib/space/api';
 import { normalizeSpaceCode, formatSpaceCode, isValidSpaceCode, generateSpaceCode, CODE_LENGTH } from '../lib/space/spaceCode';
 import type { SpaceItem } from '../lib/space/types';
 import { closingWhen, remainingShort, urgencyTier } from '../lib/space/time';
@@ -53,6 +52,7 @@ import { isRunningOut } from '../lib/space/lifetime';
 import { reminderSupport, requestReminderPermission, enableReminder } from '../lib/space/reminders';
 import { SPACE_DURATIONS } from '../lib/space/constants';
 import { SpaceEmptyState, Countdown, HoldToClose, fmtSize } from './space/smallAtoms';
+import { SpaceItemCard as ItemCard } from './space/SpaceItemCard';
 
 
 
@@ -64,209 +64,6 @@ function isUrlLike(s: string): boolean {
 }
 
 // ── small atoms ───────────────────────────────────────────────────────────
-
-
-const PREVIEWABLE = /^(image\/(png|jpeg|gif|webp|avif|heic|heif|bmp))$/i;
-
-function ItemCard({
-  item, spaceId, mine, canRemove, onCopy, onDownload, onRemove,
-}: {
-  item: SpaceItem;
-  spaceId: string;
-  mine: boolean;
-  canRemove: boolean;
-  onCopy(item: SpaceItem): void;
-  onDownload(item: SpaceItem): void;
-  onRemove(item: SpaceItem): void;
-}) {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const [actionsOpen, setActionsOpen] = useState(false);
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const isImage = item.kind === 'file' && PREVIEWABLE.test(item.mime);
-  // 'loading' → shimmer in the preview slot; 'failed' → no preview block at
-  // all (§21 — a failed preview is NOT an error, the file row still works).
-  const [preview, setPreview] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [src, setSrc] = useState<string | null>(null);
-  const [downloadedSrc, setDownloadedSrc] = useState<string | null>(null);
-  const mountedRef = useRef(true);
-  const suppressImageClickRef = useRef(false);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  // Previews load lazily and only for safe image types, via the same
-  // authorized fetch downloads use — the blob URL never touches our origin
-  // as an executable-content URL (§19).
-  useEffect(() => {
-    if (!isImage) return;
-    let dead = false;
-    let url: string | null = null;
-    import('../lib/space/api')
-      .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
-      .then((blobUrl) => {
-        if (dead) { revokeTrackedObjectUrl(blobUrl); return; }
-        url = blobUrl;
-        setSrc(blobUrl);
-        setPreview('ready');
-      })
-      .catch(() => { if (!dead) setPreview('failed'); });
-    return () => { dead = true; if (url) revokeTrackedObjectUrl(url); };
-    // item.id/mime/size are stable per item; re-fetch only on those.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isImage, spaceId, item.id]);
-
-  useEffect(() => () => {
-    if (downloadedSrc) revokeTrackedObjectUrl(downloadedSrc);
-  }, [downloadedSrc]);
-
-  const fileDragUrl = src || downloadedSrc;
-  const triggerLocalDownload = (url: string) => {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = item.name || 'file';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
-  const handleDownloadClick = () => {
-    if (fileDragUrl) {
-      triggerLocalDownload(fileDragUrl);
-      return;
-    }
-    if (item.kind === 'file' && !isImage) {
-      import('../lib/space/api')
-        .then(({ fetchItemBlobUrl }) => fetchItemBlobUrl(spaceId, item))
-        .then((blobUrl) => {
-          triggerLocalDownload(blobUrl);
-          if (!mountedRef.current) {
-            window.setTimeout(() => revokeTrackedObjectUrl(blobUrl), 120_000);
-            return;
-          }
-          setDownloadedSrc((prev) => { if (prev) revokeTrackedObjectUrl(prev); return blobUrl; });
-        })
-        .catch(() => { onDownload(item); });
-      return;
-    }
-    onDownload(item);
-  };
-
-  return (
-    <div
-      className="st-space-item relative st-card overflow-hidden"
-      data-testid="space-item"
-      data-kind={item.kind}
-      data-actions-open={actionsOpen || undefined}
-      onTouchStart={e => { const p = e.touches[0]; touchStart.current = p ? { x: p.clientX, y: p.clientY } : null; }}
-      onTouchEnd={e => { const p = e.changedTouches[0], start = touchStart.current; if (p && start && Math.abs(p.clientX - start.x) > 48 && Math.abs(p.clientY - start.y) < 24) setActionsOpen(true); touchStart.current = null; }}
-      onTouchCancel={() => { touchStart.current = null; }}
-    >
-      {isImage && preview !== 'failed' && (
-        <button
-          type="button"
-          className="block w-full cursor-zoom-in bg-apple-parchment/60 dark:bg-white/[0.04]"
-          onClick={() => { if (src && !suppressImageClickRef.current) window.open(src, '_blank', 'noopener'); }}
-          aria-label={item.name || t('space.download')}
-          disabled={!src}
-        >
-          {preview === 'ready' && src ? (
-            <DraggableImage
-              src={src}
-              name={item.name || 'image'}
-              mimeType={item.mime}
-              className="w-full max-h-72 object-cover st-img-edge cursor-grab active:cursor-grabbing"
-              onDragStart={() => { suppressImageClickRef.current = true; }}
-              onDragEnd={() => { window.setTimeout(() => { suppressImageClickRef.current = false; }, 0); }}
-            />
-          ) : (
-            <span className="relative flex items-center justify-center h-44 overflow-hidden">
-              <span className="st-skeleton w-full h-full absolute inset-0" aria-hidden />
-              <ImageIcon className="w-6 h-6 text-apple-ink-muted dark:text-white/25 relative" aria-hidden />
-            </span>
-          )}
-        </button>
-      )}
-      <div className="p-3.5">
-        {item.kind === 'text' && (
-          <p
-            onDragStart={(e) => { startTextDragOut(e, { text: item.text }); }}
-            className="st-body text-apple-ink dark:text-white/90 whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
-          >{item.text}</p>
-        )}
-        {item.kind === 'link' && (
-          <a
-            href={item.text}
-            target="_blank"
-            rel="noreferrer noopener"
-            draggable
-            onDragStart={(e) => { startTextDragOut(e, { text: item.text, url: item.text }); }}
-            className="flex items-center gap-2 text-[16px] font-medium text-azure-600 dark:text-azure-400 hover:underline break-all"
-          >
-            <Link2 className="w-4 h-4 shrink-0" />
-            {item.text}
-          </a>
-        )}
-        {item.kind === 'file' && (
-          <div
-            draggable={Boolean(fileDragUrl)}
-            onDragStart={(e) => {
-              if (!fileDragUrl) return;
-              startFileDragOut(e, { url: fileDragUrl, name: item.name || 'file', mimeType: item.mime });
-            }}
-            className={fileDragUrl ? 'flex items-center gap-3 cursor-grab active:cursor-grabbing' : 'flex items-center gap-3'}
-          >
-            <span className="st-glyph shrink-0 w-10 h-10">
-              {isImage && preview !== 'failed'
-                ? <ImageIcon className="w-5 h-5" />
-                : <FileIcon className="w-5 h-5" />}
-            </span>
-            <span className="min-w-0">
-              <span className="st-label block text-[16px] text-apple-ink dark:text-white/90 truncate">{item.name || 'file'}</span>
-              <span className="st-meta block text-apple-ink-muted dark:text-white/65">{fmtSize(item.size)}{PREVIEWABLE.test(item.mime) ? '' : ` · ${t('space.downloadOnly')}`}</span>
-            </span>
-          </div>
-        )}
-        <div className="mt-2.5 flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 text-[12px] text-apple-ink-muted dark:text-white/65">
-          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{mine ? t('space.addedByYou') : t('space.addedBy', { name: item.addedByName })}</span>
-          <button type="button" className="st-space-item-more flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full hover:bg-black/[0.05] dark:hover:bg-white/[0.08]" aria-label={t('nav.more')} aria-expanded={actionsOpen} onClick={() => setActionsOpen(v => !v)}>
-            <MoreHorizontal className="h-4 w-4" aria-hidden />
-          </button>
-          <div className="st-space-item-actions flex items-center gap-1">
-          {(item.kind === 'text' || item.kind === 'link') && (
-            <button
-              className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 min-h-[44px] min-w-[44px] font-medium hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
-              onClick={() => { onCopy(item); setCopied(true); setTimeout(() => setCopied(false), 1600); }}
-            >
-              {copied ? <AlloSymbol name="check" size={14} className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? t('space.copied') : t('space.copy')}
-            </button>
-          )}
-          {item.kind === 'file' && (
-            <button
-              className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 min-h-[44px] min-w-[44px] font-medium hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
-              onClick={handleDownloadClick}
-            >
-              <Download className="w-3.5 h-3.5" />
-              {t('space.download')}
-            </button>
-          )}
-          {canRemove && (
-            <button
-              className="inline-flex items-center justify-center gap-1 rounded-full px-2.5 py-1 min-h-[44px] min-w-[44px] font-medium text-red-600/80 dark:text-red-400/80 hover:bg-red-500/[0.08] transition-colors"
-              onClick={() => onRemove(item)}
-              aria-label={t('space.remove')}
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 type TFunc = (k: MsgKey, p?: Record<string, string | number>) => string;
 
@@ -435,14 +232,13 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
     if (!code) { setCodeState('idle'); return; }
     if (!isValidSpaceCode(code)) { setCodeState('invalid'); return; }
     setCodeState('checking');
-    let dead = false;
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      import('../lib/space/api')
-        .then(({ checkCode }) => checkCode(code))
-        .then(out => { if (!dead) setCodeState(out.available ? 'available' : 'taken'); })
-        .catch(() => { if (!dead) setCodeState('idle'); }); // network shy — let create() decide
+      checkCode(code, controller.signal)
+        .then(out => { if (!controller.signal.aborted) setCodeState(out.available ? 'available' : 'taken'); })
+        .catch(() => { if (!controller.signal.aborted) setCodeState('idle'); }); // network shy — let create() decide
     }, 350);
-    return () => { dead = true; clearTimeout(timer); };
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [code, open]);
 
   const generateCode = () => { setCode(generateSpaceCode()); setError(null); setCodeState('checking'); };
@@ -457,7 +253,6 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
     setBusy(true); setError(null);
     const reminderPermission = remind && support === 'supported' ? requestReminderPermission() : Promise.resolve(false);
     try {
-      const { createSpace } = await import('../lib/space/api');
       const out = await createSpace({ name: name.trim() || t('space.defaultName'), durationMs: duration, code: code || undefined });
       productEvent('product.space_created');
       if (remind && support === 'supported') {
@@ -683,7 +478,6 @@ export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { 
     setError(null);
     try {
       if (isValidSpaceCode(normalizeSpaceCode(raw))) {
-        const { joinByCode } = await import('../lib/space/api');
         const out = await joinByCode(raw);
         // Same in-place handoff as create: the URL becomes the deep link and
         // the router switches to the space surface in the same commit — no
@@ -712,7 +506,7 @@ export function SpaceJoinSheet({ open, onClose, initialCode, returnFocusTo }: { 
       if (e instanceof SpaceApiError && e.status === 404) setError(t('space.joinNotFound'));
       else if (e instanceof SpaceApiError && e.status === 429) setError(t('space.joinRate'));
       else if (e instanceof SpaceApiError && e.closed) setError(t('space.joinClosed'));
-      else setError((e as Error)?.message || t('space.errGeneric'));
+      else setError(e instanceof SpaceApiError && e.status === 428 ? t('space.errGeneric') : (e as Error)?.message || t('space.errGeneric'));
       // Recovery in one gesture: the failed code text gets selected, so the
       // next keystroke replaces it — the message says what to check.
       inputRef.current?.focus();
@@ -915,8 +709,21 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   const [actionsOpen, setActionsOpen] = useState(false);
   const [closeConfirm, setCloseConfirm] = useState(false);
   const [removeId, setRemoveId] = useState<string | null>(null);
-  const [dragOver, setDragOver] = useState(false);
-  useEffect(() => onDragSessionReset(() => setDragOver(false)), []);
+  const spaceDrop = useWindowDrop({
+    enabled: true,
+    acceptFiles: FEATURE_SPACE_FILES,
+    acceptText: true,
+    onDrop: ({ files, text }) => {
+      if (files.length > 0 && FEATURE_SPACE_FILES) {
+        for (const f of files) client.startUpload(f);
+        return;
+      }
+      const dropped = text.trim();
+      if (!dropped) return;
+      setComposer(prev => (prev ? `${prev}${/\s$/.test(prev) ? '' : '\n'}${dropped}` : dropped));
+      requestAnimationFrame(() => composerRef.current?.focus());
+    },
+  });
   const [composer, setComposer] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -1062,32 +869,6 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
   return (
     <div
       className="st-space min-h-dvh bg-apple-canvas dark:bg-night-900 font-sans flex flex-col"
-      onDragEnter={e => {
-        if (isInternalDragActive()) return;
-        if (canUploadFiles && e.dataTransfer.types.includes('Files')) {
-          e.preventDefault();
-          setDragOver(true);
-        }
-      }}
-      onDragOver={e => {
-        if (isInternalDragActive()) return;
-        if (canUploadFiles && e.dataTransfer.types.includes('Files')) {
-          e.preventDefault();
-          setDragOver(true);
-        }
-      }}
-      onDragLeave={e => {
-        if (isInternalDragActive()) return;
-        if (e.currentTarget.contains(e.relatedTarget as Node)) return;
-        setDragOver(false);
-      }}
-      onDrop={e => {
-        if (isInternalDragActive()) return;
-        if (!canUploadFiles || !e.dataTransfer.types.includes('Files')) return;
-        e.preventDefault();
-        setDragOver(false);
-        for (const f of e.dataTransfer.files) client.startUpload(f);
-      }}
     >
       {/* ── header ── */}
       <header className="shrink-0 sticky top-0 z-40 bg-apple-canvas dark:bg-night-900 border-b border-apple-divider/60 dark:border-white/[0.06]">
@@ -1326,15 +1107,13 @@ export function SpaceView({ spaceId, token }: { spaceId: string; token: string }
         </div>
       </footer>
 
-      {/* drop overlay */}
-      {dragOver && canUploadFiles && (
-        <div className="fixed inset-0 z-[70] pointer-events-none flex items-center justify-center">
-          <div className="absolute inset-0 bg-azure-600/[0.06] dark:bg-azure-400/[0.08] border-2 border-dashed border-azure-500/50 rounded-none" />
-          <span className="relative rounded-full bg-white dark:bg-surface-dark shadow-lg px-5 py-2.5 text-[16px] font-medium text-apple-ink dark:text-white">
-            {t('space.dropToAdd')}
-          </span>
-        </div>
-      )}
+      {/* whole-screen drop overlay */}
+      <GlobalDropOverlay
+        open={spaceDrop.active}
+        title={t('space.dropToAdd')}
+        subtitle={t('chat.drop.subtitle')}
+        itemCount={spaceDrop.itemCount}
+      />
 
       <ShareSheet open={shareOpen} spaceId={spaceId} token={localToken} code={spaceCode} onClose={() => setShareOpen(false)} />
       <OverlaySheet open={actionsOpen} onClose={() => setActionsOpen(false)} label={t('nav.more')} testId="space-actions-sheet" maxWidth={380}>

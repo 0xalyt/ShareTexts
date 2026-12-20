@@ -112,6 +112,16 @@ function graceMs(env: Env): number {
 /** How long an empty Stay Connected room survives with both devices gone
  *  (matches the server-side stay-registry prune: 30 idle days). */
 const STAY_EMPTY_MS = 30 * 24 * 60 * 60 * 1000;
+const PENDING_UNREGISTER_KEY = 'pendingUnregister';
+const UNREGISTER_RETRY_MS = 5_000;
+const UNREGISTER_MAX_ATTEMPTS = 6;
+
+interface PendingRegistryUnregister {
+  roomId: string;
+  secret: string;
+  createdAt: number;
+  attempts: number;
+}
 
 /** Explicit room lifecycle. No scattered booleans. */
 export type RoomPhase =
@@ -562,6 +572,7 @@ async function reportPresence(env: Env, roomId: string, count: number) {
 
 export class Room extends DurableObject<Env> {
   private room: RoomState | null = null;
+  private registryLock: Promise<void> = Promise.resolve();
   /** Lazily-loaded connection records (cid → meta); survives per-wake via storage. */
   private conns: Map<string, ConnMeta> | null = null;
   /** The room id from the connection URL — the DO is keyed by it. */
@@ -717,14 +728,13 @@ export class Room extends DurableObject<Env> {
   }
 
   /** The participant seat explicitly bound to this exact WebSocket. */
-  private participantOfSocket(ws: WebSocket): Participant | null {
+  private participantOfSocket(ws: WebSocket, room: RoomState | null = this.room): Participant | null {
     const cid = this.cidOf(ws);
     if (!cid) return null;
     const att = this.readAttachment(ws);
     if (!att?.pid) return null;
-    const r = this.room;
-    if (!r) return null;
-    return r.participants.find((p) => p.cid === cid && p.pid === att.pid) ?? null;
+    if (!room) return null;
+    return room.participants.find((p) => p.cid === cid && p.pid === att.pid) ?? null;
   }
 
   /** Resolve a signaling target: a pid (current wire), a cid (legacy echo),
@@ -912,34 +922,95 @@ export class Room extends DurableObject<Env> {
     if (!alarm || alarm > r.expiresAt) await this.ctx.storage.setAlarm(r.expiresAt);
   }
 
+  private isTerminal(r: RoomState | null): boolean {
+    return !r || r.state === 'CLOSING' || r.state === 'EXPIRED' || r.state === 'CLOSED';
+  }
+
+  private async withRegistryLock<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = this.registryLock;
+    let release!: () => void;
+    this.registryLock = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+
   private async registerInRegistry(r: RoomState) {
     // The registry is what makes the pairing code and the /s/<short> link
     // resolve. A swallowed failure here manufactures the worst user-facing
     // bug class: a room that exists but can never be joined. The status is
     // checked (a 500 is not success), and one retry absorbs the common case —
     // a cold registry DO waking up behind the room's creation.
-    const stub = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-' + dayKey(r.createdAt)));
-    const body = JSON.stringify({ roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, expiresAt: r.expiresAt, ...(r.credentialV === ROOM_CREDENTIAL_V2 ? { credentialV: 2 } : {}) });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await stub.fetch(
-          new Request('https://internal/register', { method: 'POST', body })
-        );
-        if (res.ok) return;
-        log('registry register rejected', r.roomId.slice(0, 8), res.status);
-      } catch {
-        log('registry register failed', r.roomId.slice(0, 8));
+    await this.withRegistryLock(async () => {
+      if (this.room !== r || this.isTerminal(r)) return;
+      const stub = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-' + dayKey(r.createdAt)));
+      const body = JSON.stringify({ roomId: r.roomId, secret: r.secret, createdAt: r.codeAnchor, expiresAt: r.expiresAt, ...(r.credentialV === ROOM_CREDENTIAL_V2 ? { credentialV: 2 } : {}) });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        if (this.room !== r || this.isTerminal(r)) return;
+        try {
+          const res = await stub.fetch(
+            new Request('https://internal/register', { method: 'POST', body })
+          );
+          if (res.ok) return;
+          log('registry register rejected', r.roomId.slice(0, 8), res.status);
+        } catch {
+          log('registry register failed', r.roomId.slice(0, 8));
+        }
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
       }
-      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
-    }
+    });
+  }
+
+  private async unregisterFromRegistry(roomId: string, secret: string, createdAt: number): Promise<boolean> {
+    return this.withRegistryLock(async () => {
+      const stub = this.env.REGISTRY.get(this.env.REGISTRY.idFromName('registry-' + dayKey(createdAt)));
+      const body = JSON.stringify({ roomId, secret });
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await stub.fetch(
+            new Request('https://internal/unregister', { method: 'POST', body })
+          );
+          if (res.ok) return true;
+          log('registry unregister rejected', roomId.slice(0, 8), res.status);
+        } catch {
+          log('registry unregister failed', roomId.slice(0, 8));
+        }
+        if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      return false;
+    });
+  }
+
+  private async schedulePendingUnregister(roomId: string, secret: string, createdAt: number, attempts: number): Promise<void> {
+    await this.ctx.storage.put(PENDING_UNREGISTER_KEY, {
+      roomId,
+      secret,
+      createdAt,
+      attempts,
+    } satisfies PendingRegistryUnregister);
+    await this.ctx.storage.setAlarm(Date.now() + UNREGISTER_RETRY_MS);
   }
 
   private async destroyRoom(reason: 'manual_close' | 'idle_timeout') {
     const r = this.room;
+    let unregistered = true;
     if (r) {
+      // Mark terminal, persist the revocation backstop, and delete room state
+      // before awaiting Registry revocation so concurrent refresh_code /
+      // resume_room calls cannot resurrect the room and an isolate restart
+      // mid-close still retries /unregister from the armed alarm.
       r.state = reason === 'idle_timeout' ? 'EXPIRED' : 'CLOSING';
+      this.room = null;
+      await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+      await this.ctx.storage.delete('room');
       log('room terminal', r.roomId.slice(0, 8), r.state);
       await this.metric('rooms.closed:' + reason);
+      // Revoke the room's Registry credentials before signaling room_closed so
+      // /resolve-short and 6-digit /lookup fail immediately once closed.
+      unregistered = await this.unregisterFromRegistry(r.roomId, r.secret, r.createdAt);
       // The room is gone — zero its presence so the live counter can't hold
       // a stale positive for a destroyed room (webSocketClose may race this).
       await reportPresence(this.env, r.roomId, 0);
@@ -947,12 +1018,17 @@ export class Room extends DurableObject<Env> {
     await this.flushMetrics();
     // room_closed goes to every live seated socket, then all sockets close.
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState === 1 && this.participantOfSocket(ws)) {
+      if (ws.readyState === 1 && this.participantOfSocket(ws, r)) {
         try { ws.send(JSON.stringify({ type: 'event', event: 'room_closed', payload: { reason } })); } catch { /* noop */ }
       }
       try { ws.close(1000, 'room_closed'); } catch { /* noop */ }
     }
     await this.ctx.storage.deleteAll();
+    if (r && !unregistered) {
+      await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+    } else {
+      await this.ctx.storage.deleteAlarm();
+    }
     this.room = null;
   }
 
@@ -1145,6 +1221,20 @@ export class Room extends DurableObject<Env> {
     await this.flushMetrics();
     const r = await this.loadRoom();
     if (!r) {
+      const pending = await this.ctx.storage.get<PendingRegistryUnregister>(PENDING_UNREGISTER_KEY);
+      if (
+        pending
+        && typeof pending.roomId === 'string'
+        && typeof pending.secret === 'string'
+        && typeof pending.createdAt === 'number'
+      ) {
+        const unregistered = await this.unregisterFromRegistry(pending.roomId, pending.secret, pending.createdAt);
+        const attempts = (typeof pending.attempts === 'number' ? pending.attempts : 1) + 1;
+        if (!unregistered && attempts <= UNREGISTER_MAX_ATTEMPTS) {
+          await this.schedulePendingUnregister(pending.roomId, pending.secret, pending.createdAt, attempts);
+          return;
+        }
+      }
       await this.ctx.storage.deleteAll();
       this.room = null;
       return;
@@ -1199,7 +1289,19 @@ export class Room extends DurableObject<Env> {
         return;
       }
       if (live.length > 0) await this.destroyRoom('idle_timeout');
-      else await this.ctx.storage.deleteAll();
+      else {
+        r.state = 'EXPIRED';
+        this.room = null;
+        await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+        await this.ctx.storage.delete('room');
+        const unregistered = await this.unregisterFromRegistry(r.roomId, r.secret, r.createdAt);
+        await this.ctx.storage.deleteAll();
+        if (!unregistered) {
+          await this.schedulePendingUnregister(r.roomId, r.secret, r.createdAt, 1);
+        } else {
+          await this.ctx.storage.deleteAlarm();
+        }
+      }
       this.room = null;
       log('room expired', r.roomId.slice(0, 8));
     } else {
@@ -1433,9 +1535,12 @@ export class Room extends DurableObject<Env> {
 
   private async handleResume(ws: WebSocket, cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; reconnect?: unknown; v?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }) {
     const r = await this.loadRoom();
-    if (!r) return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
+    if (!r || this.isTerminal(r)) return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
       if (!(await this.validDeviceProof(r, 'resume_room', payload ?? {}))) {
+        return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
+      }
+      if (this.room !== r || this.isTerminal(r)) {
         return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
       }
     } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
@@ -1575,11 +1680,14 @@ export class Room extends DurableObject<Env> {
     // means the device already joined this room. No seat check on purpose:
     // right after a reload this socket re-joins via resume_room
     // asynchronously, and the creator's code screen must re-anchor first.
-    if (!r) return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+    if (!r || this.isTerminal(r)) return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
       // Membership — not possession of the pairing seed — authorizes refresh.
       // Proof-of-possession works even while the socket is still resuming.
       if (payload?.v !== ROOM_CREDENTIAL_V2 || payload?.pid !== r.creatorPid || !(await this.validDeviceProof(r, 'refresh_code', payload))) {
+        return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+      }
+      if (this.room !== r || this.isTerminal(r)) {
         return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
       }
     } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
@@ -1588,6 +1696,9 @@ export class Room extends DurableObject<Env> {
     r.codeAnchor = Date.now();
     await this.ctx.storage.put('room', r);
     await this.registerInRegistry(r); // keep the registry's lookup anchor in sync
+    if (this.room !== r || this.isTerminal(r)) {
+      return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+    }
     await this.metric('rooms.code_refreshed');
     this.ackOk(ws, id, { createdAt: r.codeAnchor });
   }

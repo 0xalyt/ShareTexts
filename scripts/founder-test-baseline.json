@@ -29,6 +29,18 @@
       "reached": true,
       "taps": 1
     },
+    "desktop/settings": {
+      "reached": true,
+      "taps": 2
+    },
+    "desktop/share-target": {
+      "reached": false,
+      "taps": 99
+    },
+    "desktop/recovery": {
+      "reached": false,
+      "taps": 99
+    },
     "desktop/circles": {
       "reached": false,
       "taps": 99
@@ -60,6 +72,18 @@
     "phone/quickshare-receiving": {
       "reached": true,
       "taps": 1
+    },
+    "phone/settings": {
+      "reached": true,
+      "taps": 2
+    },
+    "phone/share-target": {
+      "reached": false,
+      "taps": 99
+    },
+    "phone/recovery": {
+      "reached": false,
+      "taps": 99
     },
     "phone/circles": {
       "reached": false,

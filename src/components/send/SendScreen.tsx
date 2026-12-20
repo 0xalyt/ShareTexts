@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, Link2, Paperclip, QrCode, Share2, WifiOff } from 'lucide-react';
+import { Copy, Link2, Paperclip, Share2, WifiOff } from 'lucide-react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Segmented } from '../ui/Segmented';
 import { generateTOTP, getTOTPRemainingSeconds } from '../../lib/totp';
 import { useI18n } from '../../lib/i18n';
 import { cn, formatBytes } from '../../lib/utils';
+import { hapticTick } from '../../lib/haptics';
 import { LogoTraceLoader } from '../LogoTraceLoader';
 import { MorphButton } from '../MorphButton';
 import { ShowQr } from '../ui/ShowQr';
@@ -106,6 +107,7 @@ export function SendScreen({
   const panelRef = useRef<HTMLDivElement>(null);
   const handleCopy = useCallback(() => {
     onCopyCode();
+    hapticTick();
     setJustCopied(true);
     if (copyTimer.current) clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setJustCopied(false), 1500);
@@ -130,6 +132,7 @@ export function SendScreen({
   };
   const [draftText, setDraftText] = useState(() => parked().text);
   const [draftFiles, setDraftFiles] = useState<File[]>(() => parked().files);
+  const [draftDragging, setDraftDragging] = useState(false);
   const draftFileInput = useRef<HTMLInputElement>(null);
   const draftTextAreaRef = useRef<HTMLTextAreaElement>(null);
   /* The composer grows with the message instead of hiding it: a one-line
@@ -253,33 +256,44 @@ export function SendScreen({
             onClick={handleCopy}
             disabled={!code || expired}
             className={cn(
-              'press w-full px-3 py-5 [@media(max-height:520px)]:py-2',
-              'transition-opacity duration-200',
+              'press group w-full rounded-[20px] px-4 py-5 [@media(max-height:520px)]:py-2',
+              'ring-1 ring-inset ring-black/[0.06] dark:ring-white/[0.08]',
+              'bg-white/60 dark:bg-white/[0.03] hover:bg-white/90 dark:hover:bg-white/[0.055]',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40',
+              'transition-[background-color,box-shadow,opacity,transform] duration-200',
               expired && 'opacity-50',
             )}
             data-testid="send-code-card"
           >
             <div
-              className="mt-2.5 flex items-baseline justify-center gap-x-5 select-all [@media(max-height:520px)]:mt-1"
+              className="mt-2 flex items-center justify-center gap-x-4 select-all [@media(max-height:520px)]:mt-1"
               role="group"
               aria-label={spokenCode ? `${t('code.pairingAria')}: ${spokenCode}` : t('code.pairingAria')}
               data-testid="pairing-code"
             >
-              {[0, 3].map((start) => (
-                <span key={start} className="flex items-baseline gap-x-1">
-                  {code
-                    .slice(start, start + 3)
-                    .split('')
-                    .map((d, i) => (
-                      <span
-                        key={`${start}-${i}-${d}`}
-                aria-hidden
-                        className="font-medium st-code leading-none text-[52px] sm:text-[64px] tracking-[-0.035em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[36px]"
-                      >
-                        {d}
-                      </span>
-                    ))}
-                </span>
+              {[0, 3].map((start, halfIndex) => (
+                <React.Fragment key={start}>
+                  {halfIndex === 1 && (
+                    <span
+                      aria-hidden
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-apple-ink/20 dark:bg-white/25"
+                    />
+                  )}
+                  <span className="flex items-baseline gap-x-1">
+                    {code
+                      .slice(start, start + 3)
+                      .split('')
+                      .map((d, i) => (
+                        <span
+                          key={`${start}-${i}-${d}`}
+                          aria-hidden
+                          className="font-medium st-code tabular-nums leading-none text-[52px] sm:text-[64px] tracking-[-0.035em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[36px]"
+                        >
+                          {d}
+                        </span>
+                      ))}
+                  </span>
+                </React.Fragment>
               ))}
             </div>
             <p
@@ -305,7 +319,8 @@ export function SendScreen({
             >
               <div
                 className={cn(
-                  'h-full rounded-full origin-left motion-reduce:transition-none transition-transform duration-[250ms] ease-linear bg-ember',
+                  'h-full rounded-full origin-left motion-reduce:transition-none transition-[transform,background-color] duration-[250ms] ease-linear',
+                  expired || urgent ? 'bg-status-warning-ink dark:bg-status-warning-ink-dark' : 'bg-ember',
                 )}
                 style={{ transform: `scaleX(${Math.max(0, Math.min(1, remaining / 90))})` }}
               />
@@ -314,7 +329,15 @@ export function SendScreen({
                 wide as the wider of the two and the swap never moves layout.
                 The outgoing label sinks 4px while it fades; reduced motion
                 keeps the crossfade and drops the slide. */}
-            <span data-testid="copy-code" className="mt-3 inline-grid min-h-11 items-center justify-items-center text-[13px] font-medium text-apple-ink-muted dark:text-white/70">
+            <span
+              data-testid="copy-code"
+              className={cn(
+                'mt-3 inline-grid min-h-11 items-center justify-items-center rounded-full px-3.5 text-[13px] font-medium transition-colors duration-200',
+                justCopied
+                  ? 'bg-status-success/12 text-status-success-ink dark:text-status-success-ink-dark'
+                  : 'text-apple-ink-muted group-hover:text-apple-ink dark:text-white/70 dark:group-hover:text-white',
+              )}
+            >
               <span aria-hidden={justCopied || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-2 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', justCopied ? 'translate-y-1 opacity-0' : 'translate-y-0 opacity-100')}>
                 <Copy className="h-4 w-4" aria-hidden />
                 {t('create.copyCode')}
@@ -328,8 +351,9 @@ export function SendScreen({
 
           {expired ? (
             <button
+              type="button"
               onClick={onNewCode}
-              className="press mt-3 w-full min-h-[44px] rounded-[12px] bg-ember-ink text-white text-[15px] font-medium [@media(max-height:520px)]:mt-1.5 [@media(max-height:520px)]:text-[13px]"
+              className="press mt-3 inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-[12px] bg-ember-ink text-white text-[15px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 focus-visible:ring-offset-2 [@media(max-height:520px)]:mt-1.5 [@media(max-height:520px)]:text-[13px]"
               data-testid="new-code"
             >
               {t('send.newCode')}
@@ -346,12 +370,18 @@ export function SendScreen({
       {/* ── Link ─────────────────────────────────────────────────────── */}
       {segment === 'link' && (
         <div>
-          <div className="flex items-center gap-3 rounded-2xl bg-apple-parchment dark:bg-apple-tile-1 px-4 py-3.5 min-h-[52px]">
+          <button
+            type="button"
+            disabled={!shareUrl}
+            onClick={onShareLink}
+            className="press flex w-full items-center gap-3 rounded-2xl bg-apple-parchment/90 dark:bg-apple-tile-1 px-4 py-3.5 min-h-[52px] text-left ring-1 ring-inset ring-black/[0.06] dark:ring-white/[0.09] hover:bg-apple-parchment dark:hover:bg-white/[0.08] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 transition-colors"
+            title={shareUrl}
+          >
             <Link2 className="w-4 h-4 shrink-0 text-apple-ink-muted dark:text-white/70" aria-hidden />
-            <p className="min-w-0 flex-1 truncate text-[16px] text-apple-ink dark:text-white" title={shareUrl}>
+            <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-apple-ink dark:text-white">
               {shareUrl}
-            </p>
-          </div>
+            </span>
+          </button>
           <MorphButton
             label={t(canShareLink ? 'action.systemShare' : 'space.copyLink')}
             doneLabel={t('create.copied')}
@@ -377,7 +407,7 @@ export function SendScreen({
     <div className="st-task send-shell w-full max-w-[480px] mx-auto flex flex-col min-h-0 flex-1" data-testid="send-screen" aria-busy={isCreating}>
       <div className="st-pairing-content st-send-content min-h-0 flex-1 overflow-y-auto overscroll-contain room-scroll">
       <div className="send-lead">
-      <h1 className="shrink-0 text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
+      <h1 className="shrink-0 text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [text-wrap:balance] [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
         {t('send.title')}
       </h1>
       {/* The instruction follows the hand-over mode: typing the code is the
@@ -440,17 +470,49 @@ export function SendScreen({
 
       {/* Prepare the payload during the wait. It is quiet while empty, and
           the hint appears only once there is something to explain. */}
-      <section className="send-draft shrink-0" data-testid="send-draft" aria-labelledby="send-draft-label">
-        <label id="send-draft-label" htmlFor="send-draft-input" className="send-draft-label">
-          {t('intent.label')}
-        </label>
-        <div className="send-draft-row">
+      <section
+        className="send-draft shrink-0"
+        data-testid="send-draft"
+        aria-labelledby="send-draft-label"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            setDraftDragging(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) setDraftDragging(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDraftDragging(false);
+          if (e.dataTransfer.files?.length) addDraftFiles(e.dataTransfer.files);
+        }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <label id="send-draft-label" htmlFor="send-draft-input" className="send-draft-label">
+            {t('intent.label')}
+          </label>
+          {draftFiles.length > 0 && (
+            <span className="mb-1.5 rounded-full bg-apple-parchment px-2 py-0.5 text-[11.5px] font-medium tabular-nums text-apple-ink-muted dark:bg-white/[0.08] dark:text-white/70">
+              {draftFiles.length}
+            </span>
+          )}
+        </div>
+        <div className="send-draft-row" data-dragging={draftDragging || undefined}>
           <textarea
             id="send-draft-input"
             ref={draftTextAreaRef}
             rows={1}
             value={draftText}
             onChange={event => changeDraftText(event.target.value)}
+            onPaste={event => {
+              const files = event.clipboardData?.files;
+              if (files && files.length > 0) {
+                event.preventDefault();
+                addDraftFiles(files);
+              }
+            }}
             placeholder={t('composer.placeholderShort')}
             autoComplete="off"
             data-testid="send-draft-input"
@@ -507,7 +569,11 @@ export function SendScreen({
         data-testid="send-status"
       >
         <div className="flex items-center justify-center gap-2.5 rounded-full bg-white/72 dark:bg-white/[0.08] border border-black/[0.06] dark:border-white/12 px-4 min-h-[44px]">
-          <span aria-hidden className="st-task-status-dot" data-state={shownError ? 'offline' : 'waiting'} />
+          <span
+            aria-hidden
+            className="st-task-status-dot"
+            data-state={shownError ? 'offline' : partnerConnecting ? 'connecting' : 'waiting'}
+          />
           <span className="text-[13px] font-medium text-apple-ink dark:text-white/85">
             {shownError ? shownError.text : isCreating ? t('send.registering') : partnerConnecting ? t('send.connecting') : t('send.waiting')}
           </span>
