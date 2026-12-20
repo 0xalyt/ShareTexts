@@ -206,15 +206,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.browsers }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.browsers }}${{ matrix.shard == 6 && matrix.browsers != 'chromium' && '-chromium' || '' }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install Playwright browser (cache miss)
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps ${{ matrix.browsers }}
+        run: npx playwright install --with-deps ${{ matrix.browsers }} ${{ matrix.shard == 6 && matrix.browsers != 'chromium' && 'chromium' || '' }}
 
       - name: Install Playwright system deps (cache hit)
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps ${{ matrix.browsers }}
+        run: npx playwright install-deps ${{ matrix.browsers }} ${{ matrix.shard == 6 && matrix.browsers != 'chromium' && 'chromium' || '' }}
 
       - name: Start local signaling Worker
         run: node scripts/start-ci-worker.mjs
