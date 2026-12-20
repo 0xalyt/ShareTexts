@@ -19,6 +19,8 @@ import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
 import { DeviceArt } from './DeviceArt';
 import { NearbyDeviceCard } from './NearbyDeviceCard';
+import { DeviceModelSelector } from './DeviceModelSelector';
+import { resolvePeerDeviceKind, type DeviceKind } from '../lib/deviceProfile';
 import { InlineDisclosure } from './ui/InlineDisclosure';
 import { hapticTick } from '../lib/haptics';
 import { StandardSwitch } from './StandardSwitch';
@@ -97,9 +99,8 @@ type OverlayTarget = NearbyDevice & { expiresAt?: number };
 
 /** Remembered devices store a name, not a kind — the same honest heuristic
  *  the old glyph used picks phone vs desktop for the recents art. */
-function kindFromName(name: string): 'phone' | 'tablet' | 'desktop' {
-  if (/ipad|tablet/i.test(name)) return 'tablet';
-  return /iphone|android|phone|mobile/i.test(name) ? 'phone' : 'desktop';
+function kindFromName(name: string): DeviceKind {
+  return resolvePeerDeviceKind('desktop', undefined, name);
 }
 
 /** A settings row with a switch — the compact shape the visibility and
@@ -1119,6 +1120,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, expanded = true
               ariaLabel={t('nearby.autoTitle')}
               onClick={() => { setAutoOn(v => { setAutoConnectEnabled(!v); return !v; }); }}
             />
+            <DeviceModelSelector />
           </MotionSurface>
         )}
       </AnimatePresence>
