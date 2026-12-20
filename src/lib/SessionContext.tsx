@@ -596,6 +596,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       }
     });
 
+    socket.on('room_resumed', (p: { roomId?: string; roster?: { participants?: unknown[] } }) => {
+      if (p?.roomId && p.roster && Array.isArray(p.roster.participants)) {
+        roomRoster.applySnapshot(p.roster as never);
+        void import('./session/contentKeyBrokerage').then(m => m.onPeerJoinedBrokerage(p.roomId!, { roster: p.roster }, selfPidRef.current, (ev, pl) => getSocket()?.emit(ev, pl))).catch(() => {});
+      }
+    });
     socket.on('peer_recovered', (payload: { peerId?: string; roster?: { participants?: never[]; seq?: number } }) => {
       const peerId = payload?.peerId || '';
       diag('peer.peer_recovered', true, peerId.slice(0, 8));
@@ -726,6 +732,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
     return () => {
       socket.off('peer_joined');
+      socket.off('room_resumed');
       socket.off('peer_recovered');
       socket.off('peer_disconnected');
       socket.off('room_closed');
@@ -1664,15 +1671,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       await requestReconnectRef.current();
       return;
     }
-    const res = await new Promise<{ success: boolean; error?: string }>((resolve) => {
+    const res = await new Promise<{ success: boolean; error?: string; roster?: { participants?: unknown[] } }>((resolve) => {
       const sock = getSocket();
       const timer = setTimeout(() => resolve({ success: false, error: 'timeout' }), 10_000);
-      void buildResumePayload(s.roomId, s.secret, participantIdFor(s.roomId)).then(payload => sock.emit('resume_room', payload, (r: { success: boolean; error?: string }) => {
-        clearTimeout(timer);
-        resolve(r);
-      }));
+      void buildResumePayload(s.roomId, s.secret, participantIdFor(s.roomId)).then(payload => sock.emit('resume_room', payload, (r: { success: boolean; error?: string; roster?: { participants?: unknown[] } }) => { clearTimeout(timer); resolve(r); }));
     });
     if (!res.success) return;
+    if (res.roster && Array.isArray(res.roster.participants)) {
+      void import('./session/contentKeyBrokerage').then(m => m.onPeerJoinedBrokerage(s.roomId!, { roster: res.roster }, selfPidRef.current, (ev, pl) => getSocket()?.emit(ev, pl))).catch(() => {});
+    }
     diag('seat.reseat', true, why);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
