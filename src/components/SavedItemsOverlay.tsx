@@ -120,20 +120,17 @@ function SavedImageViewer({ item, onClose, focusRef }: {
 
 function KindThumb({ item }: { item: SavedItem }) {
   const url = useBlobUrl(item.kind === 'image' ? item.blob : undefined);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  useEffect(() => setPreviewFailed(false), [url]);
   if (item.kind === 'image') {
-    return url ? (
+    return url && !previewFailed ? (
       <span className="shrink-0 w-12 h-12 rounded-[12px] overflow-hidden bg-black/[0.05] dark:bg-white/[0.06]">
         <img
           src={url}
           alt=""
           draggable={false}
           className="w-full h-full object-contain st-img-edge"
-          onError={(e) => {
-            const box = e.currentTarget.parentElement as HTMLElement | null;
-            if (!box) return;
-            box.innerHTML = '';
-            box.className = 'shrink-0 w-12 h-12 rounded-[12px] bg-apple-parchment dark:bg-apple-tile-2 flex items-center justify-center text-apple-ink-muted';
-          }}
+          onError={() => setPreviewFailed(true)}
         />
       </span>
     ) : (
@@ -601,8 +598,8 @@ export function SavedItemsOverlay({ open, onClose, returnFocusTo }: {
           </div>
         )}
         {filtered.length === 0 && (
-          <p className="py-6 text-center text-[13px] text-apple-ink-muted dark:text-white/65">
-            {t('saved.search')}: “{query.trim()}”
+          <p role="status" className="py-6 text-center text-[13px] text-apple-ink-muted dark:text-white/65">
+            {t('saved.noMatches')}
           </p>
         )}
       </>

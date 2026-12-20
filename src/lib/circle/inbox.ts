@@ -16,7 +16,7 @@
  * what this module reads, and what STEP 3's push payload makes the device
  * check.
  */
-import { CircleClient, type CircleItemMeta } from './api';
+import { CircleApiError, CircleClient, type CircleItemMeta } from './api';
 import { ensureDeviceIdentity } from './keys';
 import { listCircles, saveCircle, openStoredCircle } from './store';
 import { CIRCLE_ORIGIN } from './endpoint';
@@ -389,6 +389,7 @@ export interface PullResult {
   received: number;
   /** A CircleApiError code when the whole circle could not be read. */
   error?: string;
+  membershipDenied?: boolean;
   /**
    * Item ids this pass could not take, with the reason. Dropping a foreign or
    * tampered item is correct behaviour, but doing it SILENTLY makes "the other
@@ -434,9 +435,11 @@ export async function pullInbox(): Promise<PullResult[]> {
       continue;
     }
     let received = 0;
+    let listed = false;
     const skipped: string[] = [];
     try {
       const { items } = await client.items(circle.circleId);
+      listed = true;
       const mine = new Set(
         (await inboxItems(circle.circleId)).map((i) => i.itemId),
       );
@@ -586,6 +589,7 @@ export async function pullInbox(): Promise<PullResult[]> {
         received,
         skipped: skipped.length ? skipped : undefined,
         error: (err as { code?: string })?.code ?? 'ERROR',
+        membershipDenied: !listed && err instanceof CircleApiError && err.status === 403 && err.code === 'NOT_A_MEMBER',
       });
     }
   }
@@ -632,13 +636,11 @@ export function refreshInbox(): Promise<PullResult[]> {
     do {
       pullAgain = false;
       results = await pullInbox();
-      if (results.some((r) => r.received > 0)) {
-        for (const fn of listeners) {
-          try {
-            fn(results);
-          } catch {
-            // A broken listener must not stop delivery to the others.
-          }
+      for (const fn of listeners) {
+        try {
+          fn(results);
+        } catch {
+          // A broken listener must not stop delivery to the others.
         }
       }
     } while (pullAgain);

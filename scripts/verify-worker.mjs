@@ -175,6 +175,11 @@ async function runRoomProtocol() {
   check('joiner ack carries the roster snapshot', joined.roster?.participants?.length === 2 && joined.myParticipantId === SECOND_PID);
   assertState(ctx, 'CONNECTED');
 
+  const beforeJoinRetry = creator.inbox.length;
+  const retriedJoin = await joiner.send('join_with_code', { code, pid: SECOND_PID });
+  check('same-socket code retry acknowledges the original seat without joining again', retriedJoin.myParticipantId === SECOND_PID
+    && retriedJoin.roster?.participants?.length === 2 && creator.inbox.length === beforeJoinRetry);
+
   const beforeHeartbeat = creator.inbox.length;
   for (let heartbeat = 0; heartbeat < 3; heartbeat++) {
     const refreshed = await joiner.send('resume_room', { roomId, secret, pid: SECOND_PID });
@@ -1444,6 +1449,20 @@ async function runRegistry() {
   check('registry rejects an unknown short code', shortMiss.status === 404);
   const shortBad = await reg.fetch(new Request('http://x/resolve-short', { method: 'POST', body: JSON.stringify({ code: 'not-a-code' }) }));
   check('registry rejects a malformed short code', shortBad.status === 404);
+  const shortEnv = { REGISTRY: { idFromName: name => name, get: () => ({ fetch: request => reg.fetch(request) }) } };
+  const resolve = (code, ip) => worker.fetch(new Request('https://worker.test/resolve-short', {
+    method: 'POST', headers: { 'cf-connecting-ip': ip }, body: JSON.stringify({ code }),
+  }), shortEnv);
+  const shortStatuses = [];
+  let shortResult;
+  for (let i = 0; i < 11; i++) {
+    shortResult = await resolve(i % 2 ? shortCode.toUpperCase() : shortCode, '192.0.2.11');
+    shortStatuses.push(shortResult.status);
+  }
+  check('short bearer code shares one caller quota across normalized spellings',
+    shortStatuses.slice(0, -1).every(status => status === 200) && shortResult.status === 429 && !(await shortResult.json()).secret);
+  const otherRecipient = await resolve(shortCode, '192.0.2.12');
+  check('short bearer code still resolves for another caller', otherRecipient.status === 200 && (await otherRecipient.json()).secret === secret);
 
   // Edge-side abuse protection: the per-IP sliding window (lookup limit is
   // 20/60s in RATE_LIMITS) must 429 once exhausted and reset on the next
@@ -2364,6 +2383,38 @@ async function runSpace() {
   const overMonth = await new Space(new FakeCtx(), env).fetch(new Request('https://internal/space/' + uuid() + '/create', { method: 'POST', headers: { 'content-type': 'application/json', 'x-device-key': 'wk' }, body: JSON.stringify({ durationMs: 31 * 24 * 3600_000 }) }));
   check('DO rejects a lifetime beyond one month', overMonth.status === 400, `${overMonth.status}`);
 
+  // Registry collisions are HTTP 200 with { ok:false }, not transport errors.
+  // A refused custom code must not create an unreachable second shelf.
+  const collisionSpace = mk();
+  const collisionId = uuid();
+  const collisionCreate = () => collisionSpace.fetch(new Request('https://internal/space/' + collisionId + '/create', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ durationMs: dur, code: crj.code }),
+  }));
+  const collision = await collisionCreate();
+  const collisionBody = await collision.json();
+  check('DO taken custom code is 409 even when Registry transport succeeds', collision.status === 409 && collisionBody.codeTaken === true);
+  const retry = await collisionSpace.fetch(new Request('https://internal/space/' + collisionId + '/create', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ durationMs: dur }),
+  }));
+  check('DO rejected custom code leaves the same space id available for retry', retry.status === 200);
+  const lookup = await regDo.fetch(new Request('https://internal/space-code/lookup', { method: 'POST', body: JSON.stringify({ code: crj.code }) }));
+  check('DO collision preserves the original code owner', (await lookup.json()).spaceId === sid);
+
+  const attempts = [];
+  const collisionRegistry = { idFromName: n => n, get: () => ({ fetch: async req => {
+    if (new URL(req.url).pathname === '/space-code/register') {
+      attempts.push((await req.clone().json()).code);
+      if (attempts.length === 1) return Response.json({ ok: false });
+    }
+    return regDo.fetch(req);
+  } }) };
+  const generated = new Space(new FakeCtx(), { ...env, REGISTRY: collisionRegistry });
+  const generatedResponse = await generated.fetch(new Request('https://internal/space/' + uuid() + '/create', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ durationMs: dur }),
+  }));
+  const generatedBody = await generatedResponse.json();
+  check('DO generated code retries a Registry collision instead of returning an unregistered code', generatedResponse.status === 200 && attempts.length === 2 && generatedBody.code === attempts[1]);
   const T = crj.token, M = crj.manageKey;
   const join = (t) => space.fetch(new Request('https://internal/space/' + sid + '/join', { method: 'POST', headers: { ...bearer(t), 'content-type': 'application/json' }, body: '{}' }));
   const creatorJoin = await join(M);
@@ -2531,8 +2582,8 @@ async function runSpaceCors() {
   };
   const origin = 'https://sharetexts.online';
   const id = uuid();
-  const post = (path, body, token) => worker.fetch(new Request(`https://worker.test${path}`, {
-    method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-device-key': 'cors-device', 'x-device-name': 'Cors device', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+  const post = (path, body, token, ip) => worker.fetch(new Request(`https://worker.test${path}`, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-device-key': 'cors-device', 'x-device-name': 'Cors device', ...(token ? { authorization: `Bearer ${token}` } : {}), ...(ip ? { 'cf-connecting-ip': ip } : {}) },
     body: JSON.stringify(body),
   }), env);
   const created = await post(`/space/${id}/create`, { durationMs: 21600000, code: 'ACDE72QK' });
@@ -2550,12 +2601,18 @@ async function runSpaceCors() {
   }
   const unknown = await post('/space/join-code', { code: 'ACDE72QM' });
   check('Space router does not issue a credential for an unknown code', unknown.status === 404 && !unknown.headers.has('x-space-token'));
-  const codeJoin = await post('/space/join-code', { code });
+  const codeJoin = await post('/space/join-code', { code }, undefined, '192.0.2.21');
   check('Space code join exposes its credential header to the allowed frontend', codeJoin.status === 200 && codeJoin.headers.get('access-control-allow-origin') === origin && !!codeJoin.headers.get('x-space-token') && codeJoin.headers.get('access-control-expose-headers') === 'x-space-token');
   const formattedJoin = await post('/space/join-code', { code: 'acde-72qk' });
   check('Space router accepts a formatted code and returns the correct Space snapshot', formattedJoin.status === 200 && (await formattedJoin.json()).spaceId === id);
   const rejoined = await post(`/space/${id}/join`, {}, formattedJoin.headers.get('x-space-token'));
   check('Space code join credential authorizes a normal rejoin', rejoined.status === 200);
+  let codeLimit;
+  for (let i = 0; i < 10; i++) codeLimit = await post('/space/join-code', { code: code.toLowerCase() }, undefined, '192.0.2.21');
+  check('Space code quota is shared and withholds the token with CORS', codeLimit.status === 429
+    && codeLimit.headers.get('access-control-allow-origin') === origin && !codeLimit.headers.has('x-space-token'));
+  const otherRecipient = await post('/space/join-code', { code }, undefined, '192.0.2.22');
+  check('Space code still issues a token to another caller', otherRecipient.status === 200 && !!otherRecipient.headers.get('x-space-token'));
 }
 
 // Space credential v2: enrolment secrets only enrol. Ongoing authority is a
@@ -3005,6 +3062,11 @@ async function runLobbyDiscovery() {
   b.inbox.length = 0;
   await wake.webSocketMessage(b.server, JSON.stringify({ v: 1, id: 'wake-announce', event: 'presence_announce', payload: { deviceId: deviceB, name: 'After wake' } }));
   check('Lobby announce after reconstruction still broadcasts to both open sockets', !!await a.waitFor(both) && !!await b.waitFor(both));
+  a.inbox.length = 0;
+  await wake.webSocketMessage(b.server, JSON.stringify({ v: 1, id: 'replacement-announce', event: 'presence_announce', payload: { deviceId: uuid(), name: 'Replacement' } }));
+  check('Lobby identity replacement does not leave a ghost device', !!await a.waitFor(frame => both(frame)
+    && frame.payload.devices.some(device => device.name === 'Replacement')
+    && !frame.payload.devices.some(device => device.name === 'After wake')));
   for (const peer of [a, b]) {
     peer.server.close();
     await wake.webSocketClose(peer.server);

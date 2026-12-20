@@ -158,11 +158,11 @@ export function parsePresenceList(payload: unknown): NearbyDevice[] {
     const browserRaw = (item as { browser?: unknown }).browser;
     const kind = typeof kindRaw === 'string' && KINDS.has(kindRaw) ? (kindRaw as NearbyDevice['kind']) : 'desktop';
     const browser = typeof browserRaw === 'string'
-      ? browserRaw.replace(/[\x00-\x1F\x7F]/g, '').trim().slice(0, BROWSER_MAX)
+      ? browserRaw.replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim().slice(0, BROWSER_MAX)
       : '';
     const modelRaw = (item as { model?: unknown }).model;
     const model = typeof modelRaw === 'string'
-      ? modelRaw.replace(/[\x00-\x1F\x7F<>]/g, '').trim().slice(0, MODEL_MAX)
+      ? modelRaw.replace(/[\p{Cc}\p{Bidi_Control}<>]/gu, '').trim().slice(0, MODEL_MAX)
       : '';
     seen.add(id);
     const trust = parseTrustAnnouncement((item as { trust?: unknown }).trust);

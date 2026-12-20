@@ -1,4 +1,8 @@
 const en = {
+  'settings.shortcuts': "Keyboard shortcuts",
+  'saved.previewUnavailable': "This image can’t be previewed. You can still download the saved file.",
+  'saved.noMatches': "No saved items match this search.",
+  'settings.shortcutsHint': "With a keyboard, you can get around without reaching for the mouse.",
   "activity.complete": "Transfer complete",
   "activity.needsAttention": "Needs attention",
   "activity.view": "View transfer: {name}",

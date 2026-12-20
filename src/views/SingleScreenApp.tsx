@@ -265,7 +265,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   }, [panelMode, session.secret]);
   const [sharedArrival] = useState(() => {
     const q = new URLSearchParams(window.location.search);
-    return { id: q.get('share_id'), error: q.has('share_error') };
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    return { id: fragment.get('share_id') ?? q.get('share_id'), error: fragment.has('share_error') || q.has('share_error') };
   });
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -2521,12 +2522,10 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       <Suspense fallback={null}>
         <CommandBar
           open={cmdOpen}
-          onOpenChange={(open) => {
-            if (open) openCommandBar();
-            else setCmdOpen(false);
-          }}
+          onOpenChange={(open) => { if (open) openCommandBar(); else setCmdOpen(false); }}
           onSpace={(which) => { spaceReturnFocusRef.current = visibleActiveElement() ?? visibleByTestId('home-space'); setCmdOpen(false); setNearbySheet(false); setSpaceSheet(which); }}
           onEditDeviceName={() => { setCmdOpen(false); setSettingsEditName(true); setShowSettings(true); }}
+          onSettings={() => { setCmdOpen(false); setSettingsEditName(false); setShowSettings(true); }}
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
           onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
@@ -2757,7 +2756,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               undifferentiated stack of eight. The split needs no words, so
               it survives every one of the nine locales unchanged. */}
           <ListRow title={t('nav.saved')} leading={<Bookmark className="h-4 w-4" strokeWidth={1.6} aria-hidden />} onClick={() => { setShowMore(false); openSaved(moreTriggerRef.current); }} testId="more-saved" />
-          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={openCommandBar} testId="more-search" />
+          <ListRow title={t('nav.search')} leading={<AlloSymbol name="search" size={16} />} onClick={() => { setShowMore(false); requestAnimationFrame(() => { moreTriggerRef.current?.focus({ preventScroll: true }); openCommandBar(); }); }} testId="more-search" />
           {/* aria-current marks where you already are, so the menu answers
               "which page is this?" without a visual badge. */}
           <ListRow title={t('nav.docs')} href="/docs" current={here === '/docs'} leading={<BookOpen className="h-4 w-4" strokeWidth={1.6} aria-hidden />} />

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { applyFormat, renderRichText } from '../src/lib/richText';
+import { sanitizeFilename } from '../src/lib/utils';
 
 // Exercise the public editor API, including the selection it returns to the
 // native textarea. No DOM or signaling is needed for formatting a string.
@@ -58,3 +59,6 @@ for (const [kind, marker] of [['italic', '*'], ['code', '`']] as const) {
 }
 assert.match(renderToStaticMarkup(renderRichText(bold.value)), /<strong\b[^>]*>hello<\/strong>/, 'the receiver renders the bold phrase semantically');
 console.log('[verify-richtext] GREEN — bold selection, toggle, literal markers, caret and rendering');
+assert.equal(sanitizeFilename('...image\u202Egnp\u2069.exe\u0085'), 'imagegnp.exe');
+assert.equal(sanitizeFilename('صورة.png'), 'صورة.png');
+console.log('[verify-richtext] GREEN — filenames strip directional and control characters without stripping readable RTL text');
