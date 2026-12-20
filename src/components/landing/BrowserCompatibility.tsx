@@ -47,6 +47,7 @@ export function BrowserCompatibility() {
   const offsetRef = useRef(0);
   const cycleRef = useRef(0);
   const velocityRef = useRef(DESKTOP_SPEED_PX_PER_MS);
+  const reducedMotionRef = useRef(false);
   const draggingRef = useRef(false);
   const activePointerIdRef = useRef<number | null>(null);
   const lastXRef = useRef(0);
@@ -58,7 +59,16 @@ export function BrowserCompatibility() {
     const firstList = firstListRef.current;
     if (!marquee || !track || !firstList) return;
 
-    const getBaseSpeed = () => (window.innerWidth < 640 ? MOBILE_SPEED_PX_PER_MS : DESKTOP_SPEED_PX_PER_MS);
+    const motionQuery = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
+    reducedMotionRef.current = Boolean(motionQuery?.matches);
+
+    const getBaseSpeed = () => (
+      reducedMotionRef.current
+        ? 0
+        : (window.innerWidth < 640 ? MOBILE_SPEED_PX_PER_MS : DESKTOP_SPEED_PX_PER_MS)
+    );
 
     const measureCycle = () => {
       const width = firstList.getBoundingClientRect().width;
@@ -87,8 +97,9 @@ export function BrowserCompatibility() {
       if (cycle <= 0) return;
       cycleRef.current = cycle;
       offsetRef.current = wrapOffset(offsetRef.current + horizontalDelta, cycle);
-      const impulse = Math.max(-MAX_FLICK_PX_PER_MS, Math.min(MAX_FLICK_PX_PER_MS, horizontalDelta / 22));
-      velocityRef.current = impulse;
+      velocityRef.current = reducedMotionRef.current
+        ? 0
+        : Math.max(-MAX_FLICK_PX_PER_MS, Math.min(MAX_FLICK_PX_PER_MS, horizontalDelta / 22));
       track.style.transform = `translate3d(${-offsetRef.current}px, 0, 0)`;
     };
     marquee.addEventListener('wheel', onWheel, { passive: false });
@@ -97,6 +108,11 @@ export function BrowserCompatibility() {
     let lastTime = performance.now();
 
     const tick = (now: number) => {
+      if (reducedMotionRef.current) {
+        rafId = 0;
+        velocityRef.current = 0;
+        return;
+      }
       const dt = Math.min(now - lastTime, 64);
       lastTime = now;
 
@@ -115,11 +131,33 @@ export function BrowserCompatibility() {
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    const startLoop = () => {
+      if (reducedMotionRef.current || rafId) return;
+      lastTime = performance.now();
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      reducedMotionRef.current = event.matches;
+      if (event.matches) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        velocityRef.current = 0;
+      } else {
+        velocityRef.current = getBaseSpeed();
+        startLoop();
+      }
+    };
+    motionQuery?.addEventListener('change', onMotionChange);
+
+    startLoop();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
       ro?.disconnect();
+      motionQuery?.removeEventListener('change', onMotionChange);
       marquee.removeEventListener('wheel', onWheel);
     };
   }, []);
@@ -158,8 +196,12 @@ export function BrowserCompatibility() {
     cycleRef.current = cycle;
 
     offsetRef.current = wrapOffset(offsetRef.current - dx, cycle);
-    const instantVelocity = Math.max(-MAX_FLICK_PX_PER_MS, Math.min(MAX_FLICK_PX_PER_MS, -dx / dt));
-    velocityRef.current = velocityRef.current * 0.45 + instantVelocity * 0.55;
+    if (reducedMotionRef.current) {
+      velocityRef.current = 0;
+    } else {
+      const instantVelocity = Math.max(-MAX_FLICK_PX_PER_MS, Math.min(MAX_FLICK_PX_PER_MS, -dx / dt));
+      velocityRef.current = velocityRef.current * 0.45 + instantVelocity * 0.55;
+    }
     track.style.transform = `translate3d(${-offsetRef.current}px, 0, 0)`;
   };
 
@@ -177,6 +219,10 @@ export function BrowserCompatibility() {
       } catch {
         // Ignore if capture was already released.
       }
+    }
+    if (reducedMotionRef.current) {
+      velocityRef.current = 0;
+      return;
     }
     // If pointer was held still before releasing, resume gentle loop speed right away.
     if (performance.now() - lastMoveTimeRef.current > 80) {
