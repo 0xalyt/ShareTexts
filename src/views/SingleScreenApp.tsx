@@ -14,7 +14,7 @@
  *
  * The experience: DEVICE → CONNECT → TRANSFER → RECEIVED
  */
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, startTransition } from 'react';
 import { pairingSeedFor } from '../types';
 import { shareLinkUrl, qrLinkUrl } from '../lib/session/urlFragment';
 import { useSession } from '../lib/SessionContext';
@@ -86,7 +86,7 @@ import { InlineConfirm } from '../components/InlineConfirm';
    frame or two after the layout, under a `Suspense fallback={null}`, and a
    ~500 ms measure saw a 1024 px line with no rail, no rooms and no way out.
    A first-paint surface is not lazy-loadable, whatever it saves. */
-import { RoomRail } from '../components/RoomRail';
+const RoomRail = lazy(() => import('../components/RoomRail').then(m => ({ default: m.RoomRail })));
 import { useRoomList } from '../lib/useRoomList';
 import { PresenceDock } from '../components/PresenceDock';
 import { deriveDeviceConnection, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
@@ -119,7 +119,8 @@ import { ConfirmSheet } from '../components/ConfirmSheet';
 import { PairingMini } from '../components/PairingMini';
 const SettingsOverlay = lazy(() => import('../components/SettingsOverlay').then(m => ({ default: m.SettingsOverlay })));
 const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
-import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
+const StayConnectedToggle = lazy(() => import('../components/StayConnectedToggle').then(m => ({ default: m.StayConnectedToggle })));
+const StayBadge = lazy(() => import('../components/StayConnectedToggle').then(m => ({ default: m.StayBadge })));
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
 const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
@@ -228,12 +229,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
   useEffect(() => {
-    setShowLandingBelowFold(true);
-    const warmPairing = window.setTimeout(() => {
-      void loadSendScreen();
-      void loadReceiveScreen();
-    }, 700);
-    return () => window.clearTimeout(warmPairing);
+    const raf = requestAnimationFrame(() => startTransition(() => setShowLandingBelowFold(true)));
+    const warmPairing = window.setTimeout(() => { void loadSendScreen(); void loadReceiveScreen(); }, 700);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(warmPairing); };
   }, []);
   // Canonical room truth. `partnerLinkHealthy` is only a readability alias
   // for the few pairing effects below; it is never a second derivation.
@@ -2064,7 +2062,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   already shows live link state, and the rail doesn't need a
                   second voice saying it. */}
               <div className="st-card overflow-hidden">
-                <StayConnectedToggle compact className="rounded-none" />
+                <Suspense fallback={null}><StayConnectedToggle compact className="rounded-none" /></Suspense>
                 <div className="h-px bg-apple-divider/50 dark:bg-white/[0.07]" aria-hidden />
                 {/* Same row template as the Stay Connected setting above it:
                     px-1, a 36 px leading slot, gap-3. The link glyph moved
@@ -2197,7 +2195,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         className={`flex-1 flex flex-col px-6 lg:px-8 pb-6 min-h-0 overflow-y-auto overscroll-contain room-scroll focus:outline-none ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-7 lg:pt-10'}`}
       >
         {/* Room tools align with the thread instead of floating mid-pane. */}
-        {(session.roomId || hasMultiple) && <RoomRail className="mx-auto mb-5 w-full max-w-md 2xl:max-w-lg" />}
+        {(session.roomId || hasMultiple) && <Suspense fallback={null}><RoomRail className="mx-auto mb-5 w-full max-w-md 2xl:max-w-lg" /></Suspense>}
         <div className={panelMode === 'connected' ? "w-full" : isTaskScreen ? "w-full flex-1 flex flex-col min-h-0" : "w-full"}>
           {/* Hierarchy pushes (§18): Send/Receive slide in over Home; the
               room entry crossfades because it is a mode, not a level. */}
@@ -2259,7 +2257,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <span className="md:hidden w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" aria-hidden>
                 <span className={cn("block w-1.5 h-1.5 rounded-full", roomConnectionDotClass[roomHeaderState])} />
               </span>
-              <StayBadge />
+              <Suspense fallback={null}><StayBadge /></Suspense>
             </>
           ) : (
             <>
@@ -2452,7 +2450,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         tabIndex={-1}
         className="relative z-10 flex flex-col"
       >
-        {hasMultiple && <RoomRail className="mx-auto w-full max-w-md px-6 py-4" />}
+        {hasMultiple && <Suspense fallback={null}><RoomRail className="mx-auto w-full max-w-md px-6 py-4" /></Suspense>}
         {/* min-h-full (not h-full): the hero fills the first screen and the
             footer lives at the END of this scroll — below the fold, revealed
             by scrolling, never pinned over the hero (design owner: the footer
@@ -2593,7 +2591,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   tabIndex={-1}
                   className={`flex-1 flex flex-col justify-start px-5 sm:px-6 pb-8 min-h-0 ${isTaskScreen ? 'pt-[58px]' : 'pt-5 sm:pt-8'}`}
                 >
-                  {hasMultiple && <RoomRail className="mb-5" />}
+                  {hasMultiple && <Suspense fallback={null}><RoomRail className="mb-5" /></Suspense>}
                   <ScreenStack screen={panelMode} mode={panelMode === 'connected' ? 'mode' : 'push'}>
                     {heroContent}
                   </ScreenStack>

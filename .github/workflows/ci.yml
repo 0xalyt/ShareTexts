@@ -12,18 +12,15 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  VITE_CI_LOCAL_WORKER: '1'
+  VITE_SIGNALING_URL: http://localhost:8787
+  WRANGLER_SEND_METRICS: 'false'
+
 jobs:
-  test:
+  # ── 1. Static analysis, typechecks, and fast unit gates (runs once, in parallel) ──
+  checks:
     runs-on: ubuntu-latest
-    env:
-      VITE_CI_LOCAL_WORKER: '1'
-      VITE_SIGNALING_URL: http://localhost:8787
-      WRANGLER_SEND_METRICS: 'false'
-    # Keep PRs fast; main and manual runs cover all three browser engines.
-    strategy:
-      fail-fast: false
-      matrix:
-        browsers: ${{ fromJSON(github.event_name == 'pull_request' && '["chromium"]' || '["chromium", "firefox", "webkit"]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,13 +30,16 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Dependency audit
         run: npm audit --omit=dev --audit-level=high
 
       - name: Typecheck client
         run: npm run lint
+
+      - name: Typecheck worker
+        run: npm run worker:typecheck
 
       - name: Dead-code ratchet
         run: npm run verify:deadcode
@@ -68,8 +68,47 @@ jobs:
       - name: v2 membership cryptographic interop
         run: node scripts/verify-membership-v2.mjs
 
-      - name: Typecheck worker
-        run: npm run worker:typecheck
+  # ── 2. Build once and share dist/ with every browser shard ──
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload built app
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-build
+          path: |
+            dist/
+            public/favicon.ico
+            public/sitemap.xml
+          retention-days: 1
+          compression-level: 1
+
+  # ── 3. Worker protocol suite (emulator — runs once, in parallel) ──
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
 
       - name: Block production signaling
         run: |
@@ -83,119 +122,122 @@ jobs:
       - name: Worker protocol suite (emulator)
         run: npm run worker:test && node scripts/verify-worker-endpoint.mjs && node scripts/verify-product.mjs
 
-      - name: Build
-        run: npm run build
+  # ── 4. Worker Space stream & idle regressions (runs once, in parallel) ──
+  worker-space:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Block production signaling
+        run: |
+          echo '0.0.0.0 sharetext-signaling.alighttt.workers.dev' | sudo tee -a /etc/hosts
+          if curl --noproxy '*' -fsS --connect-timeout 3 --max-time 5 https://sharetext-signaling.alighttt.workers.dev/health; then
+            echo 'Production signaling must be unreachable'
+            exit 1
+          fi
+          test "$(getent ahostsv4 sharetext-signaling.alighttt.workers.dev | head -1 | cut -d' ' -f1)" = '0.0.0.0'
 
       - name: Start local signaling Worker
         run: node scripts/start-ci-worker.mjs
 
       - name: Space double-join request stream regression
-        if: matrix.browsers == 'chromium'
         run: node scripts/verify-space-join-stream.mjs
 
       - name: Space live updates after idle
-        if: matrix.browsers == 'chromium'
         run: node scripts/verify-space-idle.mjs
 
+      - name: Worker diagnostics on failure
+        if: failure()
+        run: |
+          if [ -f audit/worker.log ]; then cat audit/worker.log; fi
+          for log in "$HOME"/.config/.wrangler/logs/*.log; do
+            if [ -f "$log" ]; then
+              echo "--- $log ---"
+              cat "$log"
+            fi
+          done
+
+  # ── 5. Sharded browser gates (6 balanced parallel shards per engine) ──
+  # Keep PRs fast (chromium x 6 shards); main and manual runs cover all three
+  # browser engines (18 shards total, within GitHub Actions' 20-job concurrency).
+  browser:
+    needs: [build]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browsers: ${{ fromJSON(github.event_name == 'pull_request' && '["chromium"]' || '["chromium", "firefox", "webkit"]') }}
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Download built app
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-build
+
+      - name: Block production signaling
+        run: |
+          echo '0.0.0.0 sharetext-signaling.alighttt.workers.dev' | sudo tee -a /etc/hosts
+          if curl --noproxy '*' -fsS --connect-timeout 3 --max-time 5 https://sharetext-signaling.alighttt.workers.dev/health; then
+            echo 'Production signaling must be unreachable'
+            exit 1
+          fi
+          test "$(getent ahostsv4 sharetext-signaling.alighttt.workers.dev | head -1 | cut -d' ' -f1)" = '0.0.0.0'
+
       - name: Cache Playwright browsers
+        id: pw-cache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.browsers }}-${{ hashFiles('package-lock.json') }}
 
-      - name: Install Playwright browsers
-        # The composer geometry gate launches Chromium in every matrix job.
-        run: npx playwright install --with-deps chromium ${{ matrix.browsers }}
+      - name: Install Playwright browser (cache miss)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps ${{ matrix.browsers }}
+
+      - name: Install Playwright system deps (cache hit)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps ${{ matrix.browsers }}
+
+      - name: Start local signaling Worker
+        run: node scripts/start-ci-worker.mjs
 
       - name: Start server
         run: |
           PORT=3311 nohup npm run start > /tmp/sharetext-server.log 2>&1 &
-          for i in $(seq 1 30); do
+          for i in $(seq 1 150); do
             if curl -sf http://localhost:3311/health > /dev/null; then exit 0; fi
-            sleep 1
+            sleep 0.2
           done
           echo "server failed to start"
           tail -40 /tmp/sharetext-server.log
           exit 1
 
-      # Exercise the built app with the in-job Worker, never production.
-      - name: Reduced-transparency material regression
-        if: matrix.browsers == 'chromium'
-        run: URL=http://localhost:3311 node scripts/verify-theme-transparency.mjs
-
-      - name: Nested overlay focus regression
-        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-overlay-focus.mjs
-
-      # Master Program §1.3: every capability reachable in <=2 taps by a
-      # stranger. Ratchet baseline in scripts/founder-test-baseline.json.
-      - name: Founder test — capability discoverability
-        if: matrix.browsers == 'chromium'
-        run: URL=http://localhost:3311 node scripts/verify-founder-test.mjs
-
-      # Accessibility ratchet: zero axe-core violations on the primary
-      # journey surfaces. Reached zero in the accessibility wave — this gate
-      # keeps it there.
-      - name: Axe — automated accessibility gate
-        if: matrix.browsers == 'chromium'
-        run: URL=http://localhost:3311 node scripts/verify-axe.mjs
-
-      # Content truth: XSS cannot execute through a real room, unicode
-      # survives, duplicate submission impossible, reload resumes, invalid
-      # codes fail honestly.
-      - name: Content truth — shared-content integrity gate
-        if: matrix.browsers == 'chromium'
-        run: URL=http://localhost:3311 node scripts/verify-content-truth.mjs
-
-      - name: Install invitation lifecycle and refusal regression
-        run: URL=http://localhost:3311 node scripts/verify-install.mjs ${{ matrix.browsers }}
-
-      - name: Keyboard and pointer reaction regression
-        if: matrix.browsers == 'chromium'
-        run: URL=http://localhost:3311 npm run test:reactions
-
-      - name: Native Unicode emoji rendering
-        run: |
-          node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 npm run test:emoji
-
-      - name: Motion and reduced-motion contracts
-        run: BROWSERS=${{ matrix.browsers }} node scripts/verify-motion-contracts.mjs
-
+      # ── Shard 1: Hop + gestures + local worker wiring ──
       - name: Swipe action and long-press gesture contracts
+        if: matrix.shard == 1
         run: BROWSERS=${{ matrix.browsers }} node scripts/verify-swipe-actions.mjs
 
-      # P7: the P4 composer incident, as a rectangle check. Text-level gates
-      # cannot see a Send circle that walks 65px up a grown row.
       - name: Verify local signaling in built app
+        if: matrix.shard == 1
         run: BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-ci-worker.mjs
-
-      - name: Independent live rooms and complete device details
-        run: |
-          node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-room-workspace.mjs
-
-      - name: Nearby opt-in lifecycle
-        # Prior room suites share one loopback IP. Start this independent
-        # lifecycle with fresh volatile quotas, never weaker Worker limits.
-        run: |
-          node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
-
-      - name: Nearby invite acceptance and two-way room
-        if: matrix.browsers != 'webkit'
-        run: |
-          node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-accept.mjs
-
-      - name: Responsive Settings preferences
-        run: |
-          node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-settings-preferences.mjs
-
-      - name: Room typing states and reduced motion
-        run: |
-          node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-typing.mjs
 
       - name: Hop (My devices) link once, send any time
         # Two devices on one loopback IP; start from a fresh Worker's quotas.
@@ -205,68 +247,151 @@ jobs:
         # the gates that still run in the webkit leg (room-workspace and
         # nearby-optin exercise real pairing and transfers; typing; the
         # fragment-share gate).
-        # Measured evidence for the scope: even unstarved, the walk costs
-        # 332s in webkit with two fixed ~120s network-emulation steps, and
-        # under CI starvation it multiplied past every honest timeout —
-        # the walk died at a different locator every run, producing noise,
-        # not signal (per-step timing now rides verify-hop permanently).
-        if: matrix.browsers != 'webkit'
+        if: matrix.shard == 1 && matrix.browsers != 'webkit'
         run: |
           node scripts/start-ci-worker.mjs --restart
           BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-hop.mjs
 
-      - name: Fragment-share gate
-        # The zero-install share foundation (`#share=` ingest) IS
-        # engine-dependent — it is the iOS share-sheet path, and iOS means
-        # webkit. Runs in every matrix leg by design.
+      # ── Shard 2: Install lifecycle + overlays + settings + transparency ──
+      - name: Reduced-transparency material regression
+        if: matrix.shard == 2 && matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/verify-theme-transparency.mjs
+
+      - name: Nested overlay focus regression
+        if: matrix.shard == 2
+        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-overlay-focus.mjs
+
+      - name: Install invitation lifecycle and refusal regression
+        if: matrix.shard == 2
+        run: URL=http://localhost:3311 node scripts/verify-install.mjs ${{ matrix.browsers }}
+
+      - name: Responsive Settings preferences
+        if: matrix.shard == 2
         run: |
           node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-fragment-share.mjs
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-settings-preferences.mjs
+
+      # ── Shard 3: Founder test + Nearby + typing ──
+      # Master Program §1.3: every capability reachable in <=2 taps by a
+      # stranger. Ratchet baseline in scripts/founder-test-baseline.json.
+      - name: Founder test — capability discoverability
+        if: matrix.shard == 3 && matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/verify-founder-test.mjs
+
+      - name: Nearby opt-in lifecycle
+        # Prior room suites share one loopback IP. Start this independent
+        # lifecycle with fresh volatile quotas, never weaker Worker limits.
+        if: matrix.shard == 3
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-optin.mjs
+
+      - name: Nearby invite acceptance and two-way room
+        if: matrix.shard == 3 && matrix.browsers != 'webkit'
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-nearby-accept.mjs
+
+      - name: Room typing states and reduced motion
+        if: matrix.shard == 3
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-typing.mjs
+
+      # ── Shard 4: Handoff + composer geometry + axe + reactions + emoji + motion ──
+      # Accessibility ratchet: zero axe-core violations on the primary
+      # journey surfaces. Reached zero in the accessibility wave — this gate
+      # keeps it there.
+      - name: Axe — automated accessibility gate
+        if: matrix.shard == 4 && matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/verify-axe.mjs
+
+      - name: Keyboard and pointer reaction regression
+        if: matrix.shard == 4 && matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 npm run test:reactions
+
+      - name: Native Unicode emoji rendering
+        if: matrix.shard == 4
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 npm run test:emoji
+
+      - name: Motion and reduced-motion contracts
+        if: matrix.shard == 4
+        run: BROWSERS=${{ matrix.browsers }} node scripts/verify-motion-contracts.mjs
 
       - name: Composer geometry gate
-        # Chromium-hardcoded by design (pixel geometry is engine-specific):
-        # running it in all three matrix legs executed the identical test
-        # three times on main — triple the flake exposure, zero added coverage.
-        if: matrix.browsers == 'chromium'
-        # Earlier browser gates share one loopback IP and spend its quotas.
-        # Give this independent gate a fresh Worker, not weaker limits.
+        # Chromium-hardcoded by design (pixel geometry is engine-specific).
+        if: matrix.shard == 4 && matrix.browsers == 'chromium'
         run: |
           node scripts/start-ci-worker.mjs --restart
           URL=http://localhost:3311 node scripts/verify-composer.mjs
 
       - name: Landing handoff and audit regressions
+        if: matrix.shard == 4
         run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-handoff.mjs
 
-      - name: Landing room QR and drop intake
-        run: |
-          node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-landing-qr.mjs
+      # ── Shard 5: Core E2E + relay + rooms + content truth + trust note ──
+      # Content truth: XSS cannot execute through a real room, unicode
+      # survives, duplicate submission impossible, reload resumes, invalid
+      # codes fail honestly.
+      - name: Content truth — shared-content integrity gate
+        if: matrix.shard == 5 && matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/verify-content-truth.mjs
 
-      - name: QR scannability — every surface decodes at real render sizes
+      - name: Independent live rooms and complete device details
+        if: matrix.shard == 5
         run: |
           node scripts/start-ci-worker.mjs --restart
-          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-qr.mjs
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-room-workspace.mjs
 
       - name: Room trust note honesty (v1 degradation)
+        if: matrix.shard == 5
         run: |
           node scripts/start-ci-worker.mjs --restart
           BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-room-trust-note.mjs
 
       - name: Browser E2E (create → join → transfer → reconnect → rejoin)
         id: browser_e2e
-        # Handoff opens dozens of contexts on one loopback IP, exhausting the
-        # Worker's per-IP socket budget. Reset volatile limits, not production defaults.
+        if: matrix.shard == 5
         run: |
           node scripts/start-ci-worker.mjs --restart
           BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/e2e.mjs
 
       - name: Three-device encrypted relay files
+        if: matrix.shard == 5
         run: |
           node scripts/start-ci-worker.mjs --restart
           BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-relay-files.mjs
 
+      # ── Shard 6: QR + fragment-share + screenshots + layout audit ──
+      - name: Landing room QR and drop intake
+        if: matrix.shard == 6
+        run: BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-landing-qr.mjs
+
+      - name: QR scannability — every surface decodes at real render sizes
+        if: matrix.shard == 6
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-qr.mjs
+
+      - name: Fragment-share gate
+        # The zero-install share foundation (`#share=` ingest) IS
+        # engine-dependent — it is the iOS share-sheet path, and iOS means
+        # webkit. Runs in every matrix leg by design.
+        if: matrix.shard == 6
+        run: |
+          node scripts/start-ci-worker.mjs --restart
+          BROWSER=${{ matrix.browsers }} BASE_URL=http://localhost:3311 node scripts/verify-fragment-share.mjs
+
       - name: Screenshots (this engine)
+        if: matrix.shard == 6
         run: BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/capture-matrix.mjs
+        continue-on-error: true
+
+      - name: Layout / accessibility audit
+        if: matrix.shard == 6 && matrix.browsers == 'chromium'
+        run: URL=http://localhost:3311 node scripts/audit.mjs
         continue-on-error: true
 
       - name: Worker diagnostics on failure
@@ -284,7 +409,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: audit-${{ matrix.browsers }}
+          name: audit-${{ matrix.browsers }}-shard-${{ matrix.shard }}
           # workerd's live persistence churns under the zip: sqlite-shm/wal
           # files vanish mid-archive and the upload step crashes with ENOENT,
           # failing jobs whose tests all passed. The evidence is the logs and
@@ -293,7 +418,3 @@ jobs:
             audit/
             !audit/**/persist-*/**
           if-no-files-found: ignore
-
-      - name: Layout / accessibility audit
-        run: URL=http://localhost:3311 node scripts/audit.mjs
-        continue-on-error: true

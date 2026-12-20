@@ -800,7 +800,6 @@ without the row jumping. The transform/stagger lives in the component
     height: 1em;
     overflow: hidden;
     line-height: 1;
-    will-change: width;
   }
 
   .num-ticker__strip {
@@ -834,7 +833,6 @@ without the row jumping. The transform/stagger lives in the component
     display: flex;
     justify-content: center;
     pointer-events: none;
-    will-change: transform, opacity;
   }
 
   .ptr__ring {
@@ -854,7 +852,6 @@ without the row jumping. The transform/stagger lives in the component
     margin: -2px 0 0 -2px;
     border-radius: 999px;
     background: currentColor;
-    will-change: transform, opacity;
   }
 
   /* Released early: the grains drift back to their scatter instead of
@@ -871,7 +868,6 @@ without the row jumping. The transform/stagger lives in the component
     border-radius: 999px;
     border: 1.5px solid currentColor;
     opacity: 0;
-    will-change: opacity, transform;
   }
 
   /* The rigid tick: the ring snaps closed once, like a ratchet seating. */

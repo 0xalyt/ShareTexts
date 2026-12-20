@@ -12,13 +12,13 @@ import { updateRoomBadge } from './lib/roomBadge';
 // Gravity UI icons aliased onto the names this file already uses.
 import { X as X, ArrowLeft, SquareArrowOutUpRight as DoorOpen } from 'lucide-react';
 import { ShareTextsLogo } from './components/ShareTextsLogo';
-import { SceneNotFound } from './components/art/Scenes';
+const SceneNotFound = lazy(() => import('./components/art/Scenes').then(m => ({ default: m.SceneNotFound })));
 import { PageHeader } from './components/PageHeader';
 import { BrandLockup } from './components/BrandLockup';
 import { TactileButton } from './components/TactileButton';
 import { markAppUsed } from './lib/rating';
 import { logError } from './lib/logRedaction';
-import { InstallNudge } from './components/InstallNudge';
+const InstallNudge = lazy(() => import('./components/InstallNudge').then(m => ({ default: m.InstallNudge })));
 // iOS share activation can only ever appear after an earned transfer —
 // it is lazy so non-iOS devices never download a byte of it, and the first
 // paint never pays for it either.
@@ -400,7 +400,9 @@ function AppContent() {
           {/* Beacon, not a tile: §20c gives every dead end one drawing, and the
               number in the heading already says 404 — a second badge would be
               the same fact twice. */}
-          <SceneNotFound size={140} className="mb-7 text-apple-ink dark:text-white" />
+          <Suspense fallback={<div className="mb-7 h-[140px] w-[140px]" aria-hidden />}>
+            <SceneNotFound size={140} className="mb-7 text-apple-ink dark:text-white" />
+          </Suspense>
           {/* h1, not h2: this is the page's only heading, and a document that
               starts at h2 has no accessible title for a screen reader's
               heading list. Size is unchanged — the tag is the semantics. */}
@@ -420,8 +422,8 @@ function AppContent() {
     content = (
       <>
         <SingleScreenApp />
-        <InstallNudge />
         <Suspense fallback={null}>
+          <InstallNudge />
           <IosShareActivation />
         </Suspense>
         {disconnectToast && <DisconnectToast reason={disconnectToast} onDone={() => setDisconnectToast(null)} />}
