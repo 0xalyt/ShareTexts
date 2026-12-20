@@ -41,6 +41,8 @@ import {
 
 const QRScanner = lazy(() => import('../QRScanner').then((m) => ({ default: m.QRScanner })));
 
+const HOP_AUTO_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
+
 function HopMediaPreview({
   entry,
   onSave,
@@ -53,13 +55,39 @@ function HopMediaPreview({
   const isVideo = isPreviewableVideoMime(entry.mime);
   const isAudio = isPreviewableAudioMime(entry.mime);
   const previewable = Boolean(entry.key) && (isImage || isVideo || isAudio);
+  const needsTapToLoad = previewable && (entry.size ?? 0) > HOP_AUTO_PREVIEW_MAX_BYTES;
+  const [inView, setInView] = useState(false);
+  const [requested, setRequested] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const slotRef = useRef<HTMLDivElement | null>(null);
   const viewerTrap = useFocusTrap(viewerOpen, () => setViewerOpen(false));
 
   useEffect(() => {
-    if (!previewable || !entry.key) return;
+    if (!previewable || inView) return;
+    const node = slotRef.current;
+    if (!node || typeof IntersectionObserver !== 'function') {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '120px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [previewable, inView]);
+
+  const shouldLoad = previewable && inView && (!needsTapToLoad || requested);
+
+  useEffect(() => {
+    if (!shouldLoad || !entry.key) return;
     let dead = false;
     let objectUrl: string | null = null;
     void fileOf(entry.key).then((blob) => {
@@ -71,9 +99,25 @@ function HopMediaPreview({
       dead = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [previewable, entry.key]);
+  }, [shouldLoad, entry.key]);
 
-  if (!previewable || !url || failed) return null;
+  if (!previewable || failed) return null;
+
+  if (!url) {
+    return (
+      <div ref={slotRef} className={isAudio ? 'mt-2' : 'mb-2'}>
+        {needsTapToLoad && !requested && (
+          <button
+            type="button"
+            onClick={() => setRequested(true)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-black/[0.05] px-3 text-[13px] font-medium text-apple-ink hover:bg-black/[0.09] dark:bg-white/[0.08] dark:text-white dark:hover:bg-white/[0.14] transition-colors"
+          >
+            {t('saved.view')}
+          </button>
+        )}
+      </div>
+    );
+  }
 
   if (isImage) {
     return (
