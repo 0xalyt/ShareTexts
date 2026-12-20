@@ -133,17 +133,22 @@ try {
       check(`${locale}/${width}: the intact film has one accessible inset control and no extra bar or backdrop`, facts.framing && facts.bare && facts.inset && !facts.clipped && !facts.overflow);
       const proof = page.locator('.landing-proof');
       await proof.scrollIntoViewIfNeeded();
-      // The illustrations lazy-load behind a Suspense boundary whose fallback is
-      // an empty svg — measuring before the chunk resolves reads the fallback,
-      // not the art. Wait for the settled state a reader actually sees.
-      await proof.locator('svg[data-illustration]').nth(2).waitFor({ timeout: 10000 });
-      check(`${locale}/${width}: three original, non-interactive illustrations explain the linear handoff`,
-        await proof.locator('li').count() === 3 && await proof.locator('button').count() === 0 &&
-        await proof.locator('h3').count() === 3 && await proof.locator('svg[data-illustration][aria-hidden="true"]').count() === 3 &&
+      // The looping feature micro-demos lazy-load behind a Suspense boundary —
+      // wait for all 4 feature illustrations to resolve before measuring.
+      await proof.locator('svg[data-illustration]').nth(3).waitFor({ timeout: 10000 });
+      check(`${locale}/${width}: four looping feature micro-demos explain ShareTexts and link to deep docs`,
+        await proof.locator('li').count() === 4 && await proof.locator('button').count() === 0 &&
+        await proof.locator('h3').count() === 4 && await proof.locator('a[href^="/docs#"]').count() === 4 &&
+        await proof.locator('svg[data-illustration][aria-hidden="true"]').count() === 4 &&
         await proof.locator('svg[data-illustration]').evaluateAll(els => els.every(el => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth;
         })));
+      const devices = page.locator('.landing-device-companies');
+      await devices.scrollIntoViewIfNeeded();
+      check(`${locale}/${width}: the 3x3 device-companies logo grid renders 9 official brand marks`,
+        await devices.locator('.landing-device-cell').count() === 9 &&
+        await devices.locator('.landing-device-cell img[alt]').count() === 9);
       check(`${locale}/${width}: privacy belongs to the whole guide, not only its first step`,
         await page.locator('.landing-privacy-line').evaluate(el =>
           Math.abs(el.getBoundingClientRect().width - document.querySelector('.landing-proof').getBoundingClientRect().width) < 1));
@@ -180,7 +185,7 @@ try {
         await page.waitForFunction(img => img.complete && img.naturalWidth > 0, await logo.elementHandle());
       }
       await page.waitForFunction(() => [...document.querySelectorAll('.landing-browser-list:first-child img')].every(img => img.complete && img.naturalWidth > 0));
-      check(`${locale}/${width}: the logo-only browser strip stays inside the viewport`, await browsers.locator('.landing-browser-list:not([aria-hidden]) img[alt]').count() === 10 && await browsers.evaluate(el => {
+      check(`${locale}/${width}: the logo-only browser strip stays inside the viewport`, await browsers.locator('.landing-browser-list:not([aria-hidden]) img[alt]').count() === 16 && await browsers.evaluate(el => {
         const bounds = el.getBoundingClientRect();
         const logos = [...el.querySelectorAll('.landing-browser-list:first-child img')];
         // The half-pixel tolerance is not a weakened gate: at widths like 360

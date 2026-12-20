@@ -528,6 +528,19 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'settings.nearby': '附近',
   'settings.about': '關於',
   'settings.version': '版本',
+  'home.devices.heading': '適用於各大品牌的裝置',
+  'home.devices.lead': 'ShareTexts 直接在瀏覽器中運作——無需安裝 App，即可在這些品牌的手機、平板與電腦之間互傳。',
+  'home.devices.listLabel': '支援的裝置品牌',
+  'home.how.room.title': '即時房間',
+  'home.how.room.body': '開啟房間，用 6 位代碼或 QR 配對，直接傳送文字、連結、照片與檔案——端對端加密。',
+  'home.how.nearby.title': '附近裝置',
+  'home.how.nearby.body': '同一 Wi-Fi 下的裝置會自動顯示 10 分鐘，輕點即可連線，免輸入代碼。',
+  'home.how.spaces.title': '臨時空間',
+  'home.how.spaces.body': '把筆記、連結與檔案放上共享架，持有代碼的人可在 6 小時至 30 天內隨時取用。',
+  'home.how.hop.title': '已連結裝置',
+  'home.how.hop.body': '透過 4 個表情符號核對連結一次自己的裝置，瀏覽器加密項目即使離線也能保留長達 30 天。',
+  'home.how.readDocs': '閱讀指南',
+  'footer.monthly': '每月約有數百人使用。',
 };
 
 export default zhHant;
