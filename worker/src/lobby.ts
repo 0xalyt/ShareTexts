@@ -156,9 +156,6 @@ export class Lobby extends DurableObject<Env> {
     this.conns!.set(cid, { deviceId: null });
     await this.ctx.storage.put('conn:' + cid, { deviceId: null } satisfies LobbyConnMeta);
     await this.ensureAlarm();
-    // Hidden observers do not announce: give only this joining socket the
-    // current list, without publishing it or waiting for a peer's keepalive.
-    this.sendTo(cid, { type: 'event', event: 'presence_list', payload: { devices: await this.currentList() } });
     return new Response(null, { status: 101, webSocket: client });
   }
 
