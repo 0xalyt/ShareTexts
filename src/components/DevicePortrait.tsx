@@ -24,12 +24,12 @@ function detectHardwareStyle(kind: DeviceKind, model?: string, name?: string): H
 
   if (kind === 'phone') {
     if (/\biPhone\b/i.test(s)) return 'iphone';
-    if (/\b(Galaxy\s+S\d+\s+Ultra|SM-S9\d8|S2[2-5]\s+Ultra|Note\s*20\s+Ultra)\b/i.test(s)) return 'samsung-ultra';
-    if (/\b(SM-|Samsung|Galaxy)\b/i.test(s)) return 'samsung';
-    if (/\b(Redmi\s+(9\s*Activ|9C|9A|9\b|10C|A1|A2|A3)|M2006C3|220333QAG|220733SL)\b/i.test(s)) return 'redmi-dewdrop';
-    if (/\b(Redmi|Xiaomi|POCO|M200|M210|2201|2211|2302|2304|2305|2311|2312|2409)\b/i.test(s)) return 'xiaomi';
+    if (/\b(Galaxy\s+S\d+\s+Ultra|SM-S9\d8[A-Z0-9]*|S2[2-5]\s+Ultra|Note\s*20\s+Ultra)\b/i.test(s)) return 'samsung-ultra';
+    if (/\b(SM-[A-Z0-9]+|Samsung|Galaxy)\b/i.test(s)) return 'samsung';
+    if (/\b(Redmi\s+(9\s*Activ|9C|9A|9\b|10C|A1|A2|A3)|M2006C3[A-Z0-9]*|220333QAG|220733SL)\b/i.test(s)) return 'redmi-dewdrop';
+    if (/\b(Redmi|Xiaomi|POCO|(?:M200|M210|2201|2211|2302|2304|2305|2311|2312|2409)[A-Z0-9]*)\b/i.test(s)) return 'xiaomi';
     if (/\bPixel\b/i.test(s)) return 'pixel';
-    if (/\b(OnePlus|CPH2|NE22|KB2|LE2)\b/i.test(s)) return 'oneplus';
+    if (/\b(OnePlus|(?:CPH2|NE22|KB2|LE2)[A-Z0-9]*)\b/i.test(s)) return 'oneplus';
     if (/\b(Nothing\s+Phone|A063|A065|A142)\b/i.test(s)) return 'nothing';
     return 'neutral';
   }
@@ -50,7 +50,7 @@ function detectHardwareStyle(kind: DeviceKind, model?: string, name?: string): H
 
   if (kind === 'tablet') {
     if (/\biPad\b/i.test(s)) return 'ipad';
-    if (/\b(Galaxy\s+Tab|SM-X|SM-T|Samsung)\b/i.test(s)) return 'galaxy-tab';
+    if (/\b(Galaxy\s+Tab|SM-[XT][A-Z0-9]*|Samsung)\b/i.test(s)) return 'galaxy-tab';
     return 'ipad';
   }
 
