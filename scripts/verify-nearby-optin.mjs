@@ -135,7 +135,6 @@ try {
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   console.log('PASS Nearby re-enable: same open socket announces again and B reappears on A');
   const visibility = b.getByTestId('nearby-visibility-toggle');
-  await b.clock.pauseAt(Date.now() + 100);
   const tap = () => visibility.click();
   await b.evaluate(key => {
     window.__visibilityChanges = [];
@@ -149,11 +148,10 @@ try {
     }
   }, deadlineKey);
   const assertVisibleOnce = async (action, label) => {
-    await b.clock.runFor(600);
+    await delay(600);
     await b.evaluate(() => { window.__visibilityChanges = []; });
     const start = sent[1].length;
     await action();
-    await b.clock.runFor(700);
     await delay(700);
     assert.deepEqual(await b.evaluate(() => window.__visibilityChanges), [false, true], `${label}: exactly one change per gesture`);
     assert.equal(await visibility.getAttribute('aria-checked'), 'true', `${label}: ends visible`);
@@ -165,19 +163,19 @@ try {
   };
   await assertVisibleOnce(async () => {
     await tap();
-    await b.clock.runFor(60);
+    await delay(60);
     await tap();
   }, 'rapid off/on clicks');
   for (const key of ['Space', 'Enter']) {
     await assertVisibleOnce(async () => {
       await visibility.focus();
       await b.keyboard.press(key);
-      await b.clock.runFor(60);
+      await delay(60);
       await tap();
     }, `${key} then quick tap during animation`);
   }
   for (const dx of [-18, 18]) {
-    await b.clock.runFor(600);
+    await delay(600);
     await b.evaluate(() => { window.__visibilityChanges = []; });
     // The unified picker scrolls: pointer coordinates must target the
     // switch itself, not a clipped part of its box over the scrim.
@@ -194,17 +192,16 @@ try {
     await b.mouse.down();
     await b.mouse.move(x + dx, y, { steps: 4 });
     await b.mouse.up();
-    await b.clock.runFor(600);
     await delay(600);
     assert.equal(await visibility.getAttribute('aria-checked'), String(dx > 0), 'drag settles by midpoint');
     assert.deepEqual(await b.evaluate(() => window.__visibilityChanges), [dx > 0], 'drag changes once; following click is suppressed');
   }
   console.log('PASS Nearby switch: drags settle off/on by position without a second click toggle');
-  await b.clock.resume();
   const announcesBeforeExpiry = count(1, 'presence_announce');
   const beforeExpiry = count(1, 'presence_withdraw');
-  const renewedDeadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);
-  await b.clock.setFixedTime(renewedDeadline + 1000);
+  // Keep the native animation clock for gestures and pairing. A short future
+  // deadline exercises real expiry without skewing performance vs WAAPI time.
+  await b.evaluate(key => sessionStorage.setItem(key, String(Date.now() + 250)), deadlineKey);
   await until(() => count(1, 'presence_withdraw') > beforeExpiry, 'expired deadline must withdraw');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'hidden', timeout: 10_000 });
   assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
@@ -212,12 +209,13 @@ try {
   assert.equal(count(1, 'presence_announce'), announcesBeforeExpiry, 'expiry must not announce again');
   assert.deepEqual(errors, []);
   console.log('PASS Nearby expiry: elapsed deadline withdraws and stays hidden; no page errors');
-  await b.clock.setFixedTime(Date.now());
   await b.getByTestId('nearby-visibility-toggle').click();
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   await b.keyboard.press('Escape');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).click();
   await b.getByTestId('nearby-detect-primary').click();
+  await b.getByTestId('nearby-detect-primary').waitFor({ state: 'hidden' });
+  assert.equal(count(1, 'presence_invite'), 0, 'accepting an invitation must not start a reciprocal automatic invite');
   for (const page of [a, b]) {
     await page.getByTestId('nearby-sheet').waitFor({ state: 'hidden', timeout: 10_000 });
     assert.equal(await page.locator('#main-content').evaluate(el => el.closest('[inert]') === null), true, 'pairing must release the discovery sheet input lock');
