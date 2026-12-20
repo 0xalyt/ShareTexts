@@ -100,7 +100,7 @@ const hi: Dict = {
   'film.to': "दूसरी स्क्रीन तक।",
   'film.title': "ShareTexts की परिचय फ़िल्म",
   'film.label': "भेजने के लिए बना।",
-  'film.summary': "ShareTexts छह अंकों के कोड या Nearby टैप से जुड़ता है, फिर एक संदेश और PDF सीधे आपके लैपटॉप पर पहुँचाता है।",
+  'film.summary': "ShareTexts छह अंकों के कोड या Nearby टैप से जुड़ता है, फिर एक लिंक, PDF व ZIP बंडल और चलता हुआ वीडियो आपके लैपटॉप पर भेजता है।",
   'film.play': "फ़िल्म चलाएँ",
   'film.pause': "फ़िल्म रोकें",
   'film.watch': "फ़िल्म देखें",
