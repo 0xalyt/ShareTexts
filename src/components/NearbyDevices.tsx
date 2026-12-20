@@ -400,7 +400,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     // Discovery itself never depends on Auto Connect: that switch governs
     // zero-tap trusted reconnection only. A visible device still gets the
     // passive one-tap suggestion even when zero-tap recovery is off.
-    if (!idle || !['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
+    if (!['idle', 'error'].includes(phase.kind) || overlayTarget || devices.length === 0) return;
     // An unresolved decline belongs to that device, not to all discovery.
     // Other devices can still be offered; only explicit Retry may re-invite
     // this target, even after its normal auto-connect cooldown has elapsed.
@@ -434,7 +434,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     // saves the person from having to work out which row to press.
     setSuggest((prev) => (prev?.id === target.id ? prev : target));
     productEvent('product.method_nearby');
-  }, [idle, autoOn, phase.kind, overlayTarget, devices, failedDevice, startAutomaticInvite]);
+  }, [autoOn, phase.kind, overlayTarget, devices, failedDevice, startAutomaticInvite]);
 
   // The device the overlay is about went away (tab closed, withdrew): the
   // overlay follows reality instead of pointing at a ghost.
@@ -710,6 +710,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if ((inRoom && !waitingRoom) || phaseRef.current.kind === 'connecting') return;
     const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
     phaseRef.current = { kind: 'connecting', device };
+    setPhase(phaseRef.current);
     try {
       // The invitee holds the room and hands the inviter the credentials
       // through the server relay; the inviter runs the ordinary
