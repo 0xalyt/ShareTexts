@@ -8,6 +8,14 @@ assert.equal(process.env.VITE_CI_LOCAL_WORKER, '1', 'pairing recovery requires a
 const worker = new globalThis.URL(process.env.VITE_SIGNALING_URL);
 assert.ok(['localhost', '127.0.0.1'].includes(worker.hostname));
 const browser = await launchBrowser();
+const pasteCode = (input, text) => input.evaluate((node, value) => {
+  const data = new DataTransfer();
+  data.setData('text', value);
+  // Firefox drops data supplied to a synthetic ClipboardEvent constructor.
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: data });
+  node.dispatchEvent(event);
+}, text);
 try {
   for (const [width, colorScheme, reducedMotion] of [
     [1440, 'light', 'no-preference'], [390, 'dark', 'no-preference'], [320, 'light', 'reduce'],
@@ -41,20 +49,15 @@ try {
     await gotoPage(sender, URL, { waitUntil: 'domcontentloaded' });
     await sender.getByTestId('home-send').click();
     const code = await readLiveCode(sender);
-    const wrong = `${code.slice(0, 3)}${(Number(code[3]) + 1) % 10}${code.slice(4)}`;
+    const wrongDigits = [...code];
+    wrongDigits[3] = String((Number(code[3]) + 1) % 10);
+    if (width === 1440) wrongDigits[0] = String((Number(code[0]) + 1) % 10);
+    const wrong = wrongDigits.join('');
     await gotoPage(receiver, URL, { waitUntil: 'domcontentloaded' });
     await receiver.getByTestId('home-receive').click();
     const inputs = receiver.getByTestId('join-code-input').locator('input');
     // Paste a real, formatted six-digit value into the actual field.
-    await inputs.first().evaluate((input, text) => {
-      const data = new DataTransfer();
-      data.setData('text', `${text.slice(0, 3)}-${text.slice(3)}`);
-      // Firefox drops data passed to a synthetic ClipboardEvent constructor.
-      // Supply the clipboard payload directly, without browser permissions.
-      const event = new Event('paste', { bubbles: true, cancelable: true });
-      Object.defineProperty(event, 'clipboardData', { value: data });
-      input.dispatchEvent(event);
-    }, wrong);
+    await pasteCode(inputs.first(), `${wrong.slice(0, 3)}-${wrong.slice(3)}`);
     try { await receiver.getByTestId('receive-field-error').waitFor({ timeout: 140_000 }); }
     catch (error) { console.error({ lookups, joins, difficulties, errors, inputs: await inputs.evaluateAll(els => els.map(el => el.value)) }); throw error; }
     assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), wrong, 'rejection preserves the code for comparison');
@@ -76,9 +79,11 @@ try {
     await inputs.nth(3).press('Backspace');
     assert.deepEqual(await inputs.evaluateAll(els => els.map(el => el.value)), [...wrong].map((digit, index) => index === 3 ? '' : digit));
     assert.ok(await inputs.nth(3).evaluate(el => el.getAttribute('aria-invalid') !== 'true'), 'editing retires the invalid-field state');
-    await inputs.nth(3).press(code[3]);
+    // A complete replacement is a whole code even when pasted into cell 4.
+    if (width === 1440) await pasteCode(inputs.nth(3), code);
+    else await inputs.nth(3).press(code[3]);
     if (await inputs.count()) {
-      assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), code, 'a single-digit correction restores the exact code');
+      assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), code, 'single-digit edits and full-code replacements preserve the exact code');
     }
     try {
       await receiver.getByTestId('composer').first().waitFor({ timeout: 140_000 });

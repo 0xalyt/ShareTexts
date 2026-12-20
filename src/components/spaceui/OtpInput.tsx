@@ -209,6 +209,7 @@ export function OtpInput({
   };
 
   const fill = (index: number, chars: string[]) => {
+    if (chars.length >= length) index = 0;
     const room = Math.min(chars.length, length - index);
     const next = [...slots];
     chars.slice(0, room).forEach((char, i) => {
