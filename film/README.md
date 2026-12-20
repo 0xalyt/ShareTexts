@@ -1,5 +1,17 @@
 # ShareTexts product film
 
+## V12 Grokbot-bar Remotion launch film
+
+The landing hero plays a 12-second, 60 fps, 120 BPM code-rendered Remotion launch film (`sharetexts-landing-v12-{light,dark}` at 1440×810 desktop and `-mobile` 960×720 4:3 phone cuts) built in Allo and the ShareTexts design system:
+
+- **0.0–2.0 s (f0–120 · Macro Code & Nearby Connect):** Opens directly on full-scale ShareTexts pairing UI (`482 916` scrambling into lock with a live validity bar), `Pixel 9 Pro · Nearby` slides in, and a precision pointer glides to press `Connect ↗` (`✓ Connected`) with a restrained ember confirmation wave.
+- **2.0–4.5 s (f120–270 · Dual-Device Handoff):** Whip-pans into a live `Pixel 9 Pro` → `MacBook Pro` transfer stage where a link card (`Final launch build`) and bundle (`launch-deck.pdf + brand-kit.zip`, 82.6 MB) lift and fly across the ember bridge with forward-shutter motion blur and overlapping arrival (`✓ Copied`, live progress bar).
+- **4.5–7.5 s (f270–450 · Macro Arrival & Live Media):** Pushes into `MacBook Pro ⇄ Pixel 9 Pro` with `Copied ✓`, `Download` → `✓ Saved` pointer hit (frame 408 doubles as the crisp light/dark WebP poster), and an actively playing 4K `product-reel.mp4` card.
+- **7.5–9.5 s (f450–570 · Editorial Kinetic Type + Ember Iris):** High-contrast theme inversion (`Any device. / Any browser.` with `Phone · Laptop · Tablet · Desktop · Direct`), followed by `Instant.` whose `#f06413` ember period expands into a full-screen iris wipe.
+- **9.5–12.0 s (f570–720 · Brand Lockup):** Clean ShareTexts icon + Allo wordmark lockup and `sharetexts.online` pill typing in cleanly.
+
+All four cuts carry an original D minor, 120 BPM 48 kHz stereo AAC soundtrack synced to the frame grid (-14.10 LUFS integrated, <= -2.9 dBTP WAV peaks, kick onsets within 4 ms of grid) while staying under the 3 MB MP4 and 80 KB WebP poster budgets (1.86–2.32 MB per MP4, 22–28 KB per WebP poster). Zero stock photos, zero Apple artwork, and zero AirDrop wording.
+
 ## V11 real-product Remotion landing film
 
 The landing hero plays a 12-second, 60 fps code-rendered Remotion film (`sharetexts-landing-v11-{light,dark}` and `-mobile` 4:3 phone cuts) anchored in real captured ShareTexts UI from two live clients against the local Worker:
