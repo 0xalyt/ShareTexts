@@ -942,7 +942,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             )}
           </div>
           )}
-          {!linkUrl && !isStructured && <LinkPreviews text={msg.text} tabIndex={innerTab} disabled={selectMode} />}
+          {!editingText && !linkUrl && !isStructured && !codeDetection.isCode && <LinkPreviews text={msg.text} tabIndex={innerTab} disabled={selectMode} />}
           {/* Footer: status line + copy, optically flush with the bubble's
               right content edge. The copy button keeps its 44px hit box but
               its negative margin equals half the box minus the icon, so the
