@@ -837,8 +837,8 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   // A landing-strip invitation has the sheet closed; bring its recovery
   // into view too, rather than stranding the sender in an invisible error.
   useEffect(() => {
-    if (phase.kind === 'error' && rendezvousOpen) onRecovery();
-  }, [phase.kind, rendezvousOpen, onRecovery]);
+    if (phase.kind === 'error' && idle && !receiving) onRecovery();
+  }, [phase.kind, idle, receiving, onRecovery]);
 
   /* --- derived ------------------------------------------------------------ */
   // Live recents already have a Nearby row. A matching display name is not
