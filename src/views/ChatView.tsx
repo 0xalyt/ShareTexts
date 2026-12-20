@@ -1145,7 +1145,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const sendingRef = useRef(false);
   const handleSend = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (sendingRef.current || !draftReady) return;
+    if (sendingRef.current || !draftReady || session.contentKeyPending) return;
     if (!inputText.trim() && attachments.length === 0) return;
     if (inputOverTextBudget) {
       // One message, one budget, everywhere. The wire, the outbox and history
