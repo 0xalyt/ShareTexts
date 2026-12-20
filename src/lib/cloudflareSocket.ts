@@ -275,11 +275,10 @@ export class CloudflareSocket implements SignalingSocket {
     this.currentRoom = roomId;
 
     return new Promise<WebSocket>((resolve, reject) => {
-      // A pid identifies the returning DEVICE; a cid identifies this SOCKET.
-      // Reusing a cid can route inbound relays to an older half-open socket
-      // even after this replacement successfully resumes the same pid.
-      const cid = uuid();
-      const ws = new WebSocket(`${this.wsBase}?room=${roomId}&cid=${cid}`);
+      // A pid identifies the returning DEVICE; the Worker issues a fresh
+      // internal connection ID for each accepted WebSocket so a client-supplied
+      // query parameter can never claim or collide with an existing room seat.
+      const ws = new WebSocket(`${this.wsBase}?room=${roomId}`);
       // Binary frames are encrypted relay chunks — deliver them as ArrayBuffer,
       // not the default Blob, so the transfer layer can decrypt them. (Browsers
       // hand binary frames to onmessage as Blob unless binaryType is set.)

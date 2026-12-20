@@ -192,8 +192,9 @@ try {
     secondRoom.close();
     await new Promise(resolve => setTimeout(resolve, 1050));
     assert.equal(roomSockets.length, 3, 'a new room also restores automatic reconnect after its own unexpected disconnect');
-    assert.notEqual(new URL(roomSockets.at(-1).url).searchParams.get('cid'), new URL(secondRoom.url).searchParams.get('cid'),
-      'a replacement WebSocket needs a fresh physical connection ID so a half-open old socket cannot receive its relays');
+    assert.equal(new URL(roomSockets.at(-1).url).searchParams.get('cid'), null,
+      'client WebSocket handshakes must not send a client-chosen connection ID');
+    assert.equal(new URL(roomSockets.at(-1).url).searchParams.get('room'), 'second-room');
     assert.ok(roomSockets.at(-1).frames.some(frame => {
       const request = JSON.parse(frame);
       return request.event === 'resume_room' && request.payload?.reconnect === true && request.payload?.pid === 'same-logical-device';

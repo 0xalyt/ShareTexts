@@ -116,7 +116,8 @@ try {
   await new Promise(setImmediate);
   assert.equal((await resume(older, 'first-room', 'first-device')).success, true);
   const replacement = dials.at(-1);
-  assert.notEqual(replacement.url.searchParams.get('cid'), firstDial.url.searchParams.get('cid'), 'a half-open old socket must not steal recovered relay traffic');
+  assert.equal(replacement.url.searchParams.get('cid'), null, 'replacement WebSocket handshake must not send a client-chosen connection ID');
+  assert.equal(firstDial.url.searchParams.get('cid'), null, 'initial WebSocket handshake must not send a client-chosen connection ID');
   assert.ok(replacement.frames.some(frame => frame.event === 'resume_room' && frame.payload.pid === 'first-device'));
   assert.equal(dials.length, 3, 'background reconnect must not redial the other room');
   assert.equal(secondDial.readyState, 1, 'the other room keeps its own open connection');

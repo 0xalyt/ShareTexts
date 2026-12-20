@@ -156,7 +156,7 @@ export { Circle };
  * ShareText signaling — Cloudflare Workers entry.
  *
  *   GET  /health          → {"ok":true,"service":"sharetext-signaling-cf"}
- *   GET  /ws?room=&cid=   → WebSocket upgrade, routed to the room's Durable Object
+ *   GET  /ws?room=        → WebSocket upgrade, routed to the room's Durable Object
  *   POST /lookup {code}   → resolves a 6-digit code to a roomId (Registry DO)
  *
  * Origin policy: browsers must come from an allowlisted frontend (dev origins +
@@ -280,9 +280,7 @@ const routes = {
         return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       }
       const roomId = url.searchParams.get('room');
-      const cid = url.searchParams.get('cid');
       if (!roomId || !UUID_RE.test(roomId)) return json({ error: 'invalid room' }, 400, cors);
-      if (!cid || !UUID_RE.test(cid)) return json({ error: 'invalid connection id' }, 400, cors);
       const id = env.ROOMS.idFromName(roomId);
       return env.ROOMS.get(id).fetch(request);
     }

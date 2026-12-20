@@ -98,10 +98,11 @@ globalThis.Response = class extends RealResponse {
 // ---- driver ---------------------------------------------------------------
 let seq = 0;
 async function connect(room, roomId, forceCid) {
-  const cid = forceCid ?? uuid();
-  await room.fetch(new Request(`http://x/ws?room=${roomId}&cid=${cid}`, { headers: { Upgrade: 'websocket' } }));
+  const query = forceCid ? `room=${roomId}&cid=${forceCid}` : `room=${roomId}`;
+  await room.fetch(new Request(`http://x/ws?${query}`, { headers: { Upgrade: 'websocket' } }));
   const client = lastPair.client;
   const server = lastPair.server;
+  const cid = server.deserializeAttachment()?.cid ?? room.ctx?.getTags?.(server)?.[0] ?? forceCid ?? null;
   const inbox = [];
   const binary = [];
   const frames = [];
@@ -379,7 +380,8 @@ async function runRoomProtocol() {
   check('paired target hints do not double-charge binary quota', room.frameBuckets.get(creator.cid)?.binCount === 720);
   for (let i = 0; i < 80; i++) await creator.send('relay_binary_target', { to: SECOND_PID });
   check('unpaired target hint flood is still metered', room.frameBuckets.get(creator.cid)?.binCount === 799);
-  creator.server.serializeAttachment(null);
+  const creatorAtt = creator.server.deserializeAttachment();
+  creator.server.serializeAttachment({ cid: creatorAtt.cid, pid: creatorAtt.pid });
   room.frameBuckets.clear();
   // A FORGED roster claim — reusing another device's pid — is just a seat
   // reclaim (the room secret gates every action): the roster must not grow.
@@ -1233,7 +1235,8 @@ async function runStickyBinaryTargets() {
 
   await room.webSocketMessage(creator.server, hint('target-one'));
   await room.webSocketMessage(creator.server, binary(1));
-  check('legacy binary target state remains one-shot', creator.server.deserializeAttachment() === null);
+  const afterOneShot = creator.server.deserializeAttachment();
+  check('legacy binary target state remains one-shot', afterOneShot?.relayTo === undefined && afterOneShot?.sticky === undefined && afterOneShot?.cid === creator.cid);
 
   await room.webSocketMessage(creator.server, hint('target-one', true));
   await room.webSocketMessage(creator.server, binary(2));
@@ -1272,6 +1275,199 @@ async function runStickyBinaryTargets() {
   creator.close();
   first.close();
   second.close();
+}
+
+async function runServerIssuedSocketIdentity() {
+  // ── Finding #10: server-issued socket identities & seat binding ─────────
+  const ctx = new FakeCtx();
+  const env = makeEnv();
+  const roomId = uuid();
+  const room = new Room(ctx, env);
+
+  // 1. Worker /ws route accepts handshakes without ?cid= and ignores any
+  //    client-supplied ?cid= query parameter.
+  const routeEnv = {
+    ...env,
+    ROOMS: {
+      idFromName: (name) => ({ toString: () => name }),
+      get: () => ({ fetch: (req) => room.fetch(req) }),
+    },
+  };
+  const noCidRes = await worker.fetch(new Request(`https://sharetext-signaling.example/ws?room=${roomId}`, {
+    headers: { Upgrade: 'websocket', Origin: 'https://sharetexts.online' },
+  }), routeEnv);
+  check('/ws accepts WebSocket handshake without client cid', noCidRes.status === 101);
+  const noCidServer = lastPair.server;
+  const noCidAtt = noCidServer.deserializeAttachment();
+  check('server issues UUID cid tag and unseated attachment on accept',
+    typeof noCidAtt?.cid === 'string' && noCidAtt.pid === null && ctx.getTags(noCidServer)[0] === noCidAtt.cid);
+  noCidServer.close(1000, 'test');
+  await room.webSocketClose(noCidServer);
+
+  // Create room and join a second member.
+  const creatorPid = 'pid-socket-bind-creator-0001';
+  const joinerPid = 'pid-socket-bind-joiner-0002';
+  const creator = await connect(room, roomId);
+  const created = await creator.send('create_room', { roomId, pid: creatorPid });
+  check('seat-binding room created', created.success === true);
+  const secret = created.secret;
+  const code = codeFor(secret, created.createdAt);
+
+  const joiner = await connect(room, roomId);
+  const joined = await joiner.send('join_with_code', { code, pid: joinerPid });
+  check('seat-binding joiner seated', joined.success === true);
+
+  // 2. Client-supplied ?cid= matching creator's real cid MUST be ignored.
+  const spoof = await connect(room, roomId, creator.cid);
+  check('client-supplied ?cid= is ignored; server issues distinct cid',
+    typeof spoof.cid === 'string' && spoof.cid !== creator.cid && ctx.getTags(spoof.server)[0] === spoof.cid);
+  check('unauthenticated socket has null pid attachment', spoof.server.deserializeAttachment()?.pid === null);
+
+  const beforeSpoofText = joiner.inbox.length;
+  const beforeSpoofBin = joiner.binary.length;
+  await spoof.send('relay_message', { data: 'enc:AAAA' });
+  await room.webSocketMessage(spoof.server, new Uint8Array([9, 9, 9]).buffer);
+  await spoof.send('signal', { to: joinerPid, signal: { type: 'offer', sdp: 'v=0 spoof' } });
+  await spoof.send('key_wrap', { wrap: { toPid: joinerPid, fromPid: creatorPid, ecdhPub: 'AA', iv: 'AA', ct: 'AA' } });
+  const spoofStay = await spoof.send('stay_connected_enable');
+  await spoof.send('close_room');
+  await sleep(30);
+  check('spoofed ?cid= socket cannot inject text relay or signals',
+    joiner.inbox.slice(beforeSpoofText).length === 0);
+  check('spoofed ?cid= socket cannot inject binary relay',
+    joiner.binary.length === beforeSpoofBin);
+  check('spoofed ?cid= socket cannot enable stay_connected',
+    spoofStay.success === false && spoofStay.code === 'NOT_A_MEMBER');
+  check('spoofed ?cid= socket cannot close room',
+    ctx.storage.map.get('room')?.roomId === roomId);
+
+  // Closing the spoofed socket must not disturb creator's seat or trigger grace.
+  spoof.client.close(1000, 'test');
+  await room.webSocketClose(spoof.server);
+  check('closing spoofed socket does not put creator into grace',
+    !ctx.storage.map.get('room')?.grace?.[creatorPid]);
+
+  // 3. Duplicate DO tag defense-in-depth: even if another socket carries the
+  //    same tag as creator without a matching bound seat attachment, it fails
+  //    closed for inbound auth, outbound delivery, and disconnect handling.
+  const dupPair = new WebSocketPair();
+  const [dupClient, dupServer] = Object.values(dupPair);
+  const dupInbox = [];
+  dupClient.onmessage = (ev) => { if (typeof ev.data === 'string') dupInbox.push(JSON.parse(ev.data)); };
+  ctx.acceptWebSocket(dupServer, [creator.cid]);
+  dupServer.serializeAttachment({ cid: creator.cid, pid: null });
+
+  const beforeDupJoinerText = joiner.inbox.length;
+  const beforeDupJoinerBin = joiner.binary.length;
+  await room.webSocketMessage(dupServer, JSON.stringify({ v: 1, id: 'dup1', event: 'relay_message', payload: { data: 'enc:BBBB' } }));
+  await room.webSocketMessage(dupServer, new Uint8Array([7, 7]).buffer);
+  await room.webSocketMessage(dupServer, JSON.stringify({ v: 1, id: 'dup2', event: 'close_room' }));
+  await sleep(20);
+  check('duplicate-tagged socket with pid:null cannot relay text or close room',
+    joiner.inbox.slice(beforeDupJoinerText).length === 0 && ctx.storage.map.get('room')?.roomId === roomId);
+  check('duplicate-tagged socket with pid:null cannot relay binary',
+    joiner.binary.length === beforeDupJoinerBin);
+
+  // Outbound relay from joiner to creator must reach ONLY creator, never dupClient.
+  const beforeCreatorInbox = creator.inbox.length;
+  await joiner.send('relay_message', { to: creatorPid, data: 'enc:CCCC' });
+  await sleep(20);
+  check('outbound relay routes only to bound creator socket, not duplicate-tagged impostor',
+    creator.inbox.slice(beforeCreatorInbox).some((m) => m.event === 'relay_message' && m.payload?.data === 'enc:CCCC') && dupInbox.length === 0);
+
+  // Closing the duplicate-tagged impostor must NOT drop creator's conn or put creator into grace.
+  dupClient.close(1000, 'test');
+  await room.webSocketClose(dupServer);
+  check('closing duplicate-tagged impostor leaves creator seat and conn intact',
+    !ctx.storage.map.get('room')?.grace?.[creatorPid] && ctx.storage.map.has('conn:' + creator.cid));
+
+  // 4. Overlapping old/new sockets: joiner opens a replacement socket while
+  //    the old socket is still OPEN. Only a valid resume grant transfers the
+  //    seat, and the old socket is immediately revoked.
+  const joinerNew = await connect(room, roomId);
+  const badResume = await joinerNew.send('resume_room', { roomId, secret: 'WRONG-SECRET-WRONG-SECRET-1', pid: joinerPid });
+  check('overlapping new socket rejected with invalid resume grant', badResume.success === false);
+
+  const beforeUnresumed = creator.inbox.length;
+  await joinerNew.send('relay_message', { data: 'enc:DDDD' });
+  await sleep(20);
+  check('unresumed overlapping socket cannot relay',
+    creator.inbox.slice(beforeUnresumed).length === 0);
+
+  const goodResume = await joinerNew.send('resume_room', { roomId, secret, pid: joinerPid, reconnect: true });
+  check('overlapping new socket reclaims seat with valid resume grant',
+    goodResume.success === true && joinerNew.server.deserializeAttachment()?.pid === joinerPid);
+  check('old overlapping socket attachment is immediately revoked',
+    joiner.server.deserializeAttachment()?.pid === null);
+
+  // Old socket can no longer send text, binary, or close_room.
+  const beforeOldSendText = creator.inbox.length;
+  const beforeOldSendBin = creator.binary.length;
+  await joiner.send('relay_message', { data: 'enc:EEEE' });
+  await room.webSocketMessage(joiner.server, new Uint8Array([4, 2]).buffer);
+  await joiner.send('close_room');
+  await sleep(20);
+  check('revoked old socket cannot relay text or close room',
+    creator.inbox.slice(beforeOldSendText).length === 0 && ctx.storage.map.get('room')?.roomId === roomId);
+  check('revoked old socket cannot relay binary',
+    creator.binary.length === beforeOldSendBin);
+
+  // Inbound relays from creator go ONLY to joinerNew, never to still-open old joiner.
+  const beforeNewText = joinerNew.inbox.length;
+  const beforeOldRecvText = joiner.inbox.length;
+  const beforeNewBin = joinerNew.binary.length;
+  const beforeOldRecvBin = joiner.binary.length;
+  await creator.send('relay_message', { data: 'enc:FFFF' });
+  await room.webSocketMessage(creator.server, new Uint8Array([1, 2, 3, 4]).buffer);
+  await sleep(20);
+  check('inbound text and binary route only to resumed socket, not superseded open socket',
+    joinerNew.inbox.slice(beforeNewText).some((m) => m.event === 'relay_message' && m.payload?.data === 'enc:FFFF')
+    && joinerNew.binary.length === beforeNewBin + 1
+    && joiner.inbox.slice(beforeOldRecvText).length === 0
+    && joiner.binary.length === beforeOldRecvBin);
+
+  // 5. Hibernation restore: fresh Room instance with empty in-memory caches.
+  //    Keep an unauthenticated stranger and the revoked old socket open across wake.
+  const stranger = await connect(room, roomId, joinerNew.cid);
+  const woken = new Room(ctx, env);
+
+  // Authorized sockets still work across hibernation wake (text + targeted binary).
+  const beforeWakeText = joinerNew.inbox.length;
+  const beforeWakeBin = joinerNew.binary.length;
+  await woken.webSocketMessage(creator.server, JSON.stringify({ v: 1, id: 'wake1', event: 'relay_message', payload: { data: 'enc:GGGG' } }));
+  await woken.webSocketMessage(creator.server, JSON.stringify({ v: 1, id: 'wake2', event: 'relay_binary_target', payload: { to: joinerPid } }));
+  await woken.webSocketMessage(creator.server, new Uint8Array([5, 6, 7]).buffer);
+  await sleep(20);
+  check('hibernation restore preserves authorized text and targeted binary relay',
+    joinerNew.inbox.slice(beforeWakeText).some((m) => m.event === 'relay_message' && m.payload?.data === 'enc:GGGG')
+    && joinerNew.binary.length === beforeWakeBin + 1);
+  check('hibernation restore keeps socket identity attachment after one-shot binary hint',
+    creator.server.deserializeAttachment()?.cid === creator.cid && creator.server.deserializeAttachment()?.pid === creatorPid);
+
+  // Unauthenticated stranger and revoked old socket remain blocked after wake.
+  const beforeWakeHostileText = creator.inbox.length;
+  const beforeWakeHostileBin = creator.binary.length;
+  await woken.webSocketMessage(stranger.server, JSON.stringify({ v: 1, id: 'wake3', event: 'relay_message', payload: { data: 'enc:HHHH' } }));
+  await woken.webSocketMessage(stranger.server, new Uint8Array([8, 8]).buffer);
+  await woken.webSocketMessage(joiner.server, JSON.stringify({ v: 1, id: 'wake4', event: 'relay_message', payload: { data: 'enc:IIII' } }));
+  await woken.webSocketMessage(joiner.server, new Uint8Array([9, 9]).buffer);
+  await woken.webSocketMessage(stranger.server, JSON.stringify({ v: 1, id: 'wake5', event: 'close_room' }));
+  await woken.webSocketMessage(joiner.server, JSON.stringify({ v: 1, id: 'wake6', event: 'close_room' }));
+  await sleep(20);
+  check('hibernation restore keeps unauthenticated and revoked sockets blocked',
+    creator.inbox.slice(beforeWakeHostileText).length === 0
+    && creator.binary.length === beforeWakeHostileBin
+    && ctx.storage.map.get('room')?.roomId === roomId);
+
+  // Closing the superseded old socket after hibernation wake does not put joinerPid into grace.
+  joiner.client.close(1000, 'test');
+  await woken.webSocketClose(joiner.server);
+  check('closing superseded old socket after hibernation wake does not disturb active seat',
+    !ctx.storage.map.get('room')?.grace?.[joinerPid]);
+
+  stranger.close();
+  creator.close();
+  joinerNew.close();
 }
 
 async function runGapFanoutStorage() {
@@ -3330,6 +3526,7 @@ await runConnectionReclaims();
 await runGaplessRelay();
 await runRoomV2CredentialEnrollment();
 await runStickyBinaryTargets();
+await runServerIssuedSocketIdentity();
 await runGapFanoutStorage();
 await runGapEvictionRejoin();
 await runRegistry();

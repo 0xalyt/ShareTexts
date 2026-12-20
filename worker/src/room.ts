@@ -230,6 +230,16 @@ interface ConnMeta {
   roomId: string | null;
 }
 
+/** Per-socket hibernation attachment: binds each accepted WebSocket to its
+ *  server-issued connection id and, once authorized, its seated participant id,
+ *  alongside optional binary relay targeting state. */
+interface SocketAttachment {
+  cid: string;
+  pid: string | null;
+  relayTo?: string | null;
+  sticky?: boolean;
+}
+
 /** In-memory per-connection frame-rate buckets (never persisted — a DO wake
  *  resets them, which bounds the state and matches the abuse horizon). */
 interface FrameBucket {
@@ -597,10 +607,11 @@ export class Room extends DurableObject<Env> {
       return json({ error: 'expected websocket upgrade' }, 400);
     }
     this.urlRoomId = url.searchParams.get('room');
-    const cid = url.searchParams.get('cid') ?? crypto.randomUUID();
+    const cid = crypto.randomUUID();
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, [cid]);
+    server.serializeAttachment({ cid, pid: null } satisfies SocketAttachment);
     await this.ctx.storage.put('conn:' + cid, { roomId: null } satisfies ConnMeta);
     await this.ensureConns();
     this.conns!.set(cid, { roomId: null });
@@ -621,16 +632,56 @@ export class Room extends DurableObject<Env> {
     return this.room;
   }
 
-  /** Map a WebSocket back to its connection id via its acceptance tag.
-   *  Resolution is exact by object reference (the socket was tagged with its
-   *  cid at accept time), so it must NOT require an OPEN readyState — during
-   *  webSocketClose the runtime hands us an already-closing socket. */
-  private async cidOf(ws: WebSocket): Promise<string | null> {
-    const conns = await this.ensureConns();
-    for (const cid of conns.keys()) {
-      if (this.ctx.getWebSockets(cid).some((s) => s === ws)) return cid;
+  private readAttachment(ws: WebSocket): SocketAttachment | null {
+    const raw = ws.deserializeAttachment() as Partial<SocketAttachment> | null;
+    if (!raw || typeof raw !== 'object' || typeof raw.cid !== 'string' || !UUID_RE.test(raw.cid)) {
+      return null;
     }
-    return null;
+    return {
+      cid: raw.cid,
+      pid: typeof raw.pid === 'string' ? raw.pid : null,
+      ...(raw.relayTo !== undefined ? { relayTo: raw.relayTo } : {}),
+      ...(raw.sticky !== undefined ? { sticky: raw.sticky } : {}),
+    };
+  }
+
+  /** Map a WebSocket back to its server-issued connection id via BOTH its
+   *  acceptance tag and its per-socket attachment. Requiring both to match
+   *  ensures duplicate tags or unattached legacy sockets fail closed across
+   *  hibernation wakes and during webSocketClose. */
+  private cidOf(ws: WebSocket): string | null {
+    const tags = this.ctx.getTags(ws);
+    if (tags.length !== 1 || !UUID_RE.test(tags[0])) return null;
+    const att = this.readAttachment(ws);
+    if (!att || att.cid !== tags[0]) return null;
+    return att.cid;
+  }
+
+  private revokeSeatSockets(cid: string, pid: string, keepWs?: WebSocket) {
+    if (!cid) return;
+    for (const s of this.ctx.getWebSockets(cid)) {
+      if (s === keepWs) continue;
+      const att = this.readAttachment(s);
+      if (att && att.pid === pid) {
+        s.serializeAttachment({
+          cid: att.cid,
+          pid: null,
+          ...(att.relayTo !== undefined ? { relayTo: att.relayTo } : {}),
+          ...(att.sticky !== undefined ? { sticky: att.sticky } : {}),
+        } satisfies SocketAttachment);
+      }
+    }
+  }
+
+  private bindSocketSeat(ws: WebSocket, cid: string, pid: string) {
+    this.revokeSeatSockets(cid, pid, ws);
+    const att = this.readAttachment(ws);
+    ws.serializeAttachment({
+      cid,
+      pid,
+      ...(att?.relayTo !== undefined ? { relayTo: att.relayTo } : {}),
+      ...(att?.sticky !== undefined ? { sticky: att.sticky } : {}),
+    } satisfies SocketAttachment);
   }
 
   private async dropConn(cid: string) {
@@ -646,30 +697,34 @@ export class Room extends DurableObject<Env> {
     if (!r) return [];
     const live: string[] = [];
     for (const p of r.participants) {
-      if (p.cid && this.openSocket(p.cid)) live.push(p.pid);
+      if (p.cid && this.openSocket(p.cid, p.pid)) live.push(p.pid);
     }
     return live;
   }
 
-  /** First OPEN socket carrying this cid (a cid may map to several sockets
-   *  across reconnects — stale ones must never be used to send). */
-  private openSocket(cid: string): WebSocket | null {
+  /** First OPEN socket carrying this server-issued cid (and optional bound
+   *  participant id). Verifies the socket's own attachment so a duplicate tag
+   *  or superseded socket can never receive outbound room traffic. */
+  private openSocket(cid: string, expectedPid?: string): WebSocket | null {
     for (const ws of this.ctx.getWebSockets(cid)) {
-      if (ws.readyState === 1) return ws;
+      if (ws.readyState !== 1) continue;
+      const att = this.readAttachment(ws);
+      if (!att || att.cid !== cid) continue;
+      if (expectedPid !== undefined && att.pid !== expectedPid) continue;
+      return ws;
     }
     return null;
   }
 
-  private async memberOf(cid: string): Promise<boolean> {
-    const r = await this.loadRoom();
-    return !!r && r.participants.some((p) => p.cid === cid);
-  }
-
-  /** The participant record carrying this connection id. */
-  private participantOf(cid: string): Participant | null {
+  /** The participant seat explicitly bound to this exact WebSocket. */
+  private participantOfSocket(ws: WebSocket): Participant | null {
+    const cid = this.cidOf(ws);
+    if (!cid) return null;
+    const att = this.readAttachment(ws);
+    if (!att?.pid) return null;
     const r = this.room;
     if (!r) return null;
-    return r.participants.find((p) => p.cid === cid) ?? null;
+    return r.participants.find((p) => p.cid === cid && p.pid === att.pid) ?? null;
   }
 
   /** Resolve a signaling target: a pid (current wire), a cid (legacy echo),
@@ -678,42 +733,27 @@ export class Room extends DurableObject<Env> {
     if (typeof to !== 'string' || !to) return null;
     if (to === 'all') return null;
     const byPid = room.participants.find((p) => p.pid === to);
-    if (byPid && this.openSocket(byPid.cid)) return byPid.pid;
+    if (byPid && this.openSocket(byPid.cid, byPid.pid)) return byPid.pid;
     const byCid = room.participants.find((p) => p.cid === to);
-    if (byCid) return byCid.pid;
+    if (byCid && this.openSocket(byCid.cid, byCid.pid)) return byCid.pid;
     return null;
   }
 
   /** Send a text frame to ONE member by pid. */
   private sendToPid(room: RoomState, pid: string, msg: unknown) {
     const p = room.participants.find((x) => x.pid === pid);
-    const ws = p ? this.openSocket(p.cid) : null;
+    const ws = p ? this.openSocket(p.cid, p.pid) : null;
     if (ws) ws.send(JSON.stringify(msg));
   }
 
-  /** Send a text frame to every member EXCEPT `selfPid` (legacy clients may
-   *  still address by cid — memberOf/cidOf keep them routable). */
-  private sendToOthers(selfCid: string, msg: unknown) {
+  /** Notify every OTHER seated participant (never unauthenticated sockets). */
+  private notifyOthers(selfCid: string, event: string, payload: unknown) {
     const r = this.room;
     if (!r) return;
     const self = r.participants.find((p) => p.cid === selfCid);
     for (const p of r.participants) {
-      if (self && p.pid === self.pid) continue;
-      const ws = this.openSocket(p.cid);
-      if (ws) ws.send(JSON.stringify(msg));
-    }
-  }
-
-  private async sendTo(cid: string, msg: unknown) {
-    const ws = this.openSocket(cid);
-    if (ws) ws.send(JSON.stringify(msg));
-  }
-
-  private async notifyOthers(selfCid: string, event: string, payload: unknown) {
-    await this.ensureConns();
-    for (const cid of this.conns!.keys()) {
-      if (cid === selfCid) continue;
-      const ws = this.openSocket(cid);
+      if (p.cid === selfCid || (self && p.pid === self.pid)) continue;
+      const ws = this.openSocket(p.cid, p.pid);
       if (ws) ws.send(JSON.stringify({ type: 'event', event, payload }));
     }
   }
@@ -731,7 +771,7 @@ export class Room extends DurableObject<Env> {
    *  two-seat cap is gone). A participant in disconnect grace still owns
    *  its roster entry, so a newcomer never steals a seat a departing device
    *  is entitled to reclaim. */
-  private async assignSlot(cid: string, pid: string, name = 'Device', platform = 'desktop', signPub?: string, ecdhPub?: string): Promise<'seated' | 'reclaimed' | 'full'> {
+  private async assignSlot(ws: WebSocket, cid: string, pid: string, name = 'Device', platform = 'desktop', signPub?: string, ecdhPub?: string): Promise<'seated' | 'reclaimed' | 'full'> {
     const r = this.room;
     if (!r) return 'full';
     signPub = signPub ?? r.memberKeys?.[pid]?.signPub;
@@ -748,15 +788,19 @@ export class Room extends DurableObject<Env> {
     }
     const existing = r.participants.find((p) => p.pid === pid);
     if (existing) {
+      const oldCid = existing.cid;
       existing.cid = cid;
       existing.name = name;
       existing.platform = platform;
       if (r.grace) delete r.grace[pid];
+      if (oldCid !== cid) this.revokeSeatSockets(oldCid, pid, ws);
+      this.bindSocketSeat(ws, cid, pid);
       return 'reclaimed';
     }
     if (r.participants.length >= MAX_PARTICIPANTS) return 'full';
     r.participants.push({ pid, cid, name, platform, joinedAt: Date.now(), ...(signPub ? { signPub } : {}), ...(ecdhPub ? { ecdhPub } : {}) });
     r.rosterSeq++;
+    this.bindSocketSeat(ws, cid, pid);
     return 'seated';
   }
 
@@ -810,12 +854,12 @@ export class Room extends DurableObject<Env> {
       // The socket may have quietly returned without a resume (hibernation
       // reuse with the same cid); keep the seat if it's live again.
       const p = r.participants.find((x) => x.pid === pid);
-      if (p && this.openSocket(p.cid)) continue;
+      if (p && this.openSocket(p.cid, p.pid)) continue;
       if (p) {
         r.participants = r.participants.filter((x) => x.pid !== pid);
         r.rosterSeq++;
       }
-      await this.notifyOthers(p?.cid ?? '', 'peer_disconnected', {
+      this.notifyOthers(p?.cid ?? '', 'peer_disconnected', {
         peerId: pid,
         remaining: (await this.livePeers()).length,
         roster: this.rosterSnapshot(r),
@@ -901,9 +945,9 @@ export class Room extends DurableObject<Env> {
       await reportPresence(this.env, r.roomId, 0);
     }
     await this.flushMetrics();
-    // room_closed goes to every live socket, then they all close.
+    // room_closed goes to every live seated socket, then all sockets close.
     for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState === 1) {
+      if (ws.readyState === 1 && this.participantOfSocket(ws)) {
         try { ws.send(JSON.stringify({ type: 'event', event: 'room_closed', payload: { reason } })); } catch { /* noop */ }
       }
       try { ws.close(1000, 'room_closed'); } catch { /* noop */ }
@@ -944,24 +988,31 @@ export class Room extends DurableObject<Env> {
         const hint = JSON.parse(message);
         if (hint?.v === PROTOCOL_VERSION && hint.event === 'relay_binary_target') {
           targetHint = true;
-          replacedHint = ws.deserializeAttachment()?.relayTo !== undefined;
+          const currentAtt = this.readAttachment(ws);
+          replacedHint = currentAtt?.relayTo !== undefined;
           const requestedTarget = typeof hint.payload?.to === 'string' ? hint.payload.to : null;
-          ws.serializeAttachment({
-            // Participant ids are capped at 64 characters when they join. Keep an
-            // overlong forged target bounded inside the hibernation attachment;
-            // the empty string is impossible as a real pid, so the next frame
-            // drops instead of falling back to a broadcast.
-            relayTo: requestedTarget !== null && requestedTarget.length > 64 ? '' : requestedTarget,
-            sticky: hint.payload?.sticky === true,
-          });
+          if (currentAtt) {
+            ws.serializeAttachment({
+              cid: currentAtt.cid,
+              pid: currentAtt.pid,
+              // Participant ids are capped at 64 characters when they join. Keep an
+              // overlong forged target bounded inside the hibernation attachment;
+              // the empty string is impossible as a real pid, so the next frame
+              // drops instead of falling back to a broadcast.
+              relayTo: requestedTarget !== null && requestedTarget.length > 64 ? '' : requestedTarget,
+              sticky: hint.payload?.sticky === true,
+            } satisfies SocketAttachment);
+          }
         }
       } catch { /* handled below */ }
     } else if (typeof message !== 'string') {
-      const attachment = ws.deserializeAttachment();
+      const attachment = this.readAttachment(ws);
       binaryTarget = attachment?.relayTo;
-      if (attachment?.sticky !== true) ws.serializeAttachment(null);
+      if (attachment && attachment.sticky !== true && (attachment.relayTo !== undefined || attachment.sticky !== undefined)) {
+        ws.serializeAttachment({ cid: attachment.cid, pid: attachment.pid } satisfies SocketAttachment);
+      }
     }
-    const cid = await this.cidOf(ws);
+    const cid = this.cidOf(ws);
     if (!cid) return;
     await this.loadRoom();
 
@@ -979,17 +1030,18 @@ export class Room extends DurableObject<Env> {
     // Binary frames are relay data from a member (already encrypted client-side).
     if (typeof message !== 'string') {
       if (message.byteLength > RELAY_BIN_MAX) return;
-      if (!(await this.memberOf(cid))) return;
+      const self = this.participantOfSocket(ws);
+      if (!self) return;
       await this.touch();
       await this.markTransferring();
       await this.metric('relay.binary_messages');
       const r = this.room!;
       const toPid = typeof binaryTarget === 'string' ? this.targetPid(r, binaryTarget) : null;
       if (binaryTarget !== undefined && binaryTarget !== null && !toPid) return;
-      const from = r.participants.find((p) => p.cid === cid)?.pid ?? cid;
-      const targets = r.participants.filter((p) => p.cid !== cid && (!toPid || p.pid === toPid));
+      const from = self.pid;
+      const targets = r.participants.filter((p) => p.pid !== self.pid && (!toPid || p.pid === toPid));
       for (const t of targets) {
-        const ws2 = this.openSocket(t.cid);
+        const ws2 = this.openSocket(t.cid, t.pid);
         if (ws2) {
           ws2.send(JSON.stringify({ type: 'event', event: 'relay_binary', payload: { from } }));
           ws2.send(message);
@@ -1008,53 +1060,55 @@ export class Room extends DurableObject<Env> {
       return this.pushError(ws, 'INVALID_MESSAGE', 'Malformed message.');
     }
     if (msg.v !== PROTOCOL_VERSION) {
-      return this.ackErr(cid, msg.id, 'UNSUPPORTED_VERSION', 'This app is out of date. Refresh to continue.');
+      return this.ackErr(ws, msg.id, 'UNSUPPORTED_VERSION', 'This app is out of date. Refresh to continue.');
     }
     if (typeof msg.event !== 'string') {
-      return this.ackErr(cid, msg.id, 'INVALID_MESSAGE', 'Unknown message type.');
+      return this.ackErr(ws, msg.id, 'INVALID_MESSAGE', 'Unknown message type.');
     }
     switch (msg.event) {
       case 'create_room':
-        return this.handleCreate(cid, msg.id, msg.payload);
+        return this.handleCreate(ws, cid, msg.id, msg.payload);
       case 'join_with_code':
-        return this.handleJoinWithCode(cid, msg.id, msg.payload);
+        return this.handleJoinWithCode(ws, cid, msg.id, msg.payload);
       case 'join_with_link':
-        return this.handleJoinWithLink(cid, msg.id, msg.payload);
+        return this.handleJoinWithLink(ws, cid, msg.id, msg.payload);
       case 'resume_room':
-        return this.handleResume(cid, msg.id, msg.payload);
+        return this.handleResume(ws, cid, msg.id, msg.payload);
       case 'refresh_code':
-        return this.handleRefreshCode(cid, msg.id, msg.payload);
+        return this.handleRefreshCode(ws, msg.id, msg.payload);
       case 'rotate_link':
-        return this.handleRotateLink(cid, msg.id, msg.payload);
+        return this.handleRotateLink(ws, msg.id, msg.payload);
       case 'key_wrap':
-        return this.handleKeyWrap(cid, msg.id, msg.payload);
+        return this.handleKeyWrap(ws, msg.id, msg.payload);
       case 'signal':
-        return this.handleSignal(cid, msg.id, msg.payload);
+        return this.handleSignal(ws, cid, msg.id, msg.payload);
       case 'relay_message':
-        return this.handleRelayText(cid, msg.id, msg.payload);
+        return this.handleRelayText(ws, msg.id, msg.payload);
       case 'close_room':
-        return this.handleClose(cid);
+        return this.handleClose(ws);
       case 'stay_connected_enable':
-        return this.handleStayConnected(cid, msg.id, true);
+        return this.handleStayConnected(ws, cid, msg.id, true);
       case 'stay_connected_disable':
-        return this.handleStayConnected(cid, msg.id, false);
+        return this.handleStayConnected(ws, cid, msg.id, false);
       default:
-        return this.ackErr(cid, msg.id, 'INVALID_MESSAGE', 'Unknown message type.');
+        return this.ackErr(ws, msg.id, 'INVALID_MESSAGE', 'Unknown message type.');
     }
   }
 
   async webSocketClose(ws: WebSocket) {
-    const cid = await this.cidOf(ws);
+    const cid = this.cidOf(ws);
     await this.loadRoom();
     const r = this.room;
     if (!cid) return;
+    const hasOtherSameTag = this.ctx.getWebSockets(cid).some((other) => other !== ws && other.readyState === 1 && this.readAttachment(other)?.cid === cid);
     if (!r) {
-      await this.dropConn(cid);
+      if (!hasOtherSameTag) await this.dropConn(cid);
       return;
     }
-    // Only a seated participant counts as a disconnect — a socket that never
-    // joined (e.g. a failed code probe) must not disturb the room.
-    const self = this.participantOf(cid);
+    // Only the socket currently bound to a seated participant counts as a
+    // disconnect — a socket that never joined or was superseded by a newer
+    // resumed socket must not disturb the room.
+    const self = this.participantOfSocket(ws);
     if (self) {
       // Grace: keep the seat and tell nobody yet. The other devices keep
       // their room without a scary "disconnected" banner for a tab refresh or
@@ -1070,7 +1124,7 @@ export class Room extends DurableObject<Env> {
       // queued after a lost await never lands. The original code wrote the
       // grace state first and lost it on every abrupt close, leaving seats
       // looking occupied forever ("room full" for a two-device room).
-      await this.dropConn(cid);
+      if (!hasOtherSameTag) await this.dropConn(cid);
       r.grace = r.grace ?? {};
       r.grace[self.pid] = Date.now() + graceMs(this.env);
       r.lastActive = Date.now();
@@ -1082,7 +1136,7 @@ export class Room extends DurableObject<Env> {
       await this.flushMetrics();
       return;
     }
-    await this.dropConn(cid);
+    if (!hasOtherSameTag) await this.dropConn(cid);
     log('non-member socket closed', cid.slice(0, 8));
     await this.flushMetrics();
   }
@@ -1164,12 +1218,12 @@ export class Room extends DurableObject<Env> {
 
   // ---- handlers ----------------------------------------------------------
 
-  private async handleCreate(cid: string, id?: string, payload?: { pid?: unknown; secret?: unknown; createdAt?: unknown; v?: unknown; pairingSecret?: unknown; contentSecret?: unknown; linkHash?: unknown; pushHash?: unknown; signPub?: unknown }) {
+  private async handleCreate(ws: WebSocket, cid: string, id?: string, payload?: { pid?: unknown; secret?: unknown; createdAt?: unknown; v?: unknown; pairingSecret?: unknown; contentSecret?: unknown; linkHash?: unknown; pushHash?: unknown; signPub?: unknown }) {
     const r = await this.loadRoom();
     // Retrying a lost creation acknowledgement must keep the same invitation.
     // Only possession of its full secret can reclaim the existing room.
-    if (r && typeof payload?.secret === 'string' && timingSafeEqual(payload.secret, r.secret)) return this.handleResume(cid, id, payload);
-    if (r) return this.ackErr(cid, id, 'ROOM_EXISTS', 'This room already exists.');
+    if (r && typeof payload?.secret === 'string' && timingSafeEqual(payload.secret, r.secret)) return this.handleResume(ws, cid, id, payload);
+    if (r) return this.ackErr(ws, id, 'ROOM_EXISTS', 'This room already exists.');
     const credentialV2 = payload?.v === ROOM_CREDENTIAL_V2;
     const pairingSecret = typeof payload?.pairingSecret === 'string' ? payload.pairingSecret : '';
     const contentSecret = typeof payload?.contentSecret === 'string' ? payload.contentSecret : '';
@@ -1183,7 +1237,7 @@ export class Room extends DurableObject<Env> {
       // (key_wrap); the relay forwards only ciphertext.
       if (!/^[A-Z2-7]{26}$/.test(pairingSecret) || contentSecret !== ''
         || !/^[0-9a-f]{64}$/.test(linkHash) || !/^[0-9a-f]{64}$/.test(pushHash) || !(await validSignPub(signPub))) {
-        return this.ackErr(cid, id, 'INVALID_MESSAGE', 'Invalid v2 room credentials.');
+        return this.ackErr(ws, id, 'INVALID_MESSAGE', 'Invalid v2 room credentials.');
       }
     }
     const secret = credentialV2 ? pairingSecret : (typeof payload?.secret === 'string' && /^[A-Z2-7]{26}$/.test(payload.secret)
@@ -1217,6 +1271,7 @@ export class Room extends DurableObject<Env> {
       ...(credentialV2 ? { credentialV: ROOM_CREDENTIAL_V2, linkHash, pushHash, creatorPid: pid, memberKeys: { [pid]: { signPub, joinedAt: now } } } : {}),
       codeFailReset: 0,
     };
+    this.bindSocketSeat(ws, cid, pid);
     await this.ctx.storage.put('room', this.room);
     await this.ensureConns();
     this.conns!.set(cid, { roomId });
@@ -1230,7 +1285,7 @@ export class Room extends DurableObject<Env> {
     await this.metric('rooms.confirmed_created');
     await reportPresence(this.env, roomId, (await this.livePeers()).length);
     // createdAt anchors the pairing-code window (90s from room creation).
-    this.ackOk(cid, id, {
+    this.ackOk(ws, id, {
       roomId,
       createdAt: anchor,
       participantId: pid,
@@ -1242,21 +1297,21 @@ export class Room extends DurableObject<Env> {
     });
   }
 
-  private async handleJoinWithCode(cid: string, id?: string, payload?: { code?: unknown; pid?: unknown; v?: unknown; signPub?: unknown; ecdhPub?: unknown }) {
+  private async handleJoinWithCode(ws: WebSocket, cid: string, id?: string, payload?: { code?: unknown; pid?: unknown; v?: unknown; signPub?: unknown; ecdhPub?: unknown }) {
     const r = await this.loadRoom();
     if (!r) {
-      return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
+      return this.ackErr(ws, id, 'INVALID_CODE', 'Invalid or expired code');
     }
     const code = payload?.code;
     if (typeof code !== 'string') {
       await this.metric('joins.failed:invalid_code');
-      return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
+      return this.ackErr(ws, id, 'INVALID_CODE', 'Invalid or expired code');
     }
     // Per-room brute-force limit on the pairing code.
     const now = Date.now();
     if (r.codeFails >= CODE_FAIL_MAX && now < r.codeFailReset) {
       await this.metric('joins.failed:rate_limited');
-      return this.ackErr(cid, id, 'RATE_LIMITED', 'Too many attempts. Try again in a minute.');
+      return this.ackErr(ws, id, 'RATE_LIMITED', 'Too many attempts. Try again in a minute.');
     }
     if (!(await validateTOTP(r.secret, code, r.codeAnchor))) {
       if (now >= r.codeFailReset) {
@@ -1266,7 +1321,7 @@ export class Room extends DurableObject<Env> {
       r.codeFails++;
       await this.ctx.storage.put('room', r);
       await this.metric('joins.failed:invalid_code');
-      return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
+      return this.ackErr(ws, id, 'INVALID_CODE', 'Invalid or expired code');
     }
     let pid = this.pidFrom(payload);
     let signPub: string | undefined;
@@ -1276,47 +1331,48 @@ export class Room extends DurableObject<Env> {
       ecdhPub = typeof payload?.ecdhPub === 'string' ? payload.ecdhPub : '';
       if (!(await validSignPub(signPub)) || !(await validEcdhPub(ecdhPub))) {
         await this.metric('joins.failed:invalid_code');
-        return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
+        return this.ackErr(ws, id, 'INVALID_CODE', 'Invalid or expired code');
       }
       pid = await deviceIdFromSignPub(signPub);
     }
-    const seated = r.participants.find(p => p.cid === cid);
+    const seated = this.participantOfSocket(ws);
     if (seated && seated.pid === pid) {
-      return this.ackOk(cid, id, { roomId: r.roomId, createdAt: r.codeAnchor, stayConnected: !!r.stayConnected, participantId: seated.pid, myParticipantId: seated.pid, roster: this.rosterSnapshot(r), ...this.credentialAck(r, seated) });
+      return this.ackOk(ws, id, { roomId: r.roomId, createdAt: r.codeAnchor, stayConnected: !!r.stayConnected, participantId: seated.pid, myParticipantId: seated.pid, roster: this.rosterSnapshot(r), ...this.credentialAck(r, seated) });
     }
-    if (seated) return this.ackErr(cid, id, 'INVALID_CODE', 'Invalid or expired code');
+    if (seated) return this.ackErr(ws, id, 'INVALID_CODE', 'Invalid or expired code');
     r.codeFails = 0;
-    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub, ecdhPub);
+    const slot = await this.assignSlot(ws, cid, pid, undefined, undefined, signPub, ecdhPub);
     if (slot === 'full') {
       await this.metric('joins.failed:room_full');
-      return this.ackErr(cid, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
+      return this.ackErr(ws, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
     }
-    await this.completeJoin(cid, id);
+    await this.completeJoin(ws, cid, id);
   }
 
-  private async handleJoinWithLink(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; v?: unknown; linkSecret?: unknown; signPub?: unknown; ecdhPub?: unknown }) {
+  private async handleJoinWithLink(ws: WebSocket, cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; v?: unknown; linkSecret?: unknown; signPub?: unknown; ecdhPub?: unknown }) {
     const r = await this.loadRoom();
     if (!r) {
       await this.metric('joins.failed:session_expired');
-      return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
+      return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
     }
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
       const linkSecret = typeof payload?.linkSecret === 'string' ? payload.linkSecret : '';
       const presentedHash = linkSecret ? await sha256Hex(linkSecret) : '';
       if (!r.linkHash || !timingSafeEqual(presentedHash, r.linkHash)) {
         await this.metric('joins.failed:invalid_session');
-        return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
+        return this.ackErr(ws, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
       }
     } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
       await this.metric('joins.failed:invalid_session');
-      return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
+      return this.ackErr(ws, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
     }
-    if (r.participants.some((p) => p.cid === cid)) {
-      return this.ackOk(cid, id, {
+    const seated = this.participantOfSocket(ws);
+    if (seated) {
+      return this.ackOk(ws, id, {
         roomId: r.roomId,
         createdAt: r.codeAnchor,
         roster: this.rosterSnapshot(r),
-        ...this.credentialAck(r, this.participantOf(cid)),
+        ...this.credentialAck(r, seated),
       });
     }
     let pid = this.pidFrom(payload);
@@ -1327,16 +1383,16 @@ export class Room extends DurableObject<Env> {
       ecdhPub = typeof payload?.ecdhPub === 'string' ? payload.ecdhPub : '';
       if (!(await validSignPub(signPub)) || !(await validEcdhPub(ecdhPub))) {
         await this.metric('joins.failed:invalid_session');
-        return this.ackErr(cid, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
+        return this.ackErr(ws, id, 'INVALID_SESSION', 'This room link isn\u2019t valid anymore.');
       }
       pid = await deviceIdFromSignPub(signPub);
     }
-    const slot = await this.assignSlot(cid, pid, undefined, undefined, signPub, ecdhPub);
+    const slot = await this.assignSlot(ws, cid, pid, undefined, undefined, signPub, ecdhPub);
     if (slot === 'full') {
       await this.metric('joins.failed:room_full');
-      return this.ackErr(cid, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
+      return this.ackErr(ws, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
     }
-    await this.completeJoin(cid, id);
+    await this.completeJoin(ws, cid, id);
   }
 
   private pidFrom(payload?: { pid?: unknown }): string {
@@ -1375,15 +1431,15 @@ export class Room extends DurableObject<Env> {
     return ok ? await this.consumeResumeNonce(pid, nonce, now) : false;
   }
 
-  private async handleResume(cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; reconnect?: unknown; v?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }) {
+  private async handleResume(ws: WebSocket, cid: string, id?: string, payload?: { secret?: unknown; pid?: unknown; reconnect?: unknown; v?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }) {
     const r = await this.loadRoom();
-    if (!r) return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
+    if (!r) return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
       if (!(await this.validDeviceProof(r, 'resume_room', payload ?? {}))) {
-        return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
+        return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
       }
     } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
-      return this.ackErr(cid, id, 'SESSION_EXPIRED', 'This room has expired.');
+      return this.ackErr(ws, id, 'SESSION_EXPIRED', 'This room has expired.');
     }
     // PID-BASED RECLAIM: a resume carrying a participant id the roster knows
     // is the SAME LOGICAL DEVICE returning — whether on the same socket
@@ -1392,25 +1448,29 @@ export class Room extends DurableObject<Env> {
     // WebRTC. The room identity never rotates and no duplicate "Device 2"
     // roster entry is ever created.
     const pid = this.pidFrom(payload);
+    const seatedOnSocket = this.participantOfSocket(ws);
     const known = r.participants.find((p) => p.pid === pid) ??
       // Legacy compat: a pid-less resume on a socket that already sits in
       // the roster is the pre-multi-device recovery path.
-      r.participants.find((p) => p.cid === cid && pid.startsWith('legacy-'));
+      (seatedOnSocket && pid.startsWith('legacy-') ? seatedOnSocket : undefined);
     if (known) {
-      const sameSeat = known.cid === cid && !r.grace?.[known.pid];
+      const oldCid = known.cid;
+      const sameSeat = oldCid === cid && seatedOnSocket?.pid === known.pid && !r.grace?.[known.pid];
       if (r.grace) {
         delete r.grace[known.pid];
         if (Object.keys(r.grace).length === 0) delete r.grace;
       }
       known.cid = cid;
+      if (oldCid !== cid) this.revokeSeatSockets(oldCid, known.pid, ws);
+      this.bindSocketSeat(ws, cid, known.pid);
       await this.ctx.storage.put('room', r);
       await this.ensureConns();
       this.conns!.set(cid, { roomId: r.roomId });
       await this.ctx.storage.put('conn:' + cid, { roomId: r.roomId });
       await this.touch();
       await this.recomputeState();
-      if (!sameSeat || payload?.reconnect === true) await this.notifyOthers(cid, 'peer_recovered', { peerId: known.pid, roster: this.rosterSnapshot(r) });
-      this.ackOk(cid, id, {
+      if (!sameSeat || payload?.reconnect === true) this.notifyOthers(cid, 'peer_recovered', { peerId: known.pid, roster: this.rosterSnapshot(r) });
+      this.ackOk(ws, id, {
         roomId: r.roomId,
         createdAt: r.codeAnchor,
         stayConnected: !!r.stayConnected,
@@ -1442,7 +1502,7 @@ export class Room extends DurableObject<Env> {
         if (r.grace) delete r.grace[p.pid];
         r.participants = r.participants.filter((x) => x.pid !== p.pid);
         r.rosterSeq++;
-        await this.notifyOthers(cid, 'peer_disconnected', {
+        this.notifyOthers(cid, 'peer_disconnected', {
           peerId: p.pid,
           remaining: (await this.livePeers()).length,
           roster: this.rosterSnapshot(r),
@@ -1451,10 +1511,10 @@ export class Room extends DurableObject<Env> {
       }
     }
     await this.ctx.storage.put('room', r);
-    const slot = await this.assignSlot(cid, this.pidFrom(payload));
-    if (slot === 'full') return this.ackErr(cid, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
+    const slot = await this.assignSlot(ws, cid, this.pidFrom(payload));
+    if (slot === 'full') return this.ackErr(ws, id, 'ROOM_FULL', 'This room cannot take more devices right now.');
     await this.pruneGrace();
-    await this.completeJoin(cid, id);
+    await this.completeJoin(ws, cid, id);
   }
 
   private credentialAck(r: RoomState, self: Participant | null | undefined) {
@@ -1474,15 +1534,15 @@ export class Room extends DurableObject<Env> {
     };
   }
 
-  private async completeJoin(cid: string, id?: string) {
+  private async completeJoin(ws: WebSocket, cid: string, id?: string) {
     const r = this.room!;
     await this.ensureConns();
     this.conns!.set(cid, { roomId: r.roomId });
     await this.ctx.storage.put('conn:' + cid, { roomId: r.roomId });
     await this.touch();
     await this.recomputeState();
-    const self = this.participantOf(cid);
-    await this.notifyOthers(cid, 'peer_joined', {
+    const self = this.participantOfSocket(ws);
+    this.notifyOthers(cid, 'peer_joined', {
       peerId: self?.pid ?? cid,
       participant: self ? { id: self.pid, name: self.name, platform: self.platform, joinedAt: self.joinedAt } : undefined,
       roster: this.rosterSnapshot(r),
@@ -1491,14 +1551,14 @@ export class Room extends DurableObject<Env> {
     log('peer joined', r.roomId.slice(0, 8), cid.slice(0, 8), 'state', r.state, 'members', r.participants.length);
     await this.metric('joins.succeeded');
     await reportPresence(this.env, r.roomId, (await this.livePeers()).length);
-    this.ackOk(cid, id, {
+    this.ackOk(ws, id, {
       roomId: r.roomId,
       createdAt: r.codeAnchor,
       stayConnected: !!r.stayConnected,
       participantId: self?.pid,
       myParticipantId: self?.pid,
       roster: this.rosterSnapshot(r),
-      ...this.credentialAck(r, this.participantOf(cid) ?? self),
+      ...this.credentialAck(r, self),
     });
     if (self) await this.flushGapFrames(self.pid, cid);
   }
@@ -1509,49 +1569,49 @@ export class Room extends DurableObject<Env> {
    * ±1 validation window, so a joiner mid-typing still connects. Requires the
    * room secret — only a device that already joined the room can refresh.
    */
-  private async handleRefreshCode(cid: string, id?: string, payload?: { secret?: unknown; v?: unknown; pid?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }) {
+  private async handleRefreshCode(ws: WebSocket, id?: string, payload?: { secret?: unknown; v?: unknown; pid?: unknown; time?: unknown; nonce?: unknown; sig?: unknown }) {
     const r = await this.loadRoom();
     // The secret is the room credential (128-bit random) — possession of it
     // means the device already joined this room. No seat check on purpose:
     // right after a reload this socket re-joins via resume_room
     // asynchronously, and the creator's code screen must re-anchor first.
-    if (!r) return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+    if (!r) return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
     if (r.credentialV === ROOM_CREDENTIAL_V2) {
       // Membership — not possession of the pairing seed — authorizes refresh.
       // Proof-of-possession works even while the socket is still resuming.
       if (payload?.v !== ROOM_CREDENTIAL_V2 || payload?.pid !== r.creatorPid || !(await this.validDeviceProof(r, 'refresh_code', payload))) {
-        return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+        return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
       }
     } else if (typeof payload?.secret !== 'string' || !timingSafeEqual(payload.secret, r.secret)) {
-      return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+      return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
     }
     r.codeAnchor = Date.now();
     await this.ctx.storage.put('room', r);
     await this.registerInRegistry(r); // keep the registry's lookup anchor in sync
     await this.metric('rooms.code_refreshed');
-    this.ackOk(cid, id, { createdAt: r.codeAnchor });
+    this.ackOk(ws, id, { createdAt: r.codeAnchor });
   }
 
-  private async handleRotateLink(cid: string, id?: string, payload?: { v?: unknown; pid?: unknown; time?: unknown; nonce?: unknown; sig?: unknown; linkHash?: unknown }) {
+  private async handleRotateLink(ws: WebSocket, id?: string, payload?: { v?: unknown; pid?: unknown; time?: unknown; nonce?: unknown; sig?: unknown; linkHash?: unknown }) {
     const r = await this.loadRoom();
-    if (!r || r.credentialV !== ROOM_CREDENTIAL_V2) return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+    if (!r || r.credentialV !== ROOM_CREDENTIAL_V2) return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
     const linkHash = typeof payload?.linkHash === 'string' ? payload.linkHash.toLowerCase() : '';
     if (!/^[0-9a-f]{64}$/.test(linkHash) || payload?.v !== ROOM_CREDENTIAL_V2 || payload?.pid !== r.creatorPid
       || !(await this.validDeviceProof(r, 'rotate_link', payload))) {
-      return this.ackErr(cid, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
+      return this.ackErr(ws, id, 'INVALID_SESSION', 'This room isn\u2019t valid anymore.');
     }
     r.linkHash = linkHash;
     r.lastActive = Date.now();
     await this.ctx.storage.put('room', r);
-    this.ackOk(cid, id, { rotated: true });
+    this.ackOk(ws, id, { rotated: true });
   }
 
   /** Forward a Phase B content-key wrap to its addressee. Targeted only —
    *  a wrap broadcast would hand every member a blob encrypted to one
    *  joiner's key; useless to them, pure noise. The relay learns nothing
    *  either way: it cannot derive the ECDH private parts. */
-  private async handleKeyWrap(cid: string, _id: string | undefined, payload?: { wrap?: unknown }) {
-    if (!(await this.memberOf(cid))) return;
+  private async handleKeyWrap(ws: WebSocket, _id: string | undefined, payload?: { wrap?: unknown }) {
+    if (!this.participantOfSocket(ws)) return;
     const valid = validateKeyWrap(payload?.wrap);
     if (!valid) return;
     await this.touch();
@@ -1561,31 +1621,31 @@ export class Room extends DurableObject<Env> {
     this.sendToPid(r, targetPid, { type: 'event', event: 'key_wrap', payload: { wrap: payload!.wrap } });
   }
 
-  private async handleSignal(cid: string, _id: string | undefined, payload?: { to?: unknown; signal?: unknown }) {
-    if (!(await this.memberOf(cid))) return;
+  private async handleSignal(ws: WebSocket, cid: string, _id: string | undefined, payload?: { to?: unknown; signal?: unknown }) {
+    const self = this.participantOfSocket(ws);
+    if (!self) return;
     const signal = validateSignal(payload?.signal);
     if (!signal) return;
     await this.touch();
-    const self = this.participantOf(cid);
     const to = payload?.to;
     const r = this.room!;
     // Targeted point-to-point negotiation: offers go to ONE participant.
     const targetPid = this.targetPid(r, to);
     if (targetPid) {
-      this.sendToPid(r, targetPid, { type: 'event', event: 'signal', payload: { from: self?.pid ?? cid, signal } });
+      this.sendToPid(r, targetPid, { type: 'event', event: 'signal', payload: { from: self.pid, signal } });
     } else {
-      await this.notifyOthers(cid, 'signal', { from: self?.pid ?? cid, signal });
+      this.notifyOthers(cid, 'signal', { from: self.pid, signal });
     }
   }
 
-  private async handleRelayText(cid: string, _id: string | undefined, payload?: { to?: unknown; data?: unknown }) {
-    if (!(await this.memberOf(cid))) return;
+  private async handleRelayText(ws: WebSocket, _id: string | undefined, payload?: { to?: unknown; data?: unknown }) {
+    const self = this.participantOfSocket(ws);
+    if (!self) return;
     const data = validateRelayData(payload?.data);
     if (data === null) return;
     await this.touch();
     await this.markTransferring();
     await this.metric('relay.text_messages');
-    const self = this.participantOf(cid);
     const r = this.room!;
     // Targeting resolves by roster identity alone — NOT by socket liveness.
     // (targetPid() requires an open socket, which is right for signaling and
@@ -1610,7 +1670,7 @@ export class Room extends DurableObject<Env> {
     r.relaySeq = (r.relaySeq ?? 0) + 1;
     const seq = r.relaySeq;
     await this.ctx.storage.put('room', r);
-    const from = self?.pid ?? cid;
+    const from = self.pid;
 
     const targets = new Set<string>();
     if (targetPid) {
@@ -1625,9 +1685,9 @@ export class Room extends DurableObject<Env> {
     const offline: string[] = [];
     for (const pid of targets) {
       const seat = r.participants.find((p) => p.pid === pid);
-      const ws = seat ? this.openSocket(seat.cid) : null;
-      if (ws) {
-        ws.send(JSON.stringify({ type: 'event', event: 'relay_message', payload: { from, data, s: seq } }));
+      const targetWs = seat ? this.openSocket(seat.cid, seat.pid) : null;
+      if (targetWs) {
+        targetWs.send(JSON.stringify({ type: 'event', event: 'relay_message', payload: { from, data, s: seq } }));
       } else {
         offline.push(pid);
       }
@@ -1698,7 +1758,7 @@ export class Room extends DurableObject<Env> {
       const box = await this.ctx.storage.get<GapMailbox>(boxKey);
       const modernSeqs = [...new Set((box?.seqs ?? []).filter((seq) => Number.isFinite(seq)))];
       if (legacy.size === 0 && modernSeqs.length === 0) return;
-      const ws = this.openSocket(cid);
+      const ws = this.openSocket(cid, pid);
       if (!ws) return; // left again before the flush — keep the frames for next time
       const frames: CanonicalGapFrame[] = [];
       for (const frame of legacy.values()) if (isLegacyGapFrame(frame)) frames.push(frame);
@@ -1741,17 +1801,12 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  private async handleClose(cid: string) {
+  private async handleClose(ws: WebSocket) {
     const r = this.room;
     if (!r) return;
-    // Member check with memory: normally the live-seat check is enough, but a
-    // Stay Connected room can be re-entered with BOTH seats empty (that is
-    // the promise's point). In that phase the seats say nothing, so consult
-    // the remembered membership — a random device that somehow reaches the
-    // close event must never end someone else's promise room.
-    const isLiveMember = (await this.memberOf(cid));
-    const remembered = r.stayMembers?.includes(this.participantOf(cid)?.pid ?? '') ?? false;
-    if (!isLiveMember && !(r.stayConnected && r.participants.length === 0 && remembered)) return;
+    // Only a socket currently bound to a seated participant may close the room.
+    const self = this.participantOfSocket(ws);
+    if (!self) return;
     log('room closed manually', r.roomId.slice(0, 8));
     await this.destroyRoom('manual_close');
   }
@@ -1762,10 +1817,10 @@ export class Room extends DurableObject<Env> {
    * exempt from the idle TTL — the user explicitly asked for it, so silence
    * must not kill their room (the 5h hard life and manual close still end it).
    */
-  private async handleStayConnected(cid: string, id: string | undefined, enabled: boolean) {
+  private async handleStayConnected(ws: WebSocket, cid: string, id: string | undefined, enabled: boolean) {
     const r = await this.loadRoom();
-    if (!r) return this.ackErr(cid, id, 'ROOM_NOT_FOUND', 'Room not found.');
-    if (!(await this.memberOf(cid))) return this.ackErr(cid, id, 'NOT_A_MEMBER', 'Not a member of this room.');
+    if (!r) return this.ackErr(ws, id, 'ROOM_NOT_FOUND', 'Room not found.');
+    if (!this.participantOfSocket(ws)) return this.ackErr(ws, id, 'NOT_A_MEMBER', 'Not a member of this room.');
     r.stayConnected = enabled;
     r.lastActive = Date.now();
     if (enabled) {
@@ -1781,13 +1836,13 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.put('room', r);
     const event = { type: 'event' as const, event: 'stay_connected_state', payload: { enabled } };
     for (const peer of r.participants) {
-      const ws = this.openSocket(peer.cid);
-      if (ws && ws.readyState === 1) {
-        try { ws.send(JSON.stringify(event)); } catch { /* best effort */ }
+      const peerWs = this.openSocket(peer.cid, peer.pid);
+      if (peerWs && peerWs.readyState === 1) {
+        try { peerWs.send(JSON.stringify(event)); } catch { /* best effort */ }
       }
     }
     await this.metric(enabled ? 'stay.enabled' : 'stay.disabled');
-    this.ackOk(cid, id, { success: true, enabled });
+    this.ackOk(ws, id, { success: true, enabled });
   }
 
   /**
@@ -1878,14 +1933,14 @@ export class Room extends DurableObject<Env> {
 
   // ---- acks / errors -----------------------------------------------------
 
-  private ackOk(cid: string, id: string | undefined, data: Record<string, unknown>) {
-    if (!id) return;
-    this.sendTo(cid, { type: 'ack', id, ok: true, ...data });
+  private ackOk(ws: WebSocket, id: string | undefined, data: Record<string, unknown>) {
+    if (!id || ws.readyState !== 1) return;
+    ws.send(JSON.stringify({ type: 'ack', id, ok: true, ...data }));
   }
 
-  private ackErr(cid: string, id: string | undefined, code: string, message: string) {
-    if (!id) return;
-    this.sendTo(cid, { type: 'ack', id, ok: false, code, message });
+  private ackErr(ws: WebSocket, id: string | undefined, code: string, message: string) {
+    if (!id || ws.readyState !== 1) return;
+    ws.send(JSON.stringify({ type: 'ack', id, ok: false, code, message }));
   }
 
   private pushError(ws: WebSocket, code: string, message: string) {
