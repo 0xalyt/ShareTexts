@@ -410,7 +410,8 @@ try {
     await remove.waitFor({ state: 'detached' });
     out(await A.getByTestId('staged-attachment').count() === 0, `${width}px remove clears only the staged file`);
 
-    const metadata = await B.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..').evaluate(bubble => {
+    const receivedRow = B.locator('[data-message-row]').filter({ has: B.locator('.st-verbatim').filter({ hasText: TEXT }) });
+    const metadata = await receivedRow.evaluate(bubble => {
       const time = bubble.querySelector('[data-testid="msg-time"]');
       const attribution = time?.parentElement?.parentElement?.firstElementChild;
       return time && attribution ? { timeY: time.getBoundingClientRect().top, nameY: attribution.getBoundingClientRect().top,
@@ -419,9 +420,9 @@ try {
     });
     out(metadata && near(metadata.timeY, metadata.nameY, 2), `${width}px received attribution and time stay on one line`, JSON.stringify(metadata));
     out(metadata && !metadata.nameClipped, `${width}px ordinary sender names remain readable even under a short message`);
-    const receivedBubble = B.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..');
+    const receivedBubble = receivedRow.locator('[data-reaction-anchor]');
     await receivedBubble.hover();
-    const reactionReachable = await receivedBubble.locator('..').locator('.message-reaction-trigger [data-testid="add-reaction"]').evaluate(button => {
+    const reactionReachable = await receivedRow.locator('.message-reaction-trigger [data-testid="add-reaction"]').evaluate(button => {
       const r = button.getBoundingClientRect();
       return button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
     });
@@ -429,7 +430,7 @@ try {
     // The zero-dive reply is part of the same gutter at widths that can hold it
     // (it yields below 520px by design); where it is visible it must be
     // hit-testable too — a control you cannot actually click is worse than none.
-    const quickReply = receivedBubble.locator('..').locator('.message-reaction-trigger [data-testid="quick-reply"]');
+    const quickReply = receivedRow.locator('.message-reaction-trigger [data-testid="quick-reply"]');
     if (await quickReply.isVisible()) {
       const quickReachable = await quickReply.evaluate(button => {
         const r = button.getBoundingClientRect();
@@ -499,7 +500,7 @@ try {
   await B.locator('.st-verbatim').filter({ hasText: 'Second metadata fixture' }).waitFor();
   for (const width of [1280, 320]) {
     await A.setViewportSize({ width, height: 800 });
-    const firstTime = A.locator('.st-verbatim').filter({ hasText: TEXT }).locator('..').getByTestId('msg-time');
+    const firstTime = A.locator('[data-message-row]').filter({ has: A.locator('.st-verbatim').filter({ hasText: TEXT }) }).getByTestId('msg-time');
     const stamp = await firstTime.locator('..').innerText();
     out(!stamp.trimStart().startsWith('•'), `${width}px an older sent timestamp has no orphan separator`, stamp);
   }

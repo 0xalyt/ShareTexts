@@ -153,6 +153,20 @@ for (const viewport of [{ width: 1400, height: 950 }, { width: 375, height: 800 
     const endScroll = await note.evaluate(el => el.closest('.room-scroll').scrollTop);
     if (Math.abs(endScroll - startScroll) <= 1) pass(`disclosure expansion keeps reading position: ${label}`);
     else fail(`disclosure expansion keeps reading position: ${label}`, `${startScroll} → ${endScroll}`);
+    // Do not refocus Collapse: the next activation must undo expansion,
+    // not open the row's message menu after focus moves into the note.
+    for (const key of ['Enter', 'Space']) {
+      await b.keyboard.press(key);
+      const closed = note.getByRole('button', { name: 'Show full text', exact: true });
+      if (await closed.count() && await b.getByRole('menu').count() === 0) pass(`same ${key} collapses without a focus reset: ${label}`);
+      else {
+        fail(`same ${key} collapses without a focus reset: ${label}`, 'note stayed open or opened message actions');
+        await b.keyboard.press('Escape');
+        await note.getByRole('button', { name: 'Collapse', exact: true }).click();
+      }
+      await closed.focus();
+      await b.keyboard.press(key);
+    }
     await b.keyboard.press('Tab');
     if (await note.getByTestId('copy-text-part').first().evaluate(el => document.activeElement === el)) pass(`first revealed Copy is one Tab away: ${label}`);
     else fail(`first revealed Copy is one Tab away: ${label}`, 'focus left the opened note');
@@ -170,6 +184,22 @@ for (const viewport of [{ width: 1400, height: 950 }, { width: 375, height: 800 
     await handle.dispose();
   }
 }
+
+await send(a, 'Context paragraph first\n\nContext paragraph second\n\nhttps://example.org/context');
+const split = b.locator('[data-message-row]').filter({ hasText: 'Context paragraph first' });
+await split.getByTestId('message-text-part').first().locator('div').first().click({ button: 'right' });
+try {
+  await b.getByRole('menuitem', { name: 'Reply', exact: true }).waitFor({ timeout: 3000 });
+  pass('plain split paragraphs retain message context actions');
+} catch { fail('plain split paragraphs retain message context actions', 'Reply menu was not opened'); }
+await b.keyboard.press('Escape');
+const nativeLinkMenu = await split.getByRole('link').evaluate(el => {
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+  el.dispatchEvent(event);
+  return !event.defaultPrevented;
+});
+if (nativeLinkMenu && await b.getByRole('menu').count() === 0) pass('standalone links retain native context actions');
+else fail('standalone links retain native context actions', 'the room intercepted the link menu');
 
 await ctxA.close();
 await ctxB.close();
