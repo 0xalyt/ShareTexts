@@ -977,8 +977,9 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   // The section hides while seated in a room; the connecting phase keeps it
   // mounted so the status line stays honest until the room takes over. The
   // send-screen rows escape with the overlay: they are exactly what the
-  // waiting send screen exists for.
-  if (!idle || phase.kind === 'connecting') return <>{overlayNode}{sendRowsNode}</>;
+  // waiting send screen exists for. Keep the shared picker header available
+  // even when the discovery rows are hidden in an active room.
+  if (!idle || phase.kind === 'connecting') return <>{pickerHeader}{overlayNode}{sendRowsNode}</>;
 
   const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 px-4 py-3 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">

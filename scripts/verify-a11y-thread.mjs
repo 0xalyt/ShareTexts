@@ -33,24 +33,25 @@ try {
   await pa.locator('input[role="combobox"]').waitFor();
   out('question mark opens the palette outside text inputs', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
   await pa.keyboard.press('Escape');
-  await pa.setViewportSize({ width: 390, height: 844 });
+  const mobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const pm = await mobile.newPage();
+  await pm.goto(BASE, { waitUntil: 'domcontentloaded' });
   for (const reducedMotion of ['no-preference', 'reduce']) {
-    await pa.emulateMedia({ reducedMotion });
-    const nearby = pa.getByTestId('nearby-sheet');
-    const opener = pa.locator('[data-testid="home-nearby"]:visible').first();
+    await pm.emulateMedia({ reducedMotion });
+    const nearby = pm.getByTestId('nearby-sheet');
+    const opener = pm.locator('[data-testid="home-nearby"]:visible').first();
     await opener.click();
     await nearby.waitFor();
-    await pa.getByTestId('picker-my-devices').click();
-    await pa.getByTestId('picker-back').click();
-    await pa.getByTestId('hop-sheet').waitFor({ state: 'hidden' });
-    await pa.waitForFunction(() => document.querySelector('[data-testid="nearby-sheet"]')?.contains(document.activeElement));
-    await pa.keyboard.press('Escape');
+    await pm.getByTestId('picker-my-devices').click();
+    await pm.getByTestId('picker-back').click();
+    await pm.getByTestId('hop-sheet').waitFor({ state: 'hidden' });
+    await pm.waitForFunction(() => document.querySelector('[data-testid="nearby-sheet"]')?.contains(document.activeElement));
+    await pm.keyboard.press('Escape');
     await nearby.waitFor({ state: 'hidden' });
-    const restored = await pa.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'home-nearby', null, { timeout: 1500 }).then(() => true).catch(() => false);
+    const restored = await pm.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'home-nearby', null, { timeout: 1500 }).then(() => true).catch(() => false);
     out(`Nearby → Hop → Back → Escape restores the original opener (${reducedMotion})`, restored);
   }
-  await pa.emulateMedia({ reducedMotion: 'no-preference' });
-  await pa.setViewportSize({ width: 1280, height: 800 });
+  await mobile.close();
   await pa.getByTestId('home-send').click();
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'), null, { timeout: 20000 });
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
@@ -69,6 +70,22 @@ try {
     await pb.waitForSelector(`text=${text}`, { timeout: 15000 });
   }
   await pa.waitForTimeout(600);
+
+  await pa.keyboard.press('Control+k');
+  await pa.locator('input[role="combobox"]').fill('Nearby');
+  await pa.locator('#commandbar-option-nearby').click();
+  await pa.getByTestId('nearby-sheet').waitFor();
+  const roomPickerHasHop = await pa.getByTestId('picker-my-devices').isVisible();
+  out('connected-room Nearby keeps its heading and Hop entry', roomPickerHasHop && await pa.locator('#picker-title').isVisible());
+  if (!roomPickerHasHop) throw new Error('Connected-room Nearby has no Hop entry');
+  await pa.getByTestId('picker-my-devices').click();
+  await pa.getByTestId('picker-back').click();
+  await pa.getByTestId('hop-sheet').waitFor({ state: 'hidden' });
+  await pa.waitForFunction(() => document.querySelector('[data-testid="nearby-sheet"]')?.contains(document.activeElement));
+  await pa.keyboard.press('Escape');
+  await pa.getByTestId('nearby-sheet').waitFor({ state: 'hidden' });
+  await pa.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'composer');
+  out('room Nearby → Hop → Back → Escape returns to the visible composer', true);
 
   // --- Roving tabindex shape on B ---
   const shape = await pb.evaluate(() => {
