@@ -55,7 +55,7 @@ try {
       Object.defineProperty(event, 'clipboardData', { value: data });
       input.dispatchEvent(event);
     }, wrong);
-    try { await receiver.getByTestId('receive-field-error').waitFor(); }
+    try { await receiver.getByTestId('receive-field-error').waitFor({ timeout: 140_000 }); }
     catch (error) { console.error({ lookups, joins, difficulties, errors, inputs: await inputs.evaluateAll(els => els.map(el => el.value)) }); throw error; }
     assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), wrong, 'rejection preserves the code for comparison');
     // Focus is restored by an effect after the error has rendered.
@@ -68,7 +68,8 @@ try {
     const rejectedAgain = receiver.waitForEvent('console', { predicate: message => /\broom\.join\b/.test(message.text()) });
     await inputs.first().press('Enter');
     await rejectedAgain;
-    await receiver.getByTestId('receive-field-error').waitFor();
+    try { await receiver.getByTestId('receive-field-error').waitFor({ timeout: 140_000 }); }
+    catch (error) { console.error({ lookups, joins, difficulties, alerts: await receiver.getByRole('alert').allTextContents() }); throw error; }
     assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), wrong);
     // Deleting one digit must not shift every digit after it to the left.
     await inputs.nth(3).click();
@@ -76,11 +77,14 @@ try {
     assert.deepEqual(await inputs.evaluateAll(els => els.map(el => el.value)), [...wrong].map((digit, index) => index === 3 ? '' : digit));
     assert.ok(await inputs.nth(3).evaluate(el => el.getAttribute('aria-invalid') !== 'true'), 'editing retires the invalid-field state');
     await inputs.nth(3).press(code[3]);
+    if (await inputs.count()) {
+      assert.equal((await inputs.evaluateAll(els => els.map(el => el.value))).join(''), code, 'a single-digit correction restores the exact code');
+    }
     try {
-      await receiver.getByTestId('composer').first().waitFor({ timeout: 30000 });
-      await sender.getByTestId('composer').first().waitFor({ timeout: 30000 });
+      await receiver.getByTestId('composer').first().waitFor({ timeout: 140_000 });
+      await sender.getByTestId('composer').first().waitFor({ timeout: 140_000 });
     } catch (error) {
-      console.error({ lookups, joins, difficulties, correctedCodeMatches: (await inputs.evaluateAll(els => els.map(el => el.value))).join('') === code });
+      console.error({ lookups, joins, difficulties, correctedCodeMatches: (await inputs.evaluateAll(els => els.map(el => el.value))).join('') === code, senderCodeStillCurrent: (await sender.getByTestId('pairing-code').allTextContents()).join('').replace(/\D/g, '') === code, alerts: await receiver.getByRole('alert').allTextContents() });
       throw error;
     }
     assert.ok(lookups.includes(428), `the actual Worker challenge was solved, not bypassed: ${JSON.stringify(lookups)}`);

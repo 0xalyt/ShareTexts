@@ -1315,7 +1315,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         roomCreateDiagEnd(requestId, 'failure', 'SIGNALING_TIMEOUT', 'join timed out');
         try { (getSocket() as any).connect?.(); } catch { /* best effort */ }
         resolve({ success: false, error: "Couldn't reach ShareTexts.", code: 'TIMEOUT' });
-      }, 12000);
+      }, signalingTransportMode() === 'cloudflare' ? 140_000 : 12000); // discovery lifetime + the bounded room handshake
       getSocket().emit('join_with_code', { code, pid, ...(joinV2Prep?.payloadFields ?? {}) }, (res: { success: boolean; roomId?: string; secret?: string; credentialVersion?: number; contentSecret?: string; createdAt?: number; error?: string; code?: string; myParticipantId?: string; roster?: { participants?: unknown[]; seq?: number }; stayConnected?: boolean }) => {
         if (settled) return; settled = true;
         clearTimeout(timeout);
@@ -1806,6 +1806,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   };
 
   const resetSession = (reason?: string, opts?: { involuntary?: boolean }) => {
+    getSocket().cancelPendingJoin?.();
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
     creationGeneration.current++;

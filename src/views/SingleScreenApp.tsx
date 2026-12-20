@@ -650,8 +650,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     }
     const t1 = setTimeout(() => {
       setStuckConnecting(true);
-      // A slow join escalates off the held form onto the island's honest copy.
-      if (formHeldJoin) setPanelMode('connecting');
+      // Discovery stays on its form; only a joined room has a handshake island.
+      if (formHeldJoin && session.roomId) setPanelMode('connecting');
     }, 15_000);
     const t2 = setTimeout(() => setLongStuckConnecting(true), 40_000);
     return () => { clearTimeout(t1); clearTimeout(t2); };

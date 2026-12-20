@@ -13,6 +13,7 @@ export { devLog };
  * so SessionContext and the WebRTC layer never care which one is in use.
  */
 export interface SignalingSocket {
+  cancelPendingJoin?: () => void;
   dispose?(): void;
   disconnect?(): unknown;
   connected: boolean;
