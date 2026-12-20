@@ -59,6 +59,23 @@ interface IndexedRegistryEntry extends RegistryEntry {
 const TOTP_INDEX_AHEAD_STEPS = 4;
 const TOTP_INDEX_SLOT_MS = 1000;
 const REGISTRY_INDEX_PAGE_SIZE = 512;
+const ROOM_EXPIRY_PREFIX = 'rexp:';
+const ROOM_EXPIRY_PAGE = 64;
+
+function roomExpiryKey(roomId: string, expiresAt: number): string {
+  return ROOM_EXPIRY_PREFIX + String(expiresAt).padStart(15, '0') + ':' + roomId;
+}
+
+function parseRoomExpiryKey(key: string): { expiresAt: number; roomId: string } | null {
+  if (!key.startsWith(ROOM_EXPIRY_PREFIX)) return null;
+  const rest = key.slice(ROOM_EXPIRY_PREFIX.length);
+  const sep = rest.indexOf(':');
+  if (sep <= 0) return null;
+  const expiresAt = Number(rest.slice(0, sep));
+  const roomId = rest.slice(sep + 1);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt <= 0 || !roomId) return null;
+  return { expiresAt, roomId };
+}
 
 /**
  * A stable short code for share links: the room's UUID with dashes removed,
@@ -209,7 +226,7 @@ export class Registry extends DurableObject<Env> {
   private indexHeap: number[] = [];
   private indexLoaded = false;
   private indexLock: Promise<void> = Promise.resolve();
-  private spaceQuotaAlarmLock: Promise<void> = Promise.resolve();
+  private alarmLock: Promise<void> = Promise.resolve();
   private discoveryIpBuckets = new Map<string, DiscoveryBucket>();
   private discoveryPowSecretCache: string | null = null;
   private discoveryPowKeyPromise: Promise<CryptoKey> | null = null;
@@ -235,6 +252,9 @@ export class Registry extends DurableObject<Env> {
     const url = new URL(request.url);
     if (url.pathname === '/register' && request.method === 'POST') {
       return this.register(request);
+    }
+    if (url.pathname === '/unregister' && request.method === 'POST') {
+      return this.unregister(request);
     }
     if (url.pathname === '/lookup' && request.method === 'POST') {
       return this.lookup(request);
@@ -569,7 +589,7 @@ export class Registry extends DurableObject<Env> {
     const config = DISCOVERY_SCOPES[scope];
     const now = Date.now();
     const verified = await this.verifyDiscoveryProof(scope, ip, proof, now);
-    if (verified) await this.armSpaceQuotaAlarm(verified.challenge.expiresAt);
+    if (verified) await this.armAlarm(verified.challenge.expiresAt);
     const globalKey = DISCOVERY_GLOBAL_PREFIX + scope;
     const outcome = await this.ctx.storage.transaction(async () => {
       const global = this.validDiscoveryBucket(await this.ctx.storage.get<DiscoveryBucket>(globalKey), now);
@@ -632,7 +652,7 @@ export class Registry extends DurableObject<Env> {
     for (;;) {
       const page = await this.ctx.storage.list({ prefix: DISCOVERY_SPEND_PREFIX, limit: 128 });
       if (page.size === 0) {
-        await this.withSpaceQuotaAlarmLock(async () => {
+        await this.withAlarmLock(async () => {
           if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.deleteAlarm();
         });
         return;
@@ -654,7 +674,7 @@ export class Registry extends DurableObject<Env> {
       }
       if (deleteKeys.length > 0) await this.ctx.storage.delete(deleteKeys);
       if (nextFuture !== null) {
-        await this.armSpaceQuotaAlarm(nextFuture);
+        await this.armAlarm(nextFuture);
         return;
       }
     }
@@ -789,10 +809,10 @@ export class Registry extends DurableObject<Env> {
     return sha256Hex((await this.spaceQuotaSalt()) + ':space-quota-owner:' + ip);
   }
 
-  private async withSpaceQuotaAlarmLock<T>(fn: () => Promise<T>): Promise<T> {
-    const previous = this.spaceQuotaAlarmLock;
+  private async withAlarmLock<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = this.alarmLock;
     let release!: () => void;
-    this.spaceQuotaAlarmLock = new Promise<void>((resolve) => { release = resolve; });
+    this.alarmLock = new Promise<void>((resolve) => { release = resolve; });
     await previous;
     try {
       return await fn();
@@ -801,11 +821,11 @@ export class Registry extends DurableObject<Env> {
     }
   }
 
-  private async armSpaceQuotaAlarm(expiresAt: number): Promise<void> {
-    // getAlarm→setAlarm is read-modify-write. Concurrent opens otherwise can
-    // overwrite an earlier deadline with a later one and strand the backstop
-    // for the earlier lease, so serialize only this tiny critical section.
-    await this.withSpaceQuotaAlarmLock(async () => {
+  private async armAlarm(expiresAt: number): Promise<void> {
+    // getAlarm→setAlarm is read-modify-write. Concurrent opens/registrations
+    // otherwise can overwrite an earlier deadline with a later one and strand
+    // the backstop for the earlier entry, so serialize only this tiny section.
+    await this.withAlarmLock(async () => {
       const current = await this.ctx.storage.getAlarm();
       if (current === null || expiresAt < current) await this.ctx.storage.setAlarm(expiresAt);
     });
@@ -850,7 +870,7 @@ export class Registry extends DurableObject<Env> {
     const byteGlobalLimit = body.storage === 'r2' ? limits.globalR2Bytes : limits.globalDoBytes;
     // Arm before committing the lease: a crash may leave a harmless extra
     // alarm, but must never leave a committed lease with no expiry backstop.
-    await this.armSpaceQuotaAlarm(body.expiresAt);
+    await this.armAlarm(body.expiresAt);
     const outcome = await this.ctx.storage.transaction(async () => {
       const leaseKey = spaceQuotaLeaseKey(body.spaceId, body.itemId);
       if (await this.ctx.storage.get<SpaceQuotaLease>(leaseKey)) return { ok: true as const };
@@ -998,29 +1018,12 @@ export class Registry extends DurableObject<Env> {
     return json({ ok: true });
   }
 
-  /** Backstop sweeper. Normal delete/abort/cleanup callbacks release leases
-   *  promptly; this alarm exists for isolate loss and orphaned callbacks. The
-   *  expiry keys are timestamp-ordered, so the sweep only reads due rows. */
-  async alarm(): Promise<void> {
-    // Quotas and proof-of-work use dedicated Registry instances. The durable
-    // PoW secret is the discriminator; mixing the two sweepers in one object
-    // would make them compete for the single DO alarm slot.
-    if (typeof (await this.ctx.storage.get<string>(DISCOVERY_SECRET_KEY)) === 'string') {
-      await this.discoveryAlarm();
-      return;
-    }
-    const now = Date.now();
+  private async sweepExpiredSpaceQuotas(now: number): Promise<{ hadRows: boolean; nextDeadline: number | null }> {
+    let hadRows = false;
     for (;;) {
       const page = await this.ctx.storage.list({ prefix: 'sq:exp:', limit: SPACE_QUOTA_EXPIRY_PAGE });
-      if (page.size === 0) {
-        // The firing alarm is already consumed, so there is normally nothing
-        // to delete. If a concurrent open re-armed while this handler ran,
-        // getAlarm is non-null; deleting then would erase its only backstop.
-        await this.withSpaceQuotaAlarmLock(async () => {
-          if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.deleteAlarm();
-        });
-        return;
-      }
+      if (page.size === 0) return { hadRows, nextDeadline: null };
+      hadRows = true;
       let nextFuture: number | null = null;
       for (const key of page.keys()) {
         const parts = key.split(':');
@@ -1039,11 +1042,151 @@ export class Registry extends DurableObject<Env> {
         if (!(await this.ctx.storage.get(leaseKey))) await this.ctx.storage.delete(key);
         else await this.releaseSpaceQuotaLease(spaceId, itemId);
       }
-      if (nextFuture !== null) {
-        await this.armSpaceQuotaAlarm(nextFuture);
-        return;
+      if (nextFuture !== null) return { hadRows, nextDeadline: nextFuture };
+    }
+  }
+
+  /** Sweep expired room credentials and short aliases on a day shard.
+   *  Runs from the DO alarm so old day shards that stop receiving lookups
+   *  still purge every room secret and short alias once their TTL elapses. */
+  private async sweepExpiredRooms(now: number): Promise<number | null> {
+    let nextFuture: number | null = null;
+    for (;;) {
+      const page = await this.ctx.storage.list({ prefix: ROOM_EXPIRY_PREFIX, limit: ROOM_EXPIRY_PAGE });
+      if (page.size === 0) break;
+      let hitFuture = false;
+      for (const key of page.keys()) {
+        const parsed = parseRoomExpiryKey(key);
+        if (!parsed) {
+          await this.ctx.storage.delete(key);
+          continue;
+        }
+        if (parsed.expiresAt > now) {
+          nextFuture = nextFuture === null ? parsed.expiresAt : Math.min(nextFuture, parsed.expiresAt);
+          hitFuture = true;
+          break;
+        }
+        await this.withIndexLock(async () => {
+          const roomKey = 'room:' + parsed.roomId;
+          const storedRoom = await this.ctx.storage.get<RegistryEntry>(roomKey);
+          const deleteKeys: string[] = [key];
+          if (storedRoom && isStoredRegistryEntry(storedRoom) && storedRoom.expiresAt > now) {
+            // Room was extended after this expiry index key was written; keep
+            // the live room and ensure its current expiry key exists.
+            const currentKey = roomExpiryKey(parsed.roomId, storedRoom.expiresAt);
+            if (currentKey !== key) {
+              await this.ctx.storage.put(currentKey, '');
+              await this.ctx.storage.delete(key);
+            }
+            nextFuture = nextFuture === null ? storedRoom.expiresAt : Math.min(nextFuture, storedRoom.expiresAt);
+            return;
+          }
+          if (storedRoom) {
+            this.dropRoomIndex(parsed.roomId);
+            deleteKeys.push(roomKey);
+          }
+          const shortKey = 'short:' + shortCodeOf(parsed.roomId);
+          const storedShort = await this.ctx.storage.get<{ roomId: string; expiresAt: number }>(shortKey);
+          if (storedShort && (storedShort.roomId === parsed.roomId || storedShort.expiresAt <= now)) {
+            deleteKeys.push(shortKey);
+          }
+          await this.ctx.storage.delete(deleteKeys);
+        });
+      }
+      if (hitFuture) break;
+    }
+
+    // When no future rexp: keys remain (e.g. end of a day shard or legacy rows
+    // written before rexp: existed), sweep any remaining expired/orphaned
+    // room: and short: rows so old day shards drain completely to zero.
+    if (nextFuture === null) {
+      let roomStartAfter: string | undefined;
+      for (;;) {
+        const stored = await this.ctx.storage.list<RegistryEntry>({
+          prefix: 'room:',
+          limit: REGISTRY_INDEX_PAGE_SIZE,
+          startAfter: roomStartAfter,
+        });
+        if (stored.size === 0) break;
+        let lastKey: string | undefined;
+        await this.withIndexLock(async () => {
+          for (const [key, entry] of stored) {
+            lastKey = key;
+            const roomId = key.slice('room:'.length);
+            if (!isStoredRegistryEntry(entry) || entry.expiresAt <= now) {
+              await this.expireIndexedRoom(roomId, isStoredRegistryEntry(entry) ? entry.expiresAt : undefined, now);
+              continue;
+            }
+            await this.ctx.storage.put(roomExpiryKey(roomId, entry.expiresAt), '');
+            nextFuture = nextFuture === null ? entry.expiresAt : Math.min(nextFuture, entry.expiresAt);
+          }
+        });
+        if (!lastKey || stored.size < REGISTRY_INDEX_PAGE_SIZE) break;
+        roomStartAfter = lastKey;
+      }
+
+      let shortStartAfter: string | undefined;
+      for (;;) {
+        const stored = await this.ctx.storage.list<{ roomId: string; expiresAt: number }>({
+          prefix: 'short:',
+          limit: REGISTRY_INDEX_PAGE_SIZE,
+          startAfter: shortStartAfter,
+        });
+        if (stored.size === 0) break;
+        let lastKey: string | undefined;
+        await this.withIndexLock(async () => {
+          for (const [key, entry] of stored) {
+            lastKey = key;
+            if (!entry || typeof entry.roomId !== 'string' || typeof entry.expiresAt !== 'number' || entry.expiresAt <= now) {
+              await this.ctx.storage.delete(key);
+              continue;
+            }
+            const roomEntry = await this.ctx.storage.get<RegistryEntry>('room:' + entry.roomId);
+            if (!roomEntry || !isStoredRegistryEntry(roomEntry) || roomEntry.expiresAt <= now) {
+              await this.ctx.storage.delete(key);
+              continue;
+            }
+            nextFuture = nextFuture === null ? entry.expiresAt : Math.min(nextFuture, entry.expiresAt);
+          }
+        });
+        if (!lastKey || stored.size < REGISTRY_INDEX_PAGE_SIZE) break;
+        shortStartAfter = lastKey;
       }
     }
+
+    return nextFuture;
+  }
+
+  /** Backstop sweeper. Normal close/delete/abort/cleanup callbacks revoke
+   *  entries promptly; this alarm exists for isolate loss, orphaned callbacks,
+   *  and old room day shards that stop receiving lookups after UTC rollover. */
+  async alarm(): Promise<void> {
+    // Quotas, proof-of-work, and room day shards use dedicated Registry
+    // instances. The durable PoW secret is the discriminator for
+    // discovery-guard; space-quotas and room day shards each sweep their own
+    // timestamp-ordered expiry prefix.
+    if (typeof (await this.ctx.storage.get<string>(DISCOVERY_SECRET_KEY)) === 'string') {
+      await this.discoveryAlarm();
+      return;
+    }
+    const now = Date.now();
+    const spaceResult = await this.sweepExpiredSpaceQuotas(now);
+    const nextRoomDeadline = spaceResult.hadRows ? null : await this.sweepExpiredRooms(now);
+    const nextDeadline =
+      spaceResult.nextDeadline !== null && nextRoomDeadline !== null
+        ? Math.min(spaceResult.nextDeadline, nextRoomDeadline)
+        : (spaceResult.nextDeadline ?? nextRoomDeadline);
+    if (nextDeadline !== null) {
+      await this.armAlarm(nextDeadline);
+      return;
+    }
+    // The firing alarm is already consumed, so there is normally nothing
+    // to delete. If a concurrent open/register re-armed a future deadline while
+    // this handler ran, leave it alone; deleting then would erase its backstop.
+    await this.withAlarmLock(async () => {
+      const current = await this.ctx.storage.getAlarm();
+      if (current === null || current <= now) await this.ctx.storage.deleteAlarm();
+    });
   }
 
   private async withIndexLock<T>(fn: () => Promise<T>): Promise<T> {
@@ -1158,6 +1301,7 @@ export class Registry extends DurableObject<Env> {
   private async ensureRoomIndex(now: number): Promise<void> {
     if (this.indexLoaded) return;
     let startAfter: string | undefined;
+    let earliestExpiry: number | null = null;
     for (;;) {
       const stored = await this.ctx.storage.list<RegistryEntry>({
         prefix: 'room:',
@@ -1170,9 +1314,10 @@ export class Registry extends DurableObject<Env> {
         lastKey = key;
         const roomId = key.slice('room:'.length);
         if (!isStoredRegistryEntry(entry) || entry.expiresAt < now) {
-          await this.ctx.storage.delete(key);
+          await this.expireIndexedRoom(roomId, isStoredRegistryEntry(entry) ? entry.expiresAt : undefined, now);
           continue;
         }
+        if (earliestExpiry === null || entry.expiresAt < earliestExpiry) earliestExpiry = entry.expiresAt;
         const indexed = this.roomEntries.get(roomId);
         if (
           indexed
@@ -1187,12 +1332,22 @@ export class Registry extends DurableObject<Env> {
       if (!lastKey || stored.size < REGISTRY_INDEX_PAGE_SIZE) break;
       startAfter = lastKey;
     }
+    if (earliestExpiry !== null) await this.armAlarm(earliestExpiry);
     this.indexLoaded = true;
   }
 
-  private async expireIndexedRoom(roomId: string): Promise<void> {
+  private async expireIndexedRoom(roomId: string, expiresAt?: number, now = Date.now()): Promise<void> {
     this.dropRoomIndex(roomId);
-    await this.ctx.storage.delete('room:' + roomId);
+    const deleteKeys = ['room:' + roomId];
+    if (typeof expiresAt === 'number' && Number.isSafeInteger(expiresAt) && expiresAt > 0) {
+      deleteKeys.push(roomExpiryKey(roomId, expiresAt));
+    }
+    const shortKey = 'short:' + shortCodeOf(roomId);
+    const storedShort = await this.ctx.storage.get<{ roomId: string; expiresAt: number }>(shortKey);
+    if (storedShort && (storedShort.roomId === roomId || storedShort.expiresAt <= now)) {
+      deleteKeys.push(shortKey);
+    }
+    await this.ctx.storage.delete(deleteKeys);
   }
 
   private async advanceRoomIndex(now: number): Promise<void> {
@@ -1207,7 +1362,7 @@ export class Registry extends DurableObject<Env> {
       for (const roomId of roomIds) {
         const indexed = this.roomEntries.get(roomId);
         if (!indexed || indexed.reindexSlot !== slot) continue;
-        if (indexed.expiresAt < now) await this.expireIndexedRoom(roomId);
+        if (indexed.expiresAt < now) await this.expireIndexedRoom(roomId, indexed.expiresAt, now);
         else await this.indexRoom(roomId, indexed, now);
       }
     }
@@ -1221,7 +1376,7 @@ export class Registry extends DurableObject<Env> {
     if (
       typeof roomId !== 'string' || !roomId
       || !isTotpSecret(secret)
-      || typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt)
+      || typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt) || body.expiresAt <= 0
       || (body.createdAt !== undefined && (typeof body.createdAt !== 'number' || !Number.isSafeInteger(body.createdAt)))
       || (body.credentialV !== undefined && body.credentialV !== 2)
     ) {
@@ -1233,12 +1388,20 @@ export class Registry extends DurableObject<Env> {
       createdAt: typeof body.createdAt === 'number' ? body.createdAt : Date.now(),
       expiresAt: body.expiresAt,
     } satisfies RegistryEntry;
+    // Arm before committing so a crash can never leave a committed room entry
+    // without an expiry GC backstop on its day shard.
+    await this.armAlarm(entry.expiresAt);
     // Durable state and the reverse index move in one serialized critical
     // section: overlapping refreshes cannot make the newest room row win in
     // storage while an older anchor wins the lookup index.
     await this.withIndexLock(async () => {
       const now = Date.now();
+      const prev = await this.ctx.storage.get<RegistryEntry>('room:' + roomId);
+      if (prev && isStoredRegistryEntry(prev) && prev.expiresAt !== entry.expiresAt) {
+        await this.ctx.storage.delete(roomExpiryKey(roomId, prev.expiresAt));
+      }
       await this.ctx.storage.put('room:' + roomId, entry);
+      await this.ctx.storage.put(roomExpiryKey(roomId, entry.expiresAt), '');
       // A stable short-code alias so /s/<code> share links resolve to the room.
       await this.ctx.storage.put('short:' + shortCodeOf(roomId), {
         roomId,
@@ -1248,6 +1411,47 @@ export class Registry extends DurableObject<Env> {
       await this.indexRoom(roomId, entry, now);
     });
     return json({ ok: true });
+  }
+
+  /** Revoke a room's Registry entries on close or expiry.
+   *  Idempotent and retryable, and conditional on the right mapping:
+   *  - only removes room:<roomId> when its stored secret matches;
+   *  - only removes short:<shortCode> when it still points at roomId. */
+  private async unregister(request: Request): Promise<Response> {
+    const body = await this.jsonBody<{ roomId?: unknown; secret?: unknown }>(request);
+    if (!body) return json({ error: 'bad request' }, 400);
+    const roomId = body.roomId;
+    const secret = body.secret;
+    if (typeof roomId !== 'string' || !roomId || roomId.length > 128 || !isTotpSecret(secret)) {
+      return json({ error: 'bad request' }, 400);
+    }
+    let removed = false;
+    await this.withIndexLock(async () => {
+      const roomKey = 'room:' + roomId;
+      const storedRoom = await this.ctx.storage.get<RegistryEntry>(roomKey);
+      if (storedRoom && isStoredRegistryEntry(storedRoom) && !timingSafeEqual(storedRoom.secret, secret)) {
+        return;
+      }
+      const deleteKeys: string[] = [];
+      if (storedRoom) {
+        this.dropRoomIndex(roomId);
+        deleteKeys.push(roomKey);
+        if (typeof storedRoom.expiresAt === 'number' && Number.isSafeInteger(storedRoom.expiresAt) && storedRoom.expiresAt > 0) {
+          deleteKeys.push(roomExpiryKey(roomId, storedRoom.expiresAt));
+        }
+        removed = true;
+      }
+      const shortKey = 'short:' + shortCodeOf(roomId);
+      const storedShort = await this.ctx.storage.get<{ roomId: string; expiresAt: number }>(shortKey);
+      if (storedShort && storedShort.roomId === roomId) {
+        deleteKeys.push(shortKey);
+        removed = true;
+      }
+      if (deleteKeys.length > 0) {
+        await this.ctx.storage.delete(deleteKeys);
+      }
+    });
+    return json({ ok: true, removed });
   }
 
   private async lookup(request: Request): Promise<Response> {
@@ -1266,7 +1470,7 @@ export class Registry extends DurableObject<Env> {
         const indexed = this.roomEntries.get(roomId);
         if (!indexed) continue;
         if (indexed.expiresAt < now) {
-          await this.expireIndexedRoom(roomId);
+          await this.expireIndexedRoom(roomId, indexed.expiresAt, now);
           continue;
         }
         candidates.push({
@@ -1289,15 +1493,43 @@ export class Registry extends DurableObject<Env> {
     if (!body.code || !SHORT_CODE_RE.test(body.code)) {
       return json({ error: 'Invalid link' }, 404);
     }
-    const entry = await this.ctx.storage.get<{ roomId: string; expiresAt: number; credentialV?: number }>('short:' + body.code.toLowerCase());
-    if (!entry || entry.expiresAt < Date.now()) {
+    const normalized = body.code.toLowerCase();
+    const shortKey = 'short:' + normalized;
+    const now = Date.now();
+    const entry = await this.ctx.storage.get<{ roomId: string; expiresAt: number; credentialV?: number }>(shortKey);
+    if (!entry) return json({ error: 'Invalid link' }, 404);
+    if (entry.expiresAt < now) {
+      await this.withIndexLock(async () => {
+        const currentShort = await this.ctx.storage.get<{ roomId: string; expiresAt: number }>(shortKey);
+        if (currentShort && currentShort.expiresAt < now) {
+          await this.ctx.storage.delete(shortKey);
+        }
+      });
       return json({ error: 'Invalid link' }, 404);
     }
     // Hand back the full credentials so the joiner can go straight to the
     // room's WebSocket — same trust model as a valid 6-digit code.
     const roomEntry = await this.ctx.storage.get<RegistryEntry>('room:' + entry.roomId);
-    if (!roomEntry || roomEntry.expiresAt < Date.now()) return json({ error: 'Invalid link' }, 404);
-    if (!this.allowBearerResolution('short:' + body.code.toLowerCase(), body.ip)) {
+    if (!roomEntry || roomEntry.expiresAt < now) {
+      await this.withIndexLock(async () => {
+        const currentShort = await this.ctx.storage.get<{ roomId: string; expiresAt: number }>(shortKey);
+        const currentRoom = await this.ctx.storage.get<RegistryEntry>('room:' + entry.roomId);
+        if (!currentRoom || currentRoom.expiresAt < now) {
+          const deleteKeys: string[] = [];
+          if (currentShort && currentShort.roomId === entry.roomId) deleteKeys.push(shortKey);
+          if (currentRoom) {
+            this.dropRoomIndex(entry.roomId);
+            deleteKeys.push('room:' + entry.roomId);
+            if (typeof currentRoom.expiresAt === 'number' && Number.isSafeInteger(currentRoom.expiresAt) && currentRoom.expiresAt > 0) {
+              deleteKeys.push(roomExpiryKey(entry.roomId, currentRoom.expiresAt));
+            }
+          }
+          if (deleteKeys.length > 0) await this.ctx.storage.delete(deleteKeys);
+        }
+      });
+      return json({ error: 'Invalid link' }, 404);
+    }
+    if (!this.allowBearerResolution('short:' + normalized, body.ip)) {
       return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429);
     }
     return json({
