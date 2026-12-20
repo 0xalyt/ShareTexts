@@ -1465,7 +1465,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setSession(s => s.roomId === rid ? { ...s, secret: realSecret, contentKeyPending: false } : s);
     if (peerManagerRef.current) peerManagerRef.current.destroy();
     const live = roomRoster.otherEntries().filter(e => e.link !== 'offline');
-    if (live.length > 1) { void (async () => { for (const e of live) { roomRoster.setLink(e.id, 'connecting'); const pm = await ensureLinkFor(e.id).catch(() => null); if (pm) pm.initiateConnection(e.id); else roomRoster.setLink(e.id, 'none'); } })(); }
+    if (live.length > 1) { void (async () => { for (const e of live) { roomRoster.setLink(e.id, 'connecting'); const pm = await ensureLinkFor(e.id).catch(() => null); if (!pm) roomRoster.setLink(e.id, 'none'); } })(); }
     else { const gen = ++pmGenerationRef.current; const peerId = live[0]?.id; void createPeerManager(rid, realSecret, !!peerId).then(pm => { if (gen !== pmGenerationRef.current) { pm.destroy(); return; } peerManagerRef.current = pm; setupPeerManager(pm); if (peerId) pm.initiateConnection(peerId); }); }
   };
 
