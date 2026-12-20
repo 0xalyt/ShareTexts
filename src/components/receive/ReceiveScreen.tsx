@@ -157,7 +157,7 @@ export function ReceiveScreen({
                 onClick={() => {
                   setCode('');
                   setPasteError(false);
-                  focusCodeInput();
+                  fieldRef.current?.querySelector<HTMLInputElement>('input[data-slot-index="0"]')?.focus();
                 }}
                 aria-label={t('attach.remove')}
                 data-testid="receive-clear-code"
