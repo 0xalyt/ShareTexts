@@ -3,6 +3,7 @@ import { encryptText, decryptText, generateKey, decryptBinaryChunk } from './cry
 import { uuidToBytes, bytesToUuid } from './binaryUtils';
 import { createTransferChunkEncryptor, type TransferChunkEncryptor } from './transferChunkCrypto';
 import { diag } from './diag';
+import { closeOpfsReceiveExact } from './opfsFinalize';
 import { logDebug, logError } from './logRedaction';
 import { beginTransferRecord, finishTransferRecord, recordTransferProgress, setCurrentTransport } from './transferMetrics';
 import { productEvent } from './telemetry';
@@ -149,8 +150,7 @@ interface OpfsSink {
    *  NOT persisted through it; underclaiming is safe, overclaiming is not. */
   persistProgress: boolean;
   flush?: () => Promise<void>;
-  /** Flush before the terminal close. Sync path only: the stream fallback's
-   *  flush() reopens a swap copy of the whole file just before finishing. */
+  /** Sync path only: the stream fallback's flush() would copy the whole file. */
   finalFlush?: () => Promise<void>;
   /** Set after the terminal close; retransmitted late chunks must not write. */
   closed: boolean;
@@ -2156,31 +2156,7 @@ export class PeerManager {
         if (transfer.received !== transfer.total) return;
         // The count only reaches total after every unique write has been
         // acknowledged, so there is no still-queued chunk behind this close.
-        // Flush explicitly first: the writer's close() gives up after a short
-        // teardown timeout, and on a large file an unflushed close can leave
-        // getFile() short of the bytes that were written.
-        if (opfs.finalFlush) await opfs.finalFlush();
-        let file: File | null = null;
-        let lastError: unknown = null;
-        for (let attempt = 0; attempt < 2 && !file; attempt++) {
-          try {
-            if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 800));
-            await opfs.writable.close();
-            file = await opfs.handle.getFile();
-          } catch (e) {
-            lastError = e;
-          }
-        }
-        if (!file) throw lastError instanceof Error ? lastError : new Error('OPFS finalization failed');
-        // Never hand over a file shorter or longer than what was written.
-        for (let attempt = 0; attempt < 5 && file.size !== opfs.highWater; attempt++) {
-          await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
-          file = await opfs.handle.getFile();
-        }
-        if (file.size !== opfs.highWater) {
-          diag('transfer.opfs_size_mismatch', false, `${transferId.slice(0, 8)} disk=${file.size} written=${opfs.highWater}`);
-          throw new Error(`OPFS file is ${file.size} bytes, expected ${opfs.highWater}`);
-        }
+        const file = await closeOpfsReceiveExact(opfs, transferId.slice(0, 8));
         opfs.closed = true;
         transfer.opfsPersistGeneration++;
         transfer.opfsPersistDirty = false;
