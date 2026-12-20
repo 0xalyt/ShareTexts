@@ -38,7 +38,7 @@ globalThis.caches = { open: async () => inbox };
 const temporary = mkdtempSync(path.join(tmpdir(), 'sharetexts-product-'));
 try {
   const output = await build({
-    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/iosShareActivation'; export * from './src/lib/telemetry'; export * from './src/lib/insights'; export * from './src/lib/space/live';`, resolveDir: process.cwd(), loader: 'ts' },
+    stdin: { contents: `export * from './src/lib/pwaInstall'; export * from './src/lib/completedItems'; export * from './src/lib/shareTarget'; export * from './src/lib/iosShareActivation'; export * from './src/lib/telemetry'; export * from './src/lib/insights'; export * from './src/lib/space/live'; export * from './src/lib/systemShare';`, resolveDir: process.cwd(), loader: 'ts' },
     bundle: true, format: 'esm', platform: 'browser', write: false,
     define: {
       'import.meta.env.DEV': 'false',
@@ -135,6 +135,24 @@ try {
   localStorage.setItem = originalSet;
   console.log('PASS completion/install: earned timing, native gesture, final refusal, standalone, Safari detection, state updates, storage failure and funnel privacy');
 
+  const shareCalls = [];
+  const urlData = { url: 'https://example.com/' };
+  assert.equal(await product.trySystemShare(urlData), false, 'copy fallback without Web Share');
+  navigator.share = data => { shareCalls.push(data); return Promise.resolve(); };
+  assert.equal(await product.trySystemShare(urlData), false, 'copy fallback without canShare');
+  navigator.canShare = () => false;
+  assert.equal(await product.trySystemShare(urlData), false, 'copy fallback for unsupported data');
+  assert.equal(shareCalls.length, 0);
+  navigator.canShare = data => !!(data.url || data.text || data.files?.[0] instanceof File);
+  assert.equal(await product.trySystemShare(urlData), true);
+  assert.equal(await product.trySystemShare({ text: 'hello' }), true);
+  assert.deepEqual(shareCalls, [urlData, { text: 'hello' }]);
+  navigator.share = async () => { throw new DOMException('Cancelled', 'AbortError'); };
+  assert.equal(await product.trySystemShare(urlData), true, 'cancel has no clipboard fallback');
+  navigator.share = async () => { throw new DOMException('Unavailable', 'NotAllowedError'); };
+  assert.equal(await product.trySystemShare(urlData), false, 'system errors fall back');
+  console.log('PASS system share: URL, text, quiet cancel and fallbacks');
+
   const listeners = {};
   const self = { location: { origin }, addEventListener: (type, fn) => { listeners[type] = fn; } };
   const shell = new Cache();
@@ -208,6 +226,18 @@ try {
   await assert.rejects(product.takeSharedItems(id), /expired/, 'completed reads release their file references');
   await assert.rejects(product.takeSharedItems('../bad-id'));
 
+  const stalePrefix = `${origin}/__share/${crypto.randomUUID()}/`;
+  await inbox.put(stalePrefix + 'meta', new Response('broken JSON'));
+  await inbox.put(stalePrefix + '0', new Response('old bytes'));
+  const combo = new FormData();
+  combo.set('share_title', '  Page title  ');
+  combo.append('share_text', 'caption\nwith formatting');
+  combo.append('share_text', 'https://example.com/');
+  combo.set('share_url', 'https://example.com/');
+  const comboId = new URL((await share(combo)).headers.get('location')).searchParams.get('share_id');
+  assert.deepEqual(await product.takeSharedItems(comboId), { text: 'Page title\ncaption\r\nwith formatting\nhttps://example.com/', files: [] });
+  assert.equal((await inbox.keys()).length, 0, 'a broken abandoned share cannot block the next one');
+
   const canceled = await share(form);
   const canceledId = new URL(canceled.headers.get('location')).searchParams.get('share_id');
   assert.equal(await product.intakeShare(canceledId, () => false), false);
@@ -237,7 +267,21 @@ try {
 
   const excess = new FormData();
   for (let i = 0; i < 21; i++) excess.append('files', new File(['x'], `${i}.txt`));
-  assert(new URL((await share(excess)).headers.get('location')).searchParams.has('share_error'));
+  assert.equal(new URL((await share(excess)).headers.get('location')).searchParams.get('share_error'), 'limit');
+  const maxCount = new FormData();
+  for (let i = 0; i < 20; i++) maxCount.append('files', new File(['x'], `${i}.txt`));
+  const maxCountId = new URL((await share(maxCount)).headers.get('location')).searchParams.get('share_id');
+  assert.equal((await product.takeSharedItems(maxCountId)).files.length, 20);
+  const limit = new FormData();
+  const megabyte = new Blob([new Uint8Array(1024 * 1024)]);
+  limit.set('files', new File([...Array(100).fill(megabyte), 'x'], 'too-large.bin'));
+  // Exercise the byte cap without serializing a 100 MiB multipart request.
+  let tooLarge;
+  listeners.fetch({
+    request: { url: origin + '/share-target', method: 'POST', formData: async () => limit },
+    respondWith: response => { tooLarge = response; },
+  });
+  assert.equal(new URL((await tooLarge).headers.get('location')).searchParams.get('share_error'), 'limit');
   assert(new URL((await share(new FormData())).headers.get('location')).searchParams.has('share_error'));
   const emptyFile = new FormData();
   emptyFile.append('files', new File([], 'empty.txt', { type: 'text/plain' }));
