@@ -88,7 +88,10 @@ export function SiteFooter({ className }: { className?: string }) {
                 (3.83:1) both failed the 4.5:1 bar — this is opaque muted
                 (5.79:1) and white/55 (6.18:1). */}
             <p className="mt-3.5 flex items-center gap-2 text-[12px] font-normal text-apple-ink-muted dark:text-white/65">
-              <span className="h-1.5 w-1.5 rounded-full bg-status-success" aria-hidden />
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-status-success" aria-hidden />
+              <span>{t('footer.monthly')}</span>
+            </p>
+            <p className="mt-1.5 text-[12px] font-normal text-apple-ink-muted dark:text-white/60">
               iPhone · Android · Windows · macOS · Linux
             </p>
             {/* The end of a long page is where a reader is finally convinced

@@ -10,7 +10,7 @@
  */
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { DeskComputer } from '../art/DeskComputer';
-import { ArrowLeft, Copy, Download, FileText, RotateCcw, Undo2 } from 'lucide-react';
+import { ArrowLeft, Copy, Download, FileText, Image as ImageIcon, RotateCcw, Undo2 } from 'lucide-react';
 import { m } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Emoji } from '../Emoji';
@@ -32,7 +32,7 @@ import { DUR, EASE } from '../../lib/motion/tokens';
 import './HopSheet.css';
 import { HOP_EVENT, parseHopLink, readHopCache, sendHopOverRoom, type HopDevice, type HopLink } from '../../lib/hop/flag';
 import { createTrackedObjectUrl, revokeTrackedObjectUrl } from '../../lib/objectUrlBlobs';
-import { isInteractiveDragTarget, startFileDragOut, startTextDragOut } from '../../lib/dragOut';
+import { isInteractiveDragTarget, isInternalDragActive, onDragSessionReset, startFileDragOut, startTextDragOut } from '../../lib/dragOut';
 import {
   HOP_MAX_BYTES, HopError, approve, autoCopiedId, autoCopy, beginInvite, clearStoredInvite, fileOf, findJoiner, joinLink, liveStoredInvite, markAllSeen,
   readStoredInvite, readStoredJoining, resumeJoin, retry, sendFile, sendText, setAutoCopy, startHop, subscribe, syncNow, timeline, unlink, withdraw,
@@ -46,9 +46,11 @@ const HOP_AUTO_PREVIEW_MAX_BYTES = 25 * 1024 * 1024;
 function HopMediaPreview({
   entry,
   onSave,
+  onReady,
 }: {
   entry: HopEntry;
   onSave: (entry: HopEntry) => void;
+  onReady?: () => void;
 }) {
   const { t } = useI18n();
   const isImage = isPreviewableImageMime(entry.mime);
@@ -132,6 +134,7 @@ function HopMediaPreview({
             src={url}
             alt={entry.name || ''}
             draggable={false}
+            onLoad={onReady}
             className="w-full h-auto max-h-60 object-contain st-img-edge block"
             onError={() => setFailed(true)}
           />
@@ -263,9 +266,17 @@ export function HopSheet({
   const [linkCopied, setLinkCopied] = useState(false);
   const [askAutoCopy, setAskAutoCopy] = useState(false);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const listRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  const prevViewRef = useRef<View | null>(null);
+  const nearBottomRef = useRef(true);
+  const dragDepthRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
+  const linkCopyTimerRef = useRef<number | null>(null);
   const joinRef = useRef<HopJoin | null>(null);
   const joinAttempt = useRef(0);
   const activeAt = useRef(Date.now());
@@ -368,8 +379,27 @@ export function HopSheet({
      not answer itself later. Escape stays deliberate: the waiting views
      carry their own "Stop waiting". */
   useEffect(() => {
-    if (!open) setConfirmUnlink(false);
+    if (!open) {
+      setConfirmUnlink(false);
+      dragDepthRef.current = 0;
+      setDragging(false);
+    }
   }, [open]);
+
+  useEffect(() => {
+    if (!open) { prevViewRef.current = null; return; }
+    if (prevViewRef.current !== null && prevViewRef.current !== view) {
+      const raf = window.requestAnimationFrame(() => titleRef.current?.focus({ preventScroll: true }));
+      prevViewRef.current = view;
+      return () => window.cancelAnimationFrame(raf);
+    }
+    prevViewRef.current = view;
+  }, [open, view]);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    if (linkCopyTimerRef.current !== null) window.clearTimeout(linkCopyTimerRef.current);
+  }, []);
 
   /* A reloaded page is a fresh mount with amnesia: the link was stripped
      from the address bar on arrival, and the component state died with the
@@ -539,13 +569,23 @@ export function HopSheet({
     return () => { off(); window.clearTimeout(timer); };
   }, [onHome, reload]);
 
-  /* Keep the newest item in view, the way a conversation does. */
-  const lastId = entries[entries.length - 1]?.id;
+  /* Keep the newest item in view without yanking someone reading older items. */
+  const lastEntry = entries[entries.length - 1];
+  const lastId = lastEntry?.id;
+  const lastDir = lastEntry?.dir;
+  useEffect(() => {
+    if (onHome) nearBottomRef.current = true;
+  }, [onHome]);
+
   useEffect(() => {
     activeAt.current = Date.now();
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [lastId, onHome]);
+    if (!el) return;
+    if (nearBottomRef.current || lastDir === 'out') {
+      el.scrollTop = el.scrollHeight;
+      nearBottomRef.current = true;
+    }
+  }, [lastId, lastDir, onHome]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -577,13 +617,38 @@ export function HopSheet({
     if (fileRef.current) fileRef.current.value = '';
   }, [fail]);
 
+  const runItemAction = useCallback(async (id: string, fn: () => Promise<void>) => {
+    setBusyIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    try {
+      await fn();
+    } catch (err) {
+      fail(err);
+    } finally {
+      setBusyIds((prev) => {
+        if (!prev.has(id)) return prev;
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  }, [fail]);
+
   const copy = useCallback(async (entry: HopEntry) => {
     if (!entry.text) return;
     try {
       await navigator.clipboard.writeText(entry.text);
       setCopiedId(entry.id);
       hapticTap();
-      window.setTimeout(() => setCopiedId((id) => (id === entry.id ? null : id)), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        setCopiedId((id) => (id === entry.id ? null : id));
+      }, 2000);
       // The one moment a person has shown they wanted this copied.
       if (entry.dir === 'in' && autoCopy() === 'unasked') setAskAutoCopy(true);
     } catch {
@@ -634,25 +699,53 @@ export function HopSheet({
     }
   }, [open, entries, clearHopFileUrls]);
 
+  useEffect(() => onDragSessionReset(() => {
+    dragDepthRef.current = 0;
+    setDragging(false);
+  }), []);
+
   const save = useCallback(async (entry: HopEntry) => {
-    const blob = entry.key ? await fileOf(entry.key) : null;
-    if (!blob) { setProblem('UNKNOWN'); return; }
-    const url = entry.key ? registerHopFileUrl(entry.key, blob) : createTrackedObjectUrl(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = (entry.name || 'file').replace(/[\\/:*?"<>|]+/g, '_');
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    if (!entry.key) window.setTimeout(() => revokeTrackedObjectUrl(url), 30_000);
-  }, [registerHopFileUrl]);
+    if (busyIds.has(entry.id)) return;
+    await runItemAction(entry.id, async () => {
+      const blob = entry.key ? await fileOf(entry.key) : null;
+      if (!blob) { setProblem('UNKNOWN'); return; }
+      hapticTap();
+      const url = entry.key ? registerHopFileUrl(entry.key, blob) : createTrackedObjectUrl(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = (entry.name || 'file').replace(/[\\/:*?"<>|]+/g, '_');
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      if (!entry.key) window.setTimeout(() => revokeTrackedObjectUrl(url), 30_000);
+    });
+  }, [busyIds, registerHopFileUrl, runItemAction]);
+
+  const handleRetry = useCallback((id: string) => {
+    if (busyIds.has(id)) return;
+    setProblem(null);
+    hapticTap();
+    void runItemAction(id, () => retry(id));
+  }, [busyIds, runItemAction]);
+
+  const handleWithdraw = useCallback((id: string) => {
+    if (busyIds.has(id)) return;
+    setProblem(null);
+    hapticTap();
+    void runItemAction(id, () => withdraw(id));
+  }, [busyIds, runItemAction]);
 
   const copyLink = useCallback(async () => {
     if (!invite) return;
     try {
       await navigator.clipboard.writeText(invite.link);
       setLinkCopied(true);
-      window.setTimeout(() => setLinkCopied(false), 2000);
+      hapticTap();
+      if (linkCopyTimerRef.current !== null) window.clearTimeout(linkCopyTimerRef.current);
+      linkCopyTimerRef.current = window.setTimeout(() => {
+        linkCopyTimerRef.current = null;
+        setLinkCopied(false);
+      }, 2000);
     } catch {
       setProblem('UNKNOWN');
     }
@@ -679,8 +772,8 @@ export function HopSheet({
 
   const heading = (text: string) => (
     <div className="flex items-center gap-2">
-      {onBack && <button type="button" onClick={onBack} data-testid="picker-back" aria-label={t('sharingPicker.title')} className="-ms-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-apple-ink-muted hover:bg-black/[0.04] dark:text-white/65 dark:hover:bg-white/[0.06]"><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /></button>}
-      <h2 id="hop-title" className="hop-heading pr-10 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{text}</h2>
+      {onBack && <button type="button" onClick={onBack} data-testid="picker-back" aria-label={t('sharingPicker.title')} className="-ms-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-apple-ink-muted transition-[color,background-color,transform] hover:bg-black/[0.04] active:scale-[0.96] dark:text-white/65 dark:hover:bg-white/[0.06]"><ArrowLeft className="h-4 w-4 rtl:rotate-180" aria-hidden /></button>}
+      <h2 ref={titleRef} id="hop-title" tabIndex={-1} className="hop-heading pr-10 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink focus:outline-none dark:text-white">{text}</h2>
     </div>
   );
   const body = (text: string) => (
@@ -727,7 +820,7 @@ export function HopSheet({
               {heading(sentOverRoom ? t('hop.room.sentTitle') : t('hop.invite.title'))}
               {body(sentOverRoom ? t('hop.room.sentBody') : t('hop.invite.body'))}
             </div>
-            <div className={cn('mx-auto mt-8 w-fit rounded-[24px] border border-apple-divider/70 bg-white p-4', expired && 'opacity-30')} data-testid="hop-qr" data-hop-link={invite.link}>
+            <div className={cn('mx-auto mt-8 w-fit rounded-[24px] border border-apple-divider/70 bg-white p-4 dark:border-white/10 dark:bg-[#e9e9ec]', expired && 'opacity-30')} data-testid="hop-qr" data-hop-link={invite.link}>
               <QrArt value={invite.link} size={232} label={t('hop.invite.title')} logo={!invite.hybrid} />
             </div>
             <p className="mt-4 text-[14px] font-medium text-apple-ink dark:text-white" role="status">
@@ -797,8 +890,8 @@ export function HopSheet({
                 </p>
               </>
             ) : (
-              <div className="my-6 flex items-center justify-center gap-3" aria-hidden>
-                {[0, 1, 2, 3].map((i) => <span key={i} className="h-16 w-16 rounded-[16px] bg-apple-parchment dark:bg-white/[0.06]" />)}
+              <div className="my-6 flex items-center justify-center gap-3" role="status" aria-busy="true" aria-label={t('hop.join.starting')}>
+                {[0, 1, 2, 3].map((i) => <span key={i} className={cn('h-16 w-16 rounded-[16px] bg-apple-parchment dark:bg-white/[0.06]', !quiet && 'animate-pulse')} />)}
               </div>
             )}
             <div className="mt-5 flex flex-col gap-3">
@@ -832,10 +925,35 @@ export function HopSheet({
         )}
 
         {view === 'home' && (
-          <>
+          <div
+            className="flex min-h-0 flex-1 flex-col"
+            onDragEnter={(ev) => {
+              if (isInternalDragActive() || !ev.dataTransfer?.types?.includes('Files')) return;
+              ev.preventDefault();
+              dragDepthRef.current += 1;
+              setDragging(true);
+            }}
+            onDragOver={(ev) => {
+              if (isInternalDragActive() || !ev.dataTransfer?.types?.includes('Files')) return;
+              ev.preventDefault();
+              ev.dataTransfer.dropEffect = 'copy';
+            }}
+            onDragLeave={() => {
+              if (dragDepthRef.current === 0) return;
+              dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+              if (dragDepthRef.current === 0) setDragging(false);
+            }}
+            onDrop={(ev) => {
+              if (isInternalDragActive() || !ev.dataTransfer?.files?.length) return;
+              ev.preventDefault();
+              dragDepthRef.current = 0;
+              setDragging(false);
+              pickFiles(ev.dataTransfer.files);
+            }}
+          >
             <div className="shrink-0 px-5 sm:px-6">
               {heading(t('hop.title'))}
-              <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/60" data-testid="hop-devices">
+              <ul className="hop-devices mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[14px] leading-relaxed text-apple-ink-muted dark:text-white/60" data-testid="hop-devices">
                 {devices.map((d) => (
                   <li key={d.deviceId} className="min-w-0 break-words [overflow-wrap:anywhere]">
                     {d.label || t('hop.devices.unnamed')}
@@ -848,12 +966,12 @@ export function HopSheet({
                   onClick={() => showCode()}
                   disabled={busy}
                   data-testid="hop-add"
-                  className="hop-action inline-flex min-h-[44px] items-center gap-2 rounded-[12px] px-2 text-[13px] font-medium text-ember-ink hover:bg-black/[0.04] dark:text-ember dark:hover:bg-white/[0.06]"
+                  className="hop-action inline-flex min-h-[44px] items-center gap-2 rounded-[12px] px-2 text-[13px] font-medium text-ember-ink transition-[color,background-color,transform] hover:bg-black/[0.04] active:scale-[0.96] dark:text-ember dark:hover:bg-white/[0.06]"
                 >
                   <AlloSymbol name="plus" size={16} />
                   {t('hop.devices.add')}
                 </button>
-                <button type="button" onClick={() => setConfirmUnlink(true)} aria-haspopup="dialog" aria-expanded={confirmUnlink} data-testid="hop-unlink" className="hop-action min-h-[44px] rounded-[12px] px-2 text-[13px] text-apple-ink-muted hover:bg-black/[0.04] dark:text-white/60 dark:hover:bg-white/[0.06]">
+                <button type="button" onClick={() => setConfirmUnlink(true)} aria-haspopup="dialog" aria-expanded={confirmUnlink} data-testid="hop-unlink" className="hop-action min-h-[44px] rounded-[12px] px-2 text-[13px] text-apple-ink-muted transition-[color,background-color,transform] hover:bg-black/[0.04] active:scale-[0.96] dark:text-white/60 dark:hover:bg-white/[0.06]">
                   {t('hop.unlink')}
                 </button>
               </div>
@@ -862,17 +980,41 @@ export function HopSheet({
               )}
             </div>
 
-            <div ref={listRef} className="hop-timeline min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-apple-divider/70 px-5 py-6 dark:border-white/10 sm:px-6" data-sheet-scroll data-testid="hop-timeline" role="region" aria-label={t('hop.title')}>
-              {entries.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center py-6 text-center">
-                  {!justLinked && <p className="text-[15px] text-apple-ink-muted dark:text-white/60">{t('hop.empty.title')}</p>}
+            <div
+              ref={listRef}
+              onScroll={(ev) => {
+                const el = ev.currentTarget;
+                nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+              }}
+              className={cn(
+                'hop-timeline relative min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-apple-divider/70 px-5 py-6 transition-colors dark:border-white/10 sm:px-6',
+                dragging && 'bg-ember/[0.04] ring-2 ring-inset ring-ember/50',
+              )}
+              data-sheet-scroll
+              data-testid="hop-timeline"
+              role="region"
+              aria-label={t('hop.title')}
+            >
+              {dragging && (
+                <div className="pointer-events-none sticky top-0 z-10 mb-3 flex justify-center">
+                  <span className="rounded-full bg-ember px-3 py-1 text-[12px] font-medium text-white shadow-sm">
+                    {t('hop.composer.attach')}
+                  </span>
                 </div>
-              ) : (
-                <ul className="flex flex-col gap-5">
-                  {entries.map((e) => {
+              )}
+              {entries.length === 0 && (
+                <div className="flex h-full flex-col items-center justify-center px-2 py-6 text-center">
+                  {!justLinked && <p className="text-[15px] font-medium text-apple-ink-muted dark:text-white/65">{t('hop.empty.title')}</p>}
+                </div>
+              )}
+              <ul className={cn('flex flex-col gap-4', entries.length === 0 && 'sr-only')} role="log" aria-live="polite" aria-relevant="additions">
+                {entries.map((e) => {
                     const mine = e.dir === 'out';
                     const failed = e.state === 'failed' || e.state === 'paused' || e.state === 'expired';
+                    const inFlight = mine && (e.state === 'queued' || e.state === 'sending');
                     const isText = e.text !== undefined;
+                    const isPhoto = e.kind === 'photo';
+                    const isBusy = busyIds.has(e.id);
                     const safeLink = e.kind === 'link' && typeof e.text === 'string' ? sanitizeUrl(e.text) : null;
                     const fileUrl = !isText && e.key ? hopFileUrls[e.key] : undefined;
                     const canDragFile = !isText && Boolean(fileUrl);
@@ -890,42 +1032,54 @@ export function HopSheet({
                             }
                           }}
                           className={cn(
-                            'hop-message min-w-0 max-w-[88%] rounded-[16px] px-4 py-3 text-[15px] leading-relaxed text-apple-ink dark:text-white',
+                            'hop-message min-w-0 max-w-[88%] rounded-[16px] px-4 py-3 text-[15px] leading-relaxed text-apple-ink transition-opacity dark:text-white',
                             !isText && fileUrl && 'cursor-grab active:cursor-grabbing',
                             mine ? 'bg-message-sent' : 'border border-apple-divider/70 bg-white dark:border-white/10 dark:bg-white/[0.06]',
+                            inFlight && 'opacity-85',
+                            failed && 'ring-1 ring-status-danger/35',
                           )}
                         >
                           {isText ? (
                             safeLink
-                              ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>
-                              : <p className="whitespace-pre-wrap break-words" dir="auto">{e.text}</p>
+                              ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="st-verbatim break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>
+                              : <p className="st-verbatim whitespace-pre-wrap break-words" dir="auto">{e.text}</p>
                           ) : (
                             <div>
-                              {!mine && isPreviewableImageMime(e.mime) && <HopMediaPreview entry={e} onSave={(item) => { void save(item); }} />}
-                              {!mine && isPreviewableVideoMime(e.mime) && <HopMediaPreview entry={e} onSave={(item) => { void save(item); }} />}
+                              {!mine && (isPreviewableImageMime(e.mime) || isPreviewableVideoMime(e.mime)) && (
+                                <HopMediaPreview
+                                  entry={e}
+                                  onSave={(item) => { void save(item); }}
+                                  onReady={() => {
+                                    const el = listRef.current;
+                                    if (el && nearBottomRef.current) el.scrollTop = el.scrollHeight;
+                                  }}
+                                />
+                              )}
                               <div className="flex items-center gap-3">
-                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-black/[0.05] dark:bg-white/10"><FileText className="h-4 w-4" aria-hidden /></span>
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-black/[0.05] dark:bg-white/10">
+                                  {isPhoto ? <ImageIcon className="h-4 w-4" strokeWidth={1.5} aria-hidden /> : <FileText className="h-4 w-4" strokeWidth={1.5} aria-hidden />}
+                                </span>
                                 <span className="min-w-0">
                                   <span className="block truncate font-medium" dir="auto">{e.name || t('hop.composer.attach')}</span>
-                                  <span className="block text-[12px] text-apple-ink-muted dark:text-white/65">{formatBytes(e.size)}</span>
+                                  <span className="block text-[12px] tabular-nums text-apple-ink-muted dark:text-white/65">{formatBytes(e.size)}</span>
                                 </span>
                               </div>
                               {!mine && isPreviewableAudioMime(e.mime) && <HopMediaPreview entry={e} onSave={(item) => { void save(item); }} />}
                             </div>
                           )}
                         </div>
-                        <div className={cn('mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-apple-ink-muted dark:text-white/65', mine && 'justify-end')}>
-                          <span className={cn(failed && 'font-semibold text-status-danger')}>
+                        <div className={cn('mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] tabular-nums text-apple-ink-muted dark:text-white/65', mine && 'justify-end')}>
+                          <span className={cn(failed && 'font-medium text-status-danger')}>
                             {mine
                               ? t(STATE_KEY[e.state ?? 'queued'])
                               : e.id === autoCopiedId() ? t('hop.autocopy.done') : e.from ? t('hop.from', { device: e.from }) : t('hop.devices.unnamed')}
                             {' · '}{fmtTime(lang, e.at)}
                           </span>
                           {!mine && isText && (
-                            <button type="button" onClick={() => void copy(e)} data-testid="hop-copy" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-semibold text-ember-ink hover:bg-black/[0.04] dark:text-ember dark:hover:bg-white/[0.06]">
+                            <button type="button" onClick={() => void copy(e)} data-testid="hop-copy" className="-my-1.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-medium text-ember-ink transition-[color,background-color,transform] hover:bg-black/[0.04] active:scale-[0.96] dark:text-ember dark:hover:bg-white/[0.06]">
                               <span className="inline-grid items-center justify-items-center">
                                 <span aria-hidden={copiedId === e.id || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-1.5 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', copiedId === e.id ? 'translate-y-1 opacity-0' : 'translate-y-0 opacity-100')}>
-                                  <Copy className="h-3.5 w-3.5" aria-hidden />{t('action.copy')}
+                                  <Copy className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />{t('action.copy')}
                                 </span>
                                 <span aria-hidden={copiedId !== e.id || undefined} className={cn('col-start-1 row-start-1 flex items-center gap-1.5 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none', copiedId === e.id ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0')}>
                                   <AlloSymbol name="check" size={14} />{t('action.copied')}
@@ -934,30 +1088,29 @@ export function HopSheet({
                             </button>
                           )}
                           {!mine && !isText && (
-                            <button type="button" onClick={() => void save(e)} data-testid="hop-save" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-semibold text-ember-ink hover:bg-black/[0.04] dark:text-ember dark:hover:bg-white/[0.06]">
-                              <Download className="h-3.5 w-3.5" aria-hidden />{t('action.save')}
+                            <button type="button" onClick={() => void save(e)} disabled={isBusy} data-testid="hop-save" className="-my-1.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-medium text-ember-ink transition-[color,background-color,transform] hover:bg-black/[0.04] active:scale-[0.96] disabled:opacity-50 dark:text-ember dark:hover:bg-white/[0.06]">
+                              <Download className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />{t('action.save')}
                             </button>
                           )}
                           {mine && failed && (
-                            <button type="button" onClick={() => void retry(e.id)} className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-semibold text-ember-ink hover:bg-black/[0.04] dark:text-ember dark:hover:bg-white/[0.06]">
-                              <RotateCcw className="h-3.5 w-3.5" aria-hidden />{t('action.retry')}
+                            <button type="button" onClick={() => handleRetry(e.id)} disabled={isBusy} className="-my-1.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-medium text-ember-ink transition-[color,background-color,transform] hover:bg-black/[0.04] active:scale-[0.96] disabled:opacity-50 dark:text-ember dark:hover:bg-white/[0.06]">
+                              <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />{t('action.retry')}
                             </button>
                           )}
                           {mine && e.state !== 'delivered' && e.state !== 'seen' && (
-                            <button type="button" onClick={() => void withdraw(e.id)} data-testid="hop-withdraw" className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-semibold hover:bg-black/[0.04] dark:hover:bg-white/[0.06]">
-                              <Undo2 className="h-3.5 w-3.5" aria-hidden />{t('hop.withdraw')}
+                            <button type="button" onClick={() => handleWithdraw(e.id)} disabled={isBusy} data-testid="hop-withdraw" className="-my-1.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-2 font-medium transition-[color,background-color,transform] hover:bg-black/[0.04] active:scale-[0.96] disabled:opacity-50 dark:hover:bg-white/[0.06]">
+                              <Undo2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />{t('hop.withdraw')}
                             </button>
                           )}
                         </div>
                       </li>
                     );
                   })}
-                </ul>
-              )}
+              </ul>
               {askAutoCopy && (
-                <div className="mt-4 rounded-[16px] bg-apple-parchment p-3.5 dark:bg-white/[0.06]" data-testid="hop-autocopy-ask">
-                  <p className="text-[14px] font-medium text-apple-ink dark:text-white">{t('hop.autocopy.ask')}</p>
-                  <div className="mt-2.5 flex gap-2">
+                <div className="mt-4 rounded-[16px] bg-apple-parchment p-4 dark:bg-white/[0.06]" data-testid="hop-autocopy-ask">
+                  <p className="text-pretty text-[14px] font-medium text-apple-ink dark:text-white">{t('hop.autocopy.ask')}</p>
+                  <div className="mt-3 flex gap-2">
                     <TactileButton variant="primary" size="sm" onClick={() => { setAutoCopy(true); setAskAutoCopy(false); }} data-testid="hop-autocopy-yes">{t('hop.autocopy.yes')}</TactileButton>
                     <TactileButton variant="ghost" size="sm" onClick={() => { setAutoCopy(false); setAskAutoCopy(false); }}>{t('hop.autocopy.no')}</TactileButton>
                   </div>
@@ -967,12 +1120,12 @@ export function HopSheet({
             </div>
 
             <form
-              className="hop-composer flex shrink-0 items-end gap-2 border-t border-apple-divider/70 px-5 pt-4 dark:border-white/10 sm:px-6 sm:pb-6"
+              className="hop-composer flex shrink-0 items-end gap-2 border-t border-apple-divider/70 px-5 pb-4 pt-4 dark:border-white/10 sm:px-6 sm:pb-6"
               onSubmit={(ev) => { ev.preventDefault(); submit(); }}
               data-sheet-no-drag
             >
               <input ref={fileRef} type="file" multiple className="sr-only" tabIndex={-1} aria-hidden onChange={(ev) => pickFiles(ev.target.files)} data-testid="hop-file" />
-              <button type="button" onClick={() => fileRef.current?.click()} aria-label={t('hop.composer.attach')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-apple-divider/70 bg-white text-apple-ink shadow-sm hover:bg-apple-parchment dark:border-white/[0.08] dark:bg-apple-tile-2 dark:text-white dark:hover:bg-apple-tile-3">
+              <button type="button" onClick={() => fileRef.current?.click()} aria-label={t('hop.composer.attach')} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-apple-divider/70 bg-white text-apple-ink shadow-sm transition-[color,background-color,transform] hover:bg-apple-parchment active:scale-[0.96] dark:border-white/[0.08] dark:bg-apple-tile-2 dark:text-white dark:hover:bg-apple-tile-3">
                 <AlloSymbol name="plus" size={20} />
               </button>
               <div className="relative min-w-0 flex-1 rounded-[24px] st-lens st-lens-quiet focus-within:ring-2 focus-within:ring-focus/25">
@@ -981,6 +1134,12 @@ export function HopSheet({
                   input={{
                     value: draft,
                     onChange: (ev) => setDraft(ev.target.value),
+                    onPaste: (ev) => {
+                      if (ev.clipboardData?.files?.length) {
+                        ev.preventDefault();
+                        pickFiles(ev.clipboardData.files);
+                      }
+                    },
                     onKeyDown: (ev) => {
                       if (ev.key === 'Enter' && !ev.shiftKey && !window.matchMedia('(pointer: coarse)').matches && !ev.nativeEvent.isComposing && ev.nativeEvent.keyCode !== 229) { ev.preventDefault(); submit(); }
                     },
@@ -995,7 +1154,7 @@ export function HopSheet({
                 />
               </div>
             </form>
-          </>
+          </div>
         )}
       </div>
     </Sheet>

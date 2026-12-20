@@ -48,19 +48,19 @@ export function HopRoomOffer({
 
   return (
     <div
-      className="mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-apple-parchment px-3.5 py-2.5 dark:bg-white/[0.06]"
+      className="mx-3 mt-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-[16px] bg-apple-parchment px-4 py-3 dark:bg-white/[0.06]"
       role="status"
       data-testid={incoming ? 'hop-room-incoming' : 'hop-room-offer'}
     >
       <div className="min-w-[12rem] flex-1">
-        <p className="text-[14px] font-semibold leading-snug text-apple-ink dark:text-white">
+        <p className="text-[14px] font-medium leading-snug text-apple-ink dark:text-white">
           {incoming ? t('hop.room.incoming', { device: partnerName || t('hop.devices.unnamed') }) : t('hop.room.offer')}
         </p>
-        <p className="mt-0.5 text-[13px] leading-snug text-apple-ink-muted dark:text-white/55">{t('hop.room.hint')}</p>
+        <p className="mt-0.5 text-pretty text-[13px] leading-snug text-apple-ink-muted dark:text-white/65">{t('hop.room.hint')}</p>
       </div>
       <div className="flex items-center gap-2">
         <TactileButton
-          variant="primary"
+          variant="secondary"
           size="sm"
           data-testid={incoming ? 'hop-room-accept' : 'hop-room-keep'}
           onClick={() => {

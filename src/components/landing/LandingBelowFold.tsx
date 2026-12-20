@@ -1,6 +1,7 @@
 import { IntentField } from '../IntentField';
 import { RecentDevicesRow } from '../RecentDevicesRow';
 import { BrowserCompatibility, LandingFaq, ThreeThings } from '../marketing/LandingSections';
+import { DeviceCompanies } from './DeviceCompanies';
 import { LandingActivity } from './LandingActivity';
 import { LandingFooter } from './LandingFooter';
 import { useI18n } from '../../lib/i18n';
@@ -43,6 +44,7 @@ export function LandingBelowFold({
         </div>
       </section>
       <ThreeThings />
+      <DeviceCompanies />
       <BrowserCompatibility />
       <LandingFaq />
     </>

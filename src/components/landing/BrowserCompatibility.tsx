@@ -4,8 +4,11 @@ import { useI18n } from '../../lib/i18n';
 // Phones load the same shared chunk only when requested.
 const BROWSERS = [
   ['chrome.svg', 'Chrome'], ['safari.svg', 'Safari'], ['firefox.svg', 'Firefox'],
-  ['edge.svg', 'Edge'], ['brave.svg', 'Brave'], ['samsung-internet.svg', 'Samsung Internet'],
+  ['edge.svg', 'Edge'], ['brave.svg', 'Brave'], ['arc.svg', 'Arc'],
+  ['zen-browser.svg', 'Zen Browser'], ['samsung-internet.svg', 'Samsung Internet'],
   ['opera.svg', 'Opera'], ['opera-gx.svg', 'Opera GX'], ['vivaldi.svg', 'Vivaldi'],
+  ['duckduckgo.svg', 'DuckDuckGo'], ['librewolf.svg', 'LibreWolf'],
+  ['floorp.svg', 'Floorp'], ['chromium.svg', 'Chromium'],
   // Tor ships as a PNG: no full-color SVG of the onion mark exists in any
   // license-clean collection. 128px source, 12 KB, crisp at the 104px render.
   ['tor.png', 'Tor Browser'],
