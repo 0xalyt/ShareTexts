@@ -14,7 +14,7 @@
  *
  * The experience: DEVICE → CONNECT → TRANSFER → RECEIVED
  */
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, lazy, Suspense, startTransition } from 'react';
 import { pairingSeedFor } from '../types';
 import { shareLinkUrl, qrLinkUrl } from '../lib/session/urlFragment';
 import { useSession } from '../lib/SessionContext';
@@ -120,7 +120,8 @@ const ConfirmSheet = lazy(() => import('../components/ConfirmSheet').then(m => (
 const PairingMini = lazy(() => import('../components/PairingMini').then(m => ({ default: m.PairingMini })));
 const SettingsOverlay = lazy(() => import('../components/SettingsOverlay').then(m => ({ default: m.SettingsOverlay })));
 const SavedItemsOverlay = lazy(() => import('../components/SavedItemsOverlay').then(m => ({ default: m.SavedItemsOverlay })));
-import { StayConnectedToggle, StayBadge } from '../components/StayConnectedToggle';
+const StayConnectedToggle = lazy(() => import('../components/StayConnectedToggle').then(m => ({ default: m.StayConnectedToggle })));
+const StayBadge = lazy(() => import('../components/StayConnectedToggle').then(m => ({ default: m.StayBadge })));
 const NearbyDevices = lazy(() => import('../components/NearbyDevices').then(m => ({ default: m.NearbyDevices })));
 const LinkedDevicesPickerSection = lazy(() => import('../components/LinkedDevicesPickerSection').then(m => ({ default: m.LinkedDevicesPickerSection })));
 const QuickShareIncoming = lazy(() => import('../components/QuickShareIncoming').then(m => ({ default: m.QuickShareIncoming })));
@@ -229,12 +230,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const filmPlayback = useRef<HeroFilmPlayback>({ phase: 0, choice: 'auto', loaded: false });
   const [showLandingBelowFold, setShowLandingBelowFold] = useState(false);
   useEffect(() => {
-    setShowLandingBelowFold(true);
-    const warmPairing = window.setTimeout(() => {
-      void loadSendScreen();
-      void loadReceiveScreen();
-    }, 700);
-    return () => window.clearTimeout(warmPairing);
+    const raf = requestAnimationFrame(() => startTransition(() => setShowLandingBelowFold(true)));
+    const warmPairing = window.setTimeout(() => { void loadSendScreen(); void loadReceiveScreen(); }, 700);
+    return () => { cancelAnimationFrame(raf); window.clearTimeout(warmPairing); };
   }, []);
   // Canonical room truth. `partnerLinkHealthy` is only a readability alias
   // for the few pairing effects below; it is never a second derivation.
@@ -2045,7 +2043,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                   already shows live link state, and the rail doesn't need a
                   second voice saying it. */}
               <div className="st-card overflow-hidden">
-                <StayConnectedToggle compact className="rounded-none" />
+                <Suspense fallback={null}><StayConnectedToggle compact className="rounded-none" /></Suspense>
                 <div className="h-px bg-apple-divider/50 dark:bg-white/[0.07]" aria-hidden />
                 {/* Same row template as the Stay Connected setting above it:
                     px-1, a 36 px leading slot, gap-3. The link glyph moved
@@ -2223,7 +2221,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
               <span className="md:hidden w-1.5 h-1.5 rounded-full shrink-0 ml-0.5" aria-hidden>
                 <span className={cn("block w-1.5 h-1.5 rounded-full", roomConnectionDotClass[roomHeaderState])} />
               </span>
-              <StayBadge />
+              <Suspense fallback={null}><StayBadge /></Suspense>
             </>
           ) : (
             <>
@@ -2789,11 +2787,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
             </Suspense>
           </div>
         )}
-        {pairingSeedFor(session) && (
-          <Suspense fallback={null}>
-            <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-5" />
-          </Suspense>
-        )}
+        {inviteOpen && pairingSeedFor(session) && <Suspense fallback={null}><PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-5" /></Suspense>}
       </OverlaySheet>
       {homeDropVeil}
       {confirmDisconnect && (
