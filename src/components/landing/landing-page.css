@@ -39,6 +39,56 @@ html[st-theme-vt]:has(.landing-header) {
 .landing-more > div { min-width: 0; }
 .landing-more .landing-shortcut { margin-top: 0; max-width: none; }
 .landing-more .landing-utilities { max-width: none; margin-top: 24px; }
+.landing-section-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 32px;
+}
+.landing-section-head-row .landing-section-head {
+  margin-bottom: 0;
+}
+.landing-demo-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-apple-divider);
+  border-radius: 999px;
+  background: var(--color-apple-canvas);
+  color: var(--color-apple-ink-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color var(--motion-micro) var(--ease-out), border-color var(--motion-micro) var(--ease-out), transform var(--motion-micro) var(--ease-out);
+}
+.landing-demo-toggle:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 4px;
+}
+.landing-demo-toggle:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) {
+  .landing-demo-toggle:hover {
+    color: var(--color-apple-ink);
+    border-color: var(--color-apple-ink-muted);
+  }
+}
+.landing-proof[data-paused="true"] .how-room-parcel,
+.landing-proof[data-paused="true"] .how-room-arrive,
+.landing-proof[data-paused="true"] .how-radar-1,
+.landing-proof[data-paused="true"] .how-radar-2,
+.landing-proof[data-paused="true"] .how-nearby-card,
+.landing-proof[data-paused="true"] .how-nearby-check,
+.landing-proof[data-paused="true"] .how-space-1,
+.landing-proof[data-paused="true"] .how-space-2,
+.landing-proof[data-paused="true"] .how-space-3,
+.landing-proof[data-paused="true"] .how-hop-parcel,
+.landing-proof[data-paused="true"] .how-hop-inbox {
+  animation-play-state: paused;
+}
 .landing-proof {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -207,6 +257,7 @@ html[st-theme-vt]:has(.landing-header) {
   .landing-feature-copy { padding: 16px 20px 16px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .landing-demo-toggle { display: none; }
   .how-room-parcel, .how-room-arrive, .how-radar-1, .how-radar-2,
   .how-nearby-card, .how-nearby-check, .how-space-1, .how-space-2,
   .how-space-3, .how-hop-parcel, .how-hop-inbox {

@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { AlloSymbol } from '../AlloSymbol';
 import { useI18n } from '../../lib/i18n';
 import { FaqSection, type QA } from './FaqSection';
@@ -42,10 +42,21 @@ const FEATURES: ReadonlyArray<{
 
 export function ThreeThings() {
   const { t } = useI18n();
+  const [paused, setPaused] = useState(false);
   return (
     <section aria-labelledby="how-title" className="landing-story w-full py-16">
-      <SectionHead id="how-title" heading={t('home.how.eyebrow')} />
-      <ol className="landing-proof" aria-label={t('home.how.eyebrow')}>
+      <div className="landing-section-head-row">
+        <SectionHead id="how-title" heading={t('home.how.eyebrow')} />
+        <button
+          type="button"
+          className="landing-demo-toggle"
+          aria-pressed={paused}
+          onClick={() => setPaused(prev => !prev)}
+        >
+          {paused ? t('demo.handoff.play') : t('demo.handoff.pause')}
+        </button>
+      </div>
+      <ol className="landing-proof" aria-label={t('home.how.eyebrow')} data-paused={paused ? 'true' : undefined}>
         {FEATURES.map(({ key, titleKey, bodyKey, docsHref }) => (
           <li key={key} data-testid={`landing-proof-${key}`} className="landing-feature-card">
             <Suspense fallback={<div className="how-demo-stage" aria-hidden="true"><svg className="how-demo-svg" viewBox="0 0 360 220" aria-hidden="true" focusable="false" /></div>}>
