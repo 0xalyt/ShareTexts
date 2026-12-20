@@ -385,8 +385,9 @@ const routes = {
       const stub = env.REGISTRY.get(env.REGISTRY.idFromName('space-codes'));
       const lookup = await stub.fetch(new Request('https://internal/space-code/lookup', {
         method: 'POST',
-        body: JSON.stringify({ code: body.code }),
+        body: JSON.stringify({ code: body.code, ip: edgeClientIp(request) }),
       }));
+      if (lookup.status === 429) return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
       if (lookup.status !== 200) {
         return json({ error: 'No space with that code is open right now.' }, 404, cors);
       }
@@ -799,9 +800,15 @@ async function push(request: Request, env: Env, cors: Record<string, string>): P
  *  A loopback client can never be real traffic at the Cloudflare edge, and
  *  rate-limit gates spoof explicit non-loopback IPs, so nothing protective
  *  is lost. */
-function clientIp(request: Request): string {
+function edgeClientIp(request: Request): string {
   const cf = (request.headers.get('cf-connecting-ip') || '').trim();
-  if (cf) return isLoopback(cf) ? 'unknown' : cf.slice(0, 64);
+  return cf && !isLoopback(cf) ? cf.slice(0, 64) : '';
+}
+
+function clientIp(request: Request): string {
+  const cf = edgeClientIp(request);
+  if (cf) return cf;
+  if ((request.headers.get('cf-connecting-ip') || '').trim()) return 'unknown';
   const xff = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
   if (xff) return isLoopback(xff) ? 'unknown' : xff.slice(0, 64);
   return 'unknown';
@@ -978,9 +985,10 @@ async function resolveShort(request: Request, env: Env, cors: Record<string, str
     const res = await stub.fetch(
       new Request('https://internal/resolve-short', {
         method: 'POST',
-        body: JSON.stringify({ code: body.code }),
+        body: JSON.stringify({ code: body.code, ip: edgeClientIp(request) }),
       })
     );
+    if (res.status === 429) return json({ error: 'Too many attempts. Wait a moment and try again.' }, 429, cors);
     if (res.status === 200) {
       const found = (await res.json()) as { roomId?: string; secret?: string; createdAt?: number; credentialVersion?: number };
       if (found.roomId && (found.secret || found.credentialVersion === 2)) {

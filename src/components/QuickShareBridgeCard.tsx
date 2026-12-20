@@ -55,7 +55,7 @@ function StepRow({ index, state, label, children }: {
           : index}
       </span>
       <div className="min-w-0 flex-1">
-        <span className={`block text-[13.5px] leading-snug ${state === 'todo' ? 'text-apple-ink-muted dark:text-white/55' : 'font-medium text-apple-ink dark:text-white'}`}>
+        <span className={`block text-[13.5px] leading-snug ${state === 'todo' ? 'text-apple-ink-muted dark:text-white/65' : 'font-medium text-apple-ink dark:text-white'}`}>
           {label}
         </span>
         {children}
@@ -221,13 +221,13 @@ export function QuickShareBridgeCard({ headingLevel = 3 }: { headingLevel?: 2 | 
             </div>}
           </>}
 
-          {!onIos && <p className="mt-3 text-[12.5px] leading-relaxed text-apple-ink-muted dark:text-white/55">{t('quickshare.helperPrivacy')}</p>}
+          {!onIos && <p className="mt-3 text-[12.5px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('quickshare.helperPrivacy')}</p>}
           {!onIos && <InlineDisclosure
             label={t('quickshare.appleLabel')}
             testId="quickshare-apple-note-toggle"
             className="mt-1 -mx-2"
           >
-            <p className="px-2 pb-1 text-[12.5px] leading-relaxed text-apple-ink-muted dark:text-white/55">{t('quickshare.appleNote')}</p>
+            <p className="px-2 pb-1 text-[12.5px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('quickshare.appleNote')}</p>
           </InlineDisclosure>}
           {onIos && (
               <div className="mt-3">

@@ -452,7 +452,6 @@
         "STORY_DURATION"
       ],
       "src/lib/circle/api.ts": [
-        "CircleApiError",
         "inviteFragment",
         "parseInviteFragment"
       ],
