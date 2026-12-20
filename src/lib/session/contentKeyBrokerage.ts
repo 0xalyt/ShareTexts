@@ -36,8 +36,14 @@ const keyReadyListeners = new Map<string, Set<(secret: string) => void>>();
 export function onContentKeyReady(roomId: string, cb: (secret: string) => void): () => void {
   let set = keyReadyListeners.get(roomId);
   if (!set) { set = new Set(); keyReadyListeners.set(roomId, set); }
+  let active = true;
   set.add(cb);
+  // Catch wraps that landed in the vault between finalizeV2Join and subscribe.
+  void loadRoomCredentialsV2(roomId).then(creds => {
+    if (active && creds?.contentSecret) cb(creds.contentSecret);
+  }).catch(() => {});
   return () => {
+    active = false;
     set?.delete(cb);
     if (set && set.size === 0) keyReadyListeners.delete(roomId);
   };

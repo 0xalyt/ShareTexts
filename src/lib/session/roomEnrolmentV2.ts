@@ -211,12 +211,12 @@ async function finalizeV2Join(
     const fastWaitMs = hasOtherOnline ? Math.min(keyWaitBudgetMs, 2500) : 0;
     const deadline = Date.now() + fastWaitMs;
     let contentSecret = '';
-    do {
+    for (;;) {
       const creds = await loadRoomCredentialsV2(roomId).catch(() => null);
       if (creds?.contentSecret) { contentSecret = creds.contentSecret; break; }
       if (Date.now() >= deadline) break;
       await new Promise(r => setTimeout(r, 100));
-    } while (Date.now() < deadline);
+    }
     if (!contentSecret) {
       return { aesSecret: '', pairingSeed: null, credentialVersion: 2, linkSecret: linkSecretUsed, contentKeyPending: true };
     }
