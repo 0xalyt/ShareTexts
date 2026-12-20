@@ -15,7 +15,7 @@ Status legend: **Done** (proven in repo/CI) · **Partial** (landed pieces, open 
 | Campaign | Item | Status | Current State & Exact Next Slice |
 |---|---|---|---|
 | **C0 — See the Truth** | Fresh-user discovery audit (`docs/discovery-audit.md`) | **Done** | Measured desktop + phone cold-profile audit with screenshots in `docs/discovery/` (this PR). |
-| **C0 — See the Truth** | Founder Test ≤2-tap CI gate (`scripts/verify-founder-test.mjs`) | **Done** | Covers 11 capabilities × 2 viewports (22 drives), shrink-only baseline, wired in CI; caught & fixed Settings label + desktop Receive race (this PR). |
+| **C0 — See the Truth** | Founder Test ≤2-tap CI gate (`scripts/verify-founder-test.mjs`) | **Done** | Covers 11 capabilities × 2 viewports (22 drives), shrink-only baseline, wired in CI; caught & fixed Settings label (this PR). |
 | **C1 — Core Loop** | Time-to-first-action <2s on Fast 3G | **Open** | `docs/benchmark-results.md` measures **3133ms** cold load to home actions and **3959ms** to interactive send on Fast 3G (single local run; needs median-of-N + lazy/prefetch optimization). |
 | **C1 — Core Loop** | One obvious action on first screen | **Partial** | Hero Send/Receive equal-weight symmetry exists, but home still exposes 8+ controls + landing sections; needs audit against one-primary-action hierarchy. |
 | **C1 — Core Loop** | Send moment <100ms feedback & real progress | **Partial** | Measured 109–123ms send intent → visible feedback (`docs/benchmark-results.md`), first determinate progress 1070ms; needs sub-100ms optimistic bubble + gated perf budget. |
@@ -61,7 +61,7 @@ Status legend: **Done** (proven in repo/CI) · **Partial** (landed pieces, open 
 | **Browser logo marquee: color logos (not gray), remove dead Arc logo, add Dia & modern browsers, interactive scrub/drag + always-running infinite loop (non-pausable, even with reduced motion)** | **Open** | Current marquee has pause controls & static/gray logos; needs interactive drag/wheel scrub that resumes infinite loop seamlessly, Arc removed, Dia added, full color brand marks. |
 | **Nearby auto-on on every device (including new users) + Auto-connect on** | **Open** | Fresh-user discovery audit confirms Nearby visibility defaults to off/toggleable and shows `Nearby turns itself off` copy. |
 | **Nearby card UI/UX: exact device model image (phone/desktop/projector) + browser icon instead of text name** | **Open** | Current Nearby card uses generic device icons + text browser labels; exact device-model imagery & browser icon badge not yet built. |
-| **Improve Send & Receive screens (desktop + mobile)** | **Partial** | Desktop Receive preview-room race fixed in this PR; desktop/mobile Send & Receive visual polish and layout still requested. |
+| **Improve Send & Receive screens (desktop + mobile)** | **Open** | Desktop Receive intermittent preview-room race noted in `docs/discovery-audit.md` (S10); desktop/mobile Send & Receive visual polish and layout still requested. |
 | **Full-screen drag-and-drop in rooms, spaces, and whole app** | **Partial** | Home drop exists (`SingleScreenApp.tsx`); verify full-viewport drop overlay consistency across Rooms and Spaces. |
 | **Rooms-made counter: start >500, auto-update + avatar stack (HeyAnantJ style)** | **Open** | Needs avatar cluster upgrade and >500 baseline counter wired to live stats. |
 | **How it works: per-feature looping animated mini-demos + deep links to docs** | **Open** | Current section uses static/minimal CSS illustrations without deep doc links per feature. |

@@ -56,20 +56,17 @@ export function useLandingInvitation(enabled: boolean) {
     }
     if (!record.registration) {
       record.started = true;
-      record.registration = Promise.resolve(record.v2prep).then(prep => {
-        if (current.current !== record) throw 0;
-        return latest.current.createSession(record.invitation, !promote, prep).then(result => {
-          if (current.current === record) {
-            // The enrolment fragment lives in prep, not in the create result —
-            // setting from result alone wiped the eager mint with undefined
-            // whenever registration completed after it (always, off localhost).
-            const minted = prep?.linkSecret ?? result.linkSecret;
-            if (minted) setLinkSecret(minted);
-            setRegistered(true);
-          }
-          return result;
-        });
-      }).catch(error => {
+      record.registration = Promise.resolve(record.v2prep).then(prep => latest.current.createSession(record.invitation, !promote, prep).then(result => {
+        if (current.current === record) {
+          // The enrolment fragment lives in prep, not in the create result —
+          // setting from result alone wiped the eager mint with undefined
+          // whenever registration completed after it (always, off localhost).
+          const minted = prep?.linkSecret ?? result.linkSecret;
+          if (minted) setLinkSecret(minted);
+          setRegistered(true);
+        }
+        return result;
+      })).catch(error => {
         record.registration = undefined;
         throw error;
       });

@@ -1184,7 +1184,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           if (res.success && res.roomId && (res.secret || res.credentialVersion === 2)) {
             void (async () => {
             const fin = await routeCreateAck(res.roomId!, res, v2prep);
-            if (!fin || generation !== creationGeneration.current) { reject(new ConnectError('UNKNOWN')); return; }
+            if (!fin) { reject(new ConnectError('REJECTED', 'Malformed room credentials.', 'INVALID_MESSAGE')); return; }
             const aesSecret = fin.aesSecret;
             noteRoomCreated();
             // Persist THIS device's participant id for the new room so a

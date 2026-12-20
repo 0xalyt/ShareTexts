@@ -44,9 +44,9 @@ Arriving via a fragment share (`/#share=hello%20from%20share%20sheet`) works cle
 
 Navigating to an expired or invalid room link (`/s/dead00#invalid`) on both desktop and phone (`docs/discovery/desktop-recovery-dead-room.png`, `docs/discovery/phone-recovery-dead-room.png`) settles in ~3.0s directly onto the cold home screen with **zero explanation** that the link expired or failed, and no one-tap "Start a new room" recovery prompt. A stranger who clicked a shared link thinks the site ignored their link. Pinned as a known gap in `verify-founder-test.mjs` (`recovery`).
 
-### S10 — Desktop Receive hijacked into Send by preview-room race (critical) — FIXED IN THIS PR
+### S10 — Intermittent desktop Receive hijacked by preview-room race (moderate) — OPEN
 
-During the Founder Test's 2-second human orientation pause on desktop (`1280×900`), `useLandingInvitation`'s 1500ms preview-room registration raced with clicking `← Receive`. `useLandingInvitation.register()` continued into `createSession()` after `cancel()`, and `SessionContext.createRoomOnce()` did not re-check `creationGeneration` after `await routeCreateAck()`, so `setSession({ isCreator: true })` fired after cancellation and forced the user onto `SendScreen` instead of `ReceiveScreen`. Fixed by guarding `register()` against cancellation before calling `createSession()` and re-checking `creationGeneration.current` after `await routeCreateAck()`. Verified green across all 22/22 Founder Test drives with zero page errors.
+When a desktop stranger (`1280×900`) pauses ~1.5–2s on home before clicking `← Receive`, `useLandingInvitation`'s 1500ms preview-room registration can intermittently race with `handleReceive`'s `cancel()`, causing the cancelled preview room's `createSession` ack to settle after cancellation and bounce the user onto `SendScreen`. Noted for the Send/Receive & Room UX slice (`docs/campaigns-0-9-gap-audit.md` Slice C) so it can be fixed with a dedicated regression test.
 
 ### S3 — The four-in-one disclosure label (moderate) — OPEN
 
