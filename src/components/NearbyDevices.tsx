@@ -255,6 +255,11 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if (leftReceiving && idle && phaseRef.current.kind === 'inviting') {
       nearbyPresence.cancelInvite(phaseRef.current.device.id);
     }
+    if ((leftReceiving || returnedFromRoom) && idle && phaseRef.current.kind === 'error') {
+      phaseRef.current = { kind: 'idle' };
+      setPhase(phaseRef.current);
+      setFailedDevice(null);
+    }
     if (!rendezvousOpen) return;
     if (idle && !receiving && !returnedFromRoom) {
       if (ensureAutomaticVisibility()) {
@@ -710,6 +715,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if ((inRoom && !waitingRoom) || phaseRef.current.kind === 'connecting') return;
     const device = { id: inv.from, name: inv.name, kind: inv.kind, browser: inv.browser, model: inv.model };
     phaseRef.current = { kind: 'connecting', device };
+    setPhase(phaseRef.current);
     try {
       // The invitee holds the room and hands the inviter the credentials
       // through the server relay; the inviter runs the ordinary
@@ -821,13 +827,23 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     }
   }, [phase.kind, roomConnection.hasLiveDestination, roomConnection.state]);
 
+  // Clear any pre-room Nearby invite/error once a live room takes over so a
+  // late-failing invite can never re-open the discovery sheet over the room.
+  useEffect(() => {
+    if (!rendezvousOpen && phase.kind !== 'idle') {
+      phaseRef.current = { kind: 'idle' };
+      setPhase(phaseRef.current);
+      setFailedDevice(null);
+    }
+  }, [rendezvousOpen, phase.kind]);
+
   // Recovery stays until the person acts. A timer must not take Retry away
   // from someone reading the explanation or using a keyboard.
   // A landing-strip invitation has the sheet closed; bring its recovery
   // into view too, rather than stranding the sender in an invisible error.
   useEffect(() => {
-    if (phase.kind === 'error') onRecovery();
-  }, [phase.kind, onRecovery]);
+    if (phase.kind === 'error' && idle && !receiving) onRecovery();
+  }, [phase.kind, idle, receiving, onRecovery]);
 
   /* --- derived ------------------------------------------------------------ */
   // Live recents already have a Nearby row. A matching display name is not
