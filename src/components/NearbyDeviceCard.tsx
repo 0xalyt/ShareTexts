@@ -29,7 +29,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
   onCancel?: () => void;
 }) {
   const { t } = useI18n();
-  const primary = 'flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-[#202123] px-4 text-sm font-medium text-white dark:bg-[#ededee] dark:text-[#202123] active:scale-[0.96] transition-transform duration-150 motion-reduce:transform-none disabled:cursor-default disabled:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:focus-visible:outline-white';
+  const primary = 'flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-[#202123] px-4 text-sm font-medium text-white dark:bg-[#ededee] dark:text-[#202123] motion-safe:active:scale-[0.96] transition-transform duration-150 motion-reduce:transition-none disabled:cursor-default disabled:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:focus-visible:outline-white';
 
   const modelDistinct = device.model && device.model.toLowerCase() !== device.name.toLowerCase() ? device.model : '';
   const expandedState = busy || Boolean(error);
@@ -39,11 +39,11 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
       data-testid="nearby-device-card"
       aria-busy={busy}
       className={cn(
-        'relative min-w-0 rounded-[22px] bg-white p-2 text-left ring-1 transition-[transform,box-shadow,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transform-none dark:bg-[#1d1f23]',
+        'relative min-w-0 rounded-[22px] bg-white p-2 text-left ring-1 transition-[transform,translate,box-shadow,background-color] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none dark:bg-[#1d1f23]',
         expandedState && 'col-span-full',
         error
           ? 'ring-status-danger/35 shadow-[0_2px_10px_rgba(220,38,38,0.08)]'
-          : 'ring-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_6px_18px_rgba(0,0,0,0.045)] [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-[1.5px] [@media(hover:hover)_and_(pointer:fine)]:hover:ring-black/[0.11] [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_2px_6px_rgba(0,0,0,0.05),0_12px_28px_rgba(0,0,0,0.085)] dark:ring-white/[0.08] dark:shadow-[0_2px_10px_rgba(0,0,0,0.32)] dark:[@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#22252b] dark:[@media(hover:hover)_and_(pointer:fine)]:hover:ring-white/[0.16]',
+          : 'ring-black/[0.06] shadow-[0_1px_2px_rgba(0,0,0,0.04),0_6px_18px_rgba(0,0,0,0.045)] [@media(hover:hover)_and_(pointer:fine)]:motion-safe:hover:-translate-y-[1.5px] [@media(hover:hover)_and_(pointer:fine)]:hover:ring-black/[0.11] [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_2px_6px_rgba(0,0,0,0.05),0_12px_28px_rgba(0,0,0,0.085)] dark:ring-white/[0.08] dark:shadow-[0_2px_10px_rgba(0,0,0,0.32)] dark:[@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#22252b] dark:[@media(hover:hover)_and_(pointer:fine)]:hover:ring-white/[0.16]',
         disabled && !busy && 'opacity-50 pointer-events-none'
       )}
     >
@@ -56,7 +56,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
         // Connect action). Overriding it hides visible words from the
         // accessible name (WCAG 2.5.3 label-in-name).
         aria-busy={busy}
-        className="group flex w-full min-w-0 flex-col rounded-[16px] text-left transition-transform duration-150 active:scale-[0.96] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default disabled:active:scale-100 dark:focus-visible:outline-white"
+        className="group flex w-full min-w-0 flex-col rounded-[16px] text-left transition-transform duration-150 motion-safe:active:scale-[0.96] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default disabled:active:scale-100 dark:focus-visible:outline-white"
       >
         {/* Studio-lit hardware showcase stage — concentric 14px radius inside 22px card with 8px padding */}
         <span
@@ -72,7 +72,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
             model={device.model}
             name={device.name}
             className={cn(
-              'h-full w-full transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.05] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[1px] motion-reduce:transform-none',
+              'h-full w-full transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] [@media(hover:hover)_and_(pointer:fine)]:motion-safe:group-hover:scale-[1.05] [@media(hover:hover)_and_(pointer:fine)]:motion-safe:group-hover:-translate-y-[1px] motion-reduce:transition-none',
               compact ? 'max-w-[164px]' : 'max-w-[196px]'
             )}
           />
@@ -133,7 +133,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
             {busy ? t('nearby.waiting') : t('nearby.connect')}
             {!busy && (
               <ArrowUpRight
-                className="h-3 w-3 transition-transform duration-150 [@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-x-[1px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[1px] motion-reduce:transform-none"
+                className="h-3 w-3 transition-transform duration-150 [@media(hover:hover)_and_(pointer:fine)]:motion-safe:group-hover:translate-x-[1px] [@media(hover:hover)_and_(pointer:fine)]:motion-safe:group-hover:-translate-y-[1px] motion-reduce:transition-none"
                 aria-hidden
               />
             )}
