@@ -557,7 +557,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
               <>
                 <div className="mt-3 flex items-end justify-between gap-3">
                   <output htmlFor="space-duration" className="text-[22px] font-medium tracking-[-0.02em] tabular-nums text-apple-ink dark:text-white">{selected}</output>
-                  <span className="pb-0.5 text-[12px] tabular-nums text-apple-ink-muted dark:text-white/55">{closingWhen(lang, closesAt)}</span>
+                  <span className="pb-0.5 text-[12px] tabular-nums text-apple-ink-muted dark:text-white/65">{closingWhen(lang, closesAt)}</span>
                 </div>
                 <div className="space-duration-wrap">
                   <input
@@ -584,7 +584,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
                     ))}
                   </div>
                 </div>
-                <div className="flex justify-between text-[11px] font-medium text-apple-ink-muted dark:text-white/50" aria-hidden="true">
+                <div className="flex justify-between text-[11px] font-medium text-apple-ink-muted dark:text-white/65" aria-hidden="true">
                   <span>{unitFor(SPACE_DURATIONS[0])}</span>
                   <span>{unitFor(SPACE_DURATIONS[SPACE_DURATIONS.length - 1])}</span>
                 </div>
