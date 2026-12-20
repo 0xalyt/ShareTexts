@@ -194,6 +194,35 @@ try {
           }), 'Latest unsent edit', 'Pagehide must still flush a local edit');
           await idle.close();
           console.log('PASS ' + engine + ': idle draft lifecycle/key cleanup preserves newer tab edits; local edits flush');
+          for (const failure of ['throw', 'abort']) {
+            const text = 'Retry after ' + failure;
+            await page.evaluate(({ text, failure }) => {
+              const put = IDBObjectStore.prototype.put;
+              window.failedDraftWrites = 0;
+              window.restoreDraftWrites = () => { IDBObjectStore.prototype.put = put; };
+              IDBObjectStore.prototype.put = function (...args) {
+                if (failure === 'throw') {
+                  window.failedDraftWrites++;
+                  throw new DOMException('Temporary test quota failure', 'QuotaExceededError');
+                }
+                const request = put.apply(this, args);
+                request.addEventListener('success', () => {
+                  window.failedDraftWrites++;
+                  this.transaction.abort();
+                }, { once: true });
+                return request;
+              };
+              window.draftContracts.setInputText(text);
+            }, { text, failure });
+            await page.waitForFunction(() => window.failedDraftWrites > 0);
+            assert.notEqual(await page.evaluate(async () => (await window.draftContracts.read())?.text), text, failure + ': injected failure must not commit');
+            assert.equal(await page.evaluate(async () => {
+              window.restoreDraftWrites();
+              window.dispatchEvent(new Event('pagehide'));
+              return (await window.draftContracts.read())?.text;
+            }), text, failure + ': failed edits must retry after storage recovers');
+          }
+          console.log('PASS ' + engine + ': failed and aborted draft writes remain retryable');
         }
         if (reducedMotion === 'reduce') {
           assert.equal(await page.locator('#ticker > span > [aria-hidden]').innerText(), '209');
