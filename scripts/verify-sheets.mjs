@@ -286,7 +286,7 @@ for (const [command, sheet] of [['saved', 'saved-overlay'], ['settings', 'settin
     inOrder &&= await home.locator('#commandbar-list [aria-selected="true"]').getAttribute('id') === id;
   }
   out(`palette advances one displayed row per ArrowDown (${command})`, inOrder);
-  const target = ids.indexOf(`command-option-${command}`);
+  const target = ids.indexOf(`commandbar-option-${command}`);
   out(`${command} is present in unfiltered palette`, target >= 0);
   await home.keyboard.press('Home');
   for (let i = 0; i < target; i++) await home.keyboard.press('ArrowDown');

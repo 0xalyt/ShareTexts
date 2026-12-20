@@ -470,6 +470,8 @@ export function CommandBar({ open: openProp, onOpenChange, onSpace, onEditDevice
     }
     if (e.key === 'ArrowDown') { e.preventDefault(); setIndex(i => (i + 1) % Math.max(1, results.length)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setIndex(i => (i - 1 + Math.max(1, results.length)) % Math.max(1, results.length)); }
+    else if (e.key === 'Home') { e.preventDefault(); setIndex(0); }
+    else if (e.key === 'End') { e.preventDefault(); setIndex(Math.max(0, results.length - 1)); }
     else if (e.key === 'Enter') { e.preventDefault(); const cmd = results[index]; if (cmd) runCmd(cmd); }
   };
 
