@@ -1618,7 +1618,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   most on showed a bare string of digits. One quiet caption
                   line — visible always, no interaction required. */}
               {pairingSeedFor(session) && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-relaxed text-apple-ink-muted/80 dark:text-white/50">
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-relaxed text-apple-ink-muted dark:text-white/65">
                   <span
                     data-testid="banner-rejoin-code"
                     className="flex shrink-0 items-center font-sans tnum text-[11px] font-medium tracking-widest whitespace-nowrap text-apple-ink dark:text-white bg-black/[0.04] dark:bg-white/[0.06] rounded-full px-2 py-0.5"
@@ -1686,7 +1686,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
           {messages.length === 0 ? (
             <div data-testid="room-empty" className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 text-center">
               <div className="my-auto max-w-[340px] py-10">
-                <p className="text-[12px] font-medium tracking-[0.01em] text-apple-ink-muted/80 dark:text-white/50">
+                <p className="text-[12px] font-medium tracking-[0.01em] text-apple-ink-muted dark:text-white/65">
                   {replyName ? t('chat.empty.dest', { name: replyName }) : t('chat.empty.kinds')}
                 </p>
                 <h2 className="mt-2 text-[24px] font-medium tracking-[-0.02em] text-apple-ink dark:text-white [text-wrap:balance]">
@@ -1696,7 +1696,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   {inputText.trim() || attachments.length > 0 ? t('chat.empty.staged') : t('chat.empty.body')}
                 </p>
                 {replyName && !inputText.trim() && attachments.length === 0 && (
-                  <p className="mt-4 text-[12px] font-medium text-apple-ink-muted/75 dark:text-white/45">
+                  <p className="mt-4 text-[12px] font-medium text-apple-ink-muted dark:text-white/65">
                     {t('chat.empty.kinds')}
                   </p>
                 )}

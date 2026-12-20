@@ -593,7 +593,7 @@ export function HopSheet({
               {expired ? t('hop.invite.expired') : t('hop.invite.waiting')}
             </p>
             {!expired && (
-              <p className="mt-1 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/50">{t('hop.invite.left', { time: clock(invite.expiresAt - now) })}</p>
+              <p className="mt-1 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">{t('hop.invite.left', { time: clock(invite.expiresAt - now) })}</p>
             )}
             {alert}
             <div className="mt-5 flex flex-col gap-3">
@@ -651,7 +651,7 @@ export function HopSheet({
                     the mailbox offers no such signal — so the wait says how
                     long it lasts instead of implying company it cannot
                     vouch for, and the way out is a button, not a guess. */}
-                <p className="mt-1 text-center text-[13px] tabular-nums text-apple-ink-muted dark:text-white/50">
+                <p className="mt-1 text-center text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">
                   {t('hop.join.left', { time: clock(join.deadline - now) })}
                 </p>
               </>
@@ -763,12 +763,12 @@ export function HopSheet({
                               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[12px] bg-black/[0.05] dark:bg-white/10"><FileText className="h-4 w-4" aria-hidden /></span>
                               <span className="min-w-0">
                                 <span className="block truncate font-medium" dir="auto">{e.name || t('hop.composer.attach')}</span>
-                                <span className="block text-[12px] text-apple-ink-muted dark:text-white/50">{formatBytes(e.size)}</span>
+                                <span className="block text-[12px] text-apple-ink-muted dark:text-white/65">{formatBytes(e.size)}</span>
                               </span>
                             </div>
                           )}
                         </div>
-                        <div className={cn('mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-apple-ink-muted dark:text-white/50', mine && 'justify-end')}>
+                        <div className={cn('mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-apple-ink-muted dark:text-white/65', mine && 'justify-end')}>
                           <span className={cn(failed && 'font-semibold text-status-danger')}>
                             {mine
                               ? t(STATE_KEY[e.state ?? 'queued'])
