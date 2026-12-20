@@ -133,15 +133,16 @@ function detectDeviceKindFromSignals(
 /** Infer the best visual device class for a remote peer (also handles legacy servers that normalize kind → desktop). */
 export function resolvePeerDeviceKind(kind: DeviceKind | string, model?: string, name?: string): DeviceKind {
   const base: DeviceKind = KIND_SET.has(kind) ? (kind as DeviceKind) : 'desktop';
+  if (base !== 'desktop') return base;
   const text = `${model ?? ''} ${name ?? ''}`.trim();
   if (!text) return base;
   if (/\b(projector|xgimi|nebula|dangbei|jmgo|optoma|benq|epson|freestyle)\b/i.test(text)) return 'projector';
   if (/\b(smart\s?tv|oled\s?tv|qled|bravia|apple\s?tv|fire\s?tv|google\s?tv|android\s?tv|roku|mitv|shield tv|\btv\b)\b/i.test(text)) return 'tv';
-  if (base === 'desktop' && /\b(macbook|chromebook|thinkpad|laptop|notebook|zenbook|ideapad|spectre|xps\s?\d|surface laptop|vivobook|legion|zephyrus|omen|pavilion|envy|latitude|inspiron|gram)\b/i.test(text)) {
+  if (/\b(macbook|chromebook|thinkpad|laptop|notebook|zenbook|ideapad|spectre|xps\s?\d|surface laptop|vivobook|legion|zephyrus|omen|pavilion|envy|latitude|inspiron|gram)\b/i.test(text)) {
     return 'laptop';
   }
-  if (base === 'desktop' && /\b(ipad|galaxy tab|tablet)\b/i.test(text)) return 'tablet';
-  if (base === 'desktop' && /\b(iphone|pixel|redmi|oneplus|poco|galaxy s\d|galaxy a\d|galaxy z|phone)\b/i.test(text)) return 'phone';
+  if (/\b(ipad|galaxy tab|tablet)\b/i.test(text)) return 'tablet';
+  if (/\b(iphone|pixel|redmi|oneplus|poco|galaxy s\d|galaxy a\d|galaxy z|phone)\b/i.test(text)) return 'phone';
   return base;
 }
 
