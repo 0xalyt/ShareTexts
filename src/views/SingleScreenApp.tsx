@@ -308,7 +308,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // automatic/hidden Nearby card will occupy so the hero does not move when
   // the portal arrives; once populated, the card itself owns the height.
   const nearbyHomeInitiallyVisible = React.useMemo(() => expectsPresenceVisibleOnLanding(), []);
-  const openNearbySheet = useCallback(() => setNearbySheet(true), []);
+  // Keep the opener across Nearby → Hop → Back; Hop's Back button disappears
+  // before the next Nearby dismissal can return focus.
+  const nearbyReturnFocusRef = useRef<HTMLElement | null>(null);
+  const nearbyReturnFocus = useCallback(() => { const target = nearbyReturnFocusRef.current; return target?.isConnected && target.getClientRects().length ? target : visibleByTestId('home-nearby') ?? visibleByTestId('composer'); }, []);
+  const openNearbySheet = useCallback(() => { nearbyReturnFocusRef.current = visibleActiveElement(); setNearbySheet(true); }, []);
   const closeNearbySheet = useCallback(() => setNearbySheet(false), []);
   // Hop: a `#hop=` link (a scanned code) or text from the OS share sheet
   // opens My devices on arrival. Both are read once and then removed from
@@ -2406,7 +2410,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 onCreate={handleIntentCreate}
                 onJoin={handleIntentJoin}
                 busy={isCreating || isJoining}
-                onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+                onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); openNearbySheet(); }}
               />
             </Suspense>
           )}
@@ -2457,7 +2461,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           onDisconnect={() => setConfirmDisconnect(true)}
           onSaved={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); setHopSheet(false); openSaved(); }}
           onDevices={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(false); openHop(); }}
-          onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); setNearbySheet(true); }}
+          onNearby={() => { setCmdOpen(false); setSpaceSheet(null); setHopSheet(false); openNearbySheet(); }}
           composerAvailable={panelMode === 'connected'}
         />
       </Suspense>
@@ -2539,7 +2543,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             onCreate={handleIntentCreate}
                             onJoin={handleIntentJoin}
                             busy={isCreating || isJoining}
-                            onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); setNearbySheet(true); }}
+                            onOpenNearby={() => { setCmdOpen(false); setSpaceSheet(null); openNearbySheet(); }}
                           />
                         </Suspense>
                       )}
@@ -2712,7 +2716,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           unmounting it when the list closes would stop presence, auto-connect
           and the AirDrop-style detect popup (which portals out on its own and
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
-      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
+      <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" returnFocusTo={nearbyReturnFocus} keepMounted>
         <Suspense fallback={null}>
           <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>

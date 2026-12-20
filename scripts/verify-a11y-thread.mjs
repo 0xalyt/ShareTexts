@@ -33,6 +33,24 @@ try {
   await pa.locator('input[role="combobox"]').waitFor();
   out('question mark opens the palette outside text inputs', await pa.locator('input[role="combobox"]').evaluate(el => el === document.activeElement));
   await pa.keyboard.press('Escape');
+  await pa.setViewportSize({ width: 390, height: 844 });
+  for (const reducedMotion of ['no-preference', 'reduce']) {
+    await pa.emulateMedia({ reducedMotion });
+    const nearby = pa.getByTestId('nearby-sheet');
+    const opener = pa.locator('[data-testid="home-nearby"]:visible').first();
+    await opener.click();
+    await nearby.waitFor();
+    await pa.getByTestId('picker-my-devices').click();
+    await pa.getByTestId('picker-back').click();
+    await pa.getByTestId('hop-sheet').waitFor({ state: 'hidden' });
+    await pa.waitForFunction(() => document.querySelector('[data-testid="nearby-sheet"]')?.contains(document.activeElement));
+    await pa.keyboard.press('Escape');
+    await nearby.waitFor({ state: 'hidden' });
+    const restored = await pa.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'home-nearby', null, { timeout: 1500 }).then(() => true).catch(() => false);
+    out(`Nearby → Hop → Back → Escape restores the original opener (${reducedMotion})`, restored);
+  }
+  await pa.emulateMedia({ reducedMotion: 'no-preference' });
+  await pa.setViewportSize({ width: 1280, height: 800 });
   await pa.getByTestId('home-send').click();
   await pa.waitForFunction(() => !!localStorage.getItem('sharetext.session.v1'), null, { timeout: 20000 });
   const { roomId } = await pa.evaluate(() => JSON.parse(localStorage.getItem('sharetext.session.v1')));
