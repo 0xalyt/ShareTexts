@@ -29,7 +29,7 @@ function detectHardwareStyle(kind: DeviceKind, model?: string, name?: string): H
     if (/\b(Redmi\s+(9\s*Activ|9C|9A|9\b|10C|A1|A2|A3)|M2006C3[A-Z0-9]*|220333QAG|220733SL)\b/i.test(s)) return 'redmi-dewdrop';
     if (/\b(Redmi|Xiaomi|POCO|(?:M200|M210|2201|2211|2302|2304|2305|2311|2312|2409)[A-Z0-9]*)\b/i.test(s)) return 'xiaomi';
     if (/\bPixel\b/i.test(s)) return 'pixel';
-    if (/\b(OnePlus|(?:CPH2|NE22|KB2|LE2)[A-Z0-9]*)\b/i.test(s)) return 'oneplus';
+    if (/\b(OnePlus|CPH2449|CPH2487|CPH2581|CPH2653|(?:NE22|KB2|LE2)[A-Z0-9]*)\b/i.test(s)) return 'oneplus';
     if (/\b(Nothing\s+Phone|A063|A065|A142)\b/i.test(s)) return 'nothing';
     return 'neutral';
   }
