@@ -29,6 +29,7 @@ the CSP is production-pinned only through the npm script).
 |---|---|---|---|
 | Room lost on chunk-load failure | stale-deploy recovery | handoff-contracts lanes in pre-push | Network drop never triggers reload; genuine stale chunk does |
 | Pairing code wrong/rejected | TOTP `src/lib/totp-sha1.ts` | `verify-totp-parity.mjs` (in verify:fast) | Client/server parity vectors |
+| Correcting or retrying a rejected code fails | ReceiveScreen, OtpInput, discovery client | `node scripts/verify-browser.mjs pairing-recovery`; `node --import tsx scripts/verify-discovery-pow.mjs` | Retained digits, middle-slot correction, real service challenge retry and room entry in Chromium, Firefox and WebKit |
 | v2 membership proofs | `src/lib/session/membershipV2.ts` | `verify-membership-v2.mjs` (in verify:fast) | 23 interop assertions incl. tamper rejection |
 | Draft lost when room dies | room-gone verdict flow | roomgone evidence harness (pre-push browser lanes) | Verdict toast + draft present in next room's composer |
 

@@ -11,14 +11,13 @@
 // and the error shake.
 //
 // The PRESENTATION is the Metalforge "code" interaction (the reference:
-// "one key splits into cells, digits roll in; a wrong code shakes and
-// clears, a right one turns green"):
+// "one key splits into cells, digits roll in; a wrong code shakes,
+// a right one turns green"):
 //   · on mount the control EXPANDS from a compact pill into six adjoining
 //     rounded cells inside one capsule — the "key splits into cells" beat;
 //   · the active cell wears a clear dark outline with a blinking caret;
 //   · digits roll in vertically as they are typed;
-//   · status='error' shakes the row, tints the cells, and clears+refocuses
-//     (the clear lives here so the wipe and the caret reset land together);
+//   · status='error' tints the cells and selects the first digit for correction;
 //   · status='success' turns every cell green.
 //
 // Adaptations: the join code is digits-only (numbers pattern), numeric
@@ -182,16 +181,17 @@ export function OtpInput({
   const editingAt = useRef<number | null>(null);
   const reduceMotion = useMotionPreference();
 
-  // padded, not joined: joining would close a gap left by a mid-code backspace
+  // Keep a controlled value's slot positions too: joining a middle deletion
+  // shortens the parent string, but must not shift the remaining digits.
   const slots =
-    value === undefined
+    value === undefined || value === uncontrolled.join('')
       ? Array.from({ length }, (_, i) => uncontrolled[i] ?? '')
       : toSlots(value, length);
   const numeric = type === 'numbers';
   const scale = SIZES[size];
 
   const commit = (next: string[]) => {
-    if (value === undefined) setUncontrolled(next);
+    setUncontrolled(next);
     const code = next.join('');
     onChange?.(code);
     if (next.every(Boolean)) onComplete?.(code);
@@ -209,6 +209,7 @@ export function OtpInput({
   };
 
   const fill = (index: number, chars: string[]) => {
+    if (chars.length >= length) index = 0;
     const room = Math.min(chars.length, length - index);
     const next = [...slots];
     chars.slice(0, room).forEach((char, i) => {
@@ -220,16 +221,11 @@ export function OtpInput({
     focusAt(index + room);
   };
 
-  // REJECTION BEAT: the row was just told the code was refused. Wipe every
-  // slot and put the caret back on the first cell in the SAME commit —
-  // shake, clear, refocus, ready for the retry: one deterministic gesture.
+  // Keep the rejected code visible so it can be compared with the sender.
   const prevStatus = useRef<OtpStatus>(status);
   useEffect(() => {
     if (status === 'error' && prevStatus.current !== 'error') {
-      if (slots.some(Boolean)) {
-        setCleared(true);
-        commit(Array.from({ length }, () => ''));
-      }
+      editingAt.current = 0;
       focusAt(0);
     }
     prevStatus.current = status;

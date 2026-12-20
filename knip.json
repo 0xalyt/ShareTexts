@@ -86,7 +86,9 @@
         "scripts/verify-v2-keywrap.mjs",
         "scripts/verify-relay-blindness.mjs",
         "scripts/bench-core-loop.mjs",
-        "scripts/xtable.mjs"
+        "scripts/xtable.mjs",
+        "scripts/verify-discovery-pow.mjs",
+        "scripts/verify-pairing-recovery.mjs"
       ],
       "project": [
         "src/**/*.{ts,tsx,js,css}",

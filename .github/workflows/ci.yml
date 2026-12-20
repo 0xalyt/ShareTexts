@@ -113,6 +113,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --prefer-offline --no-audit --no-fund
 
+      - name: Discovery client protocol
+        run: node --import tsx scripts/verify-discovery-pow.mjs
+
       - name: Block production signaling
         run: |
           echo '0.0.0.0 sharetext-signaling.alighttt.workers.dev' | sudo tee -a /etc/hosts
@@ -267,6 +270,10 @@ jobs:
       - name: Install invitation lifecycle and refusal regression
         if: matrix.shard == 2
         run: URL=http://localhost:3311 node scripts/verify-install.mjs ${{ matrix.browsers }}
+
+      - name: Pairing code correction and retry
+        if: matrix.shard == 2
+        run: BROWSER=${{ matrix.browsers }} URL=http://localhost:3311 node scripts/verify-pairing-recovery.mjs
 
       - name: Responsive Settings preferences
         if: matrix.shard == 2

@@ -393,7 +393,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const reduceMotion = useReducedMotion();
   const [showQRScan, setShowQRScan] = useState(false);
   const returnToCodeRef = useRef(false);
-  const [joinError, setJoinError] = useState<string | null>(null);
+  const [joinError, setJoinError] = useState<ReceiveError | null>(null);
   useEffect(() => {
     if (joinError) void import('../lib/insights').then(m => m.noteInsightAction('code_error')).catch(() => {});
   }, [joinError]);
@@ -650,8 +650,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     }
     const t1 = setTimeout(() => {
       setStuckConnecting(true);
-      // A slow join escalates off the held form onto the island's honest copy.
-      if (formHeldJoin) setPanelMode('connecting');
+      // Discovery stays on its form; only a joined room has a handshake island.
+      if (formHeldJoin && session.roomId) setPanelMode('connecting');
     }, 15_000);
     const t2 = setTimeout(() => setLongStuckConnecting(true), 40_000);
     return () => { clearTimeout(t1); clearTimeout(t2); };
@@ -1097,10 +1097,13 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       const res = await joinWithCode(code, method);
       if (thisJoin !== joinAbortRef.current) return; // user backed out mid-join; the newer flow owns the UI
       if (!res.success) {
-        // REJECTED: the capsule takes over the telling — OtpInput shakes,
-        // wipes every digit and refocuses slot 0; these words say why.
         setIsJoining(false);
-        setJoinError(res.error || t('err.codeInactive'));
+        const messageKey = errCodeToKey(res.code);
+        setJoinError({
+          text: messageKey ? t(messageKey) : res.error || t('err.generic'),
+          kind: res.code === 'INVALID_CODE' ? 'code'
+            : ['SESSION_EXPIRED', 'INVALID_SESSION', 'ROOM_NOT_FOUND'].includes(res.code ?? '') ? 'expired' : 'offline',
+        });
       } else {
         // ACCEPTED: green beat, then the existing success transition — the
         // connecting panel with the handshake — takes over. isJoining stays
@@ -1121,7 +1124,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
       setIsJoining(false);
       // Same honest classification as the Send path: no more generic
       // "check your internet" for what might be a dead service.
-      setJoinError(friendlyConnectError(e).text);
+      setJoinError({ text: friendlyConnectError(e).text, kind: 'offline' });
     } finally {
       joiningRef.current = false;
     }
@@ -1854,17 +1857,6 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         ? 'direct'
         : undefined;
 
-  const receiveError: ReceiveError | null = joinError
-    ? {
-        text: joinError,
-        kind: /has expired|code expired|no longer valid|no longer active|too old/i.test(joinError)
-          ? 'expired'
-          : /reach|connection|internet|network|offline|timed out/i.test(joinError)
-            ? 'offline'
-            : 'code',
-      }
-    : null;
-
   const heroContent = (
     /* .st-swap stacks every panel in ONE grid cell: the outgoing and the
        incoming screen occupy the same rectangle for the length of the
@@ -1911,7 +1903,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                 <ReceiveScreen
                   onComplete={handleCodeComplete}
                   isJoining={isJoining}
-                  error={receiveError}
+                  error={joinError}
                   accepted={codeAccepted}
                   onScan={() => { setCmdOpen(false); setShowQRScan(true); }}
                 />
