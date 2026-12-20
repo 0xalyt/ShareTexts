@@ -8,11 +8,10 @@ import { sanitizeUrl } from './utils';
  *
  *  Extracted from MessageCard so Saved Items classifies links with the exact
  *  same policy the chat renders with — one definition, not two that drift. */
-const PURE_URL_RE = /^(https?:\/\/\S+|www\.\S+)$/i;
+const PURE_URL_RE = /^(https?:\/\/|www\.)\S+$/i;
 
 export function pureLinkUrl(text: string): string | null {
   const raw = text.trim();
   if (!PURE_URL_RE.test(raw)) return null;
-  const candidate = /^www\./i.test(raw) ? `https://${raw}` : raw;
-  return sanitizeUrl(candidate);
+  return sanitizeUrl(raw.replace(/^www\./i, 'https://www.'));
 }
