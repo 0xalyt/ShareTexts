@@ -583,7 +583,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   useEffect(() => { if (session.lastStayRoom) { setStayGone(false); setStayUnreachable(false); } }, [session.lastStayRoom]);
   useEffect(() => { prewarmSignaling(); }, []);
   useEffect(() => {
-    const raw = window.location.pathname.match(/^\/s\/(.+)$/i);
+    const raw = window.location.pathname.match(/^\/s\/(.*)$/i);
     if (!raw) return;
     const m = window.location.pathname.match(/^\/s\/([0-9a-f]{8})$/i);
     if (!m) {
