@@ -352,9 +352,15 @@ function SavedRow({
             )}
           </div>
         ) : (
+          <>
           <span className="block text-[16px] font-medium text-apple-ink dark:text-white break-words line-clamp-2">
             {item.kind === 'image' && (item.text || item.filename) ? (item.text || item.filename) : item.filename || kindLabel}
           </span>
+          {item.text && <>
+            {item.kind !== 'image' && <p className="text-[16px] text-apple-ink dark:text-white whitespace-pre-wrap break-words line-clamp-3">{item.text}</p>}
+            <LinkPreviews text={item.text} />
+          </>}
+          </>
         )}
 
         <span className="text-[13px] text-apple-ink-muted dark:text-white/65 tnum">{meta}</span>
