@@ -2720,7 +2720,8 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
         <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
         <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} />
+          {/* The host owns the header; retain the engine's nested section heading. */}
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<></>} />
         </Suspense>
       </OverlaySheet>
       {qsPanel.mounted.current && (
