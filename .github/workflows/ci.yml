@@ -93,7 +93,7 @@ jobs:
             dist/
             public/favicon.ico
             public/sitemap.xml
-          retention-days: 1
+          retention-days: 7
           compression-level: 1
 
   # ── 3. Worker protocol suite (emulator — runs once, in parallel) ──
