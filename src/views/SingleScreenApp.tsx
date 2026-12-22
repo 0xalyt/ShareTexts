@@ -1636,42 +1636,43 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 4 }}
                       transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
-                      className="order-5 mt-5 w-full"
+                      className="order-5 mt-5 w-full max-w-[480px] self-center"
                     >
                       <div
                         data-testid="stale-room-offer"
-                        className="w-full rounded-[16px] st-card border-ember/25 dark:border-ember/30 shadow-[0_2px_16px_-6px_rgba(240,100,19,0.16)] px-3.5 py-3"
+                        className="w-full rounded-[20px] st-card border-ember/25 dark:border-ember/30 shadow-[0_2px_18px_-8px_rgba(240,100,19,0.18)] p-4"
                       >
                         <div className="flex items-center gap-3.5">
-                          <span className="shrink-0 w-9 h-9 rounded-full bg-ember/12 dark:bg-ember/20 flex items-center justify-center text-ember" aria-hidden>
-                            <Clock3 className="w-4 h-4" strokeWidth={2.25} />
+                          <span className="shrink-0 w-10 h-10 rounded-[12px] bg-ember/12 dark:bg-ember/20 flex items-center justify-center text-ember" aria-hidden>
+                            <Clock3 className="w-[18px] h-[18px]" strokeWidth={2.1} />
                           </span>
-                          <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
-                            <span className="text-[14px] font-semibold text-apple-ink dark:text-white">
+                          <span className="flex-1 flex flex-col min-w-0 gap-1 leading-tight">
+                            <span className="text-[15px] font-medium tracking-[-0.01em] text-apple-ink dark:text-white">
                               {t('stale.title')}
                             </span>
                             {facts.length > 0 ? (
-                              <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 min-w-0">
+                              <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65 min-w-0">
                                 {facts.map((f, i) => (
                                   <span key={i} className="flex items-center gap-1.5 min-w-0">
-                                    {i > 0 && <span className="opacity-50" aria-hidden>·</span>}
+                                    {i > 0 && <span className="opacity-45" aria-hidden>·</span>}
                                     <span className="truncate">{f}</span>
                                   </span>
                                 ))}
                               </span>
                             ) : (
-                              <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 truncate">
+                              <span className="text-[13px] text-apple-ink-muted dark:text-white/65 truncate">
                                 {t('stale.unlinked')}
                               </span>
                             )}
                           </span>
                         </div>
-                        <div className="mt-2.5 flex items-center gap-2">
+                        <div className="mt-3.5 flex flex-wrap items-center gap-2">
                           <TactileButton
                             variant="primary"
                             size="md"
                             data-testid="stale-resume"
                             onClick={handleStaleResume}
+                            className="flex-1 sm:flex-none"
                           >
                             {t('stale.resume')}
                           </TactileButton>
@@ -1680,6 +1681,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             size="md"
                             data-testid="stale-start-new"
                             onClick={handleStaleStartNew}
+                            className="flex-1 sm:flex-none"
                           >
                             {t('stale.startNew')}
                           </TactileButton>
@@ -1708,22 +1710,22 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: 4 }}
                         transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
-                        className="order-6 mt-5 w-full"
+                        className="order-6 mt-5 w-full max-w-[480px] self-center"
                       >
                         <div
                           data-testid="stay-gone"
                           role="status"
-                          className="w-full rounded-[16px] st-card px-3.5 py-3"
+                          className="w-full rounded-[20px] st-card p-4"
                         >
-                          <div className="flex items-center gap-3.5">
-                            <span className="shrink-0 w-9 h-9 rounded-full bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
-                              <LogOut className="w-4 h-4" strokeWidth={2} />
+                          <div className="flex items-start gap-3.5">
+                            <span className="shrink-0 w-10 h-10 rounded-[12px] bg-interaction flex items-center justify-center text-apple-ink dark:text-white" aria-hidden>
+                              <LogOut className="w-[18px] h-[18px]" strokeWidth={2} />
                             </span>
-                            <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
-                              <span className="text-[13px] font-medium text-apple-ink dark:text-white">
+                            <span className="flex-1 flex flex-col min-w-0 gap-1 leading-tight pt-0.5">
+                              <span className="text-[15px] font-medium tracking-[-0.01em] text-apple-ink dark:text-white">
                                 {t('stay.goneTitle')}
                               </span>
-                              <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65">
+                              <span className="text-[13px] leading-snug text-apple-ink-muted dark:text-white/65">
                                 {t('stay.goneBody')}
                               </span>
                             </span>
@@ -1732,17 +1734,18 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                               onClick={() => setStayGone(false)}
                               aria-label={t('pair.dismiss')}
                               data-testid="stay-gone-dismiss"
-                              className="shrink-0 w-11 h-11 -mr-1.5 rounded-full flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:text-white/65 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                              className="shrink-0 w-11 h-11 -mr-2 -mt-1.5 rounded-full flex items-center justify-center text-apple-ink-muted hover:text-apple-ink dark:text-white/65 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
                             >
                               <AlloSymbol name="close" size={16} />
                             </button>
                           </div>
-                          <div className="mt-2.5 flex items-center gap-2">
+                          <div className="mt-3.5 flex items-center gap-2">
                             <TactileButton
                               variant="primary"
                               size="md"
                               data-testid="stay-gone-new"
                               onClick={() => { setStayGone(false); void handleSend(); }}
+                              className="w-full sm:w-auto"
                             >
                               {t('stay.goneAction')}
                             </TactileButton>
@@ -1779,23 +1782,23 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: 4 }}
                       transition={{ type: 'spring', bounce: 0, duration: 0.32 }}
-                      className="order-6 mt-5 w-full"
+                      className="order-6 mt-5 w-full max-w-[480px] self-center"
                     >
                       <button
                         type="button"
                         data-testid="stay-rejoin"
                         onClick={handleStayRejoin}
                         disabled={isRejoining}
-                        className="group w-full flex items-center gap-3.5 pl-3.5 pr-3 py-3 rounded-[16px] st-card border-ember/25 dark:border-ember/30 shadow-[0_2px_16px_-6px_rgba(240,100,19,0.16)] hover:border-ember/50 dark:hover:border-ember/55 hover:shadow-[0_4px_24px_-6px_rgba(240,100,19,0.26)] active:scale-[0.97] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
+                        className="group w-full flex items-center gap-3.5 p-4 rounded-[20px] st-card border-ember/25 dark:border-ember/30 shadow-[0_2px_18px_-8px_rgba(240,100,19,0.18)] hover:border-ember/50 dark:hover:border-ember/55 hover:shadow-[0_6px_24px_-8px_rgba(240,100,19,0.28)] active:scale-[0.96] transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200 text-left disabled:opacity-60"
                       >
-                        <span className="relative shrink-0 w-9 h-9 rounded-full bg-ember/12 dark:bg-ember/20 flex items-center justify-center text-ember" aria-hidden>
+                        <span className="relative shrink-0 w-10 h-10 rounded-[12px] bg-ember/12 dark:bg-ember/20 flex items-center justify-center text-ember" aria-hidden>
                           {/* No live pulse here: this card is a local recovery
                               offer, and only the server can prove the room is
                               still available. The tap itself performs that check. */}
-                          <InfinityIcon className="relative w-4 h-4" strokeWidth={2.25} />
+                          <InfinityIcon className="relative w-[18px] h-[18px]" strokeWidth={2.1} />
                         </span>
-                        <span className="flex-1 flex flex-col min-w-0 gap-0.5 leading-tight">
-                          <span className="text-[14px] font-semibold text-apple-ink dark:text-white">
+                        <span className="flex-1 flex flex-col min-w-0 gap-1 leading-tight">
+                          <span className="text-[15px] font-medium tracking-[-0.01em] text-apple-ink dark:text-white">
                             {isRejoining ? t('stay.rejoining') : t('stay.rejoinTitle')}
                           </span>
                           {stayUnreachable ? (
@@ -1806,16 +1809,16 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                               {t('stay.unreachable')}
                             </span>
                           ) : facts.length > 0 ? (
-                            <span className="flex items-center gap-1.5 text-[13px] font-medium text-apple-ink-muted dark:text-white/65 min-w-0">
+                            <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65 min-w-0">
                               {facts.map((f, i) => (
                                 <span key={i} className="flex items-center gap-1.5 min-w-0">
-                                  {i > 0 && <span className="opacity-50" aria-hidden>·</span>}
+                                  {i > 0 && <span className="opacity-45" aria-hidden>·</span>}
                                   <span className="truncate">{f}</span>
                                 </span>
                               ))}
                             </span>
                           ) : (
-                            <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65 truncate">
+                            <span className="text-[13px] text-apple-ink-muted dark:text-white/65 truncate">
                               {t('stay.rejoinHint')}
                             </span>
                           )}
@@ -1825,7 +1828,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
                             Two circles in one row (ember glyph left, grey
                             button right) made the card read as a pair of
                             buttons rather than one thing you tap. */}
-                        <ArrowRightLeft className="shrink-0 w-4 h-4 text-apple-ink-muted dark:text-white/65 group-hover:text-ember dark:group-hover:text-azure-400 transition-colors duration-200" aria-hidden />
+                        <AlloSymbol
+                          name="right"
+                          size={18}
+                          className="shrink-0 text-apple-ink-muted dark:text-white/65 transition-[color,transform] duration-150 group-hover:text-ember group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:group-hover:translate-x-0"
+                        />
                       </button>
                     </m.div>
                   );

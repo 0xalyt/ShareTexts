@@ -339,13 +339,16 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
               unit: duration >= 24 * HOUR ? 'day' : 'hour',
               unitDisplay: 'long',
             }).format(duration >= 24 * HOUR ? duration / (24 * HOUR) : duration / HOUR);
+            const presets = [6 * HOUR, 24 * HOUR, 3 * 24 * HOUR, 7 * 24 * HOUR, 14 * 24 * HOUR, 30 * 24 * HOUR];
             return (
               <>
-                <div className="mt-3 flex items-end justify-between gap-3">
-                  <output htmlFor="space-duration" className="text-[22px] font-medium tracking-[-0.02em] tabular-nums text-apple-ink dark:text-white">{selected}</output>
-                  <span className="pb-0.5 text-[12px] tabular-nums text-apple-ink-muted dark:text-white/65">{closingWhen(lang, closesAt)}</span>
+                <div className="mt-2.5 flex items-baseline justify-between gap-3">
+                  <output htmlFor="space-duration" className="text-[24px] font-medium tracking-[-0.025em] tabular-nums text-apple-ink dark:text-white">{selected}</output>
+                  <span className="text-[12px] font-medium tabular-nums text-apple-ink-muted dark:text-white/60">
+                    {unitFor(SPACE_DURATIONS[0])} – {unitFor(SPACE_DURATIONS[SPACE_DURATIONS.length - 1])}
+                  </span>
                 </div>
-                <div className="space-duration-wrap">
+                <div className="space-duration-wrap mt-1">
                   <input
                     id="space-duration"
                     aria-label={t('space.durationLabel')}
@@ -357,7 +360,7 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
                     step={1}
                     value={index}
                     onChange={e => setDuration(SPACE_DURATIONS[Number(e.target.value)] ?? duration)}
-                    className="space-duration-slider mt-1 w-full"
+                    className="space-duration-slider w-full"
                     style={{ '--space-duration-progress': `${progress}%` } as CSSProperties}
                     data-testid="space-duration-slider"
                   />
@@ -370,17 +373,32 @@ export function SpaceCreateSheet({ open, onClose, returnFocusTo }: { open: boole
                     ))}
                   </div>
                 </div>
-                <div className="flex justify-between text-[11px] font-medium text-apple-ink-muted dark:text-white/65" aria-hidden="true">
-                  <span>{unitFor(SPACE_DURATIONS[0])}</span>
-                  <span>{unitFor(SPACE_DURATIONS[SPACE_DURATIONS.length - 1])}</span>
+                {/* Quick-jump stops so wide durations (hours to a full month)
+                    are reachable in one tap without scrubbing across ten stops. */}
+                <div className="space-duration-presets mt-2" role="group" aria-label={t('space.durationLabel')}>
+                  {presets.map(ms => {
+                    const active = duration === ms;
+                    return (
+                      <button
+                        key={ms}
+                        type="button"
+                        onClick={() => setDuration(ms)}
+                        aria-pressed={active}
+                        className="space-duration-preset"
+                        data-active={active ? 'true' : 'false'}
+                      >
+                        {unitFor(ms)}
+                      </button>
+                    );
+                  })}
                 </div>
               </>
             );
           })()}
-          <p className="mt-2 text-[13px] text-apple-ink-muted dark:text-white/60">
+          <p className="mt-2.5 text-[13px] tabular-nums text-apple-ink-muted dark:text-white/65">
             {t('space.closesIn', { time: remainingShort(duration, lang) })} · {closingWhen(lang, closesAt)}
           </p>
-          <p className="mt-2 text-[12px] text-apple-ink-muted dark:text-white/65">{t('space.durationMax')}</p>
+          <p className="mt-1 text-[12px] text-apple-ink-muted dark:text-white/55">{t('space.durationMax')}</p>
         </fieldset>
 
         {/* Name and reminders are optional; the lifetime above is always visible. */}
