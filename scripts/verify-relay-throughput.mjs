@@ -13,6 +13,15 @@ import path from 'node:path';
 import { launchBrowser, URL, readLiveCode, gotoPage, waitForChat } from './lib.mjs';
 
 const CHUNK = 128 * 1024;
+// 32 MiB, not 16: the steady-rate window spans transfer.sent samples 2..N,
+// and at 16 MiB that is only ~64 chunks across four samples — one GC or
+// long task inside the window moves the measured rate by ~25%. Doubling the
+// fixture doubles the sample count and halves the weight of any single
+// stall, while the 4 MB/s floor and the "steady state" semantics are
+// unchanged. (Measured on the owner's Windows box: identical code scored
+// 3.2–3.8 MB/s inside the full gate suite and 7.9 MB/s standalone — the
+// miss was sample noise, not a throughput regression.)
+const FILE_BYTES = 32 * 1024 * 1024;
 const MIN_STEADY_BYTES_PER_SECOND = 4 * 1024 * 1024;
 
 const results = [];
@@ -121,7 +130,7 @@ try {
   const fileName = 'relay-throughput.bin';
   fixtureDir = mkdtempSync(path.join(os.tmpdir(), 'sharetext-relay-throughput-'));
   const filePath = path.join(fixtureDir, fileName);
-  writeFileSync(filePath, Buffer.alloc(16 * 1024 * 1024, 9));
+  writeFileSync(filePath, Buffer.alloc(FILE_BYTES, 9));
   await sender.locator('input[multiple]:not([accept]):not([webkitdirectory])').setInputFiles([filePath]);
   await sender.getByText(fileName, { exact: true }).waitFor({ timeout: 10000 });
   const profiling = process.env.RELAY_PROFILE === '1';
@@ -185,7 +194,7 @@ try {
       .map(([name, ms]) => `${name}=${ms.toFixed(0)}ms`).join(' | ');
     console.log(`relay throughput profile ${label}: ${top}`);
   }
-  const endToEndBytesPerSecond = (16 * 1024 * 1024) / ((Date.now() - startedAt) / 1000);
+  const endToEndBytesPerSecond = FILE_BYTES / ((Date.now() - startedAt) / 1000);
   out('relay throughput: the transfer completes end to end', completed,
     completed ? `${formatRate(endToEndBytesPerSecond)} including pairing/acceptance and receive assembly` : 'completion control missing');
 
