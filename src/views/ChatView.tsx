@@ -62,6 +62,8 @@ import { composerIntentGeneration } from '../lib/composerIntent';
 import { useFocusTrap } from '../lib/useFocusTrap';
 import { hasOpenLayer } from '../lib/layers';
 import { useI18n } from '../lib/i18n';
+import { copyText } from '../lib/clipboard';
+import { shareLinkUrl } from '../lib/session/urlFragment';
 import { fmtDayHeading, fmtShortDate, fmtTime } from '../lib/format';
 import { applyFormat, type FormatKind } from '../lib/richText';
 import { deriveDeviceConnection, deviceConnectionLabelKey, roomConnectionDotClass, roomConnectionLabelKey, roomConnectionTextClass } from '../lib/roomConnection';
@@ -123,6 +125,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const draftKey = roomDraftKey(session.roomId, activeDeviceId);
   const { inputText, setInputText, attachments, setAttachments, pendingShares, setPendingShares, draftReady } = useRoomDraft(draftKey);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [copiedInviteLink, setCopiedInviteLink] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   // Multi-device room state (calm defaults): the picker opens on demand; the
   // rest of the room doesn't change just because the roster grew.
@@ -1488,6 +1491,22 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                   <h3 className="text-[13px] font-semibold text-apple-ink dark:text-white">{t('tabs.add')}</h3>
                   <p className="mt-0.5 text-[12px] leading-snug text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>
                   <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-3" />
+                  {session.roomId && session.linkSecret && (
+                    <button
+                      type="button"
+                      data-testid="details-copy-invite-link"
+                      onClick={async () => {
+                        const url = shareLinkUrl(window.location.origin, session.roomId, session.linkSecret);
+                        if (!await copyText(url)) return;
+                        setCopiedInviteLink(true);
+                        setTimeout(() => setCopiedInviteLink(false), 2000);
+                      }}
+                      className="press mt-2 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] bg-black/[0.045] px-3 text-[13px] font-medium text-apple-ink-muted transition-colors hover:bg-black/[0.07] hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 dark:bg-white/[0.07] dark:text-white/70 dark:hover:bg-white/[0.11] dark:hover:text-white"
+                    >
+                      {copiedInviteLink ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Link2 className="h-3.5 w-3.5" aria-hidden />}
+                      {copiedInviteLink ? t('conn.inviteCopied') : t('conn.invite')}
+                    </button>
+                  )}
                 </section>
               )}
               <StayConnectedToggle className="mt-3" />
@@ -1537,6 +1556,22 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
         <h2 className="text-[20px] font-medium tracking-[-0.02em] pr-9 text-apple-ink dark:text-white">{t('tabs.add')}</h2>
         <p className="mt-2 text-[15px] leading-relaxed text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>
         {pairingSeedFor(session) && <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-6" />}
+        {session.roomId && session.linkSecret && (
+          <button
+            type="button"
+            data-testid="invite-sheet-copy-link"
+            onClick={async () => {
+              const url = shareLinkUrl(window.location.origin, session.roomId, session.linkSecret);
+              if (!await copyText(url)) return;
+              setCopiedInviteLink(true);
+              setTimeout(() => setCopiedInviteLink(false), 2000);
+            }}
+            className="press mt-3 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[12px] bg-black/[0.045] px-3 text-[13px] font-medium text-apple-ink-muted transition-colors hover:bg-black/[0.07] hover:text-apple-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/40 dark:bg-white/[0.07] dark:text-white/70 dark:hover:bg-white/[0.11] dark:hover:text-white"
+          >
+            {copiedInviteLink ? <Check className="h-3.5 w-3.5" aria-hidden /> : <Link2 className="h-3.5 w-3.5" aria-hidden />}
+            {copiedInviteLink ? t('conn.inviteCopied') : t('conn.invite')}
+          </button>
+        )}
       </OverlaySheet>
       {/* One quiet, scoped notice; an offline tab does not close the room. */}
         {disconnected && (
