@@ -7,11 +7,12 @@ import { signalingTransportMode } from './socket';
 
 const DESKTOP = '(min-width: 1024px) and (pointer: fine)';
 type Invitation = ReturnType<typeof makeInvitation>;
-type Preview = { invitation: Invitation; registration?: Promise<{ roomId: string; secret: string }>; started: boolean; promoted: boolean; v2prep?: Promise<V2CreatePreparation | undefined> };
+type Preview = { invitation: Invitation; registration?: Promise<{ roomId: string; secret: string }>; started: boolean; promoted: boolean; cancelled: boolean; v2prep?: Promise<V2CreatePreparation | undefined> };
 const freshPreview = (): Preview => ({
   invitation: makeInvitation(),
   started: false,
   promoted: false,
+  cancelled: false,
   // Minted eagerly, client-side, before any network I/O — the QR's
   // enrolment fragment depends only on this device, never on the server,
   // so there is no reason it cannot exist before the room is registered.
@@ -22,6 +23,8 @@ export function useLandingInvitation(enabled: boolean) {
   const context = useSession();
   const latest = useRef(context);
   latest.current = context;
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
   const [desktop, setDesktop] = useState(() => matchMedia(DESKTOP).matches);
   const [preview, setPreview] = useState(freshPreview);
   const current = useRef(preview);
@@ -40,7 +43,11 @@ export function useLandingInvitation(enabled: boolean) {
   const cancel = useCallback(() => {
     const previous = current.current;
     if (previous.promoted) return;
-    if (previous.started && latest.current.isLandingPreview) latest.current.abandonSession();
+    previous.cancelled = true;
+    const ownsPreview = latest.current.isLandingPreview
+      || (latest.current.session.roomId === null && latest.current.session.pendingRoomId === previous.invitation.roomId)
+      || latest.current.session.roomId === previous.invitation.roomId;
+    if (previous.started && ownsPreview) latest.current.abandonSession();
     const next = freshPreview();
     current.current = next;
     setPreview(next);
@@ -50,23 +57,37 @@ export function useLandingInvitation(enabled: boolean) {
 
   const register = useCallback((promote: boolean) => {
     const record = current.current;
+    if (!promote && (!enabledRef.current || record.cancelled)) {
+      return Promise.reject(new Error('Preview registration cancelled'));
+    }
     if (promote) {
       record.promoted = true;
       latest.current.promoteLandingPreview();
     }
     if (!record.registration) {
       record.started = true;
-      record.registration = Promise.resolve(record.v2prep).then(prep => latest.current.createSession(record.invitation, !promote, prep).then(result => {
-        if (current.current === record) {
+      record.registration = Promise.resolve(record.v2prep).then(prep => {
+        if (!record.promoted && (record.cancelled || current.current !== record || !enabledRef.current)) {
+          throw new Error('Preview registration cancelled');
+        }
+        return latest.current.createSession(record.invitation, !record.promoted, prep).then(result => {
+          if (!record.promoted && (record.cancelled || current.current !== record)) {
+            if (latest.current.session.roomId === result.roomId || latest.current.isLandingPreview) {
+              latest.current.abandonSession();
+            }
+            throw new Error('Preview registration cancelled');
+          }
           // The enrolment fragment lives in prep, not in the create result —
           // setting from result alone wiped the eager mint with undefined
           // whenever registration completed after it (always, off localhost).
-          const minted = prep?.linkSecret ?? result.linkSecret;
-          if (minted) setLinkSecret(minted);
-          setRegistered(true);
-        }
-        return result;
-      })).catch(error => {
+          if (current.current === record) {
+            const minted = prep?.linkSecret ?? result.linkSecret;
+            if (minted) setLinkSecret(minted);
+            setRegistered(true);
+          }
+          return result;
+        });
+      }).catch(error => {
         record.registration = undefined;
         throw error;
       });

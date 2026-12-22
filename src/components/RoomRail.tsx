@@ -114,7 +114,7 @@ export function RoomRail({ className = '' }: { className?: string }) {
                 data-testid="rail-room-close"
                 aria-label={t('rail.closeRoom')}
                 onClick={() => closeRoom(room.id)}
-                className="absolute end-1.5 flex h-8 w-8 items-center justify-center rounded-[8px] text-apple-ink-muted opacity-45 transition-opacity hover:bg-black/[0.05] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 group-hover/railroom:opacity-100 dark:text-white/60 dark:hover:bg-white/[0.08]"
+                className="absolute end-1 flex h-9 w-9 items-center justify-center rounded-[8px] text-apple-ink-muted opacity-65 transition-opacity hover:bg-black/[0.06] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus group-hover/railroom:opacity-100 dark:text-white/70 dark:hover:bg-white/[0.08]"
               >
                 <X className="h-3.5 w-3.5" aria-hidden />
               </button>

@@ -840,34 +840,6 @@ without the row jumping. The transform/stagger lives in the component
     display: grid;
     place-items: center;
     color: var(--color-ember);
-    filter: drop-shadow(0 1px 2px rgb(120 45 0 / 0.22));
-  }
-
-  .ptr__grain {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 4px;
-    height: 4px;
-    margin: -2px 0 0 -2px;
-    border-radius: 999px;
-    background: currentColor;
-  }
-
-  /* Released early: the grains drift back to their scatter instead of
-     snapping there. Only in this state, so a drag stays 1:1 with the finger. */
-  .ptr--settling .ptr__grain {
-    transition:
-      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 240ms linear;
-  }
-
-  .ptr__track {
-    position: absolute;
-    inset: 8px;
-    border-radius: 999px;
-    border: 1.5px solid currentColor;
-    opacity: 0;
   }
 
   /* The rigid tick: the ring snaps closed once, like a ratchet seating. */
@@ -876,17 +848,12 @@ without the row jumping. The transform/stagger lives in the component
   }
 
   @keyframes ptr-tick {
-    0% { transform: scale(1.12); }
-    55% { transform: scale(0.985); }
+    0% { transform: scale(1.1); }
+    55% { transform: scale(0.97); }
     100% { transform: scale(1); }
   }
 
-  /* Working: the closed ring turns into a lit arc. A symmetric dotted ring
-     cannot read as rotation, an arc can. */
-  .ptr__track--spin {
-    inset: 5px;
-    border-color: color-mix(in srgb, currentColor 26%, transparent);
-    border-top-color: currentColor;
+  .ptr__arc--spin {
     animation: ptr-spin 820ms linear infinite;
   }
 
@@ -896,7 +863,7 @@ without the row jumping. The transform/stagger lives in the component
 
   @media (prefers-reduced-motion: reduce) {
     .ptr__ring--armed { animation: none; }
-    .ptr__track--spin { animation-duration: 2600ms; }
+    .ptr__arc--spin { animation-duration: 2600ms; }
   }
 }
 

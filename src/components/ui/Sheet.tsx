@@ -521,8 +521,16 @@ export function Sheet({
       settling.current?.stop();
       settling.current = animateWhenReady(fromY, toY, {
         type: 'spring', ...SPRING.sheet, velocity: velocity * 1000,
-        onUpdate: value => { node.style.transform = `translate3d(0, ${value}px, 0)`; },
-        onComplete: () => { settling.current = null; },
+        // Never allow spring overshoot below 0 on a bottom-anchored sheet —
+        // negative translateY lifts the bottom edge off the viewport floor.
+        onUpdate: value => {
+          const clamped = toY === 0 ? Math.max(0, value) : value;
+          node.style.transform = `translate3d(0, ${clamped}px, 0)`;
+        },
+        onComplete: () => {
+          if (toY === 0) node.style.transform = '';
+          settling.current = null;
+        },
       });
     };
 

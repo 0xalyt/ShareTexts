@@ -63,9 +63,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [isLandingPreview, setIsLandingPreview] = useState(false);
   const landingPreviewRef = useRef(false);
   const promoteLandingPreview = () => {
+    const wasPreview = landingPreviewRef.current;
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
     setStaleRoom(null); // a real handoff is starting — the offer is answered
+    if (wasPreview && sessionRef.current.roomId) noteRoomCreated();
   };
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
   const activeDeviceRef = useRef<string | null>(null);
@@ -1116,12 +1118,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     // as idle landing forever, and the resumed room never comes forward.
     // (The orphaned empty preview expires server-side, exactly as it does
     // when a landing tab simply closes.)
+    creationGeneration.current += 1;
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
     setIsRestoringSession(true);
     setSession(s => ({
       ...s,
       roomId: stored.roomId,
+      pendingRoomId: null,
       secret: stored.secret,
       createdAt: stored.createdAt,
       isCreator: stored.isCreator,
@@ -1185,8 +1189,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             void (async () => {
             const fin = await routeCreateAck(res.roomId!, res, v2prep);
             if (!fin) { reject(new ConnectError('REJECTED', 'Malformed room credentials.', 'INVALID_MESSAGE')); return; }
+            if (generation !== creationGeneration.current) { reject(new ConnectError('UNKNOWN')); return; }
             const aesSecret = fin.aesSecret;
-            noteRoomCreated();
+            if (!landingPreviewRef.current) noteRoomCreated();
             // Persist THIS device's participant id for the new room so a
             // refresh reclaims the same roster seat.
             selfPidRef.current = res.myParticipantId || participantIdFor(res.roomId);
@@ -1263,10 +1268,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       throw e;
     }
     devLog('Socket connected — sending create request');
+    if (generation !== creationGeneration.current) throw new ConnectError('UNKNOWN');
 
     // v2 enrolment on the Cloudflare transport only (docs/paul-room-v2.md:119).
     // Prepared ONCE before the retry loop: retries replay the identical payload.
     const v2prep = signalingTransportMode() === 'cloudflare' ? (preparedV2 ?? await prepareV2Create().catch(() => undefined)) : undefined;
+    if (generation !== creationGeneration.current) throw new ConnectError('UNKNOWN');
     if (v2prep) setSession(s => ({ ...s, pairingSeed: v2prep.pairingSecret, credentialVersion: 2 }));
 
     const MAX_ATTEMPTS = 2;
