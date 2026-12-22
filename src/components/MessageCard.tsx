@@ -28,7 +28,7 @@ import {
   Image as ImageIcon, Play, Pause, RefreshCw,
   CircleAlert as AlertCircle, ChevronDown, ChevronUp,
   Share2, ShieldCheck, Terminal, ZoomIn, Ellipsis,
-  Link as Link2, Bookmark, ArrowUpRight, Reply, Trash2,
+  Bookmark, Reply, Trash2,
 } from 'lucide-react';
 import { hapticTick } from '../lib/haptics';
 import { EmojiReaction } from './spaceui/EmojiReaction';
@@ -47,7 +47,7 @@ import { ChatMessage, Attachment } from '../types';
 import { partialFileDelivery } from '../lib/recipientState';
 import { canSystemShare, trySystemShare } from '../lib/systemShare';
 import { looksLikeStructuredText, maxLineLength, sliceAtGraphemeBoundary, hasStrongRtl } from '../lib/textFidelity';
-import { canPreviewLink, fetchLinkPreview, type LinkPreviewData } from '../lib/linkPreview';
+import { LinkCard, LinkPreviews } from './LinkCard';
 import { pureLinkUrl } from '../lib/linkUrl';
 export { pureLinkUrl };
 import { useSavedItems } from '../lib/savedItems';
@@ -860,7 +860,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
               onCancel={() => setEditingText(false)}
             />
           ) : linkUrl ? (
-            <React.Fragment key={linkUrl}><LinkCard url={linkUrl} onBlue={isMe} canLoadPreview={!selectMode} /></React.Fragment>
+            <React.Fragment key={linkUrl}><LinkCard url={linkUrl} tabIndex={innerTab} disabled={selectMode} /></React.Fragment>
           ) : codeDetection.isCode ? (
             <div dir="ltr">
               <CodeBubble text={preview} />
@@ -925,6 +925,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
             )}
           </div>
           )}
+          {!editingText && !linkUrl && !isStructured && !codeDetection.isCode && <LinkPreviews text={msg.text} tabIndex={innerTab} disabled={selectMode} />}
           {/* Footer: status line + copy, optically flush with the bubble's
               right content edge. The copy button keeps its 44px hit box but
               its negative margin equals half the box minus the icon, so the
@@ -1138,9 +1139,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                   means the whole bubble IS the link card. */}
               {linkUrl ? (
                 <React.Fragment key={linkUrl}>
-                  <LinkCard url={linkUrl} onBlue={isMe} canLoadPreview={!selectMode} />
+                  <LinkCard url={linkUrl} tabIndex={innerTab} disabled={selectMode} />
                 </React.Fragment>
-              ) : msg.text}
+              ) : <>{msg.text}<LinkPreviews text={msg.text} tabIndex={innerTab} disabled={selectMode} /></>}
             </div>
           )}
           {/* Image — tap to view full quality */}
@@ -1667,94 +1668,5 @@ function ActionButton({ icon, label, onClick, active, primary, onBlue, testId, a
       </m.span>
       <span className={compact ? 'sr-only sm:not-sr-only' : 'min-w-0 break-words'}>{label}</span>
     </button>
-  );
-}
-
-type LinkPreviewStatus = 'idle' | 'loading' | 'shown' | 'unavailable';
-
-function LinkCard({ url, onBlue, canLoadPreview }: { url: string; onBlue: boolean; canLoadPreview: boolean }) {
-  const { t } = useI18n();
-  const innerTab = useRowInnerTabIndex();
-  let host = url;
-  try { host = new URL(url).host; } catch { /* unreachable — sanitizeUrl validated */ }
-  const [preview, setPreview] = useState<LinkPreviewData | null>(null);
-  const [status, setStatus]: [LinkPreviewStatus, (value: LinkPreviewStatus) => void] = useState('idle');
-  const requestPreview = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    if (status !== 'idle') return;
-    setStatus('loading');
-    const data = await fetchLinkPreview(url);
-    setPreview(data);
-    setStatus(data ? 'shown' : 'unavailable');
-  };
-
-  const title = preview?.title || host;
-  let path = '';
-  try {
-    const u = new URL(url);
-    path = `${u.pathname === '/' ? '' : u.pathname}${u.search}${u.hash}`;
-  } catch { /* unreachable — sanitizeUrl validated */ }
-  const subtitle = path.replace(/^\//, '');
-
-  return (
-    <>
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        dir="ltr"
-        tabIndex={innerTab}
-        onClick={(e) => e.stopPropagation()} // never toggle selection underneath
-        // No second surface: the bubble around this IS the card. A bordered,
-        // shadowed tile inside a bordered, shadowed bubble was two containers
-        // doing one job — the link now reads as a row inside the message, with
-        // the hover tint doing the "clickable" talking.
-        className={cn(
-          'group/link mt-0.5 -mx-1 block w-[calc(100%+0.5rem)] max-w-[calc(100%+0.5rem)] min-w-0 overflow-hidden rounded-[8px] px-1 transition-colors',
-          onBlue
-            ? 'hover:bg-black/[0.045] dark:hover:bg-white/[0.07]'
-            : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.06]'
-        )}
-      >
-        {/* 44 px floor: the whole row is a tap target, and a 36 px icon with
-            py-0.5 measured 40 px — under the thumb minimum on a phone. */}
-        <span className="flex items-center gap-2.5 py-1 min-h-[44px]">
-          <span
-            className={cn(
-              'shrink-0 w-9 h-9 rounded-[12px] flex items-center justify-center',
-              onBlue
-                ? 'bg-black/[0.06] text-apple-ink dark:bg-white/10'
-                : 'bg-interaction text-apple-ink',
-            )}
-            aria-hidden
-          >
-            <Link2 className="w-4 h-4" />
-          </span>
-          <span className="flex-1 min-w-0 flex flex-col leading-tight">
-            <span className="text-[14px] font-medium text-apple-ink truncate dark:text-white" dir="auto">{title}</span>
-            {preview?.description ? (
-              <span className="mt-0.5 text-[12px] font-medium text-apple-ink-muted dark:text-white/65 line-clamp-2" dir="auto">{preview.description}</span>
-            ) : subtitle ? (
-              <span className="mt-0.5 truncate text-[12px] font-medium text-apple-ink-muted dark:text-white/65" dir="ltr">{subtitle}</span>
-            ) : null}
-          </span>
-          <ArrowUpRight
-            className="w-4 h-4 shrink-0 text-apple-ink-muted transition-transform group-hover/link:translate-x-0.5 group-hover/link:-translate-y-0.5 dark:text-white/65"
-            aria-hidden
-          />
-        </span>
-      </a>
-      {canLoadPreview && canPreviewLink(url) && (
-        <button
-          type="button"
-          tabIndex={innerTab}
-          aria-disabled={status !== 'idle'}
-          onClick={requestPreview}
-          className="min-h-12 max-w-full rounded-[8px] px-2 text-start text-[12px] font-medium text-apple-ink-muted enabled:cursor-pointer aria-disabled:cursor-default dark:text-white/65"
-        >
-          <span aria-live="polite">{t(`room.linkPreview.${status}`)}</span>
-        </button>
-      )}
-    </>
   );
 }

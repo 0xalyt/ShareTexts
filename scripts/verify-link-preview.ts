@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import { Readable } from 'node:stream';
 import { brotliCompressSync, deflateSync, gzipSync } from 'node:zlib';
-import { fetchPreview } from '../server-link-preview';
+import { fetchPreview, fetchPreviewImage } from '../server-link-preview';
 import { previewTarget } from '../src/lib/previewTarget';
 
 const link = new URL('https://example.com/article');
@@ -68,6 +68,18 @@ for (const currentTitle of ['First title', 'Changed title']) {
 assert.equal(lookups, 2, 'each preview has one validation lookup and no DNS connect lookup');
 assert.equal(dials, 2, 'a repeated preview fetches fresh metadata');
 
+for (const excluded of ['https://cdn.example.com/cover.png?token=private', 'http://[', 'https://host.internal/cover.png']) {
+  for (const firstKey of ['og:image:secure_url', 'og:image']) {
+    const result = await fetchPreview(link, async () => [publicAnswer], async () =>
+      page(200, { 'content-type': 'text/html' }, `<head>
+        <meta property="${firstKey}" content="${excluded}">
+        <meta property="og:image" content="/cover.png#unused-fragment">
+        <meta name="twitter:image" content="https://cdn.example.com/twitter.png">
+      </head>`));
+    assert.equal(result?.image, 'https://example.com/cover.png', `${firstKey}: excluded artwork must not hide a later eligible image`);
+  }
+}
+
 const malformed = `<head><meta property=og:title content="Bounded metadata">${' '.repeat(1024 * 1024)}<meta name="description" content="Outside cap">`;
 const started = performance.now();
 assert.deepEqual(await fetchPreview(link, async () => [publicAnswer], async () =>
@@ -112,4 +124,53 @@ for (const url of [
   'file:///fixture',
 ]) assert.equal(previewTarget(url, 'self-hosted.example.com'), null, 'refuse sensitive or unsupported preview targets');
 
-console.log('PASS link preview egress: public IP pinning, private/mixed DNS and redirects refused, fresh metadata, sensitive targets blocked');
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/bi2lfoAAAAASUVORK5CYII=', 'base64');
+const artwork = await fetchPreviewImage(link, async () => [publicAnswer], async (_url, options) => {
+  assert.equal(options.hostname, publicAnswer.address, 'artwork uses the same validated socket address');
+  assert.equal(options.servername, link.hostname);
+  assert.equal((options.headers as Record<string, string>).Cookie, undefined);
+  assert.equal((options.headers as Record<string, string>).Authorization, undefined);
+  return page(200, { 'content-type': 'image/png' }, png);
+});
+assert.equal(artwork?.type, 'image/png');
+assert.deepEqual(artwork?.body, png);
+for (const [type, bytes] of [
+  ['image/svg+xml', Buffer.from('<svg onload="alert(1)"/>')],
+  ['image/png', Buffer.from('<html>not a raster</html>')],
+  ['image/jpeg', png],
+  ['image/png', Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024)])],
+] as const) {
+  assert.equal(await fetchPreviewImage(link, async () => [publicAnswer], async () => page(200, { 'content-type': type }, bytes)), null);
+}
+const oversized = Buffer.concat([png, Buffer.alloc(2 * 1024 * 1024)]);
+assert.equal(await fetchPreviewImage(link, async () => [publicAnswer], async () =>
+  page(200, { 'content-type': 'image/png', 'content-encoding': 'gzip' }, gzipSync(oversized))), null, 'the raster cap also bounds decompressed bytes');
+let imageDials = 0;
+assert.equal(await fetchPreviewImage(link, async () => [publicAnswer, { address: '127.0.0.1', family: 4 }], async () => {
+  imageDials++;
+  return page(200, { 'content-type': 'image/png' }, png);
+}), null);
+assert.equal(imageDials, 0, 'mixed/private DNS cannot reach the artwork transport');
+for (const location of ['/cover.png', 'http://169.254.169.254/private']) {
+  let dials = 0;
+  const redirect = page(302, { location, 'content-type': 'image/png' });
+  assert.equal(await fetchPreviewImage(link, async () => [publicAnswer], async () => { dials++; return redirect; }), null);
+  assert.equal(dials, 1, 'artwork cannot follow redirects either');
+  assert.ok(redirect.destroyed);
+}
+for (const [image, expected] of [
+  ['/cover.png#local-fragment', 'https://example.com/cover.png'],
+  ['https://cdn.example.com/cover.png?token=private', null],
+  ['https://example.com/reset/private', null],
+  ['data:image/svg+xml,private', null],
+] as const) {
+  const metadata = await fetchPreview(link, async () => [publicAnswer], async () => page(200, { 'content-type': 'text/html' },
+    '<head><meta property="og:title" content="Public title"><meta property="og:image" content="' + image + '"></head>'));
+  assert.equal(metadata?.title, 'Public title');
+  assert.equal(metadata?.image ?? null, expected, 'artwork inherits the private URL policy');
+}
+const timeoutStarted = performance.now();
+assert.equal(await fetchPreviewImage(link, () => new Promise(() => {}), neverOpen), null);
+assert.ok(performance.now() - timeoutStarted < 7500, 'the six-second deadline also bounds DNS');
+
+console.log('PASS link preview egress: public IP pinning, private/mixed DNS and redirects refused, fresh metadata, bounded validated artwork, private URL policy and DNS deadline');

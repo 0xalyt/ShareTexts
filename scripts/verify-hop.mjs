@@ -88,7 +88,11 @@ async function until(fn, timeoutMs = 30_000, every = 400) {
 
 const view = (page) => page.locator('[data-hop-view]').getAttribute('data-hop-view').catch(() => null);
 const emojiOf = (page) => page.getByTestId('hop-emoji').getAttribute('aria-label');
-const texts = (page, testId) => page.getByTestId(testId).evaluateAll((els) => els.map((el) => el.querySelector('p, a')?.textContent ?? ''));
+// A rich link's label is remote metadata; delivery/order checks need its destination.
+const texts = (page, testId) => page.getByTestId(testId).evaluateAll((els) => els.map((el) => {
+  const content = el.querySelector('p, a');
+  return content?.tagName === 'A' ? content.getAttribute('href') ?? '' : content?.textContent ?? '';
+}));
 const stateOf = (page, text) => page.getByTestId('hop-out').evaluateAll(
   (els, t) => els.find((el) => el.textContent.includes(t))?.getAttribute('data-state') ?? null, text);
 

@@ -1451,9 +1451,11 @@ try {
   // ── Static integration proofs for the small UI and fallback-server surfaces ─
   {
     const hop = readFileSync(path.join(root, 'src', 'components', 'hop', 'HopSheet.tsx'), 'utf8');
-    check('HopSheet sanitizes incoming links before rendering anchors',
-      hop.includes('sanitizeUrl') && hop.includes('lib/utils')
-      && hop.includes('sanitizeUrl(e.text)')
+    const card = readFileSync(path.join(root, 'src', 'components', 'LinkCard.tsx'), 'utf8');
+    check('HopSheet routes incoming links through the shared sanitized card',
+      hop.includes('pureLinkUrl(e.text)') && hop.includes('<LinkCard url={safeLink}')
+      && card.includes('const safe = sanitizeUrl(url)')
+      && card.includes('href={disabled ? undefined : safe}')
       && !/href=\{e\.text\}/.test(hop));
     check('the URL sanitizer admits HTTP(S) and makes script or data URLs inert',
       sanitizeUrl('https://example.com/a') === 'https://example.com/a'

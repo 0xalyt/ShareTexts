@@ -17,7 +17,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence } from 'motion/react';
 import {
-  X, Search, Trash2, Copy, Check, Download, ExternalLink,
+  X, Search, Trash2, Copy, Check, Download,
   FileText, Link as Link2, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import './ui/task-surfaces.css';
@@ -33,6 +33,7 @@ import { StatePanel, StateSkeletonRow } from './ui/StatePanel';
 import { FileBox } from './art/FileBox';
 import { cn, formatBytes } from '../lib/utils';
 import { FileTypeIcon } from './FileTypeIcon';
+import { LinkCard, LinkPreviews } from './LinkCard';
 import { ConfirmSheet } from './ConfirmSheet';
 import { FitWidth, Expandable } from './Expandable';
 import { useSavedSnapshot } from '../lib/savedItems';
@@ -159,12 +160,11 @@ function KindThumb({ item }: { item: SavedItem }) {
 /** Small quiet pill — same family as the chat's action buttons, quieter
  *  because these sit in a list, not a bubble. 44px touch target. */
 function RowAction({
-  icon, label, onClick, href, danger, compact, testId,
+  icon, label, onClick, danger, compact, testId,
 }: {
   icon: React.ReactNode;
   label: string;
   onClick?: () => void;
-  href?: string;
   danger?: boolean;
   compact?: boolean;
   testId?: string;
@@ -176,14 +176,6 @@ function RowAction({
       ? 'text-apple-ink-muted dark:text-white/65 hover:text-status-danger dark:hover:text-status-danger hover:bg-status-danger/10'
       : 'bg-black/[0.045] text-apple-ink hover:bg-black/[0.08] dark:bg-white/[0.07] dark:text-white dark:hover:bg-white/[0.12]'
   );
-  if (href) {
-    return (
-      <a href={href} target="_blank" rel="noopener noreferrer" className={cls} data-testid={testId} title={label} aria-label={label}>
-        {icon}
-        {!compact && <FitWidth><span>{label}</span></FitWidth>}
-      </a>
-    );
-  }
   return (
     <button type="button" onClick={onClick} className={cls} data-testid={testId} title={label} aria-label={label}>
       {icon}
@@ -291,18 +283,11 @@ function SavedRow({
         {item.kind === 'link' ? (
           <div className="min-w-0">
             {safeUrl ? (
-              <a
-                href={safeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block text-[16px] font-medium text-apple-blue dark:text-azure-400 hover:underline truncate"
-              >
-                {host || safeUrl}
-              </a>
+              <LinkCard url={safeUrl} />
             ) : (
               <span className="block text-[16px] font-medium text-apple-ink dark:text-white truncate">{host || ''}</span>
             )}
-            <span className="block text-[12px] text-apple-ink-muted dark:text-white/65 break-all line-clamp-2">{item.url}</span>
+            {!safeUrl && <span className="block text-[12px] text-apple-ink-muted dark:text-white/65 break-all line-clamp-2">{item.url}</span>}
           </div>
         ) : item.kind === 'text' ? (
           <div className="min-w-0">
@@ -318,6 +303,7 @@ function SavedRow({
                 {item.text}
               </p>
             </Expandable>
+            <LinkPreviews text={item.text || ''} />
             {longText && (
               <button
                 type="button"
@@ -331,9 +317,15 @@ function SavedRow({
             )}
           </div>
         ) : (
-          <span className="block text-[16px] font-medium text-apple-ink dark:text-white break-words line-clamp-2">
-            {item.kind === 'image' && (item.text || item.filename) ? (item.text || item.filename) : item.filename || kindLabel}
-          </span>
+          <>
+            <span className="block text-[16px] font-medium text-apple-ink dark:text-white break-words line-clamp-2">
+              {item.kind === 'image' && (item.text || item.filename) ? (item.text || item.filename) : item.filename || kindLabel}
+            </span>
+            {item.text && <>
+              {item.kind !== 'image' && <p className="text-[16px] text-apple-ink dark:text-white whitespace-pre-wrap break-words line-clamp-3">{item.text}</p>}
+              <LinkPreviews text={item.text} />
+            </>}
+          </>
         )}
 
         <span className="text-[13px] text-apple-ink-muted dark:text-white/65 tnum">{meta}</span>
@@ -374,21 +366,13 @@ function SavedRow({
             />
           )}
           {item.kind === 'link' && safeUrl && (
-            <>
-              <RowAction
-                icon={<ExternalLink className="w-3.5 h-3.5" />}
-                label={t('saved.openLink')}
-                href={safeUrl}
-                testId="saved-open"
-              />
-              <RowAction
-                icon={copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                label={copied ? t('action.copied') : t('saved.copyUrl')}
-                compact
-                onClick={() => { void copy(safeUrl); }}
-                testId="saved-copy"
-              />
-            </>
+            <RowAction
+              icon={copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              label={copied ? t('action.copied') : t('saved.copyUrl')}
+              compact
+              onClick={() => { void copy(safeUrl); }}
+              testId="saved-copy"
+            />
           )}
           {item.kind === 'image' && (
             <>

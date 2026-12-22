@@ -76,7 +76,8 @@ const freebuffMirror = path.resolve(__dirname, '.freebuff').replace(/\\/g, '/');
 export default defineConfig(() => {
   return {
     define: {
-      'import.meta.env.VITE_LINK_PREVIEW_AVAILABLE': JSON.stringify(process.env.VERCEL !== '1'),
+      // The opt-in endpoint now exists on Vercel as well as Express.
+      'import.meta.env.VITE_LINK_PREVIEW_AVAILABLE': JSON.stringify(process.env.LINK_PREVIEW_AVAILABLE !== '0'),
     },
     plugins: [
       react(),

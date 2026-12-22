@@ -30,9 +30,9 @@ export async function verifyLinkPreviewUi(sender, receiver, sendMessage, availab
     const card = await receiveLink(publicLink);
     const load = card.getByRole('button', { name: 'Load link preview' });
     if (!available) {
-      assert.equal(await load.count(), 0, 'a Vercel static build has no preview control');
-      assert.deepEqual(requests, [], 'a Vercel static build must not request a preview');
-      console.log('PASS link preview UI: static Vercel build leaves links plain');
+      assert.equal(await load.count(), 0, 'a deliberately disabled endpoint has no preview control');
+      assert.deepEqual(requests, [], 'a disabled endpoint must not receive preview requests');
+      console.log('PASS link preview UI: disabled endpoint leaves links plain');
       return;
     }
     await load.waitFor();

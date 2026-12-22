@@ -15,6 +15,8 @@ import { m } from 'motion/react';
 import { AlloSymbol } from '../AlloSymbol';
 import { Emoji } from '../Emoji';
 import { MessageComposer } from '../MessageComposer';
+import { LinkCard, LinkPreviews } from '../LinkCard';
+import { pureLinkUrl } from '../../lib/linkUrl';
 import { ConfirmSheet } from '../ConfirmSheet';
 import { Sheet } from '../ui/Sheet';
 import { TactileButton } from '../TactileButton';
@@ -22,7 +24,7 @@ import { SystemAlert } from '../SystemAlert';
 import { QrArt } from '../qr/QrArt';
 import { useI18n } from '../../lib/i18n';
 import { fmtTime } from '../../lib/format';
-import { cn, formatBytes, sanitizeUrl } from '../../lib/utils';
+import { cn, formatBytes } from '../../lib/utils';
 import { hapticSuccess, hapticTap } from '../../lib/haptics';
 import { useMotionPreference } from '../../lib/useMotionPreference';
 import { useFocusTrap } from '../../lib/useFocusTrap';
@@ -1015,7 +1017,7 @@ export function HopSheet({
                     const isText = e.text !== undefined;
                     const isPhoto = e.kind === 'photo';
                     const isBusy = busyIds.has(e.id);
-                    const safeLink = e.kind === 'link' && typeof e.text === 'string' ? sanitizeUrl(e.text) : null;
+                    const safeLink = typeof e.text === 'string' ? pureLinkUrl(e.text) : null;
                     const fileUrl = !isText && e.key ? hopFileUrls[e.key] : undefined;
                     const canDragFile = !isText && Boolean(fileUrl);
                     const canDrag = isText ? Boolean(e.text) : canDragFile;
@@ -1041,8 +1043,8 @@ export function HopSheet({
                         >
                           {isText ? (
                             safeLink
-                              ? <a href={safeLink} target="_blank" rel="noopener noreferrer" className="st-verbatim break-all underline decoration-ember/50 underline-offset-2">{e.text}</a>
-                              : <p className="st-verbatim whitespace-pre-wrap break-words" dir="auto">{e.text}</p>
+                              ? <LinkCard url={safeLink} />
+                              : <><p className="st-verbatim whitespace-pre-wrap break-words" dir="auto">{e.text}</p><LinkPreviews text={e.text || ''} /></>
                           ) : (
                             <div>
                               {!mine && (isPreviewableImageMime(e.mime) || isPreviewableVideoMime(e.mime)) && (

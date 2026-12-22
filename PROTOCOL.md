@@ -56,6 +56,27 @@ metadata, and rooms created before the cutover age out on v1 terms within
 30 days. `scripts/verify-relay-blindness.mjs` is the gate that keeps this
 paragraph true.
 
+## Link preview boundary
+
+Web links in rooms, Hop, Spaces and Saved Items remain plain until the person
+chooses **Load link preview**. Only then does the browser POST to `/api/preview`
+on the frontend host. Query-bearing, credential-bearing, local, ShareTexts and
+sensitive-path links are not previewed. Fragments stay on the navigable link
+but are removed before the POST; the endpoint rejects fragment-bearing bodies.
+The preview service sees the permitted public URL independently of transfer
+encryption or local storage. Metadata and raster artwork use POST bodies,
+never URL query strings, visitor cookies or headers. The browser displays
+validated artwork as a bounded raster data URL, not a third-party image request.
+Previews are not persisted, cached, or added to room, Hop or saved-item payloads.
+
+The Node endpoint is shared by Express and a Vercel Function; the Worker is
+unchanged. Redirects are refused, all DNS answers must be public, and
+the selected answer is pinned to the connection while TLS checks the original
+hostname. Each upstream request has a six-second DNS/body deadline; HTML
+is capped at 1 MiB and raster images at 2 MiB. SVG/HTML image responses are not
+served. A missing endpoint, blocked address, or failed fetch leaves a usable
+plain link. Previews never require a Worker deployment or a protocol upgrade.
+
 ## Object model
 
 Transfers are typed objects, each with metadata:

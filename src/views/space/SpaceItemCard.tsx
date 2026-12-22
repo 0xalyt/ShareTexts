@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Copy, Download, File as FileIcon, Image as ImageIcon,
-  Link2, MoreHorizontal, Play, Trash2,
+  MoreHorizontal, Play, Trash2,
 } from 'lucide-react';
 import { AlloSymbol } from '../../components/AlloSymbol';
 import { DraggableImage } from '../../components/DraggableImage';
+import { LinkCard, LinkPreviews } from '../../components/LinkCard';
+import { pureLinkUrl } from '../../lib/linkUrl';
 import { ImageViewer } from '../../components/ImageViewer';
 import { startFileDragOut, startTextDragOut } from '../../lib/dragOut';
 import { useI18n } from '../../lib/i18n';
@@ -32,6 +34,7 @@ export function SpaceItemCard({
   onRemove(item: SpaceItem): void;
 }) {
   const { t } = useI18n();
+  const safeLink = (item.kind === 'text' || item.kind === 'link') ? pureLinkUrl(item.text || '') : null;
   const [copied, setCopied] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -220,23 +223,16 @@ export function SpaceItemCard({
       )}
       <div className="p-3.5">
         {item.kind === 'text' && (
-          <p
-            onDragStart={(e) => { startTextDragOut(e, { text: item.text }); }}
-            className="st-body text-apple-ink dark:text-white/90 whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
-          >{item.text}</p>
+          safeLink ? <LinkCard url={safeLink} /> : <>
+            <p
+              onDragStart={(e) => { startTextDragOut(e, { text: item.text }); }}
+              className="st-body text-apple-ink dark:text-white/90 whitespace-pre-wrap break-words max-h-56 overflow-y-auto"
+            >{item.text}</p>
+            <LinkPreviews text={item.text || ''} />
+          </>
         )}
         {item.kind === 'link' && (
-          <a
-            href={item.text}
-            target="_blank"
-            rel="noreferrer noopener"
-            draggable
-            onDragStart={(e) => { startTextDragOut(e, { text: item.text, url: item.text }); }}
-            className="flex items-center gap-2 text-[16px] font-medium text-azure-600 dark:text-azure-400 hover:underline break-all"
-          >
-            <Link2 className="w-4 h-4 shrink-0" />
-            {item.text}
-          </a>
+          safeLink ? <LinkCard url={safeLink} /> : <p className="break-words">{item.text}</p>
         )}
         {item.kind === 'file' && (
           <>

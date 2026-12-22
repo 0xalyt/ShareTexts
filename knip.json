@@ -13,6 +13,8 @@
         "film.html",
         "src/film/main.tsx",
         "server.ts",
+        "api/preview.ts",
+        "scripts/verify-link-preview.ts",
         "vite.config.ts",
         "vite.test.config.ts",
         "worker/src/index.ts",

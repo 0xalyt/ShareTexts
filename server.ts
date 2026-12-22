@@ -8,8 +8,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import helmet, { type HelmetOptions } from 'helmet';
 import compression from 'compression';
 import { redactLogArgs } from './src/lib/logRedaction';
-import { fetchPreview } from './server-link-preview';
-import { previewTarget } from './src/lib/previewTarget';
+import { handleLinkPreview } from './server-preview-handler';
 
 const app = express();
 
@@ -1150,33 +1149,8 @@ function limited(ip: string, map: Map<string, { count: number, resetAt: number }
   return entry.count > max;
 }
 
-const previewAttempts = new Map<string, { count: number, resetAt: number }>();
-const previewJson = express.json({ limit: '8kb' });
-const rejectPreviewBody: express.ErrorRequestHandler = (_err, _req, res, _next) => {
-  res.status(400).end();
-};
-
-app.all('/api/preview', (req, res, next) => {
-  res.set('Cache-Control', 'no-store');
-  if (req.method !== 'POST') {
-    res.set('Allow', 'POST').status(405).end();
-    return;
-  }
-  next();
-});
-
-app.post('/api/preview', previewJson, rejectPreviewBody, async (req, res) => {
-  if (limited(clientIpFrom(req), previewAttempts, 30, 60 * 1000)) {
-    return res.status(429).end();
-  }
-  const raw: unknown = req.body?.url;
-  const target = typeof raw === 'string' && !raw.includes('#') ? previewTarget(raw, req.hostname) : null;
-  if (!target) return res.status(400).end();
-
-  const data = await fetchPreview(target);
-  if (!data?.title && !data?.description) return res.status(204).end();
-  res.json(data);
-});
+// Same bounded, DNS-pinned endpoint as the Vercel function.
+app.all('/api/preview', (req, res) => handleLinkPreview(req, res, clientIpFrom(req)));
 
 // --- Temporary Spaces (F14) — dev backend ----------------------------------
 

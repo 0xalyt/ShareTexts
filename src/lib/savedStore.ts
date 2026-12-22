@@ -32,8 +32,6 @@
  * here REJECTS — the UI must never claim an item was saved when it wasn't.
  */
 
-import { pureLinkUrl } from './linkUrl';
-import { sanitizeFilename } from './utils';
 import type { ChatMessage } from '../types';
 
 const DB_NAME = 'sharetext-saved';
@@ -305,53 +303,9 @@ export function savedOriginKey(msg: ChatMessage): string {
  * link" can never disagree.
  */
 export async function saveMessageItem(msg: ChatMessage): Promise<SavedItem> {
-  const originKey = savedOriginKey(msg);
-  const createdAt = Number.isFinite(msg.timestamp) ? msg.timestamp : Date.now();
-  const sender = msg.sender;
-
-  const a = msg.attachment;
-  if (a) {
-    // Bytes only exist once the transfer is complete AND an object URL is
-    // still around (a restored-but-lost file has none — nothing to save).
-    if (a.status !== 'complete' || !a.url) {
-      throw new SavedStoreError('failed', 'attachment bytes are not available');
-    }
-    let blob: Blob;
-    try {
-      const res = await fetch(a.url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      blob = await res.blob();
-    } catch {
-      throw new SavedStoreError('failed', 'could not copy attachment bytes');
-    }
-    if (blob.size === 0) {
-      throw new SavedStoreError('failed', 'attachment is empty');
-    }
-    const caption = (msg.text || '').trim();
-    return commit({
-      originKey,
-      kind: a.type === 'image' ? 'image' : 'file',
-      createdAt,
-      sender,
-      text: caption || undefined,
-      filename: a.name ? sanitizeFilename(a.name) : undefined,
-      mimeType: a.mimeType || blob.type || undefined,
-      size: typeof a.size === 'number' && a.size > 0 ? a.size : blob.size,
-      blob,
-    });
-  }
-
-  const text = msg.text ?? '';
-  const url = pureLinkUrl(text);
-  if (url) {
-    let host = '';
-    try { host = new URL(url).hostname; } catch { /* sanitizeUrl already vetted it */ }
-    return commit({ originKey, kind: 'link', createdAt, sender, text: text.trim(), url, host });
-  }
-  if (!text.trim()) {
-    throw new SavedStoreError('failed', 'nothing to save');
-  }
-  return commit({ originKey, kind: 'text', createdAt, sender, text });
+  // Writing a message is an explicit action, not part of the landing's read-only store graph.
+  const { draftFromMessage } = await import('./savedMessageDraft');
+  return commit(await draftFromMessage(msg));
 }
 
 /* ---------------------- snapshot + subscription (React) ------------------ */

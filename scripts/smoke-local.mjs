@@ -254,7 +254,7 @@ try {
     }
     lap('link');
     try {
-      await verifyLinkPreviewUi(A, B, sendMessage, process.env.VERCEL !== '1');
+      await verifyLinkPreviewUi(A, B, sendMessage, process.env.LINK_PREVIEW_AVAILABLE !== '0');
     } catch (error) {
       out(false, 'link preview UI', error.message);
     }

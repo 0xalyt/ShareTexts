@@ -163,6 +163,10 @@ self.addEventListener('fetch', (event) => {
   }
   if (request.method !== 'GET' || request.headers.has('authorization')) return;
 
+  // Dynamic previews carry no-store/short-lived HTTP caching, not immutable
+  // shell assets. CacheStorage would freeze failures and retain shared URLs.
+  if (url.pathname.startsWith('/api/')) return;
+
   // A cached 200 response cannot satisfy a byte-range request. WebKit seeks
   // through MP4s this way; let HTTP handle media and ranges (including when a
   // previous worker cached the whole film). Posters still work offline.

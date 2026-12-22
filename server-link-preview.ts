@@ -5,6 +5,7 @@ import { BlockList, isIP } from 'node:net';
 import { pipeline } from 'node:stream';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Parser } from 'htmlparser2';
+import { previewTarget } from './src/lib/previewTarget.js';
 
 const nonPublic = new BlockList();
 for (const [network, prefix] of [
@@ -33,13 +34,26 @@ function requestPage(url: URL, options: RequestOptions): Promise<IncomingMessage
 }
 
 const MAX_BYTES = 1024 * 1024;
+const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 const TIMEOUT_MS = 6000;
+const resolveHost = (hostname: string) => lookup(hostname, { all: true, order: 'verbatim' });
 
 export async function fetchPreview(
   url: URL,
-  resolveHost = (hostname: string) => lookup(hostname, { all: true, order: 'verbatim' }),
+  resolve = resolveHost,
   open = requestPage,
 ) {
+  const result = await fetchResource(url, resolve, open, false);
+  return result && 'data' in result ? result.data : null;
+}
+
+export async function fetchPreviewImage(url: URL, resolve = resolveHost, open = requestPage) {
+  const result = await fetchResource(url, resolve, open, true);
+  return result && 'body' in result ? result : null;
+}
+
+async function fetchResource(url: URL, resolve: typeof resolveHost, open: typeof requestPage, image: boolean) {
+  if (!previewTarget(url.href)) return null;
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<null>((resolve) => {
@@ -49,7 +63,7 @@ export async function fetchPreview(
     }, TIMEOUT_MS);
   });
   try {
-    return await Promise.race([deadline, readPreview(url, resolveHost, open, controller.signal)]);
+    return await Promise.race([deadline, readPreview(url, resolve, open, controller.signal, image)]);
   } catch {
     return null;
   } finally {
@@ -62,6 +76,7 @@ async function readPreview(
   resolveHost: (hostname: string) => Promise<{ address: string; family: number }[]>,
   open: typeof requestPage,
   signal: AbortSignal,
+  image: boolean,
 ) {
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const family = isIP(hostname);
@@ -83,14 +98,14 @@ async function readPreview(
     headers: {
       Host: url.host,
       'User-Agent': 'Mozilla/5.0 (compatible; ShareTextsBot/1.0; +https://sharetexts.online)',
-      Accept: 'text/html,application/xhtml+xml',
+      Accept: image ? 'image/avif,image/webp,image/png,image/jpeg,image/gif' : 'text/html,application/xhtml+xml',
       'Accept-Encoding': 'gzip, deflate, br',
     },
   });
   try {
     const status = response.statusCode ?? 0;
     const type = response.headers['content-type']?.split(';', 1)[0].trim().toLowerCase();
-    if (status < 200 || status >= 300 || (type !== 'text/html' && type !== 'application/xhtml+xml')) return null;
+    if (status < 200 || status >= 300 || (image ? !/^image\/(png|jpeg|gif|webp|avif)$/.test(type || '') : type !== 'text/html' && type !== 'application/xhtml+xml')) return null;
     const encoding = response.headers['content-encoding']?.trim().toLowerCase();
     let body;
     switch (encoding) {
@@ -103,13 +118,18 @@ async function readPreview(
     }
     const chunks: Buffer[] = [];
     let total = 0;
+    const cap = image ? IMAGE_MAX_BYTES : MAX_BYTES;
     for await (const bytes of body) {
-      const chunk = bytes.subarray(0, MAX_BYTES - total);
+      if (image && bytes.byteLength > cap - total) return null;
+      const chunk = bytes.subarray(0, cap - total);
       chunks.push(chunk);
       total += chunk.byteLength;
-      if (total >= MAX_BYTES) break;
+      if (!image && total >= cap) break;
     }
-    return parseMetadata(Buffer.concat(chunks, total).toString('utf8'));
+    const bytes = Buffer.concat(chunks, total);
+    if (!image) return { data: parseMetadata(bytes.toString('utf8'), url) };
+    const raster = rasterType(bytes);
+    return raster && raster === type ? { body: bytes, type: raster } : null;
   } finally {
     response.destroy();
   }
@@ -121,9 +141,10 @@ function clean(value: string | null): string | null {
 
 const titleKeys = ['og:title', 'twitter:title'];
 const descriptionKeys = ['og:description', 'twitter:description', 'description'];
-const previewKeys = new Set([...titleKeys, ...descriptionKeys]);
+const imageKeys = ['og:image:secure_url', 'og:image', 'twitter:image', 'twitter:image:src'];
+const previewKeys = new Set([...titleKeys, ...descriptionKeys, ...imageKeys, 'og:site_name']);
 
-function parseMetadata(html: string) {
+function parseMetadata(html: string, url: URL) {
   const metadata = new Map<string, string>();
   let depth = 0;
   let inTitle = false;
@@ -137,7 +158,12 @@ function parseMetadata(html: string) {
       if (name !== 'meta') return;
       const key = (attrs.property ?? attrs.name)?.toLowerCase();
       if (!key || !previewKeys.has(key) || metadata.has(key)) return;
-      const value = clean(attrs.content ?? null);
+      const isImage = imageKeys.includes(key);
+      let value = isImage ? attrs.content?.trim().slice(0, 2049) : clean(attrs.content ?? null);
+      if (value && isImage) {
+        try { value = previewTarget(new URL(value, url).href)?.href; }
+        catch { value = undefined; }
+      }
       if (value) metadata.set(key, value);
     },
     ontext(value) {
@@ -154,8 +180,21 @@ function parseMetadata(html: string) {
     },
   });
   parser.end(html);
+  const image = imageKeys.map(key => metadata.get(key)).find(Boolean);
+  const siteName = metadata.get('og:site_name');
   return {
     title: metadata.get(titleKeys[0]) ?? metadata.get(titleKeys[1]) ?? title,
     description: metadata.get(descriptionKeys[0]) ?? metadata.get(descriptionKeys[1]) ?? metadata.get(descriptionKeys[2]) ?? null,
+    ...(image ? { image } : {}),
+    ...(siteName ? { siteName } : {}),
   };
+}
+
+function rasterType(bytes: Buffer): string | null {
+  if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return 'image/png';
+  if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
+  if (/^GIF8[79]a$/.test(bytes.toString('ascii', 0, 6))) return 'image/gif';
+  if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (bytes.toString('ascii', 4, 8) === 'ftyp' && /^(avif|avis)$/.test(bytes.toString('ascii', 8, 12))) return 'image/avif';
+  return null;
 }
