@@ -170,6 +170,7 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.trust.pq.caption": "Proteção híbrida de chaves ao emparelhar Os meus dispositivos.",
   "home.trust.zk.caption": "Só Os meus dispositivos: o nosso servidor não tem a chave do conteúdo.",
   "home.roomsMade": "salas criadas",
+  "home.sharingNow": "{n} a partilhar agora",
   "home.activity.title": "Atividade das salas",
   "home.three.heading": "Um código liga os seus dispositivos.",
   "home.later.heading": "Conteúdo para mais tarde.",

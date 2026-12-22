@@ -260,6 +260,7 @@ const ja: Dict = {
   'intent.asText': 'テキストとして送信',
   'home.journey': '開く · 接続 · 送信',
   "home.roomsMade": "ルーム作成数",
+  'home.sharingNow': '現在 {n} 人が共有中',
   'home.live': 'ライブ',
   'home.heroAlt': 'ShareTexts をノートパソコンと iPhone で使用 — 接続されたデバイス間で転送中',
   'home.retry': 'もう一度試す',

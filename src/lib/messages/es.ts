@@ -260,6 +260,7 @@ const es: Dict = {
   'intent.asText': 'Enviar como texto',
   'home.journey': 'Abrir · Conectar · Enviar',
   "home.roomsMade": "salas creadas",
+  'home.sharingNow': '{n} compartiendo ahora',
   'home.live': 'En vivo',
   'home.heroAlt': 'ShareTexts en un portátil y un iPhone: dispositivos conectados y transfiriendo',
   'home.retry': 'Intentar de nuevo',

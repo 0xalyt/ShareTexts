@@ -260,6 +260,7 @@ const ar: Dict = {
   'intent.asText': 'أرسله كنص بدلًا من ذلك',
   'home.journey': 'افتح · اربط · أرسل',
   "home.roomsMade": "غرف أُنشئت",
+  'home.sharingNow': '{n} يشاركون الآن',
   'home.live': 'مباشر',
   'home.heroAlt': 'ShareTexts يعمل على حاسوب محمول وآيفون — الأجهزة متصلة وعمليات النقل جارية',
   'home.retry': 'إعادة المحاولة',

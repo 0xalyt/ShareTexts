@@ -161,6 +161,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.trust.pq.caption": "我的裝置配對時使用混合金鑰封裝。",
   "home.trust.zk.caption": "僅限我的裝置：伺服器沒有內容金鑰。",
   "home.roomsMade": "個房間已建立",
+  "home.sharingNow": "目前 {n} 人正在共享",
   "home.activity.title": "房間使用情況",
   "home.three.heading": "用一組代碼連接你的裝置。",
   "home.later.heading": "內容，稍後再取。",

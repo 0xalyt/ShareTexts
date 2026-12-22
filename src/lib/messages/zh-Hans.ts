@@ -260,6 +260,7 @@ const zh: Dict = {
   'intent.asText': '改为作为文本发送',
   'home.journey': '打开 · 连接 · 发送',
   "home.roomsMade": "个房间已创建",
+  'home.sharingNow': '当前 {n} 人正在共享',
   'home.live': '实时',
   'home.heroAlt': 'ShareTexts 在笔记本电脑和 iPhone 上运行——设备已连接，正在传输',
   'home.retry': '重试',

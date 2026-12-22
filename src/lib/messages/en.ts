@@ -236,6 +236,7 @@ const en = {
   'intent.asText': 'Send as text instead',
   'home.journey': 'Open · Connect · Send',
   "home.roomsMade": "rooms created",
+  "home.sharingNow": "{n} sharing right now",
   'home.live': 'Live',
   'home.heroAlt': 'ShareTexts running on a laptop and iPhone, devices connected and transferring',
   'home.retry': 'Try again',

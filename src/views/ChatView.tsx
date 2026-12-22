@@ -1477,7 +1477,19 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </div>;
                 })}
               </div>
-              {pairingSeedFor(session) && <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-4" />}
+              {/* The invite is the sheet's reason to exist beyond status:
+                  an unlabelled QR read as decoration. Naming it "Add a
+                  device" is what makes a 2-device room's sheet offer the
+                  third seat the owner asked for — the DeviceTabs "+" only
+                  renders with 2+ other devices, so this label carries the
+                  whole discoverability weight. */}
+              {pairingSeedFor(session) && (
+                <section className="mt-4" data-testid="details-add-device">
+                  <h3 className="text-[13px] font-semibold text-apple-ink dark:text-white">{t('tabs.add')}</h3>
+                  <p className="mt-0.5 text-[12px] leading-snug text-apple-ink-muted dark:text-white/65">{t('tabs.invite')}</p>
+                  <PairingMini secret={pairingSeedFor(session)!} createdAt={session.createdAt} className="mt-3" />
+                </section>
+              )}
               <StayConnectedToggle className="mt-3" />
               <RoomRail className="mt-4 border-t border-apple-divider/60 pt-4 lg:hidden" />
               <div className="mt-3 text-[13px] text-apple-ink-muted dark:text-white/60 leading-relaxed">
