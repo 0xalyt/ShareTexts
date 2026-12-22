@@ -1148,7 +1148,7 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
   const sendingRef = useRef(false);
   const handleSend = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (sendingRef.current || !draftReady) return;
+    if (sendingRef.current || !draftReady || session.contentKeyPending) return;
     if (!inputText.trim() && attachments.length === 0) return;
     if (inputOverTextBudget) {
       // One message, one budget, everywhere. The wire, the outbox and history
@@ -2060,13 +2060,23 @@ export function ChatView({ panelMode, intakeError }: { panelMode?: 'embedded' | 
                 </button>
               </div>
             ) : null}
+            {session.contentKeyPending && (
+              <div
+                role="status"
+                data-testid="room-key-pending"
+                className="mx-4 mb-2 rounded-[14px] border border-black/[0.08] bg-black/[0.03] px-3.5 py-2.5 text-left dark:border-white/10 dark:bg-white/[0.05]"
+              >
+                <p className="text-[14px] font-medium text-apple-ink dark:text-white">{t('room.waitingForKey.title')}</p>
+                <p className="mt-0.5 text-[12px] leading-relaxed text-pretty text-apple-ink-muted dark:text-white/65">{t('room.waitingForKey.body')}</p>
+              </div>
+            )}
             <MessageComposer
               inputRef={textareaRef}
               input={{
                 'data-testid': 'composer',
                 value: inputText,
                 // Match native editability to the asynchronous draft gate.
-                disabled: !draftReady,
+                disabled: !draftReady || Boolean(session.contentKeyPending),
                 onChange: (e) => {
                   const value = e.target.value;
                   setComposerTouched(true);

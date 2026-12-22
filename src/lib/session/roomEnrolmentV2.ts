@@ -100,6 +100,7 @@ interface EnrolmentAckShape {
   contentSecret?: string;
   pairingSecret?: string;
   myParticipantId?: string;
+  roster?: { participants?: Array<{ id?: string }> };
   /** v2 public-key roster (public halves only — worker/src/room.ts
    *  credentialAck). Feeds the key-wrap verification roster: a joiner
    *  verifies the wrap signer against exactly these keys. */
@@ -120,6 +121,9 @@ export interface FinalizedEnrolment {
   /** v2 only: the enrolment ticket for the share-link fragment. Creator
    *  create-flow only; joiners never re-share. */
   linkSecret?: string;
+  /** Phase B slice B4: true when no online member delivered the wrapped key
+   *  yet; the room seats in an honest waiting state until a member arrives. */
+  contentKeyPending?: boolean;
 }
 
 /** Interpret a create ack and persist the v2 credentials it establishes.
@@ -202,14 +206,20 @@ async function finalizeV2Join(
         createdAt: Date.now(),
       }),
     ]);
-    const deadline = Date.now() + keyWaitBudgetMs;
+    const hasOtherOnline = Array.isArray(ack.roster?.participants)
+      && ack.roster.participants.some((p) => p?.id && p.id !== ack.myParticipantId);
+    const fastWaitMs = hasOtherOnline ? Math.min(keyWaitBudgetMs, 2500) : 0;
+    const deadline = Date.now() + fastWaitMs;
     let contentSecret = '';
-    while (Date.now() < deadline) {
+    for (;;) {
       const creds = await loadRoomCredentialsV2(roomId).catch(() => null);
       if (creds?.contentSecret) { contentSecret = creds.contentSecret; break; }
-      await new Promise(r => setTimeout(r, 250));
+      if (Date.now() >= deadline) break;
+      await new Promise(r => setTimeout(r, 100));
     }
-    if (!contentSecret) return null;
+    if (!contentSecret) {
+      return { aesSecret: '', pairingSeed: null, credentialVersion: 2, linkSecret: linkSecretUsed, contentKeyPending: true };
+    }
     return { aesSecret: contentSecret, pairingSeed: null, credentialVersion: 2, linkSecret: linkSecretUsed };
   }
   if (typeof ack.secret === 'string') {

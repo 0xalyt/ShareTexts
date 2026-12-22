@@ -15,7 +15,7 @@
   ],
   "counts": {
     "files": 170,
-    "exports": 285,
+    "exports": 283,
     "types": 45,
     "duplicates": 36
   },
@@ -533,9 +533,7 @@
       "src/lib/hop/hop.ts": [
         "clearStoredJoining",
         "enableHopPush",
-        "hopPresence",
-        "refreshDevices",
-        "removeLinkedDevice"
+        "hopPresence"
       ],
       "src/lib/i18n.tsx": [
         "deviceLang",

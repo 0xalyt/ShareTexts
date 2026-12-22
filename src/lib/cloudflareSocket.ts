@@ -331,8 +331,13 @@ export class CloudflareSocket implements SignalingSocket {
         if (this.confirmedRoom === this.currentRoom && this.lastSecret && this.currentRoom) {
           this.sendJson(ws, 'resume_room', { roomId: this.currentRoom, secret: this.lastSecret, pid: this.lastParticipantId, reconnect: true });
         } else if (this.confirmedRoom === this.currentRoom && !this.lastSecret && this.currentRoom && this.resumePayloadProvider) {
-          void this.resumePayloadProvider(this.currentRoom).then(payload => {
-            if (payload && ws.readyState === WebSocket.OPEN) this.sendJson(ws, 'resume_room', payload);
+          const rid = this.currentRoom;
+          void this.resumePayloadProvider(rid).then(payload => {
+            if (payload && ws.readyState === WebSocket.OPEN) {
+              this.emit('resume_room', payload, (r?: { success?: boolean; roster?: unknown }) => {
+                if (r?.success && r.roster) this.emitLocal('room_resumed', { roomId: rid, roster: r.roster });
+              });
+            }
           }).catch(() => { /* the session-level reseat cadence is the backstop */ });
         }
         resolve(ws);

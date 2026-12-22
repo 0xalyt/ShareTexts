@@ -82,6 +82,7 @@
         "scripts/verify-worker.mjs",
         "scripts/verify-keywrap-v2.mjs",
         "scripts/verify-v2-keywrap.mjs",
+        "scripts/verify-v2-memberless-wait.mjs",
         "scripts/verify-relay-blindness.mjs",
         "scripts/bench-core-loop.mjs",
         "scripts/xtable.mjs",

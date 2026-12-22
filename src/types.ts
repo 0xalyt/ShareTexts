@@ -176,6 +176,10 @@ export interface SessionState {
   /** Room credential version per docs/paul-room-v2.md. Undefined/1 = legacy
    *  single-secret rooms; 2 = scoped-secret enrolment. */
   credentialVersion?: 1 | 2;
+  /** Phase B slice B4: joiner enrolled in a v2 room with no online member yet.
+   *  The room stays open in an honest waiting state until a keyed member returns
+   *  and delivers the wrapped content key. */
+  contentKeyPending?: boolean;
   /** v2 share-link enrolment ticket — carried in the URL fragment, never
    *  sent to the server outside the one-time enrolment. Present so the share
    *  sheet can rebuild the full link; absent for v1 rooms. */
