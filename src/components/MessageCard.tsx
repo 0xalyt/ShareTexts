@@ -1001,7 +1001,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({ msg, isLatest = false,
                     data-testid="text-copy-confirm"
                     aria-hidden="true"
                     className={cn(
-                      "pointer-events-none absolute -top-7 right-0 whitespace-nowrap rounded-full bg-apple-ink px-2 py-0.5 text-[11px] font-medium text-white shadow-sm transition-motion dark:bg-white dark:text-apple-ink",
+                      "pointer-events-none absolute -top-7 right-0 whitespace-nowrap rounded-full bg-apple-ink px-2 py-0.5 text-[11px] font-medium text-white shadow-sm transition-motion dark:bg-white dark:text-night-900",
                       copied ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1"
                     )}
                   >{t('action.copied')}</span>

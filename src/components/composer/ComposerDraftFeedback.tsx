@@ -48,7 +48,7 @@ export function ComposerDraftFeedback({
             type="button"
             data-testid="composer-send-as-file"
             onClick={convert}
-            className="shrink-0 min-h-[36px] px-3 rounded-full bg-apple-ink text-white text-[13px] font-semibold transition-transform duration-150 active:scale-[0.97] dark:bg-white dark:text-apple-ink"
+            className="shrink-0 min-h-[36px] px-3 rounded-full bg-apple-ink text-white text-[13px] font-semibold transition-transform duration-150 active:scale-[0.97] dark:bg-white dark:text-night-900"
           >
             {t('composer.sendAsFile')}
           </button>
