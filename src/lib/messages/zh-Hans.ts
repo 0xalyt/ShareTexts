@@ -100,7 +100,7 @@ const zh: Dict = {
   'film.to': "到另一个屏幕。",
   'film.title': "ShareTexts 产品短片",
   'film.label': "为分享而生。",
-  'film.summary': "ShareTexts 通过六位代码或轻点 Nearby 配对，再将链接、PDF 与 ZIP 文件包以及正在播放的视频直接传到笔记本电脑上。",
+  'film.summary': "ShareTexts 通过六位代码或轻点 Nearby 配对，再将链接、PDF 和 4K 照片直接传到笔记本电脑上。",
   'film.play': "播放短片",
   'film.pause': "暂停短片",
   'film.watch': "观看短片",

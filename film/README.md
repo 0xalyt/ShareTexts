@@ -1,5 +1,17 @@
 # ShareTexts product film
 
+## V13 Dimensional Grokbot-bar Remotion launch film
+
+The landing hero plays a 12-second, 60 fps, 120 BPM code-rendered Remotion launch film (`sharetexts-landing-v13-{light,dark}` at 1440×810 desktop and `-mobile` 960×720 4:3 phone cuts) built in Allo and the ShareTexts design system:
+
+- **0.0–2.5 s (f0–150 · 3D Smartphone & Nearby Connect):** Opens on a sculpted 3D smartphone tilted in perspective with machined hardware buttons, diagonal glass sheen, live `482 916` pairing code + validity bar + `Copy code / Show QR / Share link` pills, and two live Nearby device cards (`iPad Air` and `MacBook Pro`). A precision pointer glides dead-center onto `Connect` (`f110`), triggering `✓ Connected` and the D minor beat drop at `f120`.
+- **2.5–5.5 s (f150–330 · 3D Cross-Device Physical Handoff):** Sweeps into a dimensional `Pixel 9 Pro` → `MacBook Pro` transfer stage where original editorial 4K artwork (`studio-keynote.png`) lifts off the phone with floating Z-depth shadow and lands on the laptop, overlapping with `launch-deck.pdf` in flight while `196 MB/s · Direct` lights up.
+- **5.5–8.5 s (f330–510 · Macro Room Arrival & Save):** Pushes into the full-frame connected `MacBook Pro ⇄ Pixel 9 Pro` room with individual ShareTexts components (not chat bubbles): a link component (`Final launch build` · `✓ Copied`), a document component (`launch-deck.pdf` · pointer hits `Download` → `✓ Saved`, with frame `420` serving as the crisp light/dark WebP poster), and an editorial zero-compression image component (`studio-keynote.png`).
+- **8.5–10.33 s (f510–620 · Editorial Kinetic Type):** High-contrast Allo statement (`Open. Connect.` / `Send anything.`) with `Phone · Laptop · Tablet · Any browser` settling cleanly underneath.
+- **10.33–12.0 s (f620–720 · Brand Lockup):** ShareTexts icon + Allo wordmark lockup and `sharetexts.online` pill typing in smoothly.
+
+All four cuts carry an original D minor, 120 BPM 48 kHz stereo AAC soundtrack synced to the frame grid (-14.1 LUFS integrated, -2.4 dBFS muxed peak, <= -2.9 dBTP source WAV peaks, kick onsets within 4 ms of grid) while staying well under the 3 MB MP4 and 80 KB WebP poster budgets (1.50–1.73 MB per MP4, 20.2–23.5 KB per WebP poster). Zero stock nature footage, zero generic vector slop, zero Apple artwork, and zero AirDrop wording.
+
 ## V12 Grokbot-bar Remotion launch film
 
 The landing hero plays a 12-second, 60 fps, 120 BPM code-rendered Remotion launch film (`sharetexts-landing-v12-{light,dark}` at 1440×810 desktop and `-mobile` 960×720 4:3 phone cuts) built in Allo and the ShareTexts design system:
