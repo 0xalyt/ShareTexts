@@ -199,3 +199,35 @@ gesture is changing (here: height). Added as a code comment at the branch.
 For gesture verification: measure the style the physics actually writes
 (inline maxHeight, computed transform), not just layout boxes, before
 concluding a gesture is dead.
+
+## Dark mode: three controls rendered light-on-light (2026-12-22)
+
+**Mistake**: `contrast-audit.mjs` measured the nearby-suggestion "Connect"
+button at 1.21:1 in dark — `dark:bg-azure-400` (peach #ffc591) paired with
+`dark:text-apple-ink`, but `--color-apple-ink` flips to #e4e4e4 in dark, so
+the label was near-white on peach. The same inverted-ink bug shipped twice
+more as `dark:bg-white dark:text-apple-ink` (composer send-as-file pill,
+copy-confirm chip) — white ground, near-white ink. The codebase already had
+the correct token (`dark:text-night-900`, used in ~12 places); these three
+call sites hand-rolled the pair and picked the theme-adaptive ink instead
+of the fixed dark one.
+**Mechanical prevention**: rule — on a `dark:bg-*` that resolves LIGHT
+(white, azure-400, parchment), the text token must be a FIXED dark value
+(`night-900`, `#202123`), never `apple-ink`/`apple-ink-muted` which flip
+with the theme. `scripts/contrast-audit.mjs` is the permanent gate; it now
+covers the landing in both schemes.
+
+## verify-basics raced the lazy below-fold chunk (2026-12-22)
+
+**Mistake**: the gate waited for `h1` + a fixed 600 ms, then measured
+`main section`. LandingBelowFold is a React.lazy chunk mounted on the first
+rAF after boot; on a cold vite dev server its first transform takes seconds
+on Windows, so the gate measured "0 sections, h2 -Infinitypx" on a healthy
+page and failed the push. Same class as overlay-machine flaking once — both
+were environment-timing, not product bugs.
+**Mechanical prevention**: rule — a gate must waitFor the element it
+measures (with a real timeout), never a fixed sleep shorter than a cold
+transform. verify-basics now waits for `main section` (30 s) before the
+600 ms settle. Perf-threshold gates (relay-throughput) remain load-flaky by
+nature — measured 3.8 then 7.9 MB/s on identical code; treat a lone margin
+miss as noise and re-run before believing it.
