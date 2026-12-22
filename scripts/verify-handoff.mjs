@@ -360,41 +360,41 @@ try {
   const shortLayout = await shortPage.evaluate(() => {
     const send = document.querySelector('[data-testid="home-send"]').getBoundingClientRect();
     const demo = document.querySelector('[data-testid="hero-demo"] .hero-film-picture').getBoundingClientRect();
-    const shortcut = document.querySelector('[data-testid="intent-input"]').getBoundingClientRect();
+    const tools = document.querySelector('[data-testid="home-tools"]').getBoundingClientRect();
     const heading = document.querySelector('.landing-heading').getBoundingClientRect();
-    return heading.bottom <= send.top && send.bottom <= demo.top && demo.bottom <= shortcut.top && send.top >= 0 && send.bottom <= innerHeight &&
+    return heading.bottom <= send.top && send.bottom <= tools.top && tools.bottom <= demo.top && send.top >= 0 && send.bottom <= innerHeight &&
       demo.left >= 0 && demo.right <= innerWidth && Math.abs(demo.width / demo.height - 16 / 9) < .02;
   });
   check('short laptop keeps actions in reach and the full-width film after the heading/actions', shortLayout);
   await shortPage.screenshot({ path: 'audit/tmp/landing-1024-700.png' });
   await laptop.close();
 
-  // A command's painted label must agree with its accessible name on the
-  // first frame after typing, not disappear through an exit/enter sequence.
+  // The obsolete command field was replaced by Send/Receive and HomeTools.
+  // Keep paint/contrast coverage on the actual actions, plus keyboard access
+  // to the replacement disclosure, rather than querying removed controls.
   for (const theme of ['light', 'dark']) {
     const typing = await diagnostics.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: theme, reducedMotion: 'no-preference' });
     await typing.addInitScript(value => localStorage.setItem('sharetext.theme', value), theme);
     const entry = await typing.newPage();
     await gotoPage(entry, BASE, { waitUntil: 'domcontentloaded' });
-    await entry.getByTestId('intent-input').waitFor();
+    await entry.getByTestId('home-tools-toggle').waitFor();
     await entry.waitForFunction(() => document.fonts.status === 'loaded', null, { timeout: 10000 });
-    const input = entry.getByTestId('intent-input');
-    const button = entry.getByTestId('intent-submit');
     check(`${theme}: browser repeats cover the entire desktop lane at the loop boundary`, await entry.locator('.landing-browser-marquee').evaluate(lane => {
       const track = lane.firstElementChild;
       const cycle = track.firstElementChild.getBoundingClientRect().width;
       return cycle > 0 && track.getBoundingClientRect().width - cycle >= lane.getBoundingClientRect().width;
     }));
-    for (const [value, label] of [['', 'Create room'], ['A note', 'Send this'], ['482716', 'Join room'], ['', 'Create room'], ['482', 'Send this'], ['482716', 'Join room'], ['', 'Create room']]) {
-      await input.fill(value);
+    for (const [id, label] of [['home-send', 'Send'], ['home-receive', 'Receive']]) {
+      const button = entry.getByRole('button', { name: label, exact: true });
+      check(`${theme}: ${label} retains its accessible action name`, await button.getAttribute('data-testid') === id);
       for (const hover of [false, true]) {
         if (hover) await button.hover();
         else await entry.mouse.move(0, 0);
         const readable = await button.evaluate(async (el, expected) => {
           // Decorative font symbols are spans too. Measure the action label,
           // not the mobile-only, aria-hidden glyph that precedes it.
-          const text = el.querySelector('[data-intent-label]');
-          if (!text || text.textContent.trim() !== expected || el.getAttribute('aria-label') !== expected) return false;
+          const text = [...el.querySelectorAll('span')].find(span => span.textContent.trim() === expected && !span.closest('[aria-hidden="true"]'));
+          if (!text) return false;
           const canvas = document.createElement('canvas');
           canvas.width = canvas.height = 1;
           const paint = canvas.getContext('2d', { willReadFrequently: true });
@@ -421,10 +421,16 @@ try {
           }
           return true;
         }, label);
-        if (readable !== true) console.error('Command paint failure:', readable);
-        check(`${theme}/${hover ? 'hover' : 'rest'}: command label "${label}" stays painted, unclipped and ≥4.5:1`, readable === true);
+        if (readable !== true) console.error('Action paint failure:', readable);
+        check(`${theme}/${hover ? 'hover' : 'rest'}: action label "${label}" stays painted, unclipped and ≥4.5:1`, readable === true);
       }
     }
+    await entry.getByTestId('home-tools-toggle').focus();
+    await entry.keyboard.press('Enter');
+    await entry.getByTestId('home-tools-rows').waitFor({ state: 'visible' });
+    await entry.keyboard.press('Space');
+    await entry.getByTestId('home-tools-rows').waitFor({ state: 'hidden' });
+    check(`${theme}: replacement tools open and close from the keyboard`, await entry.getByTestId('home-tools-toggle').getAttribute('aria-expanded') === 'false');
     await typing.close();
   }
 
