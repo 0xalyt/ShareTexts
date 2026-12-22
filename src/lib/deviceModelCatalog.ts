@@ -51,11 +51,16 @@ export const MODEL_CODE_MAP: Record<string, string> = {
   'PIXEL 7A': 'Pixel 7a',
   'PIXEL 7': 'Pixel 7',
   'PIXEL 6A': 'Pixel 6a',
-  // OnePlus / Nothing / Motorola
+  // OnePlus / Nothing / Motorola / Realme
   'CPH2581': 'OnePlus 12',
   'CPH2609': 'OnePlus 12R',
   'CPH2653': 'OnePlus 13',
   'CPH2449': 'OnePlus 11',
+  'CPH2487': 'OnePlus 11R',
+  'NE2211': 'OnePlus 10 Pro',
+  'A063': 'Nothing Phone (1)',
   'A065': 'Nothing Phone (2)',
   'A142': 'Nothing Phone (2a)',
+  'RMX3840': 'Realme 12 Pro+',
+  'XT2403-1': 'Motorola Edge 50 Pro',
 };

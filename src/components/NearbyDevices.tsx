@@ -945,13 +945,14 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   );
 
   const deviceGrid = shownDevices.length > 0 && (
-    <section data-testid="nearby-devices" aria-label={t('nearby.sectionTitle')} className="w-full">
-      <div className="flex flex-col gap-2 pb-2">
+    <section data-testid="nearby-devices" aria-label={t('nearby.sectionTitle')} className="mt-2 w-full">
+      <div className={cn('grid gap-2.5 pb-2', shownDevices.length >= 2 ? 'grid-cols-2' : 'grid-cols-1')}>
         {shownDevices.map(device => <NearbyDeviceCard key={device.id} device={device}
           trusted={device.trusted === true} busy={busyId === device.id}
           disabled={phase.kind !== 'idle' && phase.kind !== 'error'}
           error={phase.kind === 'error' && failedDevice?.id === device.id ? phase.text : undefined}
           available={devices.some(d => d.id === device.id)}
+          compact={shownDevices.length >= 2}
           onConnect={() => { void handleInvite(device); }}
           onCancel={() => cancelOutgoingInvite(device)}
           onUseCode={() => {

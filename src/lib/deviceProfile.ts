@@ -154,18 +154,26 @@ export function detectBrowserFromSignals(
   if (brands && brands.length > 0) {
     const names = brands.map(b => b.brand.toLowerCase());
     if (names.some(n => n.includes('brave'))) return 'Brave';
+    if (names.some(n => n.includes('dia'))) return 'Dia';
     if (names.some(n => n.includes('vivaldi'))) return 'Vivaldi';
     if (names.some(n => n.includes('opera gx'))) return 'Opera GX';
     if (names.some(n => n.includes('opera'))) return 'Opera';
     if (names.some(n => n.includes('edge'))) return 'Edge';
     if (names.some(n => n.includes('samsung'))) return 'Samsung Internet';
+    if (names.some(n => n.includes('duckduckgo'))) return 'DuckDuckGo';
   }
   if (/Brave/i.test(ua)) return 'Brave';
+  if (/Dia\//i.test(ua)) return 'Dia';
   if (/Vivaldi\//i.test(ua)) return 'Vivaldi';
   if (/OPX\//i.test(ua)) return 'Opera GX';
   if (/OPR\/|Opera/i.test(ua)) return 'Opera';
   if (/Edg\/|EdgA\/|EdgiOS\//i.test(ua)) return 'Edge';
   if (/SamsungBrowser\//i.test(ua)) return 'Samsung Internet';
+  if (/DuckDuckGo\//i.test(ua)) return 'DuckDuckGo';
+  if (/Orion\//i.test(ua)) return 'Orion';
+  if (/Floorp\//i.test(ua)) return 'Floorp';
+  if (/LibreWolf\//i.test(ua)) return 'LibreWolf';
+  if (/Zen\//i.test(ua)) return 'Zen Browser';
   if (/Firefox\/|FxiOS\//i.test(ua)) return 'Firefox';
   if (/CriOS\//i.test(ua)) return 'Chrome';
   if (/Chrome\//i.test(ua)) return 'Chrome';
