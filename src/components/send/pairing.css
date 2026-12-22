@@ -154,3 +154,52 @@
    the composition must fit whole because a scan you have to scroll to frame
    is a scan that fails — and an overflowing centred grid bleeds out of its
    shell in both directions, overlapping whatever sits above it. */
+
+/* ── Receive gets the same wide composition Send already has. A 480px strip
+   floating in a 1440px viewport was the "blundered" desktop look: the
+   explanation takes the left column, the code instrument the right, the
+   scan path sits under the explanation where a second choice belongs, and
+   the specialist bridge disclosure closes full-width below both. Narrow
+   screens keep the single column untouched — the wrappers are plain divs. */
+@media (min-width: 1024px) {
+  [data-testid='receive-screen'].st-task { max-width: 920px; }
+  [data-testid='receive-screen'] .st-pairing-content {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    column-gap: 64px;
+    align-content: safe center;
+    padding-top: 0;
+  }
+  [data-testid='receive-screen'] .receive-lead {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: center;
+    min-width: 0;
+  }
+  [data-testid='receive-screen'] .receive-cells {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    min-width: 0;
+  }
+  [data-testid='receive-screen'] .receive-actions {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: start;
+    min-width: 0;
+  }
+  [data-testid='receive-screen'] [data-testid='receive-scan'] {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+    margin-top: 0;
+    max-width: 340px;
+  }
+  [data-testid='receive-screen'] .receive-more { grid-column: 1 / -1; }
+  /* The instrument earns the column it sits in: phone-sized cells in a
+     desktop column read as an afterthought, so the cells and digits step
+     up one size on wide screens only. */
+  [data-testid='receive-screen'] [data-slot='otp-input-cell'] { max-width: 56px; }
+  [data-testid='receive-screen'] [data-slot='otp-input-slot'] { height: 64px; font-size: 28px; }
+  [data-testid='receive-screen'] [data-slot='otp-input-char'] { font-size: 28px; }
+}

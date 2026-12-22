@@ -37,6 +37,11 @@ const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 await page.goto(BASE, { waitUntil: 'domcontentloaded' });
 await page.locator('h1').first().waitFor({ timeout: 20000 });
+// The below-fold sections live in a lazy chunk that mounts on the first
+// animation frame after boot. On a cold dev server (fresh vite, first
+// transform of the chunk) that can take several seconds — measuring at a
+// fixed 600 ms raced it and reported "0 sections" on a healthy page.
+await page.locator('main section').first().waitFor({ timeout: 30000 }).catch(() => {});
 await page.waitForTimeout(600);
 
 const facts = await page.evaluate(() => {

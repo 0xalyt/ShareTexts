@@ -125,15 +125,17 @@ export function ReceiveScreen({
       data-testid="receive-screen"
     >
       <div className="st-pairing-content min-h-0 flex-1 overflow-y-auto overscroll-contain room-scroll">
-        <h1 className="text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [text-wrap:balance] [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
-          {t('receive.titleShort')}
-        </h1>
-        <p className="st-task-intro">
-          {t('receive.subtitle')}
-        </p>
+        <div className="receive-lead">
+          <h1 className="text-[34px] font-medium leading-[1.14] tracking-[-0.02em] text-apple-ink dark:text-white [text-wrap:balance] [@media(max-height:520px)]:text-[22px] [@media(max-height:520px)]:leading-none">
+            {t('receive.titleShort')}
+          </h1>
+          <p className="st-task-intro">
+            {t('receive.subtitle')}
+          </p>
+        </div>
 
         {/* The cells sit on the canvas by themselves — no card around them. */}
-        <div className="mt-6 [@media(max-height:520px)]:mt-3" ref={fieldRef} onKeyDown={event => {
+        <div className="receive-cells mt-6 [@media(max-height:520px)]:mt-3" ref={fieldRef} onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); submit(); }
         }}>
           {/* A label that is always on screen. Six empty cells say "type" but
@@ -215,6 +217,7 @@ export function ReceiveScreen({
         {/* One action, visible from the start, disabled until the code is
             whole — the field's own auto-submit is the fast path, this is the
             explicable one. While joining, the label stays in place. */}
+        <div className="receive-actions">
         {full || error?.kind === 'offline' ? <button
           type="button"
           onClick={submit}
@@ -262,6 +265,7 @@ export function ReceiveScreen({
             {joinSlow === 2 ? t('connect.stuckLong') : t('connect.stuck')}
           </p>
         )}
+        </div>
 
         <button
           type="button"
@@ -278,7 +282,7 @@ export function ReceiveScreen({
             row that names what it opens — instead of four hundred pixels of
             checklist pushing the Join button off the bottom of the phone.
             Nobody scrolls to receive a text. */}
-        <div className="mt-5 border-t border-apple-divider/70 pt-1 dark:border-white/[0.08]">
+        <div className="receive-more mt-5 border-t border-apple-divider/70 pt-1 dark:border-white/[0.08]">
           <InlineDisclosure label={t('quickshare.title')} testId="receive-quickshare-disclosure">
             <div className="pt-2">
               <QuickShareBridgeCard headingLevel={2} />
