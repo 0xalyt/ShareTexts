@@ -3,6 +3,7 @@ import { encryptText, decryptText, generateKey, decryptBinaryChunk } from './cry
 import { uuidToBytes, bytesToUuid } from './binaryUtils';
 import { createTransferChunkEncryptor, type TransferChunkEncryptor } from './transferChunkCrypto';
 import { diag } from './diag';
+import { closeOpfsReceiveExact } from './opfsFinalize';
 import { logDebug, logError } from './logRedaction';
 import { beginTransferRecord, finishTransferRecord, recordTransferProgress, setCurrentTransport } from './transferMetrics';
 import { productEvent } from './telemetry';
@@ -149,6 +150,8 @@ interface OpfsSink {
    *  NOT persisted through it; underclaiming is safe, overclaiming is not. */
   persistProgress: boolean;
   flush?: () => Promise<void>;
+  /** Sync path only: the stream fallback's flush() would copy the whole file. */
+  finalFlush?: () => Promise<void>;
   /** Set after the terminal close; retransmitted late chunks must not write. */
   closed: boolean;
   /** Completion is triggered by the unique successful-write count exactly once. */
@@ -205,6 +208,7 @@ async function openOpfsSink(transferId: string, totalChunks: number, restored?: 
       highWater: restored?.fileSize ?? 0,
       persistProgress: true,
       flush: () => sync.flush(),
+      finalFlush: () => sync.flush(),
       closed: false,
       completeQueued: false,
     };
@@ -2152,18 +2156,7 @@ export class PeerManager {
         if (transfer.received !== transfer.total) return;
         // The count only reaches total after every unique write has been
         // acknowledged, so there is no still-queued chunk behind this close.
-        let file: File | null = null;
-        let lastError: unknown = null;
-        for (let attempt = 0; attempt < 2 && !file; attempt++) {
-          try {
-            if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 800));
-            await opfs.writable.close();
-            file = await opfs.handle.getFile();
-          } catch (e) {
-            lastError = e;
-          }
-        }
-        if (!file) throw lastError instanceof Error ? lastError : new Error('OPFS finalization failed');
+        const file = await closeOpfsReceiveExact(opfs, transferId.slice(0, 8));
         opfs.closed = true;
         transfer.opfsPersistGeneration++;
         transfer.opfsPersistDirty = false;
@@ -2369,6 +2362,8 @@ export class PeerManager {
           // instead of permanently stalling the receive.
           if (opfs.bitmap[sequence] === 2) opfs.bitmap[sequence] = 0;
           logError('Failed to write binary chunk to OPFS', e);
+          // A full disk never heals by retransmitting: stop both sides now.
+          if ((e as Error)?.name === 'QuotaExceededError' && partialReceives.get(transferId) === transfer) { this.cancelTransfer(transferId); this.onCancel?.(transferId, 'no-space'); }
         }
         return;
       }

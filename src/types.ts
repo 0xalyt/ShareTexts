@@ -86,7 +86,7 @@ export interface Attachment {
    *  'offer-expired' = the receiver's visible consent lease ended without an
    *  answer — neither person actively cancelled the file.
    *  'offer-declined' = the receiver actively declined consent. */
-  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable' | 'resend-unreachable' | 'resend-no-answer' | 'offer-expired' | 'offer-declined';
+  note?: 'resend-unavailable' | 'checksum-mismatch' | 'source-unavailable' | 'resend-unreachable' | 'resend-no-answer' | 'offer-expired' | 'offer-declined' | 'no-space';
   /** Local truth behind an otherwise ambiguous 'waiting' state. Undefined
    *  means the transport cannot yet prove which boundary comes first. */
   waitingReason?: 'answer' | 'queue';

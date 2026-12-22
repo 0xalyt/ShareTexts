@@ -538,6 +538,7 @@ const hi: Dict = {
   'status.offerExpired.sender': 'कोई जवाब नहीं',
   'status.offerExpired.receiver': 'ऑफ़र समाप्त हुआ',
   'status.offerDeclined': 'अस्वीकृत',
+  'status.noSpace': 'इस डिवाइस में पर्याप्त जगह नहीं है',
   'status.paused': 'रुका हुआ',
   'status.waiting': 'प्रतीक्षा में…',
   'status.waiting.answer.sender': '{name} की स्वीकृति की प्रतीक्षा…',

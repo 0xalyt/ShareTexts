@@ -538,6 +538,7 @@ const fr: Dict = {
   'status.offerExpired.sender': 'Pas de réponse',
   'status.offerExpired.receiver': 'Offre expirée',
   'status.offerDeclined': 'Refusé',
+  'status.noSpace': 'Pas assez d’espace sur cet appareil',
   'status.paused': 'En pause',
 
   'status.waiting': 'En attente…',

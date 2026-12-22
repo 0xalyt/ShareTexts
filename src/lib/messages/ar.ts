@@ -538,6 +538,7 @@ const ar: Dict = {
   'status.offerExpired.sender': 'لا رد',
   'status.offerExpired.receiver': 'انتهت صلاحية العرض',
   'status.offerDeclined': 'مرفوض',
+  'status.noSpace': 'لا توجد مساحة كافية على هذا الجهاز',
   'status.paused': 'متوقف مؤقتًا',
   'status.waiting': 'في الانتظار…',
   'status.waiting.answer.sender': 'بانتظار قبول {name}…',

@@ -456,6 +456,7 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   'action.retrieve': '取回',
   'status.requesting': '正在請求…',
   'status.notOnDevice': '不在此裝置上',
+  'status.noSpace': '這台裝置的空間不足',
   'status.failed.noAnswer': '另一台裝置沒有回應。請重試。',
   'status.failed.unreachable': '無法連線到另一台裝置。請重試。',
   'sync.syncing': '正在同步歷史記錄…',
