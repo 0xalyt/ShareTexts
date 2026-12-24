@@ -322,7 +322,7 @@ html[st-theme-vt]:has(.landing-header) {
   align-items: center;
   justify-content: center;
   gap: 12px 14px;
-  padding: 8px 18px;
+  padding: 8px 18px 8px 10px;
   border: 1px solid var(--color-apple-divider);
   border-radius: 999px;
   background: var(--color-apple-parchment);
@@ -330,6 +330,60 @@ html[st-theme-vt]:has(.landing-header) {
 }
 .dark .landing-activity-cluster {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .05), 0 8px 20px -14px rgb(0 0 0 / .55);
+}
+.landing-avatar-stack {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.landing-avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 2px solid var(--color-apple-parchment);
+  box-shadow:
+    inset 0 1.5px 1.5px rgb(255 255 255 / .68),
+    inset 0 -2px 4px rgb(0 0 0 / .16),
+    0 2px 6px -2px rgb(0 0 0 / .22);
+  user-select: none;
+  flex-shrink: 0;
+}
+.landing-avatar + .landing-avatar { margin-inline-start: -10px; }
+.landing-avatar-amber {
+  background: radial-gradient(110% 100% at 32% 18%, #fde390 0%, #f5be4f 58%, #dfa02c 100%);
+  color: #5b3b06;
+}
+.landing-avatar-sky {
+  background: radial-gradient(110% 100% at 32% 18%, #a9d3ff 0%, #6ea8f7 58%, #4c86e0 100%);
+  color: #163b73;
+}
+.landing-avatar-violet {
+  background: radial-gradient(110% 100% at 32% 18%, #cbb7ff 0%, #9b7ef5 58%, #7a58e0 100%);
+  color: #351d73;
+}
+.landing-avatar-rose {
+  background: radial-gradient(110% 100% at 32% 18%, #f8b4cc 0%, #e17ea1 58%, #c75c83 100%);
+  color: #5e1934;
+}
+.landing-avatar-coral {
+  background: radial-gradient(110% 100% at 32% 18%, #f8b8ae 0%, #e48477 58%, #cb6356 100%);
+  color: #5d1f18;
+}
+.landing-avatar-initials {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -.02em;
+}
+.landing-avatar-glyph {
+  width: 24px;
+  height: 24px;
+  transform: translateY(2px);
 }
 .landing-activity p {
   display: inline-flex;
@@ -349,37 +403,16 @@ html[st-theme-vt]:has(.landing-header) {
   color: var(--color-apple-ink);
   overflow-wrap: anywhere;
 }
-.landing-activity-live {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-inline-start: 10px;
-  padding-inline-start: 10px;
-  border-inline-start: 1px solid var(--color-apple-divider);
-  color: var(--color-status-success, #248a3d);
-  font-weight: 600;
-}
-.landing-activity-live i {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: currentColor;
-  animation: landing-live-pulse 2.4s ease-in-out infinite;
-}
-@keyframes landing-live-pulse {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: .45; transform: scale(.82); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .landing-activity-live i { animation: none; }
-}
-.landing-activity p > span {
+.landing-activity span:not(.landing-avatar):not(.landing-avatar-initials) {
   color: var(--color-apple-ink-muted);
   font-size: 14px;
   font-weight: 500;
 }
 @media (max-width: 479px) {
   .landing-activity-cluster { padding: 8px 14px; border-radius: 20px; }
+  .landing-avatar { width: 30px; height: 30px; }
+  .landing-avatar + .landing-avatar { margin-inline-start: -8px; }
+  .landing-avatar-glyph { width: 21px; height: 21px; }
   .landing-activity strong { font-size: 18px; }
 }
 

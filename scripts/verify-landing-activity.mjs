@@ -61,38 +61,4 @@ export async function verifyLandingActivity(browser, base) {
       await context.close();
     }
   }
-
-  // The live-sharing figure rides the same boot probe: real users count only,
-  // never an invented crowd — and it stays silent when the probe has none.
-  for (const [name, users, expectLive] of [['live', 7, true], ['zero-users', 0, false]]) {
-    const context = await browser.newContext({ serviceWorkers: 'block', reducedMotion: 'reduce' });
-    try {
-      await context.route('**/*', route => {
-        const host = new URL(route.request().url()).hostname;
-        return ['localhost', '127.0.0.1', '[::1]'].includes(host) ? route.continue() : route.abort();
-      });
-      await context.route('**/stats', route => route.fulfill({
-        status: 200,
-        json: { users, roomsCreated: 500 },
-        headers: { 'access-control-allow-origin': '*' },
-      }));
-      await context.addInitScript(() => localStorage.setItem('sharetext.locale', 'en'));
-      const page = await context.newPage();
-      await page.goto(base, { waitUntil: 'domcontentloaded' });
-      await page.getByTestId('home-send').waitFor();
-      const activity = page.getByTestId('landing-activity');
-      await activity.waitFor();
-      const live = activity.getByTestId('landing-activity-live');
-      if (expectLive) {
-        await live.waitFor();
-        assert.match(await live.innerText(), /7 sharing right now/);
-      } else {
-        await page.waitForTimeout(200);
-        assert.equal(await live.count(), 0, 'zero users: no live indicator');
-      }
-      console.log(`PASS room activity live indicator: ${name}`);
-    } finally {
-      await context.close();
-    }
-  }
 }
