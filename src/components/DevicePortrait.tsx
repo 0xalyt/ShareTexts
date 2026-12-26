@@ -240,19 +240,28 @@ export function DevicePortrait({
   }, [src]);
 
   const showPhoto = Boolean(src) && state !== 'missing';
+  const photoReady = showPhoto && state === 'ok';
 
   return (
     <span
       className={cn('relative inline-flex items-center justify-center', className)}
-      data-device-photo={showPhoto && state === 'ok' ? 'real' : 'silhouette'}
+      data-device-photo={photoReady ? 'real' : 'silhouette'}
     >
+      {/* Studio stage behind a real product photo. Kept light in both themes so
+          white-background studio shots read as one clean product tile. */}
+      {photoReady && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[14px] bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f7f7f8_62%,#eef0f3_100%)] dark:bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f4f5f7_70%,#eceef1_100%)]"
+        />
+      )}
       <DeviceSilhouette
         kind={kind}
         model={model}
         name={name}
         className={cn(
-          'h-full w-full transition-opacity duration-200 motion-reduce:transition-none',
-          showPhoto && state === 'ok' ? 'opacity-0' : 'opacity-100',
+          'relative h-full w-full transition-opacity duration-200 motion-reduce:transition-none',
+          photoReady ? 'opacity-0' : 'opacity-100',
         )}
       />
       {showPhoto && (
@@ -272,7 +281,10 @@ export function DevicePortrait({
             setState('missing');
           }}
           className={cn(
-            'absolute inset-0 h-full w-full object-contain transition-opacity duration-200 motion-reduce:transition-none',
+            'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',
+            // White studio backdrops multiply into the light stage instead of
+            // showing as a hard white rectangle. Transparent PNGs keep their alpha.
+            'mix-blend-multiply',
             state === 'ok' ? 'opacity-100' : 'opacity-0',
           )}
         />

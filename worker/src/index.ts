@@ -245,7 +245,7 @@ async function handleDeviceImage(request: Request, url: URL): Promise<Response> 
     return new Response(null, { status: 400, headers: { ...base, 'cache-control': 'no-store' } });
   }
   const cacheKey = new Request(
-    `https://device-image.cache/v1?model=${encodeURIComponent(model.trim().toLowerCase())}&kind=${encodeURIComponent(kind)}`,
+    `https://device-image.cache/v5?model=${encodeURIComponent(model.trim().toLowerCase())}&kind=${encodeURIComponent(kind)}`,
     { method: 'GET' },
   );
   const cache = (caches as unknown as { default: Cache }).default;

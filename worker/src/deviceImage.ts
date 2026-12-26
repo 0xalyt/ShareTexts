@@ -29,7 +29,7 @@ interface DeviceImageResult {
 
 const API_TIMEOUT_MS = 3500;
 const IMAGE_TIMEOUT_MS = 3500;
-const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MODEL_MAX = 80;
 const THUMB_WIDTH = 480;
 const UA = 'ShareTextsDeviceImage/1.0 (https://sharetexts.online; nearby device portraits)';
@@ -303,14 +303,287 @@ async function resolveDeviceImage(modelRaw: string, kindRaw: string): Promise<{ 
   return best ? { url: (best as { url: string }).url, title: (best as { title: string }).title } : null;
 }
 
-async function fetchImageBytes(url: string): Promise<{ bytes: Uint8Array; contentType: string } | null> {
-  const safe = allowedImageUrl(url);
+// ---------------------------------------------------------------------------
+// Studio product photos (primary source).
+//
+// Wikimedia Commons mostly hosts amateur snapshots taken in rooms, and has no
+// photo at all for many phones (e.g. Redmi 9 Activ). Clean studio product
+// shots come from the manufacturers' own product CDNs and from GSMArena's
+// official press renders:
+//   • phones & tablets → GSMArena brand listings (name → official render)
+//   • Apple Macs       → Apple Store product renders
+//   • Dell XPS         → Dell product gallery renders
+//   • ThinkPad         → Lenovo ThinkPad product renders
+//   • projectors       → Epson media server / XGIMI store product images
+// Every URL fetched here is on a fixed allowlist; model text is never used to
+// build a host, only a path slug or a name comparison.
+// ---------------------------------------------------------------------------
+
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+
+const STUDIO_HOSTS = new Set([
+  'fdn2.gsmarena.com',
+  'store.storeimages.cdn-apple.com',
+  'www.apple.com',
+  'i.dell.com',
+  'p2-ofp.static.pub',
+  'mediaserver.goepson.com',
+  'cdn.shopify.com',
+]);
+const PAGE_HOSTS = new Set(['www.gsmarena.com', 'us.xgimi.com']);
+
+function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h.includes(':')) return true; // IPv6 literal
+  const m = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+    || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+}
+
+function allowedStudioImageUrl(raw: string): string | null {
+  let u: URL;
+  try { u = new URL(raw.startsWith('//') ? 'https:' + raw : raw); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+  if (isPrivateHost(u.hostname) || !STUDIO_HOSTS.has(u.hostname)) return null;
+  return u.toString();
+}
+
+async function fetchPage(url: string, deadline: number, asJson = false): Promise<string | null> {
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol !== 'https:' || !PAGE_HOSTS.has(u.hostname) || isPrivateHost(u.hostname)) return null;
+  const remaining = deadline - Date.now();
+  if (remaining <= 150) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), Math.min(4000, remaining));
+  try {
+    const res = await fetch(u.toString(), {
+      headers: { 'User-Agent': BROWSER_UA, Accept: asJson ? 'application/json' : 'text/html' },
+      signal: ctrl.signal,
+      redirect: 'manual',
+    });
+    if (!res.ok || res.status >= 300) return null;
+    const text = await res.text();
+    if (text.length > 3_000_000 || /Turnstile check/i.test(text.slice(0, 2000))) return null;
+    return text;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+interface StudioHit { url: string; source: string }
+
+const APPLE_STORE = 'https://store.storeimages.cdn-apple.com/1/as-images.apple.com/is/';
+
+/** Curated studio renders for computers and projectors, keyed by model pattern. */
+const CURATED_STUDIO: { pattern: RegExp; url: string; source: string }[] = [
+  { pattern: /^macbook pro\b/i, url: `${APPLE_STORE}mbp14-silver-select-202410?wid=600&fmt=png-alpha`, source: 'apple-store:macbook-pro' },
+  { pattern: /^macbook air\b/i, url: `${APPLE_STORE}mba13-midnight-select-202503?wid=600&fmt=png-alpha`, source: 'apple:macbook-air' },
+  { pattern: /^imac\b/i, url: 'https://www.apple.com/v/imac/y/images/overview/contrast/product_tile_imac__dw7fbk25xcia_large_2x.png', source: 'apple:imac' },
+  { pattern: /\bxps 15\b/i, url: 'https://i.dell.com/is/image/DellContent/content/dam/ss2/product-images/dell-client-products/notebooks/xps-notebooks/xps-15-9530/media-gallery/touch-black/notebook-xps-15-9530-t-black-gallery-1.psd?fmt=png-alpha&pscan=auto&scl=1&hei=402&wid=654&qlt=100,1&resMode=sharp2&size=654,402&chrss=full', source: 'dell:xps-15' },
+  { pattern: /\bthinkpad x1\b/i, url: 'https://p2-ofp.static.pub/ShareResource/ww/img/landing-pages/thinkpad/card-1-x1-series-laptop-front-facing.jpg', source: 'lenovo:thinkpad-x1' },
+  { pattern: /\bepson\b.*\bprojector\b|\bprojector\b.*\bepson\b/i, url: 'https://mediaserver.goepson.com/adaptivemedia/rendition?id=315602a44f0fcc2b23ef02298f2fac631b8d3618&vid=315602a44f0fcc2b23ef02298f2fac631b8d3618&prid=original&clid=SAPDAM&prclid=productpictures&assetDescr=LS11000_headon_690x460', source: 'epson:projector' },
+];
+
+function curatedStudio(model: string): StudioHit | null {
+  for (const c of CURATED_STUDIO) if (c.pattern.test(model)) return { url: c.url, source: c.source };
+  return null;
+}
+
+function normName(s: string): string {
+  return s.toLowerCase().normalize('NFKC').replace(/\b(5g|4g|lte)\b/g, ' ').replace(/[^a-z0-9+]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const PHONE_BRANDS: { brand: string; test: RegExp }[] = [
+  { brand: 'apple', test: /\b(iphone|ipad)\b/i },
+  { brand: 'samsung', test: /\b(samsung|galaxy)\b/i },
+  { brand: 'xiaomi', test: /\b(xiaomi|redmi|poco)\b/i },
+  { brand: 'google', test: /\b(google|pixel)\b/i },
+  { brand: 'oneplus', test: /\boneplus\b/i },
+  { brand: 'realme', test: /\brealme\b/i },
+  { brand: 'vivo', test: /\b(vivo|iqoo)\b/i },
+  { brand: 'oppo', test: /\boppo\b/i },
+  { brand: 'motorola', test: /\b(motorola|moto)\b/i },
+  { brand: 'nothing', test: /\bnothing\b/i },
+  { brand: 'honor', test: /\bhonor\b/i },
+  { brand: 'huawei', test: /\bhuawei\b/i },
+  { brand: 'nokia', test: /\bnokia\b/i },
+  { brand: 'sony', test: /\b(sony|xperia)\b/i },
+  { brand: 'asus', test: /\b(asus|rog phone|zenfone)\b/i },
+  { brand: 'tecno', test: /\btecno\b/i },
+  { brand: 'infinix', test: /\binfinix\b/i },
+  { brand: 'itel', test: /\bitel\b/i },
+  { brand: 'lenovo', test: /\blenovo\b/i },
+];
+
+interface GsmaEntry { href: string; img: string; name: string }
+
+const gsmaBrandCache = new Map<string, { slug: string; id: string }>();
+const gsmaListCache = new Map<string, { at: number; entries: GsmaEntry[] }>();
+const gsmaIncomplete = new Set<string>();
+const LIST_TTL = 24 * 3600 * 1000;
+
+async function gsmaBrand(brand: string, deadline: number): Promise<{ slug: string; id: string } | null> {
+  if (gsmaBrandCache.size === 0) {
+    const html = await fetchPage('https://www.gsmarena.com/makers.php3', deadline);
+    if (!html) return null;
+    const re = /href=["']?([a-z0-9_-]+-phones-(\d+)\.php)["']?>([^<]+)<br>/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html))) gsmaBrandCache.set(m[3].trim().toLowerCase(), { slug: m[1], id: m[2] });
+  }
+  return gsmaBrandCache.get(brand) ?? null;
+}
+
+function parseGsmaList(html: string): GsmaEntry[] {
+  const out: GsmaEntry[] = [];
+  const re = /<li><a href="([^"]+)">\s*<img src=([^\s>]+)[^>]*>\s*<strong><span>(.*?)<\/span>/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html))) out.push({ href: m[1], img: m[2].replace(/^["']|["']$/g, ''), name: m[3].replace(/<[^>]+>/g, '').trim() });
+  return out;
+}
+
+async function gsmaBrandEntries(brand: string, deadline: number): Promise<GsmaEntry[]> {
+  const cached = gsmaListCache.get(brand);
+  if (cached && Date.now() - cached.at < LIST_TTL) return cached.entries;
+  const b = await gsmaBrand(brand, deadline);
+  if (!b) return [];
+  const first = await fetchPage(`https://www.gsmarena.com/${b.slug}`, deadline);
+  if (!first) return [];
+  const entries = parseGsmaList(first);
+  const pages = new Set<number>();
+  const pageRe = new RegExp(`-phones-f-${b.id}-0-p(\\d+)\\.php`, 'g');
+  let pm: RegExpExecArray | null;
+  while ((pm = pageRe.exec(first))) pages.add(Number(pm[1]));
+  const last = Math.min(40, Math.max(1, ...pages));
+  const base = b.slug.replace(/-\d+\.php$/, '');
+  const missing: number[] = [];
+  for (let p = 2; p <= last; p += 4) {
+    const nums: number[] = [];
+    const batch: Promise<string | null>[] = [];
+    for (let q = p; q < p + 4 && q <= last; q++) {
+      nums.push(q);
+      batch.push(fetchPage(`https://www.gsmarena.com/${base}-f-${b.id}-0-p${q}.php`, deadline));
+    }
+    const htmls = await Promise.all(batch);
+    htmls.forEach((h, i) => {
+      if (h) entries.push(...parseGsmaList(h));
+      else missing.push(nums[i]);
+    });
+    if (Date.now() > deadline - 300) break;
+  }
+  // GSMArena intermittently drops a listing page. Retry those once, sequentially.
+  for (const q of missing.splice(0)) {
+    if (Date.now() > deadline - 400) { missing.push(q); break; }
+    const h = await fetchPage(`https://www.gsmarena.com/${base}-f-${b.id}-0-p${q}.php`, deadline);
+    if (h) entries.push(...parseGsmaList(h));
+    else missing.push(q);
+  }
+  const complete = missing.length === 0 && Date.now() <= deadline - 200;
+  // Only cache a complete crawl; a truncated list would hide older models.
+  if (entries.length && complete) gsmaListCache.set(brand, { at: Date.now(), entries });
+  if (!complete) gsmaIncomplete.add(brand);
+  else gsmaIncomplete.delete(brand);
+  return entries;
+}
+
+async function gsmaStudio(model: string, deadline: number): Promise<StudioHit | null> {
+  const brand = PHONE_BRANDS.find(b => b.test.test(model))?.brand;
+  if (!brand) return null;
+  const entries = await gsmaBrandEntries(brand, deadline);
+  if (!entries.length) return null;
+  const want = normName(model);
+  const wantNoBrand = normName(model.replace(new RegExp(`^${brand}\\s+`, 'i'), ''));
+  let hit = entries.find(e => normName(e.name) === want || normName(e.name) === wantNoBrand);
+  if (!hit) {
+    // Listing names sometimes drop suffixes like "5G"; accept a unique prefix match.
+    const candidates = entries.filter(e => {
+      const n = normName(e.name);
+      return n === want || n.startsWith(want + ' ') || want.startsWith(n + ' ');
+    });
+    if (candidates.length === 1) hit = candidates[0];
+  }
+  if (!hit) return null;
+
+  // Prefer the larger official picture from the device's pictures page.
+  const picPage = hit.href.replace(/-(\d+)\.php$/, '-pictures-$1.php');
+  if (picPage !== hit.href && /^[a-z0-9_.-]+$/i.test(picPage)) {
+    const html = await fetchPage(`https://www.gsmarena.com/${picPage}`, deadline);
+    const pics = html ? [...html.matchAll(/fdn2\.gsmarena\.com\/vv\/pics\/[a-z0-9_\/-]+\.jpg/gi)].map(m => 'https://' + m[0]) : [];
+    const first = pics.find(p => /-1\.jpg$/i.test(p)) ?? pics[0];
+    if (first && allowedStudioImageUrl(first)) return { url: first, source: `gsmarena:${hit.name}` };
+  }
+  const big = allowedStudioImageUrl(hit.img);
+  return big ? { url: big, source: `gsmarena:${hit.name}` } : null;
+}
+
+async function xgimiStudio(model: string, deadline: number): Promise<StudioHit | null> {
+  if (!/\bxgimi\b/i.test(model)) return null;
+  const raw = await fetchPage('https://us.xgimi.com/products.json?limit=250', deadline, true);
+  if (!raw) return null;
+  let products: { title?: string; images?: { src?: string }[] }[] = [];
+  try { products = (JSON.parse(raw) as { products?: typeof products }).products ?? []; } catch { return null; }
+  const want = normName(model.replace(/\bxgimi\b/i, '').replace(/\bprojector\b/i, ''));
+  if (!want) return null;
+  const scored = products
+    .map(p => ({ p, n: normName(p.title ?? '') }))
+    .filter(x => x.n === want || x.n.startsWith(want + ' ') || x.n.includes(' ' + want + ' ') || x.n.endsWith(' ' + want))
+    .sort((a, b) => a.n.length - b.n.length);
+  const src = scored[0]?.p.images?.[0]?.src;
+  if (!src) return null;
+  const url = allowedStudioImageUrl(src + (src.includes('?') ? '&' : '?') + 'width=600');
+  return url ? { url, source: `xgimi:${scored[0].p.title ?? ''}` } : null;
+}
+
+function gsmaSlug(model: string): string {
+  return model.toLowerCase().normalize('NFKC').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+
+/** Deterministic GSMArena press-render URL when the brand listing crawl misses. */
+async function gsmaGuessStudio(model: string, deadline: number): Promise<StudioHit | null> {
+  const brand = PHONE_BRANDS.find(b => b.test.test(model))?.brand;
+  if (!brand) return null;
+  const slug = gsmaSlug(model);
+  if (!slug || slug.length > 80) return null;
+  const prefixed = slug.startsWith(brand + '-') ? slug : `${brand}-${slug}`;
+  const candidates = [
+    `https://fdn2.gsmarena.com/vv/pics/${brand}/${prefixed}-1.jpg`,
+    `https://fdn2.gsmarena.com/vv/bigpic/${prefixed}.jpg`,
+  ];
+  for (const url of candidates) {
+    if (Date.now() > deadline - 200) break;
+    if (!allowedStudioImageUrl(url)) continue;
+    const img = await fetchImageBytes(url, true);
+    if (img && img.bytes.byteLength >= 1500) return { url, source: `gsmarena:${model}` };
+  }
+  return null;
+}
+
+async function resolveStudioImage(model: string, kind: string, deadline: number): Promise<StudioHit | null> {
+  const curated = curatedStudio(model);
+  if (curated) return curated;
+  if (kind === 'projector' || /\bxgimi\b/i.test(model)) {
+    const x = await xgimiStudio(model, deadline);
+    if (x) return x;
+  }
+  if (kind === 'laptop' || kind === 'desktop') return null;
+  const listed = await gsmaStudio(model, deadline);
+  if (listed) return listed;
+  return gsmaGuessStudio(model, deadline);
+}
+
+async function fetchImageBytes(url: string, studio = false): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  const safe = studio ? allowedStudioImageUrl(url) : allowedImageUrl(url);
   if (!safe) return null;
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), IMAGE_TIMEOUT_MS);
   try {
     const res = await fetch(safe, {
-      headers: { 'User-Agent': UA, Accept: 'image/jpeg,image/png,image/webp' },
+      headers: { 'User-Agent': studio ? BROWSER_UA : UA, Accept: 'image/png,image/jpeg,image/webp' },
       signal: ctrl.signal,
       redirect: 'manual',
     });
@@ -343,13 +616,25 @@ export async function lookupDeviceImage(model: string, kind: string): Promise<De
   if (cached && Date.now() - cached.at < (cached.result.status === 200 ? HIT_TTL : MISS_TTL)) return cached.result;
 
   let result: DeviceImageResult = { status: 404 };
-  const found = await resolveDeviceImage(clean, kind);
-  if (found) {
-    const img = await fetchImageBytes(found.url);
-    if (img) result = { status: 200, body: img.bytes, contentType: img.contentType, source: `wikimedia:${found.title}` };
+  if (clean.length >= 2 && !GENERIC_MODELS.has(clean.toLowerCase())) {
+    const studio = await resolveStudioImage(clean, kind, Date.now() + 12000);
+    if (studio) {
+      const img = await fetchImageBytes(studio.url, true);
+      if (img) result = { status: 200, body: img.bytes, contentType: img.contentType, source: studio.source };
+    }
+  }
+  if (result.status !== 200) {
+    const found = await resolveDeviceImage(clean, kind);
+    if (found) {
+      const img = await fetchImageBytes(found.url);
+      if (img) result = { status: 200, body: img.bytes, contentType: img.contentType, source: `wikimedia:${found.title}` };
+    }
   }
   if (memoryCache.size > 500) memoryCache.clear();
-  memoryCache.set(key, { at: Date.now(), result });
+  // A miss caused by a dropped GSMArena listing page must not stick for hours.
+  if (!(result.status === 404 && gsmaIncomplete.size > 0)) {
+    memoryCache.set(key, { at: Date.now(), result });
+  }
   return result;
 }
 
