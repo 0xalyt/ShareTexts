@@ -6,6 +6,9 @@
 export const MODEL_CODE_MAP: Record<string, string> = {
   // Xiaomi / Redmi / POCO
   'M2006C3MII': 'Redmi 9 Activ',
+  // M2006C3MI is POCO C3 and M2006C3MNG is Redmi 9C NFC — deliberately not mapped to Redmi 9 Activ.
+  'M2006C3MI': 'POCO C3',
+  'M2006C3MNG': 'Redmi 9C NFC',
   'M2006C3MG': 'Redmi 9C',
   'M2006C3LG': 'Redmi 9A',
   'M2004J19AG': 'Redmi 9',

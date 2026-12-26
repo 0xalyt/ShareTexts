@@ -50,6 +50,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/device-image",
+      "destination": "https://sharetext-signaling.alighttt.workers.dev/api/device-image"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api-not-found.json"
     },
