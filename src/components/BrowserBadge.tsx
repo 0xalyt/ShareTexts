@@ -36,13 +36,9 @@ export function BrowserBadge({
 }) {
   if (!browser?.trim()) return null;
   const asset = resolveBrowserAsset(browser);
-  if (!asset) {
-    return (
-      <span className={cn('text-[11px] font-medium text-apple-ink-muted dark:text-white/60', className)}>
-        {browser}
-      </span>
-    );
-  }
+  // Logo only — never a plain text browser name on device cards. Browsers
+  // without a bundled logo simply show no badge.
+  if (!asset) return null;
   return (
     <span
       title={asset.label}

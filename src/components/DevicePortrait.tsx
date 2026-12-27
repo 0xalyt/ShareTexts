@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { resolvePeerDeviceKind, type DeviceKind } from '../lib/deviceProfile';
 import { cn } from '../lib/utils';
 
@@ -28,7 +28,7 @@ const BRAND_SCREEN_TINT: Record<BrandFamily, { top: string; bottom: string; acce
 /** Studio-crafted vector device portraits for every supported device class
  * (phone, tablet, laptop, desktop, tv, projector). Uses honest hardware cues
  * from the announced kind + model without ever inventing an unverified photo. */
-export function DevicePortrait({
+function DeviceSilhouette({
   kind,
   model,
   name,
@@ -186,5 +186,109 @@ export function DevicePortrait({
         </g>
       )}
     </svg>
+  );
+}
+
+const GENERIC_DEVICE_LABELS = new Set([
+  'phone', 'tablet', 'laptop', 'desktop', 'tv', 'projector', 'computer', 'pc', 'linux pc',
+  'windows pc', 'mac', 'android', 'android phone', 'android tablet', 'device', 'smart tv',
+  'linux workstation', 'windows', 'linux', 'chromebook', 'desktop pc', 'unknown',
+]);
+
+const MODEL_LIKE = /\d|\b(macbook|imac|mac studio|mac mini|thinkpad|redmi|galaxy|pixel|iphone|ipad|xps|xgimi|epson|nebula|projector|bravia|surface|zenbook|ideapad|vivobook|inspiron|pavilion|omen|legion|yoga|oneplus|poco|realme|oppo|vivo|motorola|moto|nothing phone|xperia)\\b/i;
+
+/** The model text to look a real photo up by, or '' when nothing specific is known. */
+function devicePhotoQuery(model?: string, name?: string): string {
+  const m = (model ?? '').trim();
+  if (m && !GENERIC_DEVICE_LABELS.has(m.toLowerCase())) return m;
+  const n = (name ?? '').trim();
+  if (n && !GENERIC_DEVICE_LABELS.has(n.toLowerCase()) && MODEL_LIKE.test(n)) return n;
+  return '';
+}
+
+/** Session memory of photo lookups so re-rendered cards never flash the silhouette. */
+const photoState = new Map<string, 'ok' | 'missing'>();
+
+/**
+ * Real device photo when the model is known and an accurate photo exists;
+ * otherwise the refined vector hardware silhouette. The silhouette always
+ * sits underneath, so loading, 404s and errors never show a broken image
+ * and never shift layout.
+ */
+export function DevicePortrait({
+  kind,
+  model,
+  name,
+  className = '',
+}: {
+  kind: DeviceKind;
+  model?: string;
+  name?: string;
+  className?: string;
+}) {
+  const resolvedKind = resolvePeerDeviceKind(kind, model, name);
+  const query = devicePhotoQuery(model, name);
+  const src = query
+    ? `/api/device-image?model=${encodeURIComponent(query)}&kind=${encodeURIComponent(resolvedKind)}`
+    : '';
+  const [state, setState] = useState<'ok' | 'missing' | 'loading'>(() =>
+    src ? (photoState.get(src) ?? 'loading') : 'missing',
+  );
+
+  useEffect(() => {
+    setState(src ? (photoState.get(src) ?? 'loading') : 'missing');
+  }, [src]);
+
+  const showPhoto = Boolean(src) && state !== 'missing';
+  const photoReady = showPhoto && state === 'ok';
+
+  return (
+    <span
+      className={cn('relative inline-flex items-center justify-center', className)}
+      data-device-photo={photoReady ? 'real' : 'silhouette'}
+    >
+      {/* Studio stage behind a real product photo. Kept light in both themes so
+          white-background studio shots read as one clean product tile. */}
+      {photoReady && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 rounded-[14px] bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f7f7f8_62%,#eef0f3_100%)] dark:bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f4f5f7_70%,#eceef1_100%)]"
+        />
+      )}
+      <DeviceSilhouette
+        kind={kind}
+        model={model}
+        name={name}
+        className={cn(
+          'relative h-full w-full transition-opacity duration-200 motion-reduce:transition-none',
+          photoReady ? 'opacity-0' : 'opacity-100',
+        )}
+      />
+      {showPhoto && (
+        <img
+          src={src}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          loading="eager"
+          onLoad={() => {
+            photoState.set(src, 'ok');
+            setState('ok');
+          }}
+          onError={() => {
+            photoState.set(src, 'missing');
+            setState('missing');
+          }}
+          className={cn(
+            'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',
+            // White studio backdrops multiply into the light stage instead of
+            // showing as a hard white rectangle. Transparent PNGs keep their alpha.
+            'mix-blend-multiply',
+            state === 'ok' ? 'opacity-100' : 'opacity-0',
+          )}
+        />
+      )}
+    </span>
   );
 }

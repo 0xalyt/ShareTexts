@@ -1,3 +1,4 @@
+import { lookupDeviceImage, DEVICE_IMAGE_CACHE_CONTROL } from './deviceImage';
 import { Room, UUID_RE } from './room';
 import { Registry } from './registry';
 import { Metrics } from './metrics';
@@ -228,10 +229,65 @@ function originAllowed(request: Request, env: Env): boolean {
   return originPermitted(origin, allowedOrigins(env));
 }
 
+/** GET /api/device-image?model=&kind= — real product photo, edge-cached. */
+async function handleDeviceImage(request: Request, url: URL): Promise<Response> {
+  const base = {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    'cross-origin-resource-policy': 'same-origin',
+  };
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { ...base, allow: 'GET, HEAD' } });
+  }
+  const model = url.searchParams.get('model') ?? '';
+  const kind = url.searchParams.get('kind') ?? '';
+  if (!model || model.length > 200) {
+    return new Response(null, { status: 400, headers: { ...base, 'cache-control': 'no-store' } });
+  }
+  const cacheKey = new Request(
+    `https://device-image.cache/v5?model=${encodeURIComponent(model.trim().toLowerCase())}&kind=${encodeURIComponent(kind)}`,
+    { method: 'GET' },
+  );
+  const cache = (caches as unknown as { default: Cache }).default;
+  try {
+    const hit = await cache.match(cacheKey);
+    if (hit) return request.method === 'HEAD' ? new Response(null, { status: hit.status, headers: hit.headers }) : hit;
+  } catch { /* cache unavailable */ }
+
+  const result = await lookupDeviceImage(model, kind);
+  let response: Response;
+  if (result.status !== 200 || !result.body) {
+    response = new Response(null, {
+      status: result.status,
+      headers: { ...base, 'cache-control': result.status === 404 ? 'public, max-age=3600' : 'no-store' },
+    });
+  } else {
+    response = new Response(result.body, {
+      status: 200,
+      headers: {
+        ...base,
+        'content-type': result.contentType || 'image/jpeg',
+        'cache-control': DEVICE_IMAGE_CACHE_CONTROL,
+        'x-device-image-source': (result.source || 'wikimedia').replace(/[^\x20-\x7e]/g, ''),
+      },
+    });
+  }
+  if (result.status !== 400) {
+    try { await cache.put(cacheKey, response.clone()); } catch { /* ignore */ }
+  }
+  return request.method === 'HEAD' ? new Response(null, { status: response.status, headers: response.headers }) : response;
+}
+
 const routes = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+
+    // Nearby device photos: same-origin (via the Vercel rewrite) image proxy.
+    if (path === '/api/device-image') {
+      return handleDeviceImage(request, url);
+    }
+
     const origin = request.headers.get('Origin');
     const allowlist = allowedOrigins(env);
     const cors = corsHeaders(origin, allowlist);

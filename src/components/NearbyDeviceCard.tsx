@@ -26,8 +26,16 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
   const { t } = useI18n();
   const primary = 'flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-[#202123] px-4 text-sm font-medium text-white dark:bg-[#ededee] dark:text-[#202123] active:scale-[0.96] transition-transform duration-150 motion-reduce:transform-none disabled:cursor-default disabled:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:focus-visible:outline-white';
 
-  const modelDistinct = device.model && device.model.toLowerCase() !== device.name.toLowerCase() ? device.model : '';
-  const hasMeta = Boolean(modelDistinct || device.browser || trusted);
+  // The exact model is what people recognise, so it leads whenever the
+  // announced name is only a generic platform label ("Linux PC", "Android").
+  // A name the owner chose stays the title, with the model underneath.
+  const model = device.model?.trim() ?? '';
+  const genericName = /^(linux|windows|mac|android|chrome ?os|iphone|ipad)?\s*(pc|phone|tablet|desktop|laptop|device)?$/i.test(device.name.trim())
+    || /^(android|iphone|ipad|mac|windows|linux|desktop|laptop|phone|tablet)\b/i.test(device.name.trim()) && device.name.trim().split(/\s+/).length <= 2;
+  const modelLeads = Boolean(model) && model.toLowerCase() !== device.name.toLowerCase() && genericName;
+  const title = modelLeads ? model : device.name;
+  const modelDistinct = model && model.toLowerCase() !== title.toLowerCase() ? model : '';
+  const hasMeta = Boolean(modelDistinct || trusted || device.browser || modelLeads);
 
   return (
     <article
@@ -52,10 +60,12 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
         // accessible name — voice control could not target what eyes could see
         // (WCAG 2.5.3 label-in-name).
         aria-busy={busy}
-        className="group flex min-h-[72px] w-full min-w-0 items-center gap-3 rounded-2xl text-left transition-transform duration-150 active:scale-[0.985] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default disabled:active:scale-100 dark:focus-visible:outline-white"
+        className="group flex min-h-[92px] w-full min-w-0 items-center gap-3.5 rounded-[20px] px-0.5 text-left transition-transform duration-150 active:scale-[0.985] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default disabled:active:scale-100 dark:focus-visible:outline-white"
       >
+        {/* Device stage: the real device photo is the first thing people read. */}
+        <span className="relative flex h-[84px] w-[84px] shrink-0">
         <span
-          className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#f3f4f6] p-1.5 ring-1 ring-inset ring-black/[0.04] dark:bg-[#2a2c30] dark:ring-white/[0.06]"
+          className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[20px] bg-gradient-to-b from-[#f7f7f8] to-[#eceef1] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-inset ring-black/[0.05] dark:from-[#2c2e33] dark:to-[#24262a] dark:shadow-none dark:ring-white/[0.07]"
           aria-hidden
         >
           <DevicePortrait
@@ -73,13 +83,23 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
             </span>
           )}
         </span>
-
-        <span className="flex min-w-0 flex-1 flex-col justify-center pe-1">
-          <span className="break-words text-[15px] font-medium leading-snug tracking-[-0.01em] text-apple-ink dark:text-white">
-            {device.name}
+        {device.browser && (
+          <span
+            className="absolute -bottom-1 -end-1 grid h-[26px] w-[26px] place-items-center rounded-full bg-white shadow-[0_1px_4px_rgba(0,0,0,0.14)] ring-1 ring-black/[0.06] dark:bg-[#2f3136] dark:ring-white/[0.10]"
+          >
+            <BrowserBadge browser={device.browser} size={16} />
           </span>
-          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[12.5px] leading-snug text-apple-ink-muted dark:text-white/65">
-            {device.browser && <BrowserBadge browser={device.browser} size={15} />}
+        )}
+        </span>
+
+        <span className="flex min-w-0 flex-1 flex-col justify-center ps-0.5 pe-1">
+          <span
+            data-testid={modelLeads ? 'nearby-device-model' : undefined}
+            className="break-words text-[16px] font-semibold leading-snug tracking-[-0.012em] text-apple-ink dark:text-white"
+          >
+            {title}
+          </span>
+          <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] leading-snug text-apple-ink-muted dark:text-white/65">
             {modelDistinct && (
               <span data-testid="nearby-device-model" className="truncate font-normal text-apple-ink-muted dark:text-white/70">
                 {modelDistinct}
@@ -87,7 +107,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
             )}
             {trusted && (
               <>
-                {(device.browser || modelDistinct) && <span aria-hidden className="text-apple-ink-muted/45 dark:text-white/30">·</span>}
+                {modelDistinct && <span aria-hidden className="text-apple-ink-muted/45 dark:text-white/30">·</span>}
                 <span className="text-[12px] font-medium text-status-success">{t('nearby.trusted')}</span>
               </>
             )}
@@ -98,7 +118,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
         <span
           data-testid="nearby-card-connect"
           className={cn(
-            'flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 me-1 text-[13px] font-medium transition-colors duration-150',
+            'flex min-h-9 shrink-0 items-center gap-1 rounded-full px-3.5 py-1.5 me-1 text-[13px] font-medium transition-[color,background-color,transform] duration-150 group-active:scale-[0.97] motion-reduce:transform-none motion-reduce:group-active:transform-none',
             busy
               ? 'bg-black/[0.04] text-apple-ink-muted dark:bg-white/[0.06] dark:text-white/70'
               : 'bg-black/[0.045] text-apple-ink [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-[#202123] [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-white dark:bg-white/[0.08] dark:text-white dark:[@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-[#ededee] dark:[@media(hover:hover)_and_(pointer:fine)]:group-hover:text-[#202123]'

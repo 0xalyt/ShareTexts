@@ -159,6 +159,19 @@ export function DeviceModelSelector() {
             />
           </div>
 
+          {draftModel.trim() && (
+            <div
+              data-testid="nearby-device-model-preview"
+              className="mt-2.5 flex items-center gap-3 rounded-xl bg-[#f5f6f8] p-2 dark:bg-white/[0.04]"
+              aria-hidden
+            >
+              <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-white to-[#eceef1] p-1.5 ring-1 ring-inset ring-black/[0.05] dark:from-[#2c2e33] dark:to-[#24262a] dark:ring-white/[0.07]">
+                <DevicePortrait kind={draftKind} model={draftModel.trim()} className="h-full w-full" />
+              </span>
+              <span className="min-w-0 truncate text-[13px] font-medium text-apple-ink dark:text-white">{draftModel.trim()}</span>
+            </div>
+          )}
+
           <div className="mt-2 flex flex-wrap gap-1.5">
             {MODEL_PRESETS[draftKind].map(preset => (
               <button

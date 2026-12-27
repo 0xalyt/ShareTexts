@@ -10,6 +10,7 @@ import compression from 'compression';
 import { redactLogArgs } from './src/lib/logRedaction';
 import { fetchPreview } from './server-link-preview';
 import { previewTarget } from './src/lib/previewTarget';
+import { lookupDeviceImage, DEVICE_IMAGE_CACHE_CONTROL } from './src/lib/deviceImage';
 
 const app = express();
 
@@ -1155,6 +1156,26 @@ const previewJson = express.json({ limit: '8kb' });
 const rejectPreviewBody: express.ErrorRequestHandler = (_err, _req, res, _next) => {
   res.status(400).end();
 };
+
+// --- Nearby device photos (same-origin proxy to Wikimedia Commons) ----------
+// Keeps the strict img-src 'self' CSP intact: the browser only ever loads
+// /api/device-image from this origin. 404 means "no accurate photo" and the
+// card falls back to its hardware silhouette.
+app.get('/api/device-image', async (req, res) => {
+  const model = typeof req.query.model === 'string' ? req.query.model : '';
+  const kind = typeof req.query.kind === 'string' ? req.query.kind : '';
+  const result = await lookupDeviceImage(model, kind);
+  res.set('X-Content-Type-Options', 'nosniff');
+  if (result.status !== 200 || !result.body) {
+    res.set('Cache-Control', result.status === 404 ? 'public, max-age=3600' : 'no-store');
+    res.status(result.status).end();
+    return;
+  }
+  res.set('Content-Type', result.contentType || 'image/jpeg');
+  res.set('Cache-Control', DEVICE_IMAGE_CACHE_CONTROL);
+  res.set('X-Device-Image-Source', (result.source || 'wikimedia').replace(/[^\x20-\x7e]/g, ''));
+  res.end(Buffer.from(result.body));
+});
 
 app.all('/api/preview', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
