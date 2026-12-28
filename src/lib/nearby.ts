@@ -1004,12 +1004,12 @@ export class NearbyPresence {
   private visHandler: (() => void) | null = null;
   private profileUnsub: (() => void) | null = null;
 
-  /** Withdraw exactly when the visibility window ends, rather than at the next
-   *  45s keepalive (which would keep us findable for up to 45s too long). */
+  /** Nearby stays on until the person turns it off. There is no automatic
+   *  window to close, so this timer is a no-op kept for the existing call sites. */
   private scheduleExpiry(): void {
     if (this.expiryTimer) { clearTimeout(this.expiryTimer); this.expiryTimer = null; }
     const until = visibleUntil();
-    if (!until) return;
+    if (!until || until === Number.MAX_SAFE_INTEGER) return;
     const wait = Math.max(0, until - Date.now()) + 250;
     this.expiryTimer = setTimeout(() => {
       this.expiryTimer = null;
@@ -1081,8 +1081,8 @@ export class NearbyPresence {
     const seq = ++this.controlSeq;
     const latest = () => seq === this.controlSeq;
     this.controlVisibility = visible;
-    // Visibility is OFF (explicit choice/expiry) or the 10 minutes ran out:
-    // never announce. If a keepalive fires after the window closed, withdraw so the
+    // Visibility is OFF only when the person turned Nearby off:
+    // never announce. If a keepalive fires after that choice, withdraw so the
     // server's TTL drops us fast instead of leaving us listed.
     if (!visible) {
       // The first visible announce performs asynchronous key work before its

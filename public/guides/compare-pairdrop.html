@@ -128,7 +128,7 @@
       "name": "Can ShareTexts connect devices on different networks?",
       "acceptedAnswer": {
         "@type": "Answer",
-        "text": "Yes, when both devices have internet access. Use a six-digit code, QR scan, or room link. Nearby is different: it starts for 10 minutes when ShareTexts is open outside a room unless turned off, and it is same-network-only."
+        "text": "Yes, when both devices have internet access. Use a six-digit code, QR scan, or room link. Nearby is different: it stays on when ShareTexts is open outside a room unless turned off, and it is same-network-only."
       }
     },
     {
@@ -206,7 +206,7 @@
       <tr><th>Dimension</th><th>ShareTexts</th><th>PairDrop</th></tr>
       <tr><td>Installation</td><td>None — hosted browser service</td><td>Browser on the public instance or a self-hosted instance</td></tr>
       <tr><td>Account required</td><td>No</td><td>No</td></tr>
-      <tr><td>Discovery</td><td>Nearby starts for 10 minutes when ShareTexts is open outside a room, unless turned off; it is same-network-only and codes and links always remain available</td><td>Automatic local-network discovery is central</td></tr>
+      <tr><td>Discovery</td><td>Nearby stays on when ShareTexts is open outside a room, unless turned off; it is same-network-only and codes and links always remain available</td><td>Automatic local-network discovery is central</td></tr>
       <tr><td>Network model</td><td>Devices need internet access</td><td>Local discovery on one network; temporary public rooms and paired devices can connect across networks</td></tr>
       <tr><td>Cross-network</td><td>Yes, with a room code, QR code, or link</td><td>Yes, with temporary public rooms or persistent pairing</td></tr>
       <tr><td>Connection path</td><td>Direct when possible; otherwise end-to-end encrypted data passes through a relay that cannot read it</td><td>WebRTC direct connections; PairDrop documentation says TURN can route traffic in some paired/NAT situations</td></tr>
@@ -254,7 +254,7 @@
     <h3>Is PairDrop better for self-hosting?</h3>
     <p>Yes. PairDrop is open-source and documents Docker and Node.js deployment. Choose it when self-hosting or controlling the transfer infrastructure is the main requirement; ShareTexts is the hosted browser product in this comparison.</p>
     <h3>Can ShareTexts connect devices on different networks?</h3>
-    <p>Yes, when both devices have internet access. Use a six-digit code, QR scan, or room link. Nearby is different: it starts for 10 minutes when ShareTexts is open outside a room unless turned off, and it is same-network-only.</p>
+    <p>Yes, when both devices have internet access. Use a six-digit code, QR scan, or room link. Nearby is different: it stays on when ShareTexts is open outside a room unless turned off, and it is same-network-only.</p>
     <h3>Does either tool keep files for later?</h3>
     <p>ShareTexts can: Temporary Spaces keep server-backed content for 6 hours to 30 days or until closed, and Hop items can wait up to 30 days for your linked devices. PairDrop is centered on live transfer; check the instance you use before relying on anything beyond that.</p>
     <h3>Can ShareTexts read routed live-room data?</h3>

@@ -126,7 +126,7 @@
         "index.html",
         "public/llms.txt"
       ],
-      "reason": "Nearby can start automatically only in a fresh roomless tab, lasts at most 10 minutes, and may have been turned off. An unqualified \"appears automatically\" omits the conditions that decide whether discovery works."
+      "reason": "Nearby starts on for a roomless tab unless it was turned off, and only devices that appear to share a network can see each other. An unqualified \"appears automatically\" omits the conditions that decide whether discovery works."
     },
     {
       "id": "nearby-while-open",
@@ -137,7 +137,7 @@
         "index.html",
         "public/llms.txt"
       ],
-      "reason": "Visibility is bounded to 10 minutes, starts only outside a room, and does not restart after expiry or an explicit opt-out. \"While ShareTexts is open\" hides those limits and overstates discovery."
+      "reason": "Visibility stays on outside a room until the person turns Nearby off, and only same-network devices can see each other. \"While ShareTexts is open\" still needs those limits next to it."
     },
     {
       "id": "nearby-opt-in",
@@ -150,7 +150,7 @@
         "src/views/Docs.tsx",
         "scripts/gen-search-pages.mjs"
       ],
-      "reason": "Nearby now starts automatically for a bounded window in a fresh roomless tab unless the person turned it off. Calling it opt-in sends people looking for a switch they do not need and contradicts the product behavior."
+      "reason": "Nearby now starts automatically in a fresh roomless tab and stays on unless the person turned it off. Calling it opt-in sends people looking for a switch they do not need and contradicts the product behavior."
     }
   ]
 }

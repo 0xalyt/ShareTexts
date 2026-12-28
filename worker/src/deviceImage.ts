@@ -67,13 +67,16 @@ const VARIANT_WORDS = new Set([
 ]);
 
 function normalizeModelQuery(raw: string): string {
-  return raw
+  const clean = raw
     .normalize('NFKC')
     .replace(/[\u0000-\u001f\u007f<>]/g, '')
     .replace(/[_]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, MODEL_MAX);
+  // Xiaomi sold this phone as Redmi 9 Activ; people also type Active.
+  if (/^redmi\s*9\s*active$/i.test(clean)) return 'Redmi 9 Activ';
+  return clean;
 }
 
 function words(text: string): string[] {

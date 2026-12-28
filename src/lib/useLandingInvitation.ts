@@ -40,7 +40,10 @@ export function useLandingInvitation(enabled: boolean) {
   const cancel = useCallback(() => {
     const previous = current.current;
     if (previous.promoted) return;
-    if (previous.started && latest.current.isLandingPreview) latest.current.abandonSession();
+    const session = latest.current.session;
+    const previewId = previous.invitation.roomId;
+    const stillPreview = latest.current.isLandingPreview && (session.roomId === previewId || session.pendingRoomId === previewId);
+    if (previous.started && stillPreview) latest.current.abandonSession(previewId);
     const next = freshPreview();
     current.current = next;
     setPreview(next);
@@ -50,6 +53,9 @@ export function useLandingInvitation(enabled: boolean) {
 
   const register = useCallback((promote: boolean) => {
     const record = current.current;
+    if (!promote && latest.current.session.roomId && !latest.current.isLandingPreview) {
+      return Promise.reject(new Error('room already seated'));
+    }
     if (promote) {
       record.promoted = true;
       latest.current.promoteLandingPreview();
@@ -141,7 +147,10 @@ export function useLandingInvitation(enabled: boolean) {
   }, [enabled, desktop, element, preview, context.session.roomId, context.session.pendingRoomId, context.isLandingPreview, cancel, register]);
 
   useEffect(() => () => {
-    if (current.current.started && !current.current.promoted && latest.current.isLandingPreview) latest.current.abandonSession();
+    const previous = current.current;
+    const session = latest.current.session;
+    const stillPreview = latest.current.isLandingPreview && (session.roomId === previous.invitation.roomId || session.pendingRoomId === previous.invitation.roomId);
+    if (previous.started && !previous.promoted && stillPreview) latest.current.abandonSession(previous.invitation.roomId);
   }, []);
 
   return {

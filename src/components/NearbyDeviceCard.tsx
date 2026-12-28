@@ -26,16 +26,15 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
   const { t } = useI18n();
   const primary = 'flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-[#202123] px-4 text-sm font-medium text-white dark:bg-[#ededee] dark:text-[#202123] active:scale-[0.96] transition-transform duration-150 motion-reduce:transform-none disabled:cursor-default disabled:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:focus-visible:outline-white';
 
-  // The exact model is what people recognise, so it leads whenever the
-  // announced name is only a generic platform label ("Linux PC", "Android").
-  // A name the owner chose stays the title, with the model underneath.
+  // The exact model is what people recognise, so it leads whenever we have it.
+  // A name the owner chose stays visible underneath when it is not generic.
   const model = device.model?.trim() ?? '';
   const genericName = /^(linux|windows|mac|android|chrome ?os|iphone|ipad)?\s*(pc|phone|tablet|desktop|laptop|device)?$/i.test(device.name.trim())
     || /^(android|iphone|ipad|mac|windows|linux|desktop|laptop|phone|tablet)\b/i.test(device.name.trim()) && device.name.trim().split(/\s+/).length <= 2;
-  const modelLeads = Boolean(model) && model.toLowerCase() !== device.name.toLowerCase() && genericName;
-  const title = modelLeads ? model : device.name;
-  const modelDistinct = model && model.toLowerCase() !== title.toLowerCase() ? model : '';
-  const hasMeta = Boolean(modelDistinct || trusted || device.browser || modelLeads);
+  const modelLeads = Boolean(model);
+  const title = model || device.name;
+  const nameDistinct = model && device.name.trim() && device.name.trim().toLowerCase() !== model.toLowerCase() && !genericName ? device.name.trim() : '';
+  const hasMeta = Boolean(nameDistinct || trusted || device.browser || modelLeads);
 
   return (
     <article
@@ -100,14 +99,14 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
             {title}
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] leading-snug text-apple-ink-muted dark:text-white/65">
-            {modelDistinct && (
-              <span data-testid="nearby-device-model" className="truncate font-normal text-apple-ink-muted dark:text-white/70">
-                {modelDistinct}
+            {nameDistinct && (
+              <span className="truncate font-normal text-apple-ink-muted dark:text-white/70">
+                {nameDistinct}
               </span>
             )}
             {trusted && (
               <>
-                {modelDistinct && <span aria-hidden className="text-apple-ink-muted/45 dark:text-white/30">·</span>}
+                {nameDistinct && <span aria-hidden className="text-apple-ink-muted/45 dark:text-white/30">·</span>}
                 <span className="text-[12px] font-medium text-status-success">{t('nearby.trusted')}</span>
               </>
             )}

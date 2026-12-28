@@ -195,7 +195,7 @@ const GENERIC_DEVICE_LABELS = new Set([
   'linux workstation', 'windows', 'linux', 'chromebook', 'desktop pc', 'unknown',
 ]);
 
-const MODEL_LIKE = /\d|\b(macbook|imac|mac studio|mac mini|thinkpad|redmi|galaxy|pixel|iphone|ipad|xps|xgimi|epson|nebula|projector|bravia|surface|zenbook|ideapad|vivobook|inspiron|pavilion|omen|legion|yoga|oneplus|poco|realme|oppo|vivo|motorola|moto|nothing phone|xperia)\\b/i;
+const MODEL_LIKE = /\d|\b(macbook|imac|mac studio|mac mini|thinkpad|redmi|galaxy|pixel|iphone|ipad|xps|xgimi|epson|nebula|projector|bravia|surface|zenbook|ideapad|vivobook|inspiron|pavilion|omen|legion|yoga|oneplus|poco|realme|oppo|vivo|motorola|moto|nothing phone|xperia)\b/i;
 
 /** The model text to look a real photo up by, or '' when nothing specific is known. */
 function devicePhotoQuery(model?: string, name?: string): string {

@@ -90,14 +90,13 @@ try {
   const [a, b] = pages;
   await until(() => count(0, 'presence_announce') === 1, 'fresh A must announce once automatically');
   await until(() => count(1, 'presence_announce') === 1, 'fresh B must announce once automatically');
-  const deadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);
-  assert(Math.abs(deadline - Date.now() - 600_000) < 5000, 'automatic visibility keeps the ten-minute absolute deadline');
+  assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null, 'automatic visibility does not store a clock deadline');
   assert.equal(await b.evaluate(key => localStorage.getItem(key), optOutKey), null, 'automatic visibility is not a durable opt-out');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
   await b.getByTestId('nearby-device-row').filter({ hasText: 'Optin A' }).waitFor({ state: 'visible', timeout: 10_000 });
   assert.equal(await a.getByTestId('nearby-sheet').isVisible(), false, 'peers appear on home without opening a sheet');
   console.log('PASS Nearby home: B announces immediately and appears on A without reload or opening discovery');
-  // Home and the expanded view share one discovery engine and deadline.
+  // Home and the expanded view share one discovery engine.
   await a.getByTestId('home-nearby').click();
   await b.getByTestId('home-nearby').click();
   console.log('PASS Nearby ordering: both fresh devices announce once and list each other without a click');
@@ -105,14 +104,14 @@ try {
   await b.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 2000 });
   console.log('PASS Nearby controls: both visibility switches remain available with a discovered peer');
   await delay(2200);
-  assert.equal(count(1, 'presence_announce'), 1, 'countdown re-renders must not announce again');
+  assert.equal(count(1, 'presence_announce'), 1, 'status re-renders must not announce again');
   await b.reload();
   await b.getByTestId('home-nearby').click();
   await until(() => count(1, 'presence_announce') === 2, 'reload must announce exactly once');
   await delay(1500);
   assert.equal(count(1, 'presence_announce'), 2, 'reload must not double-announce');
-  assert.equal(await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey), deadline, 'reload must not extend the deadline');
-  console.log('PASS Nearby reload and re-render: one announce per load, deadline unchanged, no countdown spam');
+  assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null, 'reload must not invent a clock deadline');
+  console.log('PASS Nearby reload and re-render: one announce per load, no clock deadline, no status spam');
   await b.getByTestId('nearby-visibility-toggle').waitFor({ state: 'visible', timeout: 10_000 });
   const withdrawals = count(1, 'presence_withdraw');
   await b.getByTestId('nearby-visibility-toggle').click();
@@ -120,7 +119,7 @@ try {
   assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'hidden', timeout: 10_000 });
   assert.equal(await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).count(), 0);
-  console.log('PASS Nearby opt-out: immediate withdrawal and deadline removed');
+  console.log('PASS Nearby opt-out: immediate withdrawal and hidden state remembered');
   assert.equal(await b.evaluate(key => localStorage.getItem(key), optOutKey), '1', 'turning Nearby off is remembered durably');
   const announcesBeforeHiddenReload = count(1, 'presence_announce');
   await b.reload();
@@ -143,11 +142,11 @@ try {
       const original = Storage.prototype[method];
       Storage.prototype[method] = function (...args) {
         const result = original.apply(this, args);
-        if (this === sessionStorage && args[0] === key) window.__visibilityChanges.push(method === 'setItem');
+        if (this === localStorage && args[0] === key) window.__visibilityChanges.push(method === 'removeItem');
         return result;
       };
     }
-  }, deadlineKey);
+  }, optOutKey);
   const assertVisibleOnce = async (action, label) => {
     await b.clock.runFor(600);
     await b.evaluate(() => { window.__visibilityChanges = []; });
@@ -201,20 +200,16 @@ try {
   }
   console.log('PASS Nearby switch: drags settle off/on by position without a second click toggle');
   await b.clock.resume();
-  const announcesBeforeExpiry = count(1, 'presence_announce');
-  const beforeExpiry = count(1, 'presence_withdraw');
-  const renewedDeadline = await b.evaluate(key => Number(sessionStorage.getItem(key)), deadlineKey);
-  await b.clock.setFixedTime(renewedDeadline + 1000);
-  await until(() => count(1, 'presence_withdraw') > beforeExpiry, 'expired deadline must withdraw');
-  await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'hidden', timeout: 10_000 });
-  assert.equal(await b.evaluate(key => sessionStorage.getItem(key), deadlineKey), null);
+  const announcesBeforeClockJump = count(1, 'presence_announce');
+  const withdrawsBeforeClockJump = count(1, 'presence_withdraw');
+  await b.clock.setFixedTime(Date.now() + 11 * 60_000);
   await delay(1500);
-  assert.equal(count(1, 'presence_announce'), announcesBeforeExpiry, 'expiry must not announce again');
-  assert.deepEqual(errors, []);
-  console.log('PASS Nearby expiry: elapsed deadline withdraws and stays hidden; no page errors');
-  await b.clock.setFixedTime(Date.now());
-  await b.getByTestId('nearby-visibility-toggle').click();
+  assert.equal(count(1, 'presence_withdraw'), withdrawsBeforeClockJump, 'a clock jump must not withdraw a device that was never turned off');
+  assert.equal(count(1, 'presence_announce'), announcesBeforeClockJump, 'a clock jump must not announce again');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).waitFor({ state: 'visible', timeout: 10_000 });
+  assert.deepEqual(errors, []);
+  console.log('PASS Nearby stays on: an elapsed former window does not hide the device; no page errors');
+  await b.clock.setFixedTime(Date.now());
   await b.keyboard.press('Escape');
   await a.getByTestId('nearby-device-row').filter({ hasText: 'Optin B' }).click();
   await b.getByTestId('nearby-detect-primary').click();

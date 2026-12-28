@@ -41,7 +41,6 @@ import { signalingTransportMode } from './socket';
 
 
 const SessionContext = createContext<SessionContextValue | null>(null);
-
 const subscribeDeviceOnline = (notify: () => void) => {
   window.addEventListener('online', notify);
   window.addEventListener('offline', notify);
@@ -62,9 +61,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const ensureSocketConnected = (timeout?: number) => waitForSocket(timeout, getSocket());
   const [isLandingPreview, setIsLandingPreview] = useState(false);
   const landingPreviewRef = useRef(false);
+  const joinInFlightRef = useRef(0); const liveRoomRef = useRef(false);
   const promoteLandingPreview = () => {
     landingPreviewRef.current = false;
     setIsLandingPreview(false);
+    liveRoomRef.current = true;
     setStaleRoom(null); // a real handoff is starting — the offer is answered
   };
   const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
@@ -1184,7 +1185,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           if (res.success && res.roomId && (res.secret || res.credentialVersion === 2)) {
             void (async () => {
             const fin = await routeCreateAck(res.roomId!, res, v2prep);
-            if (!fin) { reject(new ConnectError('REJECTED', 'Malformed room credentials.', 'INVALID_MESSAGE')); return; }
+            if (!fin || generation !== creationGeneration.current) { reject(new ConnectError(fin ? 'UNKNOWN' : 'REJECTED', fin ? undefined : 'Malformed room credentials.', fin ? undefined : 'INVALID_MESSAGE')); return; }
             const aesSecret = fin.aesSecret;
             noteRoomCreated();
             // Persist THIS device's participant id for the new room so a
@@ -1200,6 +1201,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             setPcm(pcmRef.current); // fan-out legs route through per-recipient links
             setRecipients([]); // a new room starts unaddressed — never carry a stale selection
             if (!landingPreviewRef.current) {
+              liveRoomRef.current = true;
               saveStoredSession({ roomId: res.roomId, secret: aesSecret, isCreator: true, createdAt: res.createdAt });
               setStaleRoom(null); // the user chose a new handoff — the offer is answered
             }
@@ -1240,10 +1242,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  // RequestId for the diag timeline, set by createSession before attempts.
   const createDiagRequestRef = { current: '' } as { current: string };
 
   const createSession = async (invitation = makeInvitation(), preview = false, preparedV2?: V2CreatePreparation): Promise<{ roomId: string; secret: string; linkSecret?: string }> => {
+    if (preview && (joinInFlightRef.current > 0 || liveRoomRef.current || (sessionRef.current.roomId && !landingPreviewRef.current))) throw new ConnectError('UNKNOWN');
     abandonedRef.current = false;
     landingPreviewRef.current = preview;
     setIsLandingPreview(preview);
@@ -1257,6 +1259,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     roomCreateDiagStart(requestId, 'socket');
     try {
       await ensureSocketConnected();
+      if (preview && (joinInFlightRef.current > 0 || liveRoomRef.current || generation !== creationGeneration.current)) throw new ConnectError('UNKNOWN');
     } catch (e) {
       roomCreateDiagEnd(requestId, 'failure', 'CLIENT_INIT_FAILURE', String(e));
       if (generation === creationGeneration.current) setSession(s => ({ ...s, pendingRoomId: undefined, secret: null, createdAt: undefined, pairingSeed: undefined, credentialVersion: undefined, linkSecret: undefined }));
@@ -1296,6 +1299,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     throw lastError instanceof Error ? lastError : new ConnectError('UNKNOWN');
   };
   const joinWithCode = async (code: string, method: 'code' | 'qr' = 'code') => {
+    joinInFlightRef.current++; try {
     if (landingPreviewRef.current) abandonSession();
     const generation = creationGeneration.current;
     productEvent('product.first_interaction');
@@ -1323,7 +1327,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         diag('room.join', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
           void settleEnrolmentAck(res.roomId!, res, routeJoinAck(res.roomId!, res, joinV2Prep),
-            fin => { roomCreateDiagEnd(requestId, 'success'); setupJoiner(res.roomId!, fin.aesSecret, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected, { pairingSeed: fin.pairingSeed, credentialVersion: fin.credentialVersion, linkSecret: fin.linkSecret }); },
+            fin => { if (generation !== creationGeneration.current) throw new ConnectError('UNKNOWN'); roomCreateDiagEnd(requestId, 'success'); setupJoiner(res.roomId!, fin.aesSecret, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected, { pairingSeed: fin.pairingSeed, credentialVersion: fin.credentialVersion, linkSecret: fin.linkSecret }); },
             "Couldn't reach ShareTexts. Check your internet and try again.",
           ).then(r => resolve({ ...res, ...r }));
           return;
@@ -1356,9 +1360,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
   }
   return lastJoin.code === 'INVITATION_PENDING' ? { ...lastJoin, code: 'INVALID_CODE' } : lastJoin;
+    } finally { joinInFlightRef.current--; }
 };
 
   const joinResolvedRoom = async (roomId: string, secret: string | undefined, linkSecret?: string) => {
+    joinInFlightRef.current++; try {
     if (landingPreviewRef.current) abandonSession();
     const generation = creationGeneration.current;
     productEvent('product.first_interaction');
@@ -1378,7 +1384,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         diag('room.join_link', !!res.success, res.success ? 'ok' : (res.code || res.error || 'unknown'));
         if (res.success) {
           void settleEnrolmentAck(res.roomId!, res, routeJoinAck(res.roomId!, res, linkV2Prep, linkSecret),
-            fin => setupJoiner(res.roomId!, fin.aesSecret, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected, { pairingSeed: fin.pairingSeed, credentialVersion: fin.credentialVersion, linkSecret: fin.linkSecret }),
+            fin => { if (generation !== creationGeneration.current) throw new ConnectError('UNKNOWN'); setupJoiner(res.roomId!, fin.aesSecret, res.createdAt, res.myParticipantId, res.roster as never, !!res.stayConnected, { pairingSeed: fin.pairingSeed, credentialVersion: fin.credentialVersion, linkSecret: fin.linkSecret }); },
             "Couldn't reach ShareTexts. Check your internet and try again.",
           ).then(r => resolve({ ...res, ...r }));
           return;
@@ -1394,6 +1400,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       try { await ensureSocketConnected(6000); res = await linkOnce(); } catch { /* keep first result */ }
     }
     return res;
+    } finally { joinInFlightRef.current--; }
   };
 
   const joinWithLink = (roomId: string, secret: string | undefined, linkSecret?: string) => {
@@ -1407,6 +1414,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
    * and tells the other peer to connect — same flow as any other join.
    */
   const joinWithShortCode = async (code: string, method: 'link' | 'qr' = 'link') => {
+    joinInFlightRef.current++; try {
     if (landingPreviewRef.current) abandonSession();
     const generation = creationGeneration.current;
     productEvent(method === 'qr' ? 'product.method_qr' : 'product.method_link');
@@ -1448,6 +1456,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const joined = await joinResolvedRoom(res.roomId, res.secret, linkSecret);
     diag('link.joined', !!joined.success, joined.success ? 'ok' : 'refused');
     return joined.success ? joined : { ...joined, reason: 'not_found' as const };
+    } finally { joinInFlightRef.current--; }
   };
 
   const setupJoiner = (roomId: string, secret: string, createdAt?: number, myPid?: string, roster?: { participants?: unknown[]; seq?: number } | null, joinStayConnected = false, credRoute?: { pairingSeed: string | null; credentialVersion: 1 | 2; linkSecret?: string }) => {
@@ -1476,6 +1485,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setPcm(pcmRef.current); // fan-out legs route through per-recipient links
     saveStoredSession({ roomId, secret, isCreator: false, createdAt, stayConnected: joinStayConnected, messages: keptMessages.length ? keptMessages : sanitizeStoredMessages(loadStoredSession()?.messages) });
     setStaleRoom(null); // joining something new answers the offer
+    landingPreviewRef.current = false; setIsLandingPreview(false); liveRoomRef.current = true;
     connMachine.to('PAIRING');
     setSession({
       roomId,
@@ -1793,12 +1803,13 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   /** Leave the pairing screen for the landing page: close the room server-
    *  side (no stranded joiner) and drop the local session silently. */
-  const abandonSession = () => {
+  const abandonSession = (onlyRoom?: string) => {
     // Set abandoned BEFORE close_room: the server echoes room_closed back
     // to this socket; suppress it so the user lands on the landing page.
+    const roomId = sessionRef.current.roomId || sessionRef.current.pendingRoomId;
+    if (onlyRoom && roomId && roomId !== onlyRoom) return;
     abandonedRef.current = true;
     resetRoomsBumpLatch(); // a fresh pairing may count again on this page
-    const roomId = sessionRef.current.roomId || sessionRef.current.pendingRoomId;
     // A waiting room still closes (a stranded joiner must not wait forever);
     // a Stay Connected room only ever gets a leave, via the same primitive.
     if (roomId) emitRoomExit(roomId);
@@ -1807,8 +1818,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const resetSession = (reason?: string, opts?: { involuntary?: boolean }) => {
     getSocket().cancelPendingJoin?.();
-    landingPreviewRef.current = false;
-    setIsLandingPreview(false);
+    landingPreviewRef.current = false; setIsLandingPreview(false); liveRoomRef.current = false;
     creationGeneration.current++;
     // Room-owned waiting shares must not survive Disconnect/room closure —
     // with one exception. A deliberate exit wipes everything (the privacy

@@ -1,5 +1,5 @@
-// Nearby visibility gate — AirDrop/PairDrop-style discovery while ShareTexts
-// is open, bounded to ten minutes per fresh visit unless the user turned it off.
+// Nearby visibility gate — discovery stays on while ShareTexts is open until
+// the person turns it off.
 //
 // Runs the REAL src/lib/nearby.ts in Node against a fake sessionStorage, a fake
 // socket and a controllable clock, because the interesting behaviour is all in
@@ -154,30 +154,28 @@ function controlledSocket() {
   };
 }
 
-console.log('nearby visibility gate — 10-minute window');
+console.log('nearby visibility gate — always on until turned off');
 console.log('  target: src/lib/nearby.ts (real module, fake storage/socket/clock)\n');
 
-// ── 1. automatic visibility, bounded once per fresh visit ─────────────────
-check('a fresh device has not started visibility before the UI asks', nearby.isPresenceVisible() === false);
-check('the old "hidden" accessor agrees', nearby.isPresenceHidden() === true);
-check('the window is ten minutes', nearby.NEARBY_VISIBLE_MS === 600_000);
+// ── 1. automatic visibility stays on until the person turns it off ────────
+check('a fresh device is visible before the UI asks', nearby.isPresenceVisible() === true);
+check('the old "hidden" accessor agrees', nearby.isPresenceHidden() === false);
+check('the former window constant is still named', nearby.NEARBY_VISIBLE_MS === 600_000);
 check('the automatic visibility API exists', typeof nearby.ensureAutomaticVisibility === 'function');
 if (typeof nearby.ensureAutomaticVisibility === 'function') {
-  check('opening ShareTexts starts one ten-minute visibility window', nearby.ensureAutomaticVisibility() === true);
+  check('opening ShareTexts does not need to start a visibility window', nearby.ensureAutomaticVisibility() === false);
   const automaticDeadline = nearby.visibleUntil();
-  check('the automatic window sets a deadline ten minutes out', automaticDeadline === fakeNow + 600_000);
-  check('the automatic window makes this device visible', nearby.isPresenceVisible() === true);
-  check('the automatic window is not restarted or extended by a second open effect',
+  check('visible Nearby has no clock deadline', automaticDeadline === Number.MAX_SAFE_INTEGER);
+  check('the automatic state makes this device visible', nearby.isPresenceVisible() === true);
+  check('a second open effect leaves visibility on',
     nearby.ensureAutomaticVisibility() === false && nearby.visibleUntil() === automaticDeadline);
 
-  fakeNow = automaticDeadline + 1;
-  check('an expired automatic window closes', nearby.isPresenceVisible() === false);
-  check('an expired automatic window does not restart within the same tab session', nearby.ensureAutomaticVisibility() === false);
+  fakeNow += 11 * 60_000;
+  check('visibility does not expire on its own', nearby.isPresenceVisible() === true);
+  check('a later clock does not hide a device that was never turned off', nearby.ensureAutomaticVisibility() === false && nearby.isPresenceVisible() === true);
 
-  // A fresh tab session may auto-start again; a durable opt-out may not.
   store.clear();
   legacyStore.clear();
-  check('a fresh tab session can start automatic visibility again', nearby.ensureAutomaticVisibility() === true);
   nearby.setPresenceHidden(true);
   check('turning Nearby off stores a durable opt-out', legacyStore.get('sharetext.presenceOptOut.v1') === '1');
   check('a durable opt-out prevents automatic visibility', nearby.ensureAutomaticVisibility() === false && nearby.isPresenceVisible() === false);
@@ -192,8 +190,8 @@ if (typeof nearby.ensureAutomaticVisibility === 'function') {
 store.clear();
 legacyStore.clear();
 const deadline = nearby.startVisibleFor();
-check('turning it on explicitly sets a deadline ten minutes out', deadline === fakeNow + 600_000);
-check('the deadline is what the UI reads', nearby.visibleUntil() === deadline);
+check('turning it on explicitly has no clock deadline', deadline === Number.MAX_SAFE_INTEGER);
+check('the visible sentinel is what the UI reads', nearby.visibleUntil() === deadline);
 check('and the device is now visible', nearby.isPresenceVisible() === true);
 
 const onSocket = fakeSocket();
@@ -211,35 +209,35 @@ check('the announce carries a rotating trusted-device recognition tag',
   !!announce && /^[0-9a-f]{32}$/.test(announce.payload?.trust?.salt || '') && /^[A-Za-z0-9_-]{43}$/.test(announce.payload?.trust?.tag || ''),
   announce ? JSON.stringify(announce.payload.trust || null) : 'no announce');
 
-// ── 3. the window closes by itself ─────────────────────────────────────────
-fakeNow = deadline + 1;
-check('past the deadline the device is not visible', nearby.isPresenceVisible() === false);
-check('visibleUntil() clears the expired deadline', nearby.visibleUntil() === 0 && !store.has('sharetext.presenceVisibleUntil.v1'));
+// ── 3. turning Nearby off is what hides the device ────────────────────────
+fakeNow += 11 * 60_000;
+check('a later clock does not hide a visible device', nearby.isPresenceVisible() === true);
+nearby.stopVisible();
+check('turning Nearby off hides the device', nearby.isPresenceVisible() === false);
+check('visibleUntil() reports Off', nearby.visibleUntil() === 0 && !store.has('sharetext.presenceVisibleUntil.v1'));
 nearby.nearbyPresence.stop(onSocket);
 
-// The next keepalive (45s) is what notices a closed window in the wild; here
-// we trigger the same code path directly instead of waiting 45 real seconds.
 const afterWindow = fakeSocket();
 await new Promise((resolve) => {
   nearby.nearbyPresence.attach(afterWindow, 'Garv’s laptop');
   setTimeout(resolve, 30);
 });
-check('after the window it withdraws instead of re-announcing',
+check('after turning Nearby off it withdraws instead of re-announcing',
   afterWindow.sent.some((m) => m.event === 'presence_withdraw')
   && !afterWindow.sent.some((m) => m.event === 'presence_announce'),
   afterWindow.sent.map((m) => m.event).join(',') || 'no frames');
 nearby.nearbyPresence.stop(afterWindow);
 
-// And the timer itself: a window short enough to watch close.
 store.clear();
+legacyStore.clear();
 nearby.startVisibleFor(80);
 const shortSocket = fakeSocket();
 nearby.nearbyPresence.attach(shortSocket, 'Garv’s laptop');
 await new Promise((r) => setTimeout(r, 30));
 const announcedInWindow = shortSocket.sent.some((m) => m.event === 'presence_announce');
 await new Promise((r) => setTimeout(r, 400));
-check('a window that closes while open withdraws on its own timer',
-  announcedInWindow && shortSocket.sent.some((m) => m.event === 'presence_withdraw'),
+check('a short former window no longer withdraws on its own timer',
+  announcedInWindow && !shortSocket.sent.some((m) => m.event === 'presence_withdraw'),
   shortSocket.sent.map((m) => m.event).join(','));
 nearby.nearbyPresence.stop(shortSocket);
 
@@ -311,6 +309,7 @@ nearby.nearbyPresence.stop(duplicateConnectSocket);
 // possibly-written stale presence row dies instead of surviving to the TTL.
 store.clear();
 legacyStore.clear();
+nearby.stopVisible();
 const hiddenSocket = controlledSocket();
 const hiddenRealSetTimeout = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => hiddenRealSetTimeout(fn, ms >= 1000 && ms < 45_000 ? 5 : ms, ...args);
@@ -373,6 +372,7 @@ await new Promise((r) => setTimeout(r, 90));
 // display name are unchanged. The strict-mode guard must not swallow it.
 store.clear();
 legacyStore.clear();
+nearby.stopVisible();
 const transitionSocket = fakeSocket();
 nearby.nearbyPresence.attach(transitionSocket, 'Transition laptop');
 nearby.nearbyPresence.stop(transitionSocket);
@@ -779,9 +779,8 @@ check('a hidden closeout cannot overtake the announce it is closing',
 nearby.nearbyPresence.stop(orderSocket);
 await new Promise((r) => setTimeout(r, 90));
 
-// Automatic expiry is the same privacy decision as the Off control. If a
-// request is still open when the ten-minute window ends, the invitee must
-// decline it before the withdrawal instead of leaving a dead overlay behind.
+// A clock jump is no longer a privacy decision. An open invitation stays
+// open until the person answers it or turns Nearby off.
 store.clear();
 legacyStore.clear();
 nearby.startVisibleFor(120);
@@ -798,17 +797,14 @@ expiryCloseoutSocket.fire('presence_invitation', {
 });
 const expiryCloseouts = [];
 const unsubscribeExpiryCloseouts = nearby.nearbyPresence.onInvitationCancel((cancel) => expiryCloseouts.push(cancel));
+fakeNow += 11 * 60_000;
 await new Promise((r) => setTimeout(r, 500));
-const expiryEvents = expiryCloseoutSocket.sent.map((m) => m.event);
-const expiryDeclineIndex = expiryEvents.indexOf('presence_invite_result');
-const expiryWithdrawIndex = expiryEvents.indexOf('presence_withdraw');
-const expiryDecline = expiryCloseoutSocket.sent[expiryDeclineIndex];
-check('automatic expiry declines an open invitation before withdrawing',
-  expiryDeclineIndex !== -1 && expiryWithdrawIndex !== -1 && expiryDeclineIndex < expiryWithdrawIndex &&
-  expiryDecline?.payload?.to === otherToken && expiryDecline?.payload?.accepted === false && expiryDecline?.payload?.nonce === '0'.repeat(32),
-  expiryEvents.join(','));
-check('automatic expiry closes the incoming invitation in local UI',
-  expiryCloseouts.some((cancel) => cancel.from === otherToken && cancel.nonce === '0'.repeat(32)),
+check('a clock jump does not withdraw a still-visible device',
+  !expiryCloseoutSocket.sent.some((m) => m.event === 'presence_withdraw')
+    && nearby.isPresenceVisible() === true,
+  expiryCloseoutSocket.sent.map((m) => m.event).join(','));
+check('a clock jump does not close an open invitation',
+  expiryCloseouts.length === 0,
   JSON.stringify(expiryCloseouts));
 unsubscribeExpiryCloseouts();
 nearby.nearbyPresence.stop(expiryCloseoutSocket);
@@ -938,19 +934,19 @@ check('a new visibility session is a new presence id', firstId !== secondId,
   `${firstId.slice(0, 8)}… → ${secondId.slice(0, 8)}…`);
 check('the legacy id is removed so it cannot resurrect after rotation', globalThis.localStorage.getItem('sharetext.deviceId.v1') === null);
 
-// ── 5. the deadline survives a reload ──────────────────────────────────────
-const stored = Number(store.get('sharetext.presenceVisibleUntil.v1'));
-check('the deadline is stored, not a countdown', stored > fakeNow && stored === fakeNow + 600_000);
+// ── 5. visibility survives a reload without a stored deadline ─────────────
+check('visibility is not stored as a countdown deadline', !store.has('sharetext.presenceVisibleUntil.v1'));
 fakeNow += 4 * 60_000;
-check('four minutes later, six remain', nearby.visibleUntil() - fakeNow === 360_000);
+check('four minutes later the device is still visible', nearby.isPresenceVisible() === true && nearby.visibleUntil() === Number.MAX_SAFE_INTEGER);
 
-// ── 6. a tab that slept through the window ─────────────────────────────────
-fakeNow += 7 * 60_000; // total 11 minutes: window closed while asleep
-check('a tab that slept past the deadline reports Off', nearby.isPresenceVisible() === false);
-check('an expired visibility session drops its presence id', !store.has('sharetext.deviceId.v1'));
+// ── 6. a tab that slept stays visible until Nearby is turned off ──────────
+fakeNow += 7 * 60_000;
+check('a tab that slept past the former window stays visible', nearby.isPresenceVisible() === true);
+nearby.stopVisible();
+check('turning it off drops the session device id', !store.has('sharetext.deviceId.v1'));
 nearby.startVisibleFor();
 const afterExpiryId = nearby.getOrCreateDeviceId();
-check('a window started after expiry is a new presence id', afterExpiryId !== secondId,
+check('turning Nearby back on is a new presence id', afterExpiryId !== secondId,
   `${secondId.slice(0, 8)}… → ${afterExpiryId.slice(0, 8)}…`);
 
 // ── trusted-device cryptography: positive proof and negative controls ─────

@@ -77,7 +77,7 @@ export interface SessionContextValue {
   rotateLink: () => Promise<{ success: boolean; error?: string }>;
   closeSession: () => void;
   leaveView: () => void;
-  abandonSession: () => void;
+  abandonSession: (onlyRoom?: string) => void;
   /** Flip this room's Stay Connected promise. Resolves true only after the
    *  service acknowledges the new state; false means the UI must not keep
    *  painting a promise the server never accepted. */

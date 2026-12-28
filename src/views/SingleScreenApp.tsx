@@ -301,6 +301,9 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   // Nearby moved into a sheet (§18): discovery keeps running underneath, the
   // list is the same component, and Home stays two rows instead of a panel.
   const [nearbySheet, setNearbySheet] = useState(false);
+  // Closing the Nearby sheet after Accept must not look like "idle landing":
+  // the desktop QR preview would otherwise create a second room and drop the join.
+  const [nearbyPairing, setNearbyPairing] = useState(false);
   const [nearbyHomeHost, setNearbyHomeHost] = useState<HTMLDivElement | null>(null);
   const [nearbySuggestHost, setNearbySuggestHost] = useState<HTMLDivElement | null>(null);
   const [nearbySendHost, setNearbySendHost] = useState<HTMLDivElement | null>(null);
@@ -310,6 +313,11 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
   const nearbyHomeInitiallyVisible = React.useMemo(() => expectsPresenceVisibleOnLanding(), []);
   const openNearbySheet = useCallback(() => setNearbySheet(true), []);
   const closeNearbySheet = useCallback(() => setNearbySheet(false), []);
+  const startNearbyPairing = useCallback(() => { setNearbyPairing(true); setNearbySheet(false); }, []);
+  const recoverNearbyPairing = useCallback(() => { setNearbyPairing(false); setNearbySheet(true); }, []);
+  useEffect(() => {
+    if (panelMode !== 'idle') setNearbyPairing(false);
+  }, [panelMode]);
   // Hop: a `#hop=` link (a scanned code) or text from the OS share sheet
   // opens My devices on arrival. Both are read once and then removed from
   // the address bar, so a reload or a shared screenshot cannot replay them.
@@ -480,7 +488,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
     window.addEventListener('keydown', onHotkey);
     return () => window.removeEventListener('keydown', onHotkey);
   }, [cmdOpen, openCommandBar]);
-  const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !/^\/s\//.test(window.location.pathname));
+  const landingInvitation = useLandingInvitation(panelMode === 'idle' && !isRestoringSession && !hopSheet && !spaceSheet && !nearbySheet && !nearbyPairing && !/^\/s\//.test(window.location.pathname));
   // The QR overlay closes itself once this room links — one dismissal per
   // room id, so a transient reconnect blip never re-opens it.
   const qrDismissedForRoomRef = useRef<string | null>(null);
@@ -2730,7 +2738,7 @@ export function SingleScreenApp({ initialSpaceSheet, initialSpaceCode }: { initi
           keeps working while the sheet is shut). Closed = hidden, not gone. */}
       <OverlaySheet open={nearbySheet} onClose={closeNearbySheet} label={t('sharingPicker.title')} labelledBy="picker-title" maxWidth={660} testId="nearby-sheet" keepMounted>
         <Suspense fallback={null}>
-          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={closeNearbySheet} onRecovery={openNearbySheet} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
+          <NearbyDevices homeHost={nearbyHomeHost} suggestHost={nearbySuggestHost} sendHost={nearbySendHost} receiving={panelMode === 'receiving'} expanded={nearbySheet} onOpen={openNearbySheet} onPairingStart={startNearbyPairing} onRecovery={recoverNearbyPairing} onUseCode={() => { closeNearbySheet(); if (panelMode === 'receiving') return; rememberSendSegment('code'); void handleSend(); }} onOpenQuickShare={() => qsPanel.openPanel(visibleByTestId('home-nearby-quickshare'))} pickerHeader={<>
             <h2 id="picker-title" className="mb-6 pr-9 text-[24px] font-medium leading-tight tracking-[-0.025em] text-apple-ink dark:text-white">{t('sharingPicker.title')}</h2>
             <LinkedDevicesPickerSection cache={hop} onOpen={() => { setNearbySheet(false); openHop(true); }} />
           </>} />

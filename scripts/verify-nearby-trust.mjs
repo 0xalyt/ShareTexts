@@ -31,6 +31,8 @@ async function dump(page, index, label) {
         visible: {
           homeNearby: visible('home-nearby'), composer: visible('composer'), overlay: visible('nearby-detect-overlay'),
           failure: visible('nearby-failure-card'), row: visible('nearby-device-row'), end: visible('end-session'),
+          connecting: visible('connecting-panel'), send: visible('send-screen'), pairing: visible('pairing-code'),
+          sheet: visible('nearby-sheet'),
         },
         body: document.body.innerText.slice(0, 500),
         auto: localStorage.getItem('sharetext.autoConnect.v1'),
@@ -44,14 +46,25 @@ async function dump(page, index, label) {
 }
 
 async function leaveRoom(page) {
-  const end = page.getByTestId('end-session').first();
-  if (await end.count() === 0 || !(await end.isVisible().catch(() => false))) return;
-  // This helper is leaving the room, not testing hit-target geometry. A DOM
-  // click avoids the confirmation sheet appearing between Playwright's hit
-  // check and mouse-up and then intercepting its own retry.
-  await end.evaluate(button => button.click());
+  const ends = page.getByTestId('end-session');
+  const count = await ends.count();
   const confirm = page.getByTestId('confirm-sheet').getByRole('button', { name: 'Disconnect', exact: true });
-  if (await confirm.count()) await confirm.click();
+  for (let i = 0; i < count; i++) {
+    const end = ends.nth(i);
+    if (!(await end.isVisible().catch(() => false))) continue;
+    // This helper is leaving the room, not testing hit-target geometry. A DOM
+    // click avoids the confirmation sheet appearing between Playwright's hit
+    // check and mouse-up and then intercepting its own retry.
+    await end.evaluate(button => button.click());
+    try {
+      await confirm.waitFor({ state: 'visible', timeout: 2_500 });
+      await confirm.evaluate(button => button.click());
+      return;
+    } catch {
+      // The first visible Disconnect can be the desktop rail while the room
+      // header owns the live confirm sheet, or the reverse. Try the next one.
+    }
+  }
 }
 
 try {
@@ -101,8 +114,14 @@ try {
   await a.getByTestId('nearby-device-row').filter({ hasText: names[1] }).click();
   await b.getByTestId('nearby-detect-overlay').waitFor({ state: 'visible', timeout: 10_000 });
   await b.getByTestId('nearby-detect-primary').click();
-  for (const page of pages) {
-    await page.getByTestId('composer').first().waitFor({ state: 'visible', timeout: 25_000 });
+  try {
+    for (const page of pages) {
+      await page.getByTestId('composer').first().waitFor({ state: 'visible', timeout: 25_000 });
+    }
+  } catch (error) {
+    await dump(a, 0, 'manual-accept-timeout');
+    await dump(b, 1, 'manual-accept-timeout');
+    throw error;
   }
   assert.deepEqual(joins, [1, 0], 'the first manual pairing uses exactly one inviter join');
   const manualJoins = [...joins];
@@ -110,17 +129,39 @@ try {
   // End the room, rotate both presence ids, and only THEN enable Auto Connect.
   // Reloading after clearing the visibility session gives each device a fresh
   // rotating token while localStorage keeps the paired device keys.
-  await leaveRoom(a);
-  await leaveRoom(b);
+  try {
+    await leaveRoom(a);
+    await leaveRoom(b);
+    for (const page of pages) {
+      await page.getByTestId('home-nearby').waitFor({ state: 'visible', timeout: 10_000 });
+    }
+  } catch (error) {
+    await dump(a, 0, 'leave-after-manual');
+    await dump(b, 1, 'leave-after-manual');
+    throw error;
+  }
   for (const page of pages) {
-    await page.getByTestId('home-nearby').waitFor({ state: 'visible', timeout: 10_000 });
     await page.evaluate(() => {
       sessionStorage.removeItem('sharetext.presenceVisibleUntil.v1');
       sessionStorage.removeItem('sharetext.deviceId.v1');
       localStorage.setItem('sharetext.autoConnect.v1', '1');
     });
-    await page.reload();
-    await page.getByTestId('home-nearby').waitFor({ state: 'visible', timeout: 10_000 });
+  }
+  // Reload both before waiting: a trusted pair can reconnect as soon as the
+  // first page is back, and requiring the landing Nearby button after that
+  // treats a successful zero-tap as a failure.
+  for (const page of pages) await page.reload();
+  try {
+    for (const page of pages) {
+      await Promise.race([
+        page.getByTestId('home-nearby').waitFor({ state: 'visible', timeout: 10_000 }),
+        page.getByTestId('composer').first().waitFor({ state: 'visible', timeout: 10_000 }),
+      ]);
+    }
+  } catch (error) {
+    await dump(a, 0, 'zero-tap-reload');
+    await dump(b, 1, 'zero-tap-reload');
+    throw error;
   }
 
   // No clicks after this point: recognition plus both direction proofs must
@@ -162,8 +203,19 @@ try {
   await rekeyed.reload();
   await rekeyed.getByTestId('home-nearby').waitFor({ state: 'visible', timeout: 10_000 });
   const recoveryError = rekeyed.getByTestId('nearby-failure-card');
-  await recoveryError.waitFor({ state: 'visible', timeout: 12_000 });
-  assert.match((await recoveryError.textContent()) || '', /couldn't prove|recognize/, 'the recovery copy must warn that proof failed and manual recognition is the trust decision');
+  try {
+    await recoveryError.waitFor({ state: 'visible', timeout: 12_000 });
+  } catch (error) {
+    await dump(a, 0, 'recovery-timeout');
+    await dump(b, 1, 'recovery-timeout');
+    throw error;
+  }
+  const recoveryCopy = (await recoveryError.textContent()) || '';
+  if (!/couldn't prove|recognize/.test(recoveryCopy)) {
+    await dump(a, 0, 'recovery-copy');
+    await dump(b, 1, 'recovery-copy');
+  }
+  assert.match(recoveryCopy, /couldn't prove|recognize/, 'the recovery copy must warn that proof failed and manual recognition is the trust decision');
   assert.equal(await other.getByTestId('nearby-detect-overlay').count(), 0, 'an unverifiable automatic invitation must not surface as an ordinary consent prompt');
   for (const page of pages) {
     assert.equal(await page.locator('[data-testid="composer"]').count(), 0, 'an unverifiable automatic invitation must not enter or strand a room');
@@ -191,8 +243,19 @@ try {
       sessionStorage.removeItem('sharetext.deviceId.v1');
       localStorage.setItem('sharetext.autoConnect.v1', '1');
     });
-    await page.reload();
-    await page.getByTestId('home-nearby').waitFor({ state: 'visible', timeout: 10_000 });
+  }
+  for (const page of pages) await page.reload();
+  try {
+    for (const page of pages) {
+      await Promise.race([
+        page.getByTestId('home-nearby').waitFor({ state: 'visible', timeout: 10_000 }),
+        page.getByTestId('composer').first().waitFor({ state: 'visible', timeout: 10_000 }),
+      ]);
+    }
+  } catch (error) {
+    await dump(a, 0, 'rejoin-reload');
+    await dump(b, 1, 'rejoin-reload');
+    throw error;
   }
   for (const page of pages) {
     await page.getByTestId('composer').first().waitFor({ state: 'visible', timeout: 25_000 });

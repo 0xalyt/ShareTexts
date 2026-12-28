@@ -1,18 +1,13 @@
 /**
- * Nearby visibility — PairDrop/AirDrop-style discovery while ShareTexts is
- * open, bounded to ten minutes instead of left on forever.
+ * Nearby visibility — discovery stays on while ShareTexts is open, until the
+ * person turns it off.
  *
- * The window is stored as an ABSOLUTE DEADLINE in sessionStorage, never as a
- * countdown: phone browsers freeze timers when the tab is backgrounded, so a
- * window kept in an interval would say "4 minutes left" hours later. The
- * deadline also survives a reload of that tab, which is what "for 10 minutes"
- * has to mean to be true.
- *
- * Automatic visibility is deliberately one window per fresh tab session. It
- * does not restart after expiring in the same tab. Turning Nearby off is the
- * explicit privacy choice and is remembered durably in localStorage; turning
- * it back on clears that choice. While Off this device never announces and,
- * because discovery is reciprocal, it neither appears nor receives rows.
+ * The owner decision (2026-12-27) is that Nearby and auto-connect start on
+ * for every device, including new users, and stay on until that browser
+ * explicitly turns Nearby off. Turning it off is remembered durably in
+ * localStorage; turning it back on clears that choice. While Off this device
+ * never announces and, because discovery is reciprocal, it neither appears
+ * nor receives rows.
  *
  * This module is deliberately free of the presence transport: the landing
  * shell needs the same storage truth without paying for discovery machinery
@@ -23,77 +18,50 @@ const VISIBLE_UNTIL_KEY = 'sharetext.presenceVisibleUntil.v1';
 const PRESENCE_OPT_OUT_KEY = 'sharetext.presenceOptOut.v1';
 const AUTO_VISIBILITY_SESSION_KEY = 'sharetext.presenceAutoStarted.v1';
 
-/** The visibility window. Ten minutes is the owner decision (OD-7). */
+/** Kept so older gates and call sites can still name the former window.
+ *  Visibility no longer expires on its own. */
 export const NEARBY_VISIBLE_MS = 10 * 60_000;
-
-function readDeadline(): number {
-  try {
-    const raw = sessionStorage.getItem(VISIBLE_UNTIL_KEY);
-    const until = raw ? Number(raw) : 0;
-    return Number.isFinite(until) && until > 0 ? until : 0;
-  } catch { return 0; }
-}
 
 export function isPresenceOptedOut(): boolean {
   try { return localStorage.getItem(PRESENCE_OPT_OUT_KEY) === '1'; } catch { return false; }
 }
 
-/** Epoch ms when visibility ends, or 0 when this device is Off. */
+/** 0 when this device is Off. A visible device has no automatic end time. */
 export function visibleUntil(): number {
-  if (isPresenceOptedOut()) return 0;
-  const until = readDeadline();
-  if (until && until <= Date.now()) {
-    // Expired while the tab was asleep: clean up so the UI cannot show a
-    // negative countdown after a reload. Expiry ends the presence session too;
-    // otherwise every later 10-minute window in this tab would reuse the same
-    // server token even though the product presents them as separate sessions.
-    try {
-      sessionStorage.removeItem(VISIBLE_UNTIL_KEY);
-      sessionStorage.removeItem(PRESENCE_DEVICE_ID_KEY);
-    } catch { /* private mode */ }
-    return 0;
-  }
-  return until;
+  return isPresenceVisible() ? Number.MAX_SAFE_INTEGER : 0;
 }
 
 export function isPresenceVisible(): boolean {
-  return visibleUntil() > 0;
+  return !isPresenceOptedOut();
 }
 
-/** Turn visibility on for `ms` (default 10 minutes) and return the deadline.
- *  Any explicit visibility window consumes this tab's automatic window too:
- *  expiry must end sharing, not quietly open a fresh one behind the user. */
-export function startVisibleFor(ms: number = NEARBY_VISIBLE_MS): number {
-  const until = Date.now() + ms;
+/** Turn visibility on and return a sentinel deadline the UI no longer counts down. */
+export function startVisibleFor(_ms: number = NEARBY_VISIBLE_MS): number {
   try { localStorage.removeItem(PRESENCE_OPT_OUT_KEY); } catch { /* private mode */ }
   try {
     sessionStorage.setItem(AUTO_VISIBILITY_SESSION_KEY, '1');
-    sessionStorage.setItem(VISIBLE_UNTIL_KEY, String(until));
+    sessionStorage.removeItem(VISIBLE_UNTIL_KEY);
   } catch { /* private mode */ }
-  return until;
+  return visibleUntil();
 }
 
-/** Start the once-per-fresh-visit automatic window. Returns true only when
- *  this call actually opened visibility. */
-export function ensureAutomaticVisibility(ms: number = NEARBY_VISIBLE_MS): boolean {
+/** Fresh visits are already visible unless Nearby was turned off. Returns
+ *  true only when this call actually opened visibility. */
+export function ensureAutomaticVisibility(_ms: number = NEARBY_VISIBLE_MS): boolean {
   if (isPresenceVisible() || isPresenceOptedOut()) return false;
-  try {
-    if (sessionStorage.getItem(AUTO_VISIBILITY_SESSION_KEY) === '1') return false;
-  } catch { return false; }
-  startVisibleFor(ms);
+  startVisibleFor();
   return isPresenceVisible();
 }
 
 /** Pre-start read of the same automatic-visibility decision. The landing uses
  *  it to reserve the right card height before the Nearby portal exists; it
- *  never starts the window itself. */
+ *  never starts discovery itself. */
 export function expectsPresenceVisibleOnLanding(): boolean {
-  if (isPresenceVisible()) return true;
-  if (isPresenceOptedOut()) return false;
-  try { return sessionStorage.getItem(AUTO_VISIBILITY_SESSION_KEY) !== '1'; } catch { return false; }
+  return isPresenceVisible();
 }
 
 export function stopVisible(): void {
+  try { localStorage.setItem(PRESENCE_OPT_OUT_KEY, '1'); } catch { /* private mode */ }
   try {
     sessionStorage.removeItem(VISIBLE_UNTIL_KEY);
     // A new visibility session is a new presence participant: dropping the
@@ -108,12 +76,8 @@ export function isPresenceHidden(): boolean {
 }
 
 export function setPresenceHidden(hidden: boolean): void {
-  if (hidden) {
-    try { localStorage.setItem(PRESENCE_OPT_OUT_KEY, '1'); } catch { /* private mode */ }
-    stopVisible();
-  } else {
-    startVisibleFor();
-  }
+  if (hidden) stopVisible();
+  else startVisibleFor();
   // The home control and Settings operate the same mounted discovery engine.
   // A storage event does not fire in the tab that wrote the preference.
   window.dispatchEvent(new Event('sharetext:nearby-visibility'));

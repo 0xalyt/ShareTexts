@@ -11,7 +11,7 @@ import { Wifi } from 'lucide-react';
 import { LogoTraceLoader } from './LogoTraceLoader';
 import { useRoomRuntime } from '../lib/session/RoomRuntime';
 import { nearbyPresence, type NearbyDevice, type IncomingInvitation } from '../lib/nearby';
-import { ensureAutomaticVisibility, isPresenceHidden, isPresenceOptedOut, isPresenceVisible, setPresenceHidden, startVisibleFor, visibleUntil } from '../lib/nearbyVisibility';
+import { ensureAutomaticVisibility, isPresenceHidden, isPresenceOptedOut, isPresenceVisible, setPresenceHidden, startVisibleFor } from '../lib/nearbyVisibility';
 import { getRecentDevices, recordRecentDevice, forgetRecentDevice, lastSeenParts } from '../lib/pairing';
 import { copyRoomDrafts, dropRoomDraftRecords } from '../lib/draftStore';
 import { useI18n } from '../lib/i18n';
@@ -72,6 +72,8 @@ const pillGhost = cn(
  * no security: it only saves trusted devices the tap they already earned.
  */
 const AUTO_KEY = 'sharetext.autoConnect.v1';
+// A reload is a new visit: the leave stamp only silences zero-tap on this document.
+let nearbyDocumentStarted = false;
 export function isAutoConnectEnabled(): boolean {
   // Owner directive: auto-connect is ON unless the user explicitly switched it
   // off. Pairing still requires fresh cryptographic proofs in both directions,
@@ -162,6 +164,10 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   const { session, roomConnection, isLandingPreview, createSession, joinWithLink, abandonSession } = useSession();
   const inRoom = !!session.roomId && !isLandingPreview;
   const idle = !inRoom;
+  if (!nearbyDocumentStarted) {
+    nearbyDocumentStarted = true;
+    try { localStorage.removeItem('sharetext.lastDeliberateLeave'); } catch { /* private mode */ }
+  }
 
   const [devices, setDevices] = useState<NearbyDevice[]>([]);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
@@ -206,18 +212,17 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
      the hero; the strip portals there instead of becoming a popup. A ref-owned
      slot (rather than a one-time id lookup) keeps working after the hero is
      unmounted by a room and then restored. */
-  // Visibility normally starts automatically for ten minutes; an explicit
-  // Off choice is remembered and keeps this device hidden.
+  // Visibility stays on until the person turns Nearby off. That Off choice
+  // is remembered and keeps this device hidden.
   const [presenceHidden, setPresenceHiddenState] = useState<boolean>(() => isPresenceHidden());
   const changeVisibility = useCallback(() => {
     const hidden = !isPresenceHidden();
     setPresenceHidden(hidden);
     setPresenceHiddenState(hidden);
-    setVisitTick(Date.now());
   }, []);
   const [online, setOnline] = useState(() => navigator.onLine);
   useEffect(() => {
-    const syncVisibility = () => { setPresenceHiddenState(isPresenceHidden()); setVisitTick(Date.now()); };
+    const syncVisibility = () => { setPresenceHiddenState(isPresenceHidden()); };
     const syncPreferences = () => setAutoOn(isAutoConnectEnabled());
     const syncStorage = () => { syncPreferences(); syncVisibility(); };
     const syncOnline = () => setOnline(navigator.onLine);
@@ -235,16 +240,10 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     };
   }, []);
 
-  /* Visibility is a DEADLINE, not a countdown: `visibleUntil()` decides
-     whether we announce, and this tick only re-renders the time left. If the
-     window closed while the tab was asleep, the first tick notices and drops
-     the switch back to Off — no negative timer, no lying label. */
-  const [visitTick, setVisitTick] = useState<number>(() => Date.now());
-  /* Opening ShareTexts roomless is itself the discovery gesture (PairDrop's
-     model), bounded to one ten-minute window per fresh tab unless the person
-     turned Nearby off. This must be a layout effect: the passive presence
-     effect below attaches immediately afterwards, so writing the deadline
-     here prevents a hidden first attach followed by a corrective second one. */
+  /* Nearby stays on until the person turns it off. Opening ShareTexts is
+     itself the discovery gesture unless this browser opted out. This must be
+     a layout effect: the passive presence effect below attaches immediately
+     afterwards, so the first attach already matches the switch. */
   const wasInRoomRef = useRef(inRoom);
   const wasReceivingRef = useRef(receiving);
   useLayoutEffect(() => {
@@ -255,7 +254,9 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if (leftReceiving && idle && phaseRef.current.kind === 'inviting') {
       nearbyPresence.cancelInvite(phaseRef.current.device.id);
     }
-    if ((leftReceiving || returnedFromRoom) && idle && phaseRef.current.kind === 'error') {
+    // Returning from a room is how a rejected Nearby acceptance lands back
+    // on the landing page. Clearing the error here hid Retry from the invitee.
+    if (leftReceiving && idle && phaseRef.current.kind === 'error') {
       phaseRef.current = { kind: 'idle' };
       setPhase(phaseRef.current);
       setFailedDevice(null);
@@ -264,7 +265,6 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if (idle && !receiving && !returnedFromRoom) {
       if (ensureAutomaticVisibility()) {
         setPresenceHiddenState(false);
-        setVisitTick(Date.now());
       }
       return;
     }
@@ -274,20 +274,9 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     if (!isPresenceOptedOut() && !isPresenceVisible()) {
       startVisibleFor();
       setPresenceHiddenState(false);
-      setVisitTick(Date.now());
       window.dispatchEvent(new Event('sharetext:nearby-visibility'));
     }
   }, [idle, inRoom, receiving, rendezvousOpen]);
-  useEffect(() => {
-    if (presenceHidden) return;
-    const tick = setInterval(() => {
-      if (!visibleUntil()) { setPresenceHiddenState(true); return; }
-      setVisitTick(Date.now());
-    }, 1000);
-    return () => clearInterval(tick);
-  }, [presenceHidden]);
-  const remainingMs = Math.max(0, visibleUntil() - visitTick);
-  const countdown = `${Math.floor(remainingMs / 60_000)}:${String(Math.floor((remainingMs % 60_000) / 1000)).padStart(2, '0')}`;
   // Recents memory: re-read whenever a pairing lands or another tab changes it.
   const [recents, setRecents] = useState(() => getRecentDevices());
   // The fallback ("Can't see your device?") appears only after the search
@@ -352,7 +341,10 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   // The engine stays mounted, but its discovery sheet must release the room
   // when acceptance hides this content — including a still-pending link join.
   useEffect(() => {
-    if (!idle || phase.kind === 'connecting') onPairingStart?.();
+    // Inviting already owns the handshake. Leaving the landing QR preview
+    // alive until "connecting" lets that preview create/close a second room
+    // and drop the Nearby join — the trusted zero-tap reconnect died here.
+    if (!idle || phase.kind === 'inviting' || phase.kind === 'connecting') onPairingStart?.();
   }, [idle, phase.kind, onPairingStart]);
 
   // Only TRANSIENT connection states claim the activity line — the discovery
@@ -829,13 +821,15 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
 
   // Clear any pre-room Nearby invite/error once a live room takes over so a
   // late-failing invite can never re-open the discovery sheet over the room.
+  // A room that is merely being created or torn down is not that takeover:
+  // wiping recovery there hid the rejected-acceptance card.
   useEffect(() => {
-    if (!rendezvousOpen && phase.kind !== 'idle') {
+    if (inRoom && roomConnection.hasLiveDestination && phase.kind !== 'idle') {
       phaseRef.current = { kind: 'idle' };
       setPhase(phaseRef.current);
       setFailedDevice(null);
     }
-  }, [rendezvousOpen, phase.kind]);
+  }, [inRoom, roomConnection.hasLiveDestination, phase.kind]);
 
   // Recovery stays until the person acts. A timer must not take Retry away
   // from someone reading the explanation or using a keyboard.
@@ -1019,7 +1013,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
       </button>
     )}
     <p className="text-[13px] leading-snug tabular-nums text-apple-ink-muted dark:text-white/65" data-testid="home-nearby-status">
-      {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : devices.length > 0 ? t('nearby.visibleFor', { time: countdown }) : `${t('nearby.visibleFor', { time: countdown })} · ${t('nearby.searching')}`}
+      {presenceHidden ? `${t('nearby.hiddenTitle')} · ${t('nearby.visibleWhileOpen')}` : devices.length > 0 ? t('nearby.visibleFor') : `${t('nearby.visibleFor')} · ${t('nearby.searching')}`}
     </p>
     {!online && <p role="status" className="text-[13px] text-apple-ink-muted dark:text-white/65">{t('net.offline')}</p>}
     {!expanded && online && deviceGrid}
@@ -1145,7 +1139,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
                 ? <EyeOff className="w-3.5 h-3.5" strokeWidth={2.2} />
                 : <Eye className="w-3.5 h-3.5" strokeWidth={2.2} />}
               active={!presenceHidden}
-              title={presenceHidden ? t('nearby.hiddenTitle') : t('nearby.visibleFor', { time: countdown })}
+              title={presenceHidden ? t('nearby.hiddenTitle') : t('nearby.visibleFor')}
               hint={presenceHidden ? t('nearby.hiddenHint') : t('nearby.visibleForHint')}
               ariaLabel={t('nearby.visibleTitle')}
               onClick={changeVisibility}

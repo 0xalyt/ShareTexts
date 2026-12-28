@@ -495,10 +495,9 @@ missing or cryptographically invalid proof never updates remembered trust. A
 failed inviter proof never reaches a prompt or creates a room for an automatic
 attempt; a failed answer proof prevents the inviter from joining the answer room.
 
-Privacy posture: opening ShareTexts roomless starts one 10-minute visibility
-window per fresh tab session unless the person turned Nearby off; turning it
-off is remembered in that browser, expiry does not restart in the same tab,
-and a seated device is invisible. Hidden devices neither appear nor receive
+Privacy posture: opening ShareTexts roomless keeps Nearby visible unless the
+person turned it off; turning it off is remembered in that browser, and a
+seated device is invisible. Hidden devices neither appear nor receive
 presence rows. Presence uses no IPs or persistent ids on
 the wire (rotating tokens), is ephemeral (90s TTL, 30s sweep), and is bounded
 (24 devices in the socket.io pool; the Cloudflare transport groups network

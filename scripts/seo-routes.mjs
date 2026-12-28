@@ -297,7 +297,7 @@ const docsMain = `
           <h2>Share with linked devices</h2>
           <p>Hop links your own devices. Compare the four emoji on both screens before approving a link. The browser encrypts items before upload; encrypted copies wait in a server mailbox with a 30-day item lifetime. This is not permanent storage.</p>
           <h2>When a connection fails</h2>
-          <p>For Nearby, turn visibility on on the receiving device for 10 minutes. If it does not appear, use a live-room code or link. Copy unsent text before refreshing, keep the original file, and follow <a href="/guides/troubleshooting.html">the troubleshooting guide</a>.</p>
+          <p>For Nearby, turn visibility on on the receiving device. If it does not appear, use a live-room code or link. Copy unsent text before refreshing, keep the original file, and follow <a href="/guides/troubleshooting.html">the troubleshooting guide</a>.</p>
           <h2>Know where content stays</h2>
           <p>Live transfers are end-to-end encrypted — keys never reach the server. If devices cannot connect directly, the relay forwards ciphertext it cannot read. Temporary Spaces keep content on the server. Saved Items stay in the browser where you save them. Read the <a href="/privacy">Privacy Policy</a> before sharing sensitive content.</p>
           <h2>Frequently asked questions</h2>
