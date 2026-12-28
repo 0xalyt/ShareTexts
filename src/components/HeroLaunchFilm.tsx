@@ -33,7 +33,7 @@ export function HeroLaunchFilm({ className, playback }: { className?: string; pl
   const phone = useSyncExternalStore(subscribeFraming, phoneFraming, () => false);
   const assets = dark ? heroFilmDarkAssets : heroFilmAssets;
   const { movie: MOVIE, poster: POSTER } = phone ? assets.mobile : assets;
-  const dimensions = { width: phone ? 960 : 1440, height: phone ? 720 : 810 };
+  const dimensions = { width: phone ? 960 : 1280, height: phone ? 540 : 720 };
   const { t } = useI18n();
   const summaryId = useId();
   const root = useRef<HTMLElement>(null);

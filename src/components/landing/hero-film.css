@@ -18,7 +18,7 @@
   .hero-film { border-radius: 16px; }
 }
 @media (max-width:639px) {
-  .hero-film-picture { aspect-ratio: 4 / 3; }
+  .hero-film-picture { aspect-ratio: 16 / 9; }
   .hero-film-play { right: 8px; bottom: 8px; }
 }
 @media (prefers-reduced-motion:reduce) { .hero-film-play { transition: none; } }

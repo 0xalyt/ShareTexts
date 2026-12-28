@@ -96,7 +96,7 @@ const en = {
   'film.to': "to the other.",
   'film.title': "The ShareTexts launch film",
   'film.label': "Made to move.",
-  'film.summary': "ShareTexts pairs with a six-digit code or Nearby tap, then sends a link, PDF and ZIP bundle, and live video to your laptop.",
+  'film.summary': "A handoff fails, then a laptop and phone connect in ShareTexts. Text, photos, video and files arrive, including across distance, and files can wait in a Space.",
   'film.play': "Play film",
   'film.pause': "Pause film",
   'film.watch': "Watch the film",

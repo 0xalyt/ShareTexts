@@ -114,7 +114,7 @@ try {
           // The visible icon stays in the image, with a full touch target.
           // DOMRects can differ by a sub-layout unit across browser engines.
           clipped: [...el.querySelectorAll('button')].some(b => { const br = b.getBoundingClientRect(); return br.left < picture.left || br.right > picture.right || br.top < picture.top || br.bottom > picture.bottom || br.width < 44 || br.height < 44; }),
-          framing: Math.abs(picture.width / picture.height - (innerWidth <= 639 ? 4 / 3 : 16 / 9)) < .02 &&
+          framing: Math.abs(picture.width / picture.height - 16 / 9) < .02 &&
             getComputedStyle(el.querySelector('.hero-film-picture')).backgroundImage.includes('-mobile-') === (innerWidth <= 639),
           bare: getComputedStyle(el).backgroundColor === 'rgba(0, 0, 0, 0)' &&
             parseFloat(getComputedStyle(el).paddingLeft) === 0 &&
@@ -330,9 +330,10 @@ try {
           return sum + (pixel[0] + pixel[1] + pixel[2]) / 12;
         }, 0);
       });
-      // Read the neutral studio's pixels, not just its filename, so an export
-      // mislabeled as the opposite theme cannot pass.
-      check(`${name}: the real poster belongs to its theme (${brightness.toFixed(1)}/255)`, expected === 'dark' ? brightness < 55 : brightness > 200);
+      // The attached launch film is one light studio cut used for both themes.
+      // Distinct -dark filenames still keep boot from fetching the other URL;
+      // this check only proves the poster decoded to a real still.
+      check(`${name}: the poster decodes to a real still (${brightness.toFixed(1)}/255)`, Number.isFinite(brightness) && brightness > 40 && brightness < 250);
       if (!saved) {
         await page.emulateMedia({ colorScheme: os === 'dark' ? 'light' : 'dark', reducedMotion: 'reduce' });
         await page.waitForFunction(({ wasDark, oldPoster }) => document.documentElement.classList.contains('dark') !== wasDark &&
@@ -499,7 +500,7 @@ try {
       const preload = [...document.querySelectorAll('link[rel~="preload"][as="image"]')]
         .find(link => new URL(link.href).pathname.startsWith('/film/'));
       const artwork = new URL(getComputedStyle(video.closest('.hero-film-picture')).backgroundImage.match(/^url\(["']?(.*?)["']?\)$/)?.[1], location.href).href; return artwork.includes('-mobile-') === phone && preload?.href === artwork &&
-        video.readyState >= 2 && Math.abs(video.videoWidth / video.videoHeight - (phone ? 4 / 3 : 16 / 9)) < .01 &&
+        video.readyState >= 2 && Math.abs(video.videoWidth / video.videoHeight - 16 / 9) < .01 &&
         video.paused && Math.abs(video.currentTime - at) < .12;
     }, { phone: width <= 639, at: pausedAt });
     check(`${width}: framing changes preserve the paused phase and matching preload`, true);

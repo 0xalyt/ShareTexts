@@ -100,7 +100,7 @@ const ja: Dict = {
   'film.to': "もうひとつの画面へ。",
   'film.title': "ShareTexts 紹介動画",
   'film.label': "共有を、もっと自由に。",
-  'film.summary': "ShareTextsは6桁のコードまたはNearbyのタップで接続し、リンク、PDFとZIPのセット、再生中の動画をノートパソコンへ届けます。",
+  'film.summary': "受け渡しが失敗したあと、ノートPCとスマホがShareTextsでつながります。テキスト、写真、動画、ファイルが届き、離れていても送れ、ファイルはSpaceで待てます。",
   'film.play': "動画を再生",
   'film.pause': "動画を一時停止",
   'film.watch': "動画を見る",
