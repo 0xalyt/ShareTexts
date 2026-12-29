@@ -132,12 +132,21 @@ export default defineConfig(() => {
       // falling back — noise the browser gates rightly treat as an error.
       // The proxy makes dev match production shape; the worker's graceful
       // fallback answer keeps previews honestly unavailable when unimplemented.
-      proxy: process.env.VITE_SIGNALING_URL ? {
-        '/api/preview': {
-          target: process.env.VITE_SIGNALING_URL,
+      proxy: {
+        ...(process.env.VITE_SIGNALING_URL ? {
+          '/api/preview': {
+            target: process.env.VITE_SIGNALING_URL,
+            changeOrigin: true,
+          },
+        } : {}),
+        // Real device photos are served by the Worker in production; plain
+        // vite dev has no handler — proxy same-origin so Nearby cards get
+        // Wikimedia-backed portraits instead of falling back to silhouettes.
+        '/api/device-image': {
+          target: process.env.VITE_SIGNALING_URL || 'https://sharetexts.online',
           changeOrigin: true,
         },
-      } : undefined,
+      },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { resolvePeerDeviceKind, type DeviceKind } from '../lib/deviceProfile';
-import { portraitImagePlan, studioFallbackSrc, type PortraitPhotoSource } from '../lib/devicePortraitUrl';
+import { portraitImagePlan, studioFallbackSrc } from '../lib/devicePortraitUrl';
 import { cn } from '../lib/utils';
 
 type BrandFamily = 'apple' | 'samsung' | 'pixel' | 'xiaomi' | 'oneplus' | 'nothing' | 'neutral';
@@ -210,25 +210,27 @@ export function DevicePortrait({
   className?: string;
 }) {
   const plan = portraitImagePlan(kind, model, name);
-  const [displaySrc, setDisplaySrc] = useState(plan.src);
-  const [displaySource, setDisplaySource] = useState<PortraitPhotoSource>(plan.source);
-  const [state, setState] = useState<'ok' | 'missing' | 'loading'>(() =>
-    plan.src ? (photoState.get(plan.src) ?? 'loading') : 'missing',
+  const studioSrc = studioFallbackSrc(kind, model, name);
+  const apiSrc = plan.source === 'api' ? plan.src : null;
+  const [apiState, setApiState] = useState<'idle' | 'loading' | 'ok' | 'missing'>(() =>
+    !apiSrc ? 'idle' : (photoState.get(apiSrc) ?? 'loading'),
   );
-  const [activeSource, setActiveSource] = useState<PortraitPhotoSource | 'silhouette'>('silhouette');
+  const [studioState, setStudioState] = useState<'ok' | 'missing' | 'loading'>(() =>
+    photoState.get(studioSrc) ?? 'loading',
+  );
 
   useEffect(() => {
-    setDisplaySrc(plan.src);
-    setDisplaySource(plan.source);
-    setState(plan.src ? (photoState.get(plan.src) ?? 'loading') : 'missing');
-    setActiveSource('silhouette');
-  }, [plan.src, plan.source]);
+    setApiState(!apiSrc ? 'idle' : (photoState.get(apiSrc) ?? 'loading'));
+    setStudioState(photoState.get(studioSrc) ?? 'loading');
+  }, [apiSrc, studioSrc]);
 
-  const showPhoto = Boolean(displaySrc) && state !== 'missing';
-  const photoReady = showPhoto && state === 'ok';
-  const dataPhoto: 'real' | 'studio' | 'silhouette' = photoReady
-    ? (activeSource === 'api' ? 'real' : 'studio')
-    : 'silhouette';
+  const photoReady = apiState === 'ok' || studioState === 'ok';
+  const dataPhoto: 'real' | 'studio' | 'silhouette' = apiState === 'ok'
+    ? 'real'
+    : studioState === 'ok'
+      ? 'studio'
+      : 'silhouette';
+  const showPhotos = Boolean(apiSrc) || Boolean(studioSrc);
 
   return (
     <span
@@ -238,7 +240,7 @@ export function DevicePortrait({
     >
       {/* Studio stage behind a real product photo. Kept light in both themes so
           white-background studio shots read as one clean product tile. */}
-      {showPhoto && (
+      {showPhotos && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 rounded-[14px] bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f7f7f8_62%,#eef0f3_100%)] dark:bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f4f5f7_70%,#eceef1_100%)]"
@@ -250,42 +252,48 @@ export function DevicePortrait({
         name={name}
         className={cn(
           'relative h-full w-full transition-opacity duration-200 motion-reduce:transition-none',
-          // Hide the vector as soon as a real/studio photo is loading — keeping
-          // it visible made dark studio PNGs look like "still the sloppy SVG"
-          // when mix-blend or slow Wikimedia hid the actual product shot.
-          showPhoto ? 'opacity-0' : 'opacity-100',
+          photoReady || showPhotos ? 'opacity-0' : 'opacity-100',
         )}
       />
-      {showPhoto && (
+      <img
+        src={studioSrc}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        decoding="async"
+        loading="eager"
+        onLoad={() => {
+          photoState.set(studioSrc, 'ok');
+          setStudioState('ok');
+        }}
+        onError={() => {
+          photoState.set(studioSrc, 'missing');
+          setStudioState('missing');
+        }}
+        className={cn(
+          'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',
+          studioState === 'ok' ? (apiState === 'ok' ? 'opacity-0' : 'opacity-100') : 'opacity-0',
+        )}
+      />
+      {apiSrc && (
         <img
-          src={displaySrc}
+          src={apiSrc}
           alt=""
           aria-hidden="true"
           draggable={false}
           decoding="async"
           loading="eager"
           onLoad={() => {
-            photoState.set(displaySrc, 'ok');
-            setState('ok');
-            setActiveSource(displaySource === 'api' ? 'api' : 'studio');
+            photoState.set(apiSrc, 'ok');
+            setApiState('ok');
           }}
           onError={() => {
-            photoState.set(displaySrc, 'missing');
-            if (displaySource === 'api') {
-              const fallback = studioFallbackSrc(kind, model, name);
-              if (fallback !== displaySrc) {
-                setDisplaySrc(fallback);
-                setDisplaySource('studio');
-                setState(photoState.get(fallback) ?? 'loading');
-                return;
-              }
-            }
-            setState('missing');
-            setActiveSource('silhouette');
+            photoState.set(apiSrc, 'missing');
+            setApiState('missing');
           }}
           className={cn(
             'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',
-            state === 'ok' ? 'opacity-100' : 'opacity-40',
+            apiState === 'ok' ? 'opacity-100' : 'opacity-0',
           )}
         />
       )}

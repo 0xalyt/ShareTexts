@@ -1,5 +1,5 @@
 import { resolvePeerDeviceKind, type DeviceKind } from './deviceProfile';
-import { isGenericModelLabel } from './nearbyDeviceDisplay';
+import { isGenericDeviceName, isGenericModelLabel } from './nearbyDeviceDisplay';
 
 const MODEL_LIKE =
   /\d|\b(macbook|imac|mac studio|mac mini|thinkpad|redmi|galaxy|pixel|iphone|ipad|xps|xgimi|epson|nebula|projector|bravia|surface|zenbook|ideapad|vivobook|inspiron|pavilion|omen|legion|yoga|oneplus|poco|realme|oppo|vivo|motorola|moto|nothing phone|xperia)\b/i;
@@ -20,7 +20,13 @@ export function devicePhotoQuery(model?: string, name?: string): string {
   const m = (model ?? '').trim();
   if (m && !isGenericModelLabel(m)) return m;
   const n = (name ?? '').trim();
-  if (n && !isGenericModelLabel(n) && MODEL_LIKE.test(n)) return n;
+  if (!n || isGenericDeviceName(n) || isGenericModelLabel(n)) return '';
+  if (MODEL_LIKE.test(n)) return n;
+  // Hardware build codes sometimes land in the display name before model is set.
+  const sm = n.match(/\b(SM-[A-Z]\d{3}[A-Z0-9]*)\b/i);
+  if (sm) return sm[1];
+  const pixel = n.match(/\b(Pixel(?:\s+\d+(?:\s+(?:Pro|a|Fold))?)?)\b/i);
+  if (pixel) return pixel[1];
   return '';
 }
 

@@ -197,7 +197,19 @@ interface NavigatorWithExtras extends Navigator {
 }
 
 let cachedHighEntropy: { kind: DeviceKind; model: string; browser: string } | null = null;
+/** Last profile signature pushed to listeners — avoids duplicate announces. */
+let lastProfileSignal = '';
 const profileListeners = new Set<() => void>();
+
+function emitProfileChangeIfNeeded(): void {
+  const p = getLocalDeviceProfileSync();
+  const sig = `${p.kind}\0${p.model}\0${p.browser}`;
+  if (sig === lastProfileSignal) return;
+  lastProfileSignal = sig;
+  for (const listener of profileListeners) {
+    try { listener(); } catch { /* ignore */ }
+  }
+}
 
 export function onDeviceProfileChange(listener: () => void): () => void {
   profileListeners.add(listener);
@@ -226,9 +238,7 @@ export function writeDeviceProfileOverride(override: DeviceProfileOverride): voi
     if (!clean.kind && !clean.model) localStorage.removeItem(PROFILE_STORAGE_KEY);
     else localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(clean));
   } catch { /* private mode */ }
-  for (const listener of profileListeners) {
-    try { listener(); } catch { /* ignore */ }
-  }
+  emitProfileChangeIfNeeded();
 }
 
 export function clearDeviceProfileOverride(): void {
@@ -297,6 +307,7 @@ export async function detectLocalDeviceProfileAsync(): Promise<DetectedDevicePro
 
     const kind = detectDeviceKindFromSignals(ua, nav.maxTouchPoints ?? 0, formFactors, model);
     cachedHighEntropy = { kind, model, browser };
+    emitProfileChangeIfNeeded();
   }
   return getLocalDeviceProfileSync();
 }
