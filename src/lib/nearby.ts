@@ -5,11 +5,13 @@ import {
   DEVICE_KINDS,
   detectBrowserFromSignals,
   detectLocalDeviceProfileAsync,
+  getLocalDeviceProfileSync,
   onDeviceProfileChange,
   parseModelFromUA,
   resolvePeerDeviceKind,
   type DeviceKind,
 } from './deviceProfile';
+import { isGenericDeviceName } from './nearbyDeviceDisplay';
 import { setNearbyPresenceActive } from './nearbyActivity';
 import { getRecentDevices } from './pairing';
 import type { TrustAnnouncementWire, TrustInviteWire, TrustResultWire, TrustedPresenceMatch } from './nearbyTrust';
@@ -1140,7 +1142,11 @@ export class NearbyPresence {
       const trust = await import('./nearbyTrust');
       trustAnnouncement = await trust.createTrustAnnouncement(getOrCreateDeviceId());
     } catch { /* presence remains useful without trust recognition */ }
-    const profile = await detectLocalDeviceProfileAsync();
+    // High-entropy detection can take up to ~1s on Chromium; discovery must
+    // not wait for it — warm the cache in the background and announce with
+    // the honest sync snapshot (UA + any cached UA-CH + overrides).
+    void detectLocalDeviceProfileAsync().catch(() => {});
+    const profile = getLocalDeviceProfileSync();
     if (this.socket !== socket) return;
     await new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
@@ -1154,13 +1160,15 @@ export class NearbyPresence {
         resolve();
       }, ACK_TIMEOUT_MS);
       try {
+        const model = String(profile.model ?? '').trim();
+        const announceName = model && isGenericDeviceName(this.name) ? model : this.name;
         socket.emit('presence_announce', {
           deviceId: getOrCreateDeviceId(),
-          name: this.name,
+          name: announceName,
           // Display hints for the detection overlay — servers validate+strip.
           kind: profile.kind,
           browser: profile.browser,
-          model: profile.model,
+          model: model || undefined,
           ...(trustAnnouncement ? { trust: trustAnnouncement } : {}),
         }, (res: { success?: boolean; ok?: boolean; token?: string; devices?: unknown; error?: string; code?: string }) => {
           clearTimeout(timer);

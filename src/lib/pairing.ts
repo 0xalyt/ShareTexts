@@ -19,6 +19,8 @@
  * There is no account or server sync; clearing site data erases the memory.
  */
 
+import type { DeviceKind } from './deviceProfile';
+
 const RECENTS_KEY = 'sharetext.recentDevices.v1';
 const MAX_RECENTS = 8;
 const RECENT_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days of memory
@@ -31,6 +33,8 @@ export interface RecentDevice {
   pairedAt: number;
   /** Device ECDSA public key exchanged after a successful pairing. */
   trustKey?: string;
+  kind?: DeviceKind;
+  model?: string;
 }
 
 function readAll(): RecentDevice[] {
@@ -62,12 +66,24 @@ function writeAll(list: RecentDevice[]): void {
   } catch { /* private mode — memory simply doesn't persist */ }
 }
 
+export interface RecentDeviceMeta {
+  kind?: DeviceKind;
+  model?: string;
+}
+
 /** Record a successful pairing (or re-connect) with a nearby device. */
-export function recordRecentDevice(token: string, name: string, trustKey?: string): void {
+export function recordRecentDevice(
+  token: string,
+  name: string,
+  trustKey?: string,
+  meta?: RecentDeviceMeta,
+): void {
   if (!token || !name) return;
   const list = readAll();
   const now = Date.now();
   const validKey = typeof trustKey === 'string' && /^[A-Za-z0-9_-]{80,160}$/.test(trustKey) ? trustKey : undefined;
+  const kind = meta?.kind;
+  const model = typeof meta?.model === 'string' ? meta.model.trim().slice(0, 80) : undefined;
   // A key match is identity continuity across rotating presence tokens. An
   // exact current token may re-anchor a replacement key after the person
   // manually confirms recovery; display names alone are never identity and
@@ -80,8 +96,18 @@ export function recordRecentDevice(token: string, name: string, trustKey?: strin
     existing.token = token;
     existing.name = name;
     if (validKey) existing.trustKey = validKey;
+    if (kind) existing.kind = kind;
+    if (model) existing.model = model;
   } else {
-    list.unshift({ token, name, lastConnectedAt: now, pairedAt: now, ...(validKey ? { trustKey: validKey } : {}) });
+    list.unshift({
+      token,
+      name,
+      lastConnectedAt: now,
+      pairedAt: now,
+      ...(validKey ? { trustKey: validKey } : {}),
+      ...(kind ? { kind } : {}),
+      ...(model ? { model } : {}),
+    });
   }
   writeAll(list.sort((a, b) => b.lastConnectedAt - a.lastConnectedAt));
 }

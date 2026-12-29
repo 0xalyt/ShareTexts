@@ -238,7 +238,7 @@ export function DevicePortrait({
     >
       {/* Studio stage behind a real product photo. Kept light in both themes so
           white-background studio shots read as one clean product tile. */}
-      {photoReady && (
+      {showPhoto && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 rounded-[14px] bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f7f7f8_62%,#eef0f3_100%)] dark:bg-[radial-gradient(circle_at_50%_32%,#ffffff_0%,#f4f5f7_70%,#eceef1_100%)]"
@@ -250,7 +250,10 @@ export function DevicePortrait({
         name={name}
         className={cn(
           'relative h-full w-full transition-opacity duration-200 motion-reduce:transition-none',
-          photoReady ? 'opacity-0' : 'opacity-100',
+          // Hide the vector as soon as a real/studio photo is loading — keeping
+          // it visible made dark studio PNGs look like "still the sloppy SVG"
+          // when mix-blend or slow Wikimedia hid the actual product shot.
+          showPhoto ? 'opacity-0' : 'opacity-100',
         )}
       />
       {showPhoto && (
@@ -282,10 +285,7 @@ export function DevicePortrait({
           }}
           className={cn(
             'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',
-            // White studio backdrops multiply into the light stage instead of
-            // showing as a hard white rectangle. Transparent PNGs keep their alpha.
-            'mix-blend-multiply',
-            state === 'ok' ? 'opacity-100' : 'opacity-0',
+            state === 'ok' ? 'opacity-100' : 'opacity-40',
           )}
         />
       )}

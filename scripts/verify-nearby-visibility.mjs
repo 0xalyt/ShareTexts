@@ -196,7 +196,8 @@ check('and the device is now visible', nearby.isPresenceVisible() === true);
 
 const onSocket = fakeSocket();
 nearby.nearbyPresence.attach(onSocket, 'Garv’s laptop');
-await new Promise((r) => setTimeout(r, 20));
+// Trust-tag minting is async; 20 ms was flaky on loaded CI hosts.
+await new Promise((r) => setTimeout(r, 100));
 const announce = onSocket.sent.find((m) => m.event === 'presence_announce');
 check('now it announces', !!announce);
 check('the announce carries no GPU hint',

@@ -17,7 +17,6 @@ import { copyRoomDrafts, dropRoomDraftRecords } from '../lib/draftStore';
 import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
-import { DeviceArt } from './DeviceArt';
 import { DevicePortrait } from './DevicePortrait';
 import { nearbyDeviceTitle } from '../lib/nearbyDeviceDisplay';
 import { prefetchPortraitImage } from '../lib/devicePortraitUrl';
@@ -757,7 +756,12 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
       // Memory is earned by a pairing attempt the server accepted, never by
       // a rejected offer. Ambiguity still counts: the credentials may have
       // reached the inviter and the room stays open for that truth.
-      recordRecentDevice(inv.from, inv.name, inv.trust && (inv.trust.rememberKey || inv.trust.trusted) ? inv.trust.key : undefined);
+      recordRecentDevice(
+        inv.from,
+        inv.name,
+        inv.trust && (inv.trust.rememberKey || inv.trust.trusted) ? inv.trust.key : undefined,
+        { kind: inv.kind, model: inv.model },
+      );
       setPhase({ kind: 'connecting', device });
     } catch {
       void nearbyPresence.answerInvite(inv.from, false, undefined, inv.nonce);
@@ -792,7 +796,10 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
     setOverlayTarget(null);
     if (next.kind === 'error') setFailedDevice(prev.device);
     if (next.kind === 'connecting' && result.roomId && result.secret) {
-      recordRecentDevice(prev.device.id, prev.device.name, result.trustKey);
+      recordRecentDevice(prev.device.id, prev.device.name, result.trustKey, {
+        kind: prev.device.kind,
+        model: prev.device.model,
+      });
       nearbyPresence.stop(getSocket());
       // The opaque invitation secret is transport-compatible either way
       // (docs/paul-room-v2.md:49): v1 inviters put the room secret in it,
@@ -997,7 +1004,10 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   // mounted so the status line stays honest until the room takes over. The
   // send-screen rows escape with the overlay: they are exactly what the
   // waiting send screen exists for.
-  if (!idle || phase.kind === 'connecting') return <>{overlayNode}{sendRowsNode}</>;
+  // Only unmount the landing panel once this device is actually seated in a
+  // room. Hiding it during "connecting" collapsed the home Nearby card and
+  // made the layout jump while the handshake was still on the landing page.
+  if (!idle) return <>{overlayNode}{sendRowsNode}</>;
 
   const homePanel = <div role="region" className={cn('w-full rounded-2xl border border-black/[0.08] bg-white/60 px-4 py-3 text-left dark:border-white/10 dark:bg-white/[0.025]', presenceHidden ? 'min-h-32' : 'min-h-[179px]')} aria-label={t('nearby.sectionTitle')} data-testid="home-discovery">
     <div className="flex items-center justify-between gap-3">
@@ -1071,11 +1081,16 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
                   key={r.token}
                   className="group flex items-center gap-3 px-3.5 py-3 min-h-[52px] rounded-[16px] text-left st-tile opacity-90 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                 >
-                  <span className="shrink-0 w-9 h-9 rounded-full flex items-center justify-center bg-apple-divider/40 dark:bg-white/[0.06] text-apple-ink-muted dark:text-white/65">
-                    <DeviceArt kind={kindFromName(r.name)} size={36} className="opacity-80" />
+                  <span className="relative shrink-0 h-9 w-9 overflow-hidden rounded-full bg-gradient-to-b from-[#f7f7f8] to-[#eceef1] p-0.5 ring-1 ring-inset ring-black/[0.05] dark:from-[#2c2e33] dark:to-[#24262a] dark:ring-white/[0.07]">
+                    <DevicePortrait
+                      kind={r.kind ?? kindFromName(r.name)}
+                      model={r.model}
+                      name={r.name}
+                      className="h-full w-full"
+                    />
                   </span>
                   <span className="flex-1 flex flex-col min-w-0 leading-tight">
-                    <span className="text-[13px] font-medium text-apple-ink dark:text-white truncate">{r.name}</span>
+                    <span className="text-[13px] font-medium text-apple-ink dark:text-white truncate">{nearbyDeviceTitle({ name: r.name, model: r.model }).title}</span>
                     <span className="text-[13px] font-medium text-apple-ink-muted dark:text-white/65">
                       {t('nearby.offline', { when: lastSeenLabel(r.lastConnectedAt) })}
                     </span>

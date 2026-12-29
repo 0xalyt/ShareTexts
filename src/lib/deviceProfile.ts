@@ -82,9 +82,15 @@ export function parseModelFromUA(ua: string): string {
   // Android Build/ form or closing-paren form
   if (/Android/i.test(ua)) {
     const m = ua.match(/Android[^;)]*;\s*([^;)]+?)\s+Build\//i)
-      || ua.match(/Android[^;)]*;\s*([^;)]+?)\)(?:\s|$)/);
+      || ua.match(/Android[^;)]*;\s*([^;)]+?)\)(?:\s|$)/)
+      || ua.match(/;\s*([^;)]+?)\s+Build\//i);
     const candidate = resolveModelName(m?.[1] ?? '');
     if (candidate) return candidate;
+    const wv = ua.match(/;\s*wv\).*?;\s*([^;)]+?)\s+Build\//i);
+    if (wv) {
+      const wrapped = resolveModelName(wv[1] ?? '');
+      if (wrapped) return wrapped;
+    }
   }
   // Smart TVs & projectors often announce hardware tokens directly in the UA
   const tvOrProj = ua.match(/\b(BRAVIA\s+[\w-]+|XGIMI\s+[\w-]+|Nebula\s+[\w-]+|MiTV[\w-]*|AFT[A-Z]{2,3}|SHIELD\s+Android\s+TV|AppleTV[\d,]*|Chromecast|Roku[\w\s-]{0,16})\b/i);
