@@ -443,8 +443,6 @@ const zhHant: Partial<Record<MsgKey, string>> = {
   "home.browser.devices.body": "這些平台都可以透過現代瀏覽器開啟 ShareTexts。",
   "home.browser.device.tablets": "平板電腦",
   "home.trust.pill.noAccount": "無需帳號",
-  "home.trust.pill.noInstall": "無需安裝",
-  "home.trust.pill.nearbyOptIn": "Nearby 會保持開啟，直到你關閉它",
   "home.trust.pill.spaceExpiry": "空間會在 30 天內過期",
   "footer.browserSharing": "瀏覽器分享",
   "footer.supportedDevices": "支援的裝置",

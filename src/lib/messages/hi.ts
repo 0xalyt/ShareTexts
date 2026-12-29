@@ -1057,8 +1057,6 @@ const hi: Dict = {
   "home.browser.devices.body": "ये प्लेटफ़ॉर्म आधुनिक ब्राउज़र में ShareTexts खोल सकते हैं.",
   "home.browser.device.tablets": "टैबलेट",
   "home.trust.pill.noAccount": "कोई खाता नहीं",
-  "home.trust.pill.noInstall": "इंस्टॉल करने की ज़रूरत नहीं",
-  "home.trust.pill.nearbyOptIn": "Nearby तब तक चालू रहता है जब तक आप इसे बंद न करें",
   "home.trust.pill.spaceExpiry": "स्पेस 30 दिनों के भीतर समाप्त हो जाते हैं",
   "footer.browserSharing": "ब्राउज़र में शेयरिंग",
   "footer.supportedDevices": "समर्थित डिवाइस",

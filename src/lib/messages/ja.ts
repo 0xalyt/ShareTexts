@@ -1057,8 +1057,6 @@ const ja: Dict = {
   "home.browser.devices.body": "これらのプラットフォームでは、最新のブラウザーでShareTextsを開けます。",
   "home.browser.device.tablets": "タブレット",
   "home.trust.pill.noAccount": "アカウント不要",
-  "home.trust.pill.noInstall": "インストール不要",
-  "home.trust.pill.nearbyOptIn": "Nearbyはオフにするまでオンのままです",
   "home.trust.pill.spaceExpiry": "スペースは30日以内に期限切れ",
   "footer.browserSharing": "ブラウザーでの共有",
   "footer.supportedDevices": "対応デバイス",

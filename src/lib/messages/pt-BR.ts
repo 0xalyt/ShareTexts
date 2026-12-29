@@ -1060,8 +1060,6 @@ const pt: Dict = {
   "home.browser.devices.body": "Essas plataformas podem abrir o ShareTexts em um navegador moderno.",
   "home.browser.device.tablets": "Tablets e iPads",
   "home.trust.pill.noAccount": "Sem conta",
-  "home.trust.pill.noInstall": "Nada para instalar",
-  "home.trust.pill.nearbyOptIn": "O Nearby fica ligado até você desligar",
   "home.trust.pill.spaceExpiry": "Espaços expiram em até 30 dias",
   "footer.browserSharing": "Compartilhamento no navegador",
   "footer.supportedDevices": "Dispositivos compatíveis",

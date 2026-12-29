@@ -1091,8 +1091,6 @@ const en = {
   "room.linkPreview.shown": "Preview loaded",
   "room.linkPreview.unavailable": "Preview unavailable",
   "home.trust.pill.noAccount": "No account",
-  "home.trust.pill.noInstall": "Nothing to install",
-  "home.trust.pill.nearbyOptIn": "Nearby stays on until you turn it off",
   "home.trust.pill.spaceExpiry": "Spaces expire within 30 days",
   "home.browser.devices.heading": "Use the device you already have",
   "home.browser.devices.body": "These platforms can open ShareTexts in a modern browser.",

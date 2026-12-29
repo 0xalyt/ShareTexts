@@ -365,8 +365,6 @@ const ptPT: Partial<Record<MsgKey, string>> = {
   "home.browser.devices.body": "Estas plataformas podem abrir o ShareTexts num navegador moderno.",
   "home.browser.device.tablets": "Tablets e iPads",
   "home.trust.pill.noAccount": "Sem conta",
-  "home.trust.pill.noInstall": "Nada para instalar",
-  "home.trust.pill.nearbyOptIn": "O Nearby fica ligado até o desligar",
   "home.trust.pill.spaceExpiry": "Os espaços expiram em até 30 dias",
   "footer.browserSharing": "Partilha no navegador",
   "footer.supportedDevices": "Dispositivos compatíveis",

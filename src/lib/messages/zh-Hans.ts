@@ -1057,8 +1057,6 @@ const zh: Dict = {
   "home.browser.devices.body": "这些平台都可以通过现代浏览器打开 ShareTexts。",
   "home.browser.device.tablets": "平板电脑",
   "home.trust.pill.noAccount": "无需账号",
-  "home.trust.pill.noInstall": "无需安装",
-  "home.trust.pill.nearbyOptIn": "Nearby 会保持开启，直到你关闭它",
   "home.trust.pill.spaceExpiry": "空间会在 30 天内过期",
   "footer.browserSharing": "浏览器分享",
   "footer.supportedDevices": "支持的设备",
