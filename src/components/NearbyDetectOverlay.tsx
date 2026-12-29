@@ -85,7 +85,7 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
             transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
             className="relative my-auto w-full max-w-[360px] rounded-[28px] border border-black/[0.08] bg-white p-3 shadow-[0_24px_80px_rgba(0,0,0,0.2)] dark:border-white/10 dark:bg-[#202123]"
           >
-            <div className="relative flex h-[196px] items-center justify-center rounded-[20px] bg-gradient-to-b from-[#f7f7f8] to-[#eceef1] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-inset ring-black/[0.05] dark:from-[#2c2e33] dark:to-[#24262a] dark:shadow-none dark:ring-white/[0.07]">
+            <div className="relative flex h-[196px] items-center justify-center rounded-[20px] bg-white p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-inset ring-black/[0.05] dark:bg-[#f4f5f7] dark:shadow-none dark:ring-white/[0.07]">
               <span className="relative flex h-full w-full max-w-[240px] items-center justify-center">
                 <DevicePortrait kind={shown.kind} model={shown.model} name={shown.name} className="h-full w-full" />
                 {shown.browser && (

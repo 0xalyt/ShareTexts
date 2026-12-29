@@ -922,7 +922,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
             transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
             className="mb-2 flex w-full items-center gap-3 rounded-[16px] bg-interaction px-3 py-2.5 text-left"
           >
-            <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white p-0.5 text-apple-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white/[0.10] dark:text-white">
+            <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white p-0.5 text-apple-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white dark:text-white">
               <DevicePortrait kind={suggest.kind} model={suggest.model} name={suggest.name} className="h-full w-full" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
@@ -1081,7 +1081,7 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
                   key={r.token}
                   className="group flex items-center gap-3 px-3.5 py-3 min-h-[52px] rounded-[16px] text-left st-tile opacity-90 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                 >
-                  <span className="relative shrink-0 h-9 w-9 overflow-hidden rounded-full bg-gradient-to-b from-[#f7f7f8] to-[#eceef1] p-0.5 ring-1 ring-inset ring-black/[0.05] dark:from-[#2c2e33] dark:to-[#24262a] dark:ring-white/[0.07]">
+                  <span className="relative shrink-0 h-9 w-9 overflow-hidden rounded-full bg-white p-0.5 ring-1 ring-inset ring-black/[0.05] dark:bg-white dark:ring-white/[0.07]">
                     <DevicePortrait
                       kind={r.kind ?? kindFromName(r.name)}
                       model={r.model}

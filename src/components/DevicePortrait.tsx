@@ -271,7 +271,7 @@ export function DevicePortrait({
           setStudioState('missing');
         }}
         className={cn(
-          'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',
+            'absolute inset-0 h-full w-full object-contain p-[2px] transition-opacity duration-200 motion-reduce:transition-none',
           studioState === 'ok' ? (apiState === 'ok' ? 'opacity-0' : 'opacity-100') : 'opacity-0',
         )}
       />
@@ -292,7 +292,7 @@ export function DevicePortrait({
             setApiState('missing');
           }}
           className={cn(
-            'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',
+            'absolute inset-0 h-full w-full object-contain p-[2px] transition-opacity duration-200 motion-reduce:transition-none',
             apiState === 'ok' ? 'opacity-100' : 'opacity-0',
           )}
         />

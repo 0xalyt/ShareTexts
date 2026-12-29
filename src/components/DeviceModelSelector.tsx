@@ -88,7 +88,7 @@ export function DeviceModelSelector() {
         onClick={() => setOpen(v => !v)}
         className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl py-1.5 text-left transition-colors hover:bg-black/[0.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:hover:bg-white/[0.04] dark:focus-visible:outline-white"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#f3f4f6] p-1 dark:bg-[#2a2c30]" aria-hidden>
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white p-1 dark:bg-white" aria-hidden>
           <DevicePortrait kind={profile.kind} model={profile.model} className="h-full w-full" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
@@ -165,7 +165,7 @@ export function DeviceModelSelector() {
               className="mt-2.5 flex items-center gap-3 rounded-xl bg-[#f5f6f8] p-2 dark:bg-white/[0.04]"
               aria-hidden
             >
-              <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-white to-[#eceef1] p-1.5 ring-1 ring-inset ring-black/[0.05] dark:from-[#2c2e33] dark:to-[#24262a] dark:ring-white/[0.07]">
+              <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5 ring-1 ring-inset ring-black/[0.05] dark:bg-white dark:ring-white/[0.07]">
                 <DevicePortrait kind={draftKind} model={draftModel.trim()} className="h-full w-full" />
               </span>
               <span className="min-w-0 truncate text-[13px] font-medium text-apple-ink dark:text-white">{draftModel.trim()}</span>

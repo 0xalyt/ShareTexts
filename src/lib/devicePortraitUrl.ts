@@ -4,16 +4,39 @@ import { isGenericDeviceName, isGenericModelLabel } from './nearbyDeviceDisplay'
 const MODEL_LIKE =
   /\d|\b(macbook|imac|mac studio|mac mini|thinkpad|redmi|galaxy|pixel|iphone|ipad|xps|xgimi|epson|nebula|projector|bravia|surface|zenbook|ideapad|vivobook|inspiron|pavilion|omen|legion|yoga|oneplus|poco|realme|oppo|vivo|motorola|moto|nothing phone|xperia)\b/i;
 
-/** Curated studio product stills when the exact model is unknown (privacy-capped
- *  browsers) — still a real photo tile, not the vector silhouette. */
-const STUDIO_BY_KIND: Record<DeviceKind, string> = {
+/** Real studio stills for privacy-capped browsers that only announce a family
+ *  name ("Windows PC", "iPhone"). Never the old Blender silhouettes. */
+const FAMILY_STUDIO = {
+  iphone: '/devices/iphone.webp',
+  android: '/devices/android.webp',
+  ipad: '/devices/ipad.webp',
+  macbook: '/devices/macbook.webp',
+  imac: '/devices/imac.webp',
+  windowsLaptop: '/devices/windows-laptop.webp',
   phone: '/devices/phone.webp',
   tablet: '/devices/tablet.webp',
-  laptop: '/devices/desktop.webp',
   desktop: '/devices/desktop.webp',
-  tv: '/devices/desktop.webp',
-  projector: '/devices/desktop.webp',
-};
+} as const;
+
+function familyStudioSrc(kind: DeviceKind, model?: string, name?: string): string {
+  const text = `${model ?? ''} ${name ?? ''}`.trim();
+  if (/\biphone\b/i.test(text) || (kind === 'phone' && /\bios\b/i.test(text))) return FAMILY_STUDIO.iphone;
+  if (/\bipad\b/i.test(text) || (kind === 'tablet' && /\b(ipad|apple)\b/i.test(text))) return FAMILY_STUDIO.ipad;
+  if (/\bimac\b/i.test(text)) return FAMILY_STUDIO.imac;
+  if (/\b(macbook|mac)\b/i.test(text)) return FAMILY_STUDIO.macbook;
+  if (kind === 'tablet') return FAMILY_STUDIO.tablet;
+  if (kind === 'phone') {
+    if (/\b(android|pixel|galaxy|redmi|xiaomi|oneplus|poco|oppo|vivo|realme|motorola|nothing)\b/i.test(text)) {
+      return FAMILY_STUDIO.android;
+    }
+    return FAMILY_STUDIO.phone;
+  }
+  if (kind === 'laptop' || kind === 'desktop' || kind === 'tv' || kind === 'projector') {
+    if (/\b(mac|apple)\b/i.test(text)) return FAMILY_STUDIO.macbook;
+    return FAMILY_STUDIO.windowsLaptop;
+  }
+  return FAMILY_STUDIO.desktop;
+}
 
 /** The model text to look a real photo up by, or '' when nothing specific is known. */
 export function devicePhotoQuery(model?: string, name?: string): string {
@@ -22,7 +45,6 @@ export function devicePhotoQuery(model?: string, name?: string): string {
   const n = (name ?? '').trim();
   if (!n || isGenericDeviceName(n) || isGenericModelLabel(n)) return '';
   if (MODEL_LIKE.test(n)) return n;
-  // Hardware build codes sometimes land in the display name before model is set.
   const sm = n.match(/\b(SM-[A-Z]\d{3}[A-Z0-9]*)\b/i);
   if (sm) return sm[1];
   const pixel = n.match(/\b(Pixel(?:\s+\d+(?:\s+(?:Pro|a|Fold))?)?)\b/i);
@@ -45,13 +67,13 @@ export function portraitImagePlan(
       source: 'api',
     };
   }
-  return { src: STUDIO_BY_KIND[resolvedKind], source: 'studio' };
+  return { src: familyStudioSrc(resolvedKind, model, name), source: 'studio' };
 }
 
 /** Warm portrait bytes before a card paints (Nearby list updates). */
 export function studioFallbackSrc(kind: DeviceKind | string, model?: string, name?: string): string {
   const resolvedKind = resolvePeerDeviceKind(kind, model, name);
-  return STUDIO_BY_KIND[resolvedKind];
+  return familyStudioSrc(resolvedKind, model, name);
 }
 
 export function prefetchPortraitImage(kind: DeviceKind | string, model?: string, name?: string): void {

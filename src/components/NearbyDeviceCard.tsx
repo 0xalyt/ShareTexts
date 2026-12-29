@@ -59,7 +59,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
         {/* Device stage: the real device photo is the first thing people read. */}
         <span className="relative flex h-[84px] w-[84px] shrink-0">
         <span
-          className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[20px] bg-gradient-to-b from-[#f7f7f8] to-[#eceef1] p-2 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-inset ring-black/[0.05] dark:from-[#2c2e33] dark:to-[#24262a] dark:shadow-none dark:ring-white/[0.07]"
+          className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[20px] bg-white p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-inset ring-black/[0.05] dark:bg-[#f4f5f7] dark:shadow-none dark:ring-white/[0.07]"
           aria-hidden
         >
           <DevicePortrait
