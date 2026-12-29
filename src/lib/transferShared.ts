@@ -63,6 +63,19 @@ export function getAckedPosition(transferId: string): number {
   return sendProgress.get(transferId)?.acked ?? 0;
 }
 
+/** Sender-side progress chunks for UI: local dispatch starts motion immediately,
+ *  peer acks cap completion, and a dead receiver never reaches the full grid. */
+export function senderProgressChunks(prog: SendProgress, peerAcks: boolean): number {
+  const { sentUpTo, total, acked } = prog;
+  if (total <= 0) return 0;
+  if (!peerAcks) return Math.min(sentUpTo, total);
+  if (acked >= total) return total;
+  const local = Math.min(sentUpTo, total);
+  const reconciled = Math.max(acked, local);
+  if (reconciled >= total) return Math.max(acked, total - 1);
+  return reconciled;
+}
+
 // The send-side concurrency lanes live in `transferSlots.ts`: only the lazy
 // wire protocol and session engine use them, and keeping them here would pull
 // the classes into first-load JavaScript through the entry's use of this file.

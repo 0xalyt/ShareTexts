@@ -19,7 +19,7 @@
 import { startTransition, useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { SessionState, ChatMessage } from '../../types';
-import { CHUNK_SIZE, MAX_TEXT_BYTES, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, clearTransferState, type TransferCancelReason } from '../transferShared';
+import { CHUNK_SIZE, MAX_TEXT_BYTES, TransferCancelledError, TransferInterruptedError, hasSendProgress, chunkCountForSize, clearTransferState, getAckedPosition, type TransferCancelReason } from '../transferShared';
 import type { PeerManager } from '../webrtc';
 import { diag } from '../diag';
 import { logError } from '../logRedaction';
@@ -1207,7 +1207,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       // every chunk otherwise triggers a full React re-render + scrollIntoView,
       // which drags large transfers to a crawl. The final state always lands.
       const last = progressRef.current.get(transferId) ?? -1;
-      if (pct - last < 0.01 && pct < 1) return;
+      if (last >= 0 && pct - last < 0.01 && pct < 1) return;
       const publishedAt = progressPublishedAtRef.current.get(transferId) ?? 0;
       if (pct < 1 && now - publishedAt < 200) return;
       progressRef.current.set(transferId, pct);
@@ -1768,7 +1768,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
               await pm.sendFile(file, wireId);
             }
             if (cancelledRecipients.current.has(msgId + ':' + rid)) return;
-            setRecipientState(rid, { state: 'sent', progress: 1, completedAt: Date.now() });
+            const chunks = file && attachment ? chunkCountForSize(file.size) : 0;
+            const ackFrac = chunks > 0 ? Math.min(1, getAckedPosition(wireId) / chunks) : 1;
+            setRecipientState(rid, { state: 'sent', progress: ackFrac, completedAt: Date.now() });
           } catch (e) {
             if (e instanceof TransferInterruptedError) {
               setRecipientState(rid, { state: 'failed', error: 'interrupted', completedAt: Date.now(), retryable: true });
@@ -2369,7 +2371,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       try {
         if (getMessages().find(m => m.id === msg.id)?.attachment?.status === 'cancelled') throw new TransferCancelledError();
         await pm.sendFile(file, attachment.id);
-        updateMessageAttachment(msg.id, { status: 'complete', progress: 1, completedAt: Date.now() });
+        const chunks = chunkCountForSize(file.size);
+        const acked = chunks > 0 ? getAckedPosition(attachment.id) / chunks : 1;
+        updateMessageAttachment(msg.id, { status: 'complete', progress: Math.min(1, acked), completedAt: Date.now() });
         // Transfer done — the durable copies are no longer needed.
         void deleteSendable(attachment.id);
         void deleteTransferState(attachment.id);
@@ -2741,7 +2745,9 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
           if (file && myAttachment) await pm.sendFile(file, wireId);
           }
           if (cancelledRecipients.current.has(opId)) return;
-          setRecipientState({ state: 'sent', progress: 1, completedAt: Date.now() });
+          const chunks = file && msg.attachment ? chunkCountForSize(file.size) : 0;
+          const ackFrac = chunks > 0 ? Math.min(1, getAckedPosition(wireId) / chunks) : 1;
+          setRecipientState({ state: 'sent', progress: ackFrac, completedAt: Date.now() });
         } catch (e) {
           if (e instanceof TransferInterruptedError) {
             setRecipientState({ state: 'failed', error: 'interrupted', completedAt: Date.now(), retryable: true });
