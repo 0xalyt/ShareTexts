@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { resolvePeerDeviceKind, type DeviceKind } from '../lib/deviceProfile';
+import { portraitImagePlan, studioFallbackSrc, type PortraitPhotoSource } from '../lib/devicePortraitUrl';
 import { cn } from '../lib/utils';
 
 type BrandFamily = 'apple' | 'samsung' | 'pixel' | 'xiaomi' | 'oneplus' | 'nothing' | 'neutral';
@@ -189,31 +190,13 @@ function DeviceSilhouette({
   );
 }
 
-const GENERIC_DEVICE_LABELS = new Set([
-  'phone', 'tablet', 'laptop', 'desktop', 'tv', 'projector', 'computer', 'pc', 'linux pc',
-  'windows pc', 'mac', 'android', 'android phone', 'android tablet', 'device', 'smart tv',
-  'linux workstation', 'windows', 'linux', 'chromebook', 'desktop pc', 'unknown',
-]);
-
-const MODEL_LIKE = /\d|\b(macbook|imac|mac studio|mac mini|thinkpad|redmi|galaxy|pixel|iphone|ipad|xps|xgimi|epson|nebula|projector|bravia|surface|zenbook|ideapad|vivobook|inspiron|pavilion|omen|legion|yoga|oneplus|poco|realme|oppo|vivo|motorola|moto|nothing phone|xperia)\b/i;
-
-/** The model text to look a real photo up by, or '' when nothing specific is known. */
-function devicePhotoQuery(model?: string, name?: string): string {
-  const m = (model ?? '').trim();
-  if (m && !GENERIC_DEVICE_LABELS.has(m.toLowerCase())) return m;
-  const n = (name ?? '').trim();
-  if (n && !GENERIC_DEVICE_LABELS.has(n.toLowerCase()) && MODEL_LIKE.test(n)) return n;
-  return '';
-}
-
 /** Session memory of photo lookups so re-rendered cards never flash the silhouette. */
 const photoState = new Map<string, 'ok' | 'missing'>();
 
 /**
  * Real device photo when the model is known and an accurate photo exists;
- * otherwise the refined vector hardware silhouette. The silhouette always
- * sits underneath, so loading, 404s and errors never show a broken image
- * and never shift layout.
+ * curated studio stills when the model is privacy-capped; vector silhouette
+ * only while loading or when every image source fails.
  */
 export function DevicePortrait({
   kind,
@@ -226,26 +209,32 @@ export function DevicePortrait({
   name?: string;
   className?: string;
 }) {
-  const resolvedKind = resolvePeerDeviceKind(kind, model, name);
-  const query = devicePhotoQuery(model, name);
-  const src = query
-    ? `/api/device-image?model=${encodeURIComponent(query)}&kind=${encodeURIComponent(resolvedKind)}`
-    : '';
+  const plan = portraitImagePlan(kind, model, name);
+  const [displaySrc, setDisplaySrc] = useState(plan.src);
+  const [displaySource, setDisplaySource] = useState<PortraitPhotoSource>(plan.source);
   const [state, setState] = useState<'ok' | 'missing' | 'loading'>(() =>
-    src ? (photoState.get(src) ?? 'loading') : 'missing',
+    plan.src ? (photoState.get(plan.src) ?? 'loading') : 'missing',
   );
+  const [activeSource, setActiveSource] = useState<PortraitPhotoSource | 'silhouette'>('silhouette');
 
   useEffect(() => {
-    setState(src ? (photoState.get(src) ?? 'loading') : 'missing');
-  }, [src]);
+    setDisplaySrc(plan.src);
+    setDisplaySource(plan.source);
+    setState(plan.src ? (photoState.get(plan.src) ?? 'loading') : 'missing');
+    setActiveSource('silhouette');
+  }, [plan.src, plan.source]);
 
-  const showPhoto = Boolean(src) && state !== 'missing';
+  const showPhoto = Boolean(displaySrc) && state !== 'missing';
   const photoReady = showPhoto && state === 'ok';
+  const dataPhoto: 'real' | 'studio' | 'silhouette' = photoReady
+    ? (activeSource === 'api' ? 'real' : 'studio')
+    : 'silhouette';
 
   return (
     <span
       className={cn('relative inline-flex items-center justify-center', className)}
-      data-device-photo={photoReady ? 'real' : 'silhouette'}
+      data-device-photo={dataPhoto}
+      data-device-photo-plan={plan.source}
     >
       {/* Studio stage behind a real product photo. Kept light in both themes so
           white-background studio shots read as one clean product tile. */}
@@ -266,19 +255,30 @@ export function DevicePortrait({
       />
       {showPhoto && (
         <img
-          src={src}
+          src={displaySrc}
           alt=""
           aria-hidden="true"
           draggable={false}
           decoding="async"
           loading="eager"
           onLoad={() => {
-            photoState.set(src, 'ok');
+            photoState.set(displaySrc, 'ok');
             setState('ok');
+            setActiveSource(displaySource === 'api' ? 'api' : 'studio');
           }}
           onError={() => {
-            photoState.set(src, 'missing');
+            photoState.set(displaySrc, 'missing');
+            if (displaySource === 'api') {
+              const fallback = studioFallbackSrc(kind, model, name);
+              if (fallback !== displaySrc) {
+                setDisplaySrc(fallback);
+                setDisplaySource('studio');
+                setState(photoState.get(fallback) ?? 'loading');
+                return;
+              }
+            }
             setState('missing');
+            setActiveSource('silhouette');
           }}
           className={cn(
             'absolute inset-0 h-full w-full object-contain p-[3px] transition-opacity duration-200 motion-reduce:transition-none',

@@ -23,7 +23,7 @@ import { useRoomRuntime } from './session/RoomRuntime';
 // another participant's row; the roster store is the single source of truth.
 import { participantIdFor, saveParticipantId } from './roomRoster';
 import { PeerConnectionManager } from './peerConnections';
-import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, ensureDeviceNameSeeded, isAutoManagedDeviceName, markDeviceNameAuto, clearDeviceNameAuto } from './session/deviceIdentity';
+import { DEVICE_NAME_KEY, platformDefaultName, guessDeviceName, isAutoManagedDeviceName, markDeviceNameAuto, clearDeviceNameAuto, bootstrapDeviceIdentityFromProfile } from './session/deviceIdentity';
 import { ensureSocketConnected as waitForSocket, humanJoinError, friendlyJoinCopy } from './session/socketReady';
 import { useCryptoKeyCache } from './session/cryptoCache';
 import { useSeenReceipts } from './session/seenReceipts';
@@ -179,11 +179,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // One-time identity bootstrap (in session/deviceIdentity.ts).
-  useEffect(() => {
-    const migrated = ensureDeviceNameSeeded();
-    if (migrated) setSession(s => ({ ...s, deviceName: migrated }));
-  }, []);
+  useEffect(() => bootstrapDeviceIdentityFromProfile(name => {
+    setSession(s => ({ ...s, deviceName: name }));
+  }), []);
 
   const peerManagerRef = useRef<PeerManager | null>(null);
   /** Multi-device room manager: participantId → PeerManager. The classic

@@ -121,6 +121,7 @@ window.addEventListener('error', (e) => {
 // joining with a code) skips the cold TLS/upgrade handshake when the user
 // finally commits. The connection is reused as-is by both flows.
 prewarmSignaling();
+void import('./lib/deviceProfile').then(m => m.detectLocalDeviceProfileAsync()).catch(() => {});
 
 // The room wire protocol stays out of the first-paint preload path, but it
 // should still be ready before intent. Warm it after the document has loaded

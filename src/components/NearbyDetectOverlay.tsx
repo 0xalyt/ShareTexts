@@ -10,6 +10,7 @@ import { MotionSurface } from './ui/MotionSurface';
 import { DevicePortrait } from './DevicePortrait';
 import { BrowserBadge } from './BrowserBadge';
 import { LogoTraceLoader } from './LogoTraceLoader';
+import { nearbyDeviceTitle } from '../lib/nearbyDeviceDisplay';
 
 export interface DetectOverlayDevice {
   name: string;
@@ -64,18 +65,10 @@ export function NearbyDetectOverlay({ mode, device, expiresAt, busy = false, sta
     return () => clearTimeout(timer);
   }, [open]);
 
-  // Same naming rule as the approved Nearby device cards: the exact model
-  // leads whenever the announced name is only a generic platform label
-  // ("Android Phone", "Linux PC", "MacBook"). A name the owner chose stays
-  // the title, with the model underneath.
-  const model = shown?.model?.trim() ?? '';
-  const announced = shown?.name.trim() ?? '';
-  const genericName = /^(linux|windows|mac|android|chrome ?os|iphone|ipad)?\s*(pc|phone|tablet|desktop|laptop|device)?$/i.test(announced)
-    || /^macbook$/i.test(announced)
-    || /^(android|iphone|ipad|mac|windows|linux|desktop|laptop|phone|tablet)\b/i.test(announced) && announced.split(/\s+/).length <= 2;
-  const modelLeads = Boolean(model) && model.toLowerCase() !== announced.toLowerCase() && genericName;
-  const title = modelLeads ? model : announced;
-  const modelDistinct = model && model.toLowerCase() !== title.toLowerCase() ? model : '';
+  const { title, subtitle: modelDistinct } = nearbyDeviceTitle({
+    name: shown?.name ?? '',
+    model: shown?.model,
+  });
 
   return createPortal(
     <AnimatePresence>

@@ -18,6 +18,9 @@ import { useI18n } from '../lib/i18n';
 import { useSession } from '../lib/SessionContext';
 import { NearbyDetectOverlay } from './NearbyDetectOverlay';
 import { DeviceArt } from './DeviceArt';
+import { DevicePortrait } from './DevicePortrait';
+import { nearbyDeviceTitle } from '../lib/nearbyDeviceDisplay';
+import { prefetchPortraitImage } from '../lib/devicePortraitUrl';
 import { NearbyDeviceCard } from './NearbyDeviceCard';
 import { DeviceModelSelector } from './DeviceModelSelector';
 import { resolvePeerDeviceKind, type DeviceKind } from '../lib/deviceProfile';
@@ -319,6 +322,12 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   useEffect(() => nearbyPresence.subscribe((list, selfToken) => {
     setDevices(list.filter(d => d.id !== selfToken));
   }), []);
+
+  useEffect(() => {
+    for (const device of devices) {
+      prefetchPortraitImage(device.kind, device.model, device.name);
+    }
+  }, [devices]);
 
   // The search grace belongs to an actual search. Time spent hidden or
   // offline must not consume it: when visibility starts, the person gets a
@@ -906,11 +915,11 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
             transition={{ type: 'spring', ...SPRING.snap, opacity: { duration: DUR.short / 1000 } }}
             className="mb-2 flex w-full items-center gap-3 rounded-[16px] bg-interaction px-3 py-2.5 text-left"
           >
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white text-apple-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white/[0.10] dark:text-white">
-              <DeviceArt kind={suggest.kind} model={suggest.model} size={26} />
+            <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-full bg-white p-0.5 text-apple-ink shadow-[0_1px_2px_rgba(0,0,0,0.06)] dark:bg-white/[0.10] dark:text-white">
+              <DevicePortrait kind={suggest.kind} model={suggest.model} name={suggest.name} className="h-full w-full" />
             </span>
             <span className="flex min-w-0 flex-1 flex-col leading-tight">
-              <span className="truncate text-[13px] font-medium text-apple-ink dark:text-white">{suggest.name}</span>
+              <span className="truncate text-[13px] font-medium text-apple-ink dark:text-white">{nearbyDeviceTitle(suggest).title}</span>
               <span className="truncate text-[11.5px] font-medium text-apple-ink-muted dark:text-white/65">{t('nearby.found')}</span>
             </span>
             <button

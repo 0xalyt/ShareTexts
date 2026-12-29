@@ -6,6 +6,8 @@ import { DevicePortrait } from './DevicePortrait';
 import { BrowserBadge } from './BrowserBadge';
 import { FeedbackAction } from './ui/FeedbackAction';
 import { cn } from '../lib/utils';
+import { nearbyDeviceTitle } from '../lib/nearbyDeviceDisplay';
+import { LogoTraceLoader } from './LogoTraceLoader';
 
 /** One tap sends an invitation; the receiver must still approve it. Waiting
  * and recovery stay beside the same device, not below unrelated settings. */
@@ -26,14 +28,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
   const { t } = useI18n();
   const primary = 'flex min-h-11 w-full items-center justify-between gap-2 rounded-full bg-[#202123] px-4 text-sm font-medium text-white dark:bg-[#ededee] dark:text-[#202123] active:scale-[0.96] transition-transform duration-150 motion-reduce:transform-none disabled:cursor-default disabled:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink dark:focus-visible:outline-white';
 
-  // The exact model is what people recognise, so it leads whenever we have it.
-  // A name the owner chose stays visible underneath when it is not generic.
-  const model = device.model?.trim() ?? '';
-  const genericName = /^(linux|windows|mac|android|chrome ?os|iphone|ipad)?\s*(pc|phone|tablet|desktop|laptop|device)?$/i.test(device.name.trim())
-    || /^(android|iphone|ipad|mac|windows|linux|desktop|laptop|phone|tablet)\b/i.test(device.name.trim()) && device.name.trim().split(/\s+/).length <= 2;
-  const modelLeads = Boolean(model);
-  const title = model || device.name;
-  const nameDistinct = model && device.name.trim() && device.name.trim().toLowerCase() !== model.toLowerCase() && !genericName ? device.name.trim() : '';
+  const { title, subtitle: nameDistinct, modelLeads } = nearbyDeviceTitle(device);
   const hasMeta = Boolean(nameDistinct || trusted || device.browser || modelLeads);
 
   return (
@@ -123,7 +118,14 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
               : 'bg-black/[0.045] text-apple-ink [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-[#202123] [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-white dark:bg-white/[0.08] dark:text-white dark:[@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-[#ededee] dark:[@media(hover:hover)_and_(pointer:fine)]:group-hover:text-[#202123]'
           )}
         >
-          {busy ? t('nearby.waiting') : t('nearby.connect')}
+          {busy ? (
+            <>
+              <LogoTraceLoader size={16} aria-hidden />
+              <span className="sr-only">{t('nearby.waiting')}</span>
+            </>
+          ) : (
+            t('nearby.connect')
+          )}
           {!busy && (
             <ArrowUpRight
               className="h-3.5 w-3.5 transition-transform duration-150 [@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-x-[1px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[1px] motion-reduce:transform-none"
@@ -136,7 +138,9 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
       {(busy || error) && (
         <div className="px-2 pb-2 pt-3">
           <div data-testid={error ? 'nearby-failure-card' : undefined}>
-            <FeedbackAction busy={busy} label={error || t('nearby.waiting')} />
+            {(error || busy) && (
+              <FeedbackAction busy={busy && !error} label={error || t('nearby.waiting')} />
+            )}
             {busy && onCancel && (
               <button
                 type="button"

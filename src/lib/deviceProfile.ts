@@ -267,7 +267,7 @@ export async function detectLocalDeviceProfileAsync(): Promise<DetectedDevicePro
       if (typeof nav.userAgentData?.getHighEntropyValues === 'function') {
         const he = await Promise.race([
           nav.userAgentData.getHighEntropyValues(['model', 'platform', 'formFactors', 'fullVersionList']),
-          new Promise<null>(resolve => setTimeout(() => resolve(null), 600)),
+          new Promise<null>(resolve => setTimeout(() => resolve(null), 1200)),
         ]);
         if (he) {
           const heModel = resolveModelName(he.model ?? '', modelMap);

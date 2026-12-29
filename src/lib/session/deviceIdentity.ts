@@ -33,6 +33,39 @@ export function guessDeviceName(): string {
   return platformDefaultName();
 }
 
+/** When the platform exposes an exact model but the stored name is still the
+ *  generic default ("Android Phone"), promote the model so Nearby peers read
+ *  a recognizable label. Deliberate renames are never touched. */
+export function promoteDeviceNameIfModelDetected(model: string): string | null {
+  const trimmed = model.trim();
+  if (!trimmed || typeof localStorage === 'undefined') return null;
+  try {
+    const current = localStorage.getItem(DEVICE_NAME_KEY) ?? guessDeviceName();
+    if (!isAutoManagedDeviceName(current)) return null;
+    if (current.toLowerCase() === trimmed.toLowerCase()) return null;
+    localStorage.setItem(DEVICE_NAME_KEY, trimmed);
+    return trimmed;
+  } catch {
+    return null;
+  }
+}
+
+/** One mount hook: seed legacy names, then promote an detected exact model
+ *  when the stored label is still the generic platform default. */
+export function bootstrapDeviceIdentityFromProfile(applyName: (name: string) => void): () => void {
+  const migrated = ensureDeviceNameSeeded();
+  if (migrated) applyName(migrated);
+  let active = true;
+  void import('../deviceProfile').then(({ detectLocalDeviceProfileAsync }) =>
+    detectLocalDeviceProfileAsync().then(profile => {
+      if (!active) return;
+      const promoted = promoteDeviceNameIfModelDetected(profile.model);
+      if (promoted) applyName(promoted);
+    }),
+  ).catch(() => {});
+  return () => { active = false; };
+}
+
 /** One-time identity bootstrap: persist the platform-guessed name so every
  *  surface agrees, and migrate legacy "Guest …" defaults to the modern one.
  *  Returns the (possibly migrated) name to seed into session state. */
