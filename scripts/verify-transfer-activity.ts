@@ -6,6 +6,7 @@ import { RoomTransferPill } from '../src/components/RoomTransferPill';
 import { GlobalTransferPill } from '../src/components/GlobalTransferPill';
 import type { Attachment, ChatMessage } from '../src/types';
 import { advanceTransferActivity as next, summarizeActiveTransfers, transferActivitySummary as summary } from '../src/lib/roomTransferActivity';
+import { senderProgressChunks, type SendProgress } from '../src/lib/transferShared';
 import { formatTransferTitle } from '../src/lib/roomBadge';
 import { isInAppRoute } from '../src/lib/navigation';
 
@@ -92,5 +93,12 @@ for (const route of ['/', '/docs', '/about', '/privacy', '/terms', '/changelog',
 for (const externalRoute of ['/guides', '/guides/iphone-to-windows', '/s/abcdef12', '/not-a-route']) {
   assert.equal(isInAppRoute(externalRoute), false, `Expected ${externalRoute} to use normal navigation`);
 }
+
+const prog = (sentUpTo: number, acked: number, total = 100): SendProgress => ({ sentUpTo, acked, total, updatedAt: 0 });
+assert.equal(senderProgressChunks(prog(10, 0, 100), true), 10, 'local dispatch moves the bar before the first ack');
+assert.equal(senderProgressChunks(prog(100, 0, 100), true), 99, 'full local send without acks stops at 99%');
+assert.equal(senderProgressChunks(prog(100, 100, 100), true), 100, 'fully acked grid reaches 100%');
+assert.equal(senderProgressChunks(prog(50, 60, 100), true), 60, 'acks reconcile upward');
+assert.equal(senderProgressChunks(prog(80, 40, 100), true), 80, 'acks do not pull the bar backward');
 
 console.log('PASS transfer activity: lifecycle, batches, fan-out, interruptions, invalid progress, restored history, off-room continuity');

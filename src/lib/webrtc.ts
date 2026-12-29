@@ -21,6 +21,7 @@ import {
   getAckedPosition,
   registerTransferStateHooks,
   sendProgress,
+  senderProgressChunks,
   type SendProgress,
   type TransferCancelReason,
 } from './transferShared';
@@ -1631,10 +1632,10 @@ export class PeerManager {
           if (p && inner.received > p.total) return;
           if (p) {
             p.acked = Math.max(p.acked, inner.received);
-            // Confirmed progress is the progress that matters — emit here as
-            // well as at write time, because a fast sender finishes writing
-            // long before the final acks arrive.
-            if (this.onFileProgress) this.onFileProgress(inner.transferId, Math.min(p.acked, p.total), p.total);
+            // Acks reconcile local dispatch progress without letting the bar
+            // jump backwards when the peer reports a lower contiguous floor.
+            const reported = senderProgressChunks(p, this.peerFileAcks === true);
+            if (this.onFileProgress) this.onFileProgress(inner.transferId, reported, p.total);
           }
           const waiter = ackWaiters.get(inner.transferId);
           waiter?.(inner.received, typeof inner.requestId === 'string' ? inner.requestId : undefined, inner.complete === true);
@@ -3066,15 +3067,10 @@ export class PeerManager {
         prog.updatedAt = Date.now();
         bytesSentSinceCheck += sentEntry.packet.byteLength;
         if (sendIdx % 32 === 0) diag('transfer.sent', true, `${sendIdx}/${numChunks} acked=${prog.acked} acksupport=${this.peerFileAcks} (chunk=${CHUNK_SIZE}b)`);
-        // Progress the user can trust: chunks the receiver has CONFIRMED, not
-        // chunks written into the transport. A dead transport keeps accepting
-        // writes — the audit watched a killed receiver's sender march to
-        // 128/128 MB while nobody was receiving. When the peer supports acks
-        // the bar moves with the ack stream; when acks stop, the bar stops,
-        // which is the truth. Legacy peers without ack support keep the
-        // write-driven approximation — it is the best available there.
-        const confirmed = this.peerFileAcks === true ? Math.min(prog.acked, numChunks) : sendIdx;
-        if (this.onFileProgress) this.onFileProgress(transferId, confirmed, numChunks);
+        // Local dispatch starts the bar moving; peer acks cap completion so a
+        // dead receiver never reaches the full grid (verify-transfer-honesty).
+        const reported = senderProgressChunks(prog, this.peerFileAcks === true);
+        if (this.onFileProgress) this.onFileProgress(transferId, reported, numChunks);
       };
       const settleRelayHead = async () => {
         const head = relayPending.shift();
