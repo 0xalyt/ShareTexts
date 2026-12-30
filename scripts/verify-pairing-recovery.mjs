@@ -2,7 +2,7 @@
 /** Real local-Worker joins: retain a rejected code, retry, correct one digit. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { launchBrowser, gotoPage, readLiveCode, URL } from './lib.mjs';
+import { launchBrowser, gotoPage, readLiveCode, resolveEngine, URL } from './lib.mjs';
 
 assert.equal(process.env.VITE_CI_LOCAL_WORKER, '1', 'pairing recovery requires a private local Worker');
 const worker = new globalThis.URL(process.env.VITE_SIGNALING_URL);
@@ -27,12 +27,24 @@ try {
     });
     assert.equal(restarted.status, 0, 'fresh private Worker for the next independent viewport');
     const senderContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
-    const receiverContext = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion });
     // Wrangler reports loopback as unknown; a fixed documentation IP makes
     // these local lookups exercise the unchanged real discovery requirements.
-    await receiverContext.route(`${worker.origin}/lookup`, route => route.continue({
-      headers: { ...route.request().headers(), 'cf-connecting-ip': '203.0.113.46' },
-    }));
+    // Chromium and Firefox apply that address by rewriting the continued
+    // request. Playwright WebKit does not intercept this app's /lookup
+    // fetches, and putting the header on the page request trips CORS, so
+    // WebKit gets it as an extra HTTP header instead.
+    const webkitEngine = resolveEngine().name === 'webkit';
+    const receiverContext = await browser.newContext({
+      viewport: { width, height: 900 },
+      colorScheme,
+      reducedMotion,
+      ...(webkitEngine ? { extraHTTPHeaders: { 'cf-connecting-ip': '203.0.113.46' } } : {}),
+    });
+    if (!webkitEngine) {
+      await receiverContext.route(`${worker.origin}/lookup`, route => route.continue({
+        headers: { ...route.request().headers(), 'cf-connecting-ip': '203.0.113.46' },
+      }));
+    }
     const sender = await senderContext.newPage();
     const receiver = await receiverContext.newPage();
     const errors = [];
