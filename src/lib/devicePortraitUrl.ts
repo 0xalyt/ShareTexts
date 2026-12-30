@@ -1,11 +1,10 @@
-import { resolvePeerDeviceKind, type DeviceKind } from './deviceProfile';
+import { resolveModelName, resolvePeerDeviceKind, type DeviceKind } from './deviceProfile';
 import { isGenericDeviceName, isGenericModelLabel } from './nearbyDeviceDisplay';
 
 const MODEL_LIKE =
   /\d|\b(macbook|imac|mac studio|mac mini|thinkpad|redmi|galaxy|pixel|iphone|ipad|xps|xgimi|epson|nebula|projector|bravia|surface|zenbook|ideapad|vivobook|inspiron|pavilion|omen|legion|yoga|oneplus|poco|realme|oppo|vivo|motorola|moto|nothing phone|xperia)\b/i;
 
-/** Real studio stills for privacy-capped browsers that only announce a family
- *  name ("Windows PC", "iPhone"). Never the old Blender silhouettes. */
+/** Real studio stills when every dynamic lookup fails. */
 const FAMILY_STUDIO = {
   iphone: '/devices/iphone.webp',
   android: '/devices/android.webp',
@@ -38,15 +37,37 @@ function familyStudioSrc(kind: DeviceKind, model?: string, name?: string): strin
   return FAMILY_STUDIO.desktop;
 }
 
+function tokenModelQuery(text: string): string {
+  const sm = text.match(/\b(SM-[A-Z]\d{3}[A-Z0-9]*)\b/i);
+  if (sm) {
+    const resolved = resolveModelName(sm[1]);
+    return resolved || sm[1];
+  }
+  const cph = text.match(/\b(CPH\d{4}|A0\d{2,3})\b/i);
+  if (cph) {
+    const resolved = resolveModelName(cph[1]);
+    return resolved || cph[1];
+  }
+  const m200 = text.match(/\b(M\d{4}[A-Z0-9]+)\b/i);
+  if (m200) {
+    const resolved = resolveModelName(m200[1]);
+    return resolved || m200[1];
+  }
+  return '';
+}
+
 /** The model text to look a real photo up by, or '' when nothing specific is known. */
 function devicePhotoQuery(model?: string, name?: string): string {
   const m = (model ?? '').trim();
-  if (m && !isGenericModelLabel(m)) return m;
+  if (m && !isGenericModelLabel(m)) {
+    const fromModel = tokenModelQuery(m) || m;
+    if (!isGenericModelLabel(fromModel)) return fromModel;
+  }
   const n = (name ?? '').trim();
   if (!n || isGenericDeviceName(n) || isGenericModelLabel(n)) return '';
+  const fromToken = tokenModelQuery(n);
+  if (fromToken) return fromToken;
   if (MODEL_LIKE.test(n)) return n;
-  const sm = n.match(/\b(SM-[A-Z]\d{3}[A-Z0-9]*)\b/i);
-  if (sm) return sm[1];
   const pixel = n.match(/\b(Pixel(?:\s+\d+(?:\s+(?:Pro|a|Fold))?)?)\b/i);
   if (pixel) return pixel[1];
   return '';
@@ -78,8 +99,11 @@ export function studioFallbackSrc(kind: DeviceKind | string, model?: string, nam
 
 export function prefetchPortraitImage(kind: DeviceKind | string, model?: string, name?: string): void {
   if (typeof Image === 'undefined') return;
-  const { src } = portraitImagePlan(kind, model, name);
-  const img = new Image();
-  img.decoding = 'async';
-  img.src = src;
+  const plan = portraitImagePlan(kind, model, name);
+  const studio = studioFallbackSrc(kind, model, name);
+  for (const src of new Set([plan.src, studio])) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = src;
+  }
 }

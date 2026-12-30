@@ -1,7 +1,7 @@
 /**
  * Hardware model-code lookup table for Android UA / UA-CH model identifiers
  * that browsers expose verbatim (e.g. `M2006C3MII` → `Redmi 9 Activ`).
- * Loaded lazily by detectLocalDeviceProfileAsync so it stays off the entry chunk.
+ * Imported by deviceProfile, which itself loads lazily, so it stays off the entry chunk.
  */
 export const MODEL_CODE_MAP: Record<string, string> = {
   // Xiaomi / Redmi / POCO

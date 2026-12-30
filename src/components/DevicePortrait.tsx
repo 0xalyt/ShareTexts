@@ -190,8 +190,13 @@ function DeviceSilhouette({
   );
 }
 
-/** Session memory of photo lookups so re-rendered cards never flash the silhouette. */
+/** Session memory of successful photo loads so re-rendered cards skip the flash. */
 const photoState = new Map<string, 'ok' | 'missing'>();
+
+function rememberPhoto(src: string, state: 'ok' | 'missing'): void {
+  if (state === 'missing' && src.startsWith('/devices/')) return;
+  photoState.set(src, state);
+}
 
 /**
  * Real device photo when the model is known and an accurate photo exists;
@@ -225,12 +230,14 @@ export function DevicePortrait({
   }, [apiSrc, studioSrc]);
 
   const photoReady = apiState === 'ok' || studioState === 'ok';
+  const photoLoading = apiState === 'loading' || studioState === 'loading';
   const dataPhoto: 'real' | 'studio' | 'silhouette' = apiState === 'ok'
     ? 'real'
     : studioState === 'ok'
       ? 'studio'
       : 'silhouette';
   const showPhotos = Boolean(apiSrc) || Boolean(studioSrc);
+  const showSilhouette = !photoReady && !photoLoading;
 
   return (
     <span
@@ -252,7 +259,7 @@ export function DevicePortrait({
         name={name}
         className={cn(
           'relative h-full w-full transition-opacity duration-200 motion-reduce:transition-none',
-          photoReady || showPhotos ? 'opacity-0' : 'opacity-100',
+          showSilhouette ? 'opacity-100' : 'opacity-0',
         )}
       />
       <img
@@ -263,11 +270,11 @@ export function DevicePortrait({
         decoding="async"
         loading="eager"
         onLoad={() => {
-          photoState.set(studioSrc, 'ok');
+          rememberPhoto(studioSrc, 'ok');
           setStudioState('ok');
         }}
         onError={() => {
-          photoState.set(studioSrc, 'missing');
+          rememberPhoto(studioSrc, 'missing');
           setStudioState('missing');
         }}
         className={cn(
@@ -284,11 +291,11 @@ export function DevicePortrait({
           decoding="async"
           loading="eager"
           onLoad={() => {
-            photoState.set(apiSrc, 'ok');
+            rememberPhoto(apiSrc, 'ok');
             setApiState('ok');
           }}
           onError={() => {
-            photoState.set(apiSrc, 'missing');
+            rememberPhoto(apiSrc, 'missing');
             setApiState('missing');
           }}
           className={cn(

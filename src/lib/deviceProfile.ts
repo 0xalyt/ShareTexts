@@ -8,6 +8,8 @@
  * their device in the lightweight selector — we never invent or guess a chassis.
  */
 
+import { MODEL_CODE_MAP } from './deviceModelCatalog';
+
 export type DeviceKind = 'phone' | 'tablet' | 'laptop' | 'desktop' | 'tv' | 'projector';
 
 export const DEVICE_KINDS: readonly DeviceKind[] = [
@@ -37,19 +39,6 @@ const PROFILE_STORAGE_KEY = 'sharetext.deviceProfile.v1';
 const MODEL_MAX = 40;
 const KIND_SET = new Set<string>(DEVICE_KINDS);
 
-let modelCodeMapCache: Record<string, string> | null = null;
-
-async function loadModelCodeMap(): Promise<Record<string, string>> {
-  if (modelCodeMapCache) return modelCodeMapCache;
-  try {
-    const mod = await import('./deviceModelCatalog');
-    modelCodeMapCache = mod.MODEL_CODE_MAP;
-  } catch {
-    modelCodeMapCache = {};
-  }
-  return modelCodeMapCache;
-}
-
 function sanitizeModelText(raw: string): string {
   return raw
     .normalize('NFKC')
@@ -60,18 +49,16 @@ function sanitizeModelText(raw: string): string {
 }
 
 /** Resolve raw hardware build codes to friendly names while preserving unknown real models. */
-function resolveModelName(raw: string, map: Record<string, string> | null = modelCodeMapCache): string {
+export function resolveModelName(raw: string): string {
   const clean = sanitizeModelText(raw);
   if (!clean || /^(wv|k|android|linux|generic|unknown)$/i.test(clean)) return '';
-  if (map) {
-    const upper = clean.toUpperCase();
-    if (map[upper]) return map[upper];
-    // Prefix match for regional Samsung suffixes (e.g. SM-S928W / SM-S928N → SM-S928B)
-    const smPrefix = upper.match(/^(SM-[A-Z]\d{3})[A-Z0-9]*$/);
-    if (smPrefix) {
-      const match = map[`${smPrefix[1]}B`] || map[smPrefix[1]];
-      if (match) return match;
-    }
+  const upper = clean.toUpperCase();
+  if (MODEL_CODE_MAP[upper]) return MODEL_CODE_MAP[upper];
+  // Prefix match for regional Samsung suffixes (e.g. SM-S928W / SM-S928N → SM-S928B)
+  const smPrefix = upper.match(/^(SM-[A-Z]\d{3})[A-Z0-9]*$/);
+  if (smPrefix) {
+    const match = MODEL_CODE_MAP[`${smPrefix[1]}B`] || MODEL_CODE_MAP[smPrefix[1]];
+    if (match) return match;
   }
   return clean;
 }
@@ -274,8 +261,7 @@ export async function detectLocalDeviceProfileAsync(): Promise<DetectedDevicePro
   if (!cachedHighEntropy) {
     const nav = navigator as NavigatorWithExtras;
     const ua = nav.userAgent || '';
-    const modelMap = await loadModelCodeMap();
-    let model = resolveModelName(parseModelFromUA(ua), modelMap);
+    let model = resolveModelName(parseModelFromUA(ua));
     let formFactors: string[] = [];
     let brands = nav.userAgentData?.brands;
 
@@ -286,7 +272,7 @@ export async function detectLocalDeviceProfileAsync(): Promise<DetectedDevicePro
           new Promise<null>(resolve => setTimeout(() => resolve(null), 1200)),
         ]);
         if (he) {
-          const heModel = resolveModelName(he.model ?? '', modelMap);
+          const heModel = resolveModelName(he.model ?? '');
           if (heModel) model = heModel;
           if (Array.isArray(he.formFactors)) formFactors = he.formFactors;
           if (Array.isArray(he.fullVersionList) && he.fullVersionList.length > 0) brands = he.fullVersionList;
