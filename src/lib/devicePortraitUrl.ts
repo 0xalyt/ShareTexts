@@ -39,7 +39,7 @@ function familyStudioSrc(kind: DeviceKind, model?: string, name?: string): strin
 }
 
 /** The model text to look a real photo up by, or '' when nothing specific is known. */
-export function devicePhotoQuery(model?: string, name?: string): string {
+function devicePhotoQuery(model?: string, name?: string): string {
   const m = (model ?? '').trim();
   if (m && !isGenericModelLabel(m)) return m;
   const n = (name ?? '').trim();

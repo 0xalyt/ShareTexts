@@ -36,7 +36,7 @@ export function guessDeviceName(): string {
 /** When the platform exposes an exact model but the stored name is still the
  *  generic default ("Android Phone"), promote the model so Nearby peers read
  *  a recognizable label. Deliberate renames are never touched. */
-export function promoteDeviceNameIfModelDetected(model: string): string | null {
+function promoteDeviceNameIfModelDetected(model: string): string | null {
   const trimmed = model.trim();
   if (!trimmed || typeof localStorage === 'undefined') return null;
   try {
@@ -69,7 +69,7 @@ export function bootstrapDeviceIdentityFromProfile(applyName: (name: string) => 
 /** One-time identity bootstrap: persist the platform-guessed name so every
  *  surface agrees, and migrate legacy "Guest …" defaults to the modern one.
  *  Returns the (possibly migrated) name to seed into session state. */
-export function ensureDeviceNameSeeded(): string | null {
+function ensureDeviceNameSeeded(): string | null {
   try {
     if (!localStorage.getItem(DEVICE_NAME_KEY)) {
       const guess = guessDeviceName();
