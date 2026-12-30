@@ -52,7 +52,6 @@ const HEX_ALLOWLIST = new Map([
   ['components/DeviceLinkIllustration.tsx', 'SVG-const fill pairs mirrored to @theme (documented in-file)'],
   ['components/StandardSwitch.tsx', 'SVG-const switch colors mirrored to @theme (documented in-file)'],
   ['components/ConnectHandshake.tsx', 'accent consts get "66" alpha-concatenated — var() cannot survive it'],
-  ['components/DeviceArt.tsx', 'vendor brand marks (NVIDIA/AMD/Intel/phone families) are actual logo colors'],
   ['components/FileTypeIcon.tsx', 'file-type association colors (PDF red, sheet green…) are external marks'],
   ['components/spaceui/SegmentedToggleButton.tsx', 'sliding knob furniture: graphite thumb deliberately between the night tiles'],
   ['components/ThemeToggle.tsx', 'switch palette consts (GREEN_ON/GRAY_OFF styling) — SVG-const rule as in StandardSwitch'],
