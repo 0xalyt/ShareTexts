@@ -43,18 +43,15 @@ export function LandingBelowFold({
           </div>
         </div>
       </section>
-      <div className="st-cv-auto">
-        <ThreeThings />
-      </div>
-      <div className="st-cv-auto">
-        <DeviceCompanies />
-      </div>
-      <div className="st-cv-auto">
-        <BrowserCompatibility />
-      </div>
-      <div className="st-cv-auto">
-        <LandingFaq />
-      </div>
+      {/* These sections keep their real height from the first layout. A
+          content-visibility placeholder made the FAQ grow when the footer
+          scrolled into view, which moved the language button out from under
+          the click. Locale copy also changes each section's height, so one
+          reserved size cannot stay honest. */}
+      <ThreeThings />
+      <DeviceCompanies />
+      <BrowserCompatibility />
+      <LandingFaq />
     </>
   );
 }
