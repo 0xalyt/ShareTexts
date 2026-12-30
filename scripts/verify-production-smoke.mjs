@@ -10,6 +10,8 @@
  *
  * It creates one ephemeral live room (gone when it closes, like every room)
  * and sends one small text message. Read-only otherwise.
+ * Both browsers opt out of first-party insights so the canary does not
+ * inflate page views, joins, or transfer counts.
  *
  * Run: node scripts/verify-production-smoke.mjs
  * Env: PROD_URL overrides the target (default https://sharetexts.online).
@@ -26,8 +28,13 @@ const out = (name, ok, extra = '') => {
 
 const browser = await launchBrowser();
 let failed = false;
+const optOutInsights = (context) => context.addInitScript(() => {
+  localStorage.setItem('sharetext.insights.optout.v1', '1');
+});
 try {
-  const A = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  const contextA = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await optOutInsights(contextA);
+  const A = await contextA.newPage();
   const t0 = Date.now();
   await A.goto(PROD, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await A.getByTestId('home-send').waitFor({ timeout: 20000 });
@@ -42,7 +49,9 @@ try {
   out('production mints a pairing code', Boolean(code));
 
   if (code) {
-    const B = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+    const contextB = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await optOutInsights(contextB);
+    const B = await contextB.newPage();
     await B.goto(PROD, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await B.getByTestId('home-receive').click();
     await B.getByTestId('join-code-input').locator('input').first().fill(code);
