@@ -18,6 +18,7 @@ import { BrandLockup } from './components/BrandLockup';
 import { TactileButton } from './components/TactileButton';
 import { markAppUsed } from './lib/rating';
 import { logError } from './lib/logRedaction';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 const InstallNudge = lazy(() => import('./components/InstallNudge').then(m => ({ default: m.InstallNudge })));
 // iOS share activation can only ever appear after an earned transfer —
 // it is lazy so non-iOS devices never download a byte of it, and the first
@@ -448,6 +449,7 @@ export default function App() {
             <LoadingShellRemoval />
             <OfflineBanner />
             <AppContent />
+            <SpeedInsights />
           </RoomWorkspaceProvider>
         </I18nProvider>
       </ErrorBoundary>
