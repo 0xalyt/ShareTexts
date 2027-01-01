@@ -175,7 +175,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
   // whole user-visible truth, not just the coarse status: a late metadata
   // merge must still say whose answer is awaited, why consent ended, or that
   // the file in fact already completed.
-  const fileOfferStates = useRef(new Map<string, { status: 'waiting' | 'receiving' | 'cancelled' | 'complete'; waitingReason?: 'answer' | 'queue'; note?: 'offer-expired' | 'offer-declined'; blob?: Blob; completedAt?: number }>());
+  const fileOfferStates = useRef(new Map<string, { status: 'waiting' | 'receiving' | 'cancelled' | 'complete'; waitingReason?: 'answer' | 'queue'; note?: 'offer-expired' | 'offer-declined' | 'no-space'; blob?: Blob; completedAt?: number }>());
   const sourceFor = async (message: ChatMessage) => pendingFilesRef.current.get(message.id)
     ?? (message.attachment ? await getSendable(message.attachment.id) : null);
   // Bytes recovered from the verified-receive store are Blobs: the store
@@ -765,7 +765,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
       mimeType: typeof r.mimeType === 'string' ? r.mimeType : 'application/octet-stream',
       ...(typeof r.checksum === 'string' && r.checksum.length === 64 ? { checksum: r.checksum } : {}),
     };
-    if (r.status === 'cancelled') return { ...base, status: 'cancelled' as const, progress: 0, ...(r.note === 'offer-expired' || r.note === 'offer-declined' ? { note: r.note } : {}) };
+    if (r.status === 'cancelled') return { ...base, status: 'cancelled' as const, progress: 0, ...(r.note === 'offer-expired' || r.note === 'offer-declined' || r.note === 'no-space' ? { note: r.note } : {}) };
     if (r.status === 'failed') {
       const note = r.note === 'resend-unavailable' || r.note === 'resend-unreachable' || r.note === 'resend-no-answer' || r.note === 'checksum-mismatch' || r.note === 'source-unavailable' ? r.note : undefined;
       return { ...base, status: 'failed' as const, progress: 0, ...(note ? { note } : {}) };
@@ -1437,7 +1437,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     // matching bubble cancelled on this side too.
     pm.onCancel = (transferId, reason) => {
       const priorOfferState = fileOfferStates.current.get(transferId);
-      const outcome = reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined;
+      const outcome = reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : reason === 'no-space' ? 'no-space' as const : undefined;
       const priorOutcome = priorOfferState?.note === 'offer-expired' || priorOfferState?.note === 'offer-declined' ? priorOfferState.note : undefined;
       fileOfferStates.current.set(transferId, { status: 'cancelled', note: priorOutcome ?? outcome });
       finishTransferRecord(transferId, 'received', 0, 'cancelled', { kind: 'file' });
@@ -1446,7 +1446,7 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
         ...s,
         messages: s.messages.map(m => {
           if (m.attachment?.id === transferId) {
-            const outcome = reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : undefined;
+            const outcome = reason === 'expired' ? 'offer-expired' as const : reason === 'declined' ? 'offer-declined' as const : reason === 'no-space' ? 'no-space' as const : undefined;
             const existingOutcome = m.attachment.note === 'offer-expired' || m.attachment.note === 'offer-declined' ? m.attachment.note : undefined;
             return { ...m, attachment: { ...m.attachment, status: 'cancelled', note: existingOutcome ?? outcome } };
           }

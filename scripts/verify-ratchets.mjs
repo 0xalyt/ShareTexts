@@ -34,7 +34,7 @@ const out = (ok, label, detail = '') => {
 // never verified its own numbers, and the files were never actually at those
 // sizes. Ceilings re-recorded at measured reality; zero headroom, as designed.
 const GOD_FILE_CEILINGS = {
-  'src/lib/webrtc.ts': 3414,
+  'src/lib/webrtc.ts': 3408,
   'src/lib/session/messageEngine.ts': 2928,
   'src/views/SingleScreenApp.tsx': 2864,
   'src/views/ChatView.tsx': 2304,
