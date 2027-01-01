@@ -538,6 +538,7 @@ const ja: Dict = {
   'status.offerExpired.sender': '応答なし',
   'status.offerExpired.receiver': 'オファー期限切れ',
   'status.offerDeclined': '拒否されました',
+  'status.noSpace': 'このデバイスの空き容量が足りません',
   'status.paused': '一時停止中',
   'status.waiting': '待機中…',
   'status.waiting.answer.sender': '{name}の応答待ち…',

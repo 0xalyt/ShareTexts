@@ -609,6 +609,7 @@ const en = {
   'status.offerExpired.sender': 'No answer',
   'status.offerExpired.receiver': 'Offer expired',
   'status.offerDeclined': 'Declined',
+  'status.noSpace': 'Not enough space on this device',
   'status.paused': 'Paused',
   'status.waiting': 'Waiting…',
   'status.waiting.answer.sender': 'Waiting for {name} to accept…',

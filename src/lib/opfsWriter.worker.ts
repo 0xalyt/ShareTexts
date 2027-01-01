@@ -45,6 +45,12 @@ function errorPayload(error: unknown): { name: string; message: string } {
   };
 }
 
+function noSpace(position: number): Error {
+  const error = new Error(`OPFS write did not land at byte ${position}: out of space`);
+  error.name = 'QuotaExceededError';
+  return error;
+}
+
 function requireAccess(): SyncAccessHandleLike {
   if (!access) throw new Error('OPFS access handle is not open');
   return access;
@@ -83,8 +89,13 @@ async function handle(request: OpfsWorkerRequest): Promise<Record<string, unknow
       while (written < bytes.byteLength) {
         const n = target.write(bytes.subarray(written), { at: request.position + written });
         if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`OPFS write stopped after ${written}/${bytes.byteLength} bytes`);
+        // Chromium's in-memory OPFS (private windows) reports a full disk as a
+        // huge count (an unsigned error code) instead of throwing. The bytes
+        // never landed, so a count past the request is a failed write.
+        if (n > bytes.byteLength - written) throw noSpace(request.position + written);
         written += n;
       }
+      if (target.getSize() < request.position + written) throw noSpace(request.position + written);
       if (request.flush) target.flush();
       return { written, size: target.getSize() };
     }
