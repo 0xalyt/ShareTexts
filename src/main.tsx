@@ -1,6 +1,7 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import { LazyMotion, MotionConfig } from 'motion/react';
+import { injectSpeedInsights } from '@vercel/speed-insights';
 import App, { prepareReadingRoute } from './App.tsx';
 import { loadMotionFeatures } from './lib/motionFeatureLoader';
 import { installDiagGlobal, diag } from './lib/diag';
@@ -19,6 +20,8 @@ import './styles/apple-dna.css';
 productEvent('product.page_view');
 // Load the privacy-safe insights collector off the critical first-paint path.
 void import('./lib/insights').then(m => m.initInsights()).catch(() => {});
+// Initialize Vercel Speed Insights for performance monitoring
+injectSpeedInsights();
 
 // Lifecycle diagnostics for the signaling/transfer journey — read them via
 // window.__sharetextDiag.snapshot() when a connect or transfer fails.
