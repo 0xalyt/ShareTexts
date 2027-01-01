@@ -517,7 +517,25 @@ try {
   await name.fill('My test laptop');
   await name.press('Enter');
   assert.equal(await page.getByTestId('settings-device-name').innerText(), 'My test laptop');
+  // Focus lands on the row with the save itself. A later hand-back takes it
+  // from whatever control the person has moved to since.
+  const nameRow = page.getByTestId('settings-device-name');
   const toggle = page.getByTestId('settings-no-glass');
+  const holdsFocus = (locator) => locator.evaluate(async (el) => {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return el === document.activeElement;
+  });
+  check('saving the device name with Enter returns focus to its row', await holdsFocus(nameRow));
+  await nameRow.press('Enter');
+  await name.waitFor();
+  await name.press('Escape');
+  await nameRow.waitFor();
+  check('cancelling the device name with Escape returns focus to its row', await holdsFocus(nameRow));
+  await nameRow.press('Enter');
+  await name.waitFor();
+  await toggle.focus();
+  await nameRow.waitFor();
+  check('leaving the device name keeps focus on the control the person chose', await holdsFocus(toggle));
   const before = await toggle.getAttribute('aria-checked');
   await toggle.focus();
   await page.keyboard.press('Space');

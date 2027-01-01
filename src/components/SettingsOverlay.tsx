@@ -202,19 +202,27 @@ export function SettingsOverlay({
     return () => cancelAnimationFrame(raf);
   }, [languageOpen, open]);
 
-  const commitName = useCallback((viaKeyboard = false) => {
+  // Enter and Escape unmount the input mid-trap: focus would drop to <body>
+  // while the sheet stays open. Hand it to the row the input stood in for, in
+  // the same commit — a frame later the person may already be on another
+  // control, and their next key would land on this row instead. Leaving by
+  // Tab or click never asks for it: focus stays where they sent it.
+  const returnFocusToName = useRef(false);
+  useLayoutEffect(() => {
+    if (editingName || !returnFocusToName.current) return;
+    returnFocusToName.current = false;
+    if (open) columnRef.current?.querySelector<HTMLElement>('[data-testid="settings-device-name"]')?.focus();
+  }, [editingName, open]);
+
+  const closeNameFromKeyboard = () => {
+    returnFocusToName.current = true;
+    setEditingName(false);
+  };
+
+  const commitName = useCallback(() => {
     const next = draftName.trim().slice(0, 40);
     if (next && next !== session.deviceName) setDeviceName(next);
     setEditingName(false);
-    // Committing with Enter unmounts the input mid-trap: focus would drop to
-    // <body> while the sheet stays open. Hand it to the row the input stood
-    // in for — the same back-path rule the language column follows. Blur
-    // commits leave focus wherever the user sent it.
-    if (viaKeyboard) {
-      requestAnimationFrame(() => {
-        columnRef.current?.querySelector<HTMLElement>('[data-testid="settings-device-name"]')?.focus();
-      });
-    }
   }, [draftName, session.deviceName, setDeviceName]);
 
   const languageLabel = auto ? t('settings.languageAutomatic') : LANGS.find((l) => l.code === lang)?.native ?? 'English';
@@ -238,7 +246,7 @@ export function SettingsOverlay({
       open={open}
       onClose={onClose}
       onEscape={() => {
-        if (editingName) setEditingName(false);
+        if (editingName) closeNameFromKeyboard();
         else if (languageOpen) setLanguageOpen(false);
         else onClose();
       }}
@@ -326,8 +334,8 @@ export function SettingsOverlay({
                           onChange={(e) => setDraftName(e.target.value)}
                           onBlur={commitName}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') commitName(true);
-                            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingName(false); }
+                            if (e.key === 'Enter') { e.preventDefault(); commitName(); closeNameFromKeyboard(); }
+                            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNameFromKeyboard(); }
                           }}
                           maxLength={40}
                           aria-label={t('settings.deviceName')}
