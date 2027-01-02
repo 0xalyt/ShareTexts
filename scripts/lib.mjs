@@ -77,7 +77,9 @@ export const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 export async function gotoPage(page, url, options = {}) {
   const firefox = page.context().browser()?.browserType().name() === 'firefox';
-  const before = firefox ? await page.evaluate(() => performance.timeOrigin).catch(() => 0) : 0;
+  // The relay-protocol gate stubs a page with goto/url/evaluate only.
+  const canWait = typeof page.waitForFunction === 'function';
+  const before = firefox && canWait ? await page.evaluate(() => performance.timeOrigin).catch(() => 0) : 0;
   try {
     return await page.goto(url, options);
   } catch (error) {
@@ -86,7 +88,7 @@ export async function gotoPage(page, url, options = {}) {
     // still reject Playwright's wait: NS_BINDING_ABORTED, NS_ERROR_FAILURE, or
     // "interrupted by another navigation" to the same URL. Accept that only
     // when this document is a new load of the requested address.
-    if (firefox && (error?.name === 'TimeoutError' || /NS_BINDING_ABORTED|NS_ERROR_FAILURE|interrupted by another navigation/.test(message))) {
+    if (canWait && firefox && (error?.name === 'TimeoutError' || /NS_BINDING_ABORTED|NS_ERROR_FAILURE|interrupted by another navigation/.test(message))) {
       const target = new globalThis.URL(url, page.url() === 'about:blank' ? 'http://localhost' : page.url());
       const loaded = await page.waitForFunction(({ href, beforeOrigin }) => {
         const here = new URL(location.href);
@@ -97,7 +99,6 @@ export async function gotoPage(page, url, options = {}) {
           && document.readyState !== 'loading';
       }, { href: target.href, beforeOrigin: before }, { timeout: 15000 }).then(() => true).catch(() => false);
       if (loaded) return null;
-      if (error?.name === 'TimeoutError' && page.url() !== 'about:blank') throw error;
     }
     if (error?.name !== 'TimeoutError' || !firefox || page.url() !== 'about:blank') throw error;
     const loaded = await page.evaluate(target => location.href === new globalThis.URL(target).href && document.readyState === 'complete', url).catch(() => false);
