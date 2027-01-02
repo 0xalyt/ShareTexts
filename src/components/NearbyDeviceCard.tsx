@@ -33,11 +33,10 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
 
   return (
     <article
-      style={{ borderRadius: 24 }}
       data-testid="nearby-device-card"
       aria-busy={busy}
       className={cn(
-        'relative min-w-0 border bg-white p-2 text-left shadow-[0_2px_8px_rgba(0,0,0,0.035)] transition-[border-color,box-shadow,background-color] duration-150 dark:bg-[#202123]',
+        'relative min-w-0 rounded-[var(--radius-lg)] border bg-white p-2 text-left shadow-[0_2px_8px_rgba(0,0,0,0.035)] transition-[border-color,box-shadow,background-color] duration-150 dark:bg-[#202123]',
         error
           ? 'border-status-danger/30'
           : 'border-black/[0.08] [@media(hover:hover)_and_(pointer:fine)]:hover:border-black/[0.14] [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_4px_14px_rgba(0,0,0,0.055)] dark:border-white/10 dark:[@media(hover:hover)_and_(pointer:fine)]:hover:border-white/[0.18]',
@@ -54,12 +53,12 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
         // accessible name — voice control could not target what eyes could see
         // (WCAG 2.5.3 label-in-name).
         aria-busy={busy}
-        className="group flex min-h-[92px] w-full min-w-0 items-center gap-3.5 rounded-[20px] px-0.5 text-left transition-transform duration-150 active:scale-[0.985] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default disabled:active:scale-100 dark:focus-visible:outline-white"
+        className="group flex min-h-[92px] w-full min-w-0 items-center gap-3.5 rounded-[var(--radius-md)] px-0.5 text-left transition-transform duration-150 active:scale-[0.985] motion-reduce:transform-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-apple-ink disabled:cursor-default disabled:active:scale-100 dark:focus-visible:outline-white"
       >
         {/* Device stage: the real device photo is the first thing people read. */}
         <span className="relative flex h-[84px] w-[84px] shrink-0">
         <span
-          className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[20px] bg-white p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-inset ring-black/[0.05] dark:bg-[#f4f5f7] dark:shadow-none dark:ring-white/[0.07]"
+          className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-white p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] ring-1 ring-inset ring-black/[0.05] dark:bg-[#f4f5f7] dark:shadow-none dark:ring-white/[0.07]"
           aria-hidden
         >
           <DevicePortrait
@@ -118,14 +117,7 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
               : 'bg-black/[0.045] text-apple-ink [@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-[#202123] [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-white dark:bg-white/[0.08] dark:text-white dark:[@media(hover:hover)_and_(pointer:fine)]:group-hover:bg-[#ededee] dark:[@media(hover:hover)_and_(pointer:fine)]:group-hover:text-[#202123]'
           )}
         >
-          {busy ? (
-            <>
-              <LogoTraceLoader size={16} aria-hidden />
-              <span className="sr-only">{t('nearby.waiting')}</span>
-            </>
-          ) : (
-            t('nearby.connect')
-          )}
+          {busy ? <LogoTraceLoader size={16} aria-hidden /> : t('nearby.connect')}
           {!busy && (
             <ArrowUpRight
               className="h-3.5 w-3.5 transition-transform duration-150 [@media(hover:hover)_and_(pointer:fine)]:group-hover:translate-x-[1px] [@media(hover:hover)_and_(pointer:fine)]:group-hover:-translate-y-[1px] motion-reduce:transform-none"
@@ -138,8 +130,11 @@ export function NearbyDeviceCard({ device, trusted, busy, disabled, error,
       {(busy || error) && (
         <div className="px-2 pb-2 pt-3">
           <div data-testid={error ? 'nearby-failure-card' : undefined}>
-            {(error || busy) && (
-              <FeedbackAction busy={busy && !error} label={error || t('nearby.waiting')} />
+            {busy && !error && (
+              <p role="status" className="px-1 text-[13px] text-apple-ink-muted dark:text-white/65">{t('nearby.waiting')}</p>
+            )}
+            {error && (
+              <FeedbackAction busy={false} label={error} />
             )}
             {busy && onCancel && (
               <button
