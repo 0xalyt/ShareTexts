@@ -33,6 +33,7 @@ the CSP is production-pinned only through the npm script).
 | Correcting or retrying a rejected code fails | ReceiveScreen, OtpInput, discovery client | `node scripts/verify-browser.mjs pairing-recovery`; `node --import tsx scripts/verify-discovery-pow.mjs` | Retained digits, middle-slot correction, real service challenge retry and room entry in Chromium, Firefox and WebKit |
 | v2 membership proofs | `src/lib/session/membershipV2.ts` | `verify-membership-v2.mjs` (in verify:fast) | 23 interop assertions incl. tamper rejection |
 | Draft lost when room dies | room-gone verdict flow | roomgone evidence harness (pre-push browser lanes) | Verdict toast + draft present in next room's composer |
+| Reaction stays on the device that tapped it | reaction fan-out in `src/lib/session/messageEngine.ts` | `BROWSER=webkit URL=http://localhost:3311 npm run test:emoji` | The other device shows the same chip; a receiving link with no bound id still delivers |
 
 ## Spaces / Hop / Nearby
 
