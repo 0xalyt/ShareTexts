@@ -554,7 +554,24 @@ try {
   assembly.push(fragments[0]); assembly.clear();
   assert.equal(assembly.push(fragments[1]), null);
   assert.equal(assembly.push(fragments[2]), null);
-  assert.throws(() => relayBinaryFrames(new ArrayBuffer(132 * 1024 + 1)), RangeError);
+  // A chunk just over 132 KiB is still a legal fragmentable packet. A relay
+  // batch is larger still: it flushes at 512 KiB and includes the chunk that
+  // crossed that line, so reassembly must accept the whole batch.
+  const overChunk = new Uint8Array(132 * 1024 + 1);
+  overChunk.set(uuidToBytes(crypto.randomUUID()));
+  const overChunkFrames = relayBinaryFrames(overChunk.buffer);
+  assert.ok(overChunkFrames.length > 1);
+  const batchSized = new Uint8Array(616110);
+  batchSized.set(uuidToBytes(crypto.randomUUID()));
+  for (let i = 20; i < batchSized.length; i++) batchSized[i] = i % 251;
+  const batchFrames = relayBinaryFrames(batchSized.buffer, 520 * 1024);
+  assert.ok(batchFrames.length > 1);
+  assert.ok(batchFrames.every(frame => frame.byteLength <= 520 * 1024));
+  const batchAssembly = new RelayBinaryAssembler();
+  let rebuilt = null;
+  for (const frame of batchFrames) rebuilt = batchAssembly.push(frame) ?? rebuilt;
+  assert.deepEqual(new Uint8Array(rebuilt), batchSized);
+  assert.throws(() => relayBinaryFrames(new ArrayBuffer(512 * 1024 + 132 * 1024 + 4096 + 1)), RangeError);
   peer.relayCapabilityWaiters = new Set();
   peer.routeControl({ type: 'hello', features: ['relay-fragments-v1'] });
   assert.equal(peer.peerRelayFragments, true);

@@ -22,6 +22,7 @@ the CSP is production-pinned only through the npm script).
 | Reload mid-transfer loses progress | `transferStore.ts` persistence | `scripts/repro-received-store.mjs`, `verify-device-recovery.mjs` | Resume position survives reload; bytes never restart at zero |
 | Large file memory pressure | OPFS streaming `src/lib/webrtc.ts` (`OPFS_THRESHOLD` 64 MiB) | browser transfer gates in pre-push | Multi-hundred-MB transfer completes without tab memory growth |
 | Resume skips/mismatches after rejoin | seat identity rebinding | device-recovery + the repro archive | Same device rejoining with a new seat still resumes its transfer |
+| Three-device relay file stalls mid-receive | relay batch fragmentation `src/lib/relayBinary.ts` | `node scripts/verify-relay-protocol.mjs`, `BROWSER=firefox node scripts/verify-relay-files.mjs` | A batch larger than the Worker frame reassembles; both receivers verify all three files |
 
 ## Room lifecycle and pairing
 
