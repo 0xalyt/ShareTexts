@@ -88,9 +88,17 @@ try {
       }
       await pb.locator('[class~="group/msg"]').first().hover();
       await pb.getByRole('button', { name: 'React', exact: true }).first().click();
+      await verifyPalette(pb);
       await pb.getByRole('menuitem', { name: 'React with ❤️', exact: true }).click();
       const chip = pa.locator('[data-testid^="reaction-chip-"]').first();
-      await chip.waitFor();
+      try {
+        await chip.waitFor();
+      } catch (error) {
+        const local = await pb.locator('[data-testid^="reaction-chip-"]').count();
+        const remote = await pa.locator('[data-testid^="reaction-chip-"]').count();
+        console.error(`Reaction did not arrive: local chips=${local}, remote chips=${remote}`);
+        throw error;
+      }
       assert((await chip.textContent()).includes('❤️'), 'Unicode reaction arrived on other device');
       assert.equal(await chip.locator('img').count(), 0);
       await verifyPalette(pb);

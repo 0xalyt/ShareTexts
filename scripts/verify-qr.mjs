@@ -56,6 +56,17 @@ async function decodeQrArt(page, scale = 1, scope) {
   return { text: result?.data ?? null, size: pixels.width };
 }
 
+/** A symbol can be in the DOM one frame before its modules rasterise. */
+async function decodeUntilReadable(page, scale = 1, scope) {
+  let got = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    got = await decodeQrArt(page, scale, scope);
+    if (got?.text) return got;
+    await page.waitForTimeout(150);
+  }
+  return got;
+}
+
 const expectedHost = new URL(BASE).host;
 const browser = await chromium.launch();
 
@@ -76,7 +87,7 @@ async function sendSurface(colorScheme) {
   await page.waitForTimeout(400);
 
   for (const scale of [1, 2, 3]) {
-    const got = await decodeQrArt(page, scale);
+    const got = await decodeUntilReadable(page, scale);
     const ok = !!got?.text && got.text.includes(expectedHost);
     check(
       `Send QR (${colorScheme}) decodes at ${Math.round((got?.size ?? 0) / scale)}px @${scale}x`,
@@ -100,7 +111,7 @@ async function roomSurface() {
   await page.waitForTimeout(400);
 
   for (const scale of [1, 2]) {
-    const got = await decodeQrArt(page, scale);
+    const got = await decodeUntilReadable(page, scale);
     const ok = !!got?.text && got.text.includes(expectedHost) && got.text.includes('/s/');
     check(`Room QR overlay decodes at ${Math.round((got?.size ?? 0) / scale)}px @${scale}x`, ok, got?.text ?? 'no decode');
   }
@@ -119,7 +130,7 @@ async function heroSurface() {
   await page.waitForSelector('[data-testid="landing-room-qr"] [data-testid="qr-art"]', { timeout: 25000 });
   await page.waitForTimeout(400);
   for (const scale of [1, 2]) {
-    const got = await decodeQrArt(page, scale, '[data-testid="landing-room-qr"]');
+    const got = await decodeUntilReadable(page, scale, '[data-testid="landing-room-qr"]');
     const ok = !!got?.text && got.text.includes(expectedHost) && got.text.includes('/s/');
     check(`Hero QR decodes at ${Math.round((got?.size ?? 0) / scale)}px @${scale}x — the size a camera really meets`, ok, got?.text ?? 'no decode');
   }

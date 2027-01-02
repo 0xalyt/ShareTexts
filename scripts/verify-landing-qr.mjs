@@ -78,10 +78,12 @@ async function intersection(page, visible) {
     observer.observe(el);
   }), visible);
 }
-async function decode(page) {
-  const pixels = await page.getByTestId('landing-room-qr').locator('svg').evaluate(async svg => {
+async function decodeOnce(page) {
+  const svg = page.getByTestId('landing-room-qr').locator('svg');
+  await svg.waitFor({ state: 'attached', timeout: 15000 });
+  const pixels = await svg.evaluate(async node => {
     const image = new Image();
-    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(node))}`;
     await image.decode();
     const canvas = document.createElement('canvas');
     canvas.width = canvas.height = 704;
@@ -93,7 +95,23 @@ async function decode(page) {
       reader.readAsDataURL(new Blob([ctx.getImageData(0, 0, 704, 704).data]));
     });
   });
-  return jsQR(Uint8ClampedArray.from(Buffer.from(pixels, 'base64')), 704, 704)?.data;
+  return jsQR(Uint8ClampedArray.from(Buffer.from(pixels, 'base64')), 704, 704)?.data ?? null;
+}
+async function decode(page) {
+  // The plate is visible before the lazy symbol mounts, and a just-mounted
+  // SVG can rasterise blank for a frame. Wait until the pixels actually decode.
+  const deadline = Date.now() + 15000;
+  let lastError = null;
+  while (Date.now() < deadline) {
+    try {
+      const url = await decodeOnce(page);
+      if (url) return url;
+    } catch (error) {
+      lastError = error;
+    }
+    await page.waitForTimeout(100);
+  }
+  throw new Error(`landing QR did not decode${lastError ? `: ${lastError.message}` : ''}`);
 }
 try {
   const desktop = await device();
