@@ -903,9 +903,9 @@ export function NearbyDevices({ homeHost, suggestHost, sendHost, receiving = fal
   /* The suggestion strip: one device, one line, two answers. It only appears
      where the device rows are NOT already visible — a strip pointing at a row
      that is right there below it is the same surface twice. */
-  const suggestStrip = (
+  const suggestStrip = expanded ? null : (
       <AnimatePresence initial={false}>
-        {suggest && !expanded && (
+        {suggest && (
           <MotionSurface
             key={suggest.id}
             data-testid="nearby-suggest"
