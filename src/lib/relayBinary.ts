@@ -3,6 +3,11 @@ const MAGIC = new TextEncoder().encode('STFRAG01');
 const HEADER = 36;
 const SLICE = 60 * 1024;
 const MAX_PACKET = 132 * 1024;
+// A batch flushes once its chunks reach 512 KiB, and the chunk that crosses
+// that line is included. The encoded batch can therefore exceed the Worker's
+// 520 KiB frame (observed: 616110 bytes). Fragment reassembly has to carry
+// that whole batch, not just one 132 KiB chunk.
+export const MAX_FRAGMENT_PACKET = 512 * 1024 + MAX_PACKET + 4096;
 export const RELAY_PACKET_LIMIT = 126 * 1024;
 export const FRAGMENT_HEADER_BYTES = HEADER;
 const MIN_SLICE = 1024;
@@ -77,7 +82,7 @@ export function waitForRelayCapability(waiters: Set<() => void>): Promise<void> 
 
 export function relayBinaryFrames(packet: ArrayBuffer, maxFrameBytes = RELAY_PACKET_LIMIT): ArrayBuffer[] {
   if (packet.byteLength <= maxFrameBytes) return [packet];
-  if (packet.byteLength > MAX_PACKET) throw new RangeError('Relay packet too large');
+  if (packet.byteLength > MAX_FRAGMENT_PACKET) throw new RangeError('Relay packet too large');
   const slice = maxFrameBytes >= RELAY_PACKET_LIMIT
     ? SLICE
     : Math.min(SLICE, Math.floor((maxFrameBytes - HEADER) / MIN_SLICE) * MIN_SLICE);
@@ -118,7 +123,7 @@ export class RelayBinaryAssembler {
     const total = view.getUint32(28, true);
     const offset = view.getUint32(32, true);
     const length = bytes.length - HEADER;
-    if (total <= 20 || total > MAX_PACKET || length <= 0 || length > SLICE ||
+    if (total <= 20 || total > MAX_FRAGMENT_PACKET || length <= 0 || length > SLICE ||
         offset >= total - 20 || offset + length > total - 20) return null;
     const isFinal = offset + length === total - 20;
     if (isFinal && offset === 0) return null;
