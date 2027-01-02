@@ -362,6 +362,7 @@ function transferStatusText(a: Attachment, isMe: boolean, t: I18nApi['t'], peerN
         return t(isMe ? 'status.offerExpired.sender' : 'status.offerExpired.receiver');
       }
       if (a.note === 'offer-declined' || a.recipients?.some(r => r.error === 'offer-declined')) return t('status.offerDeclined');
+      if (a.note === 'no-space') return t('status.noSpace');
       return t('status.cancelled');
     case 'paused': return `${t('status.paused')} · ${byteProgress(a, t)}`;
     case 'interrupted': return t('status.interrupted');
