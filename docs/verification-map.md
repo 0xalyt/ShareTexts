@@ -22,6 +22,7 @@ the CSP is production-pinned only through the npm script).
 | Reload mid-transfer loses progress | `transferStore.ts` persistence | `scripts/repro-received-store.mjs`, `verify-device-recovery.mjs` | Resume position survives reload; bytes never restart at zero |
 | Large file memory pressure | OPFS streaming `src/lib/webrtc.ts` (`OPFS_THRESHOLD` 64 MiB) | browser transfer gates in pre-push | Multi-hundred-MB transfer completes without tab memory growth |
 | Resume skips/mismatches after rejoin | seat identity rebinding | device-recovery + the repro archive | Same device rejoining with a new seat still resumes its transfer |
+| Three-device relay file stalls mid-receive | relay batch fragmentation `src/lib/relayBinary.ts` | `node scripts/verify-relay-protocol.mjs`, `BROWSER=firefox node scripts/verify-relay-files.mjs` | A batch larger than the Worker frame reassembles; both receivers verify all three files |
 
 ## Room lifecycle and pairing
 
@@ -32,6 +33,7 @@ the CSP is production-pinned only through the npm script).
 | Correcting or retrying a rejected code fails | ReceiveScreen, OtpInput, discovery client | `node scripts/verify-browser.mjs pairing-recovery`; `node --import tsx scripts/verify-discovery-pow.mjs` | Retained digits, middle-slot correction, real service challenge retry and room entry in Chromium, Firefox and WebKit |
 | v2 membership proofs | `src/lib/session/membershipV2.ts` | `verify-membership-v2.mjs` (in verify:fast) | 23 interop assertions incl. tamper rejection |
 | Draft lost when room dies | room-gone verdict flow | roomgone evidence harness (pre-push browser lanes) | Verdict toast + draft present in next room's composer |
+| Reaction stays on the device that tapped it | reaction fan-out in `src/lib/session/messageEngine.ts` | `BROWSER=webkit URL=http://localhost:3311 npm run test:emoji` | The other device shows the same chip; a receiving link with no bound id still delivers |
 
 ## Spaces / Hop / Nearby
 

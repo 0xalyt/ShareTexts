@@ -1798,7 +1798,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const single = getPeer();
     if (single && !single.isDestroyed() && single.boundId === rid) return single;
     if (single && !getPcmRef.current) return single;
-    return getPcmRef.current?.get(rid) ?? null;
+    const linked = getPcmRef.current?.get(rid) ?? null;
+    if (linked) return linked;
+    // The answering link can stay unbound after the room is usable. A
+    // reaction then lit locally and never reached the other device.
+    const others = roomRoster.otherEntries();
+    return single && !single.isDestroyed() && !single.boundId && others.length === 1 && others[0].id === rid ? single : null;
   };
 
   /** Open (or reuse) the link to one recipient before a fan-out leg. */
@@ -2822,14 +2827,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const told = new Set<string>();
     const direct = getPeer();
     const audience = new Set(messagePeerIds(msg, direct?.boundId));
-    if (direct?.boundId && audience.has(direct.boundId) && !direct.isDestroyed()) {
-      if (direct.boundId) told.add(direct.boundId);
-      try { direct.sendReaction(messageId, emoji, on); } catch { /* best-effort */ }
-    }
-    for (const e of roomRoster.otherEntries()) {
-      if (told.has(e.id) || !audience.has(e.id)) continue;
-      const pm = getPeerForRecipient(e.id);
+    if (audience.size === 0 && roomRoster.otherEntries().length === 1) audience.add(roomRoster.otherEntries()[0].id);
+    for (const rid of audience) {
+      if (told.has(rid)) continue;
+      const pm = getPeerForRecipient(rid);
       if (!pm) continue;
+      told.add(rid);
       try { pm.sendReaction(messageId, emoji, on); } catch { /* best-effort */ }
     }
   };
@@ -2854,14 +2857,12 @@ export function useMessageEngine(deps: MessageEngineDeps): MessageEngine {
     const told = new Set<string>();
     const direct = getPeer();
     const audience = new Set(messagePeerIds(msg, direct?.boundId));
-    if (direct?.boundId && audience.has(direct.boundId) && !direct.isDestroyed()) {
-      told.add(direct.boundId);
-      try { direct.sendMessageEdit(messageId, text, editedAt); } catch { /* best-effort */ }
-    }
-    for (const e of roomRoster.otherEntries()) {
-      if (told.has(e.id) || !audience.has(e.id)) continue;
-      const pm = getPeerForRecipient(e.id);
+    if (audience.size === 0 && roomRoster.otherEntries().length === 1) audience.add(roomRoster.otherEntries()[0].id);
+    for (const rid of audience) {
+      if (told.has(rid)) continue;
+      const pm = getPeerForRecipient(rid);
       if (!pm) continue;
+      told.add(rid);
       try { pm.sendMessageEdit(messageId, text, editedAt); } catch { /* best-effort */ }
     }
   };
